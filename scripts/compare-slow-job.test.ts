@@ -280,7 +280,7 @@ describe("the change", () => {
     expect(alsoRead(["@x/a one"], ["packages/f/x.ts"], graph)).toEqual([]);
     const reach = point(judge(slow(), [green()], { change: { files, graph } }), "The change touches neither");
     expect(reach.verdict).toBe("met");
-    expect(reach.details).toEqual([`Note: ${own}. Look whether the red test is the one that reads it.`]);
+    expect(reach.details).toEqual([`Note: ${own}. Look whether the red or stopped test is the one that reads it.`]);
   });
 
   test("a suite of the workspace root can read every file", () => {
@@ -360,7 +360,9 @@ describe("a job that reached its limit", () => {
     expect(details).toContain("@x/a two, its 9 tests that passed in both: 360 s, usually 90 s, lost 270 s.");
     expect(details).toContain("The usual job takes 6.7 min, the median of 2 green runs of the day.");
     expect(details).toContain("With the lost 14.5 min the usual job takes 21.2 min, more than 20 min.");
-    expect(point(report, "stopped").details[0]).toContain('it was "case 29". It had run for 35.0 s; usually it is done after 10.0 s.');
+    expect(point(report, "The test that was stopped").details[0]).toContain(
+      'it was "case 29". It had run for 35.0 s; usually it is done after 10.0 s.',
+    );
   });
 
   test("one green run is not enough, and neither is the same run twice", () => {
@@ -422,6 +424,55 @@ describe("a job that reached its limit", () => {
       jobLog({ start, suites: suites([...usualTests(0), ...more], usualTests(20)) }),
     );
     expect(judge(jobLog({ suites: suites(one, two), cut: { after } }), runs).verdict).toBe("not met");
+  });
+
+  // The stopped test has no result: it may hang, or it had failed and was still cleaning up.
+  const reachable: [string, string][] = [
+    ["its own package", "@x/c"],
+    ["a dependency of its package", "@x/b"],
+  ];
+  test.each(reachable)("a stopped test that the change can reach is not met: %s", (_, name) => {
+    const many = (count: number, prefix: string, seconds: number): Entry[] =>
+      Array.from({ length: count }, (_, index) => ({ name: `${prefix} ${index}`, seconds }));
+    const runs = ["2026-12-30T01:00:00Z", "2026-12-30T02:00:00Z"].map((start) =>
+      jobLog({
+        start,
+        suites: [
+          { name: "@x/f", tests: many(40, "first", 5) },
+          { name, tests: many(80, "second", 5) },
+        ],
+      }),
+    );
+    const text = jobLog({
+      suites: [
+        { name: "@x/f", tests: many(40, "first", 22) },
+        { name, tests: many(14, "second", 22) },
+      ],
+      cut: { after: 12 },
+    });
+    const free = judge(text, runs, { change: { files: ["packages/e/src/x.ts"], graph } });
+    expect(free.verdict).toBe("met");
+    const report = judge(text, runs, { change: { files: ["packages/c/src/x.ts"], graph } });
+    expect(report.verdict).toBe("not met");
+    expect(point(report, "The change touches neither").verdict).toBe("not met");
+  });
+
+  test("a red or stopped test of a suite without a package gives no answer", () => {
+    const renamed = (text: string) => text.replaceAll("@x/a two", "workspace root scripts").replaceAll("@x/a one", "@x/f");
+    const change = { files: ["packages/e/src/x.ts"], graph };
+    const stoppedThere = judge(renamed(cutJob(30)), greens.map(renamed), { change });
+    expect(point(stoppedThere, "The change touches neither").verdict).toBe("no answer");
+    const waits = (red: Entry, factor: number, start?: string) =>
+      jobLog({
+        start,
+        suites: [
+          { name: "@x/f", tests: usualTests(0, factor) },
+          { name: "workspace root scripts", tests: [...usualTests(20, factor), red] },
+        ],
+      });
+    const redThere = judge(waits(atLimit, 3), [waits({ name: "waits", seconds: 2 }, 1, "2026-12-30T02:00:00Z")], { change });
+    expect(point(redThere, "The change touches neither").verdict).toBe("no answer");
+    expect(redThere.verdict).toBe("no answer");
   });
 
   test("a green run that ran other files in a suite does not count there", () => {

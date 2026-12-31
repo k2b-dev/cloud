@@ -456,20 +456,6 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
 
   /** The change point for these suites. */
   const reach = (suite: string): string | undefined => (typeof change === "string" ? change : reachedBy(suite, change.files, change.graph));
-  const changePoint = (suites: readonly string[], title: string) => {
-    if (typeof change === "string") {
-      points.push({ verdict: "no answer", title, details: [change] });
-      return;
-    }
-    const found = suites.flatMap((suite) => {
-      const how = reach(suite);
-      return how ? [`${suite}: ${how}.`] : [];
-    });
-    const notes = alsoRead(suites, change.files, change.graph).map(
-      (note) => `Note: ${note}. Look whether the red test is the one that reads it.`,
-    );
-    points.push({ verdict: found.length > 0 ? "not met" : "met", title, details: [...found, ...notes] });
-  };
 
   if (red.red.length === 0 && !red.budget && red.others.length === 0)
     return unusable("No test is red and the job did not reach its limit, so the slow machine does not explain it.");
@@ -539,10 +525,25 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
         details: [...details, ...wrong, ...unknown],
       });
     }
-    changePoint(
-      [...new Set(red.red.map((test) => test.suite))],
-      "The change touches neither the package of a red test nor one of its dependencies",
-    );
+  }
+
+  // A stopped test has no result. It may hang, or it had failed and was still cleaning up, so the same is asked for it.
+  const undecided = [...new Set([...red.red.map((test) => test.suite), ...(red.budget ? [red.budget.suite] : [])])];
+  if (undecided.length > 0) {
+    const title = "The change touches neither the package of a red or stopped test nor one of its dependencies";
+    if (typeof change === "string") points.push({ verdict: "no answer", title, details: [change] });
+    else {
+      const found = undecided.flatMap((suite) => {
+        const how = reach(suite);
+        return how ? [`${suite}: ${how}.`] : [];
+      });
+      const notes = alsoRead(undecided, change.files, change.graph).map(
+        (note) => `Note: ${note}. Look whether the red or stopped test is the one that reads it.`,
+      );
+      // Without a package it is not known what the test uses.
+      const known = undecided.some((suite) => packageOf(suite, change.graph) !== undefined && reach(suite) !== undefined);
+      points.push({ verdict: known ? "not met" : found.length > 0 ? "no answer" : "met", title, details: [...found, ...notes] });
+    }
   }
 
   if (!red.budget) return report();

@@ -92,8 +92,9 @@ these five cases:
 
   1. Its only error is that it reached its own time limit.
   2. Its usual time, multiplied by the slowdown of the job, is at least this
-     limit. The slowdown is the median over all tests that passed in both jobs
-     and take at least 0.2 seconds in the green run.
+     limit. The usual time of a test is the median of the green runs of the same
+     day in which it passed; one run is enough. The slowdown is the median over
+     all tests that passed in both jobs and usually take at least 0.2 seconds.
   3. Every one of these tests took at least three times as long, from the start
      of the job to its end.
   4. The pull request changes neither the package of the test nor one of its
@@ -106,7 +107,9 @@ these points, the test counts as red and the job does not start again.
 
 A job that ran into its limit but has a log is not a lost machine: the log says
 where it stopped. The test that was running when the 20 minutes were over is not
-red. The runner reports it as `(stopped)`.
+red. The runner reports it as `(stopped)`. But it has no result: it may hang, or
+it may have failed and was still cleaning up. So the change must not be able to
+reach it, see [Lost time](#lost-time).
 
 #### Lost time
 
@@ -116,25 +119,34 @@ job did not end. If it is not, look for a hang in the change first.
 
 Only time lost in steps that the change cannot affect counts, such as the
 download of the repository or the upload of a build cache. Such a step can be
-anywhere in the job, and the job needs no tests. The usual time is what the same
-step took in recent green runs, not an estimate. The time of a slow step that
-runs code, tests or checks of the repository does not count: the change may have
-made it slow or made it hang.
+anywhere in the job, and the job needs no tests. The usual time of the step and
+of the whole job is what they took in recent green runs, not an estimate. The
+time of a slow step that runs code, tests or checks of the repository does not
+count: the change may have made it slow or made it hang.
 
-Test suites are the one exception. The time of a suite counts when both are true:
+Test suites are the one exception. Their time can only explain the limit of the
+job when both are true:
 
-- The pull request changes neither its package nor one of its declared
-  dependencies.
+- The pull request changes neither the package of the test that was stopped nor
+  one of its declared dependencies. This is point 4 of a red test, and it holds
+  also when nothing is red.
 - The machine was slow in the whole job: every measured test took at least three
   times as long, from the start of the job to its end. This holds also when
   nothing is red. If only one suite was slow, or one test hung, the machine is not
   the reason.
 
-The usual time of a suite is the median of at least two green runs of the same day
-that ran the same test files in it. If a green run of the day shows that the parts
-were cut in a new way, it is the weight in `scripts/test-weights.json`. A suite counts at most with its
-usual time multiplied by the slowdown of the job. What it took beyond that is not
-explained by the machine.
+Of the other suites, those count whose package and declared dependencies the pull
+request does not change.
+
+In such a job, the usual time of a suite is the median of at least two green
+runs of the same day that ran the same test files in it. The usual time of the
+whole job is the median of at least two such runs with the same files in every
+suite. If there are fewer, and a green run of the day shows that the parts were
+cut in a new way, the weights in `scripts/test-weights.json` take their place:
+for a suite its weight, and for the whole job their sum, which the job prints at
+its start as `about … min`. The proof says which of the two it used. A suite
+counts at most with its usual time multiplied by the slowdown of the job. What
+it took beyond that is not explained by the machine.
 
 In [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
 the download of the repository took 13 min 39 s instead of less than 25 s, so
@@ -176,17 +188,21 @@ The script is strict where the logs leave a doubt:
 - A green run that ran other test files in a suite does not count for this suite.
 - The test that was stopped must not have printed an error. It must not have run
   longer than its usual time multiplied by the slowdown, but one second is always
-  fine. If no green run shows which test it was, there is no answer.
+  fine. Its usual time is the median time from the result before it to its own
+  result in the green runs of the same day; one run is enough. If no green run shows
+  which test it was, there is no answer.
 - Of a suite that was stopped, only the tests that passed there and in a green run
   count as lost time. By its weight, only the time beyond the whole weight counts.
 
-Only the package of a test and its declared dependencies decide whether the change
-can reach it. A changed file outside every package can reach every test, except a
-release entry and `scripts/test-weights.json`. A suite that belongs to no package
-can be reached by every change. Some packages also read the source of others without declaring it.
-If the change is in one of those, the script prints a `Note`. Look whether the red
-test, or a slow test in the lost time, is the one that reads it. If it is, the
-change can reach this test after all, and the job does not start again.
+Only the package of a test and its declared dependencies decide whether the
+change can reach it. A changed file outside every package can reach every test,
+except a release entry and `scripts/test-weights.json`. For a red or stopped
+test of a suite that belongs to no package, there is no answer, and the time of
+such a suite does not count. Some packages also read the source of others
+without declaring it. If the change is in one of those, the script prints a
+`Note`. Look whether the red or stopped test, or a slow test in the lost time,
+is the one that reads it. If it is, the change can reach this test after all,
+and the job does not start again.
 
 #### Start it once
 
