@@ -19,7 +19,7 @@ import "../../../../../../scripts/fixtures/authorization-preload";
 import gridsApi from "../api";
 import { gridsCapabilities } from "../capabilities";
 import { applySchema } from "../engine/schema-change";
-import { grantBaseAccess } from "./access";
+import { grantBaseAccess, revokeBaseAccess } from "./access";
 import { testIdentity } from "./access.test-fixture";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { clearTestObjects, configureTestObjects } from "./file-objects.test-fixture";
@@ -431,7 +431,7 @@ describe("A Grids upload and the sign-ins of a person", () => {
     }
     const readsIn = async (baseId: string) => {
       const principal = { type: "service_account" as const, serviceAccountId: account.id };
-      must(await grantBaseAccess({ baseId, principal, permission: "read", caller: anna.identity }));
+      return must(await grantBaseAccess({ baseId, principal, permission: "read", caller: anna.identity }));
     };
     return { signIns, readsIn };
   };
@@ -498,6 +498,20 @@ describe("A Grids upload and the sign-ins of a person", () => {
         const hold = { id: crypto.randomUUID(), scope: { type: "base" }, reason: "Fictional review" };
         expect((await call(by, "POST", `/bases/${base}/retention/holds`, hold)).status).toBe(403);
       }
+      // What the sign-in may do is asked before the base: only one that may write learns that it does not reach it.
+      const release = { reason: "Review complete" };
+      for (const [by, answer] of [
+        [reads, 403],
+        [writes, 404],
+      ] as const) {
+        expect((await call(by, "DELETE", `/bases/${closed}/retention/holds/${crypto.randomUUID()}`, release)).status).toBe(answer);
+        expect((await call(by, "POST", `/bases/${closed}/sql/saved`, { name: "Mine", sql: "SELECT 1" })).status).toBe(answer);
+      }
+      must(await deleteBase(base, anna.identity));
+      const [trashed] = await sql<{ deletion_id: string }[]>`SELECT deletion_id FROM grids.bases WHERE id = ${base}::uuid`;
+      const restore = { deletionId: trashed!.deletion_id };
+      expect((await call(reads, "POST", `/trash/bases/${base}/restore`, restore)).status).toBe(403);
+      expect((await call(writes, "POST", `/trash/bases/${base}/restore`, restore)).status).toBe(404);
     },
     60_000,
   );
@@ -517,19 +531,30 @@ describe("A Grids upload and the sign-ins of a person", () => {
           expect((await call(by, "GET", `/bases/${base}/retention/holds`)).status).toBe(200);
         }
         expect((await call(reads, "POST", `/bases/${base}/sql/saved`, query)).status).toBe(403);
-        expect((await call(writes, "POST", `/bases/${base}/sql/saved`, query)).status).toBe(found);
+        const saved = await call(writes, "POST", `/bases/${base}/sql/saved`, query);
+        expect(saved.status).toBe(found);
+        return saved.body;
       };
       await asks(404);
-      await readsIn(base);
+      const entry = await readsIn(base);
       // The runs from before the entry were kept.
       expect(await call(reads, "GET", `/bases/${base}/sql/runs`)).toMatchObject({ status: 200, body: { total: 2 } });
-      await asks(200);
+      const { id } = Row.parse(await asks(200));
+
+      // Without the entry the account's own saved query is out of reach again, and a sign-in that only reads is refused first.
+      must(await revokeBaseAccess({ baseId: base, accessId: entry.id, caller: anna.identity }));
+      await asks(404);
+      for (const [method, body] of [["PATCH", { name: "Other" }], ["DELETE"]] as const) {
+        expect((await call(reads, method, `/bases/${base}/sql/saved/${id}`, body)).status).toBe(403);
+        expect((await call(writes, method, `/bases/${base}/sql/saved/${id}`, body)).status).toBe(404);
+      }
+      expect(await sql<{ name: string }[]>`SELECT name FROM grids.sql_saved WHERE id = ${id}::uuid`).toEqual([{ name: "Mine" }]);
     },
     60_000,
   );
 
   uploadTest(
-    "a sign-in that only reads reads holds with GET and HEAD, and only one that allows Manage sets and releases them",
+    "a sign-in that only reads reads holds with GET and HEAD, and only one that allows Manage sets and releases them and destroys drafts",
     async () => {
       const base = await newBase();
       const holds = `/bases/${base}/retention/holds`;
@@ -542,9 +567,17 @@ describe("A Grids upload and the sign-ins of a person", () => {
       ] as const) {
         expect((await call(by, "GET", holds)).status).toBe(200);
         expect(await call(by, "HEAD", holds)).toEqual({ status: 200, body: null });
-        const hold = { id: crypto.randomUUID(), scope: { type: "base" }, reason: "Fictional review" };
-        expect((await call(by, "POST", holds, hold)).status).toBe(allowed);
-        if (allowed === 200) expect((await call(by, "DELETE", `${holds}/${hold.id}`, { reason: "Review complete" })).status).toBe(200);
+        const holdOf = () => ({ id: crypto.randomUUID(), scope: { type: "base" }, reason: "Fictional review" });
+        expect((await call(by, "POST", holds, holdOf())).status).toBe(allowed);
+        // Every sign-in tries to release a hold that is there.
+        const hold = holdOf();
+        expect((await call(anna.browser, "POST", holds, hold)).status).toBe(200);
+        expect((await call(by, "DELETE", `${holds}/${hold.id}`, { reason: "Review complete" })).status).toBe(allowed);
+        const { body } = await call(anna.browser, "GET", `${holds}?status=active`);
+        expect(JSON.stringify(body).includes(hold.id)).toBe(allowed !== 200);
+        // The draft is not there, so whoever may destroy it gets an answer with the result for each item.
+        const draft = { table: "entry", tableId: crypto.randomUUID(), recordId: "1", revision: 1, deletionId: crypto.randomUUID() };
+        expect((await call(by, "POST", `/bases/${base}/retention/destroy`, { generation: 0, items: [draft] })).status).toBe(allowed);
       }
     },
     60_000,
