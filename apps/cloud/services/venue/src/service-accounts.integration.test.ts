@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
+import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
 import { withAdminOAuth } from "../../../../../scripts/fixtures/admin-oauth";
 import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
 import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
@@ -9,6 +10,8 @@ const infra = testInfra.database && testInfra.valkey && testInfra.nats;
 const database = infra ? await useMigratedDatabase("venue_accounts") : null;
 await import("../../../../../scripts/fixtures/authorization-preload");
 const { venueCapabilities } = await import("./capabilities");
+const { app } = await import("./config");
+const { menuImageLocation } = await import("./service/menu-images");
 const { accountsAt, account, api, capability, codeContext, createVenueAccount, ofObject, ofOrganization, ofPerson, person, share, venue } =
   await import("./service-accounts.test-fixture");
 // After the hooks of the fixtures, which still delete rows.
@@ -32,12 +35,23 @@ suiteFor(
   useRegisteredTestApp("venue");
 
   describe("what each sort of account gets", () => {
+    type Section = { content: { items?: { image?: string }[] } };
+    /** The address of the picture on the menu that everybody may see, and of the one on the draft. */
+    const pictures = new Map<string, "cake" | "draft">();
+    /** How many sections somebody gets, and which picture each of their items has. */
+    const menuOf = (sections: Section[]) =>
+      [
+        sections.length,
+        ...sections.flatMap(({ content }) =>
+          (content.items ?? []).map(({ image }) => (image ? (pictures.get(image) ?? image) : "no picture")),
+        ),
+      ].join(" ");
     /** One answer for each thing that Venue offers: what somebody sees, or the status of the refusal. */
     const answers = async (at: Venue, { headers }: Caller) => {
       const list = await api(headers, "GET", `/venues?q=${encodeURIComponent(at.name)}`);
       const listed = list.ok ? ((await list.json()) as { venues: { id: string; permission: string }[] }).venues : null;
       const dashboard = await api(headers, "GET", `/venues/${at.shortId}/dashboard`);
-      const shown = dashboard.ok ? ((await dashboard.json()) as { venue: { permission: string }; sections: unknown[] }) : null;
+      const shown = dashboard.ok ? ((await dashboard.json()) as { venue: { permission: string }; sections: Section[] }) : null;
       const settings = await api(headers, "GET", `/venues/${at.shortId}/settings-context`);
       const people = settings.ok ? ((await settings.json()) as { accessEntries: unknown[] }).accessEntries.length > 0 : null;
       const query = async (id: string, input: unknown) => (await capability(headers, "queries", id, input)).status;
@@ -48,7 +62,7 @@ suiteFor(
       return {
         list: listed ? (listed.find((entry) => entry.id === at.shortId)?.permission ?? "-") : list.status,
         venue: shown?.venue.permission ?? dashboard.status,
-        menu: shown?.sections.length ?? dashboard.status,
+        menu: shown ? menuOf(shown.sections) : dashboard.status,
         settings: people === null ? settings.status : people ? "with access" : "without access",
         change: (await api(headers, "PATCH", `/venues/${at.shortId}/sections/${menus.get(at.shortId)}`, { title: "Menu" })).status,
         search: found,
@@ -66,24 +80,26 @@ suiteFor(
     const venues: Record<string, Venue> = {};
     beforeAll(async () => {
       for (const level of ["none", "read", "write", "admin", "public page", "public entry"]) {
-        const made = await venue(`Matrix ${level}`, { public: level === "public page", manager: anna });
-        const { sections } = venueSections;
-        for (const section of sections) {
+        // Who may only read gets the sections of the public page, so at one of the two venues to read it is on.
+        const made = await venue(`Matrix ${level}`, { public: level === "public page" || level === "read", manager: anna });
+        const { path } = await menuImageLocation(made.shortId);
+        for (const [position, picture] of (["cake", "draft"] as const).entries()) {
+          const image = `https://cloud.example.test${path}${crypto.randomUUID().replaceAll("-", "")}.webp`;
+          const content = { items: [{ name: "Cake", price: "3 €", image }] };
+          const section = { kind: "menu", title: "Menu", content, enabled: picture === "cake", position };
           const created = await api(anna.headers, "POST", `/venues/${made.shortId}/sections`, section);
           expect(created.status).toBe(201);
-          const { id } = (await created.json()) as { id: string };
-          if (section.enabled) menus.set(made.shortId, id);
+          const saved = (await created.json()) as Section & { id: string };
+          // Venue stores the address of the picture in the form that Cloud gives it.
+          const address = saved.content.items?.[0]?.image;
+          expect(address).toEndWith(new URL(image).pathname);
+          pictures.set(address!, picture);
+          if (section.enabled) menus.set(made.shortId, saved.id);
         }
         venues[level] = made;
       }
       await share(venues["public entry"]!, { type: "public" }, "write");
     });
-    const venueSections = {
-      sections: [
-        { kind: "menu", title: "Menu", content: { items: [{ name: "Cake", price: "3 €" }] }, enabled: true, position: 1 },
-        { kind: "menu", title: "Draft", content: { items: [] }, enabled: false, position: 2 },
-      ],
-    };
     const row = async (level: string, caller: Caller) => Object.values(await answers(venues[level]!, caller)).join(" | ");
     const table = async (callerAt: (at: Venue, level: "read" | "write" | "admin" | null) => Promise<Caller | null>) => {
       const rows: Record<string, string> = {};
@@ -97,12 +113,14 @@ suiteFor(
     /** The answers as `answers()` lists them, without the last three, which are about the shifts of a person. */
     const seen = {
       none: "- | 403 | 403 | 403 | 403 | 0 | 404 | 404 | 404",
-      read: "read | read | 0 | without access | 403 | 1 | read | 200 | 200",
-      write: "write | write | 2 | without access | 403 | 1 | write | 200 | 200",
-      admin: "admin | admin | 2 | with access | 200 | 1 | admin | 200 | 200",
+      read: "read | read | 1 cake | without access | 403 | 1 | read | 200 | 200",
+      write: "write | write | 2 cake draft | without access | 403 | 1 | write | 200 | 200",
+      admin: "admin | admin | 2 cake draft | with access | 200 | 1 | admin | 200 | 200",
       // The public page is a setting of the venue: it shows its opening status to every program that may read.
       "public page": "- | 403 | 403 | 403 | 403 | 1 | public | 200 | 404",
     };
+    /** As `read`, at a venue whose public page is off. */
+    const readsWithoutPage = seen.read.replace("1 cake", "0");
     type Seen = Partial<typeof seen>;
     /** `signup` is what somebody gets who may take a shift. */
     const asPerson = (signup: 201 | 400) => ({
@@ -116,7 +134,7 @@ suiteFor(
     });
     /** An account without a person has no shifts of its own and takes none. */
     const asAccount = ({ publicly, admin = false }: { publicly: "read" | "write"; admin?: boolean }) => {
-      const rows: Seen & { "public entry": string } = { ...seen, "public entry": seen[publicly] };
+      const rows: Seen & { "public entry": string } = { ...seen, "public entry": publicly === "read" ? readsWithoutPage : seen.write };
       if (!admin) delete rows.admin;
       return Object.fromEntries(Object.entries(rows).map(([level, row]) => [level, `${row} | 403 | 403 | 403`]));
     };
@@ -159,6 +177,14 @@ suiteFor(
         for (const { id } of [elsewhere, neighbour]) await share(venues[level]!, { type: "service_account", serviceAccountId: id }, level);
       expect(await table(async (_, level) => (level === "admin" ? null : elsewhere))).toEqual(asAccount({ publicly: "read" }));
       expect(await table(async (_, level) => (level === "admin" ? null : neighbour))).toEqual(asAccount({ publicly: "read" }));
+    });
+    test("somebody who is not signed in gets the picture of a public page, and never the one of a draft", async () => {
+      const page = async (level: string) => {
+        const response = await api({}, "GET", `/public/${venues[level]!.shortId}/status`);
+        return response.ok ? menuOf(((await response.json()) as { sections: Section[] }).sections) : response.status;
+      };
+      expect({ "public page": await page("public page"), read: await page("read") }).toEqual({ "public page": "1 cake", read: "1 cake" });
+      for (const level of ["none", "write", "admin", "public entry"]) expect(await page(level)).toBe(404);
     });
     test("Code", async () => {
       const code = await codeContext(`venue.venue:${venues.none!.shortId}`);
@@ -373,15 +399,55 @@ suiteFor(
       expect((await change("admin")).status).toBe(200);
       expect(await shown(screen, at)).toBe("write");
 
-      // The entry on which the access rests is gone. Adding the account again gives it a new basis and no second entry.
+      // Without the entry on which it rests, the one of the account is gone too. Adding the account again makes a new one.
       const gone = await managers();
       expect((await api(second.headers, "DELETE", `/venues/${at.shortId}/access/${gone!.id}`)).status).toBe(200);
       expect(await shown(screen, at)).toBe(403);
+      expect(await screens()).toBeUndefined();
       await share(at, { type: "user", userId: manager.user.id }, "admin");
       expect(await shown(screen, at)).toBe(403);
       expect((await add(manager)).status).toBe(201);
       expect(await shown(screen, at)).toBe("write");
       expect((await screens())?.atRest).toBeUndefined();
+    });
+
+    test("a paused account that is added again keeps its entry, which then rests on what the person has now", async () => {
+      const { at, manager, editor } = await staff("Boathouse");
+      const second = await person("Tom Test");
+      await share(at, { type: "user", userId: second.user.id }, "admin");
+      const screen = await account(await ofPerson(manager, "own"), "Wall screen");
+      const add = async () => {
+        const body = { principal: { type: "service_account", serviceAccountId: screen.id }, permission: "write" };
+        expect((await api(manager.headers, "POST", `/venues/${at.shortId}/access`, body)).status).toBe(201);
+      };
+      const entries = () =>
+        sql<{ id: string; basis: string }[]>`SELECT a.id, a.basis_id AS basis
+        FROM venue.venue_access va JOIN auth.access a ON a.id = va.access_id
+        WHERE va.venue_id = ${at.id}::uuid AND a.service_account_id = ${screen.id}::uuid`.then((rows) => rows.map((row) => ({ ...row })));
+      const direct = (await accessOf(second, at)).find(({ principal }) => "userId" in principal && principal.userId === manager.user.id)!;
+
+      await add();
+      const [entry] = await entries();
+      expect(await entries()).toEqual([{ id: entry!.id, basis: direct.id }]);
+      const lowered = await api(second.headers, "PATCH", `/venues/${at.shortId}/access/${direct.id}`, { permission: "write" });
+      expect(lowered.status).toBe(200);
+      expect(await shown(screen, at)).toBe(403);
+
+      // The person manages the venue again, now through a group. Their own entry stays at "Edit".
+      const [team] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
+        VALUES (${`venue-${crypto.randomUUID()}`}, 'Boathouse team', 'local') RETURNING id`;
+      await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${manager.user.id}::uuid, ${team!.id}::uuid)`;
+      const group = await share(at, { type: "group", groupId: team!.id }, "admin");
+      expect(await shown(manager, at)).toBe("admin");
+      expect(await shown(screen, at)).toBe(403);
+      await add();
+      expect(await entries()).toEqual([{ id: entry!.id, basis: group }]);
+      expect(await shown(screen, at)).toBe("write");
+
+      expect((await api(second.headers, "DELETE", `/venues/${at.shortId}/access/${group}`)).status).toBe(200);
+      expect(await entries()).toEqual([]);
+      expect(await shown(screen, at)).toBe(403);
+      expect(await shown(editor, at)).toBe("write");
     });
 
     test("a sign-in does no more than its scopes allow", async () => {
@@ -414,6 +480,28 @@ suiteFor(
       expect(again.status).toBe(400);
       const stored = await sql<{ user_id: string }[]>`SELECT user_id FROM venue.shift_assignments WHERE venue_id = ${at.id}::uuid`;
       expect(stored.map(({ user_id }) => user_id)).toEqual([manager.user.id]);
+    });
+
+    test("a shift that a person cancels with their own program and once more in the browser is announced once, by their name", async () => {
+      await registerNotificationDefinitions(app.meta.id, app.notifications);
+      const { at, manager, editor } = await staff("Tavern");
+      const second = await person("Tom Test");
+      await share(at, { type: "user", userId: second.user.id }, "admin");
+      const key = await account(await ofPerson(editor, "owner"), "Ben's laptop");
+      const taken = await api(editor.headers, "POST", `/venues/${at.shortId}/free-signup`, { startsAt, endsAt });
+      expect(taken.status).toBe(201);
+      const { id } = (await taken.json()) as { id: string };
+      const cancel = ({ headers }: Caller) => api(headers, "DELETE", `/venues/${at.shortId}/assignments/${id}`);
+      expect((await cancel(key)).status).toBe(200);
+      expect((await cancel(editor)).status).toBe(404);
+
+      const announced = (to: Person) => sql<{ title: string }[]>`SELECT title FROM notifications.events
+        WHERE definition_id = ${app.notifications.shiftCancelled.id} AND recipient_user_id = ${to.user.id}::uuid`;
+      for (const recipient of [manager, second]) {
+        const titles = (await announced(recipient)).map(({ title }) => title);
+        expect(titles).toEqual([expect.stringMatching(/^Ben Beispiel left .+ · Tavern$/)]);
+      }
+      expect(await announced(editor)).toHaveLength(0);
     });
 
     test("an account without a person takes no shift, not even for the person who created it, and creates no venue", async () => {
