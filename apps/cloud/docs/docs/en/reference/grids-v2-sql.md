@@ -12,7 +12,9 @@ updated: 2026-12-28
 
 Use `/api/grids/bases/:id/sql` to read a Grids v2 base with one SQLite
 `SELECT`, `WITH` or `VALUES` statement. These routes require authentication
-and Read access to the base. Without access, every route returns 404.
+and Read access to the base. Without access, every route returns 404. To save,
+change or delete a query, the sign-in also has to allow writing. A sign-in that
+only reads runs queries and lists what is saved.
 
 ## Run a query
 
