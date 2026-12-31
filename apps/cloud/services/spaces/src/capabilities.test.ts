@@ -903,6 +903,7 @@ beforeEach(() => {
 
 describe("spaces capabilities", () => {
   test("returns final capability errors in the caller locale", async () => {
+    spyOn(spacesService.space, "get").mockResolvedValue(space);
     spyOn(grants, "loadSpaceGrants").mockResolvedValue(["none", "none"]);
     const result = await spacesCapabilities.queries["space.read"].run(
       { id: spaceId },
