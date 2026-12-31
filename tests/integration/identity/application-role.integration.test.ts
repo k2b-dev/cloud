@@ -224,7 +224,23 @@ databaseSuite()("an application with a database role of its own", () => {
         });
         await sql.unsafe(grant).simple();
       }
+      // It has them from the release before.
+      for (const [table, rights] of [
+        ["auth.service_accounts", ["SELECT", "INSERT", "UPDATE"]],
+        ["auth.access", ["SELECT", "INSERT", "UPDATE", "DELETE"]],
+      ] as const)
+        for (const right of rights) {
+          await sql.unsafe(`REVOKE ${right} ON ${table} FROM ${role}`).simple();
+          expect({ right, error: await refused(takeOver) }).toMatchObject({
+            right,
+            error: { message: expect.stringContaining(`permission denied for table ${table.replace("auth.", "")}`) },
+          });
+          await sql.unsafe(`GRANT ${right} ON ${table} TO ${role}`).simple();
+        }
+      // Only the deletion after the start needs these.
+      await sql.unsafe(`REVOKE DELETE ON auth.service_accounts, auth.service_account_groups FROM ${role}`).simple();
       expect(await refused(takeOver)).toBeNull();
+      await sql.unsafe(`GRANT DELETE ON auth.service_accounts, auth.service_account_groups TO ${role}`).simple();
     } finally {
       spy.mockRestore();
     }
@@ -241,18 +257,16 @@ databaseSuite()("an application with a database role of its own", () => {
 
   test("without a grant the accounts of missing objects stay and the log names the table, and with it they end", async () => {
     const [named] = grants.filter((grant) => grant.includes("auth.service_account_groups"));
-    const again = (table: string) => `GRANT SELECT, UPDATE, DELETE ON ${table} TO ${role}`;
     let left = accountsWithoutObject();
     const pass = async () => {
       left = await endMissingAccounts(left, () => false);
     };
     expect(left.map((task) => task.accounts.map(({ id }) => id))).toEqual([[libraryAccounts.gone]]);
-    for (const [table, grant] of [
-      ["auth.service_accounts", again("auth.service_accounts")],
-      ["auth.access", again("auth.access")],
-      ["auth.service_account_groups", named!],
+    for (const [table, missing, grant] of [
+      ["auth.service_accounts", "DELETE", `GRANT DELETE ON auth.service_accounts TO ${role}`],
+      ["auth.service_account_groups", "ALL", named!],
     ] as const) {
-      await sql.unsafe(`REVOKE ALL ON ${table} FROM ${role}`).simple();
+      await sql.unsafe(`REVOKE ${missing} ON ${table} FROM ${role}`).simple();
       const warned: unknown[][] = [];
       const warn = spyOn(console, "warn").mockImplementation((...line: unknown[]) => void warned.push(line));
       try {
@@ -272,7 +286,7 @@ databaseSuite()("an application with a database role of its own", () => {
     }
     await asApplication(pass);
     // The other rights that the role had on them, for the tests below.
-    await sql.unsafe(`GRANT ALL ON auth.service_accounts, auth.access, auth.service_account_groups TO ${role}`).simple();
+    await sql.unsafe(`GRANT ALL ON auth.service_account_groups TO ${role}`).simple();
     expect(left).toEqual([]);
     expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toBeNull();
     const [actor] = await resolveHistoryActors([{ account: { kind: "service_account", id: libraryAccounts.gone } }], { locale: "en" });

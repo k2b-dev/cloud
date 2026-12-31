@@ -519,9 +519,18 @@ The deletion begins 10 minutes after `app.start()` has made your application rea
 few accounts at a time. The log says at the start how many accounts will end, so an operator
 can stop the application if this number cannot be right. Cloud calls `objects` once more in the
 transaction that deletes, so it can run at any time while your application works. An object
-that is back by then keeps its accounts, and the next start takes them over. If `objects`
-throws or says nothing to the database for five seconds, nothing is deleted. Your application
-goes on, its log says why, and Cloud tries again after 10 minutes.
+that is back by then keeps its accounts, and the next start takes them over.
+
+An object that comes back while Cloud deletes its accounts can lose them, as if it came back right
+after. It never loses only a part: all accounts from before with the same old ID end in one
+transaction, with their keys and grants. The object then works as usual. So tell people in your
+release notes to **bring an object back before the update. If it is too late, they create new keys
+at the object.**
+
+If `objects` throws or says nothing to the database for five seconds during the deletion, only
+the accounts of this one transaction stay. Cloud goes on with the others and tries these again
+after 10 minutes. After three such failures it leaves the rest for then, too. Your application
+goes on, and its log says why.
 
 **Restore an object with [`resourceRestored()`](#end-the-accounts-with-the-object)** if
 `resourceEnded()` was called for it. Otherwise Cloud goes on counting it as ended, also if
@@ -544,8 +553,8 @@ of all these calls, and deletes an account only if none of them knows its object
 type out, for example until a later release, its accounts are deleted with their keys.
 
 This does not work if one of your types still has the old name, because the function throws for
-the others. If you catch the error, [none of your accounts are
-deleted](#if-a-takeover-fails). If you leave these calls out, the accounts of the other types are
+the others. If you catch the error, [this container deletes none of your
+accounts](#if-a-takeover-fails). If you leave these calls out, the accounts of the other types are
 deleted after the takeover of that type.
 
 You can make these calls one after the other or at the same time.
@@ -562,10 +571,13 @@ that another call takes over, and accounts that were created since the changeove
 
 ### If a takeover fails
 
-If one of your calls throws and your application starts all the same, Cloud does not know which
-accounts have lost their object. Then it deletes none of your application before the next start,
-under whatever old name, and the log says why. This also holds if Cloud refuses a call, for
+If one of your calls throws and your application starts all the same, this container does not know
+which accounts have lost their object. Then it deletes none of your accounts before its next start,
+under whatever old name, and its log says why. This also holds if Cloud refuses a call, for
 example because `scopes` is missing, and if a call is not done when your application is ready.
+
+It holds only for this container. Another one in which all calls succeeded knows all your objects,
+so it deletes the accounts whose object is gone.
 
 ### Lock the objects that you look up
 

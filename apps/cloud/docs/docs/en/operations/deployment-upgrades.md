@@ -406,11 +406,14 @@ Each table is needed for something else:
   An application that takes over its accounts lets them go on entering it. Without the grant,
   it does not start.
 - **`auth.service_account_groups`** exists already and holds the groups of the service
-  accounts. An application needs the grant to delete the accounts from before
-  [whose object is gone](#when-an-application-takes-over-its-accounts). For this it also needs
-  `SELECT`, `UPDATE` and `DELETE` on `auth.service_accounts` and `auth.access`. Without one of
-  these grants, the application starts and works, and those accounts stay. Its log names the
-  table, and it tries again every ten minutes.
+  accounts. An application that takes over its accounts needs the grant only to delete those
+  [whose object is gone](#when-an-application-takes-over-its-accounts), after its start. The same
+  holds for `DELETE` on `auth.service_accounts`. Without one of these two, the application starts
+  and works, and those accounts stay. Its log names the table, and it tries again every 10 minutes.
+
+  The takeover itself needs `SELECT`, `INSERT` and `UPDATE` on `auth.service_accounts`, and
+  `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `auth.access`. Your roles may have these rights from
+  before. If one of them is missing for the takeover, the application does not start.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere
@@ -494,24 +497,35 @@ An account whose object is gone or in the trash is deleted with its keys, as whe
 deletes an object today. This also holds for an account that is disabled, that has no valid key,
 or that an OAuth client uses. [Find these
 accounts](#find-the-keys-of-objects-that-are-gone-or-in-the-trash) before the update, because
-only the backup brings them back. If somebody takes the object out of the trash later, create
-new keys there. An account that was created after the update stays, because its key works.
+only the backup brings them back. **Take an object that you still need out of the trash before the
+update. If it is too late, create new keys there.** An account that was created after the update
+stays, because its key works.
 
 The application deletes them 10 minutes after its start, so this holds up neither its start nor
 another application. As soon as it is ready, a warning in its log says how many accounts of a
 type will end (`accounts`). **If this number cannot be right, stop the application within these
-10 minutes.** Nothing is deleted then. The number is wrong, for example, if a table of the
-application is empty because its data is not restored yet. Find the cause before you start the
-application again: each start warns again and waits another 10 minutes.
+10 minutes, with all its containers.** Nothing is deleted then. The number is wrong, for example,
+if a table of the application is empty because its data is not restored yet. Find the cause before
+you start the application again: each start warns again and waits another 10 minutes.
 
 Right before the deletion, the application looks once more: an account whose object is back by
-then stays, and the next start takes it over. The last line in the log says how many have ended
-(`accounts`) and how many are left (`left`). If something blocks the deletion or a grant is
-missing, the application works all the same, its log says why, and it tries again every 10
-minutes. If one of its takeovers failed and it started all the same, nothing is deleted before
-the next start, and the log says why. A restart does no harm. The audit log has an entry for each account and each valid key
-that ended, with the reason. Histories go on showing the account with the name of its key, or
-as "API key" if it had none or several.
+then stays, and the next start takes it over. An object that comes back while its accounts are
+being deleted can lose them, as if it came back right after. It then works as usual and needs new
+keys.
+
+The last line in the log says how many have ended (`accounts`) and how many are left (`left`). If
+something blocks the deletion or [a grant that only the deletion
+needs](#grant-access-to-separate-database-roles) is missing, the application works all the same.
+Its log says why, and it tries again every 10 minutes. A restart does no harm.
+
+If a takeover failed in one container and this container started all the same, it deletes nothing
+before its next start, and its log says why. Another container of the application in which all
+takeovers succeeded still deletes the accounts whose object is gone. To keep them all, stop all
+containers of the application.
+
+The audit log has an entry for each account and each valid key that ended, with the reason.
+Histories go on showing the account with the name of its key, or as "API key" if it had none,
+several, or an OAuth client.
 
 The application is not ready until it has taken over all its accounts. In our measurements with
 made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred keys, and

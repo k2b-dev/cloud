@@ -21,6 +21,7 @@ import {
 } from "../../../packages/cloud/src/server";
 import { toPgUuidArray } from "../../../packages/cloud/src/services/postgres";
 import { railShortcuts } from "../../../packages/cloud/src/services/rail-shortcuts";
+import { resourceEnded, resourceRestored } from "../../../packages/cloud/src/services/resource-end";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { endMissingAccounts, startEndingServiceAccounts } from "../../../packages/cloud/src/services/service-account-end";
 import {
@@ -460,6 +461,81 @@ suiteFor(
     expect(await signsIn(back.token)).toBe(true);
   });
 
+  test.each([
+    ["one object with more accounts than a package has", [12]],
+    ["objects whose accounts lie on both sides of the border of a package", [6, 6, 6]],
+  ])("%s: an object that comes back in between has all of its old accounts or none", async (_what, sizes) => {
+    const objects: { shelf: Awaited<ReturnType<typeof addShelf>>; accounts: Account[] }[] = [];
+    for (const size of sizes) {
+      const shelf = await addShelf();
+      const accounts: Account[] = [];
+      for (let i = 0; i < size; i++) accounts.push(await addAccount(shelf.oldId));
+      await removeShelf(shelf.id);
+      objects.push({ shelf, accounts });
+    }
+    await startLibrary();
+    // They all come back after the first package, right before the job asks for the second one.
+    let asked = 0;
+    hooks.before = async () => {
+      if (++asked === 2) for (const { shelf } of objects) await addShelf(shelf.id, shelf.oldId);
+    };
+    await pass();
+    const kept = await Promise.all(objects.map(({ accounts }) => existing(accounts)));
+    // Exactly one object ended, with everything.
+    expect(kept.toSorted((a, b) => a - b)).toEqual([0, ...sizes.slice(1)]);
+  });
+
+  test("an object that comes back right after the lookup has lost all of its old accounts, and works with a new one", async () => {
+    const shelf = await addShelf();
+    const accounts = [await addAccount(shelf.oldId), await addAccount(shelf.oldId, { status: "disabled" })];
+    for (const { id } of accounts) await addGrant(shelf.id, id);
+    const ref = { type: "library.shelf", id: shelf.id };
+    let trashed = false;
+    let ending = false;
+    const before: ServiceAccountsBefore = {
+      ...shelvesBefore,
+      objects: async (tx, ids) => {
+        const found = await shelvesBefore.objects(tx, ids);
+        const answer = trashed ? found.map((object) => ({ ...object, id: null })) : found;
+        if (ending) {
+          // Another connection restores it and commits, after the lookup has found nothing.
+          await as(LIBRARY, () =>
+            sql.begin(async (other) => {
+              trashed = false;
+              await resourceRestored(other, ref);
+            }),
+          );
+        }
+        return answer;
+      },
+    };
+    await as(LIBRARY, () =>
+      sql.begin(async (tx) => {
+        trashed = true;
+        await resourceEnded(tx, ref);
+      }),
+    );
+    await startLibrary(before);
+    ending = true;
+    await pass();
+    ending = false;
+
+    expect(trashed).toBe(false);
+    expect(await sql`SELECT 1 FROM auth.ended_resources WHERE id = ${shelf.id}`).toHaveLength(0);
+    expect(await existing(accounts)).toBe(0);
+    const ids = toPgUuidArray(accounts.map(({ id }) => id));
+    expect(await sql`SELECT 1 FROM auth.service_account_credentials WHERE service_account_id = ANY(${ids}::uuid[])`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM auth.access WHERE service_account_id = ANY(${ids}::uuid[])`).toHaveLength(0);
+    expect(await sql`SELECT 1 FROM library_access WHERE shelf_id = ${shelf.id}`).toHaveLength(0);
+    for (const { token } of accounts) expect(await signsIn(token)).toBe(false);
+
+    const added = await addDeclared("shelf", shelf.id);
+    expect(await signsIn(added.token)).toBe(true);
+    await startLibrary(before);
+    expect(left).toEqual([]);
+    expect(await signsIn(added.token)).toBe(true);
+  });
+
   describe("two types that had the same name before", () => {
     /** The drawers that are there, by their old id. */
     const drawers = new Map<string, string>();
@@ -556,7 +632,7 @@ suiteFor(
           expect(await logged(async () => startEndingServiceAccounts()())).toEqual([
             [
               expect.stringMatching(
-                /the takeover of library\.drawer failed: Without grants name the scopes.* None of them ends before the next start$/,
+                /the takeover of library\.drawer failed: Without grants name the scopes.* This container ends none of them before its next start\. Another container .* can still end them$/,
               ),
               { app: LIBRARY },
             ],
@@ -808,6 +884,50 @@ suiteFor(
     await until(async () => (await existing(accounts)) === 0);
     await stop();
   }, 30_000);
+
+  test("a stop during the pause after a blocked attempt starts no new one", async () => {
+    const accounts = await addMissing(3);
+    await startLibrary();
+    let asked = 0;
+    hooks.before = () => void asked++;
+    const people = await sql.reserve();
+    await people`BEGIN`;
+    await people`LOCK TABLE auth.service_account_groups IN SHARE MODE`;
+    const pausing = Promise.withResolvers<void>();
+    const { sleep } = Bun;
+    const spy = spyOn(Bun, "sleep").mockImplementation((ms) => {
+      if (ms === 500) pausing.resolve();
+      return sleep(ms);
+    });
+    try {
+      const stop = startEndingServiceAccounts(20);
+      await pausing.promise;
+      const stopping = stop();
+      // Nothing blocks the next attempt any more.
+      await people`COMMIT`;
+      await stopping;
+    } finally {
+      spy.mockRestore();
+      people.release();
+    }
+    expect(asked).toBe(1);
+    expect(await existing(accounts)).toBe(3);
+  });
+
+  test("a stop while the application looks its objects up deletes nothing any more", async () => {
+    const accounts = await addMissing(3);
+    await startLibrary();
+    let stopping: Promise<void> | undefined;
+    const stop = startEndingServiceAccounts(20);
+    const asked = Promise.withResolvers<void>();
+    hooks.before = () => {
+      stopping = stop();
+      asked.resolve();
+    };
+    await asked.promise;
+    await stopping;
+    expect(await existing(accounts)).toBe(3);
+  });
 
   describe.each(["of this release", "of an older Core"])(
     "beside people who change access, with the trigger of the app bar %s",

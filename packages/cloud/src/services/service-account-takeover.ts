@@ -138,7 +138,7 @@ export const takeovers: Takeover[] = [];
 /**
  * Why nobody knows which accounts of this application have lost their object. The lookup of one type does not know the
  * objects of another, and an application can start although a takeover failed. So a single one that is not done is enough,
- * and then no account of this application may end.
+ * and then this process ends no account of the application. It says nothing about another process, which knows its own.
  */
 export const whyUnknown = (appId: string): string | undefined => {
   const open = takeovers.find((takeover) => takeover.appId === appId && !takeover.missing);
@@ -608,7 +608,7 @@ const takeOver = async (source: Source): Promise<MissingAccount[]> => {
  * Accounts from before the conversion whose object is gone or in the trash end with their keys, as when an object is
  * deleted. That happens after the start, so it never holds up the application, see `startEndingServiceAccounts()`. An
  * account that was created since the conversion stays, because its key works. If this function throws and the application
- * starts all the same, no account of the application ends before the next start.
+ * starts all the same, this process ends no account of the application before its next start. Another one still can.
  */
 export const takeOverServiceAccounts = async <const Definitions extends Pick<CapabilityDefinitions, "types">>(
   capabilities: Definitions,

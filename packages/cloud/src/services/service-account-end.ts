@@ -27,7 +27,7 @@ import {
   withBelongings,
 } from "./service-account-takeover";
 
-/** Whoever changes access waits while a package deletes its accounts, so each one is short. */
+/** Whoever changes access waits while a package deletes its accounts, so each one is short. Only an object with more is longer. */
 const ACCOUNTS_PER_PACKAGE = 10;
 /**
  * The shortest limit that PostgreSQL has. If anything is locked, the package gives up and starts again later. A deletion
@@ -54,8 +54,21 @@ const MINUTES = PASS_EVERY_MS / 60_000;
 const WHY = "The object no longer exists";
 const log = logger("service-account-end");
 
+/** Whole objects: one that comes back between two packages has lost all of its old accounts or none, never a part. */
+const packagesOf = (accounts: readonly MissingAccount[]): MissingAccount[][] => {
+  const packages: MissingAccount[][] = [];
+  for (const ofObject of Map.groupBy(accounts, (account) => account.object_before).values()) {
+    const last = packages.at(-1);
+    if (last && last.length + ofObject.length <= ACCOUNTS_PER_PACKAGE) last.push(...ofObject);
+    else packages.push([...ofObject]);
+  }
+  return packages;
+};
+
 /**
  * Deletes these accounts if their object is still missing, everything in one transaction. Returns how many it deleted.
+ *
+ * An object that comes back after the lookup and before the commit loses these accounts, as if it came back right after.
  *
  * It names every account by its id and never uses `resourceEnded()`: another object can have the old reference today, with
  * accounts of its own.
@@ -65,6 +78,7 @@ const endPackage = async (
   { takeover }: AccountsWithoutObject,
   attempt: Attempt,
   accounts: readonly MissingAccount[],
+  stopped: () => boolean,
 ): Promise<number> => {
   await requireReadCommitted(tx, "The end of service accounts");
   await tx`SELECT set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true),
@@ -88,7 +102,10 @@ const endPackage = async (
         ${toPgTextArray(missing.map((account) => account.object_before))}::text[]) read(id, object))
     ORDER BY a.id FOR UPDATE OF a NOWAIT`;
   if (!locked.length) return 0;
-  // An application can take over another type at any time. It cannot take over these accounts any more, because they are locked.
+  // Somebody can have stopped the application since the lookup began.
+  if (stopped()) throw new Error("the application is stopping");
+  // This process can take over another type at any time. Nobody can take over these accounts any more, because they are locked.
+  // Another process of the application knows its own takeovers, so it can delete although one failed here.
   const why = whyUnknown(takeover.appId);
   if (why) throw new Error(why);
   const ending = (await withBelongings(tx, locked)).map((account) => ({ ...account, name: nameOf(account) }));
@@ -129,10 +146,12 @@ const runPackage = async (
   for (let left = ATTEMPTS; ; left--) {
     const attempt: Attempt = {};
     try {
-      return { ended: await sql.begin((tx) => endPackage(tx, task, attempt, accounts)) };
+      return { ended: await sql.begin((tx) => endPackage(tx, task, attempt, accounts, stopped)) };
     } catch (error) {
-      if (!isBlocked(error) || left <= 1 || stopped()) return { whyNot: textOf(attempt, error) };
-      await Bun.sleep(PAUSE_MS);
+      const again = isBlocked(error) && left > 1 && !stopped();
+      if (again) await Bun.sleep(PAUSE_MS);
+      // Somebody can have stopped the application during the pause.
+      if (!again || stopped()) return { whyNot: textOf(attempt, error) };
     }
   }
 };
@@ -143,16 +162,16 @@ const endAccounts = async (task: AccountsWithoutObject, stopped: () => boolean):
   const started = performance.now();
   let ended = 0;
   let next = 0;
+  const packages = packagesOf(task.accounts);
   const failures: { accounts: MissingAccount[]; whyNot: string }[] = [];
-  while (next < task.accounts.length && failures.length < FAILURES_PER_PASS && !stopped()) {
-    const accounts = task.accounts.slice(next, next + ACCOUNTS_PER_PACKAGE);
-    next += accounts.length;
+  while (next < packages.length && failures.length < FAILURES_PER_PASS && !stopped()) {
+    const accounts = packages[next++]!;
     const done = await runPackage(task, accounts, stopped);
     if ("whyNot" in done) failures.push({ accounts, whyNot: done.whyNot });
     else ended += done.ended;
   }
   // Those that failed come last, so they do not keep the others from ending.
-  const left = [...task.accounts.slice(next), ...failures.flatMap((failed) => failed.accounts)];
+  const left = [...packages.slice(next).flat(), ...failures.flatMap((failed) => failed.accounts)];
   const whyNot = failures[0]?.whyNot;
   // Whoever stops the application knows why it did not finish.
   if (whyNot && !stopped())
@@ -193,7 +212,7 @@ export const startEndingServiceAccounts = (passEveryMs = PASS_EVERY_MS): (() => 
     const why = whyUnknown(appId);
     if (why)
       log.warn(
-        `Cloud cannot say which service accounts from before have lost their object, because ${why}. None of them ends before the next start`,
+        `Cloud cannot say which service accounts from before have lost their object, because ${why}. This container ends none of them before its next start. Another container of the application can still end them`,
         { app: appId },
       );
   }

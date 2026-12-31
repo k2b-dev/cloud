@@ -1492,7 +1492,7 @@ suiteFor(
     };
     const WAITING = expect.stringMatching(/no longer exists\. They end with their keys in 10 minutes/);
     const unknownBecause = (why: string) => [
-      `Cloud cannot say which service accounts from before have lost their object, because the takeover of ${why}. None of them ends before the next start`,
+      `Cloud cannot say which service accounts from before have lost their object, because the takeover of ${why}. This container ends none of them before its next start. Another container of the application can still end them`,
       { app: LIBRARY },
     ];
     const key = { keys: { Import: { scopes: ["write"] } } };
