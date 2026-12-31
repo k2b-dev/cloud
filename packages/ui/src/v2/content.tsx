@@ -2805,19 +2805,27 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const visibleItems = createMemo(() => windowed.indices().map((index) => items()[index]!));
   // The cells of the rows in the window are made here, before the columns are drawn, so their widths know in the server's
   // picture too which of them hold two texts.
-  const windowCells = mapArray(
-    () => (virtualized() && (!loading() || retainingRows()) ? visibleItems().filter((item) => "row" in item) : []),
-    (item) => ({ item, cells: cellsFor(createMemo(() => item.row)) }),
+  const windowCells = createMemo(
+    mapArray(
+      () => (virtualized() && (!loading() || retainingRows()) ? visibleItems().filter((item) => "row" in item) : []),
+      (item) => ({ item, cells: cellsFor(createMemo(() => item.row)) }),
+    ),
   );
-  const cellsInWindow = createMemo(() => new Map<TableItem<T>, () => CellValue[]>(windowCells().map(({ item, cells }) => [item, cells])));
+  /**
+   * The cells of a row that the window draws. A row and its cells come and go with the same window, so a row asks once and
+   * does not follow the window: else every row in view would work again at each scroll step (#7645).
+   */
+  const cellsInWindow = (item: TableItem<T>) => untrack(windowCells).find((drawn) => drawn.item === item)?.cells;
   // The columns that hold two texts, as the first rows show it. It stays so while the columns stay: another order, a filter
-  // or a later row moves no column.
+  // or a later row moves no column. Only a table that can stand them beside each other asks, and only until a row has them.
   const pairs = createMemo<{ of: string; at: ReadonlySet<number> }>(
     (known) => {
+      if (!pairable()) return known;
       const of = JSON.stringify(columns().map((column) => column.id ?? column.title));
       if (known.at.size > 0 && known.of === of) return known;
-      const rows = virtualized() ? [...cellsInWindow().values()].map((cells) => cells()) : [...values().values()];
-      return { of, at: new Set(rows.flatMap((row) => row.flatMap((value, index) => (isPair(value) ? [index] : [])))) };
+      const rows = virtualized() ? windowCells().map(({ cells }) => cells()) : [...values().values()];
+      const at = new Set(rows.flatMap((row) => row.flatMap((value, index) => (isPair(value) ? [index] : []))));
+      return at.size === 0 && known.at.size === 0 ? known : { of, at };
     },
     { of: "", at: new Set() },
   );
@@ -3376,19 +3384,27 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     inTree = false,
     nameId?: () => string | undefined,
   ) => {
-    const lines = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
+    const { first, second } = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
     // two texts stand in one place of their own, which decides how they stand to each other, as beside a lead
     const pair = () => isPair(value());
+    // one question for the place and the second text: a table asks it in every cell that scrolls into view
     if (!column.mark && !column.avatar)
       return (
-        <Show when={pair()} fallback={lines}>
+        <Show when={pair()} fallback={first}>
           <span class="k2-cell-lead">
             <span class="k2-cell-lines" data-pair="" data-k2-tip="">
-              {lines}
+              {first}
+              {second()}
             </span>
           </span>
         </Show>
       );
+    const lines = (
+      <>
+        {first}
+        <Show when={pair()}>{second()}</Show>
+      </>
+    );
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
     const mark = createMemo(() => column.mark?.(row()));
     const person = createMemo(() => column.avatar?.(row()));
@@ -3447,14 +3463,6 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         );
       return shown;
     };
-    const first = (content: () => JSX.Element) =>
-      line(() => (
-        <Show when={target() !== undefined} fallback={content()}>
-          <RowOpen href={target()?.href} onNavigate={target()?.onNavigate} onOpen={target()?.onOpen} rowFocus={inTree} deeds={deeds}>
-            {content()}
-          </RowOpen>
-        </Show>
-      ));
     const firstValue = () => {
       const current = value();
       return isPair(current) ? current.lines[0] : current;
@@ -3463,12 +3471,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       const current = value();
       return isPair(current) ? current.lines[1] : undefined;
     };
-    return (
-      <>
-        {first(firstValue)}
-        <Show when={isPair(value())}>{line(secondValue, true)}</Show>
-      </>
-    );
+    return {
+      first: line(() => (
+        <Show when={target() !== undefined} fallback={firstValue()}>
+          <RowOpen href={target()?.href} onNavigate={target()?.onNavigate} onOpen={target()?.onOpen} rowFocus={inTree} deeds={deeds}>
+            {firstValue()}
+          </RowOpen>
+        </Show>
+      )),
+      second: () => line(secondValue, true),
+    };
   };
 
   // Both the first load and later grouped loads use the same cell skeletons.
@@ -3919,7 +3931,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         // cell computations and read the current mode's cache without retaining the initial choice.
                         // A row on its way out of the window keeps the cells it had.
                         const rowCells = createMemo<() => CellValue[]>((before) =>
-                          virtualized() ? (cellsInWindow().get(item) ?? before ?? cellsFor(current)) : () => values().get(item)!,
+                          virtualized() ? (cellsInWindow(item) ?? before ?? cellsFor(current)) : () => values().get(item)!,
                         );
                         const rowKey = key(current(), item.index);
                         // in a tree: the row's place now, read by its key (the element stays while the row stays)
