@@ -1,6 +1,6 @@
 /**
- * The hint of a cell with two texts: both in full, separated, while one of them is cut or has no room at all. Measured when
- * the pointer comes, so a long table pays nothing for it.
+ * The tip of a cell with two texts: both in full, separated, while one of them is cut or has no room at all, else no words,
+ * which opens no tip. Measured when the pointer comes, so a long table pays nothing for it.
  */
 export function hintPair(cell: HTMLElement) {
   const texts = [...cell.children].filter((text): text is HTMLElement => text instanceof HTMLElement);
@@ -12,10 +12,7 @@ export function hintPair(cell: HTMLElement) {
     second !== undefined &&
     getComputedStyle(cell).display === "flex" &&
     second.getBoundingClientRect().top >= first.getBoundingClientRect().bottom;
-  if (gone || texts.some((text) => cut(text) || [...text.querySelectorAll<HTMLElement>(".k2-row-open, .k2-text")].some(cut)))
-    cell.dataset.k2Tip = texts
-      .map((text) => text.textContent?.trim())
-      .filter(Boolean)
-      .join(" · ");
-  else delete cell.dataset.k2Tip;
+  const hidden = gone || texts.some((text) => cut(text) || [...text.querySelectorAll<HTMLElement>(".k2-row-open, .k2-text")].some(cut));
+  const words = texts.map((text) => text.textContent?.trim()).filter(Boolean);
+  cell.dataset.k2Tip = hidden ? words.join(" · ") : "";
 }

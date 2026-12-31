@@ -2598,7 +2598,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     () => (virtualized() ? scroller() : undefined),
     () => pairRule(),
   );
-  // a cut text of two shows in full under the pointer (pair-hint.ts): the listener of all tips serves it
+  // a cut text of two shows in full under the pointer: the tip finds the words (pair-hint.ts)
   createEffect(() => lines() === "2" && tipText());
   /** The table was not seen yet: the server's picture has to fit both forms. */
   const eitherForm = () => pairable() && beside() === undefined;
@@ -3337,7 +3337,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       return (
         <Show when={pair()} fallback={lines}>
           <span class="k2-cell-lead">
-            <span class="k2-cell-lines" data-pair="">
+            <span class="k2-cell-lines" data-pair="" data-k2-tip="">
               {lines}
             </span>
           </span>
@@ -3358,7 +3358,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           <Show when={mark()} fallback={<Show when={person()}>{(person) => <Avatar {...person()} decorative={named()} />}</Show>}>
             {(mark) => <Mark {...mark()} />}
           </Show>
-          <span class="k2-cell-lines" data-pair={pair() ? "" : undefined}>
+          <span class="k2-cell-lines" data-pair={pair() ? "" : undefined} data-k2-tip={pair() ? "" : undefined}>
             {lines}
           </span>
         </span>

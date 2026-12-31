@@ -3,6 +3,7 @@ import { render } from "solid-js/web";
 import { watchGone } from "../internal/watch-gone";
 import { hasTip, useTip } from "./behavior/tip";
 import { PageLayer } from "./page-layer";
+import { hintPair } from "./pair-hint";
 
 /** How long the pointer rests on a symbol before it says its name; a neighbour says it at once while one is open. */
 const DELAY = 500;
@@ -227,6 +228,17 @@ const takeHint = (element: HTMLElement) => {
 // a screen that changes the hint later ("Show details" to "Hide details") writes a `title` again
 let hints: MutationObserver | undefined;
 
+/**
+ * What has a tip at or around `element`. A cell with two texts gets its words now, as they depend on its room; with none
+ * of its own it leaves the tip to what stands around it, such as a cell that says how to edit it.
+ */
+const tipAt = (element: HTMLElement): HTMLElement | null => {
+  const found = element.closest<HTMLElement>("[data-k2-tip]");
+  if (!found?.matches(".k2-cell-lines[data-pair]")) return found;
+  hintPair(found);
+  return found.dataset.k2Tip ? found : (found.parentElement?.closest<HTMLElement>("[data-k2-tip]") ?? found);
+};
+
 /** The control at or around `element` that has a tip; a symbol with only the browser's hint gets one. */
 const tipped = (element: HTMLElement): HTMLElement | null => {
   if (!element.hasAttribute("data-k2-tip") && element.title && !showsWords(element)) {
@@ -236,7 +248,7 @@ const tipped = (element: HTMLElement): HTMLElement | null => {
     });
     hints.observe(element, { attributeFilter: ["title"] });
   }
-  return element.closest<HTMLElement>("[data-k2-tip]");
+  return tipAt(element);
 };
 
 /**
@@ -245,19 +257,19 @@ const tipped = (element: HTMLElement): HTMLElement | null => {
  */
 export const aimTip = (element: HTMLElement) =>
   untrack(() => {
-    const control = element.closest<HTMLElement>("[data-k2-tip]");
-    if (control) mounted()?.aim(control);
+    const found = tipAt(element);
+    if (found) mounted()?.aim(found);
     // a control that brings its own tip drops its `title` as the pointer enters: only what is still there after that counts
-    if (control !== element) setTimeout(() => element.title && tipped(element) === element && wakeTip(element));
+    if (found !== element) setTimeout(() => element.title && tipped(element) === element && wakeTip(element));
   });
 
 /** The pointer or the focus entered this control while the tip was loading. */
 export const wakeTip = (element: HTMLElement) => {
-  const control = tipped(element);
-  const layer = control && mounted();
-  if (!layer || hasTip(control)) return;
-  layer.aim(control);
-  if (control.matches(":focus-visible")) layer.open(control);
+  const found = tipped(element);
+  const layer = found && mounted();
+  if (!layer || hasTip(found)) return;
+  layer.aim(found);
+  if (found.matches(":focus-visible")) layer.open(found);
   // the browser told it before the tip listened: say it again to the control alone, so the delay runs from here
-  else if (control.matches(":hover")) control.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+  else if (found.matches(":hover")) found.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
 };

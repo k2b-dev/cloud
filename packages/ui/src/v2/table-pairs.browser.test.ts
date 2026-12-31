@@ -274,10 +274,11 @@ test("the second text is cut first and then leaves, the hint shows both in full 
     await place(page, 1112);
     const cell = page.locator('table[aria-label="room"] tbody tr:nth-child(3) td:nth-child(2)');
     const pair = cell.locator(".k2-cell-lines");
-    const hint = async () => {
+    /** The pointer comes, and the tip has these words, or none. */
+    const hint = async (words: string) => {
       await page.mouse.move(2, 690);
       await hoverInPlace(pair, { x: 20, y: 14 });
-      return pair.getAttribute("data-k2-tip");
+      await cell.locator(`.k2-cell-lines[data-k2-tip="${words}"]`).waitFor();
     };
     const words = "Alexandra Countess of Hohenstein-Wittelsbach";
     const set = (first: string, second: string) =>
@@ -289,21 +290,21 @@ test("the second text is cut first and then leaves, the hint shows both in full 
         [first, second],
       );
     const look = async () => (await texts(page, "room", 2))[2]!;
-    await set("Mia", "Sales");
-    expect(await hint()).toBeNull();
     // the first stays whole while the second gives way
     await set("Mia Muster", "People, training and development of the whole company");
     await settled(page);
     let now = await look();
     expect([now.first?.cut, now.second?.cut]).toEqual([false, true]);
-    expect(await hint()).toBe("Mia Muster · People, training and development of the whole company");
+    await hint("Mia Muster · People, training and development of the whole company");
+    await set("Mia", "Sales");
+    await hint("");
     // nothing of the second is left before the first is cut
     await set(words, "Sales");
     await settled(page);
     now = await look();
     expect(now.first?.cut).toBe(true);
     expect((now.second?.top ?? 0) >= now.own.bottom).toBe(true);
-    expect(await hint()).toBe(`${words} · Sales`);
+    await hint(`${words} · Sales`);
     // never a single letter with "…": what stays of the second text is at least 48 px, or all of it
     await settled(page);
     const narrow = await pair.evaluate((element) => {
@@ -323,7 +324,7 @@ test("the second text is cut first and then leaves, the hint shows both in full 
     expect(Math.min(...narrow)).toBeGreaterThanOrEqual(47.9);
     // the tip itself opens
     await set(words, "Sales");
-    await hint();
+    await hint(`${words} · Sales`);
     await page.locator(".k2-tip").getByText(`${words} · Sales`).waitFor();
   }));
 
