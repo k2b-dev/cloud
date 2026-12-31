@@ -89,7 +89,8 @@ export function persistTableLayout(key: string, next: TableLayoutValue): boolean
   }
 }
 
-function breakpoint<T>({ from, drop }: LayoutColumn<T>) {
+/** The width below which a column leaves; 0 for one that stays. */
+export function breakpoint({ from, drop }: { from?: number; drop?: boolean }) {
   return Math.max(drop ? 480 : 0, from !== undefined && Number.isFinite(from) ? from : 0);
 }
 

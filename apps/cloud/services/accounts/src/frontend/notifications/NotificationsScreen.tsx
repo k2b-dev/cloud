@@ -252,12 +252,12 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                     },
                     {
                       title: t().status,
-                      width: { min: 140, default: 150 },
+                      width: { min: 140, default: 158 },
                       cell: (row) => batchChip(row.status, batchStatusLabel(t(), row.status)),
                     },
                     {
                       title: t().sent,
-                      width: { min: 170, default: 200 },
+                      width: { min: 160, default: 168 },
                       // how far the delivery got: sent of the deliverable recipients, as a bar
                       cell: (row) => (
                         <Progress value={row.sentCount} of={row.deliverableCount} label={`${row.sent} / ${row.deliverable}`} />
@@ -266,12 +266,12 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                     },
                     {
                       title: t().errors,
-                      width: { min: 80, default: 90 },
+                      width: { min: 64, default: 70 },
                       align: "end",
                       cell: (row) => (row.hasErrors ? <Text tone="bad">{row.errors}</Text> : row.errors),
                       drop: true,
                     },
-                    { title: t().created, cell: (row) => row.created, drop: true },
+                    { title: t().created, width: { min: 140, default: 170 }, cell: (row) => row.created, drop: true },
                   ] satisfies Column<BatchRow>[]
                 )
                   // beside the open form the list keeps what tells the batches apart; the rest is a press away

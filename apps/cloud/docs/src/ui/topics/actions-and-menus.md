@@ -202,9 +202,11 @@ Keep the one main action outside the menu. Name what each entry does, and put a 
 
 - **Entries that take time:** return the Promise from `onClick`. The menu stays open and the entry shows its progress until the call ends.
 - **A choice:** use a section with `choice` and `onChoose`. Set `title: ""` when the options explain themselves.
-- **A value set in a submenu:** show it with `current` at the end of the entry. It takes the place of `meta`.
+- **A value set in a submenu:** show it with `current` at the end of the entry. It takes the place of `meta`. Where the entry has too little room, the value is cut before the name of the entry.
 - **A calendar or another panel:** `panel: menuPanel((close) => …)` opens it as the next step, and Escape leads back to the menu. Call `close` when the person has chosen.
 - **Colours:** `color` shows the data colour of a thing, such as a calendar. `accent` sets one entry apart, such as an action of the assistant; use it once per menu at most.
+- **A filter:** on a menu without words, `marked` draws the small mark that a filter has while it narrows a list. Set it while the choice differs from the usual one, and say the same in the `label` or in an entry such as “Restore default”.
+- **Nothing moves under an open menu:** `onOpenChange` tells you when it opens and closes. Hold back a warning above its button until it closes.
 - **A wide menu:** set `submenuBelow: true` on an entry in the last row so its submenu opens below instead of beside it.
 - **Phone:** the menu is a sheet from the bottom, and a submenu is its next step.
 

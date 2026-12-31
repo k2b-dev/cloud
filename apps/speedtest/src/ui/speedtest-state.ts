@@ -55,6 +55,8 @@ export function createSpeedtest(props: SpeedtestProps) {
   const [json, setJson] = createSignal(false);
   const [copyFailed, setCopyFailed] = createSignal(false);
   let controller: AbortController | undefined;
+  /** The server draws the start before the page's code runs, and a click then would be lost: it waits for the code. */
+  const [alive, setAlive] = createSignal(false);
   /** The server refused the test before it began: its reason is only the wait. A failed measurement keeps its own. */
   let refused = false;
   let phaseStart = 0;
@@ -281,6 +283,7 @@ export function createSpeedtest(props: SpeedtestProps) {
     }
   };
   onMount(() => {
+    setAlive(true);
     const updateOnline = () => {
       setOnline(navigator.onLine);
       if (!navigator.onLine && running()) stop();
@@ -330,6 +333,7 @@ export function createSpeedtest(props: SpeedtestProps) {
     setJson,
     copyFailed,
     setCopyFailed,
+    alive,
     done,
     running,
     limited,

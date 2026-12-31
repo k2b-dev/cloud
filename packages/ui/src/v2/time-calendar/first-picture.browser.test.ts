@@ -59,7 +59,7 @@ const picture = () => {
 };
 
 type Size = { width: number; height: number; touch?: boolean };
-type Case = Size & Pick<CalendarScene, "date" | "from" | "load" | "steps" | "views"> & { step: TimeCalendarStep };
+type Case = Size & Pick<CalendarScene, "chooser" | "date" | "from" | "load" | "locale" | "steps" | "views"> & { step: TimeCalendarStep };
 
 /** Opens every page and compares what stands there before the scripts start with what stands there afterwards. */
 const sameBeforeAndAfter = async (cases: readonly Case[]) => {
@@ -146,6 +146,24 @@ test("also a very low page, a tablet for fingers and an application with other s
     { ...size, step: "month" as const, date, steps: ["month"] as const },
   ]);
   await sameBeforeAndAfter([...low, ...band, ...fingers, ...others]);
+}, 120_000);
+
+test("a control of the page has its final place in the first picture, beside the longest titles and down to 320 px", async () => {
+  // 720 and 320 px are 1440 and 640 px at 200 %.
+  const sizes: Size[] = [1440, 1160, 1024, 960, 720, 640, 559, 390, 320].map((width) => ({ width, height: 900 }));
+  const places = [
+    // The month with the longest name, and a week from one year to the next.
+    { step: "month", date: "2027-09-15" },
+    { step: "week", date: "2026-12-30" },
+    { step: "list", date: "2027-09-15" },
+  ] as const;
+  await sameBeforeAndAfter(
+    sizes.flatMap((size) =>
+      (["de", "en"] as const).flatMap((locale) =>
+        places.map((place) => ({ ...size, ...place, locale, chooser: place.step === "week" ? [] : ["Laden"] })),
+      ),
+    ),
+  );
 }, 120_000);
 
 test("weeks that a low page cuts off count neither as today nor as days that failed to load", async () => {

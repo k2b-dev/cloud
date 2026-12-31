@@ -43,6 +43,7 @@ const allowed: Record<string, number> = {
   "internal/state-drawings.ts": 1_727, // 1,381 B with the motif of an unchosen detail, shared with the standalone Balance Flow frame
   "internal/state-action.tsx": 970, // 776 B
   "internal/state-sentence.tsx": 290, // 232 B: it keeps the mark after the action beside it, measured 23.12.2026
+  "internal/after-press.ts": 605, // 484 B: when a press is over, so a list stands still during it, shared with the lists of Chat, measured 31.12.2026
   "internal/last-touch.ts": 285, // 228 B: whether a finger opened a list, shared with the v1 `Select`, measured 24.12.2026
   "internal/typed-validity.ts": 1_123, // 898 B: a typed field says that it refuses its text, and `createTypedFields` asks all of them what they still hold, measured 24.12.2026
   "internal/live-region.ts": 1_319, // 1,055 B for the shared, document-local live regions
@@ -380,7 +381,6 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
         "surfaces/person-color.ts",
         "v2/board.tsx",
         "v2/behavior/board.tsx",
-        "v2/behavior/table-grip.ts",
         "v2/behavior/virtual.ts",
         "v2/virtual-list.tsx",
         "v2/virtual-messages.ts",

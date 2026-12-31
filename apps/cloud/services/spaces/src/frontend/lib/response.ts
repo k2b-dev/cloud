@@ -54,6 +54,8 @@ export class AlreadyThereError extends Error {
 /** What to throw for a refused create. */
 export const readCreateError = async (response: Answer, failed: string): Promise<Error> => {
   const refusal = await readRefusal(response, failed);
+  // Only an event of a series is created against something that was read.
+  if (refusal.code === "RECURRENCE_CONFLICT") return new ChangedMeanwhileError(refusal.message, refusal.code);
   const code = SPENT_KEYS.find((known) => known === refusal.code);
   return code ? new SpentKeyError(refusal.message, code) : new Error(refusal.message);
 };
