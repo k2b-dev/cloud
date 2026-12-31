@@ -243,7 +243,9 @@ const open = async (query: string, options: Options = {}) => {
     if (url.pathname === "/me/activity") {
       asked.push(url.search);
       if (request.resourceType() !== "document") await gate?.promise;
-      const response = await pages.request(url.href, { headers: await request.allHeaders() });
+      // WebKit does not name its cookies on a request that a test answers
+      const cookie = (await context.cookies(SHELL_ORIGIN)).map(({ name, value }) => `${name}=${value}`).join("; ");
+      const response = await pages.request(url.href, { headers: { ...(await request.allHeaders()), cookie } });
       return route.fulfill({
         status: response.status,
         headers: Object.fromEntries(response.headers),
@@ -331,20 +333,35 @@ const arrived = async (page: Page, query: string) => {
   await settled(page);
 };
 const press = (target: Locator, view: View) => (view === phone ? target.tap() : target.click());
+/** Waits until `target` has the focus: the page puts it there once the new entries stand. */
+const focused = async (page: Page, target: Locator) => {
+  const element = await target.elementHandle();
+  await page.waitForFunction((wanted) => wanted === document.activeElement, element);
+};
+/** Whether the number `name` shows that it filters the list. */
+const ring = (page: Page, name: string) =>
+  button(page, name).evaluate((element) => getComputedStyle(element.closest("[data-problem]")!).boxShadow !== "none");
+const inSight = (target: Locator) =>
+  target.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    return box.top > 0 && box.bottom <= innerHeight;
+  });
 /** The words of the page's column, as a person reads them. */
 const words = async (page: Page) => (await main(page).innerText()).replace(/\s+/g, " ");
 
 describe.if(Boolean(shots))("pictures", () => {
   test("the activity in every state", async () => {
-    const scenes: { name: string; query: string; empty?: boolean; broken?: boolean; dark?: boolean }[] = [
+    const scenes: { name: string; query: string; empty?: boolean; broken?: boolean; loading?: boolean; end?: boolean; dark?: boolean }[] = [
       { name: "history", query: "?kind=sign-ins&activityDays=90" },
       { name: "history-entry", query: `?kind=sign-ins&entry=${allEvents[5]!.id}` },
       { name: "history-gone", query: "?kind=sign-ins&entry=1" },
       { name: "history-denied", query: "?kind=sign-ins&outcome=denied" },
+      { name: "history-end", query: "?kind=sign-ins&activityDays=90", end: true },
       { name: "history-page-2", query: "?kind=sign-ins&activityDays=90&page=2" },
       { name: "history-no-match", query: "?kind=sign-ins&find=xyz" },
       { name: "history-empty", query: "?kind=sign-ins&activityDays=7", empty: true },
       { name: "history-error", query: "?kind=sign-ins", broken: true },
+      { name: "history-loading", query: "?kind=sign-ins&activityDays=90", loading: true },
       { name: "notifications", query: "?kind=deliveries" },
       { name: "notifications-failed", query: "?kind=deliveries&status=failed" },
       { name: "notifications-entry", query: `?kind=deliveries&entry=${allDeliveries[4]!.id}` },
@@ -361,8 +378,16 @@ describe.if(Boolean(shots))("pictures", () => {
         });
         if (!opened) continue;
         try {
+          if (scene.loading) {
+            gate = Promise.withResolvers();
+            await button(opened.page, texts.en.denied).click();
+            await main(opened.page).locator('[aria-busy="true"]').first().waitFor({ state: "attached" });
+          }
+          if (scene.end) await main(opened.page).getByRole("link", { name: texts.en.older }).scrollIntoViewIfNeeded();
           await opened.page.screenshot({ path: join(shots!, `${scene.name}-${view.width}.png`) });
         } finally {
+          gate?.resolve();
+          gate = undefined;
           await opened.close();
         }
       }
@@ -420,24 +445,25 @@ describe("every address of before opens its tab, its filter and its entry", () =
       says: /The delivery service reported an error/,
     },
   ];
-  test("in the first picture and on the running page", async () => {
-    const { page, errors, close } = await open("");
-    try {
-      const wrong: string[] = [];
-      for (const { query, tab, shown, says } of cases) {
-        await page.goto(`${SHELL_ORIGIN}/me/activity${query}`);
-        await alive(page);
-        const found = { tab: await openTab(page), shown: await entries(page), says: !says || says.test(await words(page)) };
-        if (!Bun.deepEquals(found, { tab: [tab], shown, says: true })) wrong.push(`${query}: ${JSON.stringify(found)}`);
-        // the tab of the approvals counts them on every tab
-        if ((await tabs(page)[2]!.innerText()).replace(/\s+/g, " ") !== "Approvals 2") wrong.push(`${query}: no count of the approvals`);
+  for (const opened of texts.en.tabs)
+    test(opened, async () => {
+      const { page, errors, close } = await open("");
+      try {
+        const wrong: string[] = [];
+        for (const { query, tab, shown, says } of cases.filter((entry) => entry.tab === opened)) {
+          await page.goto(`${SHELL_ORIGIN}/me/activity${query}`);
+          await alive(page);
+          const found = { tab: await openTab(page), shown: await entries(page), says: !says || says.test(await words(page)) };
+          if (!Bun.deepEquals(found, { tab: [tab], shown, says: true })) wrong.push(`${query}: ${JSON.stringify(found)}`);
+          // the tab of the approvals counts them on every tab
+          if ((await tabs(page)[2]!.innerText()).replace(/\s+/g, " ") !== "Approvals 2") wrong.push(`${query}: no count of the approvals`);
+        }
+        expect(wrong).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
       }
-      expect(wrong).toEqual([]);
-      expect(errors).toEqual([]);
-    } finally {
-      await close();
-    }
-  });
+    });
 });
 
 for (const view of [desktop, phone])
@@ -459,8 +485,10 @@ for (const view of [desktop, phone])
           expect(await button(page, t.denied).getAttribute("aria-pressed")).toBe(String(outcome === "denied"));
           expect(await button(page, t.failed).getAttribute("aria-pressed")).toBe(String(outcome === "failed"));
           expect(await entries(page)).toEqual(ids(within(30).filter((entry) => entry.outcome === outcome)));
+          // a ring shows which number is on
+          expect([await ring(page, t.denied), await ring(page, t.failed)]).toEqual([outcome === "denied", outcome === "failed"]);
           // the keyboard goes on from the number
-          expect(await button(page, name).evaluate((element) => element === document.activeElement)).toBe(true);
+          await focused(page, button(page, name));
           if (view === desktop) await page.keyboard.press("Enter");
           else await press(button(page, name), view);
           await arrived(page, "?kind=sign-ins");
@@ -490,21 +518,18 @@ for (const view of [desktop, phone])
     try {
       const seen = [await entries(page)];
       expect(await words(page)).toContain("Page 1 of 4");
-      const topOfList = () =>
-        rowLinks(page)
-          .first()
-          .evaluate((link) => {
-            const box = link.getBoundingClientRect();
-            return { inSight: box.top > 0 && box.bottom < innerHeight, focused: link === document.activeElement };
-          });
+      /** The first entry of the page is in sight and has the focus. */
+      const startsAtTop = async () => {
+        await focused(page, rowLinks(page).first());
+        expect(await inSight(rowLinks(page).first())).toBe(true);
+      };
       for (const next of [2, 3, 4]) {
         const older = main(page).getByRole("link", { name: "Older" });
         await older.scrollIntoViewIfNeeded();
         await press(older, view);
         await arrived(page, `?activityDays=90&kind=sign-ins&page=${next}`);
         expect(await words(page)).toContain(`Page ${next} of 4`);
-        // the first entry of the page is in sight and has the focus
-        expect(await topOfList()).toEqual({ inSight: true, focused: true });
+        await startsAtTop();
         seen.push(await entries(page));
       }
       expect(seen.map((list) => list.length)).toEqual([25, 25, 25, 5]);
@@ -521,7 +546,7 @@ for (const view of [desktop, phone])
       await press(newer, view);
       await arrived(page, "?activityDays=90&kind=sign-ins&page=2");
       expect(await entries(page)).toEqual(seen[1]!);
-      expect(await topOfList()).toEqual({ inSight: true, focused: true });
+      await startsAtTop();
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -711,8 +736,7 @@ test("opening an entry far down keeps the list where it is, on the first and on 
       const id = (await entries(page)).at(-1);
       await last.click();
       await arrived(page, `${query}&entry=${id}`);
-      const box = (await rowLinks(page).last().boundingBox())!;
-      expect(box.y > 0 && box.y < desktop.height).toBe(true);
+      expect(await inSight(rowLinks(page).last())).toBe(true);
       await main(page).getByRole("link", { name: texts.en.close }).click();
       await arrived(page, query);
     }
@@ -761,9 +785,9 @@ test("the numbers stand beside the filters, and in a narrow column in a row of t
     }
 });
 
-test("every tab keeps the rules of the interface and of accessibility, wide and narrow", async () => {
-  const findings: string[] = [];
-  for (const view of [desktop, phone])
+for (const view of [desktop, phone])
+  test(`${view.width} px: every tab keeps the rules of the interface and of accessibility`, async () => {
+    const findings: string[] = [];
     for (const query of [
       "?kind=sign-ins&activityDays=90",
       `?kind=sign-ins&entry=${allEvents[5]!.id}`,
@@ -780,5 +804,5 @@ test("every tab keeps the rules of the interface and of accessibility, wide and 
         await close();
       }
     }
-  expect(findings).toEqual([]);
-});
+    expect(findings).toEqual([]);
+  });

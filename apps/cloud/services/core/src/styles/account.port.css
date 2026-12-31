@@ -60,9 +60,9 @@
   display: inline-flex;
   border-radius: 999px;
 }
-/* The number that filters the list now: its state keeps its colour, a ring says that it is on. */
+/* The number that filters the list now: its state keeps its colour, a dark ring says that it is on. The focus is blue. */
 .me-activity-problems > [data-on] {
-  box-shadow: 0 0 0 2px var(--k2-app);
+  box-shadow: 0 0 0 2px var(--k2-text);
 }
 @media (any-pointer: coarse) {
   .me-activity-problems {
