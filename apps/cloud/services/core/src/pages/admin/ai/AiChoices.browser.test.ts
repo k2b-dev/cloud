@@ -267,6 +267,8 @@ for (const size of sizes) {
         field.locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' k2-field ')][1]").getByRole("alert");
       /** After an error every entry is still there, and nothing moved. */
       const kept = async (what: string, values = filled) => {
+        // the dialog scrolls to the words a frame after they appear
+        await settled(page);
         await toTop(dialog);
         expect({ what, entries: await entries(), ...(await dialogPlaces(dialog)) }).toEqual({ what, entries: values, ...places });
       };

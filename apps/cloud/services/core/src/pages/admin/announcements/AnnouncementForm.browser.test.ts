@@ -117,9 +117,11 @@ for (const size of [
     await title().fill("Maintenance ");
     refusal = { status: 500, json: { message: "Internal server error" } };
     await button("Create").click();
-    await page.locator(".k2-fswap [role=none]:not(:disabled)").getByText("Could not create the announcement.").waitFor();
+    const failed = page.locator(".k2-fswap [role=none]:not(:disabled)").getByText("Could not create the announcement.");
+    await failed.waitFor();
     expect(await page.getByText("Internal server error").count()).toBe(0);
-    // on the phone the form scrolls to the words; back at its start everything stands where it stood
+    // on the phone the form scrolls to the words a frame after they appear; back at its start everything stands where it stood
+    expect(await inSight(failed)).toBe(true);
     await kind("banner").evaluate((radio) => radio.closest(".k2-field")?.scrollIntoView({ block: "end" }));
     expect(await places()).toEqual(before);
     expect([await title().inputValue(), await body().inputValue(), await kind("banner").isChecked()]).toEqual([
