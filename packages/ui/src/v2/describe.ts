@@ -72,7 +72,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "k2-group-body": "Group",
     "k2-disc-body": "Disclosure",
     "k2-sec": "Section",
-    "k2-setcat-card": "SettingsCategory",
+    "k2-setcat-rows": "SettingsCategory",
     "k2-band": "Band",
     "k2-board-body": "Board.Tile",
   };

@@ -56,10 +56,17 @@ export const SettingsCategory = (props: SettingsCategoryProps) => {
           <p>{props.summary}</p>
         </Show>
       </div>
-      <div class="k2-setcat-card">
-        <Show when={props.warning}>{(warning) => <Notice tone="warn">{warning()}</Notice>}</Show>
-        {props.children}
-        <RareSettings title={props.rareTitle}>{props.rare}</RareSettings>
+      <div
+        class="k2-setcat-card"
+        // a cut text that has the focus opens past the card's edge (setting-room.ts)
+        onFocusIn={(event) => event.currentTarget.toggleAttribute("data-reading", event.target.matches("[data-setting] > * > span"))}
+        onFocusOut={(event) => event.currentTarget.removeAttribute("data-reading")}
+      >
+        <div class="k2-setcat-rows">
+          <Show when={props.warning}>{(warning) => <Notice tone="warn">{warning()}</Notice>}</Show>
+          {props.children}
+          <RareSettings title={props.rareTitle}>{props.rare}</RareSettings>
+        </div>
       </div>
     </section>
   );

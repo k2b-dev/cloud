@@ -99,7 +99,7 @@ for (const { name, width, scene } of columns)
         expect(
           await row(page, "About")
             .locator("textarea")
-            .evaluate((text) => text.offsetHeight),
+            .evaluate((text) => text.getBoundingClientRect().height),
         ).toBe(60);
         const still = async (step: string) => {
           await settled(page);
@@ -283,7 +283,7 @@ for (const scene of ["en", "en:dialog"])
       expect(await fold.getAttribute("aria-expanded")).toBe("false");
       expect(await fold.textContent()).toBe("More settings1 changed");
       const devices = row(page, "Devices").locator("input");
-      expect(await devices.isVisible()).toBe(false);
+      await devices.waitFor({ state: "hidden" });
       await page.getByRole("button", { name: "Save" }).click();
       await page.locator(".k2-field-message[data-error]", { hasText: "The server allows 20 devices at most." }).waitFor();
       await settled(page);
