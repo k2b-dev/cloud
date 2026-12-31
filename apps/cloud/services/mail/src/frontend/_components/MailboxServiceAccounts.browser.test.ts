@@ -330,6 +330,14 @@ describe("the service accounts of a mailbox", () => {
         german ? "Ganzes Postfach · Code · zuletzt gestern" : "Whole mailbox · Code · last used yesterday",
       );
       await clean(page);
+      // The first part of a panel starts at its top edge.
+      const gap = await settings(page)
+        .locator(".k2-settings-panel:not([hidden])")
+        .evaluate((panel) => {
+          const first = [...panel.children].find((part) => part.getBoundingClientRect().height > 0);
+          return first ? Number.parseFloat(getComputedStyle(first).marginTop) : null;
+        });
+      expect(gap).toBe(0);
       await picture(page, `list-${look.locale}-${look.width}`);
 
       await settings(page).getByRole("button", { name: REPORT }).first().click();
