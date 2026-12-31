@@ -2581,6 +2581,8 @@ resolved labels per field. `note` holds quiet supporting text. A field with
   find the statements at `[data-slot="statements"]` and the end at
   `[data-slot="end"]` inside `[data-k2-part="FilterBar"]`.
 - `ListOrder` shares the query and state. See [list queries](list-queries.md).
+  Its two buttons are as wide as the value they show; other menus named by a
+  value keep room for the longest one.
 
 ### Lookup
 

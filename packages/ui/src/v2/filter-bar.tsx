@@ -2267,6 +2267,7 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
   const shortcut = () => place?.() === "shortcut" && props.sort === false && props.icons !== false && !!groups();
   const variant = () => (place?.() === "quiet" ? "text" : undefined);
   const icon = (name: string) => ((props.icons ?? place?.() !== "quiet") ? name : undefined);
+  // `values={[]}`: a menu keeps room for every value it can show; these two are as wide as the one they show
   return (
     <span class="k2-order" data-k2-part="ListOrder" data-group-button={shortcut() ? (words().group ? "active" : "") : undefined}>
       <Show when={props.sort !== false}>
@@ -2285,7 +2286,7 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
             <Show
               when={props.sort === "icon"}
               fallback={
-                <Menu variant={variant()} icon={icon("arrows-sort")} label={t().sort} items={[section()]}>
+                <Menu variant={variant()} icon={icon("arrows-sort")} label={t().sort} items={[section()]} values={[]}>
                   {words().sort}
                 </Menu>
               }
@@ -2303,6 +2304,7 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
             name={shortcut() && words().group ? t().group : undefined}
             label={t().group}
             items={[section()]}
+            values={[]}
           >
             {shortcut() ? (words().group ?? t().groupAction) : (words().head ?? t().noGroups)}
           </GroupingMenu>
