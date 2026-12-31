@@ -11,13 +11,15 @@ Follow [the approval process](mockups.md#from-brief-to-approved-screen).
 
 - Give each region one purpose. Use one navigation for independent destinations,
   tabs for views, filters for restrictions and actions for operations.
-  Keep numbers out of navigation. Let the active entry establish location.
+  The only number in navigation is the [count of a list](#numbers-above-a-list).
+  Let the active entry establish location.
   Show a path only when the hierarchy matters. Add a head only for identity,
   facts, views or useful controls. Omit a head just for location, search or New.
 - Prefer few pages that do their job. Leave out an overview when the switcher
   in the navigation already leads to every item. Open the last used item instead.
 - A head never holds only an action. Put it at the end of the [title line](primitives.md#section).
-- Never sum up a list above it. Show the [exception on its row](recipes.md#frametsx-the-frame-of-an-app).
+- Never [count the entries of a list above it](#numbers-above-a-list).
+  Show the [exception on its row](recipes.md#frametsx-the-frame-of-an-app).
 - Never name a [group](primitives.md#group) like its only row.
 - Draw no line under a toolbar or between things that [belong together](look.md#6-two-line-weights).
 - Keep [corners concentric](primitives.md#overlays-dialog-menu-popover-toast). Add the inset to the inner radius.
@@ -26,8 +28,8 @@ Follow [the approval process](mockups.md#from-brief-to-approved-screen).
   and instructions for obvious controls. Keep consequences, limits and recovery.
 - Cut sentences that only reassure or explain the obvious. See [screen wording](look.md#screen-wording).
 - Use [established technical terms](look.md#screen-wording) such as Webhook, Commit and Route.
-- Add a [figure](look.md#1-leading-figures), trend or chart only to answer a real question. Keep labels and
-  hover values readable. Allow one leading figure. Ordinary counts stay quiet.
+- Add a trend or chart only to answer a real question. Keep labels and
+  hover values readable.
 - Give each active surface one clear main action. Use at most one tinted
   `Button variant="primary"` on the page. Put creation in `Nav primary`.
   A frequent action starts at once with the value that fits the place, such as
@@ -62,8 +64,7 @@ Follow [the approval process](mockups.md#from-brief-to-approved-screen).
 - For reading and writing, prefer scoped global search beside creation in
   navigation. Keep local search for visible results. Follow [search and
   filters](list-queries.md#search-above-a-list-or-table). Start with a named
-  funnel beside search. Put the result count on the active tab or in the
-  list controls.
+  funnel beside search.
 - Leave as much [space above search](look.md#6-two-line-weights) as at the sides on desktop.
 - Keep column headings visible as rows scroll. Use available width before
   wrapping or dropping important data. Offer personal widths and visibility
@@ -137,6 +138,24 @@ the nearest part, write `// k2b-ui gap: <what is missing>` there and report
 it to the UI owner. Avoid local overrides. Verify the shared fix before
 claiming parity.
 
+### Numbers above a list
+
+On a page that people open for its entries:
+
+- Never put a large number, alone or in a row, above a list, a table or the
+  content of a tab. The count belongs on the tab or on the entry in the
+  sidebar. Only the filter bar may add, in quiet text,
+  [how many entries match](list-queries.md#search-above-a-list-or-table).
+- Make a value that reports work or sets a filter an item in
+  [`Pending`](primitives.md#pending). Leave out any other value.
+- Draw no line between `Pending`, the filter bar and the table.
+
+[`Figures`](primitives.md#figures) stands at the top of a page that people open
+to read this number, such as the balance of an account or the result of a
+report. What the number is made of, such as the bookings, may follow below it.
+A count of the entries below, or of those that wait, are new or are wrong, is
+never such a number.
+
 ## What to use for what
 
 The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
@@ -149,7 +168,8 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | conversations in the sidebar and a chat thread (bubbles, events, day divider, internal note, anchored history, composer slot) | `Nav list phone="page"`; `Canvas` drawing with `Avatar`, `Text`, `Notice`, `Input` (thread/bubble/composer gaps) | `conversations.tsx` |
 | views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs go in `links` (after the views, behind one quiet line) with `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else); see [primitives](primitives.md) | `mail.tsx`, `record.tsx` |
 | a hierarchy that matters | `Path` in the head `Bar start` | – |
-| a figure that guides a decision or a live connection state | `Figures` for a decision, `StatusRow` for the connection | – |
+| the number that people open the page to read, such as the balance of an account | [`Figures`](#numbers-above-a-list) | – |
+| a live connection state | `StatusRow` | – |
 | an exception on a row | `Row marks` with a `Chip status quiet` | `frame.tsx` |
 | many like records, one per line; a row selected for pairing | `List` of `Row`; a list without a bound: `VirtualList` with `paging`; pairing uses `Row select={{ selected, mode: "tint" }}`: whole-row blue tint, no checkbox or border, and [no ink in the quiet lines beside it](look.md#6-two-line-weights); distinct from `current` (open) and `tick` (done) | `mail.tsx` |
 | a record with a face (a base, a file, a table); an overview of such records with figures, people and a history; the first start of an app without data | `Mark` (`Row mark`, the `color` of a `Nav` item or of a tile); `Tiles variant="card"` (+ `create` for the new one); first start: `Pane center`, `Tiles perRow={4}` with `preview` and `onOpen`; tiles the person arranges (a start page's widgets): `Board` | `overview.tsx`, `start.tsx` |
@@ -170,7 +190,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a list beside the open entry | `Pane.Split` with a `Pane detail` | `list-detail.tsx` |
 | a record (customer, contact); one whose tall head scrolls away and leaves its line (on the phone it goes whole, its actions at the way back) | `RecordHead` in the head, `Tabs`, `Pane side`; what its `kinds` say also stands in `Facts` (on the phone kinds give way to the name); `Pane headScrolls` with `RecordHead` as its `head`; over a table that scrolls itself (`Table virtual` or `sticky`) the head gives way to the rows down to its 60 px line on its own, no prop (on the phone it scrolls away with the rows); paging through the list it came from: `RecordHead pager` | `record.tsx`, `record-scroll.tsx` (state `paged`) |
 | a record's record with a quiet line (a run) | `RecordHead mark meta`: the mark, the name, a quiet line under it ("Job · Mail · mail:import") in the head's 56 px; the line gives way on the phone | – |
-| 2–4 key numbers side by side | `Cells` with `Cells.Cell` | `record.tsx` |
+| 2–4 key statements of a record | `Cells` with `Cells.Cell` | `record.tsx` |
 | a titled part of a page | `Section` (title, count, ≤ 2 actions, `more`) | `record.tsx` |
 | what belongs together (a delivery, a thread) | `Group`; `folded` when done | `record-groups.tsx` |
 | the way of a record (arrived → … → paid); done in part, ended with its reason, a step’s document as a link | `Steps` (`partial`, `ended`, `href`) | `record-groups.tsx` (state `ways`) |

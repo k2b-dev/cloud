@@ -65,10 +65,11 @@ funnel icon. Omit plus signs, button text and empty filter rows. The first activ
 opens a row of removable statements and Reset. Only that row wraps.
 Clearing the last condition removes it.
 
-Show the count on the active tab when present. Otherwise use `results`
-or a short count in `quick`. Show it once. Omit unknown counts.
-Pass `sheetResults` when another part already gives the count. Include
-zero. Use `resultsState` to suppress stale numbers during loading or failure.
+Show the count on the active tab or the [sidebar entry](rules.md#numbers-above-a-list).
+Where neither has it, use `results` or a short count in `quick`.
+Show it once. Omit unknown counts. Pass `sheetResults` when another part
+already gives the count. Include zero. Use `resultsState` to suppress stale
+numbers during loading or failure.
 For no matches follow [screen states](rules.md#before-building-a-screen).
 
 The available bar width determines the layout from first paint. At 768 px
