@@ -33,7 +33,15 @@ export type Base = Awaited<ReturnType<typeof fixtureBase>> & {
   source: string;
   alert: string;
 };
-export type Sort = "owner" | "own" | "of a base" | "of a source" | "of the organization" | "Code" | "of an app";
+export type Sort =
+  | "owner"
+  | "own"
+  | "of a base"
+  | "of a source"
+  | "of an object in another app"
+  | "of the organization"
+  | "Code"
+  | "of an app";
 export type Program = {
   account: ServiceAccount;
   /** Null for Code. It has no key, so it only reaches capabilities. */
@@ -174,6 +182,7 @@ export const accountWorld = () => {
       own: () => asCore(() => serviceAccounts.createOwnOfPerson({ name, userId: params.person.id })),
       "of a base": () => bound("base", params.base.shortId),
       "of a source": () => bound("pulse_source", params.base.source),
+      "of an object in another app": () => bound("space", newShortId(), "spaces"),
       "of the organization": () =>
         serviceAccounts.createStandalone({ name: params.name ?? `Nightly ${crypto.randomUUID()}`, kind: "agent" }),
       Code: async () => {
