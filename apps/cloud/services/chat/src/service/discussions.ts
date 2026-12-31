@@ -5,11 +5,12 @@ import type { z } from "zod";
 import { DISCUSSION_PREVIEW_LENGTH, type DiscussionItemSchema } from "../capability-contracts";
 import { resolveConversation } from "../conversation-entry";
 import { threadHref } from "../frontend/threads";
-import { actingPrincipal, type ChatContext, messages as catalog, readConversation } from "./access";
+import { type ChatContext, messages as catalog, readConversation } from "./access";
 import type { MessageQuote, MessageViewSchema } from "./contracts";
 import { authorizeDiscussion, checkDiscussionCredentialScope } from "./discussion-access";
 import { type MessageRow, messageViews } from "./message-store";
 import { messages, resolveSources } from "./messages";
+import { requestClientIds } from "./request-keys";
 import { systemChats } from "./system-chats";
 import { threads } from "./threads";
 import type { RateLimited } from "./write-rate";
@@ -125,12 +126,8 @@ export const readDiscussionMessage = async (input: { id: string }, context: Capa
   return resolved.ok ? ok(envelope(resolved.data.item, resolved.data.message)) : resolved;
 };
 
-const clientId = (context: CapabilityExecutionContext, operation: string) =>
-  context.idempotencyKey
-    ? new Bun.CryptoHasher("sha256")
-        .update(JSON.stringify([actingPrincipal(context.actor), operation, context.idempotencyKey]))
-        .digest("hex")
-    : null;
+const clientIds = (context: CapabilityExecutionContext, operation: string) =>
+  requestClientIds(context, (sender, idempotencyKey) => [sender, operation, idempotencyKey]);
 const normalize = <T>(result: Result<T> | RateLimited): { ok: true; data: T } | { ok: false; error: CapabilityError } => {
   if (result.ok) return result;
   if ("retryAfter" in result)
@@ -141,8 +138,8 @@ export const postDiscussion = async (
   input: { ref: Item; body: string; replyTo?: string; quotes?: { message: string; text: string }[] },
   context: CapabilityExecutionContext,
 ) => {
-  const key = clientId(context, "discussion.post");
-  if (!key) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
+  const keys = await clientIds(context, "discussion.post");
+  if (!keys) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
   const access = await authorizeDiscussion(input.ref, context, true);
   if (!access.ok) return access;
   const opened = await systemChats.open({
@@ -157,6 +154,7 @@ export const postDiscussion = async (
   const sent = normalize(
     await messages.send({
       ...bound,
+      formerClientIds: keys.formerClientIds,
       replayHash: new Bun.CryptoHasher("sha256")
         // Quotes are part of the request, so a retry with other quotes is a conflict, not the same post.
         .update(
@@ -170,7 +168,7 @@ export const postDiscussion = async (
         )
         .digest("hex"),
       // The same service and checks as a person's send in the app.
-      input: { body: input.body, clientId: key, thread: thread.data.thread.id, replyTo: input.replyTo, quotes: input.quotes },
+      input: { body: input.body, clientId: keys.clientId, thread: thread.data.thread.id, replyTo: input.replyTo, quotes: input.quotes },
     }),
   );
   if (!sent.ok) return sent;
@@ -183,8 +181,8 @@ export const changeDiscussionMessage = async (
   input: { id: string; revision: number; body?: string },
   context: CapabilityExecutionContext,
 ) => {
-  const key = clientId(context, `message.${operation}`);
-  if (!key) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
+  const keys = await clientIds(context, `message.${operation}`);
+  if (!keys) return fail({ code: "IDEMPOTENCY_KEY_REQUIRED", status: 400, message: catalog(context).invalidInput });
   const access = await resolveDiscussionMessage(input.id, context, true);
   if (!access.ok) return access;
   const changed = normalize(
@@ -192,7 +190,8 @@ export const changeDiscussionMessage = async (
       ...access.data.context,
       conversationId: access.data.message.conversationId,
       messageId: input.id,
-      input: { clientId: key, revision: input.revision, ...(operation === "edit" ? { body: input.body } : {}) },
+      formerClientIds: keys.formerClientIds,
+      input: { clientId: keys.clientId, revision: input.revision, ...(operation === "edit" ? { body: input.body } : {}) },
     }),
   );
   return changed.ok ? ok(envelope(access.data.item, changed.data)) : changed;

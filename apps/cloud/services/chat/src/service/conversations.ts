@@ -1,17 +1,20 @@
 import { sql } from "@k2b/cloud";
 import {
+  accessAtRest,
   buildAccessServiceAccountCondition,
   createAccess,
   deleteAccess,
-  ensureManagerRemains,
   err,
   fail,
   lockAccessMutationAuthority,
   ok,
+  ownAccountOfPersonSql,
   type PermissionLevel,
   type Result,
   ratelimit,
+  renewAccess,
   resolveDisplayNames,
+  signInAccountOfAppSql,
   updateAccess,
 } from "@k2b/cloud/server";
 import { audit, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
@@ -24,16 +27,19 @@ import {
   type AuthorizedConversation,
   actingPrincipal,
   auditActor,
-  boundConversation,
   type ChatContext,
   type ConversationContext,
   type ConversationRow,
   capPermission,
   coMemberIds,
   conversationAccess,
+  conversationMemberAccess,
+  conversationObject,
   discoveryAllowed,
   groupUsers,
+  holdsConversation,
   mayDiscover,
+  memberServices,
   memberUsers,
   messages,
   permissionFromRank,
@@ -68,12 +74,13 @@ import {
   MEMBER_PAGE_SIZE,
   type MemberPrincipal,
   MemberQuerySchema,
+  type MemberSchema,
   PEOPLE_PAGE_SIZE,
   PeopleQuerySchema,
   UpdateConversationSchema,
   UpdateMemberSchema,
 } from "./contracts";
-import { deletedPeople } from "./former-accounts";
+import { formerAccounts } from "./former-accounts";
 import { chatLive } from "./live";
 import { publishMembership } from "./live-updates";
 import { appendMessage, personSnapshots, queueAddedNotification } from "./message-store";
@@ -137,13 +144,7 @@ const authorizeManagement = async (db: typeof sql, action: string, admitted: Adm
 };
 
 /** Validate only requested IDs, without returning directory details to the caller. */
-const validateMembers = async (
-  principals: MemberPrincipal[],
-  context: ChatContext,
-  db: typeof sql,
-  lock = true,
-  conversationId?: string,
-): Promise<Result<void>> => {
+const validateMembers = async (principals: MemberPrincipal[], context: ChatContext, db: typeof sql, lock = true): Promise<Result<void>> => {
   if (!principals.length) return ok();
   const t = messages(context);
   const [caller] =
@@ -167,9 +168,13 @@ const validateMembers = async (
   const services = principals.filter((p) => p.type === "service_account").map((p) => p.serviceAccountId);
   if (services.length) {
     if (caller?.profile === "guest") return fail(err.badInput(t.guestCoMembers));
-    const rows = await db<
-      { id: string }[]
-    >`SELECT id FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(services)}::uuid[]) AND status = 'active' AND (kind IN ('standalone', 'agent', 'code') OR (kind = 'resource_bound' AND app_id = 'chat' AND resource_type = 'conversation' AND resource_id = ${conversationId ?? null})) ${lock ? db`FOR SHARE` : db``}`;
+    // Only the person who owns an account with rights of its own adds it. Every other account of a person looks like one that
+    // does not exist, and so does the account with which an app signs in.
+    const owner = context.accessSubject.type === "user" ? context.accessSubject.userId : null;
+    const rows = await db<{ id: string }[]>`SELECT sa.id FROM auth.service_accounts sa
+      WHERE sa.id = ANY(${toPgUuidArray(services)}::uuid[]) AND sa.status = 'active' AND NOT ${signInAccountOfAppSql()}
+        AND (sa.owned_by_user_id IS NULL OR (${ownAccountOfPersonSql()} AND sa.owned_by_user_id = ${owner}::uuid))
+      ${lock ? db`FOR SHARE` : db``}`;
     if (rows.length !== services.length) return fail(err.badInput(t.memberUnavailable));
   }
   for (const group of groups) {
@@ -180,9 +185,6 @@ const validateMembers = async (
   }
   return ok();
 };
-
-/** The conversation as its own service accounts name it. Only here such an account may get "Manage". */
-const conversationObject = (row: Pick<ConversationRow, "short_id">) => ({ type: "chat.conversation", id: row.short_id });
 
 const checkParticipantLimit = async (db: typeof sql, id: string, context: ChatContext) => {
   const count = await repairMemberCount(id, db);
@@ -200,7 +202,17 @@ export const addDirectSubject = async (
     principal.type === "user"
       ? { type: "user" as const, userId: principal.id }
       : { type: "service_account" as const, serviceAccountId: principal.id };
-  const access = value(await createAccess({ principal: accessPrincipal, permission }, db));
+  const access = value(
+    await createAccess(
+      {
+        principal: accessPrincipal,
+        permission,
+        resourceAccess: conversationMemberAccess(row, db),
+        object: conversationObject(row),
+      },
+      db,
+    ),
+  );
   const author = actingPrincipal(context.actor);
   await db`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
     VALUES (${row.id}::uuid, ${access.id}::uuid, 'member', ${author.type}, ${author.id}::uuid)`;
@@ -220,7 +232,12 @@ const addGroups = async (
   const memberIds = new Set<string>();
   const author = actingPrincipal(context.actor);
   for (const group of groups) {
-    const access = value(await createAccess({ principal: group, permission: "write" }, db));
+    const access = value(
+      await createAccess(
+        { principal: group, permission: "write", resourceAccess: conversationMemberAccess(row, db), object: conversationObject(row) },
+        db,
+      ),
+    );
     await db`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
       VALUES (${row.id}::uuid, ${access.id}::uuid, 'member', ${author.type}, ${author.id}::uuid)`;
     const resolved = await db<
@@ -323,16 +340,11 @@ const lastMessages = async (rows: ConversationRow[], context: ChatContext, db: t
     const resource = await readResource(context, { type: row.resource_type, id: row.resource_id });
     row.thread_name = resource?.title ?? row.thread_name;
   });
-  const absent = await Promise.all(
-    (["user", "service_account"] as const).map((type) =>
-      deletedPeople(
-        db,
-        found.filter((row) => row.author_type === type).map((row) => row.author_id),
-        type,
-      ),
-    ),
+  const former = await formerAccounts(
+    db,
+    found.map((row) => ({ type: row.author_type, id: row.author_id })),
+    context.locale,
   );
-  const deleted = new Set(absent.flatMap((ids) => [...ids]));
   return new Map(
     found.map((row) => [
       row.conversation_id,
@@ -341,7 +353,7 @@ const lastMessages = async (rows: ConversationRow[], context: ChatContext, db: t
         author: {
           type: row.author_type,
           id: row.author_id,
-          name: deleted.has(row.author_id) ? messages(context).formerAccount : row.author_name,
+          name: former.get(row.author_id) ?? row.author_name,
         },
         preview: messagePreview(row.body, row.attachment ? [row.attachment] : [], context.locale),
         thread: row.thread_short_id === null ? null : { id: row.thread_short_id, name: row.thread_name! },
@@ -438,8 +450,6 @@ type RateLimited = { ok: false; error: string; code: "RATE_LIMITED"; status: 429
 const create = async (input: ChatContext & { input: unknown }): Promise<Result<CreateOutcome> | RateLimited> => {
   const t = messages(input);
   if (input.accessSubject.type !== "user") return fail(err.badInput(t.personalAccountRequired));
-  const bound = boundConversation(input.actor, input.locale);
-  if (!bound.ok || bound.data !== null) return fail(err.forbidden(t.forbidden));
   const parsed = parse(CreateConversationSchema, input.input, input);
   if (!parsed.ok) return parsed;
   const data = parsed.data;
@@ -686,8 +696,6 @@ const list = async (input: ChatContext & { query?: unknown }): Promise<Result<z.
   return sql.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (db) => {
     const parsed = parse(ConversationQuerySchema, input.query ?? {}, input);
     if (!parsed.ok) return parsed;
-    const bound = boundConversation(input.actor, input.locale);
-    if (!bound.ok) return fail(err.forbidden(messages(input).forbidden));
     if (capPermission("read", input.actor) === "none") return ok({ items: [], nextCursor: null, forYouUnread: 0 });
     const cursor = parsed.data.cursor;
     const ids = parsed.data.ids;
@@ -698,7 +706,7 @@ const list = async (input: ChatContext & { query?: unknown }): Promise<Result<z.
       to_char(c.last_activity_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
     FROM chat.conversations c JOIN chat.conversation_access ca ON ca.conversation_id = c.id JOIN auth.access a ON a.id = ca.access_id
     LEFT JOIN chat.participants p ON p.conversation_id = c.id AND p.principal_type = ${self.type} AND p.principal_id = ${self.id}::uuid
-    WHERE ${readableMemberCondition(input.accessSubject, bound.data, db)}
+    WHERE ${readableMemberCondition(input.accessSubject, db)}
       AND c.kind = 'chat'
       AND ${ids ? db`c.short_id = ANY(${toPgTextArray(ids)}::text[])` : db`true`}
       AND (p.archived_at IS NOT NULL) = ${archived}
@@ -786,35 +794,23 @@ type MemberRow = {
   permission: Exclude<PermissionLevel, "none">;
   added_at: Date;
   active: boolean;
-  service_account_kind?: "standalone" | "agent" | "resource_bound" | "user_delegated" | "code";
+  /** Can hold the conversation as a manager. */
+  holds: boolean;
 };
 const directEntries = (db: typeof sql, conversationId: string) => db<MemberRow[]>`
   SELECT ca.access_id, CASE WHEN a.user_id IS NOT NULL THEN 'user' ELSE 'service_account' END AS principal_type,
-    COALESCE(a.user_id, a.service_account_id) AS principal_id, a.permission, ca.added_at, sa.kind AS service_account_kind,
+    COALESCE(a.user_id, a.service_account_id) AS principal_id, a.permission, ca.added_at, ${holdsConversation(db)} AS holds,
     CASE WHEN a.user_id IS NOT NULL THEN u.account_expires IS NULL OR u.account_expires > now() ELSE sa.status = 'active' END AS active
   FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
   LEFT JOIN auth.users u ON u.id = a.user_id LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
   WHERE ca.conversation_id = ${conversationId}::uuid AND ca.role = 'member' AND (u.id IS NOT NULL OR sa.id IS NOT NULL) ORDER BY ca.access_id
 `;
-const candidate = (row: MemberRow) => ({
-  id: row.access_id,
-  principal:
-    row.principal_type === "user"
-      ? { type: "user" as const, userId: row.principal_id }
-      : { type: "service_account" as const, serviceAccountId: row.principal_id },
-  permission: row.permission,
-  serviceAccountKind: row.service_account_kind,
-});
 const affectedKey = (row: MemberRow) => (row.principal_type === "user" ? row.principal_id : `service_account:${row.principal_id}`);
-const guardManagers = (before: MemberRow[], after: MemberRow[], input: ChatContext) => {
-  // Expired accounts cannot sign in, so they cannot count as remaining managers.
-  const result = ensureManagerRemains({
-    before: before.filter((row) => row.active).map(candidate),
-    after: after.filter((row) => row.active).map(candidate),
-    locale: input.locale,
-  });
-  return result.ok ? result : fail({ ...result.error, message: messages(input).lastManager });
-};
+const isManager = (row: MemberRow) => row.permission === "admin" && row.holds;
+const guardManagers = (before: MemberRow[], after: MemberRow[], input: ChatContext) =>
+  before.some(isManager) && !after.some(isManager)
+    ? fail({ code: "LAST_MANAGER", message: messages(input).lastManager, status: 409 })
+    : ok();
 const listMembers = async (input: ConversationContext & { query?: unknown }) => {
   const admission = await conversationAccess(input, "read");
   if (!admission.ok) return admission;
@@ -836,7 +832,8 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
         user_id: string | null;
         group_id: string | null;
         service_account_id: string | null;
-        service_account_kind: MemberRow["service_account_kind"];
+        service_account_kind: z.infer<typeof MemberSchema>["serviceAccountKind"] | null;
+        at_rest: boolean;
         permission: Exclude<PermissionLevel, "none">;
         added_at: Date;
         name: string;
@@ -850,6 +847,7 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
       WITH page AS (
         SELECT entries.*, lower(name) AS cursor_name FROM (
           SELECT ca.access_id, a.user_id, a.group_id, a.service_account_id, sa.kind AS service_account_kind, a.permission, ca.added_at,
+            ${accessAtRest()} AS at_rest,
             COALESCE(COALESCE(NULLIF(u.display_name, ''), u.uid), COALESCE(NULLIF(g.name, ''), g.cn), sa.name) AS name,
             u.uid, g.cn, u.avatar_hash, COALESCE(u.profile = 'guest', false) AS guest,
             COALESCE(u.account_expires <= now(), sa.status <> 'active', false) AS deactivated
@@ -875,7 +873,7 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
     >`SELECT COUNT(*)::int AS managers FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
       LEFT JOIN auth.users u ON u.id = a.user_id LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
       WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'member' AND a.permission = 'admin'
-      AND ((u.id IS NOT NULL AND (u.account_expires IS NULL OR u.account_expires > now())) OR (sa.status = 'active' AND sa.kind IN ('standalone', 'agent')))`;
+      AND ${holdsConversation(db)}`;
     const page = rows.slice(0, MEMBER_PAGE_SIZE);
     const subject = subjectPrincipal(input.accessSubject);
     const [self] = await db<
@@ -898,6 +896,7 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
         ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
         guest: row.guest,
         deactivated: row.deactivated,
+        ...(row.at_rest ? { atRest: true as const } : {}),
         groupSize: row.group_size,
         permission: row.permission,
         addedAt: row.added_at.toISOString(),
@@ -908,16 +907,30 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
     });
   });
 };
+type PausedMember = { access_id: string; service_account_id: string; permission: PermissionLevel };
+/**
+ * Who of the requested is not a member yet, and which paused accounts are asked for again. Existing entries are a no-op,
+ * so a group that has grown since it was added does not block the request.
+ */
 const newMembers = async (db: typeof sql, conversationId: string, members: MemberPrincipal[]) => {
   const requested = members.map((principal) =>
     principal.type === "user" ? principal.userId : principal.type === "group" ? principal.groupId : principal.serviceAccountId,
   );
-  const existing = await db<{ user_id: string | null; group_id: string | null; service_account_id: string | null }[]>`
-      SELECT a.user_id, a.group_id, a.service_account_id FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
+  const existing = await db<
+    {
+      access_id: string;
+      user_id: string | null;
+      group_id: string | null;
+      service_account_id: string | null;
+      permission: PermissionLevel;
+      at_rest: boolean;
+    }[]
+  >`
+      SELECT ca.access_id, a.user_id, a.group_id, a.service_account_id, a.permission, ${accessAtRest()} AS at_rest
+      FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
       WHERE ca.conversation_id = ${conversationId}::uuid AND ca.role = 'member'
         AND (a.user_id = ANY(${toPgUuidArray(requested)}::uuid[]) OR a.group_id = ANY(${toPgUuidArray(requested)}::uuid[]) OR a.service_account_id = ANY(${toPgUuidArray(requested)}::uuid[]))`;
-  // Existing entries are a no-op, so a group that has grown since it was added does not block the request.
-  return members.filter(
+  const added = members.filter(
     (principal) =>
       !existing.some((entry) =>
         principal.type === "user"
@@ -927,7 +940,11 @@ const newMembers = async (db: typeof sql, conversationId: string, members: Membe
             : entry.service_account_id === principal.serviceAccountId,
       ),
   );
+  const paused = existing.filter((entry): entry is typeof entry & PausedMember => entry.at_rest && entry.service_account_id !== null);
+  return { added, paused };
 };
+const pausedPrincipals = (paused: readonly PausedMember[]): MemberPrincipal[] =>
+  paused.map((entry) => ({ type: "service_account", serviceAccountId: entry.service_account_id }));
 const previewMembers = async (input: ConversationContext & { input: unknown }) => {
   const admission = await conversationAccess(input, "admin");
   if (!admission.ok) return admission;
@@ -937,8 +954,8 @@ const previewMembers = async (input: ConversationContext & { input: unknown }) =
     const allowed = await admission.data.read(db);
     if (!allowed.ok) return allowed;
     if (allowed.data.kind === "system") return fail(err.forbidden(messages(input).forbidden));
-    const principals = await newMembers(db, allowed.data.id, parsed.data.members);
-    const valid = await validateMembers(principals, input, db, false, admission.data.id);
+    const { added: principals, paused } = await newMembers(db, allowed.data.id, parsed.data.members);
+    const valid = await validateMembers([...principals, ...pausedPrincipals(paused)], input, db, false);
     if (!valid.ok) return valid;
     const direct = new Set(principals.filter((principal) => principal.type === "user").map((principal) => principal.userId));
     const joining = new Set(direct);
@@ -954,7 +971,7 @@ const previewMembers = async (input: ConversationContext & { input: unknown }) =
     const current = await db<{ id: string }[]>`${memberUsers(allowed.data.id, db)} LIMIT ${MAX_PARTICIPANTS + 1}`;
     const [serviceCount] = await db<
       { count: number }[]
-    >`SELECT COUNT(DISTINCT a.service_account_id)::int AS count FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id WHERE ca.conversation_id = ${allowed.data.id}::uuid AND ca.role = 'member' AND a.service_account_id IS NOT NULL AND a.permission IN ('read', 'write', 'admin')`;
+    >`SELECT COUNT(*)::int AS count FROM (${memberServices(allowed.data.id, db)}) services`;
     const newServices = principals.filter((p) => p.type === "service_account").length;
     const memberCount = current.length + serviceCount!.count + joining.size + newServices;
     if (memberCount > MAX_PARTICIPANTS) return fail(err.badInput(messages(input).participantLimit));
@@ -979,8 +996,9 @@ const addMembers = async (input: ConversationContext & { input: unknown }) => {
     const beforeMembers = new Set(
       (await db<{ id: string }[]>`${memberUsers(allowed.data.id, db)} LIMIT ${MAX_PARTICIPANTS + 1}`).map((person) => person.id),
     );
-    const principals = await newMembers(db, allowed.data.id, parsed.data.members);
-    const valid = await validateMembers(principals, input, db, true, admission.data.id);
+    const { added: principals, paused } = await newMembers(db, allowed.data.id, parsed.data.members);
+    // A paused member is added again like a new one, so only its owner can do it.
+    const valid = await validateMembers([...principals, ...pausedPrincipals(paused)], input, db);
     if (!valid.ok) return valid;
     const ids = principals.filter((principal) => principal.type === "user").map((principal) => principal.userId);
     const groups = principals.filter((principal) => principal.type === "group");
@@ -988,6 +1006,20 @@ const addMembers = async (input: ConversationContext & { input: unknown }) => {
     for (const id of services) await addDirectSubject(db, allowed.data, { type: "service_account", id }, "write", input);
     for (const id of ids) await addDirectMember(db, allowed.data, id, "write", input);
     const groupPeople = await addGroups(db, allowed.data, groups, input);
+    // Its level, its place and what it has read stay, so the messages in between are unread.
+    for (const { access_id: id, permission } of paused)
+      value(
+        await renewAccess(
+          { id, permission: permission === "none" ? "write" : permission, resourceAccess: conversationMemberAccess(allowed.data, db) },
+          db,
+        ),
+      );
+    if (paused.length)
+      await publishMembership(
+        db,
+        allowed.data,
+        paused.map((entry) => `service_account:${entry.service_account_id}`),
+      );
     await checkParticipantLimit(db, allowed.data.id, input);
     await repairMemberCount(allowed.data.id, db);
     await appendAdded(
@@ -1000,8 +1032,8 @@ const addMembers = async (input: ConversationContext & { input: unknown }) => {
       [...new Set([...ids, ...groupPeople])].filter((id) => !beforeMembers.has(id)),
       services,
     );
-    await record(db, input, allowed.data.short_id, "chat.member.add", { count: principals.length });
-    return ok({ added: principals.length });
+    await record(db, input, allowed.data.short_id, "chat.member.add", { count: principals.length + paused.length });
+    return ok({ added: principals.length + paused.length });
   });
 };
 const updateMember = async (input: ConversationContext & { accessId: string; input: unknown }) => {
@@ -1045,8 +1077,20 @@ const updateMember = async (input: ConversationContext & { accessId: string; inp
     return ok({ success: true as const });
   });
 };
+/**
+ * Ends an entry of a person or a group. The entries of people's own accounts that rest on it end with it in the database,
+ * so their places end here. Returns these accounts as live updates name them.
+ */
+const endEntry = async (db: typeof sql, row: ConversationRow, accessId: string): Promise<string[]> => {
+  const accounts = await db<{ id: string }[]>`SELECT service_account_id AS id FROM auth.access WHERE basis_id = ${accessId}::uuid`;
+  value(await deleteAccess({ id: accessId }, db)); // FK cascade removes the junction.
+  if (accounts.length)
+    await db`DELETE FROM chat.participants WHERE conversation_id = ${row.id}::uuid AND principal_type = 'service_account'
+      AND principal_id = ANY(${toPgUuidArray(accounts.map((account) => account.id))}::uuid[])`;
+  return accounts.map((account) => `service_account:${account.id}`);
+};
 const deleteDirect = async (db: typeof sql, row: ConversationRow, member: MemberRow) => {
-  value(await deleteAccess({ id: member.access_id }, db)); // FK cascade removes the junction.
+  const ended = await endEntry(db, row, member.access_id);
   const [remaining] =
     member.principal_type === "user"
       ? await db<{ id: string }[]>`SELECT id FROM (${memberUsers(row.id, db)}) members WHERE id = ${member.principal_id}::uuid`
@@ -1056,7 +1100,7 @@ const deleteDirect = async (db: typeof sql, row: ConversationRow, member: Member
   else
     await db`DELETE FROM chat.participants WHERE conversation_id = ${row.id}::uuid AND principal_type = ${member.principal_type} AND principal_id = ${member.principal_id}::uuid`;
   await repairMemberCount(row.id, db);
-  return Boolean(remaining);
+  return { keptThroughGroup: Boolean(remaining), affected: [affectedKey(member), ...ended] };
 };
 const removeMember = async (input: ConversationContext & { accessId: string }) => {
   const admission = await conversationAccess(input, "admin");
@@ -1077,17 +1121,14 @@ const removeMember = async (input: ConversationContext & { accessId: string }) =
         { id: string }[]
       >`SELECT id FROM (${groupUsers(group.group_id, db)}) members ORDER BY id LIMIT ${MAX_GROUP_MEMBERS}`;
       const [snapshot] = await groupSnapshots(db, [group.group_id]);
-      value(await deleteAccess({ id: input.accessId }, db));
+      const ended = await endEntry(db, allowed.data, input.accessId);
       await db`DELETE FROM chat.participants p WHERE conversation_id = ${allowed.data.id}::uuid AND principal_type = 'user' AND origin = 'ondemand'
         AND NOT EXISTS (SELECT 1 FROM (${memberUsers(allowed.data.id, db)}) members WHERE members.id = p.principal_id)`;
       await repairMemberCount(allowed.data.id, db);
-      await appendMessage(
-        db,
-        allowed.data,
-        input,
-        { kind: "system", system: { code: "group_removed", params: { group: snapshot! } } },
-        resolved.map((person) => person.id),
-      );
+      await appendMessage(db, allowed.data, input, { kind: "system", system: { code: "group_removed", params: { group: snapshot! } } }, [
+        ...resolved.map((person) => person.id),
+        ...ended,
+      ]);
       await record(db, input, allowed.data.short_id, "chat.member.remove", { count: 1 });
       return ok({ success: true as const, keptThroughGroup: false });
     }
@@ -1101,10 +1142,14 @@ const removeMember = async (input: ConversationContext & { accessId: string }) =
     );
     if (!guarded.ok) return guarded;
     const [snapshot] = await personSnapshots(db, [member.principal_id], member.principal_type);
-    const keptThroughGroup = await deleteDirect(db, allowed.data, member);
-    await appendMessage(db, allowed.data, input, { kind: "system", system: { code: "member_removed", params: { member: snapshot! } } }, [
-      affectedKey(member),
-    ]);
+    const { keptThroughGroup, affected } = await deleteDirect(db, allowed.data, member);
+    await appendMessage(
+      db,
+      allowed.data,
+      input,
+      { kind: "system", system: { code: "member_removed", params: { member: snapshot! } } },
+      affected,
+    );
     await record(db, input, allowed.data.short_id, "chat.member.remove", { count: 1 });
     return ok({ success: true as const, keptThroughGroup });
   });
@@ -1147,7 +1192,8 @@ const leave = async (input: ConversationContext & { input: unknown }) => {
       value(await updateAccess({ id: successor, permission: "admin", object: conversationObject(allowed.data) }, db));
     const successorMember = needsSuccessor ? others.find((row) => row.access_id === successor) : undefined;
     const [snapshot] = successorMember ? await personSnapshots(db, [successorMember.principal_id], successorMember.principal_type) : [];
-    const keptThroughGroup = await deleteDirect(db, allowed.data, own);
+    const { keptThroughGroup, affected: ended } = await deleteDirect(db, allowed.data, own);
+    const affected = [...ended, ...(successorMember ? [affectedKey(successorMember)] : [])];
     const [channel] = await db<
       { exists: boolean }[]
     >`SELECT EXISTS(SELECT 1 FROM chat.conversation_access WHERE conversation_id = ${allowed.data.id}::uuid AND role = 'discoverable') AS exists`;
@@ -1157,7 +1203,7 @@ const leave = async (input: ConversationContext & { input: unknown }) => {
           kind: "system",
           system: { code: "permission_changed", params: { member: snapshot, permission: "admin" } },
         });
-      await publishMembership(db, allowed.data, [affectedKey(own), ...(successorMember ? [affectedKey(successorMember)] : [])]);
+      await publishMembership(db, allowed.data, affected);
     } else {
       await appendMessage(
         db,
@@ -1170,7 +1216,7 @@ const leave = async (input: ConversationContext & { input: unknown }) => {
             params: snapshot ? { successor: snapshot } : {},
           },
         },
-        [affectedKey(own), ...(successorMember ? [affectedKey(successorMember)] : [])],
+        affected,
       );
     }
     await record(db, input, allowed.data.short_id, "chat.member.leave", { count: 1, ...(needsSuccessor ? { permission: "admin" } : {}) });
@@ -1183,8 +1229,6 @@ const leave = async (input: ConversationContext & { input: unknown }) => {
 };
 
 const people = async (input: ChatContext & { query?: unknown }) => {
-  const bound = boundConversation(input.actor, input.locale);
-  if (!bound.ok || bound.data !== null) return fail(err.forbidden(messages(input).forbidden));
   const parsed = parse(PeopleQuerySchema, input.query ?? {}, input);
   if (!parsed.ok) return parsed;
   if (input.accessSubject.type !== "user") return ok({ items: [], nextCursor: null });
@@ -1208,8 +1252,7 @@ const people = async (input: ChatContext & { query?: unknown }) => {
 /** Resolve only a currently selectable person. Command input and a source app's display name grant nothing. */
 const resolvePerson = async (input: ChatContext & { input: unknown }) => {
   const t = messages(input);
-  const bound = boundConversation(input.actor, input.locale);
-  if (input.accessSubject.type !== "user" || !bound.ok || bound.data !== null) return fail(err.forbidden(t.forbidden));
+  if (input.accessSubject.type !== "user") return fail(err.forbidden(t.forbidden));
   const parsed = parse(ChatComposeInputSchema, input.input, input);
   if (!parsed.ok) return parsed;
   const userId = parsed.data.userId.toLowerCase();

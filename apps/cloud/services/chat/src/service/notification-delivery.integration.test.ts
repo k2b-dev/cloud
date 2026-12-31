@@ -456,6 +456,65 @@ suiteFor(
     expect(sent[0]!.data.agent).toBe(true);
     expect(renderPush(sent[0]!.data, { locale: "en" }).preview).toContain("Planning assistant (Agent)");
   });
+  test("a push names every account of the organization as an agent, and no account ever gets one, paused or not", async () => {
+    const { author, recipient, chat } = await setup();
+    const add = async (kind: "standalone" | "agent" | "resource_bound" | "own", name: string) => {
+      const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts
+        (name, kind, owned_by_user_id, account_access, app_id, resource_type, resource_id)
+        VALUES (${name}, ${kind === "own" ? null : kind}, ${kind === "own" ? author.id : null}::uuid, ${kind === "own" ? "own" : sql`DEFAULT`},
+          ${kind === "resource_bound" ? "chat" : null}, ${kind === "resource_bound" ? "conversation" : null},
+          ${kind === "resource_bound" ? chat.shortId : null}) RETURNING id`;
+      agentIds.push(account!.id);
+      const added = await f.request(author.headers, `/${chat.shortId}/members`, "POST", {
+        members: [{ type: "service_account", serviceAccountId: account!.id }],
+      });
+      expect(added.status, name).toBe(200);
+      const credential = await serviceAccountCredentials.createApiToken({
+        serviceAccountId: account!.id,
+        name: "chat fixture",
+        scopes: kind === "own" ? null : ["openid", "read", "write"],
+      });
+      if (!credential.ok) throw new Error(credential.error.message);
+      return { id: account!.id, headers: { authorization: `Bearer ${credential.data.token}` } };
+    };
+    let own: Awaited<ReturnType<typeof add>> | undefined;
+    for (const [kind, agent] of [
+      ["standalone", true],
+      ["agent", true],
+      ["resource_bound", false],
+      ["own", false],
+    ] as const) {
+      const account = await add(kind, `Author ${kind} ${crypto.randomUUID()}`);
+      if (kind === "own") own = account;
+      await redis.del(alertKey(recipient.id));
+      sent.length = 0;
+      const message = await post({ ...author, headers: account.headers }, chat.shortId);
+      await deliverMessage(message.uuid);
+      await due(chat.id);
+      await sendPush(recipient.id, chat.id);
+      expect(
+        sent.map((push) => push.data.agent),
+        kind,
+      ).toEqual([agent]);
+    }
+    if (!own) throw new Error("Missing own account");
+    const pending = async (id: string) =>
+      (await sql`SELECT 1 FROM chat.notification_pending WHERE conversation_id = ${chat.id}::uuid AND user_id = ${id}::uuid`).length;
+    const mention = { principal: { type: "service_account", id: own.id }, start: 0, end: 5 };
+    const active = await post(recipient, chat.shortId, "Hello", { mentions: [mention] });
+    await deliverMessage(active.uuid);
+    expect(await pending(own.id)).toBe(0);
+    // The person stops managing the chat, so the account pauses and its mention is dropped.
+    await sql`UPDATE auth.access SET permission = 'read' WHERE id = ${chat.entries.get(author.id)!}::uuid`;
+    expect((await f.request(own.headers, `/${chat.shortId}`)).status).toBe(404);
+    const paused = await post(recipient, chat.shortId, "Hello", { mentions: [mention] });
+    await deliverMessage(paused.uuid);
+    await due(chat.id);
+    sent.length = 0;
+    await sendPush(own.id, chat.id);
+    expect(await pending(own.id)).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
   test("system follows and stale Chat membership cannot authorize background delivery", async () => {
     const { author, recipient, chat } = await setup();
     const message = await post(author, chat.shortId);

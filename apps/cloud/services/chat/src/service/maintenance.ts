@@ -1,7 +1,15 @@
 import { lazySync, sql } from "@k2b/cloud";
 import { createAccess, updateAccess } from "@k2b/cloud/server";
 import { audit, logger, trace } from "@k2b/cloud/services";
-import { type ConversationRow, memberUsers } from "./access";
+import {
+  type ConversationRow,
+  canHoldConversation,
+  conversationMemberAccess,
+  conversationObject,
+  holdsConversation,
+  memberServices,
+  memberUsers,
+} from "./access";
 import { chatLive } from "./live";
 import { appendMessage, personSnapshots } from "./message-store";
 
@@ -25,12 +33,6 @@ export const cleanupMessageMutations = async (db: typeof sql = sql, now = new Da
   return rows.length;
 };
 const log = logger("chat:maintenance");
-// Match repairMemberCount: membership includes existing accounts regardless of status or kind.
-const memberServices = (conversationId: string, db: typeof sql) => db`
-  SELECT DISTINCT sa.id FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
-  JOIN auth.service_accounts sa ON sa.id = a.service_account_id
-  WHERE ca.conversation_id = ${conversationId}::uuid AND ca.role = 'member' AND a.permission IN ('read', 'write', 'admin')
-`;
 export type ReconcileResult = {
   conversations: number;
   participantsRemoved: number;
@@ -78,18 +80,20 @@ export const reconcile = async (run: { signal: AbortSignal; heartbeat: () => unk
           const [manager] = await db<
             { id: string }[]
           >`SELECT a.id FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
-          LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
+          LEFT JOIN auth.users u ON u.id = a.user_id LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
           WHERE ca.conversation_id = ${row.id}::uuid AND ca.role = 'member' AND a.permission = 'admin'
-            AND (a.user_id IS NOT NULL OR sa.kind IN ('standalone', 'agent')) LIMIT 1`;
+            AND ${canHoldConversation(db)} LIMIT 1`;
           let assigned = false;
           if (!manager) {
             const [successor] = await db<{ id: string; principal_type: "user" | "service_account"; access_id: string | null }[]>`
             WITH candidates AS (
-              SELECT u.id, 'user' AS principal_type FROM (${memberUsers(row.id, db)}) members JOIN auth.users u ON u.id = members.id
-              WHERE u.account_expires IS NULL OR u.account_expires > now()
-              UNION ALL
-              SELECT sa.id, 'service_account' AS principal_type FROM (${memberServices(row.id, db)}) members
-              JOIN auth.service_accounts sa ON sa.id = members.id WHERE sa.status = 'active' AND sa.kind IN ('standalone', 'agent')
+              SELECT everyone.id, everyone.principal_type FROM (
+                SELECT id, 'user' AS principal_type FROM (${memberUsers(row.id, db)}) people
+                UNION ALL SELECT id, 'service_account' FROM (${memberServices(row.id, db)}) services
+              ) everyone
+              LEFT JOIN auth.users u ON everyone.principal_type = 'user' AND u.id = everyone.id
+              LEFT JOIN auth.service_accounts sa ON everyone.principal_type = 'service_account' AND sa.id = everyone.id
+              WHERE ${holdsConversation(db)}
             )
             SELECT members.id, members.principal_type,
               (SELECT ca.access_id FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
@@ -106,10 +110,18 @@ export const reconcile = async (run: { signal: AbortSignal; heartbeat: () => unk
                   ? { type: "user" as const, userId: successor.id }
                   : { type: "service_account" as const, serviceAccountId: successor.id };
               if (successor.access_id) {
-                const updated = await updateAccess({ id: successor.access_id, permission: "admin" }, db);
+                const updated = await updateAccess({ id: successor.access_id, permission: "admin", object: conversationObject(row) }, db);
                 if (!updated.ok) throw new Error(updated.error.message);
               } else {
-                const access = await createAccess({ principal: subject, permission: "admin" }, db);
+                const access = await createAccess(
+                  {
+                    principal: subject,
+                    permission: "admin",
+                    resourceAccess: conversationMemberAccess(row, db),
+                    object: conversationObject(row),
+                  },
+                  db,
+                );
                 if (!access.ok) throw new Error(access.error.message);
                 await db`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
                 VALUES (${row.id}::uuid, ${access.data.id}::uuid, 'member', ${successor.principal_type}, ${successor.id}::uuid)`;

@@ -1,5 +1,15 @@
 import { sql } from "@k2b/cloud";
-import { buildAccessServiceAccountCondition, err, fail, getEffectivePermissions, ok } from "@k2b/cloud/server";
+import {
+  accountOfObjectSql,
+  buildAccessServiceAccountCondition,
+  err,
+  fail,
+  getEffectivePermissions,
+  ok,
+  organizationAccountSql,
+  ownAccountOfPersonSql,
+  signInAccountOfAppSql,
+} from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { principalLabel } from "@k2b/cloud/shared";
 import type { ChatContext, ConversationContext, ConversationRow } from "./access";
@@ -18,18 +28,32 @@ const label = (person: Person, locale?: string) =>
     },
     locale,
   );
-const eligiblePeople = (db: typeof sql, conversation: string) => db`
+/**
+ * Who can be mentioned at all, before anyone asks whether they read the chat. Accounts of the organization carry the mark of
+ * an agent. In a system chat the owning app decides who reads, so an account of a person or an object is named only to
+ * whoever knows it already: its owner, or everyone once it wrote there.
+ *
+ * `offered` lists suggestions, and an account of a person is suggested to nobody but its owner.
+ */
+const eligiblePeople = (db: typeof sql, context: ChatContext, conversation: ConversationRow, offered: boolean) => {
+  const asker = context.accessSubject.type === "user" ? context.accessSubject.userId : null;
+  const known = db`(${conversation.kind === "chat"} OR (sa.owned_by_type = 'chat.conversation' AND sa.owned_by_id = ${conversation.short_id})
+    OR EXISTS (SELECT 1 FROM chat.messages written WHERE written.conversation_id = ${conversation.id}::uuid
+      AND written.author_type = 'service_account' AND written.author_id = sa.id))`;
+  return db`
   SELECT 'user'::text AS type, u.id, COALESCE(NULLIF(u.display_name, ''), u.uid) AS name, false AS agent
     FROM auth.users u WHERE u.account_expires IS NULL OR u.account_expires > now()
   UNION ALL
-  SELECT 'service_account'::text AS type, sa.id, sa.name, sa.kind = 'agent' AS agent
-    FROM auth.service_accounts sa WHERE sa.status = 'active' AND
-      (sa.kind IN ('standalone', 'agent') OR (sa.kind = 'resource_bound' AND sa.app_id = 'chat'
-        AND sa.resource_type = 'conversation' AND sa.resource_id = ${conversation}))`;
+  SELECT 'service_account'::text AS type, sa.id, sa.name, ${organizationAccountSql()} AS agent
+    FROM auth.service_accounts sa WHERE sa.status = 'active' AND NOT ${signInAccountOfAppSql()} AND (
+      ${organizationAccountSql()}
+      OR (${ownAccountOfPersonSql()} AND (sa.owned_by_user_id = ${asker}::uuid OR (${!offered} AND ${known})))
+      OR (${accountOfObjectSql()} AND ${known}))`;
+};
 
 export const validateMentions = async (db: typeof sql, context: ChatContext, conversation: ConversationRow, mentions: Mention[]) => {
   if (!mentions.length) return ok<Mention[]>([]);
-  const people = await db<Person[]>`SELECT p.* FROM (${eligiblePeople(db, conversation.short_id)}) p
+  const people = await db<Person[]>`SELECT p.* FROM (${eligiblePeople(db, context, conversation, false)}) p
     WHERE (p.type = 'user' AND p.id = ANY(${toPgUuidArray(mentions.filter((m) => m.principal.type === "user").map((m) => m.principal.id))}::uuid[]))
       OR (p.type = 'service_account' AND p.id = ANY(${toPgUuidArray(mentions.filter((m) => m.principal.type === "service_account").map((m) => m.principal.id))}::uuid[]))`;
   // System targets need only exist. Resource readers run with the reader's own authority when they open the message.
@@ -68,7 +92,7 @@ const candidates = async (context: ConversationContext & { query?: unknown }) =>
     if (parsed.data.thread !== "general" && !thread) return threadNotFound(context);
     if (!(await canReadThread(db, context, thread?.id ?? null))) return threadNotFound(context);
     const pattern = `(^|\\m)${parsed.data.q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
-    const rows = await db<Person[]>`SELECT p.* FROM (${eligiblePeople(db, allowed.data.short_id)}) p
+    const rows = await db<Person[]>`SELECT p.* FROM (${eligiblePeople(db, context, allowed.data, true)}) p
       WHERE NOT (p.type = ${self.type} AND p.id = ${self.id}::uuid) AND p.name ~* ${pattern}
         AND (EXISTS (SELECT 1 FROM chat.messages m WHERE m.conversation_id = ${allowed.data.id}::uuid
           AND m.author_type = p.type AND m.author_id = p.id)

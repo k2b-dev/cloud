@@ -5,12 +5,12 @@ import type { sql } from "bun";
 import type { z } from "zod";
 import { publishMessagePosted } from "../app-events";
 import { messagePreview, renderSystemMessage } from "../system-messages";
-import { type ChatContext, type ConversationRow, messages, subjectPrincipal } from "./access";
+import { type ChatContext, type ConversationRow, subjectPrincipal } from "./access";
 import { messageAttachments } from "./attachment-store";
 import { type Mention, type MessageQuote, type MessageSchema, type SystemMessage, SystemMessageSchema } from "./contracts";
-import { deletedPeople } from "./former-accounts";
+import { formerAccounts } from "./former-accounts";
 import { chatLive } from "./live";
-import { chatLiveUpdates, publishNotificationPreferences } from "./live-updates";
+import { chatLiveUpdates, publishNotificationPreferences, withOwnAccounts } from "./live-updates";
 import { mentionViews, publishForYou, storeMentions } from "./mention-store";
 import { extractMessageLinks } from "./message-links";
 import { reactionGroups } from "./reaction-store";
@@ -121,27 +121,19 @@ export const messageViews = async (
     conversationId,
   );
   for (const message of all) message.attachments = attachments.get(message.id) ?? [];
-  const absent = await Promise.all(
-    (["user", "service_account"] as const).map((type) =>
-      deletedPeople(
-        db,
-        all.flatMap((message) => [
-          ...(message.author.type === type ? [message.author.id] : []),
-          ...(message.quotes ?? []).flatMap((quote) => ("author" in quote && quote.author.type === type ? [quote.author.id] : [])),
-          ...systemPeople(message.system)
-            .filter((person) => (person.type ?? "user") === type)
-            .map((person) => person.id),
-        ]),
-        type,
-      ),
-    ),
+  const former = await formerAccounts(
+    db,
+    all.flatMap((message) => [
+      message.author,
+      ...(message.quotes ?? []).flatMap((quote) => ("author" in quote ? [quote.author] : [])),
+      ...systemPeople(message.system),
+    ]),
+    locale,
   );
-  const deleted = new Set(absent.flatMap((ids) => [...ids]));
-  const former = messages({ locale }).formerAccount;
   for (const message of all) {
-    if (deleted.has(message.author.id)) message.author.name = former;
-    for (const quote of message.quotes ?? []) if ("author" in quote && deleted.has(quote.author.id)) quote.author.name = former;
-    for (const person of systemPeople(message.system)) if (deleted.has(person.id)) person.name = former;
+    message.author.name = former.get(message.author.id) ?? message.author.name;
+    for (const quote of message.quotes ?? []) if ("author" in quote) quote.author.name = former.get(quote.author.id) ?? quote.author.name;
+    for (const person of systemPeople(message.system)) person.name = former.get(person.id) ?? person.name;
   }
   return projected.map((message, index) => {
     message.mentions = mentions.get(message.id) ?? [];
@@ -274,7 +266,7 @@ export const appendMessage = async (
     conversation.short_id,
     projected,
     message.kind === "text" && message.body !== "" ? messagePreview(message.body) : null,
-    affected,
+    await withOwnAccounts(db, conversation.id, affected),
   ))
     await chatLive.publish(
       db,

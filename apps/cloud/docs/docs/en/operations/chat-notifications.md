@@ -39,7 +39,8 @@ Cloud's notification preferences expose three Chat kinds:
 
 A chat's **Off** level blocks message and personal pushes until it expires.
 Cloud's do not disturb and quiet hours suppress browser delivery without a
-catch-up notification. Service accounts never receive pushes.
+catch-up notification. Service accounts never receive pushes or email. A message
+from an account of the organization shows **Agent** after its name.
 
 ## Check delivery
 

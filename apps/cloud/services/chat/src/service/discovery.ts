@@ -2,7 +2,15 @@ import { createAccess, deleteAccess, err, fail, ok } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import type { sql } from "bun";
 import type { z } from "zod";
-import { actingPrincipal, type ChatContext, type ConversationRow, discoveryAllowed, messages } from "./access";
+import {
+  actingPrincipal,
+  type ChatContext,
+  type ConversationRow,
+  conversationMemberAccess,
+  conversationObject,
+  discoveryAllowed,
+  messages,
+} from "./access";
 import type { DiscoveryEntrySchema } from "./contracts";
 import { value } from "./transaction-failure";
 
@@ -31,7 +39,17 @@ export const writeDiscovery = async (db: typeof sql, row: ConversationRow, entri
   for (const entry of previous) value(await deleteAccess({ id: entry.access_id }, db));
   const actor = actingPrincipal(context.actor);
   for (const entry of entries) {
-    const access = value(await createAccess({ principal: entry.principal, permission: entry.permission }, db));
+    const access = value(
+      await createAccess(
+        {
+          principal: entry.principal,
+          permission: entry.permission,
+          resourceAccess: conversationMemberAccess(row, db),
+          object: conversationObject(row),
+        },
+        db,
+      ),
+    );
     await db`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
       VALUES (${row.id}::uuid, ${access.id}::uuid, 'discoverable', ${actor.type}, ${actor.id}::uuid)`;
   }

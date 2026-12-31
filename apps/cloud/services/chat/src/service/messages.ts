@@ -40,11 +40,19 @@ const parse = <T>(schema: z.ZodType<T>, input: unknown, context: ChatContext): R
 };
 type Input = ConversationContext;
 type Sent = { message: z.infer<typeof MessageViewSchema>; created: boolean };
-const existing = async (db: typeof sql, conversationId: string, input: ChatContext, clientId: string) => {
+/** The request this sender made before. One from before their programs shared a key with them still has an old one. */
+const existing = async (
+  db: typeof sql,
+  conversationId: string,
+  input: ChatContext,
+  clientId: string,
+  formerClientIds: readonly string[],
+) => {
   const author = subjectPrincipal(input.accessSubject);
   const [row] = await db<MessageRow[]>`SELECT m.* FROM chat.messages m
     JOIN chat.conversations c ON c.id = m.conversation_id WHERE c.short_id = ${conversationId}
-      AND m.author_type = ${author.type} AND m.author_id = ${author.id}::uuid AND m.client_id = ${clientId}`;
+      AND m.author_type = ${author.type} AND m.author_id = ${author.id}::uuid AND m.client_id = ANY(${toPgTextArray([clientId, ...formerClientIds])}::text[])
+    ORDER BY m.client_id = ${clientId} DESC, m.seq LIMIT 1`;
   return row;
 };
 /**
@@ -115,13 +123,15 @@ export const resolveSources = async (
     })),
   });
 };
-const send = async (input: Input & { input: unknown; replayHash?: string }): Promise<Result<Sent> | RateLimited> => {
+const send = async (
+  input: Input & { input: unknown; replayHash?: string; formerClientIds?: readonly string[] },
+): Promise<Result<Sent> | RateLimited> => {
   const admission = await conversationAccess(input, "write");
   if (!admission.ok) return admission;
   const parsed = parse(SendMessageSchema, input.input, input);
   if (!parsed.ok) return parsed;
   const data = parsed.data;
-  const found = await existing(sql, admission.data.id, input, data.clientId);
+  const found = await existing(sql, admission.data.id, input, data.clientId, input.formerClientIds ?? []);
   if (found && !(await canReadThread(sql, input, found.thread_id))) return threadNotFound(input);
   if (found && input.replayHash !== undefined && found.client_input_hash !== input.replayHash)
     return fail({ code: "IDEMPOTENCY_CONFLICT", status: 409, message: catalog(input).messageReplayConflict });
@@ -136,7 +146,7 @@ const send = async (input: Input & { input: unknown; replayHash?: string }): Pro
     if (!access.ok) return access;
     const current = access.data;
     // A concurrent retry of the same clientId may have committed while this one waited for the lock.
-    const retry = await existing(db, admission.data.id, input, data.clientId);
+    const retry = await existing(db, admission.data.id, input, data.clientId, input.formerClientIds ?? []);
     if (retry && !(await canReadThread(db, input, retry.thread_id))) return threadNotFound(input);
     if (retry && input.replayHash !== undefined && retry.client_input_hash !== input.replayHash)
       return fail({ code: "IDEMPOTENCY_CONFLICT", status: 409, message: catalog(input).messageReplayConflict });
