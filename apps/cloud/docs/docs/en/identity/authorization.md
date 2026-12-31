@@ -26,8 +26,9 @@ out to many recipients filters them in one batched query.
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
-The OpenAI-compatible API accepts only personal keys for AI models. A program without a
-person needs [such a key](/en/docs/ai/openai-compatible-api#connect-a-machine-account) too.
+The [OpenAI-compatible API](/en/docs/ai/openai-compatible-api#connect-a-client) accepts only
+keys with the access **AI models only**. Nobody can create such a key any more, so no new key
+opens this API at the moment.
 
 ## Permission levels
 
@@ -83,7 +84,7 @@ type Principal =
 | --- | --- |
 | User | One user |
 | Group | Direct and nested members |
-| Service account | One machine identity: of the organization, of an object, of Code, or of a person with rights of its own |
+| Service account | One machine identity: of the organization, of an object, of Code, or of a person with rights of its own. Never the account with which an application signs in |
 | Authenticated | Any signed-in person, including guests |
 | Public | Every caller, including anonymous requests; for accounts of an object and of Code only up to `read` |
 
@@ -123,9 +124,16 @@ and on the record of the person.
 An account that acts with all rights of a person, such as the account of a
 personal API key, carries a name that the person typed. The search leaves it out
 for active and ended keys, for every filter and in the total. People do not find
-their own keys here either; those stand under **My account → API keys**. Only
+their own keys here either; those stand under **My account → Service accounts**. Only
 administrators get these accounts, when they ask for them with
 `service_account_kinds=user_delegated`.
+
+Nothing can be shared with the
+[account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in),
+so the search leaves it out as well, for every filter and in the total. Only
+administrators get these accounts, when they ask for them with
+`sign_in_accounts_of_apps=true`. The audit log does so. Do not send this parameter from a
+search for somebody to share with.
 
 Exact lookups accept `user_ids`, `group_ids`, and `service_account_ids`;
 all remain within the caller's directory visibility. Group relation queries
@@ -141,6 +149,7 @@ queries retain disabled members so a group manager can remove them.
 | `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds except `user_delegated`; an empty list means the same. Only administrators get `user_delegated` |
 | `service_account_owner` | `organization`, or `me` for the caller's own accounts that have only the access they were given | Every owner |
 | `service_account_status` | `active` or `disabled` | Both statuses |
+| `sign_in_accounts_of_apps` | `true`, only for administrators | Without the accounts with which apps sign in |
 
 These filters apply only to service-account rows, before totals and pagination;
 users and groups remain eligible. Unknown kinds or statuses return `400`.
@@ -287,8 +296,8 @@ For a service account of the organization it includes:
 
 An account of an object, such as an API key of a Space, and a Code account match
 direct grants, and public grants up to `read`. They have no group membership. The
-account that an application keeps for itself gets the full level of a public
-grant. An account of a person with rights of its own does the same as Code, but a
+[account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+matches only public grants, with their full level. An account of a person with rights of its own does the same as Code, but a
 direct grant counts only while its basis does. The table in
 [Which shares count](/en/docs/identity/service-accounts#which-shares-count)
 lists every account.
@@ -509,6 +518,10 @@ if (created.ok) {
 | `renewAccess()` | Give an entry at rest a new basis, for the owner of the account |
 | `updateAccess()` | Change its permission; pass `object` as for `createAccess()` |
 | `deleteAccess()` | Delete the entry |
+
+The first three refuse every level except `none` for the
+[account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in),
+with the code `ACCOUNT_ONLY_SIGNS_APP_IN`.
 
 If linking a new entry fails, remove it again. Protect grant mutations with
 `admin` permission on the resource.

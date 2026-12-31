@@ -8,7 +8,7 @@ import type { Point } from "./zoom";
 
 /** Places for pages beside each other. Few of them are filled, and near an end all move back to the middle. */
 export const HOUR_PAGES = 61;
-const MIDDLE = 30;
+export const MIDDLE_PAGE = 30;
 /** Resting this close to an end, or turning to a page this close to it, begins from the middle again. */
 const REST_MARGIN = 8;
 const TURN_MARGIN = 3;
@@ -114,12 +114,12 @@ export const createHourPages = (options: HourPagesOptions) => {
   };
   /** Puts a page into the middle, with everything beside it where it was. */
   const recentre = (page: number) => {
-    const by = MIDDLE - page;
+    const by = MIDDLE_PAGE - page;
     base -= by * days;
     options.onBase(base);
     if (reach) reach = { least: reach.least + by, most: reach.most + by };
     setLeft(left + by * width);
-    return MIDDLE;
+    return MIDDLE_PAGE;
   };
 
   /** The picture is somewhere else: a small window goes along, or closes. */
@@ -204,9 +204,9 @@ export const createHourPages = (options: HourPagesOptions) => {
     goal = undefined;
     let page = pageOf(from);
     if (!Number.isInteger(page) || page < REST_MARGIN || page >= HOUR_PAGES - REST_MARGIN) {
-      base = from - MIDDLE * days;
+      base = from - MIDDLE_PAGE * days;
       options.onBase(base);
-      page = MIDDLE;
+      page = MIDDLE_PAGE;
     }
     const before = headNow;
     setHead(options.headHeight());
@@ -351,6 +351,7 @@ export const createHourPages = (options: HourPagesOptions) => {
       stretching.finish();
       if (there) across.finish();
     },
+    rollsToTime: () => goal !== undefined,
     /** A jump begins, and what the browser still scrolls ends here. A page that it leaves halfway glides to its place. */
     brake() {
       if (brake.pull()) waitForRest();

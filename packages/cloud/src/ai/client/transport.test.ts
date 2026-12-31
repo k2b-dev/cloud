@@ -29,6 +29,22 @@ const settle = async () => {
 };
 
 describe("AI stream transport lifecycle", () => {
+  test("the page names the view level it draws, so a newer Core sends other blocks as text", () => {
+    captureTimers();
+    let sent: Headers | undefined;
+    const stream = subscribeAiStream({
+      url: "/stream",
+      fetch: (_url, init) => {
+        sent = new Headers(init.headers);
+        return new Promise(() => {});
+      },
+      onEvent: () => undefined,
+    });
+    stream.close();
+    expect(sent?.get("Accept")).toBe("text/event-stream");
+    expect(sent?.get("x-cloud-view-level")).toBe("3");
+  });
+
   test("abort cancels a reader even when the server sends no more chunks", async () => {
     const abort = new AbortController();
     let cancelled = false;

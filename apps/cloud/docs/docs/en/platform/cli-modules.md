@@ -679,7 +679,8 @@ explicitly enables them. Principal search uses the same Accounts endpoint as
 `user-bound` or `service account` and hides grants whose `serviceAccountKind` is
 `resource_bound`, which belong to resource API keys, unless the caller passes
 `--include-service-accounts`; those rows then show the type
-`resource-bound`. JSON output always contains every entry. Return entries
+`resource-bound`. Such an account can also belong to another object and visit this one, so
+the command says how many entries it left out. JSON output always contains every entry. Return entries
 from `resolveDisplayNames()`, or set `serviceAccountKind` yourself, so the
 table can tell these accounts apart. An entry without `serviceAccountKind` is
 shown as `service account`. Human output uses

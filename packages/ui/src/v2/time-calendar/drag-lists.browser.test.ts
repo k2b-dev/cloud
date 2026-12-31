@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, launchHookMs, settled } from "../../../test/browser";
-import { atRest, atTime, changes, drag, leftovers, nextFrames, pull, soon, toast } from "../../../test/time-calendar-hand";
+import { atRest, atTime, changes, drag, leftovers, nextFrames, pull, soon, standingToast, toast } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages, fingers } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import type { TimeCalendarEvent, TimeCalendarStep } from "./types";
@@ -230,7 +230,7 @@ test("it can be moved again, taken back and refused after that, and always stand
       await next();
       await answer(page, 2);
       expect({ name, days: await daysOf(page, where) }).toEqual({ name, days: ["2027-03-12"] });
-      await toast(page).getByRole("button", { name: "Rückgängig" }).last().click();
+      await standingToast(page).getByRole("button", { name: "Rückgängig" }).click();
       expect({ name, back: await soon(() => daysOf(page, where), [NEW]) }).toEqual({ name, back: [NEW] });
       await soon(async () => (await changes(page)).length, 4);
       await answer(page, 3);
@@ -303,11 +303,7 @@ test.skipIf(browserName === "webkit")(
       const touch = await fingers(page);
       // It holds still first, and then goes to the day.
       const share = (at: number) => Math.min(1, Math.max(0, (at - 0.6) / 0.3));
-      await touch(
-        (at) => [{ x: from.x + (to.x - from.x) * share(at), y: from.y + (to.y - from.y) * share(at) }],
-        1500,
-        async () => {},
-      );
+      await touch((at) => [{ x: from.x + (to.x - from.x) * share(at), y: from.y + (to.y - from.y) * share(at) }], 1500);
       await nextFrames(page);
       expect(await changes(page)).toEqual(told);
       expect(await daysOf(page, where)).toEqual([NEW]);

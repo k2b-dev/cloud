@@ -36,6 +36,8 @@ export const appAccessMessages = i18n.define({
       accountNotAvailable:
         "This service account cannot be added here. It may be disabled, or it belongs to a person, and only that person can add it.",
       accountNeedsNoAccess: "This service account already has all rights of the person who owns it, so it gets no access of its own.",
+      onlySignsAppIn:
+        "An app only signs in with this service account, so nothing can be shared with it. The app gives the work that needs access an account of its own.",
       accountCannotManage: "This service account can use the app, but not manage access.",
       removeSelfTitle: "Remove your own access?",
       changeSelfTitle: "Change your own access?",
@@ -125,6 +127,8 @@ export const appAccessMessages = i18n.define({
         "Dieses Dienstkonto lässt sich hier nicht hinzufügen. Vielleicht ist es deaktiviert, oder es gehört einer Person. Dann kann nur sie es hinzufügen.",
       accountNeedsNoAccess:
         "Dieses Dienstkonto hat schon alle Rechte der Person, der es gehört, und bekommt deshalb keinen eigenen Zugriff.",
+      onlySignsAppIn:
+        "Mit diesem Dienstkonto meldet sich nur eine App an, deshalb lässt sich nichts mit ihm teilen. Für Arbeit, die Zugriff braucht, legt die App ein eigenes Konto an.",
       accountCannotManage: "Dieses Dienstkonto kann die App nutzen, aber den Zugriff nicht verwalten.",
       removeSelfTitle: "Eigenen Zugriff entfernen?",
       changeSelfTitle: "Eigenen Zugriff ändern?",

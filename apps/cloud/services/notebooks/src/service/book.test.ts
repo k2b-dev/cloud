@@ -216,7 +216,7 @@ describe("authorized Book documents and server block previews", () => {
     expect(result.preview.blocks[0]?.line).toBe(1);
   });
 
-  test("PDF queries resolve for a service account inside its bound notebook", async () => {
+  test("PDF queries resolve for the service account that asks", async () => {
     const calls = fixture();
     const serviceAccountId = "55555555-5555-4555-8555-555555555555";
     await resolveBookQueries({
@@ -224,12 +224,9 @@ describe("authorized Book documents and server block previews", () => {
       noteId: note.id,
       userId: null,
       serviceAccountId,
-      boundNotebookId: params.notebookId,
       markdown: ":::query\nsource: notes\n:::",
     });
-    expect(calls.queries).toHaveBeenCalledWith(
-      expect.objectContaining({ notebookId: params.notebookId, userId: null, serviceAccountId, boundNotebookId: params.notebookId }),
-    );
+    expect(calls.queries).toHaveBeenCalledWith(expect.objectContaining({ notebookId: params.notebookId, userId: null, serviceAccountId }));
   });
 
   test("PDF queries stop before the next query once the export is cancelled", async () => {

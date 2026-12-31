@@ -1,12 +1,7 @@
-import type {
-  ApiKeyState,
-  AppDeviceView,
-  ServiceAccountCredential,
-  UserNotificationHistoryItem,
-  UserNotificationPreference,
-  WebAuthnPasskey,
-} from "@k2b/cloud/contracts";
+import type { AppDeviceView, UserNotificationHistoryItem, UserNotificationPreference, WebAuthnPasskey } from "@k2b/cloud/contracts";
 import type { ApprovalPage, PendingApproval } from "@k2b/cloud/contracts/approvals";
+import type { PersonServiceAccount } from "@k2b/cloud/contracts/person-service-accounts";
+import type { Page } from "playwright";
 
 /** Pins only `Date` in the page to `at`, flowing from there; timers and frames stay real. */
 export const pinPageClock = (at: number) => {
@@ -85,39 +80,31 @@ export const passkeys = (userId: string): WebAuthnPasskey[] => [
   },
 ];
 
-type StoredKey = ServiceAccountCredential & { state: ApiKeyState };
-const key = (
+type Key = NonNullable<PersonServiceAccount["key"]>;
+const serviceAccount = (
   index: number,
   name: string,
-  scopes: string[],
-  expiresAt: string | null,
-  lastUsedAt: string | null,
-  state: ApiKeyState = "active",
-) =>
-  ({
-    id: id("1", index),
-    serviceAccountId: id("1", 99),
-    name,
-    kind: "api_token",
-    status: "active",
-    state,
-    tokenPrefix: ["cld_7f3a", "cld_9b2c", "cld_41de", "cld_c08b"][index - 1] ?? "cld_0000",
-    scopes,
-    expiresAt,
-    lastUsedAt,
-    createdBy: null,
-    createdAt: at("06-01T09:00"),
-    revokedAt: null,
-    revokedBy: null,
-  }) as StoredKey;
+  access: PersonServiceAccount["access"],
+  key: Partial<Key> | null,
+  status: PersonServiceAccount["status"] = "active",
+): PersonServiceAccount => ({
+  id: id("1", index),
+  name,
+  avatarHash: null,
+  access,
+  status,
+  key: key && { id: id("8", index), state: "active", createdAt: at("06-01T09:00"), expiresAt: null, lastUsedAt: null, ...key },
+  createdAt: at("06-01T09:00"),
+});
 
-export const apiKeys: StoredKey[] = [
-  key(1, "Laptop-Skripte", [], at("12-31T00:00"), at("09-30T08:02")),
-  key(2, "Diktier-App", ["ai:inference"], null, at("09-29T17:45")),
-  key(3, "Backup-Job Fachschaft", [], at("10-12T00:00"), at("09-30T03:00")),
-  key(4, "Kalender-Sync", [], "2027-03-01T00:00:00.000Z", null),
-  // an administrator disabled its account
-  key(5, "Inventur-Scanner", [], null, at("08-14T11:20"), "account_disabled"),
+/** In the order of the service: first those that reach only what the person added them to. */
+export const serviceAccounts: PersonServiceAccount[] = [
+  serviceAccount(1, "Backup-Job Fachschaft", "own", { expiresAt: at("10-12T00:00"), lastUsedAt: at("09-30T03:00") }),
+  serviceAccount(2, "Kalender-Sync", "own", { expiresAt: "2027-03-01T00:00:00.000Z" }),
+  serviceAccount(3, "Etikettendrucker", "own", null),
+  // an administrator disabled it
+  serviceAccount(4, "Inventur-Scanner", "own", { state: "account_disabled", lastUsedAt: at("08-14T11:20") }, "disabled"),
+  serviceAccount(5, "Laptop-Skripte", "owner", { expiresAt: at("12-31T00:00"), lastUsedAt: at("09-30T08:02") }),
 ];
 
 export const appDevices: AppDeviceView[] = [
@@ -300,3 +287,12 @@ export const openApprovals: ApprovalPage = {
   count: 2,
   elsewhere: 0,
 };
+
+/** Fills the storage of the tab until nothing more fits, as a tab that was used for a long time may be. Runs in the page. */
+export const fillTab = (tab: Page) =>
+  tab.evaluate(() => {
+    for (let size = 4_000_000; size >= 1; size = Math.floor(size / 2))
+      try {
+        for (let index = 0; ; index++) sessionStorage.setItem(`full-${size}-${index}`, "x".repeat(size));
+      } catch {}
+  });

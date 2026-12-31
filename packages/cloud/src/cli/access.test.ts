@@ -237,7 +237,7 @@ describe("access CLI helper", () => {
     const set = async (
       entry: AccessEntry,
       flags: CloudCliFlags,
-      options: { output?: CloudCliOutputMode; refuse?: (change: "grant" | "update") => Response | undefined } = {},
+      options: { output?: CloudCliOutputMode; locale?: string; refuse?: (change: "grant" | "update") => Response | undefined } = {},
     ) => {
       const state = { entries: [entry], grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
       const { ctx, lines } = createContext(
@@ -246,6 +246,7 @@ describe("access CLI helper", () => {
         () => Response.json({}),
         options.output,
       );
+      if (options.locale) ctx.options.locale = options.locale;
       await createModule(state, { scopes: ["mailbox", "assigned"], refuse: options.refuse }).run(ctx);
       return { state, lines };
     };
@@ -279,6 +280,8 @@ describe("access CLI helper", () => {
           `Updated ${accessId} to write on resource-a.`,
           expect.stringMatching(/still paused and gives no access.*`access set`/),
         ]);
+        const german = await set(account(true), { "access-id": accessId }, { refuse, locale: "de" });
+        expect(german.lines.at(-1)).toMatch(/^Dieser Eintrag ruht weiter und gibt keinen Zugriff\..*`access set`/);
         const json = await set(account(true), { "access-id": accessId }, { refuse, output: "json" });
         expect(JSON.parse(json.lines.join(""))).toMatchObject({ action: "updated", accessId, atRest: true });
         // Asked for the account itself, the refusal is the answer.
@@ -290,9 +293,10 @@ describe("access CLI helper", () => {
 
     test("an entry that belongs to an app itself is only changed, because no person can add that account", async () => {
       const ofApp: AccessEntry = { ...account(true), serviceAccountKind: "resource_bound" };
-      const { state } = await set(ofApp, { "access-id": accessId });
+      const { state, lines } = await set(ofApp, { "access-id": accessId });
       expect(state.grants).toEqual([]);
       expect(state.updates).toEqual([`${accessId}:write`]);
+      expect(lines.at(-1)).toContain("still paused and gives no access");
     });
 
     test("an entry that counts is updated as before, in both forms", async () => {
@@ -332,12 +336,37 @@ describe("access CLI helper", () => {
       ["Night script", "Anna Example", "read (paused)"],
     ]);
     expect(lines).toEqual([expect.stringMatching(/^Paused: .*belongs to a person/)]);
-    expect((await listed([own], "text", "de")).lines).toEqual([expect.stringContaining("Das Dienstkonto gehört einer Person")]);
+    expect((await listed([own], "text", "de")).lines).toEqual([expect.stringMatching(/^Ruht: .*Gehört das Dienstkonto einer Person/)]);
     expect(JSON.parse((await listed([own], "json")).lines.join("")).entries).toEqual([own]);
-    // The account with which an app signs in stays paused for good, so nothing says that it counts again.
-    expect(
-      (await listed([{ ...own, serviceAccountOwnerName: undefined, serviceAccountKind: "resource_bound" }])).lines.join(""),
-    ).not.toContain("counts again");
+  });
+
+  test("the list says how many entries it leaves out, also when it shows none", async () => {
+    const ofObject = (id: string) => serviceAccountEntry(id, "Key of another object", "write", "resource_bound");
+    const [first, second] = [ofObject("55555555-5555-4555-8555-555555555555"), ofObject("66666666-6666-4666-8666-666666666666")];
+    const listed = async (entries: AccessEntry[], locale: string, flags: CloudCliFlags = {}, output: CloudCliOutputMode = "text") => {
+      const { ctx, lines, tables } = createContext(["access", "list", "resource-a"], flags, () => Response.json({}), output);
+      ctx.options.locale = locale;
+      await createModule({ entries, grants: [], updates: [], revokes: [] }).run(ctx);
+      return { lines, rows: tables[0]?.length ?? 0 };
+    };
+    for (const [entries, rows] of [
+      [[userEntry("read"), first, second], 1],
+      [[first, second], 0],
+    ] as const) {
+      expect(await listed([...entries], "en")).toEqual({
+        rows,
+        lines: [expect.stringMatching(/^2 entries of service accounts .* are not shown\..*`--include-service-accounts` shows them\.$/)],
+      });
+      expect(await listed([...entries], "de")).toEqual({
+        rows,
+        lines: [expect.stringMatching(/^2 Einträge von Dienstkonten.* sind nicht aufgeführt\..*`--include-service-accounts` zeigt sie\.$/)],
+      });
+      expect(await listed([...entries], "en", { "include-service-accounts": true })).toEqual({ rows: entries.length, lines: [] });
+    }
+    expect((await listed([first], "en")).lines).toEqual([expect.stringMatching(/^1 entry of a service account .* is not shown\./)]);
+    expect((await listed([first], "de")).lines).toEqual([expect.stringMatching(/^1 Eintrag eines Dienstkontos.* ist nicht aufgeführt\./)]);
+    expect((await listed([], "en")).lines).toEqual(["No direct grants."]);
+    expect(JSON.parse((await listed([first], "en", {}, "json")).lines.join("")).entries).toEqual([first]);
   });
 
   describe("a refusal says what to do", () => {

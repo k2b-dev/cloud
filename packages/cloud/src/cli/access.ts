@@ -1,3 +1,4 @@
+import { accessMessages } from "../access/messages";
 import { principalLabel } from "../access/principal-label";
 import type { AccessEntry, EntityListItem, PermissionLevel, Principal } from "../contracts";
 import type { CloudResourceRef } from "../contracts/capabilities";
@@ -125,6 +126,8 @@ const principalKey = (principal: Principal): string => {
       return "public";
   }
 };
+
+const restMessages = (locale?: string) => accessMessages.resolve(locale ? [locale] : []).t;
 
 const entryDisplayName = (entry: AccessEntry, locale?: string): string => principalLabel(entry, locale);
 
@@ -350,14 +353,9 @@ const entryTypeLabel = (entry: AccessEntry): string => {
 /** At rest until the person who owns the account manages access again. No entry of an app's own account wakes up. */
 const waitsForOwner = (entry: AccessEntry): boolean => entry.atRest === true && entry.serviceAccountKind !== "resource_bound";
 
-// Resource-bound service accounts back resource API keys, which are managed with those keys.
-const accessRows = (
-  entries: AccessEntry[],
-  options: { includeServiceAccounts?: boolean; owners?: boolean; scopes?: readonly string[]; locale?: string } = {},
-) =>
+const accessRows = (entries: AccessEntry[], options: { owners?: boolean; scopes?: readonly string[]; locale?: string } = {}) =>
   entries
-    .filter((entry) => options.includeServiceAccounts || entry.serviceAccountKind !== "resource_bound")
-    .sort((a, b) => {
+    .toSorted((a, b) => {
       const rank = permissionRank(b.permission) - permissionRank(a.permission);
       if (rank !== 0) return rank;
       return entryDisplayName(a, options.locale).localeCompare(entryDisplayName(b, options.locale));
@@ -379,14 +377,36 @@ const printStructured = (ctx: CloudCliContext, value: unknown): boolean => {
   return true;
 };
 
+const leftOutText = (ctx: CloudCliContext, count: number): string =>
+  cliText(
+    ctx,
+    count === 1
+      ? {
+          en: "1 entry of a service account that belongs to an object or an app is not shown. It can give access too. `--include-service-accounts` shows it.",
+          de: "1 Eintrag eines Dienstkontos, das zu einem Objekt oder einer App gehört, ist nicht aufgeführt. Auch er kann Zugriff geben. `--include-service-accounts` zeigt ihn.",
+        }
+      : {
+          en: `${count} entries of service accounts that belong to an object or an app are not shown. They can give access too. \`--include-service-accounts\` shows them.`,
+          de: `${count} Einträge von Dienstkonten, die zu einem Objekt oder einer App gehören, sind nicht aufgeführt. Auch sie können Zugriff geben. \`--include-service-accounts\` zeigt sie.`,
+        },
+  );
+
 export const printAccessEntries = (
   ctx: CloudCliContext,
   entries: AccessEntry[],
   options: { includeServiceAccounts?: boolean; jsonValue?: unknown; scopes?: readonly string[] } = {},
 ) => {
   if (printStructured(ctx, options.jsonValue ?? entries)) return;
-  const owners = entries.some((entry) => entry.serviceAccountOwnerName);
-  const rows = accessRows(entries, { ...options, owners, locale: ctx.options.locale });
+  // Most resource-bound service accounts back resource API keys, which are managed with those keys. An entry does not say
+  // whether its account belongs to this resource or to another one, so the list says how many it leaves out.
+  const shown = entries.filter((entry) => options.includeServiceAccounts || entry.serviceAccountKind !== "resource_bound");
+  const owners = shown.some((entry) => entry.serviceAccountOwnerName);
+  const rows = accessRows(shown, { owners, scopes: options.scopes, locale: ctx.options.locale });
+  const leftOut = entries.length - shown.length;
+  if (leftOut > 0 && rows.length === 0) {
+    ctx.print(leftOutText(ctx, leftOut));
+    return;
+  }
   if (rows.length === 0) {
     ctx.print("No direct grants.");
     return;
@@ -399,13 +419,8 @@ export const printAccessEntries = (
     ...(options.scopes ? [{ key: "scope" as const, label: "SCOPE" }] : []),
     { key: "accessId", label: "ACCESS ID" },
   ]);
-  if (entries.some(waitsForOwner))
-    ctx.print(
-      cliText(ctx, {
-        en: "Paused: the service account belongs to a person who no longer manages access here. It counts again when they do.",
-        de: "Paused (pausiert): Das Dienstkonto gehört einer Person, die den Zugriff hier nicht mehr verwaltet. Es zählt wieder, sobald sie das tut.",
-      }),
-    );
+  if (shown.some((entry) => entry.atRest)) ctx.print(restMessages(ctx.options.locale).atRest);
+  if (leftOut > 0) ctx.print(leftOutText(ctx, leftOut));
 };
 
 const printPrincipalEntities = (ctx: CloudCliContext, payload: EntitiesResponse) => {
@@ -505,7 +520,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
     flags: {
       includeServiceAccounts: flag.boolean({
         name: "include-service-accounts",
-        description: "Also show grants of API keys.",
+        description: "Also show grants of service accounts that belong to an object or an app, such as API keys.",
       }),
     },
     examples: adapter.examples?.list,
@@ -573,8 +588,8 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
 
       if (flags.accessId) {
         const entry = (await adapter.list(ctx, resource)).find((candidate) => candidate.id === flags.accessId);
-        const paused = entry !== undefined && waitsForOwner(entry);
-        if (paused) {
+        const paused = entry?.atRest === true;
+        if (entry && waitsForOwner(entry)) {
           try {
             return await renew(entry.principal, entry);
           } catch (error) {
@@ -587,13 +602,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
         const updated = { resource, accessId: flags.accessId, permission, scope, action: "updated", ...(paused ? { atRest: true } : {}) };
         if (!printStructured(ctx, updated)) {
           ctx.print(`Updated ${flags.accessId} to ${permission}${scopeSuffix(scope)} on ${resource.label}.`);
-          if (paused)
-            ctx.print(
-              cliText(ctx, {
-                en: "This entry is still paused and gives no access. It counts again when the person who owns the service account manages access here and runs `access set` for it.",
-                de: "Dieser Eintrag ist weiter pausiert und gibt keinen Zugriff. Er zählt wieder, wenn die Person, der das Dienstkonto gehört, den Zugriff hier verwaltet und `access set` dafür ausführt.",
-              }),
-            );
+          if (paused) ctx.print(restMessages(ctx.options.locale).stillAtRest);
         }
         return;
       }

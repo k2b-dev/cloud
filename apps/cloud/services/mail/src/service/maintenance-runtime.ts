@@ -226,7 +226,8 @@ const executeHydrationRetry = async (mailboxId: string, enqueueWork: boolean): P
       hydration_claimed_at = NULL
     WHERE mailbox_id = ${mailboxId}::uuid
       AND (
-        hydration_status = 'failed'
+        -- A message over the size limit that has its text has all that Mail can load.
+        (hydration_status = 'failed' AND NOT (hydration_error_code IS NOT DISTINCT FROM 'MESSAGE_TOO_LARGE' AND plain_text IS NOT NULL))
         -- A download whose worker stopped before it saved; a running one renews its claim every minute.
         OR (hydration_status = 'hydrating' AND hydration_claimed_at < now() - interval '15 minutes')
       )

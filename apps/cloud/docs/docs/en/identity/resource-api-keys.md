@@ -265,9 +265,11 @@ Texts, dates and times follow the language and the time zone of the person.
 ### Use the command line
 
 `cld service-accounts` manages the accounts of every type that offers service accounts. Your
-application supplies nothing for it:
+application supplies nothing for it. The command is a plugin that each person installs once
+for each profile:
 
 ```bash
+cld plugins install service-accounts
 cld service-accounts ls inventory.item 42
 cld service-accounts add inventory.item 42 --name "Website form" --level write --out ./form.key
 cld service-accounts set inventory.item 42 <account> --level read
@@ -425,7 +427,9 @@ export const stopReminder = (itemId: string, reminderId: string) => removeManage
 for. Both must be types of your application. Take the ID in `owner` from your table too, or
 the account does not end with its object. The account has no access at first. Give
 it what it needs with `createAccess()`, `write` at most. It never gets an API
-key, and it ends with its object. An administrator can
+key, and it ends with its object. Never share something with
+[the account with which your application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in):
+Cloud refuses that. An administrator can
 [disable it](/en/docs/identity/service-accounts#disable-and-enable), so check the `status` that
 `ensureManagedServiceAccount()` returns before you start the work.
 

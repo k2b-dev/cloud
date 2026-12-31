@@ -611,9 +611,9 @@ const germanText: Record<string, string> = {
   "Base URL": "Base-URL",
   "Copy base URL": "Base-URL kopieren",
   "API key": "API-Schlüssel",
-  "In your profile, create a key with the access “AI models only”.":
-    "Erstelle in deinem Profil einen Schlüssel mit dem Zugriff „Nur KI-Modelle“.",
-  "Create API key": "API-Schlüssel erstellen",
+  "AI models only": "Nur KI-Modelle",
+  "Other keys do not work here. New keys with this access can no longer be created.":
+    "Andere Schlüssel funktionieren hier nicht. Neue mit diesem Zugriff lassen sich nicht mehr erstellen.",
   Models: "Modelle",
   "Use one of these model IDs. Requests count toward your Gustav usage limits.":
     "Nutze eine dieser Modell-IDs. Anfragen zählen zu deinen Nutzungslimits bei Gustav.",

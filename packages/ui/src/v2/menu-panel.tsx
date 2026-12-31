@@ -1,5 +1,5 @@
 import { createEffect, createSignal, type JSX, onCleanup, untrack } from "solid-js";
-import { usePopover } from "./behavior/overlays";
+import { usePopover } from "./behavior/popover";
 import { Icon } from "./marks";
 import { EntryFace, edgeRoom, type MenuPanel, type MenuPanelEntryProps } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";

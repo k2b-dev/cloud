@@ -30,6 +30,7 @@ export const searchAccounts = async (
     actor: { userId: user.id, uid: user.uid, roles: user.roles, provider: user.provider },
     search: input.query,
     kinds: user.roles.includes("admin") ? ["user", "group", "service_account"] : ["group"],
+    signInAccountsOfApps: true,
     pagination: { page: 1, perPage: input.limit },
   });
   const data: CloudResourceView[] = page.items.map((item) => {

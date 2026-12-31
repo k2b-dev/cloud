@@ -8,6 +8,7 @@ export { AccessEditor, createAccessEditor } from "./AccessDialogV2";
 export { AccessListV2 as AccessList } from "./AccessListV2";
 export { AccessSummaryV2 as AccessSummary } from "./AccessSummaryV2";
 export type { AccessSummaryProps } from "./access-summary";
+export { accessMessages } from "./messages";
 export type { PermissionEditorProps } from "./PermissionEditor";
 export { PermissionEditorV2 as PermissionEditor } from "./PermissionEditorV2";
 export {

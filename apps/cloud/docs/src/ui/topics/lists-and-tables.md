@@ -20,7 +20,7 @@ A table for touch selection has a column head of 50 px and rows of 68 px. A tabl
 
 ## A table to compare
 
-Open invoices with a status row: the lead says how many, the figures follow, the filter sits at the end. Each row opens its invoice and has one action. Switch the state: empty, loading and failed stand where the rows would stand, and nothing above them moves.
+Open invoices with a search above them. Each row opens its invoice and has one action. Switch the state: empty, loading and failed stand where the rows would stand, and nothing above them moves.
 
 <Example recipe="table" height="440" default="Rows" />
 
@@ -556,7 +556,7 @@ Use a tree when entries contain other entries. Places in the sidebar go into the
 
 ### StatusRow
 
-Use a `StatusRow` as the `status` of the [`Pane`](/en/ui/v2/frame/pane) above a list or a table. `lead` says what the list holds, `facts` add figures and `filters` narrow it down. All props are explained at [`StatusRow` in Frame](/en/ui/v2/frame/status-row).
+Use a `StatusRow` as the `status` of the [`Pane`](/en/ui/v2/frame/pane) above a list or a table. `lead` says one thing that is true for the whole list, such as “Synced 09:42”, and `facts` add to it. The number of entries [belongs on the tab or in the sidebar](/en/ui/v2/rules#numbers). All props are explained at [`StatusRow` in Frame](/en/ui/v2/frame/status-row).
 
 - Put what must always be readable into `lead`. In a narrow row the facts disappear first.
 - Put an exception into `marks` as a tinted chip, such as `<Chip status="bad">1 without access</Chip>`.
@@ -613,9 +613,9 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 ### Do
 
 - Open an entry by `href`; add `onNavigate` to open it in place. Give every wide table a `phone(row)`.
-- Put the count in the `StatusRow`'s `lead`, which stands whole where the row holds it (only a lead longer than the row is cut, with "…", so keep it to the count and its word), and each key figure in its own `facts` entry, so it stands whole or gives way whole; an exception goes in a tinted chip in its `marks`. Below 600 px of row the chips never cut the lead: those without room beside it take a line under it, and the row grows by that line. A key figure is one the rows do not show, such as a sum over 24 hours. Core's browser tests catch a cut lead with `cutStatusWords`.
+- Put the count on the tab or on the entry in the sidebar, and work that is due into [`Pending`](/en/ui/v2/lists-and-tables/pending). The [design rules](/en/ui/v2/rules#numbers) say why.
+- Keep row text and the `lead` of a `StatusRow` short; what is longer than its place is cut with "…". Each fact has its own `facts` entry, so it stands whole or gives way whole; an exception goes in a tinted chip in its `marks`. Below 600 px of row the chips never cut the lead: those without room beside it take a line under it, and the row grows by that line. Core's browser tests catch a cut lead with `cutStatusWords`.
 - Show a row's state at the row: a slot without a value says "Missing" in its warn or bad tone, a tool that is off says a quiet "Off", the default entry carries its mark after its name ("Default · built in").
-- Keep row text short; long text is cut with "…".
 
 ### Don't
 

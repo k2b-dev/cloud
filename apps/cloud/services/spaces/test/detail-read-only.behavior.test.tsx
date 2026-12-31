@@ -231,7 +231,8 @@ describe("Spaces detail for readers and occurrences", () => {
       generated.document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await Bun.sleep(10);
     }
-    expect(await itemMenu(generated)).toEqual([]);
+    // Deleting asks which events of the series go, so an event the series generated can be deleted too.
+    expect(await itemMenu(generated)).toEqual(["Delete item"]);
     // No reactions of its own: not even the ones of the series show.
     expect(generated.root.querySelector('[data-k2-part="Reactions"]')).toBeNull();
     const text = generated.root.textContent ?? "";

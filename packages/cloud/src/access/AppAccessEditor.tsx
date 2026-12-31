@@ -94,15 +94,17 @@ export default function AppAccessEditor(props: AppAccessEditorProps) {
           ? t().accountNotAvailable
           : error.code === "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON"
             ? t().accountNeedsNoAccess
-            : error.status === 403
-              ? t().forbidden
-              : error.code === "CONFLICT" && change.action === "grant"
-                ? t().alreadyGranted
-                : error.code === "CONFLICT" || error.code === "NOT_FOUND"
-                  ? t().listChanged
-                  : error.code === "BAD_INPUT" && isAccountManager(change)
-                    ? t().accountCannotManage
-                    : t().saveFailed;
+            : error.code === "ACCOUNT_ONLY_SIGNS_APP_IN"
+              ? t().onlySignsAppIn
+              : error.status === 403
+                ? t().forbidden
+                : error.code === "CONFLICT" && change.action === "grant"
+                  ? t().alreadyGranted
+                  : error.code === "CONFLICT" || error.code === "NOT_FOUND"
+                    ? t().listChanged
+                    : error.code === "ACCOUNT_MANAGES_ONLY_ITS_OBJECT" || (error.code === "BAD_INPUT" && isAccountManager(change))
+                      ? t().accountCannotManage
+                      : t().saveFailed;
 
   const perform = async (change: AppAccessChange) => {
     if (blocked()) throw new Error(t().uncertain);

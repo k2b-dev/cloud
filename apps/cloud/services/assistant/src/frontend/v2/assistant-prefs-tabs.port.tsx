@@ -18,7 +18,6 @@ import {
   Menu,
   overlayParent,
   Select,
-  Text,
   useToast,
 } from "@k2b/ui/v2";
 import { createMemo, createResource, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
@@ -270,8 +269,8 @@ export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
             { label: text("Base URL"), value: props.access.baseUrl, mono: true, copy: props.access.baseUrl },
             {
               label: text("API key"),
-              value: <Text href="/me/security">{text("Create API key")}</Text>,
-              hint: text("In your profile, create a key with the access “AI models only”."),
+              value: text("AI models only"),
+              hint: text("Other keys do not work here. New keys with this access can no longer be created."),
             },
           ]}
         />

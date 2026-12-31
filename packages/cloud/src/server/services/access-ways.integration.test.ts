@@ -291,6 +291,8 @@ const ofCode = async (): Promise<Who> => {
   };
 };
 
+/** What is shared with it counts on no way, only what is public. */
+const SIGN_IN = "the account with which an app signs in";
 const SORTS: Record<string, { add: (scopes: string[] | null) => Promise<Who>; limited: boolean }> = {
   "a person": { add: (scopes) => ofPerson("person", scopes), limited: true },
   "an account with the rights of its person": { add: (scopes) => ofPerson("owner", scopes), limited: true },
@@ -312,6 +314,17 @@ const SORTS: Record<string, { add: (scopes: string[] | null) => Promise<Who>; li
     limited: true,
   },
   Code: { add: ofCode, limited: false },
+  [SIGN_IN]: {
+    add: async (scopes) => {
+      const app = `ways-app-${++count}`;
+      const id = await addAccount(
+        "name, kind, app_id, resource_type, resource_id",
+        `'${app}', 'resource_bound', '${app}', 'cloud.app', '${app}'`,
+      );
+      return byKey(id, scopes ?? ["read", "write"]);
+    },
+    limited: false,
+  },
 };
 
 suiteFor(
@@ -381,7 +394,7 @@ suiteFor(
     test("with access, without access, and with what is public", async () => {
       const who = await add(null);
       const { id } = await addNote(who, "write");
-      expect(await ways(who, id)).toEqual(expected("write", own));
+      expect(await ways(who, id)).toEqual(expected(name === SIGN_IN ? "none" : "write", own));
       const foreign = crypto.randomUUID();
       await share(foreign, { userId: await addUser() }, "admin");
       expect(await ways(who, foreign)).toEqual(expected("none", own));

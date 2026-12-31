@@ -118,6 +118,8 @@ export function ReaderMessage(props: {
   body: JSX.Element;
   attachments: ReaderAttachment[];
   attachmentsLabel: string;
+  /** What stands under the files while they still load, or when they could not be loaded. */
+  attachmentsState?: JSX.Element;
 }) {
   return (
     <article
@@ -189,6 +191,7 @@ export function ReaderMessage(props: {
           </For>
         </div>
       </Show>
+      {props.attachmentsState}
     </article>
   );
 }

@@ -236,6 +236,26 @@ suiteFor(
     }
   });
 
+  test("the account with which an app signs in is refused with its own reason, for whoever manages the list", async () => {
+    const { anna, ben } = people();
+    await startList([anna, ben]);
+    const signIn = valueOf(
+      await serviceAccounts.createResourceBound({
+        name: "Other app",
+        appId: "ownaccountother",
+        resourceType: "cloud.app",
+        resourceId: "ownaccountother",
+      }),
+    ).id;
+    for (const { session } of [anna, ben])
+      for (const permission of ["read", "admin"] as const)
+        expect(await grant(session, signIn, permission)).toMatchObject({ status: 400, body: { code: "ACCOUNT_ONLY_SIGNS_APP_IN" } });
+    expect(await grant(ben.session, await addAccount(anna, "Hidden script"))).toMatchObject({
+      status: 400,
+      body: { code: "ACCOUNT_NOT_AVAILABLE" },
+    });
+  });
+
   test("an administrator of Cloud cannot add an own account to a list that nobody shared with them", async () => {
     const { anna, administrator } = people();
     await startList([anna]);
@@ -418,9 +438,7 @@ suiteFor(
       const Listed = z.object({ entries: Entries });
       const resting = Listed.parse(JSON.parse((await cld(asBen, "--json", APP, "access", "list")).out)).entries.find((item) => item.atRest);
       expect(resting).toMatchObject({ displayName: name, serviceAccountOwnerName: "Anna Example", atRest: true });
-      expect((await cld(asBen, APP, "access", "list")).out).toMatch(
-        /read \(paused\)[\s\S]*Paused: the service account belongs to a person/,
-      );
+      expect((await cld(asBen, APP, "access", "list")).out).toMatch(/read \(paused\)[\s\S]*Paused: this entry gives no access now/);
 
       const byBen = await cld(asBen, APP, "access", "set", "--access-id", resting?.id ?? "", ...use);
       expect(byBen).toMatchObject({ code: 0, out: expect.stringContaining("still paused") });

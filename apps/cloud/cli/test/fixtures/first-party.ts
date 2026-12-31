@@ -15,6 +15,7 @@ export const FIRST_PARTY_MODULES: Readonly<Record<string, string>> = {
   admin: "packages/cloud/src/cli/admin/index.ts",
   apps: "packages/cloud/src/cli/apps.ts",
   capabilities: "packages/cloud/src/cli/capabilities.ts",
+  "service-accounts": "packages/cloud/src/cli/service-accounts.ts",
   ...Object.fromEntries(
     [
       "accounts",

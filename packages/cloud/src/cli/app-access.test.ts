@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { accessMessages } from "../access/messages";
 import type { AccessEntry } from "../contracts/shared";
 import type { AppAccessSnapshot } from "../services/app-access-management";
 import { createAppAccessCommands } from "./app-access";
@@ -98,16 +99,27 @@ test("the list says when an entry does not count now", async () => {
     atRest: true,
     createdAt: "2026-01-01T00:00:00Z",
   };
-  const listed = async (entries: AccessEntry[]) => {
-    const { ctx, output } = context(["access", "list"], {}, () => Response.json({ ...snapshot, entries }));
+  const listed = async (entries: AccessEntry[], locale = "en", flags = {}) => {
+    const { ctx, output } = context(["access", "list"], flags, () => Response.json({ ...snapshot, entries }));
     ctx.options.output = "text";
+    ctx.options.locale = locale;
     await mod().run(ctx);
     return output;
   };
   const [rows, note] = await listed([entry, resting]);
   expect(rows).toMatchObject([{ permission: "admin" }, { principal: "Night script", permission: "read (paused)" }]);
-  expect(note).toStartWith("Paused: ");
+  // The page shows the same sentence.
+  expect(note).toBe(accessMessages.resolve(["en"]).t.atRest);
+  expect((await listed([entry, resting], "de")).at(-1)).toBe(accessMessages.resolve(["de"]).t.atRest);
   expect(await listed([entry])).toHaveLength(1);
+  // The sentence belongs to a row: without one that is paused, it does not stand there.
+  const hidden: AccessEntry = { ...resting, serviceAccountKind: "resource_bound" };
+  const [without, ...rest] = await listed([entry, hidden]);
+  expect(without).toHaveLength(1);
+  expect(rest).toEqual([expect.stringMatching(/^1 entry of a service account .* is not shown\./)]);
+  const all = await listed([entry, hidden], "en", { "include-service-accounts": true });
+  expect(all[0]).toMatchObject([{ permission: "admin" }, { principal: "Night script", permission: "read (paused)" }]);
+  expect(all[1]).toBe(accessMessages.resolve(["en"]).t.atRest);
 });
 
 test("set adds a paused service account again instead of only changing its level", async () => {

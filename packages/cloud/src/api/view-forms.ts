@@ -17,7 +17,7 @@ import {
   capabilityActionPolicy,
   capabilityResultSchema,
 } from "../contracts/capabilities";
-import { CAPABILITY_VIEW_LEVEL } from "../contracts/capability-view-level";
+import { pageViewLevel } from "../contracts/capability-view-level";
 import type { ViewFormReply } from "../contracts/view-forms";
 import { expectUserBackedActor } from "../server/actor";
 import { preferredLocale } from "../server/locale";
@@ -73,7 +73,7 @@ async function submit(
     authority,
     origin: "http",
     locale: preferredLocale(request.headers),
-    viewLevel: CAPABILITY_VIEW_LEVEL,
+    viewLevel: pageViewLevel(request.headers),
     kind: action ? "actions" : "queries",
     appId,
     capabilityId: operation.localId,

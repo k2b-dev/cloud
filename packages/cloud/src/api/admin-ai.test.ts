@@ -40,14 +40,14 @@ test("PATCH requires revision and rejects removed connection/profile fields", as
   }
 });
 
-test("a refused model grant answers with its reason", async () => {
-  const refusal = { code: "ACCOUNT_NOT_AVAILABLE", status: 403, message: "This service account cannot be added here." } as const;
+test("a refused share says why", async () => {
+  const refusal = { code: "ACCOUNT_ONLY_SIGNS_APP_IN", status: 403, message: "An app only signs in with this account." } as const;
   const update = spyOn(aiModelCatalog, "updateModel").mockRejectedValue(new AiAccessRefusedError(refusal));
   try {
     const response = await app().request("/models/chat", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ revision: 1, access: { expectedRevision: 1, entries: [] } }),
+      body: JSON.stringify({ revision: 1, label: "Changed" }),
     });
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ code: refusal.code, message: refusal.message });

@@ -14,7 +14,7 @@ const DETAIL_HISTORY = 8;
 
 type Window = { timeZone: string; now: Date };
 /** Who reads the page: their access subject, as every permission-aware read of Notebooks takes it. */
-type Viewer = { userId: string | null; serviceAccountId: string | null };
+type Viewer = { userId: string | null; serviceAccountId: string | null; locale: string };
 
 /** The open notebook (`?open=<short id>`) with what its detail shows; none when the address names no notebook. */
 const loadDetail = async (
@@ -31,7 +31,7 @@ const loadDetail = async (
   // (`activity.list`). The administration's role adds none; without a grant the detail shows figures, no note titles.
   const [[activity], writers, access, permission] = await Promise.all([
     notebooksService.notebook.admin.activity({ notebookIds: [notebook.id], ...window }),
-    notebooksService.notebook.admin.writers({ notebookId: notebook.id, ...window }),
+    notebooksService.notebook.admin.writers({ notebookId: notebook.id, locale: viewer.locale, ...window }),
     notebooksService.notebook.access.list({ notebookId: notebook.id, pagination: { page: 1, perPage: DETAIL_ACCESS } }),
     notebooksService.notebook.permission.get({ notebookId: notebook.id, permissions }),
   ]);
@@ -106,6 +106,7 @@ export default ssr<AuthContext>(async (c) => {
       {
         userId: accessSubject.type === "user" ? accessSubject.userId : null,
         serviceAccountId: accessSubject.type === "service_account" ? accessSubject.serviceAccountId : null,
+        locale: getLocale(c),
       },
       notebookPermissions(auth.getAuthority(c), c.req.raw.signal),
     ),

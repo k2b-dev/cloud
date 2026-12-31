@@ -90,6 +90,12 @@ export const KeptConversationExportSchema = z.object({
                   }),
                 )
                 .describe("Attachment metadata only, without blob identifiers or contents."),
+              attachmentsState: z
+                .enum(["loading", "failed", "too_large"])
+                .optional()
+                .describe(
+                  "Present when Mail does not have the whole message: it is still loading, could not be loaded, or is too large. Attachments and their sizes may then be incomplete.",
+                ),
             }),
           )
           .describe("Stored messages in conversation position and message ID order."),

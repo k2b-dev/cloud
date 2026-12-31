@@ -3,6 +3,7 @@ import type { CloudResourceRef } from "../contracts/capabilities";
 import { AuthenticatedPrincipalSchema, type ServiceAccountKind } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import {
+  accessAtRest,
   buildAccessPrincipalCondition,
   createAccess,
   deleteAccess,
@@ -27,9 +28,9 @@ import {
   type AiResourceContext,
   accessChanged,
   aiPermissions,
+  aiProjectPermissionCap,
   aiResourceAccessSubject,
   aiResourceEntry,
-  aiResourcePermissionCap,
   capAiResourcePermission,
   requireAiResourceCreation,
 } from "./projects-authorization";
@@ -104,6 +105,8 @@ export type AiProjectAccess = {
   avatarHash?: string | null;
   /** Kind of a `service_account` principal, including manager eligibility. */
   serviceAccountKind?: ServiceAccountKind;
+  /** The entry gives nothing now, see `AccessEntry.atRest`. */
+  atRest?: true;
   createdAt: string;
 };
 
@@ -179,6 +182,7 @@ type ProjectAccessRow = {
   display_name: string | null;
   avatar_hash: string | null;
   service_account_kind: ServiceAccountKind | null;
+  at_rest: boolean;
 };
 
 type AdminProjectRow = ProjectRow & {
@@ -201,7 +205,7 @@ const principalForSubject = (input: AiResourceContext): Principal => {
 
 export const projectAccessMatch = (input: AiResourceContext | null): SQLQuery => {
   const subject = aiResourceAccessSubject(input);
-  return subject === null || aiResourcePermissionCap(input) === "none"
+  return subject === null || aiProjectPermissionCap(input) === "none"
     ? sql`FALSE`
     : buildAccessPrincipalCondition({
         subject,
@@ -220,7 +224,7 @@ export const projectAccessMatch = (input: AiResourceContext | null): SQLQuery =>
 
 const projectRule = grantRule({
   name: "ai.project",
-  pre: (authority) => (aiResourcePermissionCap(authority) === "none" ? { deny: true } : undefined),
+  pre: (authority) => (aiProjectPermissionCap(authority) === "none" ? { deny: true } : undefined),
   accessIds: (id) => sql`SELECT access_id FROM ai.project_access WHERE project_id=${id}::uuid`,
 });
 
@@ -234,7 +238,7 @@ export const authorizeProject = async <L extends AiProjectPermission>(
   minimum: L,
   db?: SQL,
 ) => {
-  if (!subject || aiResourcePermissionCap(subject) === "none") return null;
+  if (!subject || aiProjectPermissionCap(subject) === "none") return null;
   const ctx = aiPermissions(subject, db);
   const result = await ctx.require(projectRule, id, minimum);
   return result.ok ? { proof: result.data, ctx } : null;
@@ -302,6 +306,7 @@ const toProjectAccess = (row: ProjectAccessRow): AiProjectAccess => ({
   displayName: row.display_name ?? undefined,
   ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
   serviceAccountKind: row.service_account_kind ?? undefined,
+  ...(row.at_rest ? { atRest: true as const } : {}),
   createdAt: iso(row.created_at),
 });
 
@@ -330,17 +335,17 @@ const getRowByShortId = async (shortId: string): Promise<ProjectRow | null> => {
 // Keep presentation outside transactions: it may need another connection and registry metadata.
 const listProjectAccess = async (projectId: string, db: SQL = sql): Promise<AiProjectAccess[]> => {
   const rows = await db<ProjectAccessRow[]>`
-    SELECT project_access.short_id, access.user_id, access.group_id, access.service_account_id, access.authenticated_only,
-           access.permission, access.created_at,
+    SELECT project_access.short_id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only,
+           a.permission, a.created_at, ${accessAtRest()} AS at_rest,
            COALESCE(NULLIF(users.display_name, ''), users.uid, groups.name) AS display_name,
            users.avatar_hash, service_accounts.kind AS service_account_kind
     FROM ai.project_access project_access
-    JOIN auth.access access ON access.id = project_access.access_id
-    LEFT JOIN auth.users users ON users.id = access.user_id
-    LEFT JOIN auth.groups groups ON groups.id = access.group_id
-    LEFT JOIN auth.service_accounts service_accounts ON service_accounts.id = access.service_account_id
+    JOIN auth.access a ON a.id = project_access.access_id
+    LEFT JOIN auth.users users ON users.id = a.user_id
+    LEFT JOIN auth.groups groups ON groups.id = a.group_id
+    LEFT JOIN auth.service_accounts service_accounts ON service_accounts.id = a.service_account_id
     WHERE project_access.project_id = ${projectId}::uuid
-    ORDER BY access.created_at, access.id
+    ORDER BY a.created_at, a.id
   `;
   return rows.map(toProjectAccess);
 };

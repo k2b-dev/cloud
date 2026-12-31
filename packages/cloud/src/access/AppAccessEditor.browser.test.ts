@@ -49,6 +49,7 @@ type Transport = {
     | "owner-does-not-manage"
     | "account-not-available"
     | "account-needs-no-access"
+    | "only-signs-app-in"
     | "lost"
     | "lost-applied"
     | undefined
@@ -94,6 +95,11 @@ const open = async (
       return route.fulfill({ status: 400, json: { code: "ACCOUNT_NOT_AVAILABLE", message: "This account cannot be added." } });
     if (result === "account-needs-no-access")
       return route.fulfill({ status: 400, json: { code: "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON", message: "This account needs no share." } });
+    if (result === "only-signs-app-in")
+      return route.fulfill({
+        status: 400,
+        json: { code: "ACCOUNT_ONLY_SIGNS_APP_IN", message: "An app only signs in with this account." },
+      });
     if (result === "lost") return route.abort("failed");
     let entry: AccessEntry | undefined;
     const resting = transport.state.entries.find((entry) => entry.atRest);
@@ -1047,7 +1053,7 @@ for (const width of [390, 1440])
   test(`${width}px: an entry at rest says so, and adding the account again makes it count`, async () => {
     const { page, transport, errors } = await open(width, "at-rest");
     try {
-      const paused = page.getByText("Ruht. Die Person, der dieses Dienstkonto gehört", { exact: false });
+      const paused = page.getByText("Ruht: Dieser Eintrag gibt gerade keinen Zugriff.", { exact: false });
       await paused.waitFor();
       expect(await row(page, "Nachtlauf").count()).toBe(1);
       expect(await page.locator("body").evaluate((element) => element.scrollWidth <= innerWidth)).toBe(true);
@@ -1076,7 +1082,7 @@ test("a lost answer does not show a paused account as added while its entry is s
     await pickProgram(page);
     await page.getByText("Nicht gespeichert.", { exact: false }).first().waitFor();
     expect(await row(page, "Nachtlauf").getByText("Gespeichert", { exact: true }).count()).toBe(0);
-    expect(await page.getByText("Ruht. Die Person, der dieses Dienstkonto gehört", { exact: false }).count()).toBe(1);
+    expect(await page.getByText("Ruht: Dieser Eintrag gibt gerade keinen Zugriff.", { exact: false }).count()).toBe(1);
     expect(posts(transport)).toHaveLength(1);
   } finally {
     await page.close();
@@ -1098,6 +1104,23 @@ for (const [refusal, reason] of [
       expect(await row(page, "Nachtlauf").count()).toBe(0);
       // The refusal is about this account, so the viewer keeps the list.
       expect(await row(page, "Buchhaltung").count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 20_000);
+
+for (const [width, locale, reason] of [
+  [390, "de", "Mit diesem Dienstkonto meldet sich nur eine App an, deshalb lässt sich nichts mit ihm teilen."],
+  [1440, "en", "An app only signs in with this service account, so nothing can be shared with it."],
+] as const)
+  test(`${width}px ${locale}: a level for the account with which an app signs in is refused with the reason`, async () => {
+    const { page, errors } = await open(width, "at-rest", (transport) => (transport.change = async () => "only-signs-app-in"), { locale });
+    try {
+      await page.getByRole("combobox", { name: /Nachtlauf/ }).click();
+      await page.getByRole("option", { name: locale === "de" ? "Zugriff verwalten" : "Manage access", exact: true }).click();
+      await page.getByText(reason, { exact: false }).first().waitFor();
+      expect(await page.locator("body").evaluate((element) => element.scrollWidth <= innerWidth)).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

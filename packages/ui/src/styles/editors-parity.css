@@ -557,6 +557,17 @@
   touch-action: manipulation !important;
 }
 
+/* Until the editor has loaded there is no highlighted layer, so the field shows its own text. */
+.k2b-ui .k2b-markdown-editor[data-plain] .k2b-markdown-editor__input {
+  color: var(--k2b-text) !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+
+.k2b-ui .k2b-markdown-editor[data-plain] .k2b-markdown-editor__input::placeholder {
+  color: var(--k2b-placeholder-color);
+  opacity: 1;
+}
+
 .k2b-ui .k2b-markdown-editor__preview {
   z-index: 1 !important;
   color: var(--k2b-text);
@@ -978,7 +989,7 @@
   margin: 0;
   white-space: pre-wrap;
 }
-.k2b-ui .k2b-markdown-editor .k2b-markdown-editor__read > * + * {
+.k2b-ui .k2b-markdown-editor .k2b-markdown-editor__read > :where(:not(:first-child)) {
   margin-block-start: 5px;
 }
 .k2b-ui .k2b-markdown-editor__read :is(ul, ol) {

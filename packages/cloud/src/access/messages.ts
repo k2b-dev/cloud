@@ -5,7 +5,10 @@ export const accessMessages = i18n.define({
   messages: {
     en: {
       codeAccessAuthority: "Anyone who edits the Code acts with this permission.",
-      atRest: "Paused. This service account belongs to a person who no longer manages access here. It counts again when they do.",
+      atRest:
+        "Paused: this entry gives no access now. If the service account belongs to a person, it counts again when they manage access here.",
+      stillAtRest:
+        "This entry is still paused and gives no access. If the service account belongs to a person who manages access here, that person makes it count again with `access set`.",
       newPermission: "Permission for new entry",
       saved: "Saved",
       saving: "Saving",
@@ -120,7 +123,9 @@ export const accessMessages = i18n.define({
     de: {
       codeAccessAuthority: "Wer den Code bearbeitet, handelt mit diesem Recht.",
       atRest:
-        "Ruht. Die Person, der dieses Dienstkonto gehört, verwaltet hier den Zugriff nicht mehr. Sobald sie es wieder tut, gilt der Eintrag wieder.",
+        "Ruht: Dieser Eintrag gibt gerade keinen Zugriff. Gehört das Dienstkonto einer Person, gilt er wieder, sobald sie hier den Zugriff verwaltet.",
+      stillAtRest:
+        "Dieser Eintrag ruht weiter und gibt keinen Zugriff. Gehört das Dienstkonto einer Person, die hier den Zugriff verwaltet, macht diese ihn mit `access set` wieder gültig.",
       newPermission: "Recht für neuen Eintrag",
       saved: "Gespeichert",
       saving: "Wird gespeichert",

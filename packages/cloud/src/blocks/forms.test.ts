@@ -41,8 +41,80 @@ const fields: ViewFormField[] = [
   { ...name, kind: "number", min: 0.1, max: 1, step: 0.1, unit: "kg", value: 0.3 },
   { ...name, kind: "choice", mode: "one", options, value: "a" },
   { ...name, kind: "choice", mode: "many", options, value: ["a", "b"] },
+  { ...name, kind: "date", min: "2027-02-01", max: "2027-02-28", value: "2027-02-01" },
+  { ...name, kind: "datetime", min: "2027-02-01T09:00+01:00", max: "2027-02-28T17:00:00Z", value: "2027-02-01T08:00:00.000Z" },
 ];
 const check = (field: ViewFormField, value: unknown) => checkFormValues({ ...form, fields: [field] }, { name: value });
+
+describe("the days and moments a form accepts", () => {
+  const [day, moment] = [fields[6]!, fields[7]!];
+  const free = (kind: "date" | "datetime", value: unknown) => check({ ...name, kind }, value);
+
+  test.each([
+    ["2027-02-01", undefined],
+    ["2027-02-28", undefined],
+    ["2027-01-31", "too_small"],
+    ["2027-03-01", "too_large"],
+    ["2027-02-30", "type"],
+    ["2027-02-15T00:00:00.000Z", "type"],
+    ["2027-2-15", "type"],
+    [" 2027-02-15", "type"],
+    ["2027-02-15\n", "type"],
+    [20270215, "type"],
+    ["2".repeat(100_000), "type"],
+  ] as const)("a day: %p is %p", (value, error) => {
+    expect(check(day, value)).toEqual(error ? { ok: false, errors: { name: error } } : { ok: true, values: { name: String(value) } });
+  });
+
+  test.each([
+    ["2027-02-01T08:00:00.000Z", "2027-02-01T08:00:00.000Z"],
+    ["2027-02-01T09:00+01:00", "2027-02-01T08:00:00.000Z"],
+    ["2027-02-28T17:00Z", "2027-02-28T17:00:00.000Z"],
+    ["2027-02-15T23:30:15.5-05:00", "2027-02-16T04:30:15.500Z"],
+  ])("a moment: %p reaches the app as %p", (value, input) => {
+    expect(check(moment, value)).toEqual({ ok: true, values: { name: input } });
+  });
+
+  test.each([
+    ["2027-02-01T07:59Z", "too_small"],
+    ["2027-02-01T08:59+01:00", "too_small"],
+    ["2027-02-28T17:01Z", "too_large"],
+    ["2027-02-15T09:00", "type"],
+    ["2027-02-15", "type"],
+    ["2027-02-30T09:00Z", "type"],
+    ["2027-02-15T24:00Z", "type"],
+    ["2027-02-15T09:00z", "type"],
+    ["2027-02-15 09:00Z", "type"],
+    ["2027-02-15T09:00+25:00", "type"],
+    ["2027-02-15T09:00Z[Europe/Berlin]", "type"],
+    [1_802_682_000_000, "type"],
+    [`2027-02-15T09:00:00.${"0".repeat(100_000)}Z`, "type"],
+  ] as const)("a moment: %p is refused with %p", (value, error) => {
+    expect(check(moment, value)).toEqual({ ok: false, errors: { name: error } });
+  });
+
+  test("a list, an object or a truth value is no day", () => {
+    for (const kind of ["date", "datetime"] as const)
+      for (const value of [["2027-02-15"], { day: "2027-02-15" }, true])
+        expect(free(kind, value)).toEqual({ ok: false, errors: { name: "type" } });
+  });
+
+  test("leap days, the ends of the calendar and an empty field", () => {
+    for (const real of ["2028-02-29", "2000-02-29", "0001-01-01", "9999-12-31"])
+      expect(free("date", real)).toEqual({ ok: true, values: { name: real } });
+    for (const none of ["2027-02-29", "1900-02-29", "2027-04-31", "2027-00-10", "2027-01-00", "10000-01-01"])
+      expect(free("date", none)).toEqual({ ok: false, errors: { name: "type" } });
+    // the offset would move them out of the years an ISO date writes with four digits
+    for (const none of ["9999-12-31T23:30-01:00", "0000-01-01T00:30+01:00"])
+      expect(free("datetime", none)).toEqual({ ok: false, errors: { name: "type" } });
+    for (const kind of ["date", "datetime"] as const) {
+      for (const empty of ["", null, undefined]) {
+        expect(free(kind, empty)).toEqual({ ok: true, values: { name: null } });
+        expect(check({ ...name, kind, required: true }, empty)).toEqual({ ok: false, errors: { name: "required" } });
+      }
+    }
+  });
+});
 
 describe("view form schema", () => {
   test.each(fields)("accepts a $kind field and its initial value", (field) => {
@@ -78,6 +150,23 @@ describe("view form schema", () => {
     { ...fields[5], value: ["a", "a"] },
     { ...fields[5], value: ["c"] },
     { ...fields[5], value: [], required: true },
+    { ...fields[6], value: "2027-02-30" },
+    { ...fields[6], value: "2027-02-01T08:00:00Z" },
+    { ...fields[6], value: "2027-01-31" },
+    { ...fields[6], value: "2027-03-01" },
+    { ...fields[6], value: "01.02.2027" },
+    { ...fields[6], min: "2027-13-01" },
+    { ...fields[6], max: "2027-02-29" },
+    { ...fields[6], min: "2027-03-01", value: undefined },
+    { ...fields[7], value: "2027-02-01T09:00" },
+    { ...fields[7], value: "2027-02-30T09:00Z" },
+    { ...fields[7], value: "2027-02-01" },
+    { ...fields[7], value: "2027-02-01T07:59:59.999Z" },
+    { ...fields[7], value: "2027-02-28T17:00:00.001Z" },
+    { ...fields[7], min: "2027-02-28T17:30Z", value: undefined },
+    // later on the clock, but earlier as a moment
+    { ...fields[7], min: "2027-02-28T17:00Z", max: "2027-02-28T17:30+01:00", value: undefined },
+    { ...fields[7], step: 60 },
     { ...fields[0], name: "constructor" },
     { ...fields[0], name: "__proto__" },
     { ...fields[0], hint: "" },
@@ -346,7 +435,8 @@ describe("submission values", () => {
       ...form,
       fields: fields.map((field, i) => ({ ...field, name: `f${i}` })).concat({ kind: "text", name: "missing", label: "Optional" }),
     };
-    const values = { f0: "AB1234", f1: "  a\nb  ", f2: "**Hello**", f3: 0.3, f4: "a", f5: ["b", "a"] };
+    const dates = { f6: "2027-02-14", f7: "2027-02-14T08:00:00.000Z" };
+    const values = { f0: "AB1234", f1: "  a\nb  ", f2: "**Hello**", f3: 0.3, f4: "a", f5: ["b", "a"], ...dates };
     const result = checkFormValues(all, values);
     expect(result).toEqual({ ok: true, values: { ...values, missing: null } });
     expect(check({ ...name, kind: "number", step: 0.1 }, 0.3).ok).toBe(true);

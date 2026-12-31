@@ -682,6 +682,7 @@
 .k2b-ui .k2b-callout > * { grid-column: 2; }
 .k2b-ui .k2b-callout > .k2b-callout__icon { grid-column: 1; grid-row: 1 / span 2; width: 1.25em; height: 1.5em; height: 1lh; color: var(--k2b-notice-ink); }
 .k2b-ui .k2b-callout > .k2b-notice-card__title { color: var(--k2b-notice-ink); }
+.k2b-ui .k2b-callout[data-tone="important"] { --k2b-notice-ink: var(--k2b-important-text); --k2b-notice-surface: var(--k2b-important-surface); }
 .k2b-ui .k2b-notice-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
 @media (min-width: 64rem) {
   .k2b-ui .k2b-notice-grid[data-columns="two"],

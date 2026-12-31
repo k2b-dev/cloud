@@ -34,7 +34,7 @@ import {
   respond,
   setRequestTimeout,
 } from "@k2b/cloud/server";
-import { serviceAccountUsesOwnGrants, settings, settingsService } from "@k2b/cloud/services";
+import { settings, settingsService } from "@k2b/cloud/services";
 import { ImageMetadataError } from "@k2b/cloud/services/image-metadata";
 import {
   GeoMapSnapshotAssetError,
@@ -78,12 +78,13 @@ import { readAdminActivity } from "../admin-activity";
 import { editorText } from "../frontend/[id]/_components/editor/note-preview";
 import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
 import { notebooksService, reindexRuntime } from "../service";
-import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID } from "../service/access";
+import { NOTEBOOKS_APP_ID } from "../service/access";
 import { InvalidActivityCursorError, NOTEBOOK_ACTIVITY_ACTIONS } from "../service/activity";
 import * as annotations from "../service/annotations";
 import { loadBookBlockPreview } from "../service/book";
 import { loadBookRoute } from "../service/book-route";
 import { readEarlyBlocks } from "../service/first-view";
+import { actingAccount } from "../service/history-names";
 import { localizeNotebookSnapshotField, notebookServiceMessages } from "../service/messages";
 import type { NotePathCandidate, NotePathProblem } from "../service/note-paths";
 import { notePdfPhaseMs, renderNotePdf } from "../service/note-pdf";
@@ -908,10 +909,7 @@ const markFavorites = async (notebookId: string, userId: string, notes: Pick<Sid
   for (const note of notes) if (favorites.has(note.id)) note.favorite = true;
 };
 
-const getUserBackedActor = (c: Context<AuthContext>): User | null => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
-};
+const personOf = (c: Context<AuthContext>): User | null => auth.getCaller(c).person;
 const messages = (c: Context<AuthContext>) => notebookApiMessages.resolve([getLocale(c)]).t;
 const notFoundMessage = (message: string) => ({ code: "NOT_FOUND" as const, message, status: 404 as const });
 
@@ -963,25 +961,19 @@ const localizeSnapshotConfig = <T extends { missing: string[] }>(config: T, loca
   missing: config.missing.map((field) => localizeNotebookSnapshotField(field, locale)),
 });
 
-const getNotebookActivityActor = (c: Context<AuthContext>) => {
-  const actor = c.get("actor");
-  return actor.kind === "user"
-    ? ({ kind: "user", id: actor.user.id } as const)
-    : ({ kind: "service_account", id: actor.serviceAccount.id } as const);
-};
+const getNotebookActivityActor = (c: Context<AuthContext>) => actingAccount(auth.getCaller(c));
 
 /** `{{date}}` and `{{author}}` for the caller: their day in their time zone, and their name. */
 const pageTemplatePlaceholders = (c: Context<AuthContext>) => {
-  const actor = c.get("actor");
-  const person = getUserBackedActor(c);
+  const { person, account } = auth.getCaller(c);
   return {
     date: dates.formatDateKey(new Date(), getDateConfig(c)),
-    author: person ? person.displayName || person.uid : actor.kind === "service_account" ? actor.serviceAccount.name : "",
+    author: person ? person.displayName || person.uid : account.name,
   };
 };
 
 const requireUserBackedActor = (c: Context<AuthContext>): Result<User> => {
-  const user = getUserBackedActor(c);
+  const user = personOf(c);
   if (!user) {
     return fail(err.forbidden(messages(c).userRequired));
   }
@@ -989,39 +981,23 @@ const requireUserBackedActor = (c: Context<AuthContext>): Result<User> => {
 };
 
 const getNotebookAccessSubject = (c: Context<AuthContext>) => {
-  const user = getUserBackedActor(c);
+  const user = personOf(c);
   const accessSubject = c.get("accessSubject");
-  const actor = c.get("actor");
-  const serviceAccount = actor.kind === "service_account" ? actor.serviceAccount : null;
   return {
     user,
     userId: accessSubject.type === "user" ? accessSubject.userId : null,
     serviceAccountId: accessSubject.type === "service_account" ? accessSubject.serviceAccountId : null,
-    serviceAccount,
-    credentialCeiling: actorCredentialScopeCeiling(actor, null),
   };
 };
 
-const getCollectionNotebookBinding = (subject: ReturnType<typeof getNotebookAccessSubject>, locale?: string): Result<string | null> => {
-  if (!subject.serviceAccountId) return ok(null);
-  // A standalone or agent account acts under its own grants, capped by its credential scopes.
-  if (subject.serviceAccount && serviceAccountUsesOwnGrants(subject.serviceAccount.kind)) {
-    return subject.serviceAccount.id === subject.serviceAccountId && hasPermission(subject.credentialCeiling, "read")
-      ? ok(null)
-      : fail(err.forbidden(notebookApiMessages.resolve(locale ? [locale] : []).t.accessDenied));
-  }
-  if (
-    subject.serviceAccount?.kind !== "resource_bound" ||
-    subject.serviceAccount.appId !== NOTEBOOKS_APP_ID ||
-    subject.serviceAccount.resourceType !== NOTEBOOK_RESOURCE_TYPE ||
-    !subject.serviceAccount.resourceId ||
-    !z.uuid().safeParse(subject.serviceAccount.resourceId).success ||
-    !hasPermission(subject.credentialCeiling, "read")
-  ) {
-    return fail(err.forbidden(notebookApiMessages.resolve(locale ? [locale] : []).t.accessDenied));
-  }
-  return ok(subject.serviceAccount.resourceId);
-};
+/**
+ * What an account reaches across notebooks follows from the entries of each notebook. The sign-in only has to allow reading
+ * Notebooks; without that a request is refused, so that an empty list always means that nothing was found.
+ */
+const requireReadingSignIn = (c: Context<AuthContext>): Result<void> =>
+  hasPermission(actorCredentialScopeCeiling(c.get("actor"), NOTEBOOKS_APP_ID), "read")
+    ? ok()
+    : fail(err.forbidden(messages(c).accessDenied));
 
 /** Resolve the public notebook ID once, then authorize and operate on its UUID. */
 const checkNotebookAccess = async (c: Context<AuthContext>, shortId: string, requiredLevel: NotebookMinimum = "read") => {
@@ -1279,8 +1255,6 @@ const renderNotePdfResponse = async (c: Context<AuthContext>, input: z.infer<typ
         noteShortId: note.shortId,
         userId: subject.userId,
         serviceAccountId: subject.serviceAccountId,
-        // checkNotebookAccess admitted a resource-bound account only for this notebook.
-        boundNotebookId: subject.serviceAccount?.kind === "resource_bound" ? notebookId : null,
         bypassAccess: subject.user ? hasRole(subject.user, "admin") : false,
         locale: getLocale(c),
       },
@@ -1345,14 +1319,13 @@ const app = new Hono<AuthContext>()
     v("query", ListNotebooksQuerySchema),
     async (c) => {
       const subject = getNotebookAccessSubject(c);
-      const binding = getCollectionNotebookBinding(subject, getLocale(c));
-      if (!binding.ok) return respond(c, binding);
+      const signIn = requireReadingSignIn(c);
+      if (!signIn.ok) return respond(c, signIn);
       const query = c.req.valid("query");
       const pagination = parsePagination(query);
       const result = await notebooksService.notebook.list({
         userId: subject.userId,
         serviceAccountId: subject.serviceAccountId,
-        boundNotebookId: binding.data,
         pagination,
         filter: { query: query.q },
       });
@@ -1388,7 +1361,13 @@ const app = new Hono<AuthContext>()
       return respond(
         c,
         toPublicNotebookResult(
-          notebooksService.notebook.create({ data, creatorId: user.id, seedWelcome: welcomeNote ?? true, locale: getLocale(c) }),
+          notebooksService.notebook.create({
+            data,
+            creatorId: user.id,
+            actor: getNotebookActivityActor(c),
+            seedWelcome: welcomeNote ?? true,
+            locale: getLocale(c),
+          }),
           getLocale(c),
         ),
       );
@@ -1412,12 +1391,12 @@ const app = new Hono<AuthContext>()
     v("query", GlobalNoteSearchQuerySchema),
     async (c) => {
       const subject = getNotebookAccessSubject(c);
-      const binding = getCollectionNotebookBinding(subject, getLocale(c));
-      if (!binding.ok) return respond(c, binding);
+      const signIn = requireReadingSignIn(c);
+      if (!signIn.ok) return respond(c, signIn);
       const query = c.req.valid("query");
       const pagination = parsePagination(query);
 
-      let notebookId: string | undefined = binding.data ?? undefined;
+      let notebookId: string | undefined;
       if (query.notebook) {
         const checked = await checkNotebookAccess(c, query.notebook);
         if (checked.error) return checked.error;
@@ -1427,7 +1406,6 @@ const app = new Hono<AuthContext>()
       const result = await notebooksService.note.searchAcross({
         userId: subject.userId,
         serviceAccountId: subject.serviceAccountId,
-        boundNotebookId: binding.data,
         notebookId,
         filters: parseSearchFilters(query),
         pagination,
@@ -1494,10 +1472,10 @@ const app = new Hono<AuthContext>()
     v("query", NotebookActivityQuerySchema),
     async (c) => {
       const subject = getNotebookAccessSubject(c);
-      const binding = getCollectionNotebookBinding(subject, getLocale(c));
-      if (!binding.ok) return respond(c, binding);
+      const signIn = requireReadingSignIn(c);
+      if (!signIn.ok) return respond(c, signIn);
       const query = c.req.valid("query");
-      let notebookId: string | null = binding.data;
+      let notebookId: string | null = null;
       let noteId: string | null = null;
 
       if (query.notebook) {
@@ -1529,6 +1507,7 @@ const app = new Hono<AuthContext>()
           noteId,
           cursor: query.cursor,
           limit: query.limit,
+          locale: getLocale(c),
         });
         return respond(
           c,
@@ -1766,7 +1745,7 @@ const app = new Hono<AuthContext>()
         .filter((match) => match![1] && !parents.has(match![1]))
         .map((match) => ({ parentId: match![1]!, total: 0, offset: 0, items: [] }));
       const windows = [...levels, ...gone, ...(revealed?.levels ?? [])];
-      const user = getUserBackedActor(c);
+      const user = personOf(c);
       if (user && !scope.book)
         await markFavorites(
           notebook!.id,
@@ -1813,6 +1792,7 @@ const app = new Hono<AuthContext>()
         tag: tag ?? null,
         sort,
         direction,
+        locale: getLocale(c),
       });
       const items = result.items.map(({ shortId, ...row }) => ({ id: shortId, ...row, favorite: favorite === "yes" }));
       if (favorite === undefined) await markFavorites(notebookId, actor.data.id, items);
@@ -1987,6 +1967,7 @@ const app = new Hono<AuthContext>()
         defaultPresentationMode: notebook!.defaultPresentationMode,
         userId: user.id,
         bypassAccess,
+        locale,
         readFirstView: async (note) => {
           const admitted = await permissions.context.require(permissions.rule, notebook!.id, "read");
           if (!admitted.ok) return { early: null, annotations: null };
@@ -2014,7 +1995,15 @@ const app = new Hono<AuthContext>()
               .list(
                 note.shortId,
                 {},
-                { permissions, actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale, requestId, signal },
+                {
+                  permissions,
+                  actor: c.get("actor"),
+                  accessSubject: c.get("accessSubject"),
+                  authority: auth.getAuthority(c),
+                  locale,
+                  requestId,
+                  signal,
+                },
               )
               .catch(() => null),
           ]);
@@ -2267,7 +2256,7 @@ const app = new Hono<AuthContext>()
           permissions: c.get("notebookPermissions"),
           name: body.name,
           noteId: note.data.id,
-          createdBy: getUserBackedActor(c)?.id ?? null,
+          createdBy: personOf(c)?.id ?? null,
           locale: getLocale(c),
         }),
         201,
@@ -2550,6 +2539,7 @@ const app = new Hono<AuthContext>()
         noteId: note.data.id,
         viewerUserId: user?.id ?? null,
         pagination: parsePagination(c.req.valid("query")),
+        locale: getLocale(c),
       });
       return respond(
         c,
@@ -2590,6 +2580,8 @@ const app = new Hono<AuthContext>()
           notebookId,
           noteId: note.data.id,
           authorUserId: user.id,
+          actor: getNotebookActivityActor(c),
+          locale: getLocale(c),
           authorDisplayName: user.displayName ?? user.uid,
           content: c.req.valid("json").content,
         }),
@@ -2631,6 +2623,8 @@ const app = new Hono<AuthContext>()
           noteId: note.data.id,
           commentId: c.req.param("commentId")!,
           authorUserId: user.id,
+          actor: getNotebookActivityActor(c),
+          locale: getLocale(c),
           content: c.req.valid("json").content,
         }),
         getLocale(c),
@@ -2671,6 +2665,8 @@ const app = new Hono<AuthContext>()
           noteId: note.data.id,
           commentId: c.req.param("commentId")!,
           authorUserId: user.id,
+          actor: getNotebookActivityActor(c),
+          locale: getLocale(c),
         }),
         messages(c).commentDeleted,
       );
@@ -3303,6 +3299,7 @@ const app = new Hono<AuthContext>()
             targetNotebookId: targetNotebook!.id,
             targetParentId: resolvedTargetParentId,
             creatorId: user?.id ?? null,
+            actor: getNotebookActivityActor(c),
           }),
           targetNotebook!.shortId,
           getLocale(c),
@@ -3351,6 +3348,7 @@ const app = new Hono<AuthContext>()
       const { versions, total } = await notebooksService.note.versions.list({
         noteId,
         pagination,
+        locale: getLocale(c),
       });
       return respond(
         c,
@@ -3435,7 +3433,13 @@ const app = new Hono<AuthContext>()
       return respond(
         c,
         toPublicNoteResult(
-          notebooksService.note.versions.restore({ noteId, yjsSnapshot, createdBy: user?.id ?? null, signal: c.req.raw.signal }),
+          notebooksService.note.versions.restore({
+            noteId,
+            yjsSnapshot,
+            createdBy: user?.id ?? null,
+            actor: getNotebookActivityActor(c),
+            signal: c.req.raw.signal,
+          }),
           notebook!.shortId,
           getLocale(c),
         ),
@@ -3645,13 +3649,12 @@ const app = new Hono<AuthContext>()
       noteId = noteCheck.data.id;
 
       const subject = getNotebookAccessSubject(c);
-      const binding = getCollectionNotebookBinding(subject, getLocale(c));
-      if (!binding.ok) return respond(c, binding);
+      const signIn = requireReadingSignIn(c);
+      if (!signIn.ok) return respond(c, signIn);
       const page = await notebooksService.note.backlinks.list({
         noteId,
         userId: subject.userId,
         serviceAccountId: subject.serviceAccountId,
-        boundNotebookId: binding.data,
         bypassAccess: Boolean(subject.user && hasRole(subject.user, "admin")),
         query: q,
         limit: pagination.perPage,
@@ -3686,14 +3689,13 @@ const app = new Hono<AuthContext>()
       if (!noteCheck.ok) return respond(c, noteCheck);
 
       const subject = getNotebookAccessSubject(c);
-      const binding = getCollectionNotebookBinding(subject, getLocale(c));
-      if (!binding.ok) return respond(c, binding);
+      const signIn = requireReadingSignIn(c);
+      if (!signIn.ok) return respond(c, signIn);
       const linked = await notebooksService.note.outgoingLinks.list({
         noteId: noteCheck.data.id,
         shortIds: c.req.valid("query").ids,
         userId: subject.userId,
         serviceAccountId: subject.serviceAccountId,
-        boundNotebookId: binding.data,
         bypassAccess: Boolean(subject.user && hasRole(subject.user, "admin")),
         limit: LINKED_NOTES_MAX,
       });
@@ -4483,7 +4485,7 @@ const UpdateSettingSchema = z.object({
 });
 
 const requireAdmin = (c: Context<AuthContext>) => {
-  const user = getUserBackedActor(c);
+  const user = personOf(c);
   if (!user || !hasRole(user, "admin")) {
     return respond(c, fail(err.forbidden(messages(c).adminRequired)));
   }

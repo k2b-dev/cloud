@@ -84,13 +84,33 @@ separate operations. Run `cld --profile work notebooks help` and the command's
 ## Share a notebook with a service account
 
 A manager grants the account access under **Settings → Sharing → Access**.
-Use View for reads and Edit for writes. Accounts of the organization use the same resource
-grants as people; credential scopes can only lower those grants.
+Use View for reads and Edit for writes. The lower of this access and the limit
+of the sign-in counts, so a program that signed in only to read never changes
+anything.
+
+An account sees the notebooks that were shared with it and those that are
+public, in every list, search, backlink, query and capability. Without such
+access it learns neither the title of a notebook nor how many there are.
+
+| Account | What it reaches |
+| --- | --- |
+| Has all your rights | What you reach, with your name |
+| Yours, with rights of its own | What you share with it, up to Edit. You need Manage at the notebook. When you lose Manage, its access stops; when you get Manage back, it goes on |
+| Of a notebook, such as an API key | Its notebook up to Manage, and others that were shared with it up to Edit |
+| Of the organization | What was shared with it, up to Manage |
+
+Only a person, or a program with all their rights, creates, copies or imports a
+notebook and writes in the page discussion.
 
 Managing access requires Manage and an `admin` credential scope. Grant another
-manager before removing the last one (`LAST_MANAGER`, 409). Resource API keys
-stay bound to their notebook; creating one requires a user-backed identity.
+manager before removing the last one (`LAST_MANAGER`, 409). Creating an API key
+of a notebook requires a user-backed identity.
 Revoking the grant removes the access its existing tokens obtained from it.
+
+Activity, versions, comments and decisions about suggestions name the program
+that acted, such as "Anna via Backup script". The name stays after the account
+was deleted.
+
 Use the [HTTP reference](/en/apps/notebooks/api) for access and API-key operations.
 
 Managers can reserve note deletion and permanent locking for admins:
@@ -158,8 +178,13 @@ Compare the annotation's `contentHash` with `note.read` before using its offsets
 
 Create and reply require retry keys. Editing, deleting, and restoring require
 the original author within ten minutes; a root with replies cannot be deleted.
+You and the programs with all your rights count as one author. An account with
+rights of its own is an author of its own.
 Resolve/reopen changes the thread state. Suggestions have their own
 `open`, `accepted`, or `rejected` state. Any writer may reject a suggestion.
+Everyone with Edit can undo an accept or a rejection. The exception is a service
+account that a person gave rights of its own: it can undo only what it accepted
+or rejected itself.
 Accept requires an open thread, an open suggestion, and an unlocked note.
 Agents should propose changes as replies and accept only when the person asks.
 

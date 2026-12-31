@@ -23,9 +23,9 @@ const conflict = (current: unknown) => ({
 });
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-const goto = async (query: string, width = 1440) => {
+const goto = async (query: string, width = 1440, locale = "en") => {
   await page.setViewportSize({ width, height: 1000 });
-  await page.goto(`${fixture.url}?locale=en&${query}`);
+  await page.goto(`${fixture.url}?locale=${locale}&${query}`);
   await page.locator('main.k2-ui[data-ready="true"]').waitFor();
 };
 const main = () => page.locator("main");
@@ -790,6 +790,35 @@ test("provider technical messages stay separate from localized recovery copy", a
   await button("Technical details").click();
   expect(await page.getByText("Keine Antwort nach 10 s.", { exact: false }).last().isVisible()).toBe(true);
 });
+
+for (const [width, locale, sentence] of [
+  [1440, "en", "Paused: this entry gives no access now."],
+  [390, "de", "Ruht: Dieser Eintrag gibt gerade keinen Zugriff."],
+] as const)
+  test(`${width}px ${locale}: a paused entry of a model says so, and a refused share says why`, async () => {
+    const reason = "An app only signs in with this account, so nothing can be shared with it.";
+    const model = catalog.models[0]!;
+    await page.route(`**/api/admin/core/ai/models/${model.id}`, (route) =>
+      json(route, { code: "ACCOUNT_ONLY_SIGNS_APP_IN", message: reason }, 403),
+    );
+    await goto(`sec=providers&p=cortecs&m=${model.id}&state=modelpaused`, width, locale);
+    const text = main().locator('[data-k2-part="Row"]').filter({ hasText: "Nachtlauf" }).getByText(sentence, { exact: false });
+    await text.waitFor();
+    expect(await text.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    expect(await main().getByText(sentence, { exact: false }).count()).toBe(1);
+    await page.getByRole("textbox", { name: locale === "de" ? /^Anzeigename/ : /^Display name/ }).fill("Changed");
+    // Save stays in the head, so a person who has scrolled to the access sees the reason too.
+    await text.scrollIntoViewIfNeeded();
+    await button(locale === "de" ? "Speichern" : "Save")
+      .first()
+      .click();
+    const shown = page.getByText(reason, { exact: false }).first();
+    await shown.waitFor();
+    await settled(page);
+    const box = await shown.boundingBox();
+    expect(box && box.y >= 0 && box.y + box.height <= 1000).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
 
 test("model conflict retry retains a locally changed access mode", async () => {
   const model = catalog.models[0]!;

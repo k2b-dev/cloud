@@ -5,7 +5,7 @@ const catalog = i18n.define({
   messages: {
     en: {
       openai_api_disabled: "The OpenAI-compatible API is turned off. Contact an administrator.",
-      invalid_api_key: "Use an active API key with the access “AI models only”. Create one in your Cloud profile.",
+      invalid_api_key: "Use an active API key with the access “AI models only”. New keys with this access can no longer be created.",
       model_not_found: "This model is unavailable or you do not have access to it.",
       invalid_request: "The request does not match the supported chat completion format.",
       unsupported_content:
@@ -24,7 +24,8 @@ const catalog = i18n.define({
     },
     de: {
       openai_api_disabled: "Die OpenAI-kompatible API ist ausgeschaltet. Die Administration kontaktieren.",
-      invalid_api_key: "Einen aktiven API Key mit dem Zugriff „Nur KI-Modelle“ verwenden. Er lässt sich im Cloud-Profil erstellen.",
+      invalid_api_key:
+        "Einen aktiven API-Schlüssel mit dem Zugriff „Nur KI-Modelle“ verwenden. Neue Schlüssel mit diesem Zugriff lassen sich nicht mehr erstellen.",
       model_not_found: "Dieses Modell ist nicht verfügbar oder für dieses Konto nicht freigegeben.",
       invalid_request: "Die Anfrage entspricht nicht dem unterstützten Format für Chat-Vervollständigungen.",
       unsupported_content:

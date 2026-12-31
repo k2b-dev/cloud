@@ -12,7 +12,11 @@ import {
   type AccessBasisColumns,
   basisCountsSql,
 } from "../../services/access-basis";
-import { recursiveGroupIdsSubquery, recursiveServiceAccountGroupIdsSubquery } from "../../services/accounts/group-sql";
+import {
+  recursiveGroupIdsSubquery,
+  recursiveServiceAccountGroupIdsSubquery,
+  signInAccountOfAppSql,
+} from "../../services/accounts/group-sql";
 import { type PgError, toPgUuidArray } from "../../services/postgres";
 import type { ServiceAccountKind } from "../../services/service-accounts";
 import type { RequestAuthority } from "../middleware/auth";
@@ -104,8 +108,9 @@ export type AccessEntry = {
   permission: PermissionLevel;
   createdAt: string;
   /**
-   * Set on an entry for an account of a person with rights of its own that does not count now, because the person does
-   * not manage the object through the entry's basis any more. It counts again as soon as they do.
+   * Set on an entry that does not count now. An entry for an account of a person with rights of its own counts again as
+   * soon as the person manages the object through the entry's basis. One for the account with which an app signs in never
+   * counts.
    */
   atRest?: true;
   // Resolved display info (populated by service)
@@ -244,14 +249,25 @@ const accountNeedsNoShare = () =>
       "This service account already reaches everything that you reach, so it gets no access of its own. Add an account that has only the access you give it.",
   });
 
+/** It only proves which app is calling. {@link buildAccessServiceAccountCondition} counts no entry for it. */
+const onlySignsAppIn = () =>
+  fail({
+    code: "ACCOUNT_ONLY_SIGNS_APP_IN",
+    status: 403,
+    message:
+      "An app only signs in with this account, so nothing can be shared with it. The app gives the work that needs access an account of its own, with ensureManagedServiceAccount().",
+  });
+
 type AccountOwnerRow = {
   owned_by_user_id: string | null;
+  signs_app_in: boolean;
   managed: boolean;
   own_of_person: boolean;
   owned_by_type: string | null;
   owned_by_id: string | null;
 };
-const accountOwnerSql = () => sql`account.owned_by_user_id, account.managed_by_app IS NOT NULL AS managed,
+const accountOwnerSql = () => sql`account.owned_by_user_id, ${signInAccountOfAppSql(sql`account`)} AS signs_app_in,
+  account.managed_by_app IS NOT NULL AS managed,
   account.owned_by_user_id IS NOT NULL AND account.account_access = 'own' AS own_of_person, account.owned_by_type, account.owned_by_id`;
 
 /** The account, kept as it is until the grant is written. Undefined for one that does not exist or is disabled. */
@@ -274,11 +290,14 @@ const ownerRefusal = (account: AccountOwnerRow, requestedBy: AccessSubject | nul
   return account.own_of_person && !account.managed ? null : accountNeedsNoShare();
 };
 
-/** Why this account cannot get "Manage" at `object`, or null. */
-const manageRefusal = (account: AccountOwnerRow, object: CloudResourceRef | undefined) => {
+/** Why this account cannot get `permission` at `object`, or null. Taking everything away is always possible. */
+const grantRefusal = (account: AccountOwnerRow, permission: PermissionLevel, object: CloudResourceRef | undefined) => {
+  if (permission === "none") return null;
+  if (account.signs_app_in) return onlySignsAppIn();
+  if (permission !== "admin") return null;
   if (account.managed) return fail(managedAccountCannotManage());
   if (account.own_of_person) return fail(ownAccountCannotManage());
-  // The account of an app belongs to no object and keeps its rights.
+  // An account at `cloud.app` belongs to no object and keeps its rights.
   const ofObject = account.owned_by_type !== null && account.owned_by_type !== "cloud.app";
   if (ofObject && (object?.type !== account.owned_by_type || object.id !== account.owned_by_id)) return managesOnlyOwnObject();
   return null;
@@ -352,6 +371,9 @@ export type OwnAccountGrant = {
  * An account that belongs to an object may get `admin` only at exactly this object. Name the object of the entry as
  * `object`, the way its accounts are stored. Without it, or at another object, `admin` is refused with
  * `ACCOUNT_MANAGES_ONLY_ITS_OBJECT`.
+ *
+ * The account with which an app itself signs in gets nothing through shares. Every level except `none` is refused with
+ * `ACCOUNT_ONLY_SIGNS_APP_IN`, here, in `renewAccess()` and in `updateAccess()`.
  */
 export const createAccess = async (
   params: { principal: Principal; permission: PermissionLevel; object?: CloudResourceRef } & (
@@ -392,7 +414,7 @@ export const createAccess = async (
     // Before every other answer about the account, because those say something about it.
     const notByThisPerson = ownerRefusal(serviceAccount, params.requestedBy);
     if (notByThisPerson) return notByThisPerson;
-    const refusal = permission === "admin" ? manageRefusal(serviceAccount, params.object) : null;
+    const refusal = grantRefusal(serviceAccount, permission, params.object);
     if (refusal) return refusal;
     if (serviceAccount.own_of_person) {
       const { resourceAccess } = params;
@@ -438,9 +460,11 @@ export const renewAccess = async (
 ): Promise<Result<void>> => {
   const { own, inherited } = params.resourceAccess;
   const resourceAccessIds = sql`${accessIdArray(own)} || ${accessIdArray(inherited ?? [])}`;
-  const [entry] = await db<{ service_account_id: string | null; at_rest: boolean }[]>`
-    SELECT a.service_account_id, ${accessAtRest({ resourceAccessIds })} AS at_rest FROM auth.access a WHERE a.id = ${params.id}::uuid
+  const [entry] = await db<{ service_account_id: string | null; at_rest: boolean; signs_app_in: boolean | null }[]>`
+    SELECT a.service_account_id, ${accessAtRest({ resourceAccessIds })} AS at_rest, ${signInAccountOfAppSql(sql`account`)} AS signs_app_in
+    FROM auth.access a LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id WHERE a.id = ${params.id}::uuid
   `;
+  if (entry?.signs_app_in) return params.permission === "none" ? updateAccess({ id: params.id, permission: "none" }, db) : onlySignsAppIn();
   if (!entry) return fail(err.notFound("Access entry"));
   if (!entry.at_rest || !entry.service_account_id) return fail(err.conflict("This account already has access"));
   const account = await lockActiveAccount(entry.service_account_id, db);
@@ -481,13 +505,15 @@ export const updateAccess = async (
   params: { id: string; permission: PermissionLevel; object?: CloudResourceRef },
   db: AccessDb = sql,
 ): Promise<Result<void>> => {
-  if (params.permission === "admin") {
+  if (params.permission !== "none") {
+    // Whether an app signs in with the account never changes, so a lower level needs no lock. Some applications may only
+    // read the accounts, and a lock needs more than that.
     const [account] = await db<AccountOwnerRow[]>`
       SELECT ${accountOwnerSql()}
       FROM auth.service_accounts account
       JOIN auth.access entry ON entry.service_account_id = account.id
-      WHERE entry.id = ${params.id}::uuid FOR SHARE OF account`;
-    const refusal = account ? manageRefusal(account, params.object) : null;
+      WHERE entry.id = ${params.id}::uuid ${params.permission === "admin" ? sql`FOR SHARE OF account` : sql``}`;
+    const refusal = account ? grantRefusal(account, params.permission, params.object) : null;
     if (refusal) return refusal;
   }
   const result = await db`
@@ -767,9 +793,10 @@ const isPublicEntry = (columns: AccessPrincipalColumns) => sql`(
     )`;
 
 /**
- * The entry is the direct grant of this service account and counts now. For a query over accounts, such as everyone who
- * can be assigned, where `serviceAccountId` is a column. Never compare the two columns yourself: a grant to an account of
- * a person with rights of its own can be at rest. For the subject of a request use `buildAccessPrincipalCondition()`.
+ * The entry is the direct grant of this service account and counts now. This is the one place that decides it, for one
+ * object, for many, in lists, for the entrance to an app and for AI models. No entry counts for the account with which an
+ * app itself signs in. For a query over accounts, such as everyone who can be assigned, where `serviceAccountId` is a
+ * column. Never compare the two columns yourself: a grant can be at rest. For the subject of a request use `buildAccessPrincipalCondition()`.
  */
 export const buildAccessServiceAccountCondition = (params: {
   serviceAccountId: string | SQLQuery;
@@ -872,8 +899,9 @@ const accessRow = (resourceAccessIds: SQLQuery): AccessPrincipalColumns & { perm
 
 /**
  * Whether the row `a` of `auth.access` is at rest: a grant to an account of a person with rights of its own whose basis
- * does not count now. For a query that lists the entries of an object, as the value of `AccessEntry.atRest`. An app whose
- * objects inherit entries passes `resourceAccessIds` as in {@link AccessPrincipalColumns}.
+ * does not count now, or one to the account with which an app itself signs in. For a query that lists the entries of an
+ * object, as the value of `AccessEntry.atRest`. An app whose objects inherit entries passes `resourceAccessIds` as in
+ * {@link AccessPrincipalColumns}.
  */
 export const accessAtRest = (resource: Pick<AccessBasisColumns, "resourceAccessIds"> = {}): SQLQuery =>
   sql`${basisCountsSql({
@@ -892,7 +920,7 @@ export const accessAtRest = (resource: Pick<AccessBasisColumns, "resourceAccessI
  * - Public access for every subject, including anonymous callers
  * Code, an account of an object, and an account of a person with rights of its own have direct entries only, and they only
  * read what is public, also when the public entry allows more. The entry of such a person's account counts only while its
- * basis does.
+ * basis does. The account with which an app itself signs in has no entries that count, only what is public.
  *
  * Pass the transaction that locked the resource as `db` to authorize a change
  * against the grants it writes.
