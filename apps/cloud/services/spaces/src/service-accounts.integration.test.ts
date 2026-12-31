@@ -8,7 +8,7 @@ import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account"
 import { asCore, bindProcessApplicationId, clearProcessApplicationId } from "../../../../../scripts/fixtures/platform";
 import { initializeTestPlatform, testFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { spacesCapabilities } from "./capabilities";
-import { ItemFilterSchema } from "./contracts";
+import { ItemFilterSchema, MAX_ITEM_REACTION_EMOJI } from "./contracts";
 import { newShortId } from "./lib/short-id";
 import { spacePermissions, spaceRule } from "./permissions";
 import { spacesService } from "./service";
@@ -601,6 +601,25 @@ describe("Service accounts in Spaces", () => {
     must(await reactions.remove(react(browser)));
     for (const authority of [browser, script]) expect(await seen(authority)).toEqual([{ emoji: "👍", count: 1, mine: false }]);
     expect(await seen(own)).toEqual([{ emoji: "👍", count: 1, mine: true }]);
+  });
+
+  accountTest("a reaction that nobody sees any more takes no place among the different emoji", async () => {
+    const open = await fixture("Crowded");
+    const dora = userOf("Dora");
+    await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
+      VALUES (${dora.id}::uuid, ${dora.uid}, 'local', 'user', ${dora.displayName})`;
+    const [left, last, tooMany, ...others] = [..."🎉🚀🐙👍👀🔥🌱🌵🍀🍁🍄🍇🍉🍋🍌🍍🍎🍐🍑🍒🍓🍔"].slice(0, MAX_ITEM_REACTION_EMOJI + 2);
+    const reader = readerOf(manager.accessSubject, "en");
+    const react = async (authority: RequestAuthority, emoji: string) =>
+      reactions.add({ itemId: open.task.id, spaceId: open.id, emoji, actor: actingAccount(authority), reader });
+    must(await react(programOf(await program(dora), dora), left!));
+    for (const emoji of others) must(await react(manager, emoji));
+    expect(await react(manager, last!)).toMatchObject({ ok: false, error: { code: "REACTION_LIMIT_REACHED" } });
+    // The program and its reaction leave together with the person.
+    await sql`DELETE FROM auth.users WHERE id = ${dora.id}::uuid`;
+    expect((await reactions.listForItem(open.task.id, reader)).map(({ emoji }) => emoji)).toEqual(others);
+    expect(must(await react(manager, last!)).reactions).toHaveLength(MAX_ITEM_REACTION_EMOJI);
+    expect(await react(manager, tooMany!)).toMatchObject({ ok: false, error: { code: "REACTION_LIMIT_REACHED" } });
   });
 
   accountTest(

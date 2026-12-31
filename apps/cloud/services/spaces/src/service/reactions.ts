@@ -16,6 +16,14 @@ type ReactionsResponse = { reactions: SpaceItemReaction[] };
 /** `spaceId` is the Space whose write access the caller holds. */
 type ReactionIntent = { itemId: string; spaceId: string; emoji: string; actor: ReactionActor; reader: ReactionViewer };
 
+/**
+ * Whether a row of `spaces.item_reactions r` is still a reaction that anybody sees: the reactions of a person's accounts
+ * leave together with the person. Every list and every count of reactions asks this.
+ */
+const isShown = () => sql`(r.user_id IS NOT NULL
+  OR EXISTS (SELECT 1 FROM auth.service_accounts live WHERE live.id = r.service_account_id)
+  OR EXISTS (SELECT 1 FROM auth.deleted_service_accounts gone WHERE gone.id = r.service_account_id))`;
+
 type ReactorRow = { id: string; kind: SpaceAccount["kind"]; holder: SpaceAccount };
 
 /**
@@ -37,10 +45,7 @@ export const getReactionsByItemIds = async (
         ${reactor} AS id, ${reactorKind} AS kind, holder.kind AS holder_kind, holder.id AS holder_id,
         (holder.kind, holder.id) = (${me.kind}, ${me.id}::uuid) AS own
       FROM spaces.item_reactions r CROSS JOIN ${holderSql(reactorKind, reactor)} holder
-      WHERE r.item_id IN ${db(itemIds)}
-        -- The reactions of a person's accounts leave together with the person.
-        AND (r.user_id IS NOT NULL OR EXISTS (SELECT 1 FROM auth.service_accounts live WHERE live.id = r.service_account_id)
-          OR EXISTS (SELECT 1 FROM auth.deleted_service_accounts gone WHERE gone.id = r.service_account_id))
+      WHERE r.item_id IN ${db(itemIds)} AND ${isShown()}
       ORDER BY r.item_id, r.emoji, holder.kind, holder.id, r.created_at, r.id
     ), ranked AS (
       SELECT *, row_number() OVER (PARTITION BY item_id, emoji, own ORDER BY created_at, position_id) AS position
@@ -91,8 +96,8 @@ const mutate = async (
       `;
       if (existing) return ok({ changed: false, reactions: await listForItem(itemId, reader, tx) });
       const [limit] = await tx<{ count: number; present: boolean }[]>`
-        SELECT count(DISTINCT emoji)::int AS count, COALESCE(bool_or(emoji = ${emoji}), false) AS present
-        FROM spaces.item_reactions WHERE item_id = ${itemId}
+        SELECT count(DISTINCT r.emoji)::int AS count, COALESCE(bool_or(r.emoji = ${emoji}), false) AS present
+        FROM spaces.item_reactions r WHERE r.item_id = ${itemId} AND ${isShown()}
       `;
       if (limit && !limit.present && limit.count >= MAX_ITEM_REACTION_EMOJI) {
         return fail({ code: "REACTION_LIMIT_REACHED", message: "An item can have at most 20 different emoji reactions", status: 409 });
