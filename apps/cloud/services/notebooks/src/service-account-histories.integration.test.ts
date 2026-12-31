@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type ServiceAccount, serviceAccounts } from "@k2b/cloud/services";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { noteAuthors } from "./service/activity";
 import { listPages } from "./service/page-list";
@@ -142,7 +143,7 @@ suite("Who stands in a history of Notebooks", () => {
       [cara.id, "Cara before"],
     ])
       await sql`INSERT INTO notebooks.note_comments (short_id, note_id, author_user_id, author_display_name, content)
-        VALUES (${crypto.randomUUID().slice(0, 6)}, ${note!.id}::uuid, ${author}::uuid, ${name}, 'Hello')`;
+        VALUES (${testShortId()}, ${note!.id}::uuid, ${author}::uuid, ${name}, 'Hello')`;
     const shown = async () =>
       (await json<{ items: { authorDisplayName: string }[] }>(await bea.api(`/${book.shortId}/notes/${page}/comments/page`))).items
         .map(({ authorDisplayName }) => authorDisplayName)

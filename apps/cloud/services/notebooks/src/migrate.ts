@@ -295,7 +295,7 @@ export const migrate = async (): Promise<void> => {
     ON notebooks.note_comments(note_id, created_at DESC, id DESC)
   `.simple();
   // The program that wrote a comment for its person. Empty where the person wrote it, and in every comment from before.
-  await sql`ALTER TABLE notebooks.note_comments ADD COLUMN IF NOT EXISTS author_account_id UUID`.simple();
+  await addColumns(sql, "notebooks.note_comments", { author_account_id: "UUID" });
   console.log("  ✓ notebooks.note_comments table");
 
   await sql`ALTER TABLE notebooks.notebooks ADD COLUMN IF NOT EXISTS homepage_note_id UUID`.simple();
