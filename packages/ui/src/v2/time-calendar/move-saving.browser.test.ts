@@ -15,6 +15,7 @@ import {
   nextFrames,
   pull,
   soon,
+  standingToast,
   toast,
 } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
@@ -104,7 +105,7 @@ test("Undo after two quick changes of which the first was refused asks for the p
   const [first, back] = ["move tour 2027-03-13T08:30 2027-03-13T09:15", "Rückgängig"];
   for (const early of [false, true]) {
     await pages.open(scene({ edits: "wait" }), WIDE, async (page) => {
-      const undo = () => toast(page).filter({ hasText: "verschoben" }).getByRole("button", { name: back }).click();
+      const undo = () => standingToast(page).filter({ hasText: "verschoben" }).getByRole("button", { name: back }).click();
       await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-18"));
       await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-16"));
       if (early) await undo();
@@ -122,7 +123,7 @@ test("Undo after two quick changes of which the first was refused asks for the p
   }
   // A move after Undo counts more than that, and taking it back asks for no refused place either.
   await pages.open(scene({ edits: "wait" }), WIDE, async (page) => {
-    const undo = () => toast(page).filter({ hasText: "verschoben" }).getByRole("button", { name: back }).click();
+    const undo = () => standingToast(page).filter({ hasText: "verschoben" }).getByRole("button", { name: back }).click();
     for (const to of ["2027-03-18", "2027-03-16"]) await drag(page, await inside(page, "tour"), await inDay(page, to));
     await undo();
     await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-25"));
