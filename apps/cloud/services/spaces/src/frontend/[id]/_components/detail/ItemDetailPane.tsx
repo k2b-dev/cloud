@@ -52,6 +52,7 @@ import { createRetryToasts } from "../../../lib/feedback";
 import { ChangedMeanwhileError, readResponseError, readSaveError } from "../../../lib/response";
 import { sendPastPage } from "../../../lib/send-past-page";
 import { useSpaceMessages } from "../../messages";
+import { askRemovalScope } from "../calendar/RecurringScope";
 import { openTemplateDialog } from "../edit/TemplateDialog";
 import { templateFromItem } from "../edit/template-from-item";
 import { formatEstimate } from "../list/ItemRow";
@@ -66,10 +67,13 @@ import {
   takeOverTask,
 } from "../shared/claim/claim";
 import { setItemCompleted } from "../shared/completion";
+import { type CreateOnce, createOnce } from "../shared/create-once";
+import { deleteEvents } from "../shared/delete-events";
 import { openEditItemDialog } from "../shared/editItem";
 import { assigneeChoice } from "../shared/item-form/assignee-choice";
 import { dateOnlyRange, datePart, instantFromLocalDateTime } from "../shared/item-form/date";
 import { priorityChoices } from "../shared/item-form/options";
+import type { ItemFormData } from "../shared/item-form/types";
 import ItemReactions from "../shared/reactions/ItemReactions.port";
 import { createReactionToasts } from "../shared/reactions/reaction-toasts";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
@@ -515,46 +519,52 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     onError: failed,
   });
 
-  const duplicateMutation = mutations.create<SpaceItem, void>({
-    mutation: async () => {
-      const source = item();
-      const res = await apiClient[":id"].items.$post({
-        param: { id: spaceId },
-        json: {
-          requestKey: crypto.randomUUID(),
-          columnId: source.columnId,
-          title: `${source.title} (Copy)`,
-          description: source.description ?? undefined,
-          startsAt: source.startsAt ?? undefined,
-          endsAt: source.endsAt ?? undefined,
-          deadline: source.deadline ?? undefined,
-          estimatedDurationMinutes: source.estimatedDurationMinutes ?? undefined,
-          priority: source.priority ?? undefined,
-          assigneeIds: source.assignees?.map((assignee) => assignee.id),
-          tagIds: source.tags?.map((tag) => tag.id),
-        },
-      });
-      if (!res.ok) throw new Error(await readResponseError(res, t.duplicateItemFailed));
-      return res.json();
-    },
+  type Duplicate = { copy: ItemFormData; create: CreateOnce };
+  const duplicateMutation = mutations.create<SpaceItem, Duplicate, Duplicate>({
+    onBefore: (duplicate) => duplicate,
+    mutation: ({ copy, create }) => create(copy, t.duplicateItemFailed),
     onSuccess: () => {
       toast(t.itemDuplicated, { status: "ok" });
       reconcileAfterWrite();
     },
-    onError: failed,
+    onError: (error, duplicate) => {
+      retryToast(error.message, () => duplicate && duplicateMutation.mutate(duplicate));
+      // The copy can be there although its answer was lost.
+      reconcileAfterWrite();
+    },
   });
+  /** Every press makes another copy. Only "Try again" is another try for the same one. */
+  const duplicate = () => {
+    const source = item();
+    return duplicateMutation.mutate({
+      create: createOnce(spaceId, t),
+      copy: {
+        columnId: source.columnId,
+        title: `${source.title} (Copy)`,
+        description: source.description ?? undefined,
+        startsAt: source.startsAt ?? undefined,
+        endsAt: source.endsAt ?? undefined,
+        deadline: source.deadline ?? undefined,
+        estimatedDurationMinutes: source.estimatedDurationMinutes ?? undefined,
+        priority: source.priority ?? undefined,
+        assigneeIds: source.assignees?.map((assignee) => assignee.id),
+        tagIds: source.tags?.map((tag) => tag.id),
+      },
+    });
+  };
 
-  type DeleteIntent = { itemId: string };
+  /** `from` is the item and the event that the detail showed. */
+  type DeleteIntent = { target: Parameters<typeof deleteEvents>[1]; from: string };
+  const shownNow = () => [item().id, recurring()?.recurrenceId].join(" ");
   const deleteMutation = mutations.create<void, DeleteIntent, { intent: DeleteIntent }>({
     onBefore: (intent) => ({ intent }),
-    mutation: async ({ itemId }) => {
-      const res = await apiClient[":id"].items[":itemId"].$delete({ param: { id: spaceId, itemId } });
-      if (!res.ok) throw new Error(await readResponseError(res, t.deleteItemFailed));
+    mutation: async ({ target }) => {
+      if ((await deleteEvents(spaceId, target, t.deleteItemFailed)) === "unknown") throw new Error(t.entryNotFound);
     },
     onSuccess: (_, context) => {
       toast(t.itemDeleted, { status: "ok" });
       // A retry can succeed after the person opened another item; only the deleted item's detail closes.
-      if (context?.intent.itemId === item().id) open(baseHref());
+      if (context?.intent.from === shownNow()) open(baseHref());
       // Closing the detail reads nothing, so the view beside it hears of the change here, not only from a live update.
       reconcileAfterWrite();
     },
@@ -562,17 +572,24 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   });
   const handleDelete = async () => {
     if (deleteMutation.loading()) return;
-    const itemId = item().id;
-    // A series goes with all its events; an event with a row of its own goes alone.
-    const scope = item().recurrence ? t.allSeriesEventsGo : item().recurringEventId ? t.onlyThisEventGoes : null;
-    const question = t.deleteItemQuestion({ title: item().title });
+    const from = shownNow();
+    const { id: itemId, title } = item();
+    const seriesId = recurring()?.seriesItemId ?? item().recurringEventId;
+    const recurrenceId = recurring()?.recurrenceId ?? item().recurrenceId;
+    if (seriesId && recurrenceId) {
+      const scope = await askRemovalScope(locale(), { title, startsAt: scheduleStart() ?? recurrenceId, dateConfig: props.dateConfig });
+      if (scope) void deleteMutation.mutate({ target: { seriesId, recurrenceId, scope }, from });
+      return;
+    }
+    const question = t.deleteItemQuestion({ title });
     const confirmed = await confirm({
       title: t.deleteItem,
-      description: scope ? `${question} ${scope}` : question,
+      // The series itself is open, so there is no event to choose.
+      description: item().recurrence ? `${question} ${t.allSeriesEventsGo}` : question,
       confirm: t.delete,
       danger: true,
     });
-    if (confirmed) void deleteMutation.mutate({ itemId });
+    if (confirmed) void deleteMutation.mutate({ target: { itemId }, from });
   };
 
   const transferMutation = mutations.create<WormholeTransferResult, { itemId: string; wormholeId: string; claim: ClaimFields }>({
@@ -778,7 +795,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     ...(canEditItem()
       ? [
           { label: t.editItem, icon: "pencil", keys: menuKeys("e"), onClick: () => void handleEdit() },
-          { label: t.duplicateItem, icon: "copy", onClick: () => void duplicateMutation.mutate() },
+          { label: t.duplicateItem, icon: "copy", onClick: () => void duplicate() },
           { label: t.saveAsTemplate, icon: "template", onClick: () => void saveAsTemplate() },
         ]
       : []),
@@ -804,7 +821,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           },
         ]
       : []),
-    ...(canEditItem() ? [{ label: t.deleteItem, icon: "trash", danger: true, onClick: () => void handleDelete() }] : []),
+    ...(canEditShown() ? [{ label: t.deleteItem, icon: "trash", danger: true, onClick: () => void handleDelete() }] : []),
   ];
 
   // The snapshot's time on the server and in the first browser picture, then the browser's clock.

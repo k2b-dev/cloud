@@ -195,6 +195,31 @@ test("a double click in the very moment in which the month begins to roll means 
   );
 }, 20_000);
 
+test("the + means the day that it stands in, also when the month has rolled on since the browser told of it", async () => {
+  await pages.open(scene({ events: [], manual: true }), WIDE, async (page) => {
+    await notePresses(page);
+    await runClock(page, 1000);
+    const area = (await boxes(page, ".k2-tcal-area"))[0]!;
+    await page.mouse.move(area.left + area.width * 0.6, area.top + area.height * 0.6);
+    await runClock(page, 20);
+    await page.locator(".k2-tcal-plus").waitFor();
+    // Chromium moves a glide on between the event and the picture of one frame. Here it is a whole week.
+    await page.evaluate(async () => {
+      const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
+      const week = Number.parseFloat(band.style.gridAutoRows);
+      const told = new Promise((done) => band.addEventListener("scroll", done, { once: true }));
+      band.scrollTop += week;
+      await told;
+      band.scrollTop += week;
+      window.calendarPage.clock!.run(17);
+      document.querySelector<HTMLElement>(".k2-tcal-plus")!.click();
+    });
+    const day = await page.evaluate(() => window.pressedDay);
+    expect(day).toBe("2027-04-09");
+    expect((await newWindow(page))?.when).toStartWith(named(day));
+  });
+}, 20_000);
+
 test("the line between two weeks belongs to the week below it, in every way to create", async () => {
   await pages.open(scene({ events: [] }), WIDE, async (page) => {
     await notePresses(page);
