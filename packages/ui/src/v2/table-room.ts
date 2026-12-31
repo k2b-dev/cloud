@@ -8,7 +8,8 @@ const drawing = ".k2-canvas:not([data-fill], [data-height])";
  * nothing here moves a heading.
  */
 const measure = (places: Iterable<HTMLElement>) => {
-  const sized = [...places].flatMap((place) => {
+  const all = [...places];
+  const sized = all.flatMap((place) => {
     const table = place.querySelector<HTMLElement>(":scope > .k2-table");
     // a table whose phone form shows has no width: it keeps what it was
     if (!table || !place.clientWidth) return [];
@@ -18,7 +19,6 @@ const measure = (places: Iterable<HTMLElement>) => {
   for (const { place, fits } of sized) if (place.dataset.k2Fits !== String(fits)) place.dataset.k2Fits = String(fits);
   const found = sized.map(({ place }) => {
     const style = getComputedStyle(place);
-    const offset = style.getPropertyValue("--k2-table-offset").trim();
     // the headings follow the way of the area, instead of sticking
     const follows = style.getPropertyValue("--k2-table-heads").trim() !== "";
     const top = place.getBoundingClientRect().top;
@@ -33,19 +33,19 @@ const measure = (places: Iterable<HTMLElement>) => {
       follows,
       groups,
       canvas: place.closest<HTMLElement>(drawing),
-      area: follows || (offset !== "" && offset !== "0px") ? areaOf(place) : undefined,
+      area: follows ? areaOf(place) : undefined,
     };
   });
-  for (const { place, follows, groups, canvas, area } of found) {
+  const own = all.flatMap(ownArea);
+  for (const { tables, pad } of own)
+    for (const table of tables) {
+      table.style.setProperty("--k2-table-offset", "0px");
+      table.style.setProperty("--k2-table-pad", pad);
+      table.style.setProperty("--k2-table-around", pad);
+    }
+  for (const { follows, groups, canvas, area } of found) {
     // the drawing cuts the same without being a scroll area, which would take the headings along
     if (canvas) Object.assign(canvas.style, { display: "flow-root", overflow: "clip" });
-    // the column's bars do not stick in an application's own scroll area, so the headings start at its top, inside its padding;
-    // a table in the details of a row in there stands below the headings of the table around it, which has these values
-    const around = place.parentElement?.closest(".k2-table-scroll");
-    if (area && !area.matches(".k2-scroll, .k2-split, .k2-ws-main") && !(around && area.contains(around))) {
-      place.style.setProperty("--k2-table-offset", "0px");
-      place.style.setProperty("--k2-table-pad", getComputedStyle(area).paddingTop);
-    }
     // unless it is told, Chromium scrolls an area without a ground of its own a frame ahead of what follows its way
     if (follows && area) area.style.willChange = "scroll-position";
     for (const [index, [row, at]] of groups.entries()) {
@@ -62,6 +62,23 @@ const areaOf = (place: HTMLElement) => {
   let at = place.parentElement;
   while (at && (at.matches(drawing) || /^(visible|clip)$/.test(getComputedStyle(at).overflowY))) at = at.parentElement;
   return at ?? undefined;
+};
+
+/**
+ * The column's bars do not stick in a scroll area of an application: headings start at the top of that area, inside its
+ * padding. The outermost table in there gets these values, in both its forms. A table in the details of a row takes them from
+ * the table around it, with what covers it there (v2.css), so there is no case to tell apart here.
+ */
+const ownArea = (place: HTMLElement) => {
+  // a dialog and a card are no column: the headings go with their table
+  if (getComputedStyle(place).getPropertyValue("--k2-table-fits").trim() === "") return [];
+  const area = areaOf(place);
+  if (!area || area.matches(".k2-scroll, .k2-split, .k2-ws-main, .k2-table-scroll")) return [];
+  let table = place;
+  for (let at = place.parentElement; at && at !== area; at = at.parentElement)
+    if (at.matches(".k2-table-scroll, .k2-table-phone")) table = at;
+  const phone = table === place ? [...(place.parentElement?.querySelectorAll<HTMLElement>(":scope > .k2-table-phone") ?? [])] : [];
+  return [{ tables: [table, ...phone], pad: getComputedStyle(area).paddingTop }];
 };
 
 // One observer for every table: all are read before the first one changes.
