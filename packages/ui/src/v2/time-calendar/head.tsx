@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { children, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { announce } from "../announce";
 import { Icon } from "../icon";
 import { tipText } from "../tips";
@@ -63,10 +63,12 @@ const Forms = (props: { forms: readonly TitleForm[]; shorter?: boolean }) => (
   </Show>
 );
 
-/** The title with the arrows and "Today", the slider, and the button for the list. */
+/** The title, the page's own controls, the arrows and "Today", the slider, and the button for the list. */
 export const Head = (props: { ref: (element: HTMLElement) => void; slider: (handle: SliderHandle) => void }) => {
   const calendar = useCalendar();
   const t = () => calendar.words().messages;
+  // A prop with elements makes them anew on every read.
+  const controls = children(() => calendar.props.headControls);
   let heading!: HTMLDivElement;
   const [room, setRoom] = createSignal<number>();
   const [fonts, setFonts] = createSignal(0);
@@ -186,6 +188,9 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
           <Failed />
         </Show>
       </div>
+      <Show when={controls()}>
+        <div class="k2-tcal-controls">{controls()}</div>
+      </Show>
       <div class="k2-tcal-nav">
         <button
           type="button"

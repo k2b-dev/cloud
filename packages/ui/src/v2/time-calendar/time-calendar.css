@@ -18,8 +18,9 @@
   /* Fingers scroll here, but two of them never zoom the page. */
   touch-action: pan-x pan-y;
 }
-/* The buttons of the calendar itself. A part of v2 in it, such as a `Button`, keeps its own look. */
-.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item)) {
+/* The buttons of the calendar itself. A part of v2 in it, such as a `Button`, keeps its own look, and so does what the page
+   puts here. */
+.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item, .k2-tcal-controls *, .k2-tcal-instead *)) {
   margin: 0;
   padding: 0;
   border: 0;
@@ -29,7 +30,7 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item)):focus-visible {
+.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item, .k2-tcal-controls *, .k2-tcal-instead *)):focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
 }
@@ -267,8 +268,42 @@
   opacity: 0.33;
   cursor: default;
 }
-.k2-ui .k2-tcal-head .k2-icon {
+.k2-ui .k2-tcal-head > :not(.k2-tcal-controls) .k2-icon,
+.k2-ui .k2-tcal-controls > .k2-btn > .k2-icon {
   font-size: 16px;
+}
+/* The page's own controls. A button without words looks and answers like the button for the list. */
+.k2-ui .k2-tcal-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: -6px;
+}
+.k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only] {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only]:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--k2-secondary);
+  color: var(--k2-text);
+}
+.k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only]:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+/* The mark of a filter stays at the symbol, however large the button is. */
+.k2-ui .k2-tcal-controls > .k2-btn > .k2-fbar-active {
+  right: calc(50% - 12px);
+  top: calc(50% - 12px);
+}
+.k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only]:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.33;
 }
 .k2-ui .k2-tcal-list-button {
   flex: none;
@@ -286,6 +321,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tcal-nav > button:hover:not(:disabled),
+  .k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only]:hover:not(:disabled, [aria-disabled="true"]),
   .k2-ui .k2-tcal-list-button:hover {
     background: var(--k2-secondary);
     color: var(--k2-text);
@@ -459,6 +495,10 @@
     min-width: 44px;
     height: 44px;
   }
+  .k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only] {
+    width: 44px;
+    height: 44px;
+  }
   .k2-ui .k2-tcal-points {
     display: flex;
   }
@@ -522,6 +562,25 @@
   min-height: 0;
 }
 
+/* What the page shows instead of the days. They keep their size below it, so nothing has to find its place again. */
+.k2-ui .k2-tcal[data-instead] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.k2-ui .k2-tcal[data-instead] > :is(.k2-tcal-area, .k2-tcal-instead) {
+  grid-area: 2 / 1;
+}
+.k2-ui .k2-tcal[data-instead] > .k2-tcal-area {
+  visibility: hidden;
+}
+.k2-ui .k2-tcal-instead {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
 /* ---- The phone: the slider gets a line of its own under the title ---- */
 @container k2-tcal (width < 560px) {
   .k2-ui .k2-tcal-head {
@@ -534,6 +593,13 @@
     margin-right: -9px;
   }
   .k2-ui .k2-tcal-nav > button {
+    height: 34px;
+  }
+  .k2-ui .k2-tcal-controls {
+    margin-right: -4px;
+  }
+  .k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only] {
+    width: 34px;
     height: 34px;
   }
   .k2-ui .k2-tcal-nav > .k2-tcal-arrow {

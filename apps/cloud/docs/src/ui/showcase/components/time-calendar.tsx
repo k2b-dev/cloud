@@ -1,4 +1,4 @@
-import { TimeCalendar, type TimeCalendarEvent, type TimeCalendarPlace, type TimeCalendarTimes } from "@k2b/ui/v2";
+import { Empty, Menu, TimeCalendar, type TimeCalendarEvent, type TimeCalendarPlace, type TimeCalendarTimes } from "@k2b/ui/v2";
 import { createMemo, createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -27,9 +27,12 @@ const start: TimeCalendarEvent[] = [
   { id: "15", title: "Planning", start: "2027-01-05T10:00", end: "2027-01-05T12:00", tone: "violet", lines: ["Small hall"] },
 ];
 
+/** The two calendars that the menu in the head chooses from. */
+const calendars = ["Events", "Tasks"] as const;
+
 export default showcase(TimeCalendar, {
   lead: "Hours, weeks, months and years in one picture that people zoom and roll through.",
-  start: { step: "month", content: "events", card: true, write: true, sunday: false },
+  start: { step: "month", content: "events", card: true, write: true, chooser: false, sunday: false },
   options: [
     {
       name: "step",
@@ -47,6 +50,7 @@ export default showcase(TimeCalendar, {
     { name: "content", values: { events: "Events", none: "None" } },
     { name: "card", label: "Small card on click" },
     { name: "write", label: "May change events" },
+    { name: "chooser", label: "Own control in the head" },
     { name: "sunday", label: "Weeks start on Sunday" },
   ],
   variants: {
@@ -59,6 +63,7 @@ export default showcase(TimeCalendar, {
     Year: { step: "year" },
     List: { step: "list" },
     "Read only": { write: false },
+    "Own control in the head": { chooser: true },
     Empty: { content: "none" },
   },
   defaults: { card: true, write: true },
@@ -67,6 +72,8 @@ export default showcase(TimeCalendar, {
   example: (p) => {
     const [events, setEvents] = createSignal(start);
     const [open, setOpen] = createSignal<string>();
+    const [chosen, setChosen] = createSignal<readonly string[]>(calendars);
+    const shown = () => (p.chooser ? events().filter((event) => chosen().includes(event.kind === "task" ? "Tasks" : "Events")) : events());
     let go = 0;
     const place = createMemo(
       (): TimeCalendarPlace => ({
@@ -105,7 +112,7 @@ export default showcase(TimeCalendar, {
     const remove = (id: string) => setEvents(events().filter((event) => event.id !== id));
     return (
       <TimeCalendar
-        events={p.content === "none" ? [] : events()}
+        events={p.content === "none" ? [] : shown()}
         timeZone="Europe/Berlin"
         now="2026-12-17T10:24"
         weekStart={p.sunday ? 0 : undefined}
@@ -119,6 +126,21 @@ export default showcase(TimeCalendar, {
         onCopy={p.write ? (event, times) => add({ ...event, ...times }) : undefined}
         onCreate={p.write ? add : undefined}
         createKinds={["event", "task"]}
+        headControls={
+          p.chooser ? (
+            <Menu
+              icon="filter"
+              label={`Choose calendars: ${chosen().length} chosen`}
+              marked={chosen().length < calendars.length}
+              items={calendars.map((name) => ({
+                label: name,
+                checked: chosen().includes(name),
+                onClick: () => setChosen((all) => (all.includes(name) ? all.filter((other) => other !== name) : [...all, name])),
+              }))}
+            />
+          ) : undefined
+        }
+        instead={p.chooser && chosen().length === 0 ? <Empty fill text="No calendar chosen." /> : undefined}
         eventMenu={
           p.write
             ? (event) => [

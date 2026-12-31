@@ -246,10 +246,17 @@ export type TriggerProps = {
 );
 
 export type MenuProps = TriggerProps & {
+  /**
+   * Without words: the small mark that a filter has while it narrows something, for a menu whose choice differs from the
+   * usual one. It is decoration: the `label` or an entry of the menu says the same in words.
+   */
+  marked?: boolean;
   /** Without words: what the tip says instead of the name, short where the name says more ("Actions" for "Actions for Invoices"). */
   tip?: string;
   /** The entries: items, sections under a heading, and `"separator"` between groups. */
   items: readonly MenuEntry[];
+  /** The menu opens or closes, such as for a page that moves nothing under it while it is open. */
+  onOpenChange?: (open: boolean) => void;
   /**
    * The page's own menu "…" in its head (the end of a head `Bar`, or a `RecordHead`'s `actions`), which a host repeats
    * in a bar of its own on the phone (Cloud's phone bar, as `V2WorkspaceNavigation` `menu`): where the host says so
@@ -855,6 +862,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
   const t = useOverlayMessages();
   const words = resolveChildren(() => props.children);
   const iconOnly = () => words() === undefined;
+  const marked = () => iconOnly() && props.marked === true;
   const name = () => props.label ?? t().moreActions;
   // A menu named by a value ("Monat ▾", "Normal ▾"): its button keeps the width of the longest value it can show, those
   // its author names or the options of the choice whose chosen one its words are.
@@ -938,6 +946,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
     ...(props.wideOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
       setOpened(open);
+      props.onOpenChange?.(open);
       // a menu at a field's end (a search's filter) keeps that field open while it is: its sheet or popup takes the
       // focus out of the field, which would fold a head's search on the phone and take the menu with it (#6134)
       trigger?.closest(".k2-input")?.toggleAttribute("data-held", open);
@@ -997,6 +1006,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-wide-only={props.wideOnly ? "" : undefined}
         data-flush={props.flush ? "" : undefined}
         data-hosted={props.hosted ? "" : undefined}
+        data-marked={marked() ? "" : undefined}
         // written by the server as well, so the fold's measuring before the first paint knows them (fold-measure.ts):
         // an action's menu that folds as a submenu, and a "…" of a bar's end that takes the folded buttons
         data-k2-submenu={props.folds ? "" : undefined}
@@ -1016,6 +1026,9 @@ const MenuRoot = (incoming: MenuRootProps) => {
           prefix={props.name}
           reserve={reserve()}
         />
+        <Show when={marked()}>
+          <span class="k2-fbar-active" aria-hidden="true" />
+        </Show>
       </level.Trigger>
       <level.Popup
         class={popup().class}

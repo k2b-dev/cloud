@@ -68,6 +68,8 @@ export type CalendarScene = {
   more?: boolean;
   /** Entries of the application's own in the menus. */
   menus?: boolean;
+  /** The page has a menu in the head that chooses calendars. Without one of them it shows a button instead of the days. */
+  chooser?: readonly string[];
   /** The page has a menu and a select of its own beside the calendar. */
   around?: boolean;
   /** The calendar stands in an open dialog: one of the browser, or the one of v2. */
@@ -185,6 +187,8 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [open, setOpen] = createSignal(scene.open);
   const [creates, setCreates] = createSignal(true);
   const [there, setThere] = createSignal(true);
+  const [chosen, setChosen] = createSignal(scene.chooser ?? []);
+  const usual = ["Laden", "Lager"];
   let go = 0;
   const page: CalendarPage = {
     places: [],
@@ -312,6 +316,27 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         onCreateMore={scene.more ? own(more) : undefined}
         eventMenu={scene.menus ? own(eventMenu) : undefined}
         freeMenu={scene.menus ? own(freeMenu) : undefined}
+        headControls={
+          scene.chooser ? (
+            <Menu
+              icon="filter"
+              label={`Kalender wählen: ${chosen().length} gewählt`}
+              marked={chosen().join() !== usual.join()}
+              items={[...usual, "Werkstatt"].map((name) => ({
+                label: name,
+                checked: chosen().includes(name),
+                onClick: () => setChosen((all) => (all.includes(name) ? all.filter((other) => other !== name) : [...all, name].sort())),
+              }))}
+            />
+          ) : undefined
+        }
+        instead={
+          scene.chooser && !chosen().length ? (
+            <button type="button" onClick={() => setChosen(usual)}>
+              Übliche Kalender
+            </button>
+          ) : undefined
+        }
         controller={
           given()
             ? own((controller: TimeCalendarController) => {

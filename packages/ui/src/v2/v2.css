@@ -23708,6 +23708,9 @@
   gap: 8px;
   flex: none;
 }
+.k2-ui .k2-btn[data-marked] {
+  position: relative;
+}
 .k2-ui .k2-fbar-active {
   position: absolute;
   right: 3px;
