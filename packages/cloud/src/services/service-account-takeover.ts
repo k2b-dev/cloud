@@ -21,8 +21,8 @@ import { isLockConflict, LOCK_WAIT_MS, objectLockKeySql, requireReadCommitted } 
 /** What an application says about its accounts from before. Everything else comes from `serviceAccounts` at the type. */
 export type ServiceAccountsBefore = {
   /**
-   * The `resourceType` with which the application created the accounts, also if it is still the name of the type. Never the
-   * name of another type: the lookup does not know the objects of that one, so their accounts would go on waiting.
+   * The `resourceType` with which the application created the accounts, also if it is still the name of the type. If
+   * several types had this name, take all of them over in the same start: each lookup knows only the objects of its own type.
    */
   type: string;
   /**
@@ -45,7 +45,22 @@ type Source = {
   declaration: ObjectServiceAccountsDeclaration;
   before: ServiceAccountsBefore;
 };
-type AccountRow = { id: string; name: string; status: "active" | "waiting" | "disabled"; object_before: string };
+type AccountRow = {
+  id: string;
+  name: string;
+  status: "active" | "waiting" | "disabled";
+  /** It is from before the conversion, so nobody can sign in with it. An account that was created since then does not wait. */
+  awaits_app: boolean;
+  object_before: string;
+};
+/** An account whose object a takeover does not know. */
+type MissingAccount = Pick<AccountRow, "id" | "awaits_app">;
+/** One call of the application, remembered before anything can fail. */
+type Takeover = Pick<Source, "appId" | "type" | "before"> & {
+  /** Only a takeover that is done knows them. */
+  missing?: readonly MissingAccount[];
+  failure?: string;
+};
 type KeyRow = {
   id: string;
   service_account_id: string;
@@ -114,6 +129,46 @@ const failedPackage = ({ appId, before }: Source) => `The service accounts of ${
 const failedAt = ({ appId, before }: Source, account: Taken) =>
   `Service account ${account.id} at ${appId}.${before.type}/${account.object_before} could not be taken over`;
 
+/** Every takeover of this process, also one that Cloud refused at once. */
+export const takeovers: Takeover[] = [];
+/**
+ * Why nobody knows which accounts of this application have lost their object. The lookup of one type does not know the
+ * objects of another, and an application can start although a takeover failed. So a single one that is not done is enough.
+ */
+const whyUnknown = (appId: string): string | undefined => {
+  const open = takeovers.find((takeover) => takeover.appId === appId && !takeover.missing);
+  return open && `the takeover of ${appId}.${open.type} ${open.failure === undefined ? "is not done" : `failed: ${open.failure}`}`;
+};
+/**
+ * The accounts from before that no takeover under their old name knew, once for each old name. Nothing for an application of
+ * which nobody knows them.
+ */
+const accountsWithoutObject = (): { takeovers: Takeover[]; accounts: MissingAccount[] }[] =>
+  [
+    ...Map.groupBy(
+      takeovers.filter(({ appId }) => whyUnknown(appId) === undefined),
+      ({ appId, before }) => `${appId}.${before.type}`,
+    ).values(),
+  ].flatMap((alike) => {
+    // They can also have run at the same time. Then each one misses accounts that another one took over.
+    const [first, ...others] = alike.map(({ missing = [] }) => new Map(missing.map((account) => [account.id, account])));
+    const accounts = [...first!.values()].filter(({ id, awaits_app }) => awaits_app && others.every((other) => other.has(id)));
+    return accounts.length ? [{ takeovers: alike, accounts }] : [];
+  });
+
+/** Says how many accounts from before have lost their object. `app.start()` calls it once the application is ready. */
+export const reportAccountsWithoutObject = (): void => {
+  for (const appId of new Set(takeovers.map((takeover) => takeover.appId))) {
+    const why = whyUnknown(appId);
+    if (why) log.warn(`Cloud cannot say how many service accounts from before have lost their object, because ${why}`, { app: appId });
+  }
+  for (const { takeovers: alike, accounts } of accountsWithoutObject())
+    log.warn(
+      "The object of these service accounts from before is gone or in the trash. They wait, and their keys are refused, until the object is there again and the application starts",
+      { type: [...new Set(alike.map(({ appId, type }) => `${appId}.${type}`))].join(", "), accounts: accounts.length },
+    );
+};
+
 /** What the scopes of a key gave in an application. */
 const levelOfScopes = (scopes: KeyRow["scopes"], appId: string): PermissionLevel =>
   credentialScopeCeiling({ credentialKind: "api_key", scopes: scopes?.filter((scope) => scope !== null) ?? null }, appId);
@@ -173,7 +228,7 @@ const waitingAccounts = ({ appId, type, before }: Source, after: string | null) 
 const nextAccounts = async (tx: TransactionSQL, source: Source, after: string | null): Promise<Taken[]> => {
   // The lock on the row keeps out every change of the account or of its keys, so no further lock for each one is needed.
   const accounts = await tx<AccountRow[]>`
-    SELECT a.id, a.name, a.status, a.resource_id AS object_before FROM auth.service_accounts a
+    SELECT a.id, a.name, a.status, a.awaits_app, a.resource_id AS object_before FROM auth.service_accounts a
     WHERE ${waitingAccounts(source, after)} AND a.resource_id IN (
       SELECT a.resource_id FROM auth.service_accounts a WHERE ${waitingAccounts(source, after)}
       GROUP BY a.resource_id ORDER BY a.resource_id LIMIT ${OBJECTS_PER_PACKAGE})
@@ -384,8 +439,8 @@ const enterOwnApp = async (
     AND a.permission = 'admin' AND ${entersApp(appId)}`;
 };
 
-/** One package: how many accounts it took over, how many go on waiting because their object is missing, and its last object. */
-type Done = { accounts: number; removedGrants: number; objectMissing: number; last: string };
+/** One package: how many accounts it took over, those whose object is missing, and its last object. */
+type Done = { accounts: number; removedGrants: number; objectMissing: MissingAccount[]; last: string };
 
 /**
  * Takes over the accounts of the next objects, everything in one transaction. An account whose object is missing stays as it
@@ -416,13 +471,13 @@ const takeOverPackage = async (tx: TransactionSQL, source: Source, attempt: Atte
   const ids = [...new Set(accounts.map((account) => account.object_before))];
   if (!ids.length) return null;
   const objects = await objectsToday(tx, source, attempt, ids);
-  const done: Done = { accounts: 0, removedGrants: 0, objectMissing: 0, last: "" };
+  const done: Done = { accounts: 0, removedGrants: 0, objectMissing: [], last: "" };
   const before: string[] = [];
   const added: { id: string; from: string }[] = [];
   for (const account of accounts) {
     const today = objects.get(account.object_before);
     if (!today) {
-      done.objectMissing++;
+      done.objectMissing.push({ id: account.id, awaits_app: account.awaits_app });
       continue;
     }
     const taken = await naming(attempt, failedAt(source, account), () => takeOverAccount(tx, source, today, account));
@@ -458,6 +513,75 @@ const runPackage = async (db: SQL, source: Source, after: string | null): Promis
   }
 };
 
+/** What the type declares today. Throws if that does not fit what the application says about the time before. */
+const declarationOf = (
+  appId: string,
+  { types = {} }: Pick<CapabilityDefinitions, "types">,
+  type: string,
+  before: ServiceAccountsBefore,
+): ObjectServiceAccountsDeclaration => {
+  const declaration = types[type]?.serviceAccounts;
+  if (!declaration) throw new Error(`The type ${appId}.${type} declares no serviceAccounts`);
+  // The accounts from before at this name could belong to either type, and people have created others there since.
+  if (before.type !== type && Object.hasOwn(types, before.type))
+    throw new Error(
+      `The accounts of ${appId}.${type} cannot come from "${before.type}", because that is another type of ${appId} today. Check \`type\`: it is the resourceType with which ${appId} created the accounts of ${appId}.${type}`,
+    );
+  if (!declaration.grants && Object.values(before.scopes ?? {}).some((level) => level !== declaration.levels[0]))
+    throw new Error(
+      `Without grants every scope of ${appId}.${type} has to give ${declaration.levels[0]}, the level that the type declares`,
+    );
+  if (!declaration.grants && !before.scopes)
+    throw new Error(`Without grants name the scopes that opened ${appId}.${type}. All other keys end.`);
+  return declaration;
+};
+
+/** Takes over all accounts at this type. Returns those whose object is missing. */
+const takeOver = async (source: Source): Promise<MissingAccount[]> => {
+  const started = performance.now();
+  const [found] = await sql<
+    { waiting: number }[]
+  >`SELECT count(*)::int AS waiting FROM auth.service_accounts a WHERE ${waitingAccounts(source, null)}`.catch((error: unknown) => {
+    throw failed(failedPackage(source), error);
+  });
+  const waiting = found?.waiting ?? 0;
+  const about = { type: `${source.appId}.${source.type}` };
+  if (waiting)
+    log.info(
+      "Taking over service accounts from before. This can take minutes. A restart does no harm: it goes on where this start stopped",
+      {
+        ...about,
+        accounts: waiting,
+      },
+    );
+  let accounts = 0;
+  let removedGrants = 0;
+  const missing: MissingAccount[] = [];
+  let reported = started;
+  for (let done = await runPackage(sql, source, null); done; done = await runPackage(sql, source, done.last)) {
+    accounts += done.accounts;
+    removedGrants += done.removedGrants;
+    missing.push(...done.objectMissing);
+    if (performance.now() - reported < PROGRESS_EVERY_MS) continue;
+    reported = performance.now();
+    log.info("Still taking over service accounts from before", {
+      ...about,
+      done: accounts + missing.length,
+      accounts: waiting,
+    });
+  }
+  // A second container may have taken over some of them meanwhile.
+  if (waiting || accounts)
+    log.info("Took over service accounts from before", {
+      ...about,
+      accounts,
+      removedGrants,
+      objectMissing: missing.length,
+      seconds: Math.round((performance.now() - started) / 1000),
+    });
+  return missing;
+};
+
 /**
  * Takes over the service accounts and API keys that this application gave its objects before Cloud kept one account for
  * each key. Until then they wait and nobody can sign in with them. Call it in the setup of the application for each type,
@@ -476,59 +600,12 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
   before: ServiceAccountsBefore,
 ): Promise<void> => {
   const { appId } = connections();
-  const declaration = capabilities.types?.[type]?.serviceAccounts;
-  if (!declaration) throw new Error(`The type ${appId}.${type} declares no serviceAccounts`);
-  // The accounts from before at this name could belong to either type, and people have created others there since.
-  if (before.type !== type && Object.hasOwn(capabilities.types ?? {}, before.type))
-    throw new Error(
-      `The accounts of ${appId}.${type} cannot come from "${before.type}", because that is another type of ${appId} today. Check \`type\`: it is the resourceType with which ${appId} created the accounts of ${appId}.${type}`,
-    );
-  if (!declaration.grants && Object.values(before.scopes ?? {}).some((level) => level !== declaration.levels[0]))
-    throw new Error(
-      `Without grants every scope of ${appId}.${type} has to give ${declaration.levels[0]}, the level that the type declares`,
-    );
-  if (!declaration.grants && !before.scopes)
-    throw new Error(`Without grants name the scopes that opened ${appId}.${type}. All other keys end.`);
-  const source: Source = { appId, type, declaration, before };
-  const started = performance.now();
-  const [found] = await sql<
-    { waiting: number }[]
-  >`SELECT count(*)::int AS waiting FROM auth.service_accounts a WHERE ${waitingAccounts(source, null)}`.catch((error: unknown) => {
-    throw failed(failedPackage(source), error);
-  });
-  const waiting = found?.waiting ?? 0;
-  const about = { type: `${appId}.${type}` };
-  if (waiting)
-    log.info(
-      "Taking over service accounts from before. This can take minutes. A restart does no harm: it goes on where this start stopped",
-      {
-        ...about,
-        accounts: waiting,
-      },
-    );
-  let accounts = 0;
-  let removedGrants = 0;
-  let stillWaitingBecauseObjectIsMissing = 0;
-  let reported = started;
-  for (let done = await runPackage(sql, source, null); done; done = await runPackage(sql, source, done.last)) {
-    accounts += done.accounts;
-    removedGrants += done.removedGrants;
-    stillWaitingBecauseObjectIsMissing += done.objectMissing;
-    if (performance.now() - reported < PROGRESS_EVERY_MS) continue;
-    reported = performance.now();
-    log.info("Still taking over service accounts from before", {
-      ...about,
-      done: accounts + stillWaitingBecauseObjectIsMissing,
-      accounts: waiting,
-    });
+  const takeover: Takeover = { appId, type, before };
+  takeovers.push(takeover);
+  try {
+    takeover.missing = await takeOver({ appId, type, before, declaration: declarationOf(appId, capabilities, type, before) });
+  } catch (error) {
+    takeover.failure = errorText(error);
+    throw error;
   }
-  // A second container may have taken over some of them meanwhile.
-  if (waiting || accounts)
-    log.info("Took over service accounts from before", {
-      ...about,
-      accounts,
-      removedGrants,
-      stillWaitingBecauseObjectIsMissing,
-      seconds: Math.round((performance.now() - started) / 1000),
-    });
 };
