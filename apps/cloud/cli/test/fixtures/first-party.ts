@@ -44,12 +44,14 @@ export const firstPartyModuleSource = (name: string): string => {
 const bundles = new Map<string, Promise<Uint8Array>>();
 
 /** Bundle one first-party module the way an application image does, once per process. */
-export const bundleFirstPartyModule = (name: string): Promise<Uint8Array> => {
-  let bundle = bundles.get(name);
+export const bundleFirstPartyModule = (name: string): Promise<Uint8Array> => bundleModule(name, firstPartyModuleSource(name));
+
+const bundleModule = (name: string, source: string): Promise<Uint8Array> => {
+  let bundle = bundles.get(source);
   if (!bundle) {
     bundle = (async () => {
       const result = await Bun.build({
-        entrypoints: [firstPartyModuleSource(name)],
+        entrypoints: [source],
         target: "bun",
         format: "esm",
         external: ["chromium-bidi/*"],
@@ -57,7 +59,7 @@ export const bundleFirstPartyModule = (name: string): Promise<Uint8Array> => {
       if (!result.success) throw new AggregateError(result.logs, `Failed to bundle the ${name} module.`);
       return new Uint8Array(await result.outputs[0]!.arrayBuffer());
     })();
-    bundles.set(name, bundle);
+    bundles.set(source, bundle);
   }
   return bundle;
 };
@@ -79,12 +81,16 @@ const moduleSummary = (digest: string, entry: string): Promise<string> => {
  * written into the plugin store with a stub reference and recorded in
  * `packages.json`, the state `cld plugins install` leaves behind.
  */
-export const installFirstPartyModules = async (configHome: string, names: readonly string[]): Promise<void> => {
+export const installFirstPartyModules = (configHome: string, names: readonly string[]): Promise<void> =>
+  installModules(configHome, Object.fromEntries(names.map((name) => [name, firstPartyModuleSource(name)])));
+
+/** The same for modules that a test brings itself: the path of the source for each name. */
+export const installModules = async (configHome: string, sources: Readonly<Record<string, string>>): Promise<void> => {
   const root = join(configHome, "cloud", "cld", "plugins");
   const records = await readPackagePlugins(root);
   await Promise.all(
-    names.map(async (name) => {
-      const bytes = await bundleFirstPartyModule(name);
+    Object.entries(sources).map(async ([name, source]) => {
+      const bytes = await bundleModule(name, source);
       const index = `# ${name}\n`;
       const files = [
         { path: "cli.js", size: bytes.byteLength, sha512: sha512Hex(bytes) },
@@ -112,7 +118,7 @@ export const installFirstPartyModules = async (configHome: string, names: readon
         version: "0.0.0-test",
         digest,
         summary: await moduleSummary(digest, join(directory, "cli.js")),
-        source: firstPartyModuleSource(name),
+        source,
       };
     }),
   );

@@ -1482,8 +1482,8 @@ export const accountsAppService = {
       groupIds?: string[];
       serviceAccountIds?: string[];
       serviceAccountKinds?: ServiceAccountKind[];
-      /** Only service accounts that the organization owns. */
-      serviceAccountOwner?: "organization";
+      /** Only service accounts that the organization owns, or only the actor's own with rights of their own. */
+      serviceAccountOwner?: "organization" | "me";
       serviceAccountStatus?: ServiceAccountStatus;
       excludeUserIds?: string[];
       excludeGroupIds?: string[];

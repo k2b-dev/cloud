@@ -84,11 +84,17 @@ const share = async (thing: Thing, target: Target, permission: PermissionLevel) 
   return id;
 };
 const setLevel = (id: string, permission: PermissionLevel) => sql`UPDATE auth.access SET permission = ${permission} WHERE id = ${id}::uuid`;
+const byPerson = (userId: string): AccessSubject => ({ type: "user", userId });
+/** What the person passes who adds an account at the object: which entries apply to it, and who asks. */
+const askedBy = (userId: string, thing: Thing) => ({ resourceAccess: resourceOf(thing), requestedBy: byPerson(userId) });
+const ownerOf = async (accountId: string) =>
+  idOf(await sql`SELECT owned_by_user_id AS id FROM auth.service_accounts WHERE id = ${accountId}::uuid`);
+/** The owner of the account adds it. */
 const add = async (thing: Thing, accountId: string, permission: PermissionLevel = "write") => {
   const granted = await createAccess({
     principal: { type: "service_account", serviceAccountId: accountId },
     permission,
-    resourceAccess: resourceOf(thing),
+    ...askedBy(await ownerOf(accountId), thing),
   });
   if (granted.ok) thing.ids.push(granted.data.id);
   return granted;
@@ -170,7 +176,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
     // An app that does not name its entries yet gets a clear answer.
     expect(await createAccess({ principal: { type: "service_account", serviceAccountId: account }, permission: "read" })).toMatchObject({
       ok: false,
-      error: { status: 400 },
+      error: { code: "ACCOUNT_NOT_AVAILABLE", status: 403 },
     });
     const id = await added(thing, account, "read");
     expect(await basisOf(id)).toBe(own);
@@ -178,6 +184,103 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
     expect((await updateAccess({ id, permission: "write" })).ok).toBe(true);
     const active = await getAccess({ id });
     expect([active?.permission, active?.atRest]).toEqual(["write", undefined]);
+  });
+
+  describe("who adds the account", () => {
+    const allRightsOf = async (userId: string) => {
+      const created = await serviceAccounts.createUserDelegated({
+        name: `Personal ${++count}`,
+        delegatedUserId: userId,
+        createdBy: userId,
+      });
+      if (!created.ok) throw new Error(created.error.message);
+      return created.data.id;
+    };
+    const disabledOf = async (userId: string) => {
+      const id = await addAccount(userId);
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${id}::uuid`;
+      return id;
+    };
+    /** Two people who both manage the object, directly or through the folder above it. */
+    const shared = async (inFolder: boolean) => {
+      const [anna, ben] = [await addUser(), await addUser()];
+      const above: Thing = { ids: [] };
+      const thing: Thing = inFolder ? { ids: [], folder: above } : above;
+      for (const userId of [anna, ben]) await share(above, { userId }, "admin");
+      return { anna, ben, thing };
+    };
+    const notAvailable = { ok: false, error: { code: "ACCOUNT_NOT_AVAILABLE", status: 403 } };
+
+    test.each([false, true])("only the person who owns it, and everybody else gets one answer (through a folder: %p)", async (inFolder) => {
+      const { anna, ben, thing } = await shared(inFolder);
+      const [account, bens] = [await addAccount(anna), await addAccount(ben)];
+      const organization = idOf(
+        await sql`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Organization ${++count}`}, 'agent') RETURNING id`,
+      );
+      const [disabled, allRights, unknown] = [await disabledOf(anna), await allRightsOf(anna), crypto.randomUUID()];
+      const ask = (serviceAccountId: string, requestedBy: AccessSubject | null, permission: PermissionLevel = "read") =>
+        createAccess({
+          principal: { type: "service_account", serviceAccountId },
+          permission,
+          resourceAccess: resourceOf(thing),
+          requestedBy,
+        });
+
+      const answer = await ask(unknown, byPerson(ben));
+      expect(answer).toMatchObject(notAvailable);
+      for (const permission of ["read", "write", "admin"] as const) {
+        for (const id of [account, disabled, allRights, unknown]) expect(await ask(id, byPerson(ben), permission)).toEqual(answer);
+        for (const id of [bens, disabled, unknown]) expect(await ask(id, byPerson(anna), permission)).toEqual(answer);
+        // No program with rights of its own adds it, also not the account itself, and no work of the application.
+        for (const nobody of [subjectOf(account), subjectOf(bens), subjectOf(organization), null])
+          expect(await ask(account, nobody, permission)).toEqual(answer);
+      }
+      // An application that does not say who asks learns no more.
+      for (const serviceAccountId of [account, allRights, disabled, unknown])
+        expect(await createAccess({ principal: { type: "service_account", serviceAccountId }, permission: "read" })).toEqual(answer);
+      expect(await sql`SELECT 1 FROM auth.access WHERE service_account_id IN ${sql([account, bens, disabled, allRights])}`).toHaveLength(0);
+
+      expect(await ask(allRights, byPerson(anna))).toMatchObject({ ok: false, error: { code: "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON" } });
+      expect(await ask(account, byPerson(anna), "admin")).toMatchObject({ ok: false, error: { code: "BAD_INPUT", status: 400 } });
+      const granted = await ask(account, byPerson(anna), "write");
+      if (!granted.ok) throw new Error(granted.error.message);
+      thing.ids.push(granted.data.id);
+      expect(await levelOf(thing, account)).toBe("write");
+      // Everybody who manages the object still adds an account of the organization.
+      expect(await ask(organization, byPerson(ben))).toMatchObject({ ok: true });
+      expect(await ask(organization, null)).toMatchObject({ ok: true });
+    });
+
+    test("an entry at rest is renewed only by the person who owns the account; others change or remove it", async () => {
+      const { anna, ben, thing } = await shared(false);
+      const account = await addAccount(anna);
+      const id = await added(thing, account, "write");
+      const renew = (requestedBy: AccessSubject | null) =>
+        renewAccess({ id, permission: "read", resourceAccess: resourceOf(thing), requestedBy });
+      // Whoever reads the list sees that it counts, so this says nothing new.
+      expect(await renew(byPerson(ben))).toMatchObject({ ok: false, error: { status: 409 } });
+      const entry = idOf(
+        await sql`SELECT id FROM auth.access WHERE user_id = ${anna}::uuid AND id = ANY(${toPgUuidArray(thing.ids)}::uuid[])`,
+      );
+      await setLevel(entry, "read");
+      const group = await addGroup();
+      await join(anna, group);
+      await share(thing, { groupId: group }, "admin");
+
+      const answer = await renew(byPerson(ben));
+      expect(answer).toMatchObject(notAvailable);
+      for (const nobody of [subjectOf(account), null]) expect(await renew(nobody)).toEqual(answer);
+      expect(await getAccess({ id })).toMatchObject({ permission: "write", atRest: true });
+      expect(await updateAccess({ id, permission: "read" })).toMatchObject({ ok: true });
+      expect(await getAccess({ id })).toMatchObject({ permission: "read", atRest: true });
+
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${account}::uuid`;
+      expect(await renew(byPerson(anna))).toEqual(answer);
+      await sql`UPDATE auth.service_accounts SET status = 'active' WHERE id = ${account}::uuid`;
+      expect(await renew(byPerson(anna))).toMatchObject({ ok: true });
+      expect(await levelOf(thing, account)).toBe("read");
+      expect(await deleteAccess({ id })).toMatchObject({ ok: true });
+    });
   });
 
   test("their own share comes before one of a group, and that before one for all signed-in people", async () => {
@@ -293,7 +396,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
     await setLevel(byGroup, "read");
     expect(await levelOf(thing, account)).toBe("write");
     // It counts, so adding the account again is a conflict and changes nothing.
-    const renew = () => renewAccess({ id, permission: "read", resourceAccess: resourceOf(thing) });
+    const renew = () => renewAccess({ id, permission: "read", ...askedBy(person, thing) });
     expect(await renew()).toMatchObject({ ok: false, error: { status: 409 } });
     await setLevel(own, "write");
     expect(await levelOf(thing, account)).toBe("none");
@@ -371,7 +474,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
 
     // In the other folder the person adds it again once they manage it there.
     thing.folder = foreign;
-    const renew = () => renewAccess({ id, permission: "read", resourceAccess: resourceOf(thing) });
+    const renew = () => renewAccess({ id, permission: "read", ...askedBy(person, thing) });
     expect(await renew()).toMatchObject({ ok: false, error: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" } });
     const there = await share(foreign, { userId: person }, "admin");
     expect(await levelOf(thing, account)).toBe("none");
@@ -429,16 +532,20 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
     };
 
     test("is refused by the function", async () => {
-      const { account, here, rows, otherObject } = await wrong();
+      const { person, account, here, rows, otherObject } = await wrong();
+      const requestedBy = byPerson(person);
       const principal = { type: "service_account" as const, serviceAccountId: account };
       for (const [name, id] of Object.entries(rows))
-        expect(await createAccess({ principal, permission: "read", resourceAccess: { own: [id], inherited: null } }), name).toMatchObject({
+        expect(
+          await createAccess({ principal, permission: "read", resourceAccess: { own: [id], inherited: null }, requestedBy }),
+          name,
+        ).toMatchObject({
           ok: false,
           error: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" },
         });
       // The person manages the other object. Its entry is not one of this object, so it does not help here.
       expect(here.ids).not.toContain(otherObject);
-      expect(await createAccess({ principal, permission: "read", resourceAccess: resourceOf(here) })).toMatchObject({ ok: false });
+      expect(await createAccess({ principal, permission: "read", ...askedBy(person, here) })).toMatchObject({ ok: false });
     });
 
     test("is refused by the database, also when somebody writes it by hand", async () => {
@@ -524,7 +631,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       await refused(
         sql.begin(async (tx) => {
           const granted = await createAccess(
-            { principal: { type: "service_account", serviceAccountId: account }, permission: "read", resourceAccess: resourceOf(thing) },
+            { principal: { type: "service_account", serviceAccountId: account }, permission: "read", ...askedBy(person, thing) },
             tx,
           );
           expect(granted.ok).toBe(true);
@@ -597,7 +704,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
           own,
           write: (db) =>
             createAccess(
-              { principal: { type: "service_account", serviceAccountId: account }, permission: "write", resourceAccess: resourceOf(thing) },
+              { principal: { type: "service_account", serviceAccountId: account }, permission: "write", ...askedBy(person, thing) },
               db,
             ),
         };
@@ -607,7 +714,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
         const id = await added(thing, account, "read");
         await setLevel(old, "read");
         const own = await share(thing, { userId: person }, "admin");
-        return { own, write: (db) => renewAccess({ id, permission: "write", resourceAccess: resourceOf(thing) }, db) };
+        return { own, write: (db) => renewAccess({ id, permission: "write", ...askedBy(person, thing) }, db) };
       },
     };
     const losses = {
@@ -714,11 +821,11 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
           await setLevel(own, "write");
         }
         const byGroup = await share(thing, { groupId: group }, "admin");
-        const resourceAccess = resourceOf(thing);
+        const asked = askedBy(person, thing);
         const write = async (db: SQL) =>
           atRest
-            ? renewAccess({ id: atRest, permission: "write", resourceAccess }, db)
-            : createAccess({ principal: { type: "service_account", serviceAccountId: account }, permission: "write", resourceAccess }, db);
+            ? renewAccess({ id: atRest, permission: "write", ...asked }, db)
+            : createAccess({ principal: { type: "service_account", serviceAccountId: account }, permission: "write", ...asked }, db);
         // The write waits for the entry of the group, finds it unchanged and still sees the person in the group. Only the
         // rule of the database, which looks again, sees that they have left.
         const leave = async (tx: SQL) => {
@@ -831,7 +938,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       },
       async () => {
         const grant = grants.length ? pick(grants) : null;
-        if (grant) await renewAccess({ id: grant.id, permission: "write", resourceAccess: resourceOf(grant.thing) });
+        if (grant) await renewAccess({ id: grant.id, permission: "write", ...askedBy(await ownerOf(grant.account), grant.thing) });
       },
       async () => shares.length && setLevel(pick(shares), pick(LEVELS)),
       async () => shares.length && random(3) === 0 && sql`DELETE FROM auth.access WHERE id = ${pick(shares)}::uuid`,
@@ -924,7 +1031,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       expect(await getAccess({ id })).toMatchObject({ permission: "write", atRest: true });
       expect(await getAccess({ id, resourceAccessIds: thing.ids })).toMatchObject({ atRest: true });
       // It gets one the usual way.
-      expect(await renewAccess({ id, permission: "read", resourceAccess: resourceOf(thing) })).toMatchObject({ ok: true });
+      expect(await renewAccess({ id, permission: "read", ...askedBy(person, thing) })).toMatchObject({ ok: true });
       expect(await levelOf(thing, account)).toBe("read");
       expect((await getAccess({ id }))?.atRest).toBeUndefined();
       // A query that says that no entry has a basis gets no more out of the same rows.

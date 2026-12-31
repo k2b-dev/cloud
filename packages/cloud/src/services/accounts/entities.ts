@@ -45,8 +45,10 @@ export type EntityListParams = {
   groupIds?: string[];
   serviceAccountIds?: string[];
   serviceAccountKinds?: ServiceAccountKind[];
-  /** Only service accounts that the organization owns. */
-  serviceAccountOwner?: "organization";
+  /**
+   * Only service accounts that the organization owns, or with `me` only those of `ownAccountsOf` with rights of their own.
+   */
+  serviceAccountOwner?: "organization" | "me";
   serviceAccountStatus?: ServiceAccountStatus;
   excludeUserIds?: string[];
   excludeGroupIds?: string[];
@@ -546,6 +548,13 @@ export const list = async (
     : params.managerOfGroupId
       ? sql`TRUE`
       : sql`NULL::boolean`;
+  // The account of another person is left out in every case, so `me` leaves only the caller's own.
+  const ownerCondition =
+    params.serviceAccountOwner === undefined
+      ? sql`TRUE`
+      : params.serviceAccountOwner === "me"
+        ? ownAccountOfPersonSql()
+        : organizationAccountSql();
   const where = sql`
     ${visibilityCondition}
     AND ${kindsCondition}
@@ -707,7 +716,7 @@ export const list = async (
             WHEN sa.kind = 'code' THEN ${codeHandle}::text IS NOT NULL AND sa.handle = ${codeHandle}
             ELSE TRUE
           END AND (${personalAccounts} OR sa.account_access <> 'owner') AND NOT ${otherRelation} AND ${machineRelation}
-            AND ${params.serviceAccountOwner ? organizationAccountSql() : sql`TRUE`}
+            AND ${ownerCondition}
       ),
       entity_rows AS (
         SELECT * FROM user_rows

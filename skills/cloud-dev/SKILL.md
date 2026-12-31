@@ -118,7 +118,7 @@ MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings.
 
 ## 8. Identity and access
 
-- Never ask for the kind of a service account, because the kinds are going away. Take `account`, `person` and `credential` from `auth.getCaller(c)` or `requestCaller(authority)`. For the `binding` of a grant rule compare `objectOfAccount(authority)`. For an account itself, read `owner` and `access`. An account of a person with rights of its own needs `resourceAccess` in `createAccess()`, `renewAccess()` when its entry rests, and lists that show `atRest`.
+- Never ask for the kind of a service account, because the kinds are going away. Take `account`, `person` and `credential` from `auth.getCaller(c)` or `requestCaller(authority)`. For the `binding` of a grant rule compare `objectOfAccount(authority)`. For an account itself, read `owner` and `access`. An account of a person with rights of its own needs `resourceAccess` and, as `requestedBy`, the `accessSubject` of the request in `createAccess()` and `renewAccess()`, because only its owner adds it. It needs `renewAccess()` when its entry rests, and lists that show `atRest`.
 - Match principals by kind and ID. Include machine principals by default. Require a user-backed resource administrator for resource key management. Verify the binding.
 - For independent resource access use a service account of the organization or a resource key in a secret setting. Run background work with its owner's current permissions.
 - Credential scopes only lower grants. A Code invocation takes its ceiling from its verified mandate and needs the grant of that exact account.

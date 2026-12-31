@@ -139,7 +139,7 @@ queries retain disabled members so a group manager can remove them.
 | Query parameter | Values | Default |
 | --- | --- | --- |
 | `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds except `user_delegated`; an empty list means the same. Only administrators get `user_delegated` |
-| `service_account_owner` | `organization` | Every owner |
+| `service_account_owner` | `organization`, or `me` for the caller's own accounts that have only the access they were given | Every owner |
 | `service_account_status` | `active` or `disabled` | Both statuses |
 
 These filters apply only to service-account rows, before totals and pagination;
@@ -150,6 +150,13 @@ ineligible matches cannot displace eligible accounts. The shared `EntitySearch`
 component from `@k2b/cloud/account/ui` forwards `serviceAccountKinds` and
 `serviceAccountStatus` when `includeServiceAccounts` is enabled. Omit these
 filters when listing direct members that may need removal after being disabled.
+
+To offer a person their own accounts before they type, request
+`kinds=service_account&service_account_owner=me&service_account_status=active` without
+`search`. `per_page` limits the answer, and `exclude_service_account_ids` leaves out the
+accounts that are on the list already. A guest gets their own accounts too. A program that
+acts with all rights of a person gets what the person gets, and an account of the
+organization gets nothing.
 
 A group result contains the group's identity, not its members. A guest who
 shares a group with another user cannot discover that user through entity
@@ -498,8 +505,8 @@ if (created.ok) {
 
 | Helper | Result |
 | --- | --- |
-| `createAccess()` | Validate and create a platform access entry; pass `resourceAccess` so that an [account of a person](/en/docs/identity/service-accounts#add-it-to-an-object) can receive it, and `object` to give `admin` to a [service account of this object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object) |
-| `renewAccess()` | Give an entry at rest a new basis |
+| `createAccess()` | Validate and create a platform access entry; pass `resourceAccess` and `requestedBy` so that the owner of an [account of a person](/en/docs/identity/service-accounts#add-it-to-an-object) can add it, and `object` to give `admin` to a [service account of this object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object) |
+| `renewAccess()` | Give an entry at rest a new basis, for the owner of the account |
 | `updateAccess()` | Change its permission; pass `object` as for `createAccess()` |
 | `deleteAccess()` | Delete the entry |
 

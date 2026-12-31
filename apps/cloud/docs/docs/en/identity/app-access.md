@@ -292,8 +292,11 @@ same rules as at an object apply:
 - When the person manages the list again, the entry counts again by itself. If they
   manage it another way now, such as through a group, add the account again.
 - When the entry of the person is removed, the entry of the account goes with it.
-- If the person does not manage the list, the answer is `400` with the code
-  `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
+- Only the person who owns the account adds it. Everybody else gets `400` with the code
+  `ACCOUNT_NOT_AVAILABLE`, as for an account that does not exist. Whoever manages the list
+  can lower or remove the entry, and sees whose account it is.
+- If the list was not shared with the person, the answer is `400` with the code
+  `ACCOUNT_OWNER_DOES_NOT_MANAGE`, also for an administrator of Cloud who repairs the list.
 
 An optional `canManage(authority, { db })` callback adds an application-owned
 restriction to a Manage access grant. For example, an app can limit ordinary
