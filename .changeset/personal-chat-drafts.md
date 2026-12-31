@@ -13,5 +13,3 @@
 - If the storage of the phone is full, a line above the field says so. Your text then stays only until you close the app.
 
 Update the commands of the Assistant for `cld` with `cld plugins update assistant`. Older ones no longer send a message; they say what to do and change nothing. A page of the Assistant or the app on your phone that stays open during the update goes on working.
-
-When Core starts for the first time, it gives each stored text to the person to whom the chat belongs.

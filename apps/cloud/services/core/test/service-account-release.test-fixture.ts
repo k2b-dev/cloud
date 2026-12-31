@@ -92,10 +92,8 @@ export const toReleaseSchema = async () => {
       WHERE kind = 'user_delegated' AND delegated_user_id IS NOT NULL`.simple();
   await withoutFacts();
   // The text in the input of a chat stood at the chat itself.
-  await sql`DROP TRIGGER ai_former_chat_draft_written ON ai.conversations;
-    DROP TRIGGER ai_former_chat_draft_created ON ai.conversations;
-    DROP TABLE ai.message_drafts, ai.message_sends;
-    DROP FUNCTION ai.carry_former_chat_draft(), ai.live_message_draft_changed()`.simple();
+  await sql`DROP TABLE ai.message_drafts, ai.message_sends;
+    DROP FUNCTION ai.live_message_draft_changed()`.simple();
   // Agents and their jobs, with the rules that they need at grants and accounts, and what a chat says about them.
   await sql`DROP TRIGGER chat_agent_kept ON ai.conversations;
     ALTER TABLE ai.queued_messages DROP COLUMN job_id;

@@ -17,7 +17,7 @@ import { prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test
 import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents-migrate";
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
-import { migrateFormerChatDrafts, migrateMessageDrafts } from "../../../packages/cloud/src/ai/message-drafts-migrate";
+import { migrateMessageDrafts } from "../../../packages/cloud/src/ai/message-drafts-migrate";
 import { defineCapabilities } from "../../../packages/cloud/src/contracts/capabilities";
 import { appEventFromOutbox, appEventOutbox } from "../../../packages/cloud/src/events/app-event-delivery";
 import { appEvents, bindAppEvents } from "../../../packages/cloud/src/events/app-events";
@@ -157,7 +157,6 @@ databaseSuite()("an application with a database role of its own", () => {
     await migrateRoomAccess();
     // Before the agents, as in Core: their migration still builds indexes on the chats when it returns.
     await migrateMessageDrafts(sql);
-    await migrateFormerChatDrafts(sql);
     await migrateCloudAgents();
     await changeOver();
     await changeOverToAgents();
@@ -452,22 +451,10 @@ databaseSuite()("an application with a database role of its own", () => {
     }
   });
 
-  test("it saves the text of a chat as in the release before, which reaches the person's draft, and reads no draft itself", async () => {
-    const chat = crypto.randomUUID();
-    const text = (value: string) => JSON.stringify([{ type: "text", text: value }]);
-    const draft = () => sql`SELECT content, revision::int FROM ai.message_drafts WHERE conversation_id = ${chat}::uuid`.values();
-    await asApplication(async () => {
-      await sql`INSERT INTO ai.conversations (id, short_id, title, created_by_user_id, draft_content, draft_revision, draft_updated_at)
-        VALUES (${chat}::uuid, 'text-1', 'Example', ${person}::uuid, ${text("First")}::text::jsonb, 1, now())`;
-      await sql`UPDATE ai.conversations SET draft_content = ${text("Second")}::text::jsonb, draft_revision = 2, draft_updated_at = now()
-        WHERE id = ${chat}::uuid`;
-    });
-    expect((await draft()).map((row: unknown[]) => [...row])).toEqual([[[{ type: "text", text: "Second" }], 2]]);
+  test("it reads and deletes neither the text in the input of a chat nor the keys of what was sent", async () => {
     for (const table of MESSAGE_TABLES)
       for (const statement of [`SELECT 1 FROM ${table}`, `DELETE FROM ${table}`])
         expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
-    await asApplication(() => sql`DELETE FROM ai.conversations WHERE id = ${chat}::uuid`);
-    expect(await draft()).toHaveLength(0);
   });
 
   test("the page of the Assistant gives a person an agent with exactly the grants from the update notes, and only then", async () => {

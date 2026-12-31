@@ -11,7 +11,7 @@ import * as platformSettings from "../services/settings";
 import { prepareAgents } from "./agents/agents.test-fixture";
 import { inBrowser } from "./agents/chat-access.test-fixture";
 import { AiMessageDraftError } from "./message-drafts";
-import { draftOf, writeDraft } from "./message-drafts.test-fixture";
+import { draftOf } from "./message-drafts.test-fixture";
 import { drainQueuedMessages } from "./message-queue";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
 import { AI_MESSAGE_QUEUE_LIMIT } from "./queue-contracts";
@@ -528,42 +528,13 @@ suiteFor(
     }
   });
 
-  // ---- what an older Core still writes during an update
-  test("the triggers stand in the database exactly as the migration writes them", async () => {
+  test("the trigger stands in the database exactly as the migration writes it", async () => {
     // `replaceTrigger` compares the texts: a difference would replace the trigger, with its lock, at every start.
     const { readFileSync } = await import("node:fs");
     const source = readFileSync(new URL("./message-drafts-migrate.ts", import.meta.url), "utf8").replace(/" \+\n\s*"/g, "");
     const triggers = await sql<{ definition: string }[]>`SELECT pg_get_triggerdef(oid) AS definition FROM pg_trigger
-      WHERE tgname IN ('ai_live_message_drafts_changed', 'ai_former_chat_draft_written', 'ai_former_chat_draft_created')`;
-    expect(triggers).toHaveLength(3);
+      WHERE tgname = 'ai_live_message_drafts_changed'`;
+    expect(triggers).toHaveLength(1);
     for (const { definition } of triggers) expect(source).toContain(definition);
-  });
-  /** As the last release saves, and takes the text out when it sends it. */
-  const olderCoreWrites = (value: string | null) =>
-    sql`UPDATE ai.conversations SET draft_content = ${JSON.stringify(value === null ? [] : text(value))}::text::jsonb,
-      draft_revision = draft_revision + 1, draft_updated_at = now() WHERE id = ${chat.id}::uuid`;
-  test("a text that an older Core stores during the update arrives and never replaces a newer one", async () => {
-    await olderCoreWrites("Old page, first words");
-    expect(await stored()).toMatchObject({ content: text("Old page, first words"), revision: 1 });
-    await olderCoreWrites("Old page, more words");
-    expect(await stored()).toMatchObject({ content: text("Old page, more words"), revision: 2 });
-    // The new page goes on from it, and the old page saves once more.
-    await writeDraft(chat.id, people.anna.id, "New page");
-    await olderCoreWrites("Old page, last words");
-    const { content, revision } = await stored();
-    expect(content).toEqual([...text("New page"), ...text("\n\n"), ...text("Old page, last words")]);
-    expect(revision).toBeGreaterThan(3);
-    // The older Core sends its text: only that leaves the draft.
-    await olderCoreWrites(null);
-    expect(await stored()).toMatchObject({ content: text("New page") });
-  });
-  test("a chat that an older Core creates with a text brings it along; one without a person does not fail", async () => {
-    const [created] = await sql<{ id: string }[]>`
-      INSERT INTO ai.conversations (short_id, title, created_by_user_id, draft_content, draft_revision, draft_updated_at)
-      VALUES ('Old001', 'Example', ${people.anna.id}::uuid, '[{"type":"text","text":"Launch text"}]', 1, now()) RETURNING id`;
-    expect(await draftOf(created!.id, people.anna.id)).toMatchObject({ content: text("Launch text"), revision: 1 });
-    const [nobody] = await sql<{ id: string }[]>`
-      INSERT INTO ai.conversations (short_id, title, draft_content, draft_revision) VALUES ('Old002', 'Example', '[]', 1) RETURNING id`;
-    expect(await sql`SELECT 1 FROM ai.message_drafts WHERE conversation_id = ${nobody!.id}::uuid`).toHaveLength(0);
   });
 });
