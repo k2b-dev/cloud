@@ -1,8 +1,9 @@
 import type { AccessEntry, Principal, ServiceAccountKind } from "../contracts/shared";
 import { sql } from "../runtime/clients";
-import { type AccessSubject, buildAccessPrincipalCondition, createAccess } from "../server/services/access";
+import { type AccessSubject, accessAtRest, buildAccessPrincipalCondition, createAccess } from "../server/services/access";
 import { toPgTextArray } from "../services/postgres";
 import type { AiModelAccessDraft } from "../shared/ai-models";
+import { AiAccessRefusedError } from "./projects-authorization";
 import type { AiSettingsError } from "./types";
 
 export type AiModelAccessState = { entries: AccessEntry[]; revision: number };
@@ -28,7 +29,7 @@ const principalKey = (principal: Principal): string => {
 
 const grant = async (modelId: string, principal: Principal, db: typeof sql): Promise<void> => {
   const result = await createAccess({ principal, permission: "read" }, db);
-  if (!result.ok) throw new AiModelAccessInvalid(result.error.message);
+  if (!result.ok) throw new AiAccessRefusedError(result.error);
   await db`INSERT INTO ai.model_access (model_id, access_id) VALUES (${modelId}, ${result.data.id}::uuid)`;
 };
 

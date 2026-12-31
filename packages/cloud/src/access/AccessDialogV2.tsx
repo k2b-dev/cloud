@@ -99,7 +99,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
           discard: () => state.discardAll(),
           save: async () => {
             await state.save();
-            if (state.failed()) throw new Error(t().saveFailedOpen({ count: state.changes().length }));
+            if (state.failed()) throw new Error(state.failure() ?? t().saveFailedOpen({ count: state.changes().length }));
           },
         }}
       />

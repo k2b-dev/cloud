@@ -490,9 +490,12 @@ export default function ModelDetail(props: {
         )}
       </Show>
       <Show when={error()}>
-        <Notice tone="bad" title={t().saveFailed}>
-          {error()}
-        </Notice>
+        {/* Save stays in the head of a long form: the reason comes to where the person is, not above it. */}
+        <div ref={(element) => queueMicrotask(() => element.scrollIntoView({ block: "nearest" }))}>
+          <Notice tone="bad" title={t().saveFailed}>
+            {error()}
+          </Notice>
+        </div>
       </Show>
 
       <Section

@@ -42,7 +42,9 @@ type Transport = {
   readDenied?: boolean;
   change?: (
     change: AppAccessChange,
-  ) => Promise<"reject" | "bad-input" | "last-manager" | "owner-does-not-manage" | "lost" | "lost-applied" | undefined>;
+  ) => Promise<
+    "reject" | "bad-input" | "last-manager" | "owner-does-not-manage" | "only-signs-app-in" | "lost" | "lost-applied" | undefined
+  >;
 };
 const open = async (
   width = 1440,
@@ -80,6 +82,11 @@ const open = async (
       return route.fulfill({ status: 409, json: { code: "LAST_MANAGER", message: "At least one person must manage access." } });
     if (result === "owner-does-not-manage")
       return route.fulfill({ status: 400, json: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE", message: "This account cannot be added." } });
+    if (result === "only-signs-app-in")
+      return route.fulfill({
+        status: 400,
+        json: { code: "ACCOUNT_ONLY_SIGNS_APP_IN", message: "An app only signs in with this account." },
+      });
     if (result === "lost") return route.abort("failed");
     let entry: AccessEntry | undefined;
     const resting = transport.state.entries.find((entry) => entry.atRest);
@@ -1084,6 +1091,23 @@ test("the account of a person who does not manage the list is refused with the r
     await page.close();
   }
 }, 20_000);
+
+for (const [width, locale, reason] of [
+  [390, "de", "Mit diesem Dienstkonto meldet sich nur eine App an, deshalb lässt sich nichts mit ihm teilen."],
+  [1440, "en", "An app only signs in with this service account, so nothing can be shared with it."],
+] as const)
+  test(`${width}px ${locale}: a level for the account with which an app signs in is refused with the reason`, async () => {
+    const { page, errors } = await open(width, "at-rest", (transport) => (transport.change = async () => "only-signs-app-in"), { locale });
+    try {
+      await page.getByRole("combobox", { name: /Nachtlauf/ }).click();
+      await page.getByRole("option", { name: locale === "de" ? "Zugriff verwalten" : "Manage access", exact: true }).click();
+      await page.getByText(reason, { exact: false }).first().waitFor();
+      expect(await page.locator("body").evaluate((element) => element.scrollWidth <= innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 20_000);
 
 test("a service account that cannot manage says so instead of only not saving", async () => {
   const { page } = await open(1440, "at-rest", (transport) => {
