@@ -102,13 +102,17 @@ export const takeOverItemAccounts = () =>
     type: "inventory_item",
     objects: async (tx, ids) => {
       const known = ids.map(sameUuid);
-      const items = await tx<{ id: string; old_id: string }[]>`
-        SELECT id, old_id FROM inventory.items
-        WHERE (old_id IN ${tx(ids)} OR lower(old_id) IN ${tx(known)} OR id::text IN ${tx(known)})
-          AND deleted_at IS NULL ORDER BY id FOR SHARE`;
       // A key can have been created with the ID of today, so both IDs lead to the item. An ID can be any text.
-      const today = new Map(items.flatMap(({ id, old_id }) => [[id, id] as const, [sameUuid(old_id), id] as const]));
-      return ids.map((before) => ({ before, id: today.get(sameUuid(before)) ?? null }));
+      const items = await tx<{ id: string; old_id: string; deleted_at: Date | null }[]>`
+        SELECT id, old_id, deleted_at FROM inventory.items
+        WHERE CASE WHEN old_id ~* ${UUID.source} THEN lower(old_id) ELSE old_id END IN ${tx(known)} OR id::text IN ${tx(known)}
+        ORDER BY id FOR SHARE`;
+      return ids.map((before) => {
+        const [item, another] = items.filter(({ id, old_id }) => [id, sameUuid(old_id)].includes(sameUuid(before)));
+        // Also if one of them is in the trash: nobody can tell whose key it is.
+        if (another) throw new Error(`Two items have the ID ${before}`);
+        return { before, id: item && !item.deleted_at ? item.id : null };
+      });
     },
     // Every scope that your application accepted besides `read`, `write` and `admin`.
     scopes: { "inventory:import": "write" },

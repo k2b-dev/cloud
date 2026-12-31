@@ -236,12 +236,13 @@ export function ItemAccounts(props: { item: { id: string; level: "read" | "write
 object. The section finds the routes and the levels itself. It
 loads the list in the browser, page by page, and says so when loading fails.
 
-Under each level the dialog says what the program can do. By default, that is "Reads what is
-here." for **View**, "Reads and changes what is here." for **Edit** and "Also changes settings
-and access." for **Manage**. If that is not true in your application, pass a sentence of your
-own in `levelDescriptions`, in the language of the person. The dialog also shows it where
-nobody can choose a level: if the type has only one, and for an account that can only be
-read. A level that you leave out keeps its usual text:
+Where a person chooses between levels, each one is a card that says what the program can do. By
+default, that is "Reads what is here." for **View**, "Reads and changes what is here." for **Edit**
+and "Also changes settings and access." for **Manage**. Where nobody can choose, the dialog shows
+the level in a row, and by default only the word "Access" stands below it. This is so if the type
+has only one level, and for an account that can only be read. If the default says too little or is
+not true in your application, pass a sentence of your own in `levelDescriptions`, in the language of
+the person. It then stands on the card and in the row. A level that you leave out keeps its default:
 
 ```tsx
 <ServiceAccounts
@@ -480,18 +481,26 @@ export const takeOverItemAccounts = () =>
     type: "inventory_item",
     objects: async (tx, ids) => {
       const known = ids.map(sameUuid);
-      const items = await tx<{ id: string; old_id: string }[]>`
-        SELECT id, old_id FROM inventory.items
-        WHERE (old_id IN ${tx(ids)} OR lower(old_id) IN ${tx(known)} OR id::text IN ${tx(known)})
-          AND deleted_at IS NULL ORDER BY id FOR SHARE`;
       // A key can have been created with the ID of today, so both IDs lead to the item. An ID can be any text.
-      const today = new Map(items.flatMap(({ id, old_id }) => [[id, id] as const, [sameUuid(old_id), id] as const]));
-      return ids.map((before) => ({ before, id: today.get(sameUuid(before)) ?? null }));
+      const items = await tx<{ id: string; old_id: string; deleted_at: Date | null }[]>`
+        SELECT id, old_id, deleted_at FROM inventory.items
+        WHERE CASE WHEN old_id ~* ${UUID.source} THEN lower(old_id) ELSE old_id END IN ${tx(known)} OR id::text IN ${tx(known)}
+        ORDER BY id FOR SHARE`;
+      return ids.map((before) => {
+        const [item, another] = items.filter(({ id, old_id }) => [id, sameUuid(old_id)].includes(sameUuid(before)));
+        // Also if one of them is in the trash: nobody can tell whose key it is.
+        if (another) throw new Error(`Two items have the ID ${before}`);
+        return { before, id: item && !item.deleted_at ? item.id : null };
+      });
     },
     // Every scope that your application accepted besides `read`, `write` and `admin`.
     scopes: { "inventory:import": "write" },
   });
 ```
+
+Every stored ID must lead to one object only. The example throws if two items have the same ID, also
+if one of them is in the trash. "Never choose between two objects", further down, says what you can
+do then.
 
 Call it in [`lifecycle.setup`](/en/docs/build/lifecycle), after your own
 migrations and before your application answers requests:
@@ -592,11 +601,14 @@ It is safer never to use an ID again.
 
 Compare a stored ID the way your application did until now. If it also accepted a UUID in
 capital letters, `objects` has to find that spelling too, and return `before` as stored. The
-example does both, and compares every other ID exactly. If `objects` misses a spelling, it answers
-`null` for an object that is there, and Cloud deletes the accounts with this ID and their keys.
+example finds a UUID with hyphens in capital and in small letters, and compares all other IDs
+exactly. A `uuid` column also accepts a UUID without hyphens or in braces, and the example does not
+find those. If `objects` misses a spelling, it answers `null` for an object that is there, and Cloud
+deletes the accounts from before the changeover with this ID and their keys.
 
-A converted key never allows more than its application allowed before. If your
-application accepted scopes with its own name in front, name them in `scopes`.
+A converted key never allows more than its application allowed before. One thing is new: an old key
+that still works can also read what is public. If your application accepted scopes with its own name
+in front, name them in `scopes`.
 
 With `grants`, only `read`, `write` and `admin` count without being named. If your
 application also accepted `<app>:read`, `<app>:write`, `<app>:admin` or `<app>:*`, give
@@ -656,7 +668,7 @@ sends nothing to the database for five seconds, but not a slow query, so keep th
 
 ### What happens to each account
 
-- **Every valid key** gets an account of its own at the object, with the name of the
+- **Every old key that still works** gets an account of its own at the object, with the name of the
   key. The key that was used last keeps the old account with its ID.
 - **The access of a key** is the lower of the old grant and the old scopes. The key
   then has no scopes, so people see and change its access at the object. A key whose
@@ -684,7 +696,7 @@ share:
 
 - A key that could write only through a public share can only read afterwards. It needs a
   grant of its own.
-- Every old key can read what is public, also one whose scopes opened nothing.
+- An old key that still works can also read what is public, even if its scopes opened nothing.
 
 New names never contain the title of an object. Every new account, every key that ended
 and every account that became disabled has an entry in the audit log. So has every account

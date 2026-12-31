@@ -807,7 +807,6 @@ suiteFor(
   });
 
   test("a lookup that also knows the ids of today keeps the keys that somebody created with them", async () => {
-    // As in the guide for authors.
     const before: ServiceAccountsBefore = {
       type: "bookcase",
       objects: async (tx, ids) => {
@@ -829,56 +828,91 @@ suiteFor(
     for (const token of [old.token, oldWay.token, declared.token]) expect(await signsIn(token)).toBe(true);
   });
 
-  test("the lookup in the guide finds a UUID in every spelling, and any other ID only as it is", async () => {
-    await sql`CREATE SCHEMA inventory`;
-    await sql`CREATE TABLE inventory.items (id uuid PRIMARY KEY, old_id text NOT NULL UNIQUE, deleted_at timestamptz)`;
-    await sql`CREATE TABLE inventory.item_access (item_id uuid NOT NULL REFERENCES inventory.items(id),
-      access_id uuid NOT NULL REFERENCES auth.access(id) ON DELETE CASCADE)`;
-    const addItem = async (oldId: string, id: string = crypto.randomUUID()) => {
-      await sql`INSERT INTO inventory.items (id, old_id) VALUES (${id}::uuid, ${oldId})`;
+  describe("the lookup in the guide", () => {
+    beforeAll(async () => {
+      await sql`CREATE SCHEMA inventory`;
+      await sql`CREATE TABLE inventory.items (id uuid PRIMARY KEY, old_id text NOT NULL UNIQUE, deleted_at timestamptz)`;
+      await sql`CREATE TABLE inventory.item_access (item_id uuid NOT NULL REFERENCES inventory.items(id) ON DELETE CASCADE,
+        access_id uuid NOT NULL REFERENCES auth.access(id) ON DELETE CASCADE)`;
+    });
+    afterEach(() => sql`DELETE FROM inventory.items`.execute());
+
+    // The letters are fixed, because a random UUID can consist of digits alone.
+    const FIRST = "5b0c8a1e-7d42-4f6b-9a3d-c1e2f4a6b8d0";
+    const SECOND = "6c1d9b2f-8e53-4a7c-8b4e-d2f3a5b7c9e1";
+    const THIRD = "7d2eac30-9f64-4b8d-9c5f-e3a4b6c8d0f2";
+    const addItem = async (oldId: string, id: string = crypto.randomUUID(), deleted = false) => {
+      await sql`INSERT INTO inventory.items (id, old_id, deleted_at) VALUES (${id}::uuid, ${oldId}, ${deleted ? "2026-01-01T00:00:00Z" : null}::timestamptz)`;
       return { id, oldId };
     };
     const addAt = (id: string) => addAccount(id, { status: "waiting", at: ["inventory", "inventory_item"] });
-    // The letters are fixed, because a random UUID can consist of digits alone.
-    const small = await addItem("5b0c8a1e-7d42-4f6b-9a3d-c1e2f4a6b8d0");
-    const capital = await addItem("6C1D9B2F-8E53-4A7C-8B4E-D2F3A5B7C9E1");
-    const text = await addItem("Crate-7", "7d2eac30-9f64-4b8d-9c5f-e3a4b6c8d0f2");
-    const found = {
-      asStored: await addAt(small.oldId),
-      inCapitals: await addAt(small.oldId.toUpperCase()),
-      inSmallLetters: await addAt(capital.oldId.toLowerCase()),
-      ofTodayInCapitals: await addAt(text.id.toUpperCase()),
-      text: await addAt(text.oldId),
-    };
-    const gone = [await addAt(text.oldId.toUpperCase()), await addAt("8E3FBD41-A075-4C9E-8D60-F4B5C7D9E1A3")];
-    for (const [{ id }, itemId] of [
-      [found.inCapitals, small.id],
-      [found.ofTodayInCapitals, text.id],
-    ] as const) {
-      const [access] = await sql<{ id: string }[]>`
-        INSERT INTO auth.access (service_account_id, permission) VALUES (${id}::uuid, 'write') RETURNING id`;
-      await sql`INSERT INTO inventory.item_access (item_id, access_id) VALUES (${itemId}::uuid, ${access!.id}::uuid)`;
-    }
+    const takeOver = () => as("inventory", takeOverItemAccounts);
 
-    forgetStarts();
-    await as("inventory", takeOverItemAccounts);
-    left = accountsWithoutObject();
-    await pass();
-    expect(left).toEqual([]);
-    expect(await existing(gone)).toBe(0);
-    for (const { token } of gone) expect(await signsIn(token)).toBe(false);
-    const works: Record<string, boolean> = {};
-    for (const [name, { token }] of Object.entries(found)) works[name] = await signsIn(token);
-    expect(works).toEqual({ asStored: true, inCapitals: true, inSmallLetters: true, ofTodayInCapitals: true, text: true });
-    const kept = await sql<{ id: string; item: string; level: string }[]>`
-      SELECT a.id, i.item_id AS item, x.permission AS level FROM auth.service_accounts a
-      JOIN auth.access x ON x.service_account_id = a.id JOIN inventory.item_access i ON i.access_id = x.id`;
-    expect(new Map(kept.map(({ id, item, level }) => [id, { item, level }]))).toEqual(
-      new Map([
-        [found.inCapitals.id, { item: small.id, level: "write" }],
-        [found.ofTodayInCapitals.id, { item: text.id, level: "write" }],
-      ]),
-    );
+    test("finds a UUID with hyphens in capital and small letters, and any other ID only as it is", async () => {
+      const small = await addItem(FIRST);
+      const capital = await addItem(SECOND.toUpperCase());
+      const text = await addItem("Crate-7", THIRD);
+      const trashed = await addItem("Crate-8", undefined, true);
+      const found = {
+        asStored: await addAt(small.oldId),
+        inCapitals: await addAt(small.oldId.toUpperCase()),
+        inSmallLetters: await addAt(capital.oldId.toLowerCase()),
+        ofTodayInCapitals: await addAt(text.id.toUpperCase()),
+        text: await addAt(text.oldId),
+      };
+      const gone = [await addAt(text.oldId.toUpperCase()), await addAt(trashed.oldId), await addAt("8E3FBD41-A075-4C9E-8D60-F4B5C7D9E1A3")];
+      for (const [{ id }, itemId] of [
+        [found.inCapitals, small.id],
+        [found.ofTodayInCapitals, text.id],
+      ] as const) {
+        const [access] = await sql<{ id: string }[]>`
+          INSERT INTO auth.access (service_account_id, permission) VALUES (${id}::uuid, 'write') RETURNING id`;
+        await sql`INSERT INTO inventory.item_access (item_id, access_id) VALUES (${itemId}::uuid, ${access!.id}::uuid)`;
+      }
+
+      await takeOver();
+      left = accountsWithoutObject();
+      await pass();
+      expect(left).toEqual([]);
+      expect(await existing(gone)).toBe(0);
+      for (const { token } of gone) expect(await signsIn(token)).toBe(false);
+      const works: Record<string, boolean> = {};
+      for (const [name, { token }] of Object.entries(found)) works[name] = await signsIn(token);
+      expect(works).toEqual({ asStored: true, inCapitals: true, inSmallLetters: true, ofTodayInCapitals: true, text: true });
+      const kept = await sql<{ id: string; item: string; level: string }[]>`
+        SELECT a.id, i.item_id AS item, x.permission AS level FROM auth.service_accounts a
+        JOIN auth.access x ON x.service_account_id = a.id JOIN inventory.item_access i ON i.access_id = x.id`;
+      expect(new Map(kept.map(({ id, item, level }) => [id, { item, level }]))).toEqual(
+        new Map([
+          [found.inCapitals.id, { item: small.id, level: "write" }],
+          [found.ofTodayInCapitals.id, { item: text.id, level: "write" }],
+        ]),
+      );
+    });
+
+    test.each<[string, () => Promise<unknown>]>([
+      ["two old IDs that differ only in capital letters", () => Promise.all([addItem(FIRST), addItem(FIRST.toUpperCase())])],
+      ["the old ID of one item that is the ID of another one today", () => Promise.all([addItem(FIRST), addItem("Crate-7", FIRST)])],
+      ["one of the two items in the trash", () => Promise.all([addItem(FIRST), addItem("Crate-7", FIRST, true)])],
+    ])("chooses no item and ends nothing: %s", async (_, addItems) => {
+      await addItems();
+      const account = await addAt(FIRST);
+      await expect(takeOver()).rejects.toThrow(`Two items have the ID ${FIRST}`);
+      expect(accountsWithoutObject()).toEqual([]);
+      const [row] = await sql<{ waits: boolean }[]>`SELECT awaits_app AS waits FROM auth.service_accounts WHERE id = ${account.id}::uuid`;
+      expect(row?.waits).toBe(true);
+    });
+
+    test("does not wait for an item whose name differs only in capital letters", async () => {
+      await addItem("Crate");
+      await addItem("crate");
+      const account = await addAt("crate");
+      await sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM inventory.items WHERE old_id = 'Crate' FOR UPDATE`;
+        await takeOver();
+      });
+      expect(await signsIn(account.token)).toBe(true);
+    });
   });
 
   test("two containers at the same time end each account once", async () => {
