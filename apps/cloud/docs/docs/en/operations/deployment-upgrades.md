@@ -353,12 +353,15 @@ as long as this account waits.
 
 ### Messages to Gustav that waited, and answers that were running
 
-Messages that people had queued in a chat with Gustav are answered after
+Messages that people or their programs had queued in a chat with Gustav are answered after
 the update, in their order and with their files. You do not have to do anything for them.
 Each of them keeps the limit of the sign-in that sent it.
 
-A message stays in the chat as **Not sent**, with the reason, if its sender may not go on,
-because the person is locked or their account has expired.
+A message stays in the chat as **Not sent**, with the reason, if its sender may not go on:
+
+- The person is locked, or their account has expired.
+- The API key ended, such as a key with limited scopes.
+- The account of the program is disabled or no longer acts for this person.
 
 The person can edit such a message and send it themselves, or remove it. The messages behind
 it wait until they do.

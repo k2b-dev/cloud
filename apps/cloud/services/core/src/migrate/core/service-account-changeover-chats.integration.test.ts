@@ -13,6 +13,8 @@ import {
   enqueueChatMessage,
   listQueuedMessages,
   migrateAiMessageQueue,
+  requestQueuedMessageSendNow,
+  updateQueuedMessage,
 } from "../../../../../../../scripts/fixtures/code-platform";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { toReleaseSchema } from "../../../test/service-account-release.test-fixture";
@@ -163,7 +165,7 @@ databaseSuite()("messages and answers across the changeover to one account for e
   useTestAppRegistry(["core", "assistant"]);
   type Chat = Awaited<ReturnType<typeof queue>>;
   const chats = {} as Record<
-    "browser" | "app" | "oauth" | "readOnly" | "chat",
+    "browser" | "app" | "program" | "moved" | "oauth" | "readOnly" | "client" | "chat" | "limited" | "locked" | "ended" | "disabled",
     Chat
   >;
   const before: Record<string, unknown> = {};
@@ -190,8 +192,22 @@ databaseSuite()("messages and answers across the changeover to one account for e
     const anna = person("anna");
     chats.browser = await queue("anna", { kind: "user", user: person("anna", ["user", "admin"]) }, TEXTS);
     chats.app = await queue("anna", { kind: "user", user: anna, sessionKind: "app" }, TEXTS);
+    chats.program = await queue("anna", program("anna"), TEXTS);
+    chats.moved = await queue("anna", program("anna", SERVER), TEXTS);
     chats.oauth = await queue("anna", { kind: "user", user: anna, oauthScopes: ["read", "write"] }, TEXTS);
     chats.readOnly = await queue("anna", { kind: "user", user: anna, oauthScopes: ["read"] }, TEXTS);
+    chats.client = await queue(
+      "fay",
+      {
+        kind: "service_account",
+        serviceAccount: accountBefore("fay"),
+        delegatedUser: person("fay"),
+        scopes: ["read", "write"],
+        credentialId: null,
+        oauthClientId: "client-fay",
+      },
+      TEXTS,
+    );
     const source = await start(await queue("anna", { kind: "user", user: anna }, []));
     await sql`UPDATE ai.turns SET status = 'completed', completed_at = now(), run_config = run_config
       || jsonb_build_object('turnTrigger', jsonb_build_object('kind', 'person', 'id', ${anna.id}::text)) WHERE id = ${source.turnId}::uuid`;
@@ -202,6 +218,11 @@ databaseSuite()("messages and answers across the changeover to one account for e
       turnTrigger: origin,
       send: { id: "", accountId: anna.id, keyHash: "chat", requestHash: "chat" },
     });
+    chats.limited = await queue("ben", program("ben", LIMITED, ["read", "write"]), TEXTS);
+    chats.locked = await queue("cleo", program("cleo", SERVER), TEXTS);
+    chats.ended = await queue("dora", program("dora"), TEXTS);
+    chats.disabled = await queue("eli", program("eli"), TEXTS);
+
     running = await start(await queue("anna", program("anna"), []));
     approval = await start(await queue("anna", program("anna"), []));
     await aiConversations.suspendTurn({
@@ -266,21 +287,32 @@ databaseSuite()("messages and answers across the changeover to one account for e
 
   describe("an answer starts as the sender with the limit of their sign-in", () => {
     const anna = person("anna").id;
+    const account = {
+      kind: "service_account",
+      serviceAccount: { id: uuid(ACCOUNT, people.anna), access: "owner" },
+      delegatedUser: { id: anna },
+    };
     const senders: [string, keyof typeof chats, object][] = [
       ["a browser", "browser", { kind: "user", user: { id: anna } }],
       ["the Cloud app", "app", { kind: "user", sessionKind: "app", user: { id: anna } }],
+      ["a program with every right of its person", "program", { ...account, scopes: [], unscoped: true, credentialId: uuid(LAPTOP, 1) }],
+      ["a program whose key got an account of its own", "moved", { ...account, scopes: [], unscoped: true, credentialId: uuid(SERVER, 1) }],
       ["an OAuth sign-in with two scopes", "oauth", { kind: "user", oauthScopes: ["read", "write"], user: { id: anna } }],
       ["an OAuth sign-in with read only", "readOnly", { kind: "user", oauthScopes: ["read"], user: { id: anna } }],
+      ["an OAuth client with an account", "client", { kind: "service_account", scopes: ["read", "write"], oauthClientId: "client-fay" }],
     ];
     test.each(senders)("%s", async (_, name, sender) => {
       useModels();
       const chat = chats[name];
       for (const [index, text] of TEXTS.entries()) {
-        const listed = await listQueuedMessages(chat.id, viewer("anna"));
+        const listed = await listQueuedMessages(chat.id, viewer(name === "client" ? "fay" : "anna"));
         expect(listed.map((message) => message.id)).toEqual(chat.ids.slice(index));
         const [answer, ...more] = await sweep(chat);
         expect(more).toEqual([]);
         expect(answer!.config).toMatchObject({ input: text, actor: sender });
+        const actor = answer!.config!.actor!;
+        // The one who queued it was no administrator or came through the app, except in the browser.
+        if (actor.kind === "service_account") expect(actor.unscoped).toBe(name === "client" ? undefined : true);
         const files = await sql<{ bytes: Uint8Array }[]>`SELECT bytes FROM ai.turn_files WHERE turn_id = ${answer!.turnId}::uuid`;
         expect(files.map((file) => new TextDecoder().decode(file.bytes))).toEqual(index === 0 ? ["before"] : []);
         await answered(answer!.turnId);
@@ -308,6 +340,42 @@ databaseSuite()("messages and answers across the changeover to one account for e
       await expect(queue("anna", code, ["From an app"], { writerOrigin: origin, turnTrigger: origin })).rejects.toThrow();
     });
 
+    test("a key with a limit ended with the update: the message says so and can only be removed or written again", async () => {
+      useModels();
+      const chat = chats.limited;
+      expect(await sweep(chat)).toEqual([]);
+      const [first] = await listQueuedMessages(chat.id, viewer("ben"));
+      expect(first).toMatchObject({ id: chat.ids[0]!, state: "failed", error: "sender_key_ended" });
+      expect(await sql`SELECT 1 FROM ai.queued_message_files WHERE message_id = ${chat.ids[0]!}::uuid`).toHaveLength(1);
+      // Neither a sweep nor "Send now" starts it as somebody else, and the next one keeps its place behind it.
+      expect(await sweep(chat)).toEqual([]);
+      await requestQueuedMessageSendNow(chat.id, chat.ids[0]!);
+      expect(await sweep(chat)).toEqual([]);
+      expect(await sql`SELECT 1 FROM ai.turns WHERE conversation_id = ${chat.id}::uuid`).toHaveLength(0);
+      expect(await updateQueuedMessage(chat.id, chat.ids[0]!, "cancel")).toBe(true);
+      expect((await listQueuedMessages(chat.id, viewer("ben"))).map((message) => message.id)).toEqual(chat.ids.slice(1));
+    });
+
+    test("a locked person whose key got an account of its own", async () => {
+      useModels();
+      const chat = chats.locked;
+      await sql`UPDATE auth.users SET status = 'locked' WHERE id = ${person("cleo").id}::uuid`;
+      expect(await sweep(chat)).toEqual([]);
+      expect((await listQueuedMessages(chat.id, viewer("cleo")))[0]).toMatchObject({ state: "failed", error: "sender_blocked" });
+      await sql`UPDATE auth.users SET status = 'active' WHERE id = ${person("cleo").id}::uuid`;
+      expect(await updateQueuedMessage(chat.id, chat.ids[0]!, "retry")).toBe(true);
+      expect(await sweep(chat)).toMatchObject([{ config: { input: "First", actor: { credentialId: uuid(SERVER, people.cleo) } } }]);
+    });
+
+    test("a key that ended, and an account that was disabled, while the message waited", async () => {
+      useModels();
+      await sql`UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now() WHERE id = ${uuid(LAPTOP, people.dora)}::uuid`;
+      expect(await sweep(chats.ended)).toEqual([]);
+      expect((await listQueuedMessages(chats.ended.id, viewer("dora")))[0]).toMatchObject({ error: "sender_key_ended" });
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${uuid(ACCOUNT, people.eli)}::uuid`;
+      expect(await sweep(chats.disabled)).toEqual([]);
+      expect((await listQueuedMessages(chats.disabled.id, viewer("eli")))[0]).toMatchObject({ error: "sender_account_ended" });
+    });
   });
 
   describe("an answer that was running", () => {

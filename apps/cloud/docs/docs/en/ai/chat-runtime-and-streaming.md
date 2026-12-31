@@ -5,7 +5,7 @@ section: AI
 order: 1030
 description: Create personal conversations, save composer drafts, and stream agent work.
 tags: [ai, chat, streaming]
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 # Chat runtime and streaming
@@ -91,7 +91,23 @@ entries instead prefetch cached settings and a catalog snapshot before taking th
 Code starts lock chat, owner and Code in that order, taking the Code row with `NOWAIT` to avoid
 waiting for a reviewer that holds Code before chat.
 
-Only typed quota, settings and source-policy refusals are final. Unknown start errors keep the
+A message of a person or of a program with all rights of its person starts as its sender is
+at that moment. Cloud reads the person, the API key and the account again and keeps the limits
+of the sign-in that sent the message. The lower limit counts: the one stored with the message,
+or the one that the key has now. If the sender may not go on, the entry fails with one of these
+codes and keeps its text and files. Cloud never answers it with the rights of somebody else,
+also not with those of the chat's owner:
+
+| `error` | Meaning |
+| --- | --- |
+| `sender_blocked` | The person is locked, their account has expired, or their category may not use Cloud |
+| `sender_key_ended` | The API key was revoked, has expired, or no longer exists |
+| `sender_account_ended` | The account of the program is disabled, is gone, or does not act for the person of this chat |
+
+A program with all rights of its person uses the person's 20 places and never counts as
+automation. `AiSenderRefusal` from `@k2b/cloud/ai/browser` names the three codes.
+
+Only typed quota, settings, sender and source-policy refusals are final. Unknown start errors keep the
 entry pending with visible `dispatch_failed` and log each failed attempt's reason and error class.
 `quota_checked_at` also schedules these retries at least 15 seconds apart; it never proves that
 quota admission succeeded. They end at the existing 30-minute queued-turn start deadline,
@@ -149,7 +165,9 @@ The owner-authorized queue API provides:
   own queued text while retaining attachments and resource references. Automation
   and other-chat entries cannot be edited.
 - `DELETE /conversations/:id/queue/:messageId`: remove an entry that has not started.
-- `POST /conversations/:id/queue/:messageId/retry`: retry a failed dispatch.
+- `POST /conversations/:id/queue/:messageId/retry`: retry a failed dispatch. The entry
+  starts as the same sender again, so after a `sender_…` error it fails again until that
+  sender may go on.
 
 All paths above use the `/api/ai` prefix. Editing or deleting races safely with
 promotion: once an entry becomes a turn, the queue endpoint returns not found.
