@@ -127,7 +127,7 @@ Every other account with rights of its own only reads there, also if **Public** 
 | Account | What it reaches |
 | --- | --- |
 | Has all your rights | What you reach, with your name |
-| Yours, with rights of its own | What you share with it, up to Edit. You need Manage at the notebook. When you lose Manage, its access stops |
+| Yours, with rights of its own | What you share with it, up to Edit. You need Manage at the notebook. When the entry that gives you Manage no longer does, its access stops |
 | Of a notebook | Its notebook up to Manage, and others that were shared with it up to Edit |
 | Of the organization | What was shared with it, up to Manage |
 
@@ -139,11 +139,11 @@ cld account service-accounts list
 cld notebooks access grant "Team handbook" --service-account <account-id> --permission write
 ```
 
-If you no longer manage the notebook, the entry of your account says **Paused** for the other
-managers. They can still change or remove it. It counts again if the same entry lets you manage
-the notebook again. If you manage it in another way, for example through a group, share the
-notebook with your account once more. If somebody removes the entry that let you manage the
-notebook, the one of your account goes with it.
+The entry of your account rests on the entry that let you manage the notebook when you shared it.
+If that one no longer allows **Manage**, the entry of your account says **Paused** and gives no
+access. It counts again when the same entry allows **Manage** again. If you still manage the
+notebook in another way, for example through a group, share it with your account once more. If
+somebody removes the entry that let you manage the notebook, the one of your account goes with it.
 
 Only a person, or a program with all their rights, creates, copies or imports a
 notebook and writes in the page discussion.

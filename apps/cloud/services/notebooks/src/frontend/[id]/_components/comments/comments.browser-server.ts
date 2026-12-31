@@ -254,7 +254,7 @@ const programs = (locale: Locale) => {
 /** The comments and text of each scenario; `error` answers every comment read with a failure. */
 export const SCENARIOS: Record<string, { text?: string; items: (locale: Locale) => Annotation[]; error?: boolean; delay?: number }> = {
   empty: { items: () => [] },
-  base: { items: base },
+  base: { items: () => base() },
   many: { items: many },
   resolved: { items: resolvedSet },
   programs: { items: programs },
@@ -273,8 +273,8 @@ export const SCENARIOS: Record<string, { text?: string; items: (locale: Locale) 
           .replaceAll(`"${people.jb.name}"`, '"Jana-Sophie Berger-Lindqvist von Hohenstein"'),
       ),
   },
-  error: { items: base, error: true },
-  loading: { items: base, delay: 60_000 },
+  error: { items: () => base(), error: true },
+  loading: { items: () => base(), delay: 60_000 },
 };
 
 const snapshot = (text: string) => {
