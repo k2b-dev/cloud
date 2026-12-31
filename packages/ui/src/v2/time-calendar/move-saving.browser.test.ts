@@ -163,6 +163,25 @@ test("a series stays where it was put while the application asks, and offers no 
   });
 }, 20_000);
 
+test("what is made on top of a refused change of a series goes back with it, on top of one that was given up it is asked for", async () => {
+  await pages.open(scene({ edits: "wait", events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {
+    const before = await dayOf(page, "series");
+    for (const day of ["2027-03-18", "2027-03-17", "2027-03-16"]) await drag(page, await inside(page, "series"), await inDay(page, day));
+    expect([await dayOf(page, "series"), (await changes(page)).length]).toEqual(["2027-03-16", 1]);
+    await page.evaluate(() => window.calendarPage.changes[0]!.refuse("Der Raum ist schon belegt."));
+    await toast(page).waitFor();
+    await atRest(page);
+    expect([await dayOf(page, "series"), (await changes(page)).length, await toast(page).count()]).toEqual([before, 1, 1]);
+    for (const day of ["2027-03-18", "2027-03-17"]) await drag(page, await inside(page, "series"), await inDay(page, day));
+    await answer(page, 1, false);
+    await nextFrames(page);
+    expect([await dayOf(page, "series"), (await changes(page)).length]).toEqual(["2027-03-17", 3]);
+    await answer(page, 2);
+    await nextFrames(page);
+    expect([await dayOf(page, "series"), await leftovers(page)]).toEqual(["2027-03-17", []]);
+  });
+}, 30_000);
+
 test("an event whose end falls into the missing hour is saved as the ghost says, and has its length again on another day", async () => {
   const night = { id: "night", title: "Nachtlauf", start: "2027-03-27T01:30", end: "2027-03-27T02:30" };
   const [there, back] = ["2027-03-28T00:30 2027-03-28T01:00", "2027-03-27T00:30 2027-03-27T01:30"];

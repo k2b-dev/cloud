@@ -13,5 +13,6 @@ if (process.env.SPACES_CLOUD_CALENDAR_BROWSER_CHILD === "1") {
     });
     const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     expect({ code, output: code === 0 ? "passed" : `${stdout}\n${stderr}` }).toEqual({ code: 0, output: "passed" });
-  }, 300_000);
+    // About four minutes in WebKit on a busy machine. Each test inside has a limit of its own.
+  }, 480_000);
 }
