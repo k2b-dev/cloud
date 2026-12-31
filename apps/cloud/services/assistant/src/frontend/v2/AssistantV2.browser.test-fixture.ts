@@ -314,6 +314,8 @@ export type StoredDraft = {
   refused?: string;
 };
 type Scene = {
+  /** Two messages wait in the queue, although Gustav does not work. */
+  queued?: boolean;
   /** What the server holds as the person's text, with its version. Without it, every save is taken. */
   draft?: StoredDraft;
   recording?: boolean;
@@ -860,7 +862,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
       if (suffix === "/stream") return; // stays open like a quiet stream
       if (suffix === "/viewed") return route.fulfill({ json: {} });
       if (suffix === "/dictations") return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (suffix === "/queue") return route.fulfill({ json: scene.busy ? FIXTURE_QUEUE : [] });
+      if (suffix === "/queue") return route.fulfill({ json: scene.busy || scene.queued ? FIXTURE_QUEUE : [] });
       if (suffix === "/timeline") return route.fulfill({ json: scene.chapters ? chaptersOf(scene.chapters).timeline : [] });
       const openChat = conversations.find((conversation) => conversation.id === chat[1]) ?? null;
       if (suffix === "/draft" && method === "PUT") {

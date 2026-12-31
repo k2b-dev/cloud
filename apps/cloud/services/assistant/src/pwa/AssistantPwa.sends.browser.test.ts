@@ -3,29 +3,40 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
-import { pinAssistantPwaClock, startAssistantPwaHarness } from "./AssistantPwa.browser-fixture";
+import { startAssistantPwaHarness } from "./AssistantPwa.browser-fixture";
 
 // From the tap on Send until the server has the message, its words are on the phone or on the server, wherever the app
-// ends. Each walk sends once and notes every request up to the one that hands the words over. Then it sends again for each
-// of them, ends the app exactly there, opens it again and looks for the words. So a step that somebody adds to the send is a place where the app ends here too.
+// ends. Each walk sends once. The page notes what the phone and the server hold at every request and at every write on the
+// phone, which is what an app that ends there leaves behind. Each different one is opened in a new app that looks for the
+// words. So a step that somebody adds to the send is a place where the app ends here too.
 
 let browser: Browser;
 let harness: Awaited<ReturnType<typeof startAssistantPwaHarness>>;
+/** Phones that open the app again and again, each time with what another one left behind. */
+let phones: Page[];
 beforeAll(async () => {
   [browser, harness] = await Promise.all([launchBrowser(), startAssistantPwaHarness()]);
+  phones = await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      const page = await (await newContext()).newPage();
+      await page.route("**/empty", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+      return page;
+    }),
+  );
 }, 120_000);
 afterAll(async () => {
   await browser?.close();
   harness?.close();
 });
 
-type Stop = { step: string; nth: number; after: boolean };
+type Left = { at: string; phone: string; server: string };
 type Harness = {
   requests: string[];
-  steps: string[];
-  stop: Stop | null;
-  stopped: boolean;
+  left: Left[];
+  note: (at: string) => void;
+  elsewhere: (chat: string, text: string) => void;
   fail: Set<string>;
+  hold: Set<string>;
   release: () => void;
   stored: (chat: string) => string;
   sent: () => Array<{ chat: string; key: string; content?: unknown }>;
@@ -36,35 +47,42 @@ const WORDS = "Was steht auf dem Etikett?";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 const field = (page: Page) => page.locator("textarea[aria-label]:visible");
 const message = (page: Page) => page.locator(".k2b-chat-message[data-role='user']", { hasText: WORDS });
+const sendAgain = (page: Page) => message(page).getByRole("button", { name: "Erneut senden" });
 const tapSend = (page: Page) => page.click("button.k2b-chat-composer__send:visible");
 const attach = (page: Page) =>
   page
     .locator("input[type=file]")
     .first()
     .setInputFiles([{ name: "Etikett.png", mimeType: "image/png", buffer: PNG }]);
-const newContext = () => browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "de-DE" });
-/** `server` is what the server held when the app ended; it lies in the session, which a new tab does not have. */
-const open = async (context: BrowserContext, query: string, server: Record<string, string> = {}): Promise<Page> => {
-  const page = await context.newPage();
-  await page.addInitScript(pinAssistantPwaClock, Date.parse("2026-11-04T09:41:00.000Z"));
-  await page.addInitScript((held) => {
-    for (const [key, value] of Object.entries(held)) if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, value);
-  }, server);
+const newContext = () =>
+  browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    locale: "de-DE",
+    reducedMotion: "reduce",
+  });
+const show = async (page: Page, query: string): Promise<Page> => {
   await page.goto(`${harness.url}?${query}`);
   await page.waitForSelector("body[data-ready]", { state: "attached" });
   return page;
 };
-/** The app ends as when the phone closes it: the page cannot do anything any more. */
-const end = async (page: Page) => {
-  const server = await page.evaluate(() => ({ ...sessionStorage }));
-  await page.close();
-  return server;
+const open = async (context: BrowserContext, query: string): Promise<Page> => {
+  const page = await context.newPage();
+  await page.clock.install({ time: "2026-11-04T09:41:00.000Z" });
+  return show(page, query);
 };
 const keepsNothing = () => Object.keys(localStorage).every((key) => !key.includes("assistant.unsent"));
+/** Lets the page's timers of the next seconds come due, such as the save of the field. */
+const passTime = async (page: Page) => {
+  await page.clock.fastForward(3_000);
+  await settled(page);
+};
 const arrived = () =>
   (window as unknown as { harness: Harness }).harness.sent().length === 1 &&
   Object.keys(localStorage).every((key) => !key.includes("assistant.unsent"));
 
+const CHAT = "screen=chat-x&chat=pflege";
 type Walk = {
   name: string;
   query: string;
@@ -77,15 +95,15 @@ type Walk = {
   tap?: (page: Page) => Promise<void>;
   /** Runs in the page: nothing waits any more. Without it, the server has the message and the phone keeps nothing. */
   done?: () => boolean;
-  /** The chats in which the words can be after a restart. The start's field is one more place. */
-  chats: readonly string[];
+  /** The chat in which the words can be after a restart. The start's field is one more place. */
+  chat: string;
 };
 const WALKS: readonly Walk[] = [
-  { name: "an open chat", query: "screen=chat-x&chat=pflege", chats: ["pflege"] },
-  { name: "an open chat with a photo that still uploads", query: "screen=chat-x&chat=pflege&upload=wait", photo: true, chats: ["pflege"] },
-  { name: "a chat that answers, so the message joins the queue", query: "screen=chat-x&chat=weber", chats: ["weber"] },
-  { name: "the start", query: "screen=start", chats: ["neu-1"] },
-  { name: "the start with a photo", query: "screen=start", photo: true, chats: ["neu-1"] },
+  { name: "an open chat", query: "screen=chat-x&chat=pflege", chat: "pflege" },
+  { name: "an open chat with a photo that still uploads", query: "screen=chat-x&chat=pflege&upload=wait", photo: true, chat: "pflege" },
+  { name: "a chat that answers, so the message joins the queue", query: "screen=chat-x&chat=weber", chat: "weber" },
+  { name: "the start", query: "screen=start", chat: "neu-1" },
+  { name: "the start with a photo", query: "screen=start", photo: true, chat: "neu-1" },
   {
     name: "a photo that still uploads while the person goes back to the start",
     query: "screen=start&upload=wait",
@@ -99,129 +117,147 @@ const WALKS: readonly Walk[] = [
       await page.goBack();
       await page.locator(".assistant-pwa-row").first().waitFor();
     },
-    chats: ["lieferanten"],
+    chat: "lieferanten",
   },
-  {
-    name: "Send again",
-    query: "screen=chat-x&chat=pflege&fail=/turns:422",
-    before: async (page) => {
+  ...[
+    { name: "Send again", query: "screen=chat-x&chat=pflege&fail=/turns:422" },
+    // The words are stored already, but the phone does not know that.
+    {
+      name: "Send again after a save without its answer",
+      query: "screen=chat-x&chat=pflege&fail=PUT /api/ai/conversations/pflege/draft:lost",
+    },
+  ].map((walk) => ({
+    ...walk,
+    before: async (page: Page) => {
       await field(page).fill(WORDS);
       await tapSend(page);
-      await page.locator(".k2b-chat-message[data-status='error']").waitFor();
+      await sendAgain(page).waitFor();
       await inHarness(page, (harness) => harness.fail.clear());
     },
-    tap: (page) => message(page).getByRole("button", { name: "Erneut senden" }).click(),
-    chats: ["pflege"],
-  },
+    tap: (page: Page) => sendAgain(page).click(),
+    chat: "pflege",
+  })),
   // A recording leaves the words in the field and puts its own behind them.
   ...[
-    { name: "a recording in an open chat", query: "screen=chat-x&chat=pflege&record=1", chats: ["pflege"] },
-    { name: "a recording at the start", query: "screen=start&record=1", chats: ["neu-1"] },
+    { name: "a recording in an open chat", query: "screen=chat-x&chat=pflege&record=1", chat: "pflege" },
+    { name: "a recording at the start", query: "screen=start&record=1", chat: "neu-1" },
   ].map((walk) => ({
     ...walk,
     tap: async (page: Page) => {
       await page.getByRole("button", { name: "Diktieren" }).click();
-      const stop = page.getByRole("button", { name: "Aufnahme stoppen" });
-      await waitInPage(
-        page,
-        "the recording runs or the app stands still",
-        () => (window as unknown as { harness: Harness }).harness.stopped || Boolean(document.querySelector(".assistant-recording-footer")),
-      );
-      if (await stop.count()) await stop.click();
+      await page.getByRole("button", { name: "Aufnahme stoppen" }).click();
     },
     done: () => Boolean(document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value.includes("Verschick")),
   })),
 ];
 
-/** Sends in a new app. `stop` names where the app stands still; without it the message arrives. */
-const sendIn = async (context: BrowserContext, walk: Walk, stop: Stop | null, photoStuck = false): Promise<Page> => {
+/** Where the words are after a restart: in the field, or once for each message that the chat says was not sent. */
+const seenIn = async (page: Page, query: string, { phone, server }: Left): Promise<string[]> => {
+  await page.goto(new URL("/empty", harness.url).href);
+  await page.evaluate(
+    ([phone, server]) => {
+      for (const [storage, held] of [
+        [localStorage, phone],
+        [sessionStorage, server],
+      ] as const) {
+        storage.clear();
+        for (const [key, value] of Object.entries<string>(JSON.parse(held))) storage.setItem(key, value);
+      }
+    },
+    [phone, server] as const,
+  );
+  await show(page, query);
+  // The app asks the server about each message that it kept.
+  await waitInPage(page, "every kept message has its answer", () => !document.querySelector(".k2b-chat-message[data-status='pending']"));
+  // Opening the app sends nothing by itself.
+  expect(await inHarness(page, (harness) => harness.sent())).toEqual(JSON.parse(JSON.parse(server)["harness-sent"] ?? "[]"));
+  const inField = (await field(page).count()) > 0 && (await field(page).inputValue()).includes(WORDS);
+  return [...(inField ? [`field of ${query}`] : []), ...Array(await message(page).count()).fill(`not sent in ${query}`)];
+};
+const sentWith = ({ server }: Left): Array<{ chat: string }> =>
+  JSON.parse(JSON.parse(server)["harness-sent"] ?? "[]").filter((sent: object) => JSON.stringify(sent).includes(WORDS));
+/** The same state is opened once, whenever it comes up. */
+const placesOf = (walk: Walk) => {
+  const known = new Map<string, Promise<string[]>>();
+  const waiting: Array<(page: Page) => Promise<unknown>> = [];
+  return {
+    of: async (state: Left) => {
+      const seen = ["screen=start", `screen=chat-x&chat=${walk.chat}`].map((query) => {
+        // The start shows only what this phone kept, and nothing of a chat.
+        const ofStart = Object.entries(JSON.parse(state.phone)).filter(([key]) => !key.endsWith(encodeURIComponent(`:${walk.chat}`)));
+        const id = JSON.stringify([query, ...(query === "screen=start" ? ofStart : [state.phone, state.server])]);
+        const places =
+          known.get(id) ??
+          new Promise<string[]>((resolve, reject) => waiting.push((page) => seenIn(page, query, state).then(resolve, reject)));
+        known.set(id, places);
+        return places;
+      });
+      return [...(await Promise.all(seen)).flat(), ...sentWith(state).map(({ chat }) => `sent to ${chat}`)];
+    },
+    open: () =>
+      Promise.all(
+        phones.map(async (page) => {
+          for (let next = waiting.shift(); next; next = waiting.shift()) await next(page);
+        }),
+      ),
+  };
+};
+
+/** Sends once, and returns every state that an app could have left behind. */
+const sendOnce = async (walk: Walk): Promise<Left[]> => {
+  const context = await newContext();
   const page = await open(context, walk.query);
   await walk.before?.(page);
-  await page.evaluate(`window.walkDone = ${(walk.done ?? arrived).toString()}`);
-  if (walk.name !== "Send again") await field(page).fill(WORDS);
+  if (!walk.name.startsWith("Send again")) await field(page).fill(WORDS);
   if (walk.photo) {
     await attach(page);
     await page.locator(".k2b-chat-composer__attachment").first().waitFor();
   }
-  await page.evaluate((stop) => {
-    const { harness } = window as unknown as { harness: Harness };
-    harness.steps.length = 0;
-    harness.stop = stop;
-  }, stop);
+  await inHarness(page, (harness) => {
+    harness.left.length = 0;
+    harness.note("the tap");
+  });
   await (walk.tap ?? tapSend)(page);
   await walk.meanwhile?.(page);
-  if (!photoStuck) await inHarness(page, (harness) => harness.release());
-  return page;
+  const uploads = walk.query.includes("upload=wait");
+  if (uploads) await inHarness(page, (harness) => harness.note("the photo uploads"));
+  await inHarness(page, (harness) => harness.release());
+  await waitInPage(page, "nothing waits any more", walk.done ?? arrived);
+  // The field saves itself once more.
+  await passTime(page);
+  const left = await inHarness(page, (harness) => harness.left);
+  await context.close();
+  return left;
 };
-/** Everywhere the words are after a restart, once each. */
-const placesOf = async (context: BrowserContext, walk: Walk, server: Record<string, string>) => {
-  const places: string[] = [];
-  for (const query of ["screen=start", ...walk.chats.map((chat) => `screen=chat-x&chat=${chat}`)]) {
-    const page = await open(context, query, server);
-    if (await page.locator(".assistant-pwa-chat__composer, .assistant-pwa-start__composer").count()) {
-      // The app asks the server about each message that it kept.
-      await waitInPage(
-        page,
-        "every kept message has its answer",
-        () => !document.querySelector(".k2b-chat-message[data-status='pending']"),
-      );
-      await settled(page);
-      if ((await field(page).count()) && (await field(page).inputValue()).includes(WORDS)) places.push(`field of ${query}`);
-      for (let index = 0; index < (await message(page).count()); index++) places.push(`not sent in ${query}`);
-    }
-    // Opening the app sends nothing by itself.
-    const sent = await inHarness(page, (harness) => harness.sent());
-    expect(sent).toEqual(JSON.parse(server["harness-sent"] ?? "[]"));
-    await page.close();
-  }
-  for (const sent of JSON.parse(server["harness-sent"] ?? "[]"))
-    if (JSON.stringify(sent).includes(WORDS)) places.push(`sent to ${sent.chat}`);
-  return places;
+const sends = new Map<Walk | undefined, Promise<Left[]>>();
+/** The next walk already sends while the phones open the states of this one. */
+const sendAhead = (walk: Walk | undefined): Promise<Left[]> | undefined => {
+  if (walk && !sends.has(walk)) sends.set(walk, sendOnce(walk));
+  // The test of the walk reports a failure.
+  sends.get(walk)?.catch(() => {});
+  return sends.get(walk);
 };
 
 describe("The words of a message on the phone, wherever the app ends", () => {
-  for (const walk of WALKS)
-    test(`${walk.name}: a request does not arrive, or its answer is lost`, async () => {
-      const once = await newContext();
-      const page = await sendIn(once, walk, null);
-      await waitInPage(page, "nothing waits any more", () => (window as unknown as { walkDone: () => boolean }).walkDone());
-      const all = await inHarness(page, (harness) => harness.steps);
-      expect(await placesOf(once, walk, await end(page))).toHaveLength(1);
-      await once.close();
-      // What follows the last of these is only asked for once the server has the words.
-      const steps = all.slice(0, all.findLastIndex((step) => /^POST .*\/(turns|apply)$/.test(step)) + 1);
-      expect(steps.length).toBeGreaterThan(0);
-
-      const stops = steps.flatMap((step, index) =>
-        [false, true].map((after) => ({ step, nth: steps.slice(0, index + 1).filter((other) => other === step).length, after })),
-      );
-      const found: Record<string, string[]> = {};
-      const endAt = async (stop: Stop) => {
-        const context = await newContext();
-        const page = await sendIn(context, walk, stop);
-        // A request that the send does not wait for changes nothing: then the message has arrived.
-        await waitInPage(page, "the app stands still or nothing waits any more", () => {
-          const { harness, walkDone } = window as unknown as { harness: Harness; walkDone: () => boolean };
-          return harness.stopped || walkDone();
-        });
-        const place = `${stop.step} #${stop.nth}, ${stop.after ? "the answer is lost" : "it does not arrive"}`;
-        found[place] = await placesOf(context, walk, await end(page));
-        await context.close();
-      };
-      for (let index = 0; index < stops.length; index += 4) await Promise.all(stops.slice(index, index + 4).map(endAt));
-      for (const [place, places] of Object.entries(found)) expect(places, place).toHaveLength(1);
+  for (const [index, walk] of WALKS.entries())
+    test(walk.name, async () => {
+      const left = (await sendAhead(walk))!;
+      void sendAhead(WALKS[index + 1]);
+      const apps = placesOf(walk);
+      const found = left.map(async (state) => ({ state, places: await apps.of(state) }));
+      await apps.open();
+      for (const { state, places } of await Promise.all(found)) {
+        // Between two writes on the phone the words can be in two places, but never in none.
+        if (state.at.startsWith("write ")) expect(places, state.at).not.toEqual([]);
+        else expect(places, state.at).toHaveLength(1);
+        // The message is not sent and unsent at once: no device finds its words in the field.
+        if (sentWith(state).length) expect(JSON.parse(state.server)["harness-drafts"] ?? "", state.at).not.toContain(WORDS);
+        if (state.at === "the photo uploads") expect(places).toEqual([`not sent in screen=chat-x&chat=${walk.chat}`]);
+      }
     }, 120_000);
 
-  test("the app ends while the photo uploads: the message says what is gone, and waits for the person", async () => {
-    for (const walk of WALKS.filter(({ photo, query }) => photo && query.includes("upload=wait"))) {
-      const context = await newContext();
-      const page = await sendIn(context, walk, null, true);
-      expect(await placesOf(context, walk, await end(page)), walk.name).toEqual([`not sent in screen=chat-x&chat=${walk.chats[0]}`]);
-      await context.close();
-    }
-  }, 60_000);
-
-  test("while a photo uploads the message stands in its chat, also after coming back, and no save empties the draft", async () => {
+  // Three at a time: each has its own phone.
+  test.concurrent("while a photo uploads the message stands in its chat, also after coming back, and no save empties the draft", async () => {
     const context = await newContext();
     const page = await open(context, "screen=start&upload=wait");
     try {
@@ -260,6 +296,149 @@ describe("The words of a message on the phone, wherever the app ends", () => {
       expect(sent).toContain(WORDS);
       expect(sent).toContain("Etikett.png");
       expect(await inHarness(page, (harness) => harness.stored("lieferanten"))).toBe("");
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test.concurrent("Send again leaves a text alone that another device stored meanwhile", async () => {
+    const context = await newContext();
+    const page = await open(context, `${CHAT}&fail=/turns:422`);
+    try {
+      await field(page).fill(WORDS);
+      await tapSend(page);
+      await sendAgain(page).waitFor();
+      await inHarness(page, (harness) => {
+        harness.fail.clear();
+        harness.elsewhere("pflege", "Vom Computer");
+      });
+      await sendAgain(page).click();
+      await waitInPage(page, "the message arrives", arrived);
+      await passTime(page);
+      expect(await inHarness(page, (harness) => harness.stored("pflege"))).toBe("Vom Computer");
+      expect(await field(page).inputValue()).toBe("Vom Computer");
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test.concurrent("Send again waits until the stored draft no longer holds the words", async () => {
+    const context = await newContext();
+    const page = await open(context, `${CHAT}&fail=/turns:422`);
+    try {
+      await field(page).fill(WORDS);
+      await tapSend(page);
+      await sendAgain(page).waitFor();
+      await inHarness(page, (harness) => {
+        harness.fail.clear();
+        harness.fail.add("/draft:500");
+        harness.requests.length = 0;
+      });
+      await sendAgain(page).click();
+      await waitInPage(page, "the draft was asked for", () =>
+        (window as unknown as { harness: Harness }).harness.requests.some((request) => request.endsWith("/draft")),
+      );
+      await sendAgain(page).waitFor();
+      expect(await inHarness(page, (harness) => harness.sent())).toEqual([]);
+      await inHarness(page, (harness) => harness.fail.clear());
+      await sendAgain(page).click();
+      await waitInPage(page, "the message arrives", arrived);
+      expect(await inHarness(page, (harness) => harness.stored("pflege"))).toBe("");
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  /** One window sends a message whose photo still uploads. The other one opens the same chat. */
+  const twoWindows = async (context: BrowserContext, query = CHAT) => {
+    const sends = await open(context, `${CHAT}&upload=wait`);
+    await field(sends).fill(WORDS);
+    await attach(sends);
+    await sends.locator(".k2b-chat-composer__attachment").waitFor();
+    await tapSend(sends);
+    await message(sends).waitFor();
+    return { sends, other: await open(context, query) };
+  };
+  const discard = (page: Page) => page.getByRole("button", { name: "Nachricht verwerfen" });
+
+  test("a message that one window discards comes back in no other one, and is not sent", async () => {
+    const context = await newContext();
+    try {
+      const { sends, other: asks } = await twoWindows(context, `${CHAT}&hold=/sends/`);
+      const [discards, shows] = [await open(context, CHAT), await open(context, CHAT)];
+      await discard(shows).waitFor();
+      await discard(discards).click();
+      await message(discards).waitFor({ state: "detached" });
+      // The answer to "did it arrive?" comes only now.
+      await inHarness(asks, (harness) => harness.release());
+      await message(asks).waitFor({ state: "detached" });
+      await shows.getByRole("button", { name: "Nur den Text senden" }).click();
+      await message(shows).waitFor({ state: "detached" });
+      await inHarness(sends, (harness) => harness.release());
+      await message(sends).waitFor({ state: "detached" });
+      for (const page of [sends, asks, shows]) {
+        await passTime(page);
+        expect(await inHarness(page, (harness) => harness.sent())).toEqual([]);
+      }
+      expect(await sends.evaluate(keepsNothing)).toBe(true);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  for (const refused of [false, true])
+    test.concurrent(`a phone whose storage is full keeps the words until the server has them${refused ? ", also when it refuses them" : ""}`, async () => {
+      const context = await newContext();
+      const page = await open(context, `${CHAT}&upload=wait`);
+      try {
+        await field(page).fill(WORDS);
+        await attach(page);
+        await page.locator(".k2b-chat-composer__attachment").waitFor();
+        await page.evaluate(() => {
+          const setItem = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (key, value) {
+            if (key.includes("assistant.unsent")) throw new DOMException("Full", "QuotaExceededError");
+            setItem.call(this, key, value);
+          };
+        });
+        await tapSend(page);
+        await message(page).waitFor();
+        const state = await page.evaluate(() => ({
+          at: "the photo uploads",
+          phone: JSON.stringify({ ...localStorage }),
+          server: JSON.stringify({ ...sessionStorage }),
+        }));
+        expect(await seenIn(phones[refused ? 1 : 0]!, CHAT, state)).toEqual([`field of ${CHAT}`]);
+        if (refused) await inHarness(page, (harness) => harness.fail.add("/turns:422"));
+        await inHarness(page, (harness) => harness.release());
+        if (refused) {
+          await waitInPage(page, "the words are in the field again", () =>
+            document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value.includes("Etikett"),
+          );
+          expect(await message(page).count()).toBe(0);
+          expect(await page.locator(".k2b-chat-composer__attachment").count()).toBe(1);
+          await passTime(page);
+          expect(await inHarness(page, (harness) => harness.stored("pflege"))).toBe(WORDS);
+        } else {
+          await waitInPage(page, "the message arrives", () => (window as unknown as { harness: Harness }).harness.sent().length === 1);
+          await passTime(page);
+          expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain(WORDS);
+          expect(await inHarness(page, (harness) => harness.stored("pflege"))).toBe("");
+        }
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
+  test.concurrent("the end of a send in one window leaves the text of another one on the phone", async () => {
+    const context = await newContext();
+    try {
+      const { sends, other } = await twoWindows(context);
+      await field(other).fill("Und wie alt ist es?");
+      await inHarness(sends, (harness) => harness.release());
+      await waitInPage(sends, "the message arrives", arrived);
+      await settled(sends);
+      expect(await sends.evaluate(() => JSON.stringify({ ...localStorage }))).toContain("Und wie alt ist es?");
     } finally {
       await context.close();
     }

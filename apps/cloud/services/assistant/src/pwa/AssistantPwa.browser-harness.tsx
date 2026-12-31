@@ -580,12 +580,12 @@ type Harness = {
   stored: (chat: string) => string;
   /** The messages that the server took, each with its chat, also before a reload. */
   sent: () => Array<{ chat: string; key: string; content?: unknown }>;
-  /** The requests since a test emptied this list. */
-  steps: string[];
-  /** The page never hears of the `nth` request like `step`: it does not arrive, or with `after` its answer is lost. */
-  stop: { step: string; nth: number; after: boolean } | null;
-  stopped: boolean;
+  /** What an app that ends there leaves behind: at each request, before and after its answer, and at each write on the phone. */
+  left: Left[];
+  note: (at: string) => void;
 };
+/** `phone` and `server` are what the two store. */
+type Left = { at: string; phone: string; server: string };
 const pending: Array<() => void> = [];
 const harness: Harness = {
   requests: [],
@@ -597,9 +597,10 @@ const harness: Harness = {
       .content.flatMap((part) => (part.type === "text" ? [part.text] : []))
       .join(""),
   sent: () => JSON.parse(sessionStorage.getItem("harness-sent") ?? "[]"),
-  steps: [],
-  stop: null,
-  stopped: false,
+  left: [],
+  note: (at) => {
+    harness.left.push({ at, phone: JSON.stringify({ ...localStorage }), server: JSON.stringify({ ...sessionStorage }) });
+  },
   release: () => {
     for (const resume of pending.splice(0)) resume();
   },
@@ -630,7 +631,7 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   for (const entry of harness.fail) {
     const [pattern, status] = entry.split(":");
     if (!pattern || !key.includes(pattern)) continue;
-    // `pattern:net` stands for a request that never arrives, `/turns:lost` for a message whose answer never comes back.
+    // `pattern:net` stands for a request that never arrives, `pattern:lost` for one whose answer never comes back.
     if (status === "net") throw new TypeError("Failed to fetch");
     if (status === "lost") continue;
     return json({ message: "Invented failure" }, Number(status ?? 500));
@@ -876,7 +877,6 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     }
     if (!harness.sent().some(({ key }) => key === body.key))
       sessionStorage.setItem("harness-sent", JSON.stringify([...harness.sent(), { chat: own[1]!, ...body }]));
-    if (harness.fail.has("/turns:lost")) throw new TypeError("Failed to fetch");
     return json({ turn: { id: "turn-new", status: "queued" }, message: null });
   }
   const asked = /\/sends\/([^/]+)$/.exec(url.pathname);
@@ -885,21 +885,24 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (/\/viewed$/.test(url.pathname)) return json({});
   return json({});
 };
-const never = () => {
-  harness.stopped = true;
-  return new Promise<never>(() => {});
-};
-const stoppable = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+const noted = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
-  const step = `${(init?.method ?? "GET").toUpperCase()} ${path.replace(/[0-9a-f-]{36}/, "…")}`;
-  harness.steps.push(step);
-  const { stop } = harness;
-  const here = stop?.step === step && harness.steps.filter((other) => other === step).length === stop.nth;
-  if (here && !stop.after) return never();
+  const request = `${(init?.method ?? "GET").toUpperCase()} ${path}`;
+  harness.note(`${request} does not arrive`);
   const response = await answer(input, init);
-  return here ? never() : response;
+  harness.note(`${request} loses its answer`);
+  if ([...harness.fail].some((entry) => entry.endsWith(":lost") && request.includes(entry.slice(0, -":lost".length))))
+    throw new TypeError("Failed to fetch");
+  return response;
 };
-window.fetch = Object.assign(stoppable, { preconnect: () => {} });
+for (const method of ["setItem", "removeItem"] as const) {
+  const original = Storage.prototype[method];
+  Storage.prototype[method] = function (this: Storage, key: string, value?: string) {
+    Reflect.apply(original, this, [key, value]);
+    if (this === localStorage) harness.note(`write ${key}`);
+  };
+}
+window.fetch = Object.assign(noted, { preconnect: () => {} });
 const storedFile = (form: unknown) => {
   const file = form instanceof FormData ? form.get("file") : null;
   return {

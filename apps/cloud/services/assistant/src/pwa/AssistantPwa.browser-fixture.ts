@@ -75,7 +75,8 @@ export async function startAssistantPwaHarness(options: { port?: number; accent?
     hostname: "127.0.0.1",
     fetch: (request) => {
       const url = new URL(request.url);
-      if (url.pathname === "/harness.js") return new Response(harness, { headers: { "content-type": "text/javascript" } });
+      if (url.pathname === "/harness.js")
+        return new Response(harness, { headers: { "content-type": "text/javascript", "cache-control": "max-age=3600" } });
       const asset = assets.get(url.pathname);
       if (asset) return new Response(asset, { headers: { "content-type": "text/javascript" } });
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));

@@ -853,6 +853,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     return next;
   };
   type ComposerOverride = { text: string; mentions: readonly ChatMention[] };
+  /** What the composer took out of the field for a message, and whether that is back in the field. */
+  type SubmittedField = {
+    field: { text: string; mentions: readonly ChatMention[]; attachments: AiComposerAttachment[] };
+    returned?: true;
+  };
   /** The composer's input with the draft's quotes, which the composer itself does not know. */
   const withQuotes = (key: string, input: AiComposerSendInput): AiComposerSendInput =>
     quotesFor(key).length ? { ...input, quotes: [...quotesFor(key)] } : input;
@@ -883,6 +888,29 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     local.saving = false;
     followSavedDraft(key);
     touchSession();
+  };
+  /**
+   * Ends a send of the field before `settleComposer` compares the field with the stored text. An accepted message takes its
+   * quotes out of the field, as the composer did with its text. A refused one comes back into the field, in front of what
+   * the person wrote meanwhile; otherwise a text of another device would first take its place.
+   */
+  const endSubmission = (key: string, input: AiComposerSendInput, accepted: boolean, submitted?: SubmittedField) => {
+    if (accepted) {
+      if (input.quotes?.length)
+        setComposerQuotes((all) => ({ ...all, [key]: quotesFor(key).filter((quote) => !input.quotes?.includes(quote)) }));
+      return;
+    }
+    if (!submitted) return;
+    submitted.returned = true;
+    const next = restoreIntoDraft(
+      { ...submitted.field, quotes: [] },
+      { text: composerDraft(key), attachments: composerAttachmentsFor(key), mentions: [...mentionsFor(key)], quotes: [...quotesFor(key)] },
+    );
+    batch(() => {
+      setComposerDraft(key, next.text, true);
+      setMentionsFor(key, next.mentions);
+      setComposerAttachmentsFor(key, next.attachments);
+    });
   };
   const saveComposer = (key: string, target: string, override?: ComposerOverride) => {
     // An override snapshots this generation, even if newer edits arrive before its queued save starts.
@@ -1527,7 +1555,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
 
   let sharingGeneration = 0;
   /** `besideDraft`: the message is not the text in the field, such as "Continue"; the field and its draft stay as they are. */
-  const send = async (input: AiComposerSendInput, options: { besideDraft?: true } = {}) => {
+  const send = async (input: AiComposerSendInput, options: { besideDraft?: true; submitted?: SubmittedField } = {}) => {
     if (!canSend() || dictation.busy()) return false;
     // Keep the target from this submit, even if the visible composer is replaced while a place chat is created.
     const submittedView = props.embedded ? session(composerSessionKey()).view : null;
@@ -1569,6 +1597,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             model: selectedModelRequest(),
           });
           if (options.besideDraft) return result;
+          endSubmission(target, input, result, options.submitted);
           if (!result && !besideDraft) failComposerSave(local, target);
           if (result && !composerDraft(target)) delete local.view;
           return result;
@@ -1601,7 +1630,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         }))
       : [],
   );
-  const queueMessage = async (input: AiComposerSendInput) => {
+  const queueMessage = async (input: AiComposerSendInput, submitted?: SubmittedField) => {
     const conversationId = chat.activeConversationId();
     if (!conversationId || composerSubmitting() || composerBusy()) return false;
     setComposerSubmitting(true);
@@ -1619,6 +1648,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             expectedDraftRevision: local.baseRevision,
             model: selectedModelRequest(),
           });
+          endSubmission(conversationId, input, accepted, submitted);
           if (!accepted) failComposerSave(local, conversationId);
           else if (!composerDraft(conversationId)) delete local.view;
           // Acceptance is durable even if refreshing the visible queue fails.
@@ -2718,13 +2748,19 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                     : t().askAnything
                 : t().aiNotConfigured
           }
-          onSubmit={(input) =>
-            queueUnavailable() || queueBusy()
-              ? Promise.resolve(false)
-              : input.intent === "queue" || (input.intent === "send" && Boolean(currentQueue()?.length))
-                ? queueMessage(withQuotes(composerSessionKey(), aiComposerSendInput(input)))
-                : send(withQuotes(composerSessionKey(), aiComposerSendInput(input)))
-          }
+          onSubmit={async (input) => {
+            if (queueUnavailable() || queueBusy()) return false;
+            const message = withQuotes(composerSessionKey(), aiComposerSendInput(input));
+            const submitted: SubmittedField = {
+              field: { text: input.text, mentions: input.mentions ?? [], attachments: aiComposerAttachmentRecords(input.attachments) },
+            };
+            const accepted =
+              input.intent === "queue" || (input.intent === "send" && Boolean(currentQueue()?.length))
+                ? await queueMessage(message, submitted)
+                : await send(message, { submitted });
+            // The composer puts a refused text back only if that has not happened yet.
+            return accepted || Boolean(submitted.returned);
+          }}
           onStop={
             chat.activeTurn()
               ? async () => {
