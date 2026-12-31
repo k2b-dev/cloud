@@ -7322,6 +7322,10 @@
   .k2-ui .k2-facts:is([data-total], [data-inline]) > .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link) > dt {
     padding-block-start: 12px;
   }
+  /* the label's box is as high as the link's, so in a row of one line both stand on one middle */
+  .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link) > dt {
+    align-self: stretch;
+  }
   .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link) > dd {
     padding-block: 0;
   }
