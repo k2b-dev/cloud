@@ -108,7 +108,12 @@ const Rows = ({ locale, state }: { locale: "en" | "de"; state?: string }) => {
         </Setting>
       </SettingsCategory>
       <SettingsCategory title="Second" warning="Applies to everybody.">
-        <Setting label="Language" was={undefined}>
+        {/* neither a hint nor an error: its deed comes and goes with the name, the first thing that changes */}
+        <Setting
+          label="Language"
+          was={undefined}
+          action={draft.changed("name") ? { label: "Use mine", onClick: () => draft.set("name", "North") } : undefined}
+        >
           <Select options={["English", "Deutsch"]} value="English" onChange={() => {}} />
         </Setting>
       </SettingsCategory>

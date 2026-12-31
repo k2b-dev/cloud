@@ -235,7 +235,7 @@ test("a cut text is whole for the pointer, the keys and assistive technology, an
       expect(await address.locator("input").getAttribute("aria-describedby")).toContain(
         (await address.locator(".k2-field-was").getAttribute("id"))!,
       );
-      const whole = () => was.evaluate((text) => text.scrollHeight <= text.clientHeight + 1);
+      const whole = () => was.evaluate((text) => text.scrollHeight <= text.clientHeight + 1 && text.scrollWidth <= text.clientWidth + 1);
       const rest = await places(page);
       expect(await whole()).toBe(false);
       await address.locator("input").focus();

@@ -11753,13 +11753,16 @@
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)):is([data-place~="default"], [data-place~="action"])[data-place~="error"] > .k2-field-message {
     min-height: 16px;
   }
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-place]:not([data-place~="hint"])[data-place~="action"],
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-place][data-place~="action"] {
+    grid-template-rows: 1fr auto minmax(16px, auto) 1fr;
     grid-template-areas: ". . control" "label beside control" "message deed control" ". . control";
   }
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-place~="action"] > .k2-field-action {
     grid-area: deed;
     align-self: start;
-    margin-left: 2px;
+    /* as high as one line of the hint, so its coming makes no row taller */
+    margin: -2px 0 -2px 2px;
   }
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)) > .k2-field-was {
     grid-area: beside;
