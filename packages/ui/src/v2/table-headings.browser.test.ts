@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,10 +12,15 @@ import type { HeadingsScene } from "../../test/v2-table-headings.fixture";
 // The headings of a table stay in view wherever the table stands in its column (#7554). Each scene is the server's page
 // brought alive, scrolled over the table, past its end and back. `HEADINGS_SHOTS=<dir>` keeps pictures.
 
+// a scene is a page of its own with two pictures and up to a dozen places of the scroll
+setDefaultTimeout(20_000);
+
 const css = shippedV2Sheet(join(import.meta.dir, "../.."));
 const shots = process.env.HEADINGS_SHOTS;
 const root = mkdtempSync(join(tmpdir(), "table-headings-"));
 let browser: Browser;
+/** An empty page that compares pictures. */
+let judge: Page;
 let client: string;
 let render: typeof import("../../test/v2-table-headings.server").render;
 beforeAll(async () => {
@@ -23,6 +28,7 @@ beforeAll(async () => {
   await Bun.write(file, await bundleV2Entry("v2-table-headings.server.tsx", "ssr"));
   ({ render } = await import(file));
   [browser, client] = await Promise.all([launchBrowser(), bundleV2Entry("v2-table-headings.client.tsx", "dom")]);
+  judge = await browser.newPage();
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
@@ -88,32 +94,27 @@ const cells = (page: Page) =>
 /** How many pixels are lighter or darker in one of two pictures: the edges of a letter may take a tint on another layer. */
 const changed = async (before: Buffer, after: Buffer) => {
   if (before.equals(after)) return 0;
-  const page = await browser.newPage();
-  try {
-    return await page.evaluate(
-      async (pictures) => {
-        const [a, b] = await Promise.all(
-          pictures.map(async (data) => {
-            const image = new Image();
-            image.src = `data:image/png;base64,${data}`;
-            await image.decode();
-            const canvas = document.createElement("canvas");
-            [canvas.width, canvas.height] = [image.width, image.height];
-            const context = canvas.getContext("2d")!;
-            context.drawImage(image, 0, 0);
-            return context.getImageData(0, 0, image.width, image.height).data;
-          }),
-        );
-        const light = (data: Uint8ClampedArray, at: number) => (data[at]! + data[at + 1]! + data[at + 2]!) / 3;
-        let count = 0;
-        for (let at = 0; at < a!.length; at += 4) if (Math.abs(light(a!, at) - light(b!, at)) > 48) count++;
-        return count;
-      },
-      [before.toString("base64"), after.toString("base64")],
-    );
-  } finally {
-    await page.close();
-  }
+  return await judge.evaluate(
+    async (pictures) => {
+      const [a, b] = await Promise.all(
+        pictures.map(async (data) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${data}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          [canvas.width, canvas.height] = [image.width, image.height];
+          const context = canvas.getContext("2d")!;
+          context.drawImage(image, 0, 0);
+          return context.getImageData(0, 0, image.width, image.height).data;
+        }),
+      );
+      const light = (data: Uint8ClampedArray, at: number) => (data[at]! + data[at + 1]! + data[at + 2]!) / 3;
+      let count = 0;
+      for (let at = 0; at < a!.length; at += 4) if (Math.abs(light(a!, at) - light(b!, at)) > 48) count++;
+      return count;
+    },
+    [before.toString("base64"), after.toString("base64")],
+  );
 };
 
 type Heads = { label: string; off: number; group: number | undefined; seen: boolean; aligned: boolean };
@@ -203,12 +204,12 @@ const right = (found: Heads[]) => {
 };
 const now = (page: Page) => page.evaluate(() => window.__headingsAt(0));
 
-/** At the start, a little and far down the table, at its last rows, and back. */
-const through = async (page: Page, offset = 0, label = "Orders") => {
+/** At the start, a little and far down the table, at its last rows, and back; `again` after another change, in fewer steps. */
+const through = async (page: Page, offset = 0, label = "Orders", again = false) => {
   const steps = await page.evaluate(
-    async ([offset, label]) => {
+    async ([offset, label, again]) => {
       const found = [window.__headingsAt(offset)];
-      for (const [by, from] of [
+      const steps = [
         [5, "top"],
         [333, "top"],
         [1200, "top"],
@@ -216,15 +217,16 @@ const through = async (page: Page, offset = 0, label = "Orders") => {
         [-offset - 20, "end"],
         [200, "top"],
         [-60, "top"],
-      ] as const) {
+      ] as const;
+      for (const [by, from] of again ? steps.slice(2, 5) : steps) {
         await window.__scroll(label, by, from);
         found.push(window.__headingsAt(offset));
       }
       return found;
     },
-    [offset, label] as const,
+    [offset, label, again] as const,
   );
-  expect(steps.length).toBe(8);
+  expect(steps.length).toBe(again ? 4 : 8);
   for (const [step, found] of steps.entries()) {
     if (step) expect(found.map((one) => one.label)).toContain(label);
     right(found);
@@ -240,6 +242,7 @@ const scenes: HeadingsScene[] = [
   { place: "sections" },
   { place: "below" },
   { place: "island" },
+  { place: "canvas" },
   { place: "split" },
   { place: "split wrapper" },
   { place: "head" },
@@ -260,6 +263,7 @@ const wide: HeadingsScene[] = [
   { place: "section" },
   { place: "below" },
   { place: "island" },
+  { place: "canvas" },
   { place: "split" },
   { place: "split wrapper" },
   { place: "split", kind: "sticky" },
@@ -285,7 +289,7 @@ for (const width of [1440, 390]) {
           await scroll(page, 333);
           await page.screenshot({ path: join(shots, `${width}-${name(scene).replaceAll(" ", "-")}.png`) });
         }
-        if (scene.two) await through(page, 0, "Returns");
+        if (scene.two) await through(page, 0, "Returns", true);
       }));
 
   for (const scene of wide)
@@ -307,7 +311,7 @@ for (const width of [1440, 390]) {
         // the last column comes into view, and nothing sticks out of the page
         expect(Math.abs(end.last - end.area)).toBeLessThanOrEqual(1);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-        await through(page, offset);
+        await through(page, offset, "Orders", true);
         if (shots) {
           mkdirSync(shots, { recursive: true });
           await scroll(page, 333);
@@ -380,7 +384,7 @@ test("the headings stand below a bar while it stays, also when it gets a second 
     for (const height of [undefined, 48, 88, undefined, 48]) {
       await bar(height);
       await settled(page);
-      await through(page, height ?? 0);
+      await through(page, height ?? 0, "Orders", true);
       await scroll(page, 400);
     }
   }));

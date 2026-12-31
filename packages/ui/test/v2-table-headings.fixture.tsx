@@ -1,6 +1,22 @@
 import { For, type JSX, Match, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { Bar, type Column, Dialog, Group, Notice, Pane, RecordHead, Row, Section, Table, Tabs, Text, Tiles, Workspace } from "../src/v2";
+import {
+  Bar,
+  Canvas,
+  type Column,
+  Dialog,
+  Group,
+  Notice,
+  Pane,
+  RecordHead,
+  Row,
+  Section,
+  Table,
+  Tabs,
+  Text,
+  Tiles,
+  Workspace,
+} from "../src/v2";
 
 // A table in every place a page can put it (src/v2/table-headings.browser.test.ts). All names are invented.
 
@@ -13,6 +29,7 @@ export type HeadingsPlace =
   | "sections"
   | "below"
   | "island"
+  | "canvas"
   | "split"
   | "split wrapper"
   | "head"
@@ -228,6 +245,16 @@ export function HeadingsFixture(scene: HeadingsScene) {
             <Dynamic component="solid-island" style={{ display: "contents" }}>
               <Wrapped depth={1}>{tables()}</Wrapped>
             </Dynamic>
+            <Below />
+          </>
+        ))}
+      </Match>
+      <Match when={scene.place === "canvas"}>
+        {page(() => (
+          <>
+            <Canvas label="Stock">
+              <Wrapped depth={1}>{tables()}</Wrapped>
+            </Canvas>
             <Below />
           </>
         ))}

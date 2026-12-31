@@ -1,3 +1,6 @@
+/** A `Canvas` as high as what it holds. */
+const drawing = ".k2-canvas:not([data-fill], [data-height])";
+
 /**
  * Whether a table fits its place (`data-k2-fits`, "true" or "false"), for the two ways v2.css keeps the headings in view: a
  * table that fits gives up its own scroll area, so its headings stick in the column; a wider one keeps it, and there each
@@ -25,9 +28,17 @@ const measure = (places: Iterable<HTMLElement>) => {
             (row) => [row, row.getBoundingClientRect().top - top] as const,
           )
         : [];
-    return { place, follows, groups, area: follows || (offset !== "" && offset !== "0px") ? areaOf(place) : undefined };
+    return {
+      place,
+      follows,
+      groups,
+      canvas: place.closest<HTMLElement>(drawing),
+      area: follows || (offset !== "" && offset !== "0px") ? areaOf(place) : undefined,
+    };
   });
-  for (const { place, follows, groups, area } of found) {
+  for (const { place, follows, groups, canvas, area } of found) {
+    // the drawing cuts the same without being a scroll area, which would take the headings along
+    if (canvas) Object.assign(canvas.style, { display: "flow-root", overflow: "clip" });
     // the column's bars do not stick in an application's own scroll area, so the headings start at its top
     if (area && !area.matches(".k2-scroll, .k2-split, .k2-ws-main")) place.style.setProperty("--k2-table-offset", "0px");
     // unless it is told, Chromium scrolls an area without a ground of its own a frame ahead of what follows its way
@@ -39,7 +50,7 @@ const measure = (places: Iterable<HTMLElement>) => {
 /** What scrolls the rows of the table: the column, the page's own column around it, or an area of the application. */
 const areaOf = (place: HTMLElement) => {
   let at = place.parentElement;
-  while (at && /^(visible|clip)$/.test(getComputedStyle(at).overflowY)) at = at.parentElement;
+  while (at && (at.matches(drawing) || /^(visible|clip)$/.test(getComputedStyle(at).overflowY))) at = at.parentElement;
   return at ?? undefined;
 };
 
