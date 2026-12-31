@@ -3,7 +3,7 @@ import { Button, Chip, type Column, Inline, Pane, Table, Text, Workspace } from 
 
 // Tables for the sign before a cell's word (src/v2/table-signs.browser.test.ts). All names are invented.
 
-export type SignsScene = "payments" | "long" | "loading" | "tree" | "mixed";
+export type SignsScene = "payments" | "long" | "loading" | "tree" | "mixed" | "pairs";
 export type SignsSnapshot = { scene: SignsScene };
 
 type Payment = { id: string; name: string; way: string; state: string; note: string };
@@ -187,10 +187,28 @@ const mixed: readonly Column<Case>[] = [
 ];
 
 export const SignsFixture = (props: SignsSnapshot) => (
-  <Show when={props.scene !== "mixed"} fallback={<Mixed />}>
-    <Tables {...props} />
+  <Show
+    when={props.scene !== "pairs"}
+    fallback={
+      <Workspace>
+        <Pane label="Pairs">
+          <Table label="Pairs" rows={payments.slice(0, 2)} rowKey={(row) => row.id} columns={pairs} />
+        </Pane>
+      </Workspace>
+    }
+  >
+    <Show when={props.scene !== "mixed"} fallback={<Mixed />}>
+      <Tables {...props} />
+    </Show>
   </Show>
 );
+
+// two texts of a cell, which a wide table stands beside each other
+const pairs: readonly Column<Payment>[] = [
+  { title: "Customer", cell: (row) => row.name, width: { fixed: 200 } },
+  { title: "State", cell: (row) => ({ lines: [row.state, "Since May"] }), icon: (row) => states[row.state]?.icon, width: { fixed: 200 } },
+  { title: "Amount", cell: () => ({ lines: ["120 €", "net"] }), align: "end", icon: () => "clock", width: { fixed: 200 } },
+];
 
 const Mixed = () => (
   <Workspace>

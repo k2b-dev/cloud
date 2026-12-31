@@ -14,7 +14,7 @@ Quiet status chips inherit the row's weight, including warning and failure state
 
 ## One look for every table
 
-A table looks the same with groups, with selection, as a long list, with personal columns and on the phone. The column head and every group head are 36 px high. The head of the current group stays under the column head while people scroll. One line separates rows and columns, and it is equally strong on every ground. The row under the pointer gets one step stronger as a whole. A chosen row stays blue and the open row keeps the colour of the app.
+A table looks the same with groups, with selection, as a long list, with personal columns and on the phone. The column head and every group head are 36 px high. The column head stands on grey, a group head on a lighter grey with a line under it, its name in regular weight. The head of the current group stays under the column head while people scroll. One line separates rows and columns, and it is equally strong on every ground. The row under the pointer gets one step stronger as a whole. A chosen row stays blue and the open row keeps the colour of the app.
 
 A table for touch selection has a column head of 50 px and rows of 68 px. A table inside a card has a small head and no lines.
 
@@ -185,9 +185,9 @@ Use `rowAction` for a shortcut such as an article preview. Give each button a la
 - They sort by a column, select many rows or group them.
 - On the phone it becomes two-line rows (`phone`). A table with `phone` takes those rows in any pane narrower than 480 px or than its columns' declared widths (with the rows' "…"), so it never scrolls sideways and cuts its last columns. A width that a person gave a column does not count, so a drag never turns the table into rows in the middle of the move; a large table (`select`, `sticky`) keeps scrolling sideways.
 
-`Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a control border and a direction arrow. Supply the sign in the text. An app can set `--k2-amount-in` and `--k2-amount-out` on its scope to readable text colours; the badge derives a 10% tint from that ink on its neutral ground. Without those tokens the neutral colours stay. Supply theme-specific inks that keep at least 4.5:1 on the tint and surface; for example teal `#0f766e` in light / `#5eead4` in dark and violet `#6d28d9` / `#c4b5fd`.
+`Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a control border and a direction arrow outside tables. Supply the sign in the text. An app can set `--k2-amount-in` and `--k2-amount-out` on its scope to readable text colours; the badge derives a 10% tint from that ink on its neutral ground. Without those tokens the neutral colours stay. Supply theme-specific inks that keep at least 4.5:1 on the tint and surface; for example teal `#0f766e` in light / `#5eead4` in dark and violet `#6d28d9` / `#c4b5fd`.
 
-`variant="mark"` keeps only the arrow in a circle and the number, with a transparent outer ground. Both variants can stand in a table or list row and inherit the row's type, so the state adds no type style. In a table's end column and at a row's end or time, the mark keeps the badge's end padding, so the figures of money in and out end on one edge in one column, and their boxes end on the column's edge. The arrow's accessible name says “incoming” or “outgoing” (German: “eingehend” or “ausgehend”) in the inherited locale.
+`variant="mark"` keeps only the arrow in a circle and the number, with a transparent outer ground. Both variants can stand in a table or list row and inherit the row's type, so the state adds no type style. In a table cell and in the table's phone form, both are drawn alike: a 14 px arrow without circle, 6 px and the figure in the direction's colour, without ground or border, so figures end on the edge of the column's other numbers. In a list, the mark at a row's end or time keeps the badge's end padding, so money in and out ends on one edge. The arrow's accessible name says “incoming” or “outgoing” (German: “eingehend” or “ausgehend”) in the inherited locale.
 
 ```tsx
 <Chip amount="in">+ €1,250.00</Chip>
@@ -446,7 +446,17 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 
 #### Details
 
-**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two lines. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
+**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two texts. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
+
+**Two texts in a cell.** `{ lines: [first, second] }` shows a text and a quiet second one, such as a person and their team. They stand beside each other when the table is at least 80 px wider than its columns. In a narrower table the second text stands under the first. All rows change together, and the first picture from the server is already right.
+
+- Rows are 40 px high with the texts beside each other, or 44 px with a `mark`. With the texts under each other they are 52 px high.
+- The table adds up the widths you declare. A column without a `width` counts 160 px, the checkboxes 44 px and the "…" menu 44 px. Hidden columns and widths that people dragged do not count.
+- Where the room ends, the second text is cut first. The pointer then shows both texts in full.
+- With `align: "end"` the second text stands before the first, so the numbers still end at one edge.
+- A column with two texts gets up to 160 px of the free room, unless its width is `{ fixed }`. The column with the free width gets the rest. If it holds buttons, declare the `width` they need, or `wrap`, so they stay in reach.
+- Put at most two facts into a cell. Give a third one, such as the time of the last run, a column of its own.
+- The texts always stand under each other in a table with a `wrap` column, with no declared `width`, with `tree` or with `select={{ mode: "row" }}`. The phone rows keep their form too.
 
 **The free width.** The column that opens the row takes the free width. All other columns keep the width you declare. These rules decide in every table, already in the first picture from the server:
 
@@ -489,7 +499,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 
 **Long tables.** `virtual={{ restoreKey }}` draws only the rows in view. `restoreKey`, `initialKey`, `paging` and `ref` work as in [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list).
 
-- Add `lines: 2` to `virtual` when the cells have two lines, and `initialKey` to open at one row.
+- Add `lines: 2` to `virtual` when cells have two texts, and `initialKey` to open at one row.
 - On the phone every row is 56 px high, and a longer line is cut. With `phoneRowHeight: "auto"` in `virtual` the lines wrap, and each row is as high as its text. A number, such as `phoneRowHeight: 76` for a third line, is the exact height of every row.
 - If the rows start with a person, set `loadingShape={{ lead: "avatar" }}`.
 - Content above the table, such as a summary, goes into the same `Pane` and scrolls away. The column headings and the current group stay in view.

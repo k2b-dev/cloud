@@ -87,7 +87,7 @@ const columns = (page: Page) =>
       const cells = [...table.querySelectorAll("tbody > tr:not(.k2-virtual-gap, [data-more])")].flatMap((row) => {
         const cell = row.children[index];
         if (!cell) return [];
-        return [...cell.querySelectorAll(":scope > .k2-cell-line")].map((line) => {
+        return [...cell.querySelectorAll(":scope > .k2-cell-line, :scope > .k2-cell-lead > .k2-cell-lines > .k2-cell-line")].map((line) => {
           const sign = line.querySelector(":scope > .k2-cell-sign")?.getBoundingClientRect();
           return {
             row: row.getAttribute("data-virtual-index") ?? String([...row.parentElement!.children].indexOf(row)),
@@ -395,3 +395,40 @@ for (const theme of ["light", "dark"] as const)
       expect(after.Live!.sign).toBe(after.Live!.ink);
     });
   });
+
+test("two texts of a cell keep the sign with the first one, beside and under each other", async () => {
+  for (const width of [1440, 600])
+    await withPage("pairs", { width }, async (page) => {
+      const cells = await page
+        .locator("tbody tr")
+        .first()
+        .evaluate((row) => {
+          const texts = (cell: Element) =>
+            [...cell.querySelectorAll(".k2-cell-line")].map((line) => {
+              const range = document.createRange();
+              range.selectNodeContents(
+                [...line.childNodes].findLast((node) => node.nodeType !== Node.COMMENT_NODE && node.textContent?.trim())!,
+              );
+              const head = cell.closest("table")!.querySelectorAll("thead th")[(cell as HTMLTableCellElement).cellIndex]!;
+              const start = head.getBoundingClientRect().left + parseFloat(getComputedStyle(head).paddingLeft);
+              const box = range.getBoundingClientRect();
+              const sign = line.querySelector(".k2-cell-sign")?.getBoundingClientRect();
+              return { left: box.left - start, right: box.right - start, top: box.top, sign: sign ? box.left - sign.right : null };
+            });
+          return { state: texts(row.children[1]!), amount: texts(row.children[2]!) };
+        });
+      for (const [first, second] of [cells.state, cells.amount] as const) {
+        expect(Math.abs(first!.sign! - 6), `${width} sign`).toBeLessThanOrEqual(0.5);
+        expect(second!.sign).toBeNull();
+      }
+      const [first, second] = cells.state;
+      expect(Math.abs(first!.left - 22), `${width} first ${first!.left}`).toBeLessThanOrEqual(0.5);
+      if (width === 1440) {
+        expect(second!.top, "beside").toBeLessThan(first!.top + 10);
+        expect(Math.abs(second!.left - first!.right - 8), `gap ${second!.left - first!.right}`).toBeLessThanOrEqual(0.5);
+        // in an end column the second text stands before the number, and before its sign
+        const [number, unit] = cells.amount;
+        expect(Math.abs(number!.left - unit!.right - 30), `end gap ${number!.left - unit!.right}`).toBeLessThanOrEqual(0.5);
+      } else expect(Math.abs(second!.left - 22), `under ${second!.left}`).toBeLessThanOrEqual(0.5);
+    });
+});
