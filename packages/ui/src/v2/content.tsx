@@ -59,7 +59,6 @@ import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
 import { Empty, type EmptyProps, HeldValue, type LoadingProps, LoadingRows, LoadingStatus, PlaceholderRows } from "./states";
 import { createTableColumns, PairGrip } from "./table-columns";
-import { OPEN_WIDTH } from "./table-distribution";
 import type { TableEditor } from "./table-draft";
 import { createTableEditing } from "./table-edit";
 import { hasEditor } from "./table-edit-field";
@@ -1613,7 +1612,7 @@ export type Column<T> = {
   avatar?: (row: T) => Person | undefined;
   /**
    * A column that people can make wider or narrower: its minimum and default in px; `{ fixed }`: one width, no line to
-   * drag. The column is exactly that wide; cut text never widens it. Without a width it is 184 px wide, and narrower
+   * drag. The column is exactly that wide; cut text never widens it. Without a width it is 200 px wide, and narrower
    * (down to 52 px) where the table has no room. The last column never gets narrower than 52 px.
    */
   width?: ColumnWidth;
@@ -3252,7 +3251,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (props.phone && layout()) return 660;
     if (!props.phone || grid() || !sized()) return undefined;
     const px = columns().reduce(
-      (sum, column) => sum + (column.from ? 0 : column.width ? columnPx(column.width) : OPEN_WIDTH.min),
+      (sum, column) => sum + (column.width && !column.from ? columnPx(column.width) : 0),
       actionWidth() + (props.menu ? ROW_MENU_PX : 0),
     );
     return px > 480 ? px : undefined;

@@ -9,6 +9,7 @@ import { cloudShellSheets } from "../../../../../../../scripts/fixtures/cloud-sh
 import { NAV_BASES, NAV_DELETING_BASES, SOURCE_HOURS_MAX_SOURCES } from "../../contracts";
 import { fixtureAdminBases, fixtureTargets } from "../admin/admin-fixtures";
 import { SOURCES_PAGE } from "../workspace/source-page";
+import { sqlCellText } from "../workspace/sql-result-columns";
 import { sqlTestLimits, sqlTestResult } from "../workspace/sql-test-fixtures";
 import {
   FIXTURE_NOW,
@@ -1058,6 +1059,24 @@ describe("Pulse on v2", () => {
         ],
         row: ["2026-11-25 09:00:00", "node_hwmon_temp_celsius", { host: "node-1" }, 41.5],
       },
+      {
+        columns: [
+          { name: "time", type: "DateTime('UTC')" },
+          { name: "dimensions", type: "JSON" },
+        ],
+        row: ["2026-11-25 09:00:00", { host: "node-1", device: "nvme0n1", region: "south", rack: "rack-12" }],
+      },
+      {
+        columns: [
+          { name: "a", type: "UInt64" },
+          { name: "b", type: "UInt64" },
+          { name: "c", type: "UInt64" },
+          { name: "d", type: "UInt64" },
+          { name: "e", type: "UInt64" },
+          { name: "last_seen", type: "DateTime('UTC')" },
+        ],
+        row: [1, 22, 3, 4, 5, "2026-11-25 09:00:00"],
+      },
     ];
     let shown = results[0]!;
     const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sql?sql=SELECT%201`, {
@@ -1070,7 +1089,7 @@ describe("Pulse on v2", () => {
       for (const result of results) {
         shown = result;
         await tab.getByRole("button", { name: "Ausführen" }).click();
-        const row = tab.locator('[data-k2-part="Table"] tbody tr').filter({ hasText: String(result.row[1]) });
+        const row = tab.locator('[data-k2-part="Table"] tbody tr').filter({ hasText: sqlCellText(result.row[1]) });
         await row.waitFor();
         await settled(tab);
         const cells = await row.evaluate((line) =>
@@ -1081,9 +1100,7 @@ describe("Pulse on v2", () => {
             ),
           })),
         );
-        expect(cells).toEqual(
-          result.row.map((value) => ({ text: typeof value === "object" ? JSON.stringify(value) : String(value), cut: false })),
-        );
+        expect(cells).toEqual(result.row.map((value) => ({ text: sqlCellText(value), cut: false })));
         await shoot(tab, `sql-values-${result.columns.length}-1440`);
       }
       expect(errors).toEqual([]);

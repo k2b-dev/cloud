@@ -173,7 +173,7 @@ Use `rowAction` for a shortcut such as an article preview. Give each button a la
 
 - People compare values down a column: amounts, dates, states.
 - They sort by a column, select many rows or group them.
-- On the phone it becomes two-line rows (`phone`). A table with `phone` takes those rows in any pane narrower than 480 px or than its columns' declared widths (with the rows' "…"), so it never scrolls sideways and cuts its last columns. A column without a declared width counts 52 px. A width that a person gave a column does not count, so a drag never turns the table into rows in the middle of the move; a large table (`select`, `sticky`) keeps scrolling sideways.
+- On the phone it becomes two-line rows (`phone`). A table with `phone` takes those rows in any pane narrower than 480 px or than its columns' declared widths (with the rows' "…"), so it never scrolls sideways and cuts its last columns. A width that a person gave a column does not count, so a drag never turns the table into rows in the middle of the move; a large table (`select`, `sticky`) keeps scrolling sideways.
 
 `Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a control border and a direction arrow. Supply the sign in the text. An app can set `--k2-amount-in` and `--k2-amount-out` on its scope to readable text colours; the badge derives a 10% tint from that ink on its neutral ground. Without those tokens the neutral colours stay. Supply theme-specific inks that keep at least 4.5:1 on the tint and surface; for example teal `#0f766e` in light / `#5eead4` in dark and violet `#6d28d9` / `#c4b5fd`.
 
@@ -448,7 +448,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 | All widths are `{ fixed }` | The first column. |
 | That column is hidden or leaves with `drop`, `from` or `below` | The same rules again, for the columns that stay. |
 
-- A column without a `width` is 184 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
+- A column without a `width` is 200 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
 - The last column is at least 52 px wide, also when you declare less, so its button can be pressed.
 - When all declared widths together need more room than the table has, the table scrolls sideways. With `createTableLayout`, columns without a saved width first shrink to their `min`.
 
