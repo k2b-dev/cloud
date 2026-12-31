@@ -65,24 +65,6 @@ export const forms: Record<string, { from: number; high?: 40 | 44; columns: Colu
   "without a width": { from: 240 + 200 + 160 + 80, columns: [name, person, day] },
   fixed: { from: 240 + 200 + 90 + 80, columns: [name, person, { ...day, width: { fixed: 90 } }] },
   marks: { from: 240 + 200 + 80, high: 44, columns: [{ ...name, mark }, person] },
-  // the link of the row holds a mark and the words
-  "a mark in the link": {
-    from: 240 + 200 + 80,
-    columns: [
-      {
-        ...name,
-        cell: (row) => ({
-          lines: [
-            <Inline>
-              <Mark icon="calendar" /> <Text>{row.name}</Text>
-            </Inline>,
-            row.code,
-          ],
-        }),
-      },
-      person,
-    ],
-  },
   groups: { from: 240 + 200 + 80, columns: [name, person], table: { group: (row) => ({ key: row.team, head: () => row.team }) } },
   boxes: {
     from: 44 + 240 + 200 + 80,
@@ -211,6 +193,26 @@ export function PairsFixture(props: PairsSnapshot) {
                 avatar: () => ({ name: "Mia Muster" }),
                 cell: (key) => ({ lines: [firsts[key]?.(), "Sales"] }),
               },
+            ]}
+          />
+        </Show>
+        <Show when={props.scene === "texts"}>
+          <Bookings
+            label="a mark in the link of the row"
+            rows={rows}
+            columns={[
+              {
+                ...name,
+                cell: (row) => ({
+                  lines: [
+                    <Inline>
+                      <Mark icon="calendar" /> <Text>{row.name}</Text>
+                    </Inline>,
+                    row.code,
+                  ],
+                }),
+              },
+              person,
             ]}
           />
         </Show>

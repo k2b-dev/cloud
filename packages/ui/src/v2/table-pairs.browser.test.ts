@@ -238,6 +238,18 @@ test("the second text stands 8 px after the first on its baseline, whatever the 
     expect((await texts(page, "texts", 2))[0]?.type).toBe("12px/16px rgb(141, 141, 152)");
   }));
 
+test("a mark and words inside the link of the row keep the height of the row and one baseline in all cells", () =>
+  withPage("texts", "hydrate", async (page) => {
+    await place(page, 1000);
+    const table = "a mark in the link of the row";
+    const rows = page.locator(`table[aria-label="${table}"] tbody > tr`);
+    expect(await rows.evaluateAll((all) => all.map((row) => row.getBoundingClientRect().height))).toEqual([40, 40, 40]);
+    const [names, people] = [await texts(page, table, 1), await texts(page, table, 2)];
+    for (const [row, { first, second }] of names.entries())
+      for (const text of [second, people[row]?.first])
+        expect({ row, level: Math.abs((text?.base ?? 0) - (first?.base ?? -1)) <= 0.5 }).toEqual({ row, level: true });
+  }));
+
 for (const dir of ["ltr", "rtl"] as const)
   test(`${dir}: numbers end on one edge, with the second text before them`, () =>
     withPage(
