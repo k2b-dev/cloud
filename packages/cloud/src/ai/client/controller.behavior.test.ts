@@ -783,6 +783,153 @@ const conversation = (id: string): AiConversation => ({
   updatedAt: "2026-07-11T00:00:00.000Z",
 });
 
+describe("AI controller text without a version", () => {
+  /** A server with one draft that takes a text only over the version it is based on. */
+  const setup = () => {
+    const current = conversation("Chat01");
+    const words = (text: string): AiConversationDraft["content"] => (text ? [{ type: "text", text }] : []);
+    let stored: AiConversationDraft = noDraft;
+    const store = (content: AiConversationDraft["content"]) => {
+      stored = { content, revision: stored.revision + 1, updatedAt: null };
+    };
+    const textOf = (content: AiConversationDraft["content"]) => content.map((part) => (part.type === "text" ? part.text : "")).join("");
+    const sent: string[] = [];
+    const conflict = () => Response.json({ code: "draft_conflict", message: "The text changed on another device." }, { status: 409 });
+    let slow: { asked: () => void; answer: Promise<void> } | undefined;
+    let busy: (() => void) | undefined;
+    globalThis.fetch = Object.assign(
+      async (request: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(request);
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+        if (path.endsWith("/draft") && init?.method === "PUT") {
+          const taken = body.expectedRevision === stored.revision;
+          if (taken) store(body.content);
+          const response = taken ? Response.json(stored) : conflict();
+          const held = slow;
+          slow = undefined;
+          held?.asked();
+          await held?.answer;
+          return response;
+        }
+        if (path.endsWith("/draft")) return Response.json(stored);
+        if (path.endsWith("/turns")) {
+          if (busy && !body.queue) {
+            busy();
+            return Response.json({ code: "queue_waiting", message: "Queued messages must be sent first." }, { status: 409 });
+          }
+          if (body.draftRevision !== stored.revision) return conflict();
+          sent.push(textOf(stored.content));
+          store([]);
+          return Response.json({ queued: true });
+        }
+        if (path.endsWith("/timeline")) return Response.json([]);
+        return Response.json({ conversation: current, messages: [], activeTurn: null });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    let dispose!: () => void;
+    const controller = createRoot((cleanup) => {
+      dispose = cleanup;
+      return createAiChatController({
+        baseUrl: "/api/ai",
+        initialConversationId: current.id,
+        initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
+        streamTransport: { subscribe: () => ({ close() {} }) },
+      });
+    });
+    return {
+      controller,
+      dispose,
+      conversationId: current.id,
+      sent,
+      stored: () => textOf(stored.content),
+      elsewhere: () => store(words("other device")),
+      /** The next save reaches the server at once; its answer waits for `release`. */
+      slowSave: () => {
+        const asked = Promise.withResolvers<void>();
+        const answer = Promise.withResolvers<void>();
+        slow = { asked: asked.resolve, answer: answer.promise };
+        return { asked: asked.promise, release: answer.resolve };
+      },
+      /** The chat has waiting messages, so it refuses a direct send. */
+      busy: (meanwhile: () => void) => {
+        busy = meanwhile;
+      },
+    };
+  };
+  const calls = ["saveDraft", "send", "queueMessage"] as const;
+
+  for (const call of calls) {
+    test(`${call} does not replace what another device stored while it waited for a slow save`, async () => {
+      const { controller, dispose, conversationId, sent, stored, elsewhere, slowSave } = setup();
+      try {
+        const save = slowSave();
+        const first = controller.saveDraft({ conversationId, message: "first" });
+        await save.asked;
+        const second = controller[call]({ conversationId, message: "first plus local words" });
+        elsewhere();
+        await controller.loadDraft(conversationId);
+        save.release();
+        expect(await first).not.toBeNull();
+        expect(await second).toBeFalsy();
+        expect(controller.draftSaveFailure(conversationId)).toBe("conflict");
+        expect({ stored: stored(), sent }).toEqual({ stored: "other device", sent: [] });
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${call} does not take over the version that the conflict of the save before it brought`, async () => {
+      const { controller, dispose, conversationId, sent, stored, elsewhere, slowSave } = setup();
+      try {
+        elsewhere();
+        const save = slowSave();
+        const first = controller.saveDraft({ conversationId, message: "first" });
+        await save.asked;
+        const second = controller[call]({ conversationId, message: "first plus local words" });
+        save.release();
+        expect(await first).toBeNull();
+        expect(await second).toBeFalsy();
+        expect(controller.draftSaveFailure(conversationId)).toBe("conflict");
+        expect({ stored: stored(), sent }).toEqual({ stored: "other device", sent: [] });
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${call} follows the page's own saves and sends without a conflict`, async () => {
+      const { controller, dispose, conversationId, sent, stored, slowSave } = setup();
+      try {
+        const save = slowSave();
+        const first = controller.saveDraft({ conversationId, message: "first" });
+        await save.asked;
+        const second = controller[call]({ conversationId, message: "first plus local words" });
+        const third = controller.saveDraft({ conversationId, message: "next" });
+        save.release();
+        expect(await first).not.toBeNull();
+        expect(await second).toBeTruthy();
+        expect(await third).not.toBeNull();
+        expect({ stored: stored(), sent }).toEqual({ stored: "next", sent: call === "saveDraft" ? [] : ["first plus local words"] });
+      } finally {
+        dispose();
+      }
+    });
+  }
+
+  for (const other of [false, true])
+    test(`a send into a chat that turns out to be busy ${other ? "does not replace what another device stored meanwhile" : "joins the queue"}`, async () => {
+      const { controller, dispose, conversationId, sent, stored, elsewhere, busy } = setup();
+      try {
+        busy(() => other && elsewhere());
+        expect(await controller.send({ conversationId, message: "mine" })).toBe(!other);
+        expect({ stored: stored(), sent }).toEqual(other ? { stored: "other device", sent: [] } : { stored: "", sent: ["mine"] });
+      } finally {
+        dispose();
+      }
+    });
+});
+
 describe("AI controller conversation transitions", () => {
   test.each(["queue_waiting", "CONFLICT", "quota_exhausted"])(
     "direct send queues only after the queue_waiting rejection (%s)",

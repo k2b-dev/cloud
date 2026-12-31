@@ -58,6 +58,7 @@ type ComposerDraftInput = {
   draftContent?: AiDraftContentPart[];
   /** Bind local content to the server draft it was actually based on. */
   conversationId?: string;
+  /** Without it, the text counts as based on the newest version that this page knew when it made the call. */
   expectedDraftRevision?: number;
   /**
    * This message is not the text in the input, such as "Continue" after a failed turn. It brings its content along, and
@@ -922,12 +923,25 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     ];
   };
 
+  /** The version that the page knows when it hands a text over. The text can wait long for its turn. */
+  const knownRevision = (input: ComposerDraftInput): number | undefined => {
+    const conversationId = input.conversationId ?? activeConversationId();
+    return conversationId ? drafts()[conversationId]?.revision : undefined;
+  };
+  /** The version a text goes out with. While it waited, only what this page wrote itself moved it on. */
+  const baseRevision = async (conversationId: string, known: number | undefined): Promise<number | undefined> => {
+    const own = ownRevisions.get(conversationId);
+    if (known !== undefined || own !== undefined) return Math.max(known ?? 0, own ?? 0);
+    return (drafts()[conversationId] ?? (await loadDraft(conversationId)))?.revision;
+  };
+
   const persistComposerDraft = async (
     input: ComposerDraftInput,
     conversationId: string | null,
+    known: number | undefined,
   ): Promise<{ conversationId: string; content: AiDraftContentPart[]; revision: number } | null> => {
     if (!conversationId || uncertainSubmissions()[conversationId] !== undefined) return null;
-    let base = input.expectedDraftRevision ?? (drafts()[conversationId] ?? (await loadDraft(conversationId)))?.revision;
+    let base = input.expectedDraftRevision ?? (await baseRevision(conversationId, known));
     // A file can take long, and the page can end meanwhile. So the words do not wait for it.
     if (base !== undefined && input.files?.length) {
       const words = await composerContent({ ...input, files: undefined }, conversationId);
@@ -973,10 +987,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   };
 
   /** What a send is made of: the text in the input, saved first and named by its version, or content that it brings along. */
-  const prepareSend = async (input: ComposerDraftInput, conversationId: string) => {
+  const prepareSend = async (input: ComposerDraftInput, conversationId: string, known: number | undefined) => {
     const key = input.sendKey ?? crypto.randomUUID();
     if (!input.besideDraft) {
-      const saved = await persistComposerDraft(input, conversationId);
+      const saved = await persistComposerDraft(input, conversationId, known);
       return saved && { key, content: saved.content, revision: saved.revision, body: { key, draftRevision: saved.revision } };
     }
     const content = await composerContent(input, conversationId);
@@ -999,8 +1013,9 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   };
 
   const saveDraft = (input: ComposerDraftInput) => {
+    const known = knownRevision(input);
     const targetConversation = input.conversationId ? Promise.resolve(input.conversationId) : ensureConversation();
-    return queueDraftOperation(async () => persistComposerDraft(input, await targetConversation));
+    return queueDraftOperation(async () => persistComposerDraft(input, await targetConversation, known));
   };
 
   const queuedAttempts = new Map<string, { key: string; files?: File[] }>();
@@ -1026,11 +1041,12 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         (previous.files ?? []).every((file, index) => file === input.files?.[index]);
       return same ? retrySubmission(conversationId).then((result) => result === "accepted") : Promise.resolve(false);
     }
+    const known = knownRevision(input);
     return queueDraftOperation(async () => {
       if (uncertainSubmissions()[conversationId] !== undefined) return false;
       let submitted: Awaited<ReturnType<typeof prepareSend>> = null;
       try {
-        submitted = await prepareSend(input, conversationId);
+        submitted = await prepareSend(input, conversationId, known);
         if (!submitted) return false;
         const body = JSON.stringify({
           ...submitted.body,
@@ -1067,6 +1083,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const send = (input: ComposerDraftInput & { model?: AiModelRequest }): Promise<boolean> => {
     if (!isComposerDraftSendable(input)) return Promise.resolve(false);
     const targetConversation = input.conversationId ? Promise.resolve(input.conversationId) : ensureConversation();
+    const known = knownRevision(input);
     let queueFallback: Parameters<typeof queueMessage>[0] | undefined;
     return queueDraftOperation(async () => {
       const conversationId = await targetConversation;
@@ -1117,7 +1134,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
 
       let submitted: Awaited<ReturnType<typeof prepareSend>> = null;
       try {
-        submitted = await prepareSend(input, conversationId);
+        submitted = await prepareSend(input, conversationId, known);
         if (!submitted) {
           clearPendingSend(conversationId);
           if (isActiveConversation(conversationId)) setRunStatusRaw("failed");
