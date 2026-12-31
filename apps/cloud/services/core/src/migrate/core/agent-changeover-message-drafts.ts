@@ -1,16 +1,6 @@
 import type { SQL } from "bun";
+import { decodeContainer } from "../../jsonb-container";
 import type { AgentChangeoverStep } from "./agent-changeover";
-
-/** A text that an old error stored as JSON in a string, or null when it is not a list of parts. */
-const partsOf = (text: string): string | null => {
-  try {
-    const parts: unknown = JSON.parse(text);
-    // PostgreSQL has no NUL in its texts.
-    return Array.isArray(parts) && !JSON.stringify(parts).includes("\\u0000") ? JSON.stringify(parts) : null;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * The text in the input of a chat becomes the draft of the person to whom the chat belongs, with its version and its time.
@@ -26,11 +16,13 @@ export const messageDraftsStep: AgentChangeoverStep = {
     // An older Core that writes into one of these chats waits for the end, and its trigger then finds the draft. The order
     // keeps two of them from waiting for each other.
     await tx`SELECT 1 FROM ai.conversations WHERE draft_revision > 0 OR draft_content <> '[]'::jsonb ORDER BY id FOR SHARE`;
+    // An old error stored some lists as JSON in a string. One that is no list, or that PostgreSQL refuses, becomes an empty
+    // draft and is counted, so no row stops the conversion. What goes in is the value that was read, never the old text.
     const strings = await tx<{ id: string; text: string }[]>`SELECT id, draft_content #>> '{}' AS text FROM ai.conversations
       WHERE jsonb_typeof(draft_content) = 'string'`;
     const readable = strings.flatMap(({ id, text }) => {
-      const parts = partsOf(text);
-      return parts ? [{ id, parts }] : [];
+      const parts = decodeContainer(text, "array");
+      return parts ? [{ id, parts: JSON.stringify(parts) }] : [];
     });
     const [numbers] = await tx<Record<string, number>[]>`
       WITH stored AS (

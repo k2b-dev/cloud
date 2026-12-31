@@ -110,6 +110,56 @@ databaseSuite()("the conversion gives the text of each chat to its person", () =
     expect(await drafts()).toEqual(expected);
   });
 
+  test("no stored row stops the conversion: each one is read, or becomes an empty draft and is counted", async () => {
+    const anna = await agents.addPerson();
+    const string = (value: unknown) => JSON.stringify(value);
+    /** What the database holds, and the draft that comes of it. */
+    const good: Array<{ stored: unknown; content: unknown }> = [
+      { stored: text("normal"), content: text("normal") },
+      { stored: string(text("whole \u{1F600} and typed \\u0000 \\\\ud83d")), content: text("whole \u{1F600} and typed \\u0000 \\\\ud83d") },
+      { stored: '[{"type":"text","text":"too large","n":1e999999}]', content: [{ type: "text", text: "too large", n: null }] },
+    ];
+    // Broken off, no JSON, no list, or with a character that PostgreSQL refuses: half of an emoji, or a NUL.
+    const broken: unknown[] = ["", "[broken", "no JSON", "null", '{"type":"text"}', { type: "text" }, null, 7];
+    for (const part of ["\ud83d start", "in \ude00 between", "end \ud83d", "a\0b"]) broken.push(string(text(part)));
+    broken.push(string([{ type: "text", text: "key", "\ud83d": 1 }]));
+    // Random texts of all that is special in JSON, whole and cut off somewhere. The seed is fixed.
+    const pieces = ["\ud83d", "\ude00", "\u{1F600}", "\0", "\\", "u0000", "ud83d", '"', "\n", "\u0001", "\ufffd", "ü", " word ", "[", "}"];
+    let state = 7322;
+    const below = (limit: number) => {
+      state = (state * 48271) % 2147483647;
+      return state % limit;
+    };
+    for (let row = 0; row < 80; row++) {
+      const words = Array.from({ length: 1 + below(6) }, () => pieces[below(pieces.length)]).join("");
+      const stored = string(text(words));
+      if (words.isWellFormed() && !words.includes("\0")) good.push({ stored, content: text(words) });
+      else broken.push(stored);
+      broken.push(stored.slice(0, below(stored.length)).toWellFormed());
+    }
+    // Both kinds are among the random ones.
+    expect(good.length).toBeGreaterThan(20);
+    expect(broken.length).toBeGreaterThan(110);
+
+    const expected: unknown[] = [];
+    for (const { stored, content } of [...good, ...broken.map((stored) => ({ stored, content: [] }))]) {
+      const chat = await addChat({ user: anna }, { content: stored, revision: 1 });
+      expected.push({ chat, person: anna, content, revision: 1, at: SAVED });
+    }
+    const before = await oldColumns();
+    const [line] = await convert();
+    expect(line).toContain(` drafts ${expected.length}, of them empty ${broken.length},`);
+    expect(line).toEndWith(` unreadable, now empty ${broken.length}`);
+    const converted = await drafts();
+    expect(converted).toHaveLength(expected.length);
+    expect(converted).toEqual(expect.arrayContaining(expected));
+    expect(await oldColumns()).toEqual(before);
+
+    expect(await convert()).toEqual([]);
+    expect(await sql.begin((tx) => messageDraftsStep.run(tx))).toMatchObject({ drafts: 0 });
+    expect(await drafts()).toEqual(converted);
+  }, 30_000);
+
   test("a text that is newer than the conversion stays, whoever wrote it", async () => {
     const anna = await agents.addPerson();
     const chat = await addChat({ user: anna }, { content: text("old"), revision: 4 });
