@@ -412,6 +412,21 @@ test("a short final page keeps the bottom visible when a focused row stays above
   });
 });
 
+// All rows fit as estimated and no longer as drawn: the view was at the start and at the end in one.
+test("a table at its start stays there when its rows stand taller than estimated", async () => {
+  await withPage({ mode: "table", lines: 2, initial: 10, total: 10 }, async (page) => {
+    const viewport = scroller(page, true);
+    expect(await viewport.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+    await page.addStyleTag({ content: ".k2-table tr[data-virtual-index] > td { height: 160px !important }" });
+    // another height of the window measures the rows again
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: size.width, height: size.height - 20 });
+    await settled(page);
+    expect(await viewport.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    expect(await viewport.evaluate((el) => el.scrollTop)).toBe(0);
+  });
+});
+
 // An app that draws its own rows (57 px, `rowHeight`) gives its loading rows the same shape (`loadingRow`): they stand
 // on the rows' edge, at the rows' height.
 test("virtual loadingRow: the end draws the app's loading rows with the edge and the height of a real row", async () => {
