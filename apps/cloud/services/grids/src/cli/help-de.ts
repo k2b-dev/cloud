@@ -44,8 +44,8 @@ export const GRIDS_CLI_HELP_DE: Readonly<Record<string, string>> = {
   "Also show grants of service accounts that belong to an object or an app, such as API keys.":
     "Auch Zugriffe von Dienstkonten anzeigen, die zu einem Objekt oder einer App gehören, etwa von API-Schlüsseln.",
   "Grant direct base access": "Direkten Zugriff auf die Base vergeben",
-  "Creates a new direct grant. If the principal already has a direct grant, use `access set` to update it idempotently. Only you can add your own service account, where you manage access yourself, and it never gets `admin`.":
-    "Legt einen neuen direkten Zugriff an. Hat der Prinzipal schon einen direkten Zugriff, ändert `access set` ihn idempotent. Dein eigenes Dienstkonto kannst nur du hinzufügen, und zwar dort, wo du den Zugriff selbst verwaltest. `admin` bekommt es nie.",
+  "Creates a new direct grant. Only you can add your own service account, where you manage access yourself, and it never gets `admin`; if its grant is paused, it counts again. If the principal already has a direct grant that counts, use `access set` to update it idempotently: an app can refuse a second one with 409.":
+    "Legt einen neuen direkten Zugriff an. Dein eigenes Dienstkonto kannst nur du hinzufügen, und zwar dort, wo du den Zugriff selbst verwaltest. `admin` bekommt es nie. Ruht sein Zugriff, gilt er wieder. Hat der Prinzipal schon einen direkten Zugriff, der gilt, ändert `access set` ihn idempotent: Eine App kann einen zweiten mit 409 ablehnen.",
   "User id, uid, email, or exact display name": "Benutzer-ID, UID, E-Mail oder exakter Anzeigename",
   "Group id, exact identifier or display label": "Gruppen-ID, exakter Bezeichner oder Anzeigename",
   "Service account ID, exact name (your own accounts too), or Code handle in this target":
@@ -53,8 +53,8 @@ export const GRIDS_CLI_HELP_DE: Readonly<Record<string, string>> = {
   "Signed-in users, including guests": "Angemeldete Benutzer, auch Gäste",
   "Permission to grant. Allowed: read, write, admin": "Zu vergebendes Recht. Erlaubt: read, write, admin",
   "Create or update direct base access": "Direkten Zugriff auf die Base anlegen oder ändern",
-  "Idempotent agent-friendly command: with --access-id it patches that entry; otherwise it resolves the principal, updates an existing direct grant, or creates one. If the entry of your own service account is paused and you manage access again, it counts again.":
-    "Idempotenter Befehl für Agenten: Mit --access-id ändert er diesen Eintrag; sonst löst er den Prinzipal auf, ändert dessen direkten Zugriff oder legt einen an. Ist der Eintrag deines eigenen Dienstkontos pausiert und verwaltest du den Zugriff wieder, zählt er wieder.",
+  "Idempotent agent-friendly command: with --access-id it patches that entry; otherwise it resolves the principal, updates an existing direct grant, or creates one. A paused grant of your own service account is granted again, as with `access grant`. With --access-id, everybody else only changes its level, and it stays paused.":
+    "Idempotenter Befehl für Agenten: Mit --access-id ändert er diesen Eintrag; sonst löst er den Prinzipal auf, ändert dessen direkten Zugriff oder legt einen an. Einen ruhenden Zugriff deines eigenen Dienstkontos vergibt er neu, wie `access grant`. Alle anderen ändern mit --access-id nur seine Stufe, und er ruht weiter.",
   "Access entry id from `access list`": "ID des Zugriffseintrags aus `access list`",
   "Permission to set. Allowed: read, write, admin": "Zu setzendes Recht. Erlaubt: read, write, admin",
   "Revoke direct base access": "Direkten Zugriff auf die Base entziehen",

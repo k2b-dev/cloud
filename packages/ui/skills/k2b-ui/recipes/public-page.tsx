@@ -188,8 +188,9 @@ const programme = (events: Listed[], kiosk = false) => (
         ),
       },
       {
-        // the meter and, for the exceptions, their chip: title and seats share the room the host leaves
+        // the meter and, for the exceptions, their chip; the title takes the room the others leave
         title: "Seats",
+        width: { fixed: 360 },
         cell: (event) => (
           <Inline>
             <Progress

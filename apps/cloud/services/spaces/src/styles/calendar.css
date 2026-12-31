@@ -1,5 +1,5 @@
-/* The calendar of a Space: the line above it, the calendar, and below a day the tasks it has no place for. The calendar
-   itself (`TimeCalendar` of @k2b/ui) brings its own look. */
+/* The calendar of a Space: a line above it while that has something to say, the calendar, and below a day the tasks it has
+   no place for. The calendar itself (`TimeCalendar` of @k2b/ui) brings its own look. */
 .sp-cal {
   container: sp-cal / inline-size;
   display: flex;
@@ -12,18 +12,15 @@
   flex: 1;
 }
 
-/* What the line holds changes with the filter and the days, so its height never does. */
+/* One line of 44 px. What has no room in it goes on below. */
 .sp-cal-line {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 20px;
-}
-.sp-cal-line-end {
-  flex: none;
-  margin-left: auto;
+  gap: 6px 8px;
+  min-height: 44px;
+  padding: 8px 20px;
 }
 .sp-cal-status {
   min-width: 0;
@@ -63,7 +60,7 @@
 }
 @container sp-cal (max-width: 559px) {
   .sp-cal-line {
-    padding: 0 12px;
+    padding: 8px 16px;
   }
   /* A phone shows no day, so there is none these tasks could be planned into. */
   .sp-cal > .sp-tray {

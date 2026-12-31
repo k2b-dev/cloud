@@ -750,7 +750,8 @@ Principal flags also include `--group`, `--service-account`, and
 `read` or `admin` only at the API boundary. List and mutation output retain
 those stored levels. The signed-in audience may receive only `use`; public
 grants are unsupported. `set` updates an existing direct grant or creates one;
-`grant` rejects duplicates. Revocation requires `--yes`.
+`grant` refuses a second grant when the first one counts. For the owner of the
+account, both renew a grant at rest, also `set --access-id`. Revocation requires `--yes`.
 
 The helper calls `/_cloud/app-access/:appId`, follows the ordinary management
 redirect to the owning application, and never selects administrator repair.

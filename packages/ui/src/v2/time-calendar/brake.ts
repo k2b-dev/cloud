@@ -1,7 +1,7 @@
 import type { Clock } from "./clock";
 
-/** Px that a browser rounds away are no movement. */
-const ROUNDED = 1;
+/** A browser rounds a place by less than this. A whole px is a movement: a roll often ends with a single one. */
+export const ROUNDED = 1;
 /*
  * While the page hangs the browser scrolls on. It hears of the brake only with the next frame, and so does the page of what
  * has scrolled. So the waits for the browser begin with a frame, and one that says that nothing scrolls any more ends with

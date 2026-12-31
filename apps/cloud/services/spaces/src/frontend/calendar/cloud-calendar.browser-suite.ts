@@ -301,19 +301,30 @@ const readAround = async (page: Page) => {
     quiet = requests.length > 0 && waiting === 0 ? quiet + 1 : 0;
   }
 };
-/** An entry of the picture, not of the days beside it that stand ready. */
+/**
+ * An entry of the picture, not of the days beside it that stand ready. It is named by its id and its day and never by its
+ * number among the matches: the days beside the picture are read in and drawn at any time, and the same number then means
+ * the meeting of another week, to which a click scrolls the calendar.
+ */
 const onScreen = async (page: Page, name: RegExp) => {
   await settled(page);
-  const matches = page.locator(`${AREA} [data-entry]`).filter({ hasText: name });
   const area = await page.locator(AREA).boundingBox();
   if (!area) throw new Error("No calendar on screen");
-  for (let index = 0; index < (await matches.count()); index++) {
-    const rect = await matches.nth(index).boundingBox();
-    const middle = rect && { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-    if (middle && middle.x > area.x && middle.x < area.x + area.width && middle.y > area.y && middle.y < area.y + area.height)
-      return matches.nth(index);
-  }
-  throw new Error(`No ${name} on screen`);
+  const found = await page
+    .locator(`${AREA} [data-entry]`)
+    .filter({ hasText: name })
+    .evaluateAll((entries, area) => {
+      const shown = entries.find((entry) => {
+        const { x, y, width, height } = entry.getBoundingClientRect();
+        const [across, down] = [x + width / 2, y + height / 2];
+        return across > area.x && across < area.x + area.width && down > area.y && down < area.y + area.height;
+      });
+      return shown && { id: shown.getAttribute("data-entry"), day: shown.closest("[data-day]")?.getAttribute("data-day") };
+    }, area);
+  if (!found) throw new Error(`No ${name} on screen`);
+  // The list has no element for a day around its entries.
+  const day = found.day ? `[data-day="${found.day}"] ` : "";
+  return page.locator(`${AREA} ${day}[data-entry=${JSON.stringify(found.id)}]`).filter({ visible: true });
 };
 /** The details of an entry: a click opens its small card, and "Open" there the dialog. */
 const openEntry = async (page: Page, name: RegExp) => {
@@ -879,6 +890,27 @@ describe("calendar of all Spaces and apps", () => {
     }
   }, 60_000);
 
+  test("an entry of the picture stays the one that was found when the weeks beside it are read in", async () => {
+    const { gate, release } = heldReads();
+    const { page, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "de", gate });
+    try {
+      const title = await page.locator(`${HEAD} h2`).innerText();
+      const meetings = page.locator(`${AREA} [data-entry]`).filter({ hasText: "Team meeting" });
+      const meeting = await onScreen(page, /Team meeting/);
+      expect(await meetings.count()).toBe(1);
+      release();
+      // The same meeting a week before stands before this one in the page, outside of the picture.
+      await page.locator(`${AREA} [data-day="2026-10-20"] [data-entry]`).filter({ hasText: "Team meeting" }).waitFor({ state: "attached" });
+      await meeting.click();
+      expect(await page.locator(CARD).textContent()).toContain("27. Oktober");
+      expect(await page.locator(`${HEAD} h2`).innerText()).toBe(title);
+      await onScreen(page, /Forklift inspection/);
+    } finally {
+      release();
+      await close();
+    }
+  }, 60_000);
+
   test("an event opens its details beside it, with its series, place, source, and a link into its app", async () => {
     const { page, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "de" });
     try {
@@ -887,7 +919,7 @@ describe("calendar of all Spaces and apps", () => {
       expect(await dialog.locator("h2").textContent()).toContain("Team meeting");
       expect(await dialog.textContent()).toContain("Meetings");
       expect(await dialog.textContent()).toContain("Room Elbe");
-      expect(await dialog.textContent()).toMatch(/Dienstag/);
+      expect(await dialog.textContent()).toContain("Dienstag, 27. Oktober");
       await shoot(page, "03-detail-de");
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });

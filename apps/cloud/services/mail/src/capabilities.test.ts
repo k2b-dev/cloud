@@ -1987,7 +1987,7 @@ describe("mail capabilities", () => {
     spyOn(collaboration, "listEligibleAssignees").mockResolvedValue([
       { id: userId, uid: "ada", displayName: "Ada", avatarHash: null, permission: "write", scope: "mailbox", source: { type: "direct" } },
     ]);
-    spyOn(collaboration, "listAssigneeCollaborators").mockResolvedValue([{ id: userId, uid: "ada", displayName: "Ada", avatarHash: null }]);
+    spyOn(collaboration, "listAssignmentPeople").mockResolvedValue([{ id: userId, uid: "ada", displayName: "Ada", avatarHash: null }]);
     for (const mode of ["add", "remove", "replace"] as const) {
       const input = { conversationId, assigneeUserIds: [userId], mode };
       expect(mailCapabilities.actions["conversation.assign"].input.safeParse(input).success).toBeTrue();
@@ -2460,7 +2460,10 @@ describe("mail capabilities", () => {
     spyOn(conversationAssignments, "updateConversationCollaboration").mockResolvedValue({ ok: true, data: collaborationFixture } as never);
     spyOn(conversationAssignments, "assignConversation").mockResolvedValue({
       ok: true,
-      data: { ...collaborationFixture, assignees: [...collaborationFixture.assignees] },
+      data: {
+        collaboration: { ...collaborationFixture, assignees: [...collaborationFixture.assignees] },
+        people: [...collaborationFixture.assignees],
+      },
     });
     spyOn(collaboration, "applyConversationCompletions").mockResolvedValue({
       ok: true,
@@ -3237,7 +3240,7 @@ describe("mail capabilities", () => {
     );
     expect(reviewed).toMatchObject({ ok: false, error: { code: "BAD_INPUT", status: 400 } });
     if (reviewed.ok) throw new Error("Expected assignment review rejection");
-    expect(reviewed.error.message).toContain("Zuständige müssen aktive Benutzer");
+    expect(reviewed.error.message).toContain("Zuständige müssen aktive Personen oder Dienstkonten");
     // the action itself marks its German rejection as localized (`localizedRejection`), so the localizer keeps it
     expect(reviewed.error).toMatchObject({ localized: true });
     spyOn(conversationAssignments, "assignConversation").mockResolvedValue(

@@ -1,4 +1,5 @@
-// The query in the update notes that finds the accounts whose object is gone or in the trash. No application can take them over.
+// The query in the update notes that finds the accounts whose object is gone or in the trash. Their keys end when their
+// application takes over its accounts.
 
 import { afterAll, expect, test } from "bun:test";
 import { sql } from "../../../packages/cloud/src/runtime/clients";

@@ -169,7 +169,7 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
                   },
                   {
                     title: t().requests,
-                    width: { min: 90, default: 110 },
+                    width: { min: 90, default: 104 },
                     align: "end",
                     sort: sortHref("requests"),
                     cell: (row) => row.requests,
@@ -191,7 +191,7 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
                   },
                   {
                     title: t().slow,
-                    width: { min: 80, default: 90 },
+                    width: { min: 80, default: 96 },
                     align: "end",
                     sort: sortHref("slow"),
                     cell: (row) => (row.hasSlow ? <Text tone="warn">{row.slow}</Text> : row.slow),
