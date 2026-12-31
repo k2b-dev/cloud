@@ -12,6 +12,8 @@ import type { OAuthScope } from "../../../apps/cloud/services/oauth/src/contract
 import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
 import * as clients from "../../../apps/cloud/services/oauth/src/service/clients";
 import * as refreshTokens from "../../../apps/cloud/services/oauth/src/service/refresh-tokens";
+import { prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test-fixture";
+import adminAgentsRoutes from "../../../packages/cloud/src/api/admin-agents";
 import coreSettingsRoutes from "../../../packages/cloud/src/api/admin-core-settings";
 import identityRoutes from "../../../packages/cloud/src/api/admin-identity";
 import { AI_INFERENCE_SCOPE } from "../../../packages/cloud/src/contracts/shared";
@@ -48,96 +50,128 @@ const expected = {
     saveSecuritySetting: 204,
     createLoginToken: 200,
     regenerateClientSecret: 200,
+    listUnmanagedAgents: 200,
+    addAgentManager: 200,
   },
   "cld OAuth token of an admin": {
     createServiceAccount: 201,
     saveSecuritySetting: 204,
     createLoginToken: 200,
     regenerateClientSecret: 200,
+    listUnmanagedAgents: 200,
+    addAgentManager: 200,
   },
   "read-only cld OAuth token of an admin": {
     createServiceAccount: 403,
     saveSecuritySetting: 403,
     createLoginToken: 403,
     regenerateClientSecret: 403,
+    listUnmanagedAgents: 200,
+    addAgentManager: 403,
   },
   "personal API key of an admin": {
     createServiceAccount: 201,
     saveSecuritySetting: 204,
     createLoginToken: 200,
     regenerateClientSecret: 200,
+    listUnmanagedAgents: 200,
+    addAgentManager: 200,
   },
   "mobile-app session of an admin": {
     createServiceAccount: 403,
     saveSecuritySetting: 403,
     createLoginToken: 403,
     regenerateClientSecret: 403,
+    listUnmanagedAgents: 403,
+    addAgentManager: 403,
   },
   "resource-bound API key": {
     createServiceAccount: 403,
     saveSecuritySetting: 403,
     createLoginToken: 403,
     regenerateClientSecret: 403,
+    listUnmanagedAgents: 403,
+    addAgentManager: 403,
   },
   "standalone service-account API key": {
     createServiceAccount: 403,
     saveSecuritySetting: 403,
     createLoginToken: 403,
     regenerateClientSecret: 403,
+    listUnmanagedAgents: 403,
+    addAgentManager: 403,
   },
   "client-credentials OAuth token of a standalone service account": {
     createServiceAccount: 403,
     saveSecuritySetting: 403,
     createLoginToken: 403,
     regenerateClientSecret: 403,
+    listUnmanagedAgents: 403,
+    addAgentManager: 403,
   },
   "personal API key of an expired admin": {
     createServiceAccount: 401,
     saveSecuritySetting: 401,
     createLoginToken: 401,
     regenerateClientSecret: 401,
+    listUnmanagedAgents: 401,
+    addAgentManager: 401,
   },
   "cld OAuth token of an expired admin": {
     createServiceAccount: 401,
     saveSecuritySetting: 401,
     createLoginToken: 401,
     regenerateClientSecret: 401,
+    listUnmanagedAgents: 401,
+    addAgentManager: 401,
   },
   "app workload key": {
     createServiceAccount: 401,
     saveSecuritySetting: 401,
     createLoginToken: 401,
     regenerateClientSecret: 401,
+    listUnmanagedAgents: 401,
+    addAgentManager: 401,
   },
   "models-only personal API key of an admin": {
     createServiceAccount: 401,
     saveSecuritySetting: 401,
     createLoginToken: 401,
     regenerateClientSecret: 401,
+    listUnmanagedAgents: 401,
+    addAgentManager: 401,
   },
   "invocation credential of an admin": {
     createServiceAccount: 401,
     saveSecuritySetting: 401,
     createLoginToken: 401,
     regenerateClientSecret: 401,
+    listUnmanagedAgents: 401,
+    addAgentManager: 401,
   },
   "mandate-backed invocation of an admin": {
     createServiceAccount: 401,
     saveSecuritySetting: 401,
     createLoginToken: 401,
     regenerateClientSecret: 401,
+    listUnmanagedAgents: 401,
+    addAgentManager: 401,
   },
   "no credential": {
     createServiceAccount: 401,
     saveSecuritySetting: 401,
     createLoginToken: 401,
     regenerateClientSecret: 401,
+    listUnmanagedAgents: 401,
+    addAgentManager: 401,
   },
   "web session of a non-admin": {
     createServiceAccount: 403,
     saveSecuritySetting: 403,
     createLoginToken: 403,
     regenerateClientSecret: 403,
+    listUnmanagedAgents: 403,
+    addAgentManager: 403,
   },
 };
 
@@ -155,6 +189,7 @@ suite("Admin credential matrix", () => {
   let settingValue: number;
   let clientId: string;
   const loginTokens: string[] = [];
+  const agents = prepareAgents();
   const credentials = new Map<string, (appId: string) => Promise<Headers>>();
 
   const bearer = (token: string) => async () => new Headers({ authorization: `Bearer ${token}` });
@@ -365,6 +400,11 @@ suite("Admin credential matrix", () => {
   afterAll(async () => {
     const errors: unknown[] = [];
     try {
+      await agents.cleanUp();
+    } catch (error) {
+      errors.push(error);
+    }
+    try {
       for (const token of loginTokens) await redis.del(`email-login:${createHash("sha256").update(token).digest("hex")}`);
     } catch (error) {
       errors.push(error);
@@ -458,12 +498,21 @@ suite("Admin credential matrix", () => {
       }
       // POST /api/oauth/admin/clients/:id/regenerate-secret
       const regenerated = await request("oauth", oauthAdminRoutes.request, `/${clientId}/regenerate-secret`, "POST");
+      // GET /api/admin/core/agents/unmanaged and POST /api/admin/core/agents/:id/managers
+      const agent = await agents.addTeam();
+      const listed = await request("core", adminAgentsRoutes.request, "/unmanaged", "GET");
+      const managed = await request("core", adminAgentsRoutes.request, `/${agent.shortId}/managers`, "POST", { userId: targetId });
+      const managers = await sql`SELECT 1 FROM ai.agent_access WHERE agent_id = ${agent.id}::uuid`;
+      const kept = await sql`SELECT 1 FROM audit.events WHERE action = 'agent.manager.add' AND target_id = ${agent.shortId}`;
       expect({
         createServiceAccount: created.status,
         saveSecuritySetting: saved.status,
         createLoginToken: login.status,
         regenerateClientSecret: regenerated.status,
+        listUnmanagedAgents: listed.status,
+        addAgentManager: managed.status,
       }).toEqual(statuses);
+      expect([managers.length, kept.length]).toEqual(statuses.addAgentManager === 200 ? [1, 1] : [0, 0]);
       expect(createdAccounts).toHaveLength(statuses.createServiceAccount === 201 ? 1 : 0);
       if (statuses.saveSecuritySetting === 204) {
         if (!settingAfter) throw new Error("Successful settings save did not write a row");

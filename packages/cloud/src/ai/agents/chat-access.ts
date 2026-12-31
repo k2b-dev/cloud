@@ -51,7 +51,7 @@ type ChatCase = ChatAccess & { holds: SQLQuery };
 type KindFacts = (typeof AGENT_KINDS)[AgentKind];
 
 /** Null when nobody is signed in, and when the acting account and the rights of the request contradict each other. */
-const askerOf = (authority: RequestAuthority | null): Asker | null => {
+export const askerOf = (authority: RequestAuthority | null): Asker | null => {
   if (!authority) return null;
   const { actor, accessSubject: subject } = authority;
   if (actor.kind === "user") {
@@ -73,7 +73,7 @@ const personCounts = (userId: SQLQuery) => sql`(NOT ${accountLockedSql(userId)} 
  * The accounts behind the request still count now. A sign-in checks this too, but a stream, a queue or a transaction can
  * outlive it.
  */
-const askerCounts = ({ subject, actingAccountId }: Asker): SQLQuery => {
+export const askerCounts = ({ subject, actingAccountId }: Asker): SQLQuery => {
   if (subject.type === "service_account")
     return sql`EXISTS (SELECT 1 FROM auth.service_accounts asking WHERE asking.id = ${subject.serviceAccountId}::uuid
       AND asking.status = 'active' AND asking.account_access = 'own'
@@ -84,7 +84,7 @@ const askerCounts = ({ subject, actingAccountId }: Asker): SQLQuery => {
     AND asking.status = 'active' AND asking.account_access = 'owner' AND asking.owned_by_user_id = ${subject.userId}::uuid))`;
 };
 
-const isOfKind = (facts: KindFacts) =>
+export const isOfKind = (facts: KindFacts) =>
   sql`((agent.owner_user_id IS NOT NULL) = ${facts.owned} AND agent.private_chats = ${facts.privateChats})`;
 
 const grantColumns = (): AccessPrincipalColumns & { permission: SQLQuery } => ({
@@ -98,7 +98,7 @@ const grantColumns = (): AccessPrincipalColumns & { permission: SQLQuery } => ({
 });
 
 /** The agents of a kind at which the subject has one of the levels. A public entry never counts. */
-const agentsWithGrant = (subject: AccessSubject, facts: KindFacts, levels: readonly AgentAccessLevel[]) => {
+export const agentsWithGrant = (subject: AccessSubject, facts: KindFacts, levels: readonly AgentAccessLevel[]) => {
   const grant = { subject, columns: grantColumns() };
   return sql`ARRAY(SELECT agent.id FROM ai.agents agent
     JOIN ai.agent_access entry ON entry.agent_id = agent.id

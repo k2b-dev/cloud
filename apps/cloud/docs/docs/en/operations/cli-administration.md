@@ -5,7 +5,7 @@ section: Operations
 order: 1166
 description: Read administrator diagnostics, configure settings, and approve dangerous actions through cld.
 tags: [cli, administration, security, operations]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Administer Cloud through the CLI
@@ -117,6 +117,23 @@ The new named JSON setters use `--from <file|-> --yes`; Assistant uses
 AI model/quota, OAuth client, app key/domain and account commands continue
 to use their documented input flags. Configuration changes are audited
 without recording submitted secret values.
+
+## Give an agent a manager again
+
+Shared agents go on when people leave. If no person who can sign in has "Manage" at an agent any
+more, directly or through a group, nobody can change it. An administrator then gives one person
+"Manage":
+
+```bash
+cld admin agents list --unmanaged
+cld admin agents add-manager <agent-id> --user <person> --yes
+```
+
+The list shows the name, the ID and the kind of each agent, and nothing of its chats,
+instructions or grants. Somebody who is locked or has expired does not count as a manager.
+`add-manager` works only while nobody manages the agent. Otherwise it answers that the agent
+has managers and that one of them can add somebody. You can name yourself. Each use leaves the
+entry `agent.manager.add` in the audit log, with the administrator, the person and the agent.
 
 ## Approve a dangerous action
 

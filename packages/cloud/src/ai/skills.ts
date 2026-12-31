@@ -1,6 +1,6 @@
 import type { SQL, SQLQuery } from "bun";
 import { listApps } from "../_internal/registry";
-import { AuthenticatedPrincipalSchema, type ServiceAccountKind } from "../contracts/shared";
+import { AuthenticatedPrincipalSchema } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
 import {
@@ -19,6 +19,7 @@ import { authorizedId, createPermissionContext, defineFactLoader, defineRule } f
 import { evaluateAppAccess, usableAppIds } from "../services/app-access";
 import { logger } from "../services/logging";
 import { toPgTextArray, toPgUuidArray } from "../services/postgres";
+import { type AiAccessEntry, linkAccess, linkedAccessId, listAccessEntries } from "./access-entries";
 import { mountAiSkillFilePath } from "./file-mount";
 import {
   AiAccessRefusedError,
@@ -75,17 +76,7 @@ export type AiSkill = AiSkillSummary & {
   references: AiSkillReference[];
 };
 
-export type AiSkillAccess = {
-  id: string;
-  shortId: string;
-  principal: Principal;
-  permission: AiSkillPermission;
-  displayName?: string;
-  avatarHash?: string | null;
-  /** Kind of a `service_account` principal, including manager eligibility. */
-  serviceAccountKind?: ServiceAccountKind;
-  createdAt: string;
-};
+export type AiSkillAccess = AiAccessEntry<AiSkillPermission>;
 
 export type AiSkillAdminListItem = {
   revision: number;
@@ -136,19 +127,6 @@ export type SkillRow = {
   revision: number;
   created_at: Date | string;
   updated_at: Date | string;
-};
-
-type SkillAccessRow = {
-  short_id: string;
-  user_id: string | null;
-  group_id: string | null;
-  service_account_id: string | null;
-  authenticated_only: boolean;
-  permission: AiSkillPermission;
-  created_at: Date | string;
-  display_name: string | null;
-  avatar_hash: string | null;
-  service_account_kind: ServiceAccountKind | null;
 };
 
 type SkillSummaryRow = Pick<SkillRow, "id" | "short_id" | "name" | "description" | "revision" | "created_at" | "updated_at"> & {
@@ -440,40 +418,8 @@ const requireSkill = async (
   return row ? toSkill(row, subject, db, roles, required) : null;
 };
 
-// Transaction callers need grant state only; presentation may use other connections and registry I/O.
-const listSkillAccess = async (skillId: string, db: SQL = sql): Promise<AiSkillAccess[]> => {
-  const rows = await db<SkillAccessRow[]>`
-    SELECT skill_access.short_id, access.user_id, access.group_id, access.service_account_id, access.authenticated_only,
-           access.permission, access.created_at,
-           COALESCE(NULLIF(users.display_name, ''), users.uid, groups.name) AS display_name,
-           users.avatar_hash, service_accounts.kind AS service_account_kind
-    FROM ai.skill_access skill_access
-    JOIN auth.access access ON access.id = skill_access.access_id
-    LEFT JOIN auth.users users ON users.id = access.user_id
-    LEFT JOIN auth.groups groups ON groups.id = access.group_id
-    LEFT JOIN auth.service_accounts service_accounts ON service_accounts.id = access.service_account_id
-    WHERE skill_access.skill_id = ${skillId}::uuid
-    ORDER BY access.created_at, access.id
-  `;
-  return rows.map((row) => ({
-    id: row.short_id,
-    shortId: row.short_id,
-    principal: row.user_id
-      ? { type: "user", userId: row.user_id }
-      : row.group_id
-        ? { type: "group", groupId: row.group_id }
-        : row.service_account_id
-          ? { type: "service_account", serviceAccountId: row.service_account_id }
-          : row.authenticated_only
-            ? { type: "authenticated" }
-            : { type: "public" },
-    permission: row.permission,
-    displayName: row.display_name ?? undefined,
-    ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
-    serviceAccountKind: row.service_account_kind ?? undefined,
-    createdAt: iso(row.created_at),
-  }));
-};
+const listSkillAccess = (skillId: string, db: SQL = sql): Promise<AiSkillAccess[]> =>
+  listAccessEntries<AiSkillPermission>("skill", skillId, db);
 
 export const createSkillAccess = async (
   skillId: string,
@@ -485,13 +431,7 @@ export const createSkillAccess = async (
   if (!created.ok) throw new AiAccessRefusedError(created.error);
   let shortId = "";
   try {
-    await withAiShortIdForDb(db, "idx_ai_skill_access_short_id", (attempt, candidate) => {
-      shortId = candidate;
-      return attempt`
-        INSERT INTO ai.skill_access (skill_id, access_id, short_id)
-        VALUES (${skillId}::uuid, ${created.data.id}::uuid, ${candidate})
-      `;
-    });
+    shortId = await linkAccess("skill", skillId, created.data.id, db);
   } catch (error) {
     await deleteAccess({ id: created.data.id }, db);
     throw error;
@@ -506,34 +446,24 @@ const checkAccessRevision = async (skillId: string, expected: string | undefined
 };
 
 const updateSkillAccess = async (skillId: string, accessId: string, permission: AiSkillPermission, db: SQL): Promise<boolean> => {
-  const [bound] = await db<{ id: string }[]>`
-    SELECT access.id
-    FROM ai.skill_access skill_access
-    JOIN auth.access access ON access.id = skill_access.access_id
-    WHERE skill_access.skill_id = ${skillId}::uuid AND skill_access.short_id = ${accessId}
-  `;
-  if (!bound) return false;
+  const id = await linkedAccessId("skill", skillId, accessId, db);
+  if (!id) return false;
   const before = await listSkillAccess(skillId, db);
   const guarded = ensureManagerRemains({
     before,
     after: before.map((entry) => (entry.shortId === accessId ? { ...entry, permission } : entry)),
   });
   if (!guarded.ok) throw new AiSkillLastAdminError();
-  return accessChanged(await updateAccess({ id: bound.id, permission }, db));
+  return accessChanged(await updateAccess({ id, permission }, db));
 };
 
 const revokeSkillAccess = async (skillId: string, accessId: string, db: SQL): Promise<boolean> => {
-  const [bound] = await db<{ access_id: string }[]>`
-    SELECT skill_access.access_id
-    FROM ai.skill_access skill_access
-    JOIN auth.access access ON access.id = skill_access.access_id
-    WHERE skill_access.skill_id = ${skillId}::uuid AND skill_access.short_id = ${accessId}
-  `;
-  if (!bound) return false;
+  const id = await linkedAccessId("skill", skillId, accessId, db);
+  if (!id) return false;
   const before = await listSkillAccess(skillId, db);
   const guarded = ensureManagerRemains({ before, after: before.filter((entry) => entry.shortId !== accessId) });
   if (!guarded.ok) throw new AiSkillLastAdminError();
-  const deleted = await deleteAccess({ id: bound.access_id }, db);
+  const deleted = await deleteAccess({ id }, db);
   if (!deleted.ok) throw new Error(deleted.error.message);
   return true;
 };

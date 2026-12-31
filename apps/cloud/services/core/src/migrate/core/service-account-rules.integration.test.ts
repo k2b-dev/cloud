@@ -576,6 +576,8 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
   const TELLS = "tells live connections of a change";
   const NO_RULE: Record<string, string> = {
     "auth.access.agent_access_level": "says which levels a grant to use an agent can have, whoever has it",
+    "auth.access.agent_manager_comes": "lets two changes at the managers of an agent meet, and refuses none",
+    "auth.access.agent_manager_leaves": "asks the rule about the last manager of an agent, whoever the entry names",
     "auth.access.rail_access_cache": "empties the cache of the rail",
     "auth.access.room_access_changed": TELLS,
     "auth.access.room_own_access_changed": TELLS,
@@ -593,11 +595,47 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
     "auth.service_accounts.service_account_object_ended": "refuses an account at an object that has ended",
   };
 
+  /** The entry stands at an agent before it names the account, so its cases have a test of their own. */
+  const AT_AGENT = ["auth.access.agent_access_recipient", "auth.service_accounts.agent_access_recipient"];
+  test("Use at a shared agent moves only to an account that can have it there, in one statement with the account", async () => {
+    const refusedAt: Kind[] = [OWN, PERSONAL, AGENT];
+    for (const privateChats of [false, true])
+      for (const [kind, changes] of [...kinds.map((kind) => [kind, false] as const), [PERSONAL, true] as const])
+        for (const level of changes ? (["READ COMMITTED"] as const) : LEVELS)
+          for (const accountFirst of [true, false]) {
+            const entry = await sql.begin(async (tx) => {
+              const shortId = `rules-${++count}`;
+              const account = idOf(
+                await tx`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id,
+                    account_access, managed_by_app, managed_for_type, managed_for_id)
+                  VALUES ('Example', 'resource_bound', 'core', 'agent', ${shortId}, 'core.agent', ${shortId}, 'own', 'core', 'core.agent',
+                    ${shortId}) RETURNING id`,
+              );
+              const agent = idOf(
+                await tx`INSERT INTO ai.agents (short_id, private_chats, account_id, name)
+                  VALUES (${shortId}, ${privateChats}, ${account}::uuid, 'Example') RETURNING id`,
+              );
+              const access = idOf(await tx`INSERT INTO auth.access (user_id, permission) VALUES (${person}::uuid, 'read') RETURNING id`);
+              await tx`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${agent}::uuid, ${access}::uuid, 'rules')`;
+              return access;
+            });
+            const move: Step = (source) =>
+              `UPDATE auth.access held SET user_id = NULL, service_account_id = source.id FROM ${source}
+                WHERE held.id = '${entry}' RETURNING held.service_account_id AS id`;
+            const [id, step] = changes ? [await create(before(kind)), changed(kind)] : [crypto.randomUUID(), added(kind)];
+            const statement = accountFirst ? inOneStatement(id, step, move) : inOneStatement(id, move, step);
+            const note = `private chats: ${privateChats}, ${kind}, changes: ${changes}, ${level}, account first: ${accountFirst}`;
+            const refusedHere = privateChats || refusedAt.includes(kind);
+            expect(await outcome(at(level, statement)), note).toBe(refusedHere ? "23514" : "done");
+          }
+    await nothingBroken();
+  }, 90_000);
+
   test("every trigger with a rule for keys, grants and mandates has its case, and one statement does not get around it", async () => {
     const triggers = await sql<{ name: string }[]>`
       SELECT tgrelid::regclass::text || '.' || tgname AS name FROM pg_trigger WHERE NOT tgisinternal AND tgrelid IN (
         'auth.service_accounts'::regclass, 'auth.service_account_credentials'::regclass, 'auth.access'::regclass, 'auth.mandates'::regclass)`;
-    expect(triggers.map(({ name }) => name).toSorted()).toEqual([...Object.keys(CASES), ...Object.keys(NO_RULE)].toSorted());
+    expect(triggers.map(({ name }) => name).toSorted()).toEqual([...Object.keys(CASES), ...AT_AGENT, ...Object.keys(NO_RULE)].toSorted());
     for (const [trigger, cases] of Object.entries(CASES))
       for (const { reference, kind, changes } of cases)
         for (const accountFirst of [true, false]) {

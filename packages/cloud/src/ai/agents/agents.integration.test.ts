@@ -406,7 +406,8 @@ databaseSuite()("agents in the database", () => {
 
   test("creating an agent and changing its account at the same moment never ends with a foreign account", async () => {
     for (const isolation of ["READ COMMITTED", "REPEATABLE READ"]) {
-      for (const agentFirst of [true, false]) {
+      // An older view adds no agent, so there the change of the account is the first one.
+      for (const agentFirst of isolation === "READ COMMITTED" ? [true, false] : [false]) {
         const shortId = `race-${isolation === "READ COMMITTED" ? 1 : 2}-${agentFirst}`;
         const accountId = await addAccount(shortId, null);
         const one = await sql.reserve();

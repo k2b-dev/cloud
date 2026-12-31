@@ -11,6 +11,7 @@ import { type CloudCliContext, localizeCloudCliText } from "../index";
 import { accountAdministrationCommands } from "./account-administration";
 import { accountCategoryCommands } from "./account-categories";
 import { administrationCommands } from "./administration";
+import { agentCommands } from "./agents";
 import { aiModelCommands } from "./ai-models";
 import { aiQuotaCommands } from "./ai-quotas";
 import { aiSkillCommands } from "./ai-skills";
@@ -75,6 +76,10 @@ const build = (locale?: string) =>
       "weather config": "Replace or reset Weather settings.",
       accounts: "Manage account policy and account administration.",
       "accounts sources": "Inspect administrator ownership and protected source reports.",
+      agents: localizeCloudCliText(locale, {
+        en: "Find shared agents that nobody manages any more and let somebody manage them.",
+        de: "Geteilte Agenten finden, die niemand mehr verwaltet, und jemanden zum Verwalten eintragen.",
+      }),
       ai: "Manage AI models, quotas, Skills, and usage.",
       "ai models": "Manage AI model configuration.",
       "ai providers": "Manage AI provider connections.",
@@ -146,6 +151,7 @@ const build = (locale?: string) =>
       ...appStatusCommands,
       ...appDomainCommands(locale),
       ...serviceAccountCommands,
+      ...agentCommands,
       ...documentationCommands,
       ...appSignInCommands,
       ...accountCategoryCommands,
