@@ -140,7 +140,7 @@ export default showcase(TimeCalendar, {
             />
           ) : undefined
         }
-        instead={p.chooser && chosen().length === 0 ? <Empty fill text="No calendar chosen." /> : undefined}
+        instead={p.chooser ? chosen().length === 0 ? <Empty fill text="No calendar chosen." /> : undefined : undefined}
         eventMenu={
           p.write
             ? (event) => [
