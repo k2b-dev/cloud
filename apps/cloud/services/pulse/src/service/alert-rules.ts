@@ -131,14 +131,15 @@ const receipt = async <T>(db: typeof sql, baseId: string, keys: ReceiptKeys | nu
   const rows = await db<{ input_hash: string; response: T }[]>`
     SELECT input_hash,response FROM pulse.alert_rule_operations WHERE base_id=${baseId}::uuid
     AND operation_key=ANY(${toPgTextArray(keys)}::text[]) AND expires_at>now()`;
-  const [same, another] = rows.filter((row) => row.input_hash === hash);
-  // Before the browser and the programs of a person shared their receipts, one request could run in each of them.
-  if (same && another)
+  const [known, another] = rows;
+  // Before the browser and the programs of a person shared their receipts, each of them could use the same key, for the
+  // same request or for another one. Nobody can say which of the two is meant.
+  if (another)
     return fail(
-      err.conflict("This request already ran more than once. Read the alert rules before you send it again with a new Idempotency-Key"),
+      err.conflict("This Idempotency-Key was already used more than once. Read the alert rules before you send the request with a new one"),
     );
-  if (same) return ok(same.response);
-  return rows.length > 0 ? fail(err.conflict("Idempotency-Key was used for different input")) : null;
+  if (!known) return null;
+  return known.input_hash === hash ? ok(known.response) : fail(err.conflict("Idempotency-Key was used for different input"));
 };
 const record = async (db: typeof sql, baseId: string, keys: ReceiptKeys | null, hash: string, response: unknown) => {
   if (keys)

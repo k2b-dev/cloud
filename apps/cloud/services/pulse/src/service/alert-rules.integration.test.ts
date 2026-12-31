@@ -367,18 +367,40 @@ suiteFor("database")("alert rules preserve rights, revisions and bounded control
       expect(await rules(key)).toBe(1);
     }
 
-    // It ran in the browser and in a program: nobody can say which of the two answers is meant.
+    // The browser and a program used one key each for themselves, for the same request or for another one. Nobody can say
+    // which of the two is meant, whoever asks and whichever of the two is sent again.
+    const usedTwice = { ok: false, error: { status: 409, message: expect.stringContaining("already used more than once") } };
+    const callers = [browser, second.api, second.call];
+    const moveReceipt = (from: string, to: string) =>
+      sql`UPDATE pulse.alert_rule_operations SET operation_key=${to} WHERE base_id=${baseId}::uuid AND operation_key=${from}`;
     const twice = await alertRules.save({ ...browser, ...rule("twice") });
     if (!twice.ok) throw new Error(twice.error.message);
     await sql`INSERT INTO pulse.alert_rule_operations(base_id,operation_key,input_hash,response)
       SELECT base_id,${before["by API"]("save", "twice")},input_hash,response FROM pulse.alert_rule_operations
       WHERE base_id=${baseId}::uuid AND operation_key=${before.browser("save", "twice")}`;
-    for (const again of [browser, second.api, second.call])
-      expect(await alertRules.save({ ...again, ...rule("twice") })).toMatchObject({
-        ok: false,
-        error: { status: 409, message: expect.stringContaining("already ran more than once") },
-      });
+    for (const again of callers) expect(await alertRules.save({ ...again, ...rule("twice") })).toMatchObject(usedTwice);
     expect(await rules("twice")).toBe(1);
+
+    // Two different rules under one key. The first receipt gets its old form once the second one is written.
+    const [one, other] = ["one", "other"].map((name) => ({ ...rule("shared"), name: `Rule ${name}` }));
+    const made: { id: string }[] = [];
+    for (const input of [one!, other!]) {
+      const key = made.length ? "shared" : "shared first";
+      const saved = await alertRules.save({ ...browser, ...input, idempotencyKey: key });
+      if (!saved.ok) throw new Error(saved.error.message);
+      made.push(saved.data);
+    }
+    await moveReceipt(before.browser("save", "shared first"), before["by API"]("save", "shared"));
+    for (const again of callers)
+      for (const input of [one!, other!]) expect(await alertRules.save({ ...again, ...input })).toMatchObject(usedTwice);
+    // The same for two deletions.
+    const removals = made.map(({ id }) => ({ baseId, ruleId: id, expectedRevision: 1, idempotencyKey: "remove shared" }));
+    expect((await alertRules.remove({ ...browser, ...removals[0]! })).ok).toBe(true);
+    await moveReceipt(before.browser("delete", "remove shared"), "aside");
+    expect((await alertRules.remove({ ...browser, ...removals[1]! })).ok).toBe(true);
+    await moveReceipt("aside", before["by API"]("delete", "remove shared"));
+    for (const again of callers)
+      for (const removal of removals) expect(await alertRules.remove({ ...again, ...removal })).toMatchObject(usedTwice);
   }, 30_000);
   test("evaluation is fenced, keeps missing keys, and commits notifications atomically", async () => {
     const baseId = "247f31ac-d628-4505-bfd4-b5ff86ec8a98",

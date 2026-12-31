@@ -105,10 +105,17 @@ clearing needs base `admin` access and an `admin` credential scope.
 
 Choose one principal with `--user`, `--group`, `--service-account`, or
 `--authenticated`. There is no public selector. `access grant` answers `409` if the
-principal already has an entry that counts. An entry shown as `(paused)` belongs to
-a service account of a person who does not manage the base now. Once this person
-manages the base, `grant` or `set` with `--service-account` makes it count again with
-the new level. `set --access-id` changes the level and leaves the entry paused.
+principal already has an entry that counts. An entry shown as `(paused)` gives no
+access now. There are two cases:
+
+- It belongs to a service account of a person with rights of its own. The entry
+  through which this person managed the base no longer gives Manage. The entry counts
+  again by itself when that entry gives Manage again. If the person manages the base
+  another way, `grant` or `set` with `--service-account` makes it count again with the
+  new level. `set --access-id` changes the level and leaves it paused.
+- An app signs in with the service account. Nothing makes this entry count, and
+  `grant` answers `403`. Remove it.
+
 Otherwise `access set` creates or updates the entry. `set` and `revoke`
 also accept `--access-id`. Lists show direct entries without expanding inherited
 access; add `--include-service-accounts` to include source-bound entries.

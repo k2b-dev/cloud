@@ -1,5 +1,5 @@
 import { principalLabel } from "@k2b/cloud/access/ui";
-import { openAccessDialog } from "@k2b/cloud/access/v2";
+import { accessMessages, openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
@@ -448,6 +448,7 @@ function BaseForm(props: {
 function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEntry[] | null; refreshBase: () => Promise<void> }) {
   const t = usePulseMessages();
   const locale = useLocale();
+  const accessWords = () => accessMessages.resolve([locale()]).t;
   const toast = useToast();
   const [entries, setEntries] = createSignal(props.initial);
   const [editing, setEditing] = createSignal(false);
@@ -521,7 +522,10 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
                     {...(entry.principal.type === "group"
                       ? { mark: { icon: "users-group", color: "var(--k2-muted)" } }
                       : { avatar: { name: principalLabel(entry, locale()) } })}
-                    lines={[principalLabel(entry, locale()), levelWord(entry.permission)]}
+                    lines={[
+                      principalLabel(entry, locale()),
+                      entry.atRest ? `${levelWord(entry.permission)} · ${accessWords().atRest}` : levelWord(entry.permission),
+                    ]}
                   />
                 )}
               </For>

@@ -69,13 +69,20 @@ suite("Sharing a base with service accounts, and their names in the history", ()
     const [resting] = await entriesOf(base, bea, account.id);
     expect(resting?.atRest).toBe(true);
     expect(await reads()).toBe(403);
-    const renewed = await world.share(anna, base, account.id, "read");
+    // The base counts and names only those who have access now.
+    const members = async () => {
+      const shown = (await (await bea.api(`/bases/${base.shortId}`)).json()) as { memberCount: number; members: Entry[] };
+      return { count: shown.memberCount, accounts: shown.members.filter(({ principal }) => principal.type === "service_account").length };
+    };
+    expect(await members()).toEqual({ count: 3, accounts: 0 });
+    const renewed = await world.share(anna, base, account.id.toUpperCase(), "read");
     expect(renewed.status).toBe(201);
     expect(await renewed.json()).toMatchObject({ id: resting!.id, permission: "read" });
     const after = await entriesOf(base, bea, account.id);
     expect(after).toHaveLength(1);
     expect(after[0]?.atRest).toBeUndefined();
     expect(await reads()).toBe(200);
+    expect((await members()).count).toBe(4);
     expect((await world.share(anna, base, account.id, "write")).status).toBe(409);
 
     // The entry on which it rests is deleted, and the entry of the account ends with it.
@@ -111,11 +118,15 @@ suite("Sharing a base with service accounts, and their names in the history", ()
         Object.entries(principal).every(([key, value]) => Object(entry.principal)[key] === value),
       );
     for (const principal of principals) {
-      const both = await Promise.all([give(anna, base, principal, "read"), give(anna, base, principal, "read")]);
+      // The second request writes the IDs in capitals, as a program can.
+      const capitals = Object.fromEntries(Object.entries(principal).map(([key, id]) => [key, key === "type" ? id : id.toUpperCase()]));
+      const both = await Promise.all([give(anna, base, principal, "read"), give(anna, base, capitals, "read")]);
       expect({ principal, statuses: both.map(({ status }) => status).sort() }).toEqual({ principal, statuses: [201, 409] });
-      const again = await give(anna, base, principal, "write");
-      expect(again.status).toBe(409);
-      expect(await again.json()).toMatchObject({ message: "This principal already has access to this base" });
+      for (const same of [principal, capitals]) {
+        const again = await give(anna, base, same, "write");
+        expect(again.status).toBe(409);
+        expect(await again.json()).toMatchObject({ message: "This principal already has access to this base" });
+      }
       expect(await mine(principal)).toMatchObject([{ permission: "read" }]);
     }
 

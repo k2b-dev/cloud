@@ -37,6 +37,7 @@ export type Sort =
   | "owner"
   | "own"
   | "of a base"
+  | "of a base with the older type"
   | "of a source"
   | "of an object in another app"
   | "of the organization"
@@ -181,6 +182,7 @@ export const accountWorld = () => {
       owner: () => asCore(() => serviceAccounts.createUserDelegated({ name, delegatedUserId: params.person.id })),
       own: () => asCore(() => serviceAccounts.createOwnOfPerson({ name, userId: params.person.id })),
       "of a base": () => bound("base", params.base.shortId),
+      "of a base with the older type": () => bound("pulse_base", params.base.shortId),
       "of a source": () => bound("pulse_source", params.base.source),
       "of an object in another app": () => bound("space", newShortId(), "spaces"),
       "of the organization": () =>

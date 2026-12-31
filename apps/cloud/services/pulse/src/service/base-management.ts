@@ -108,12 +108,12 @@ const mapBases = async (rows: readonly BaseRow[]): Promise<PulseBase[]> => {
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
   const [memberships, stores] = await Promise.all([
-    // Count configured members, not the people inside a group or a general access rule.
+    // Count configured members, not the people inside a group, a general access rule or an entry at rest.
     sql<{ base_id: string; count: number }[]>`
       SELECT b.base_id::text AS base_id, count(*)::int AS count FROM pulse.base_access b
       JOIN auth.access a ON a.id=b.access_id
       WHERE b.base_id = ANY(${sql.array(ids, "UUID")}) AND a.permission<>'none'
-        AND (a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL)
+        AND (a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL) AND NOT (${accessAtRest()})
       GROUP BY b.base_id
     `,
     baseStoreStatuses(ids),
@@ -205,7 +205,8 @@ const lockBase = async (baseId: string, tx: typeof sql) => {
 
 /**
  * The first three members of each base the scope administers, admins first, named as the access list names them.
- * Who has access is the admins' list, so everyone else keeps only the member count.
+ * Who has access is the admins' list, so everyone else keeps only the member count. An entry at rest gives no access, so
+ * only the access list shows it.
  */
 const withMembers = async (bases: PulseBase[], scope: AccessScope): Promise<PulseBase[]> => {
   const administered = await adminBaseIdsAmong(
@@ -222,7 +223,7 @@ const withMembers = async (bases: PulseBase[], scope: AccessScope): Promise<Puls
       FROM pulse.base_access ba
       JOIN auth.access a ON a.id = ba.access_id
       WHERE ba.base_id = ANY(${sql.array([...administered], "UUID")}) AND a.permission <> 'none'
-        AND (a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL)
+        AND (a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL) AND NOT (${accessAtRest()})
     ) ranked
     WHERE ranked.rank <= 3
     ORDER BY ranked.base_id, ranked.rank

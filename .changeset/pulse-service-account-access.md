@@ -1,5 +1,6 @@
 ---
+"@k2b/cloud": patch
 "@k2b/cloud-product": minor
 ---
 
-Pulse shows a service account every base that was shared with it, and the public ones, also when it signed in only to read Pulse. The key of a source still only sends data to its source. The access of a program that belongs to a person stops while this person does not manage the base. Nobody gets a second entry at the same base. The same request to save or delete an alert rule counts once, whether it comes from the browser or from a program with all rights of the same person. The history of a source says "Anna via Backup script", also after the program was deleted.
+Pulse shows a service account the bases that were shared with it and the public ones, also when it signed in only to read Pulse. The key of a source still only sends data to its source, and the account with which an app signs in reads only public bases. An entry for a person's service account with rights of its own stops counting while this person does not manage the base, and the list of members shows it as paused. A program with all rights of a person keeps the access of this person. Nobody gets a second entry at the same base. An ID counts the same in capital and small letters when you share something. The same request to save or delete an alert rule counts once, whether it comes from the browser or from a program with all rights of the same person. The history of a source says "Anna via Backup script", also after the program was deleted.

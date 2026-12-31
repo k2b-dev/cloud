@@ -18,7 +18,7 @@ const { default: SqlScreen } = await import("./SqlScreen");
 const { default: SettingsScreen } = await import("./SettingsScreen");
 const { default: AdminScreen } = await import("../admin/AdminScreen");
 const { fixtureAdminBases, fixtureAdminNav, fixturePolicy, fixtureTargets } = await import("../admin/admin-fixtures");
-const { FIXTURE_NOW, figuresOf, fixtureBases, fixtureNav, fixtureSources, sourcesProps } = await import("./fixtures");
+const { FIXTURE_NOW, figuresOf, fixtureAccess, fixtureBases, fixtureNav, fixtureSources, sourcesProps } = await import("./fixtures");
 const { sqlTestLimits } = await import("../workspace/sql-test-fixtures");
 
 const dom = createDomTestHarness();
@@ -189,11 +189,13 @@ describe("Pulse pages on the server", () => {
           canAdmin: tab !== "usage",
           admins: ["Jana Petersen"],
           maxRawRetentionDays: 365,
-          access: [],
+          access: fixtureAccess,
           limits: sqlTestLimits,
         }),
       );
       expect(page.loading).toBe(0);
+      // an entry at rest gives no access, so its level alone would be wrong
+      if (tab === "members") expect(page.text.match(/Bearbeiten · Ruht: Dieser Eintrag gibt gerade keinen Zugriff\./g)).toHaveLength(1);
       if (tab === "usage") expect(page.text).toContain("Jana Petersen");
       if (tab === "general") expect(page.text).toContain("b7Kq2mX9");
       // the form's deeds stand in the head from the server's first picture on, so nothing moves when the island starts
