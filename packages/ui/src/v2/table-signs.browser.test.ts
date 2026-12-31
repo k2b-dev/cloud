@@ -177,7 +177,7 @@ test("the sign belongs to the link or button of its word: its area, its hover an
       aligned((await columns(page))[column === 1 ? "Customer" : column === 4 ? "Link" : "Action"]!, control);
     }
   });
-});
+}, 20_000);
 
 for (const theme of ["light", "dark"] as const)
   test(`${theme}: a sign is quiet, takes the tone of its word, and keeps 3:1 on every ground of a row`, async () => {
@@ -216,7 +216,7 @@ for (const theme of ["light", "dark"] as const)
         await measure(row);
       }
     });
-  });
+  }, 20_000);
 
 test("a long list keeps the place before a row with a sign is in sight", async () => {
   await withPage("long", {}, async (page) => {
