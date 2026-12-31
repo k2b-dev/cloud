@@ -23,7 +23,7 @@ export const AccessView = (props: AccessProps) => (
   </access.View>
 );
 
-/** For the server: draws the view at once and remembers what a person presses in it. */
+/** For the server: draws the view at once and remembers what a person sets in it. */
 export const AccessDrawing = (props: AccessProps) => (
   <ServerDrawing name="inventory-access" script={drawingScript()}>
     <ItemAccess {...props} />

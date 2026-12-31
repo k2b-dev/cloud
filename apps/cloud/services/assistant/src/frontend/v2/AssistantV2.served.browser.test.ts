@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import { browserName, settled } from "../../../../../../../packages/ui/test/browser";
-import { open, panelViews, phone, until, wide } from "./AssistantV2.browser.test-fixture";
+import { open, panelViews, phone, wide } from "./AssistantV2.browser.test-fixture";
 import { served, viewCode } from "./AssistantV2.served.test-fixture";
 import { fixtureConversations } from "./assistant-v2.fixture";
 
 // The views beside the chat (a Code project, the settings, the list of Code, a Project) load their code after the chat
-// works. Until then the server's picture stands, and nothing a person does in it is lost. Each test holds that code back
-// or cuts it off, on the page the server drew and the islands of a production build.
+// works. Until then the server's picture stands, and what a person types, sets, focuses and scrolls in it stays. Each test
+// holds that code back or cuts it off, on the page the server drew and the islands of a production build.
 
 const CODE = "/app/assistant/code/c_woche1";
 const views = [
@@ -115,7 +115,7 @@ test("the server's picture of each view stands until its code is there, and noth
   }
 }, 240_000);
 
-test("a press before a view's code is there takes effect when it comes, once", async () => {
+test("a button pressed before a view's code is there does nothing, and works once the view stands", async () => {
   // Before any code of the page runs, and while only the view's own code is missing.
   for (const size of [wide, phone])
     for (const moment of ["start", "parts"] as const) {
@@ -130,10 +130,13 @@ test("a press before a view's code is there takes effect when it comes, once", a
           await alive(h.page);
         }
         await press(context, moment);
-        await press(context, moment);
-        expect(await context.getAttribute("aria-current")).toBeNull();
         start.release();
         parts.release();
+        await drawing(h.page, "assistant-project").waitFor({ state: "detached" });
+        await settled(h.page);
+        expect(await context.getAttribute("aria-current")).toBeNull();
+        expect(await h.page.locator(".gp-context").count()).toBe(0);
+        await context.click();
         await h.page.locator('.gp-tabs button[aria-current="page"]', { hasText: "Kontext" }).waitFor();
         await h.page.locator(".gp-context").waitFor();
         expect(h.errors).toEqual([]);
@@ -246,128 +249,104 @@ const waitingProject = async (
     await h.context.close();
   }
 };
-const projectTab = (page: Page, name: string | RegExp) =>
-  page.getByRole("navigation", { name: "Ansichten des Projekts" }).getByRole("button", { name, exact: true });
+/** What a Project shows with the focus: a chat's row, or a file by its path. */
+const focusedIn = (page: Page) =>
+  page.evaluate(() => {
+    const focused = document.activeElement;
+    return (focused?.closest(".gp-side") ? focused.getAttribute("title") : focused?.closest(".gp-r")?.textContent) ?? null;
+  });
 
-test("in a Project the last press wins, whatever was pressed before it and whatever a live update changed", async () => {
-  for (const size of [wide, phone]) {
-    const tabs = async (page: Page) => {
-      for (const name of [/^Kontext/, /^Chats/, /^Kontext/]) await projectTab(page, name).click();
-    };
-    for (const later of [null, { files: ["Belege/Oktober.pdf", "Belege/November.pdf"] }])
-      await waitingProject(size, {}, tabs, later, async (page) => {
-        await page.locator(".gp-context").waitFor();
-        expect(await projectTab(page, later ? "Kontext 2" : "Kontext 1").getAttribute("aria-current")).toBe("page");
-      });
-    // The tab would take the list with the menu away.
-    for (const first of [/^Kontext/, /^Einstellungen/])
-      await waitingProject(
-        size,
-        {},
-        async (page) => {
-          await projectTab(page, first).click();
-          await page
-            .locator(".gp-r", { hasText: "Rechnung 2026-118 prüfen" })
-            .getByRole("button", { name: /^Aktionen/ })
-            .click();
-        },
-        null,
-        async (page) => {
-          await page.getByRole("menuitem", { name: "Rechnung 2026-118 prüfen bearbeiten" }).waitFor();
-          expect(await projectTab(page, /^Chats/).getAttribute("aria-current")).toBe("page");
-        },
-      );
-  }
-}, 240_000);
-
-test("in a Project a press never goes to another chat or file of the same name", async () => {
+test("in a Project the focus stays with its chat or file and never goes to another one of the same name", async () => {
   const conversation = fixtureConversations("usual")[0]!;
   const chat = (id: string, description: string) => ({ ...conversation, id, shortId: id, title: "Hallo", description, projectId: "Prj03" });
   const travel = chat("Hal001", "Reisekosten März");
   const reminder = chat("Hal002", "Mahnung Berger");
   const other = chat("Hal003", "Mahnung Berger");
-  const menu = (page: Page) => page.locator(".gp-r", { hasText: "Mahnung Berger" }).getByRole("button", { name: /^Aktionen/ });
+  const focusMenu = (page: Page) =>
+    page
+      .locator(".gp-r", { hasText: "Mahnung Berger" })
+      .getByRole("button", { name: /^Aktionen/ })
+      .focus();
   for (const size of [wide, phone]) {
-    // Sorted to the top: its own menu opens, and its place says so.
-    await waitingProject(
-      size,
-      { chats: [travel, reminder] },
-      (page) => menu(page).click(),
-      { chats: [reminder, travel] },
-      async (page) => {
-        await page.getByRole("menuitem", { name: "Hallo bearbeiten" }).waitFor();
-        expect(await menu(page).getAttribute("aria-expanded")).toBe("true");
-        expect(await page.locator('.gp-r [aria-expanded="true"]').count()).toBe(1);
-      },
+    // Sorted to the top.
+    await waitingProject(size, { chats: [travel, reminder] }, focusMenu, { chats: [reminder, travel] }, async (page) =>
+      expect(await focusedIn(page)).toContain("Mahnung Berger"),
     );
     // Gone, and another chat that says the same stands in its place.
-    await waitingProject(
-      size,
-      { chats: [travel, reminder] },
-      (page) => menu(page).click(),
-      { chats: [travel, other] },
-      async (page) => {
-        await menu(page).waitFor();
-        expect(await page.locator('.gp-r [aria-expanded="true"]').count()).toBe(0);
-      },
+    await waitingProject(size, { chats: [travel, reminder] }, focusMenu, { chats: [travel, other] }, async (page) =>
+      expect(await focusedIn(page)).toBeNull(),
     );
   }
-  // Far down in a long list, where the view draws a row only after it scrolled there again.
-  const many = Array.from({ length: 60 }, (_, index) => ({
-    ...chat(`Hal1${String(index).padStart(2, "0")}`, `Vorgang ${index}`),
-    title: `Chat ${index}`,
-  }));
-  for (const size of [wide, phone]) {
-    let name: string | null = null;
-    await waitingProject(
-      size,
-      { chats: many },
-      async (page) => {
-        const last = page
-          .locator(".gp-r")
-          .getByRole("button", { name: /^Aktionen/ })
-          .last();
-        name = await last.getAttribute("aria-label");
-        await last.click();
-      },
-      null,
-      async (page) => {
-        await page.getByRole("menuitem", { name: /bearbeiten$/ }).waitFor();
-        expect(
-          await page.locator('.gp-r [aria-expanded="true"]').evaluateAll((menus) => menus.map((menu) => menu.getAttribute("aria-label"))),
-        ).toEqual([name]);
-      },
-    );
-    expect(name).not.toBeNull();
-  }
-  /** The file the person presses in the side column, and what the page asks for once the code is there. */
-  const asked = async (drawn: string[], press: string, later: string[], opens: boolean, size?: number) => {
-    const files: string[] = [];
+  /** The file in the side column that has the focus afterwards, of one that had it in the drawing. */
+  const file = async (drawn: string[], path: string, later: string[], size?: number): Promise<string | null> => {
+    const focused = Promise.withResolvers<string | null>();
     await waitingProject(
       wide,
       { files: drawn },
-      async (page) => {
-        await page.route("**/api/ai/projects/*/files/*", async (route) => {
-          files.push(decodeURIComponent(route.request().url()).replace(/^.*file-/, ""));
-          await route.fulfill({ json: { content: "", encoding: "base64", file: { mediaType: "application/pdf" } } });
-        });
-        await page.locator(`.gp-side button[title="${press}"]`).click();
-      },
+      (page) => page.locator(`.gp-side button[title="${path}"]`).focus(),
       { files: later, size },
       async (page) => {
         await page.locator(`.gp-side button[title="${later[0]}"]`, { hasText: size ? /50,8.KB/ : /46,9.KB/ }).waitFor();
-        expect(await page.locator("dialog[open]").count()).toBe(opens ? 1 : 0);
-        if (opens) await until(() => files.length > 0);
+        focused.resolve(await focusedIn(page));
       },
     );
-    return [...new Set(files)];
+    return focused.promise;
   };
   const [february, january] = ["Februar/Rechnung.pdf", "Januar/Rechnung.pdf"] as const;
-  expect(await asked([february, january], january, [january, february], true)).toEqual([january]);
-  expect(await asked(["Belege/Oktober.pdf"], "Belege/Oktober.pdf", ["Archiv/Oktober.pdf"], false)).toEqual([]);
+  expect(await file([february, january], january, [january, february])).toBe(january);
+  expect(await file(["Belege/Oktober.pdf"], "Belege/Oktober.pdf", ["Archiv/Oktober.pdf"])).toBeNull();
   // The same file, changed meanwhile.
-  expect(await asked(["Belege/Oktober.pdf"], "Belege/Oktober.pdf", ["Belege/Oktober.pdf"], true, 52_000)).toEqual(["Belege/Oktober.pdf"]);
+  expect(await file(["Belege/Oktober.pdf"], "Belege/Oktober.pdf", ["Belege/Oktober.pdf"], 52_000)).toBe("Belege/Oktober.pdf");
 }, 240_000);
+
+test("the focus far down in a long list is there as the view comes, and what the person does next wins", async () => {
+  const conversation = fixtureConversations("usual")[0]!;
+  const chats = Array.from({ length: 60 }, (_, index) => {
+    const id = `Hal1${String(index).padStart(2, "0")}`;
+    return { ...conversation, id, shortId: id, title: `Chat ${index}`, description: `Vorgang ${index}`, projectId: "Prj03" };
+  });
+  /** What has the focus in the step in which the view comes; `next` takes it to the field of the message right then. */
+  const swapped = (page: Page, next: boolean) =>
+    page.evaluate((next) => {
+      const view = document.querySelector('[data-cloud-chart-key="assistant-project"]');
+      const at = window as unknown as { testFocus?: (string | null)[] };
+      at.testFocus = [];
+      new MutationObserver((_, observer) => {
+        if (view?.isConnected) return;
+        observer.disconnect();
+        at.testFocus?.push(document.activeElement?.getAttribute("aria-label") ?? null);
+        if (next) document.querySelector<HTMLElement>("main textarea")?.focus();
+      }).observe(document.body, { childList: true, subtree: true });
+    }, next);
+  for (const size of [wide, phone])
+    for (const next of [false, true]) {
+      let name: string | null = null;
+      await waitingProject(
+        size,
+        { chats },
+        async (page) => {
+          // The last row the server drew. The view draws it only once it stands at the same place.
+          const last = page
+            .locator(".gp-r")
+            .getByRole("button", { name: /^Aktionen/ })
+            .last();
+          name = await last.getAttribute("aria-label");
+          await last.focus();
+          await swapped(page, next);
+        },
+        null,
+        async (page) => {
+          expect(await page.evaluate(() => (window as unknown as { testFocus?: (string | null)[] }).testFocus)).toEqual([name]);
+          if (next) {
+            await page.keyboard.type("Berger Mahnung ");
+            expect(await page.locator("main textarea").first().inputValue()).toBe("Berger Mahnung ");
+          } else expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe(name);
+          expect(await page.getByRole("menuitem").count()).toBe(0);
+        },
+      );
+      expect(name).not.toBeNull();
+    }
+}, 120_000);
 
 test("what a person typed, chose and scrolled in the settings before their code came stays, with the caret", async () => {
   for (const size of [wide, phone])
@@ -427,7 +406,7 @@ test("what a person typed, chose and scrolled in the settings before their code 
     }
 }, 120_000);
 
-test("every switch a person sets in the settings before their code comes stays, also when a button is pressed after it", async () => {
+test("every switch a person sets in the settings before their code comes stays, and a button pressed after it opens nothing", async () => {
   for (const size of [wide, phone])
     for (const moment of ["start", "parts"] as const)
       for (const activity of [false, true]) {
@@ -459,17 +438,12 @@ test("every switch a person sets in the settings before their code comes stays, 
           await drawing(h.page, "assistant-prefs").waitFor({ state: "detached" });
           await settled(h.page);
           const dialog = h.page.getByRole("dialog", { name: "Lernaktivität" });
-          if (activity) await dialog.waitFor();
-          // An open dialog takes the switches behind it out of the page for their roles.
-          const kept = await h.page
-            .locator('main input[role="switch"]')
-            .evaluateAll((boxes: HTMLInputElement[]) => boxes.map((box) => box.checked));
-          expect({ size: size.name, moment, activity, kept, dialogs: await dialog.count() }).toEqual({
+          expect({ size: size.name, moment, activity, kept: await states(), dialogs: await dialog.count() }).toEqual({
             size: size.name,
             moment,
             activity,
             kept: [false, false],
-            dialogs: activity ? 1 : 0,
+            dialogs: 0,
           });
         } finally {
           start.release();
@@ -479,7 +453,7 @@ test("every switch a person sets in the settings before their code comes stays, 
       }
 }, 240_000);
 
-test("in the tables of Code a press and the focus stay with their row", async () => {
+test("in the tables of Code the focus stays with its row", async () => {
   /** What the person does in the drawing of a view, and what the view shows then. */
   const inTable = async (
     size: typeof wide,
@@ -504,27 +478,19 @@ test("in the tables of Code a press and the focus stay with their row", async ()
       await h.context.close();
     }
   };
-  let copied: string[] = [];
   for (const size of [wide, phone])
     await inTable(
       size,
       `${CODE}?tab=routes`,
       "assistant-code-project",
-      async (page) => {
-        copied = [];
-        await page.exposeFunction("testCopied", (text: string) => void copied.push(text));
-        await page.evaluate(() =>
-          Object.defineProperty(navigator, "clipboard", {
-            configurable: true,
-            value: { writeText: (text: string) => (window as unknown as { testCopied: (text: string) => Promise<void> }).testCopied(text) },
-          }),
-        );
-        await page.locator("tr", { hasText: "/zahlung" }).getByRole("button", { name: "URL kopieren" }).click();
-      },
-      async () => {
-        await until(() => copied.length > 0);
-        expect(copied.map((address) => address.endsWith("/zahlung"))).toEqual([true]);
-      },
+      (page) => page.locator("tr", { hasText: "/zahlung" }).getByRole("button", { name: "URL kopieren" }).focus(),
+      async (page) =>
+        expect(
+          await page.evaluate(() => [
+            document.activeElement?.getAttribute("aria-label"),
+            document.activeElement?.closest("tr")?.textContent,
+          ]),
+        ).toEqual([expect.stringContaining("URL kopieren"), expect.stringContaining("/zahlung")]),
     );
   const [list, runs] = ["tr a.cp-ttl", ".cp-rtable tr a"];
   const links = [
@@ -586,7 +552,7 @@ test("a view whose code cannot load says so, and the next press loads it; the ch
   }
 }, 60_000);
 
-test("a press in a drawing whose code could not load tries again and then takes effect", async () => {
+test("a press in a drawing whose code could not load tries again", async () => {
   let cut = true;
   const h = await open(wide, "/app/assistant?project=Prj03", { served: served({ cut: (file) => cut && file === viewCode.project }) });
   try {
@@ -594,8 +560,10 @@ test("a press in a drawing whose code could not load tries again and then takes 
     const context = h.page.getByRole("navigation", { name: "Ansichten des Projekts" }).getByRole("button", { name: /^Kontext/ });
     cut = false;
     await context.click();
-    await h.page.locator(".gp-context").waitFor();
+    await drawing(h.page, "assistant-project").waitFor({ state: "detached" });
     await h.page.getByRole("button", { name: "Neu laden" }).waitFor({ state: "detached" });
+    await context.click();
+    await h.page.locator(".gp-context").waitFor();
   } finally {
     await h.context.close();
   }
@@ -656,11 +624,15 @@ test("the panel's list of Code stands from the server and works when its code is
     try {
       await alive(h.page);
       const first = await picture(h.page);
-      // Pressed before its code: it starts a chat once, when the code is there.
-      await h.page.getByRole("button", { name: "Anlegen" }).click();
-      expect(h.created()).toBe(0);
+      // Pressed before its code, the button does nothing, also when the code is there.
+      const create = h.page.getByRole("button", { name: "Anlegen" });
+      await create.click();
       expect(moved(first, await picture(h.page))).toEqual([]);
       parts.release();
+      await drawing(h.page, "assistant-apps").waitFor({ state: "detached" });
+      await settled(h.page);
+      expect(h.created()).toBe(0);
+      await create.click();
       await h.page.locator("textarea").first().waitFor();
       expect(h.created()).toBe(1);
       expect(h.errors).toEqual([]);

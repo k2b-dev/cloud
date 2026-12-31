@@ -7,7 +7,7 @@ import type { takeOverDrawing } from "./view-handover";
 /**
  * The server's drawing of a part whose code the browser loads on demand. `name` finds it again, see `drawingKey`.
  * `script` belongs to a view that takes its drawing over (`drawingScript` of `view-handover.ts`): the drawing remembers
- * presses from the first picture on.
+ * what a person sets from the first picture on.
  */
 export const ServerDrawing = (props: { name: string; script?: string; children: JSX.Element }) => (
   <cloud-chart-drawing
@@ -44,8 +44,9 @@ const repeatChange = (field: Field, next: Field | undefined) => {
  * load, beside the reload that `importOnDemand` offers.
  *
  * With `takeOver` (`takeOverDrawing` of `view-handover.ts`) the part is a whole view, such as a page of an application, that
- * stands on the page once. Its drawing stays as it is and usable: what the person does in it goes to the view when the code
- * arrives, and a press after a failed load tries again. What registers with its surroundings, such as a `Pane`, stays outside.
+ * stands on the page once. Its drawing stays as it is and usable: what the person types and sets in it goes to the view when
+ * the code arrives, and a press after a failed load tries again. What registers with its surroundings, such as a `Pane`,
+ * stays outside.
  */
 export function onDemandView<Module>(load: () => Promise<Module>, takeOver?: typeof takeOverDrawing) {
   // Register before an island removes its server children. Each document owns its registry.
