@@ -102,7 +102,7 @@ also not with those of the chat's owner:
 | --- | --- |
 | `sender_blocked` | The person is locked, their account has expired, or their category may not use Cloud |
 | `sender_key_ended` | The API key was revoked, has expired, or no longer exists |
-| `sender_account_ended` | The account of the program is disabled, is gone, or does not act for the person of this chat |
+| `sender_account_ended` | The OAuth client of the program was deleted, its account is disabled, is gone, or does not act for the person of this chat, or the message does not say how the program signed in |
 
 A program with all rights of its person uses the person's 20 places and never counts as
 automation. `AiSenderRefusal` from `@k2b/cloud/ai/browser` names the three codes.

@@ -86,7 +86,7 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "not_allowed")
           return "This chat may no longer use its model, project, or apps. Choose another model or ask your administrator.";
         if (code === "sender_refused")
-          return "Whoever sent this message may no longer use this chat, or the API key has ended. Try again to answer it for you.";
+          return "Cloud could not confirm that whoever sent this message may still use this chat. Try again to answer it for you.";
         return "Something went wrong.";
       },
       turnErrorKept: "The results so far are kept.",
@@ -565,7 +565,7 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "not_allowed")
           return "Dieser Chat darf sein Modell, sein Projekt oder seine Apps nicht mehr nutzen. Ein anderes Modell wählen oder die Administration kontaktieren.";
         if (code === "sender_refused")
-          return "Der Absender dieser Nachricht darf diesen Chat nicht mehr nutzen, oder der API Key ist abgelaufen oder widerrufen. Mit einem neuen Versuch wird sie für dich beantwortet.";
+          return "Cloud konnte nicht bestätigen, dass der Absender dieser Nachricht diesen Chat noch nutzen darf. Mit einem neuen Versuch wird sie für dich beantwortet.";
         return "Etwas ist schiefgelaufen.";
       },
       turnErrorKept: "Die bisherigen Ergebnisse bleiben erhalten.",

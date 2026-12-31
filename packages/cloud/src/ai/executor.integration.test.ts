@@ -1492,10 +1492,13 @@ suite("AI executor integration", () => {
     const created = await serviceAccounts.createUserDelegated({ name: `trigger-${kind}`, delegatedUserId: userId });
     if (!created.ok) throw new Error(created.error.message);
     const serviceAccount = created.data;
+    const credentialId = crypto.randomUUID();
+    await sql`INSERT INTO auth.service_account_credentials(id, service_account_id, name, kind, status, scopes, token_prefix, secret_hash)
+      VALUES (${credentialId}::uuid, ${serviceAccount.id}::uuid, 'Key', 'api_token', 'active', '{read}', ${credentialId.slice(0, 12)}, ${credentialId})`;
     const actor: RequestActor =
       kind === "legacy"
         ? { kind: "user", user: actorUser(userId) }
-        : { kind: "service_account", serviceAccount, delegatedUser: actorUser(userId), scopes: ["read"] };
+        : { kind: "service_account", serviceAccount, delegatedUser: actorUser(userId), scopes: ["read"], credentialId };
     const provider: Provider = {
       name: "trigger-fixture",
       family: "openai-compatible",

@@ -252,7 +252,7 @@ stable and never translated; clients word it in their reader's language:
 | `step_limit` | The model profile's `maxToolRounds` is used up, or the model kept calling tools after it was asked to answer | yes |
 | `wait_expired` | An approval or an answer did not arrive before the wait's deadline | yes |
 | `interrupted` | Cloud stopped in an orderly way while it worked on the turn, or workers lost the turn repeatedly and it used up its recovery attempts | yes |
-| `sender_refused` | The sender of the message may not go on: the person is locked or expired, or the API key or the account of the program has ended | no |
+| `sender_refused` | The sender of the message may not go on: the person is locked or expired, or the API key, the OAuth client or the account of the program has ended | no |
 | `not_allowed` | The chat may no longer use its model, project, apps, or background mandate, AI settings offer no usable model, or the background AI budget stopped the run | no |
 | `failed` | Any other cause | yes |
 

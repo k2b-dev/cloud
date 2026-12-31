@@ -27,7 +27,8 @@ export const queueMessages = i18n.define({
       dispatchRetrying: "Could not start. Retrying shortly.",
       dispatchFailed: "Could not start. Please retry or remove.",
       senderBlocked: "Not sent: your account could not use Cloud when it was this message’s turn. Edit it to send it again.",
-      senderAccountEnded: "Not sent: the account of the program that sent it may no longer act for you. Edit it to send it yourself.",
+      senderAccountEnded:
+        "Not sent: Cloud could not confirm that the program that sent it may still act for you. Edit it to send it yourself.",
       senderKeyEnded: "Not sent: the API key it was sent with has ended. Edit it to send it yourself.",
       showAllShort: "Show all",
       showAll: ({ count }: { count: number }) =>
@@ -58,7 +59,7 @@ export const queueMessages = i18n.define({
       senderBlocked:
         "Nicht gesendet: Dein Konto durfte Cloud nicht nutzen, als diese Nachricht an der Reihe war. Bearbeite sie, um sie erneut zu senden.",
       senderAccountEnded:
-        "Nicht gesendet: Das Konto des Programms, das sie gesendet hat, darf nicht mehr für dich handeln. Bearbeite sie, um sie selbst zu senden.",
+        "Nicht gesendet: Cloud konnte nicht bestätigen, dass das Programm, das sie gesendet hat, noch für dich handeln darf. Bearbeite sie, um sie selbst zu senden.",
       senderKeyEnded:
         "Nicht gesendet: Der API Key, mit dem sie gesendet wurde, ist abgelaufen oder widerrufen. Bearbeite sie, um sie selbst zu senden.",
       showAllShort: "Alle zeigen",

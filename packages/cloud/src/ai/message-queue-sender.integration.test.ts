@@ -152,6 +152,26 @@ suiteFor(
       expect(await start(chat)).toHaveLength(1);
     });
 
+    test("a program without a key goes on while its OAuth client exists, also after its token has ended", async () => {
+      const { unscoped: _, ...stored } = { unscoped: undefined, ...program(form) };
+      const oauthClientId = `queue-sender-${form}`;
+      const ended = { scopes: ["read", "write"], credentialId: null, credentialExpiresAt: "2020-01-01T00:00:00.000Z" };
+      const client = { ...stored, ...ended, oauthClientId } as RequestActor;
+      await sql`INSERT INTO oauth.clients(name, client_id, redirect_uris, service_account_id)
+        VALUES ('Program', ${oauthClientId}, '{}', ${account.id}::uuid)`;
+      const [chat, later, unknown] = [await newChat(), await newChat(), await newChat()];
+      await add(chat, form, client);
+      expect(await start(chat)).toMatchObject([{ actor: { oauthClientId, scopes: ["read", "write"], delegatedUser: { id: owner } } }]);
+      await add(later, form, client);
+      await sql`DELETE FROM oauth.clients WHERE client_id = ${oauthClientId}`;
+      // Neither a key nor a client says how this program signed in.
+      await add(unknown, form, { ...stored, ...ended } as RequestActor);
+      for (const refused of [later, unknown]) {
+        expect(await start(refused)).toEqual([]);
+        expect(await listQueuedMessages(refused.id)).toMatchObject([{ state: "failed", error: "sender_account_ended", text: "Go" }]);
+      }
+    });
+
     test("a key that has another account now names this account, while its message waits and afterwards", async () => {
       const created = await serviceAccounts.createUserDelegated({ name: "Server", delegatedUserId: owner });
       if (!created.ok) throw new Error(created.error.message);
