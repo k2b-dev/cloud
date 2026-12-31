@@ -1091,9 +1091,10 @@ Below `/pwa/` only the paired phone of a person is signed in. API keys do not
 count there.
 
 The administration in Accounts, the IPA hosts, and the settings of Weather and
-Tools need the role `admin`. Only a person has this role. A program acts with
-it when it has all rights of an administrator and its sign-in allows `read`,
-`write`, or `admin`. With only `read` it changes nothing.
+Tools need the role `admin`. Only a person has this role. A program with all
+rights of an administrator acts with this role as far as its scopes allow. With
+only `read` it changes nothing. A program that signs in through OAuth needs
+`read` or `admin` to read there.
 
 ## Use a service account from the CLI
 
