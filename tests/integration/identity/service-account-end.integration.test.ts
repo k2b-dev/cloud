@@ -4,6 +4,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { ok } from "@k2b/stdlib";
+import { takeOverItemAccounts } from "../../../apps/cloud/docs/examples/cloud-docs/identity-object-service-accounts";
 import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
 import { migrate as migrateRailShortcuts } from "../../../apps/cloud/services/core/src/migrate/core/rail-shortcuts";
 import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
@@ -826,6 +827,58 @@ suiteFor(
     await pass();
     expect(await existing([gone])).toBe(0);
     for (const token of [old.token, oldWay.token, declared.token]) expect(await signsIn(token)).toBe(true);
+  });
+
+  test("the lookup in the guide finds a UUID in every spelling, and any other ID only as it is", async () => {
+    await sql`CREATE SCHEMA inventory`;
+    await sql`CREATE TABLE inventory.items (id uuid PRIMARY KEY, old_id text NOT NULL UNIQUE, deleted_at timestamptz)`;
+    await sql`CREATE TABLE inventory.item_access (item_id uuid NOT NULL REFERENCES inventory.items(id),
+      access_id uuid NOT NULL REFERENCES auth.access(id) ON DELETE CASCADE)`;
+    const addItem = async (oldId: string, id: string = crypto.randomUUID()) => {
+      await sql`INSERT INTO inventory.items (id, old_id) VALUES (${id}::uuid, ${oldId})`;
+      return { id, oldId };
+    };
+    const addAt = (id: string) => addAccount(id, { status: "waiting", at: ["inventory", "inventory_item"] });
+    // The letters are fixed, because a random UUID can consist of digits alone.
+    const small = await addItem("5b0c8a1e-7d42-4f6b-9a3d-c1e2f4a6b8d0");
+    const capital = await addItem("6C1D9B2F-8E53-4A7C-8B4E-D2F3A5B7C9E1");
+    const text = await addItem("Crate-7", "7d2eac30-9f64-4b8d-9c5f-e3a4b6c8d0f2");
+    const found = {
+      asStored: await addAt(small.oldId),
+      inCapitals: await addAt(small.oldId.toUpperCase()),
+      inSmallLetters: await addAt(capital.oldId.toLowerCase()),
+      ofTodayInCapitals: await addAt(text.id.toUpperCase()),
+      text: await addAt(text.oldId),
+    };
+    const gone = [await addAt(text.oldId.toUpperCase()), await addAt("8E3FBD41-A075-4C9E-8D60-F4B5C7D9E1A3")];
+    for (const [{ id }, itemId] of [
+      [found.inCapitals, small.id],
+      [found.ofTodayInCapitals, text.id],
+    ] as const) {
+      const [access] = await sql<{ id: string }[]>`
+        INSERT INTO auth.access (service_account_id, permission) VALUES (${id}::uuid, 'write') RETURNING id`;
+      await sql`INSERT INTO inventory.item_access (item_id, access_id) VALUES (${itemId}::uuid, ${access!.id}::uuid)`;
+    }
+
+    forgetStarts();
+    await as("inventory", takeOverItemAccounts);
+    left = accountsWithoutObject();
+    await pass();
+    expect(left).toEqual([]);
+    expect(await existing(gone)).toBe(0);
+    for (const { token } of gone) expect(await signsIn(token)).toBe(false);
+    const works: Record<string, boolean> = {};
+    for (const [name, { token }] of Object.entries(found)) works[name] = await signsIn(token);
+    expect(works).toEqual({ asStored: true, inCapitals: true, inSmallLetters: true, ofTodayInCapitals: true, text: true });
+    const kept = await sql<{ id: string; item: string; level: string }[]>`
+      SELECT a.id, i.item_id AS item, x.permission AS level FROM auth.service_accounts a
+      JOIN auth.access x ON x.service_account_id = a.id JOIN inventory.item_access i ON i.access_id = x.id`;
+    expect(new Map(kept.map(({ id, item, level }) => [id, { item, level }]))).toEqual(
+      new Map([
+        [found.inCapitals.id, { item: small.id, level: "write" }],
+        [found.ofTodayInCapitals.id, { item: text.id, level: "write" }],
+      ]),
+    );
   });
 
   test("two containers at the same time end each account once", async () => {

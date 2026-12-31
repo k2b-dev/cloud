@@ -470,17 +470,23 @@ OAuth client. Only your application knows its objects today, so only it can end 
 ```ts
 import { takeOverServiceAccounts } from "@k2b/cloud";
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** A UUID in capital letters is the same ID. In any other ID they can make another one. */
+const sameUuid = (id: string) => (UUID.test(id) ? id.toLowerCase() : id);
+
 export const takeOverItemAccounts = () =>
   takeOverServiceAccounts(inventoryAccountCapabilities, "item", {
     // The `resourceType` that your application used for these accounts until now.
     type: "inventory_item",
     objects: async (tx, ids) => {
+      const known = ids.map(sameUuid);
       const items = await tx<{ id: string; old_id: string }[]>`
         SELECT id, old_id FROM inventory.items
-        WHERE (old_id IN ${tx(ids)} OR id::text IN ${tx(ids)}) AND deleted_at IS NULL ORDER BY id FOR SHARE`;
+        WHERE (old_id IN ${tx(ids)} OR lower(old_id) IN ${tx(known)} OR id::text IN ${tx(known)})
+          AND deleted_at IS NULL ORDER BY id FOR SHARE`;
       // A key can have been created with the ID of today, so both IDs lead to the item. An ID can be any text.
-      const today = new Map(items.flatMap(({ id, old_id }) => [[id, id] as const, [old_id, id] as const]));
-      return ids.map((before) => ({ before, id: today.get(before) ?? null }));
+      const today = new Map(items.flatMap(({ id, old_id }) => [[id, id] as const, [sameUuid(old_id), id] as const]));
+      return ids.map((before) => ({ before, id: today.get(sameUuid(before)) ?? null }));
     },
     // Every scope that your application accepted besides `read`, `write` and `admin`.
     scopes: { "inventory:import": "write" },
@@ -566,12 +572,15 @@ only a part of its keys. The object then works as usual. So tell people in your 
 **bring an object back before the update. If its accounts are already deleted, they create new keys
 at the object.**
 
-If `objects` throws or says nothing to the database for five seconds during the deletion, only
-the accounts of this one transaction stay for the next pass, and Cloud goes on with the others.
-After three such failures under one old `type`, the other accounts under this old `type` stay for
-the next pass, too. Accounts under another old `type` still end in this pass. Passes follow a
-fixed beat of 10 minutes, and a failure does not start it anew, so the next pass can begin soon
-after it. Your application goes on, and its log says why.
+If something else holds a lock for a moment during the deletion, Cloud tries this one transaction
+again in the same pass, up to 20 times with half a second in between. This also holds if `objects`
+throws the error of such a lock conflict. Its accounts stay for the next pass only if all these
+attempts fail, or if `objects` throws another error or says nothing to the database for five
+seconds. Cloud then goes on with the others. After three such failures under one old `type`, the
+other accounts under this old `type` stay for the next pass, too. Accounts under another old
+`type` still end in this pass. Passes follow a fixed beat of 10 minutes, and a failure does not
+start it anew, so the next pass can begin soon after it. Your application goes on, and its log says
+why.
 
 **Restore an object with [`resourceRestored()`](#end-the-accounts-with-the-object)** if
 `resourceEnded()` was called for it. Otherwise Cloud goes on counting it as ended, also if
@@ -582,7 +591,9 @@ too: throw, or answer `null` for it. Otherwise the old keys of the deleted objec
 It is safer never to use an ID again.
 
 Compare a stored ID the way your application did until now. If it also accepted a UUID in
-capital letters, `objects` has to find that spelling too, and return `before` as stored.
+capital letters, `objects` has to find that spelling too, and return `before` as stored. The
+example does both, and compares every other ID exactly. If `objects` misses a spelling, it answers
+`null` for an object that is there, and Cloud deletes the accounts with this ID and their keys.
 
 A converted key never allows more than its application allowed before. If your
 application accepted scopes with its own name in front, name them in `scopes`.

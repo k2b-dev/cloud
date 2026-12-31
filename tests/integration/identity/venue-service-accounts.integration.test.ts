@@ -10,6 +10,8 @@ import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import { credentialScopeCeiling } from "../../../packages/cloud/src/server/credential-scope";
 import { useRegisteredTestApp } from "../../../packages/cloud/src/services/identity/application.test-fixture";
+import { endMissingAccounts } from "../../../packages/cloud/src/services/service-account-end";
+import { accountsWithoutObject } from "../../../packages/cloud/src/services/service-account-takeover";
 import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
 const infra = testInfra.database && testInfra.valkey && testInfra.nats;
@@ -191,6 +193,17 @@ suiteFor(
   test("only the accounts whose venue is not there still wait", async () => {
     const waiting = await sql<{ id: string }[]>`SELECT id FROM auth.service_accounts WHERE awaits_app AND app_id = 'venue'`;
     expect(waiting.map(({ id }) => id).sort()).toEqual([made.deletedVenue!.id, made.otherPublicId!.id].sort());
+  });
+
+  test("the deletion after the start ends only these, and the key with the ID of its venue in capitals works on", async () => {
+    expect(await endMissingAccounts(accountsWithoutObject(), () => false)).toEqual([]);
+    const accounts = await sql<
+      { id: string }[]
+    >`SELECT id FROM auth.service_accounts WHERE id IN ${sql(Object.values(made).map(({ id }) => id))}`;
+    const there = new Set(accounts.map(({ id }) => id));
+    const gone = Object.keys(made).filter((name) => !there.has(made[name]!.id));
+    expect(gone.sort()).toEqual(["deletedVenue", "otherPublicId"]);
+    expect(await levelOf(made.inCapitals!.tokens[0]!)).toBe("read");
   });
 
   test("a venue that is deleted ends the accounts that it had before", async () => {

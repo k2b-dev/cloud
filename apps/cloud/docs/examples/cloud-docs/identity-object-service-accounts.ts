@@ -92,17 +92,23 @@ export const startReminder = (itemId: string, reminderId: string) =>
 
 export const stopReminder = (itemId: string, reminderId: string) => removeManagedServiceAccount(reminder(itemId, reminderId));
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** A UUID in capital letters is the same ID. In any other ID they can make another one. */
+const sameUuid = (id: string) => (UUID.test(id) ? id.toLowerCase() : id);
+
 export const takeOverItemAccounts = () =>
   takeOverServiceAccounts(inventoryAccountCapabilities, "item", {
     // The `resourceType` that your application used for these accounts until now.
     type: "inventory_item",
     objects: async (tx, ids) => {
+      const known = ids.map(sameUuid);
       const items = await tx<{ id: string; old_id: string }[]>`
         SELECT id, old_id FROM inventory.items
-        WHERE (old_id IN ${tx(ids)} OR id::text IN ${tx(ids)}) AND deleted_at IS NULL ORDER BY id FOR SHARE`;
+        WHERE (old_id IN ${tx(ids)} OR lower(old_id) IN ${tx(known)} OR id::text IN ${tx(known)})
+          AND deleted_at IS NULL ORDER BY id FOR SHARE`;
       // A key can have been created with the ID of today, so both IDs lead to the item. An ID can be any text.
-      const today = new Map(items.flatMap(({ id, old_id }) => [[id, id] as const, [old_id, id] as const]));
-      return ids.map((before) => ({ before, id: today.get(before) ?? null }));
+      const today = new Map(items.flatMap(({ id, old_id }) => [[id, id] as const, [sameUuid(old_id), id] as const]));
+      return ids.map((before) => ({ before, id: today.get(sameUuid(before)) ?? null }));
     },
     // Every scope that your application accepted besides `read`, `write` and `admin`.
     scopes: { "inventory:import": "write" },
