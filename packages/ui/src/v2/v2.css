@@ -23710,7 +23710,14 @@
   gap: 8px;
   flex: none;
 }
-.k2-ui .k2-fbar-active {
+.k2-ui .k2-btn[data-icon-only][data-marked] {
+  position: relative;
+}
+.k2-ui .k2-btn[data-icon-only][data-marked]::before {
+  content: "";
+}
+.k2-ui .k2-fbar-active,
+.k2-ui .k2-btn[data-icon-only][data-marked]::before {
   position: absolute;
   right: 3px;
   top: 3px;

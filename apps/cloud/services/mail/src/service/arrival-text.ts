@@ -32,6 +32,8 @@ export const ARRIVAL_TEXT_MESSAGES = 20;
 /** How long new messages wait for their text, from the moment Mail knows their senders and subjects. */
 export const ARRIVAL_TEXT_WAIT_MS = 3_000;
 const ARRIVAL_SOURCES_BYTES = 8 * 1024 * 1024;
+/** A message with more HTML than this appears first, and the hydration job loads its text. */
+const ARRIVAL_HTML_BYTES = 256 * 1024;
 const PARALLEL_READS = 4;
 /** A server that takes longer to send everything around the attachments loses its turn to send them ahead. */
 const FIRST_TEXT_FETCH_MS = 15_000;
@@ -60,6 +62,8 @@ export const loadFirstText = async (params: {
   mimeStructure: Record<string, unknown>;
   plan: FirstTextPlan;
   signal: AbortSignal;
+  /** See `readFirstText`. */
+  mayConvert?: () => boolean;
 }): Promise<MessageTextContent | null> => {
   const { plan, mimeStructure, signal } = params;
   const tooSlow = AbortSignal.timeout(FIRST_TEXT_FETCH_MS);
@@ -99,15 +103,15 @@ export const loadFirstText = async (params: {
       label: "first text",
       signal,
     },
-    () => readFirstText({ source, plan, mimeStructure, signal }),
+    () => readFirstText({ source, plan, mimeStructure, signal, mayConvert: params.mayConvert }),
   );
 };
 
 /**
  * The messages whose text this turn fetches: small ones whole, and of a large one the text without
- * the attachments, unless its parts do not name the text. It leaves out a message Mail already holds
- * with its text, such as one that another program moved here. A wrong guess only leaves the text to
- * the hydration job. The commit decides exactly.
+ * the attachments, unless its parts do not name the text. It leaves out a message with much HTML,
+ * and one that Mail already holds with its text, such as one that another program moved here. A
+ * wrong guess only leaves the text to the hydration job. The commit decides exactly.
  */
 const arrivalsToFetch = async (mailboxId: string, folderId: string, messages: ConnectorEnvelope[]): Promise<Arrival[]> => {
   const messageIds = messages.flatMap((message) => (message.messageId ? [message.messageId.toLowerCase()] : []));
@@ -124,6 +128,7 @@ const arrivalsToFetch = async (mailboxId: string, folderId: string, messages: Co
   let bytes = 0;
   return messages.flatMap((message) => {
     if (message.remoteRef.kind !== "imap") return [];
+    if (hydrationHtmlBytes(message.mimeStructure, message.sizeBytes) > ARRIVAL_HTML_BYTES) return [];
     if (message.messageId && known.has(`${message.sizeBytes}:${message.messageId.toLowerCase()}`)) return [];
     const plan = message.sizeBytes > LARGE_MESSAGE_BYTES ? planFirstText(message.mimeStructure, message.sizeBytes) : null;
     if (message.sizeBytes > LARGE_MESSAGE_BYTES && !plan) return [];
@@ -150,10 +155,10 @@ const inPieces = (source: Buffer): Readable =>
  * Fetches and reads the text of messages that just arrived, over the connection that found them.
  *
  * It returns what is ready when all are read, when a person's action waits for the mailbox, or
- * ARRIVAL_TEXT_WAIT_MS after `knownSince`, whichever comes first. The hydration job loads the
- * rest. It never opens a connection, and stopping early closes the one it uses, so a caller does
- * the rest of its provider work first. A message that cannot be fetched or read never fails the
- * others or the turn.
+ * ARRIVAL_TEXT_WAIT_MS after `knownSince`, whichever comes first. From then on it starts no step
+ * that converts a text. The hydration job loads the rest. It never opens a connection, and stopping
+ * early closes the one it uses, so a caller does the rest of its provider work first. A message that
+ * cannot be fetched or read never fails the others or the turn.
  */
 export const loadArrivalTexts = async (params: {
   runtime: ProviderConnectionInput;
@@ -179,12 +184,17 @@ export const loadArrivalTexts = async (params: {
   const byUid = new Map(small.map((arrival) => [Number(arrival.uid), arrival]));
   const fetched: { arrival: Arrival; source: Buffer }[] = [];
   const reads: Promise<void>[] = [];
+  /** Asked before each step. It reads the clock itself and does not rely on the timer of `giveUp`. */
+  const mayConvert = (): boolean => {
+    if (waitMs() <= 0) stop.abort();
+    return !signal.aborted;
+  };
   const failed = (error: unknown): void => {
     if (!signal.aborted)
       log.warn("Mail left the text of new messages to the hydration job", { code: providerErrorCode(error, "ARRIVAL_TEXT_FAILED") });
   };
   const readNext = async (): Promise<void> => {
-    for (let next = fetched.shift(); next; next = fetched.shift()) {
+    for (let next = fetched.shift(); next && mayConvert(); next = fetched.shift()) {
       const { arrival, source } = next;
       const { mimeStructure } = arrival.message;
       try {
@@ -197,7 +207,7 @@ export const loadArrivalTexts = async (params: {
             label: "arrival",
             signal,
           },
-          () => readMessageText({ source: inPieces(source), mimeStructure, signal }),
+          () => readMessageText({ source: inPieces(source), mimeStructure, signal, mayConvert }),
         );
         if (!signal.aborted) texts.set(arrival.uid, text);
       } catch (error) {
@@ -236,7 +246,7 @@ export const loadArrivalTexts = async (params: {
   const load = async (): Promise<void> => {
     if (small.length > 0) await loadSmall();
     for (const { uid, message, plan } of arrivals) {
-      if (!plan || signal.aborted) continue;
+      if (!plan || !mayConvert()) continue;
       try {
         const text = await loadFirstText({
           runtime: params.runtime,
@@ -246,6 +256,7 @@ export const loadArrivalTexts = async (params: {
           mimeStructure: message.mimeStructure,
           plan,
           signal,
+          mayConvert,
         });
         if (text && !signal.aborted) texts.set(uid, text);
       } catch (error) {

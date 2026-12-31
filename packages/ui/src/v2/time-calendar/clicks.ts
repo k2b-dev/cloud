@@ -4,6 +4,7 @@ import type { Creating } from "./creating";
 import { clamp, dayOfKey, keyOfDay, startOfWeek } from "./days";
 import type { Entry } from "./entries";
 import { canCheck } from "./entry";
+import { isOfPage } from "./layers";
 import { tabDayOf } from "./measures";
 import { type Pressed, watchPress } from "./press";
 import { wholeDay } from "./target";
@@ -234,6 +235,7 @@ export const watchClicks = (
   };
 
   const press = watchPress(root, calendar.clock, (event) => {
+    if (isOfPage(event.target)) return undefined;
     minute = calendar.handle()?.spotAt({ x: event.clientX, y: event.clientY }, true)?.minute;
     const what = meant(event.target);
     const lift = editing.lift(event);
@@ -265,7 +267,7 @@ export const watchClicks = (
   const click = (event: MouseEvent) => {
     // A click of the keyboard or of the page itself has no count, and no press before it.
     if (!event.detail) minute = undefined;
-    const what = meant(event.target);
+    const what = isOfPage(event.target) ? undefined : meant(event.target);
     if (!what) return;
     const link = what.again !== undefined;
     if (link && (event.defaultPrevented || event.button !== 0 || isAside(event, what.element))) return;
