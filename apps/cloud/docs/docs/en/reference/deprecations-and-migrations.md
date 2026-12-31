@@ -316,8 +316,9 @@ organization, has no scopes of its own. Only the access of its account limits it
   second key, an older Core does not start on this database, because it wants to
   allow one account per person again.
 - **You replace a personal key.** The new key reaches what the old one made. It
-  can also finish a file upload in Grids that the old one began, and retry a
-  permanent removal that the old one confirmed.
+  can also retry a permanent removal in Grids that the old one confirmed. To finish a
+  file upload in Grids that the old one began, send the request again with the same
+  idempotency key. The stream reference of the old key does not work with the new one.
 
 See [Service accounts](/en/docs/identity/service-accounts#keys-have-no-scopes-of-their-own).
 

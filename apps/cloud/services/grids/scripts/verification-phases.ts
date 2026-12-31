@@ -15,6 +15,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const grids = (...files: string[]) => files.map((file) => join(packageRoot, file));
   const viewsRoute = grids("src/frontend/v2/views/views-route.integration.test.ts");
   const entryRoute = grids("src/frontend/v2/bases/entry-route.integration.test.ts");
+  const uploadSignIns = grids("src/v2/upload-sign-ins.integration.test.ts");
   const ownSync = grids(
     "src/v2/file-sweep.integration.test.ts",
     "src/v2/file-capabilities.integration.test.ts",
@@ -31,7 +32,15 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const navigation = "src/frontend/v2/page-swap.browser.test.ts";
   const browser = (await listBrowserFiles(packageRoot)).filter((file) => file !== navigation);
   const dataFlow = (file: string) => /^src\/frontend\/v2\/(table|record|transfer|trash)\//.test(file);
-  const separate = new Set([...viewsRoute, ...entryRoute, ...ownSync, ...transfers, ...destructions, ...grids(navigation, ...browser)]);
+  const separate = new Set([
+    ...viewsRoute,
+    ...entryRoute,
+    ...uploadSignIns,
+    ...ownSync,
+    ...transfers,
+    ...destructions,
+    ...grids(navigation, ...browser),
+  ]);
   const standardFlags = ["--timeout", "30000", "--preload", "./apps/cloud/services/grids/scripts/verify-sync-preload.ts"];
   const phases: VerificationPhase[] = [
     // The page route through a real session: it starts Core identity (authorization preload) and owns its process Sync.
@@ -54,6 +63,8 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     { name: "browser-workspace", files: grids(...browser.filter((file) => !dataFlow(file))), flags: [...standardFlags] },
     // Destruction jobs own their worker and Sync lifecycle, including queue-outage fixtures.
     { name: "destruction", files: destructions, flags: ["--timeout", "30000"] },
+    // Real sessions and API keys through Core's routes, with a database of its own: a process of its own as well.
+    { name: "upload-sign-ins", files: uploadSignIns, flags: ["--timeout", "30000"] },
   ];
   for (const phase of phases) phase.flags.unshift("--preload", "./apps/cloud/services/grids/test/app-events-preload.ts");
   assertPhaseCoverage(all, phases);

@@ -119,9 +119,12 @@ record write within the normal 24-hour claim window. Uploading does not assign
 a file to a record or change its revision.
 
 An upload belongs to whose rights apply. A person can go on in the browser with
-an upload that a personal key began, and the other way round, and the same
-idempotency key in both places is one upload. Whoever goes on needs Write, and
-so does their sign-in.
+an upload that a personal key began, and the other way round. To go on, send the
+same request again with the same idempotency key: it answers with the same
+upload and a stream reference for the sign-in that asks. The reference of the
+first sign-in does not work in the second one. Whoever goes on needs Write. A
+sign-in that allows less than the first one gets no reference. See
+[Binary streams](/en/docs/platform/capability-invocation#binary-streams).
 
 Lasting Code can prepare a draft invoice: calculate VAT, generate PDF and XML
 FileRefs, upload both files and attach their references with `record.update`.

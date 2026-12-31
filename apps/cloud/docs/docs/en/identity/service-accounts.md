@@ -486,8 +486,10 @@ covers:
 
 - repeated requests with the same idempotency key, see
   [Retry an Action safely](/en/docs/platform/capabilities#retry-an-action-safely)
-- saved SQL queries and runs in Grids, file uploads and imports that are not finished yet, and
+- saved SQL queries and runs in Grids, imports that are not finished yet, and
   the permanent removals that one of them confirmed
+- file uploads in Grids that are not finished yet. To go on with one, send the request again with
+  the same idempotency key. The stream reference of the first sign-in does not work in another one
 - drafts and comments in Mail, the lock on a draft, sent messages that count as
   their own, and the events that concern them
 - comments on notes
