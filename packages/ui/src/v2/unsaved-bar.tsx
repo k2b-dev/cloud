@@ -1,5 +1,5 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
-import { type Accessor, createComputed, createEffect, createSignal, on, onCleanup, onMount, Show, useContext } from "solid-js";
+import { type Accessor, createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, useContext } from "solid-js";
 import { useLocale } from "../intl/locale";
 import { announce } from "./announce";
 import { BarsCount, BarsFailed, barsChars, barsNumber, barsRoom } from "./bars-count";
@@ -60,8 +60,8 @@ const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
  * Save", a small white pill at the bottom of its pane, in the middle; on the phone above the safe area. It is there while the
  * draft differs from what is stored and renders nothing otherwise (also on the server). It floats over the page, which
  * goes on behind it to the bottom of its column; scrolled to the end, the last field stands whole above it. The field
- * with the focus always does, in a long text the line with the caret (unsaved-room.ts). Apart from that nothing moves
- * when it comes or goes. Put it last in the `Pane` of the form.
+ * with the focus does until somebody scrolls away from it, in a long text the line with the caret (unsaved-room.ts).
+ * Apart from that nothing moves when it comes or goes. Put it last in the `Pane` of the form.
  *
  * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar, with a red sign in the
  *   number's place and the reason on a line above the buttons; the bar keeps its width, so Speichern turns Erneut
@@ -85,7 +85,7 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   };
   const count = () => (props.changes ? props.changes.count() : (props.draft?.changes() ?? 0));
   const dirty = () => (props.changes ? props.changes.count() > 0 : props.draft?.dirty() === true);
-  const shown = () => dirty() || saving();
+  const shown = createMemo(() => dirty() || saving());
   const locale = useLocale();
   // the width the bar had when its save failed: it keeps it, so the reason takes more lines, never more width, and
   // "Discard" does not come under the pointer that pressed "Save" (#6199)

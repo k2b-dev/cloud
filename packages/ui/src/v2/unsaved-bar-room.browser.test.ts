@@ -195,6 +195,7 @@ const pages = [
   "list",
   "nested",
   "drawn",
+  "settings",
   "fill",
   "map",
   "table",
@@ -228,7 +229,80 @@ for (const width of [1440, 390])
       });
     }, 30_000);
 
-const forms = ["sections", "detail", "columns", "list", "nested", "drawn", "foot", "fab", "touch"] as const;
+/** The innermost part around the page's content, or the field with the focus, that is scrolled and moves by `by`, as with a wheel. */
+const scrollBack = async (page: Page, by: number) => {
+  await page.evaluate((by) => {
+    const active = document.activeElement;
+    const at =
+      active && active !== document.body
+        ? // (a code field scrolls in itself; what counts is the page around it)
+          (active.closest(".k2-field")?.parentElement ?? active)
+        : (document.querySelector("[data-port], [data-map], .k2-canvas > *, .k2-pane .k2-field, .k2-table-scroll, .k2-table-phone") ??
+          document.body);
+    for (let node: Element | null = at; node; node = node.parentElement)
+      if (node.scrollTop > 0 && /auto|scroll/.test(getComputedStyle(node).overflowY)) {
+        node.scrollBy({ top: -by, behavior: "instant" });
+        return;
+      }
+    throw new Error("nothing is scrolled");
+  }, by);
+  await settled(page);
+};
+/** What stands behind the bar at the bottom edge of its column, and where a drawing that fills the pane stands. */
+const behindBar = (page: Page) =>
+  page.evaluate(() => {
+    const bar = document.querySelector<HTMLElement>(".k2-unsaved")!;
+    const column = bar.closest(".k2-scroll")!;
+    const box = bar.getBoundingClientRect();
+    const bottom = Math.min(column.getBoundingClientRect().bottom, innerHeight);
+    const at = document
+      .elementsFromPoint(box.left + box.width / 2, bottom - 2)
+      .find((element) => column.contains(element) && !bar.contains(element));
+    const drawing = document.querySelector(".k2-canvas[data-fill]")?.getBoundingClientRect();
+    return {
+      page: at !== undefined && at !== column,
+      drawing: drawing && [drawing.top, drawing.bottom].map(Math.round),
+    };
+  });
+
+for (const width of [1440, 390])
+  for (const name of pages)
+    test(`${width} px, ${name}: from the end back up the page reaches the bottom of its column again, behind the bar`, async () => {
+      await open({ width, page: name }, async (page) => {
+        await count(page, 1);
+        await scrollTo(page, "top");
+        const before = await behindBar(page);
+        // a short form ends above the bar
+        expect({ name, page: before.page }).toEqual({ name, page: true });
+        const again = async (what: string) => {
+          // further than the room at the end, which with a dock is as high as both
+          await scrollBack(page, 240);
+          expect({ what, ...(await behindBar(page)) }).toEqual({ what, ...before });
+        };
+        if (name === "short") return;
+        await scrollTo(page, "end");
+        // where the drawing scrolls by itself it stays where it is, at the end too
+        if (name !== "map") expect((await behindBar(page)).drawing).toEqual(before.drawing);
+        if (name === "settings") {
+          // the list of changes slides over the drawing to its place between the last field and the bar, and goes again
+          const [last, changes, bar] = await Promise.all(
+            [page.locator(".k2-field").last(), page.locator(".k2-disc"), page.locator(".k2-unsaved")].map((one) => one.boundingBox()),
+          );
+          expect(last!.y + last!.height).toBeLessThanOrEqual(changes!.y);
+          expect(changes!.y + changes!.height).toBeLessThanOrEqual(bar!.y);
+        }
+        await again("after the end");
+        if (!["fill", "pad", "editor", "code", "grows", "plain"].includes(name)) return;
+        const text = name === "editor" || name === "pad" ? page.locator(".cm-content") : page.locator("textarea");
+        await text.focus();
+        await page.keyboard.press("ControlOrMeta+End");
+        await page.keyboard.type("Ende");
+        await settled(page);
+        await again("after writing at the end");
+      });
+    }, 30_000);
+
+const forms = ["sections", "detail", "columns", "list", "nested", "drawn", "settings", "foot", "fab", "touch"] as const;
 for (const width of [1440, 390])
   for (const name of forms)
     test(`${width} px, ${name}: the field with the focus stands above the bar, by key, press and the first change`, async () => {
@@ -271,8 +345,9 @@ for (const width of [1440, 390])
         await found("Shift+Tab", async () => {
           for (let press = 0; press < presses; press++) await page.keyboard.press("Shift+Tab");
         });
-        // a press on what shows of a field under the bar's upper edge
-        for (const share of [0.25, 0.75]) {
+        // a press on what shows of a field under the bar's upper edge (Chromium gives a tap less than 16 px above the bar
+        // to the bar)
+        for (const share of [width < 1024 ? 0.5 : 0.25, 0.75]) {
           await scrollTo(page, "top");
           await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
           const spot = await page.evaluate((share) => {
@@ -294,8 +369,9 @@ for (const width of [1440, 390])
           }, share);
           await settled(page);
           await (width < 1024 ? page.touchscreen.tap(spot.x, spot.y) : page.mouse.click(spot.x, spot.y));
+          // (a tap becomes a click only after the touch, so the focus may come later than the call returns)
+          await page.waitForFunction(() => document.activeElement?.tagName === "INPUT");
           await settled(page);
-          expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("INPUT");
           await found(`press, ${share}`, () => page.keyboard.type("x"));
         }
         // the browser's own jump to a field that is not valid, from no field: one with the focus may have been scrolled away
@@ -406,6 +482,133 @@ for (const width of [1440, 390])
         await found("ArrowUp", press("ArrowUp", 5));
         await found("ArrowDown at the end", press("ArrowDown", 8));
         await found("typing at the end", () => page.keyboard.type("Ende"));
+        expect(wrong).toEqual([]);
+      });
+    }, 60_000);
+
+// Once somebody has scrolled away from the field they last wrote in, the page is theirs: it stays there until they
+// write again or go to a field, whatever else happens to the pointer, the window or the bar.
+for (const width of [1440, 390])
+  for (const name of [
+    "sections",
+    "detail",
+    "columns",
+    "list",
+    "nested",
+    "drawn",
+    "settings",
+    "touch",
+    "fill",
+    "plain",
+    "grows",
+    "code",
+    "editor",
+    "pad",
+  ] as const)
+    test(`${width} px, ${name}: the page stays where somebody has scrolled it, until they write again`, async () => {
+      await open({ width, page: name }, async (page) => {
+        const text = ["fill", "plain", "grows", "code"].includes(name)
+          ? page.locator("textarea")
+          : ["editor", "pad"].includes(name)
+            ? page.locator(".cm-content")
+            : undefined;
+        await scrollTo(page, text ? "top" : "middle");
+        if (text) {
+          const box = (await text.boundingBox())!;
+          const at = { x: box.x + 60, y: (page.viewportSize()?.height ?? 0) - 130 };
+          await (width < 1024 ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+          for (let line = 0; line < 14; line++) await page.keyboard.press("ArrowDown");
+        } else
+          await page.evaluate(() =>
+            [...document.querySelectorAll<HTMLInputElement>(".k2-field input")]
+              .filter((input) => input.type === "text" && input.getBoundingClientRect().bottom < innerHeight - 100)
+              .at(-1)!
+              .focus({ preventScroll: true }),
+          );
+        await page.keyboard.type("x");
+        await page.locator(".k2-unsaved").waitFor();
+        await count(page, 9);
+        await settled(page);
+        const places = () =>
+          page.evaluate(() =>
+            [document.scrollingElement!, ...document.querySelectorAll("#root *")]
+              .filter((element) => element.scrollTop > 0 && !element.matches("input"))
+              .map((element) => `${element.className} ${Math.round(element.scrollTop)}`),
+          );
+        /** The person's scroll until the field is 40 px under the bar, with what the pointer does around it; it ends with the pointer up. */
+        const scrollAway = (how: "wheel" | "scrollbar" | "finger") =>
+          page.evaluate(async (how) => {
+            const active = document.activeElement!;
+            const bar = document.querySelector(".k2-unsaved")!.getBoundingClientRect();
+            const low = (document.querySelector(".cm-cursor-primary") ?? active.closest(".k2-field") ?? active).getBoundingClientRect();
+            // of a text field longer than the window only the browser knows the caret: it stands right above the bar
+            const by = low.height < 400 ? Math.max(120, bar.top - low.bottom + 40) : 120;
+            let scroller = active;
+            while (!(scroller.scrollTop > 0 && /auto|scroll/.test(getComputedStyle(scroller).overflowY)))
+              if (scroller.parentElement) scroller = scroller.parentElement;
+              else throw new Error("nothing is scrolled");
+            const tell = (type: string, on: Element) =>
+              on.dispatchEvent(new (type.startsWith("pointer") ? PointerEvent : MouseEvent)(type, { bubbles: true, cancelable: true }));
+            const frame = () => new Promise((done) => requestAnimationFrame(done));
+            // a scrollbar belongs to what it scrolls; a finger may start on the field itself
+            const on = how === "finger" ? active : scroller;
+            if (how !== "wheel") tell("pointerdown", on);
+            if (how === "finger") {
+              await frame();
+              tell("pointercancel", on);
+            }
+            for (let step = 0; step < 4; step++) {
+              scroller.scrollBy({ top: -by / 4, behavior: "instant" });
+              await frame();
+            }
+            if (how === "scrollbar") {
+              tell("pointerup", on);
+              tell("mouseup", on);
+            }
+            await frame();
+            await frame();
+            await frame();
+          }, how);
+        const wrong: string[] = [];
+        for (const how of ["wheel", "scrollbar", "finger"] as const) {
+          const start = await places();
+          await scrollAway(how);
+          const there = await places();
+          if (there.join() === start.join()) wrong.push(`${how}: did not scroll`);
+          const stays = async (what: string, act: () => Promise<unknown>) => {
+            await act();
+            await settled(page);
+            await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+            const now = await places();
+            if (now.join() !== there.join()) wrong.push(`${how}, ${what}: from ${there.join()} to ${now.join()}`);
+          };
+          const moved = await page.evaluate(() => {
+            const active = document.activeElement!;
+            const bar = document.querySelector(".k2-unsaved")!.getBoundingClientRect();
+            const box = (document.querySelector(".cm-cursor-primary") ?? active.closest(".k2-field") ?? active).getBoundingClientRect();
+            return box.bottom > bar.top;
+          });
+          if (!moved) wrong.push(`${how}: the field did not go under the bar`);
+          await stays("10 changes", () => count(page, 10));
+          await stays("120 changes", () => count(page, 120));
+          await stays("9 changes", () => count(page, 9));
+          const { width: wide, height } = page.viewportSize()!;
+          await stays("a lower window", () => page.setViewportSize({ width: wide, height: height - 2 }));
+          // (a long text wraps elsewhere then, and WebKit scrolls a part of the way to the field by itself)
+          if (!text && browserName === "chromium")
+            await stays("a narrower window", () => page.setViewportSize({ width: wide - 20, height }));
+          await stays("the window as before", () => page.setViewportSize({ width: wide, height }));
+          await stays("a click on the page", () =>
+            page.evaluate(() => {
+              for (const type of ["pointerdown", "pointerup", "mouseup"])
+                document.querySelector(".k2-ws-main")!.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+            }),
+          );
+          // and comes back with the next letter
+          await page.keyboard.type("x");
+          await settled(page);
+          wrong.push(...(await watching(page, "__covered", async () => {})).map((one) => `${how}, written: ${one}`));
+        }
         expect(wrong).toEqual([]);
       });
     }, 60_000);

@@ -1757,8 +1757,11 @@ For mutation outcomes follow [Changes](data.md#changes).
   bottom edge of its column. A field nobody uses may lie behind the bar; the
   field with the focus stands whole above it (in a text longer than the
   window the line with the caret), and scrolled to the end so does the last
-  field, also in a form a `Canvas` draws. Apart from that nothing moves when
-  the bar comes or goes. After a failed save a red
+  field, also in a form a `Canvas` draws. Once somebody scrolls away from
+  their field, the page stays there until they write again or go to a field.
+  Apart from that nothing moves when the bar comes or goes. The room at the
+  end belongs to the pane, or in a `Canvas height="fill"` to the part that
+  scrolls in it: give the page no padding for the bar. After a failed save a red
   sign takes the number's place, the reason stands on lines of its own above
   the buttons, and what floats around the bar stands clear of its real height.
   `onSave(value)` stores and resolves with what is stored now, or nothing;

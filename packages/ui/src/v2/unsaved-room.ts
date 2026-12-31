@@ -1,11 +1,14 @@
 import { onCleanup } from "solid-js";
+import { keyboardPlatform } from "../intl/shortcut";
 
 /**
  * What the `UnsavedBar` owes the page it floats over (v2.css draws the room at the end of the column):
  *
  * - The field with the focus stands whole above the bar: when the first change brings the bar over it, when it takes the
- *   focus, when it or the bar grows. Of a text longer than the window it is the line with the caret. The page moves by
+ *   focus, while somebody writes. Of a text longer than the window it is the line with the caret. The page moves by
  *   what the bar covers, in the frame the bar would cover it, and never under a pointer that is still pressed.
+ * - A field that somebody has scrolled under the bar stays there, whatever happens to the window or the bar, until they
+ *   write again or go to a field.
  * - Nothing jumps when the bar goes or gets lower. What of its room a person has scrolled into sight stays until they
  *   scroll away from it (`--k2-unsaved-rest`, `data-k2-unsaved-rest`), or the browser would pull the whole page down.
  * - The room goes on in the colour the page ends with (`--k2-unsaved-ground`), so no bare strip stands behind the bar.
@@ -23,8 +26,27 @@ const scrollerOf = (element: Element): Element => {
   return element.ownerDocument.documentElement;
 };
 
-/** The columns whose end keeps the bar's room: a table that scrolls itself, the columns of a split that is all the pane holds, or the pane's own. */
+/** What scrolls at the bottom of a drawing that fills the pane: a form, a text, the editor in it. A part that has nothing to scroll gives way to one inside it that has. */
+const scrollersIn = (part: HTMLElement, bottom: number): HTMLElement[] => {
+  const own = scrolls(part);
+  if (own && part.scrollHeight > part.clientHeight + 1) return [part];
+  const inner = [...part.children].flatMap((child) =>
+    child instanceof HTMLElement && child.getClientRects().length > 0 && child.getBoundingClientRect().bottom >= bottom - 1
+      ? scrollersIn(child, bottom)
+      : [],
+  );
+  return inner.length > 0 || !own ? inner : [part];
+};
+
+const drawingIn = (column: HTMLElement) => column.querySelector<HTMLElement>(":scope > .k2-canvas[data-fill]");
+/**
+ * What scrolls to the bottom of the pane, whose end keeps the bar's room: a table that scrolls itself, the columns of a
+ * split that is all the pane holds, what scrolls in a drawing that fills the pane, or the pane's own column.
+ */
 const endsOf = (column: HTMLElement): HTMLElement[] => {
+  const drawing = drawingIn(column);
+  const drawn = drawing ? scrollersIn(drawing, drawing.getBoundingClientRect().bottom) : [];
+  if (drawn.length > 0) return drawn;
   const own = [...column.querySelectorAll<HTMLElement>(tables)];
   if (column.hasAttribute("data-split-only"))
     own.push(...column.querySelectorAll<HTMLElement>(":scope > .k2-split > .k2-pane > .k2-scroll"));
@@ -37,6 +59,12 @@ const plenty = 320;
 const keep = (end: HTMLElement, rest: number) => {
   end.style.setProperty("--k2-unsaved-rest", `${rest}px`);
   end.setAttribute("data-k2-unsaved-rest", "");
+};
+/** Gives a part of an app's drawing the room that the stylesheet gives the pane's own columns. */
+const mark = (end: HTMLElement) => {
+  if (end.hasAttribute("data-k2-unsaved-end")) return;
+  if (!end.hasAttribute("data-k2-unsaved-rest")) end.style.setProperty("--k2-unsaved-own", getComputedStyle(end).paddingBottom);
+  end.setAttribute("data-k2-unsaved-end", "");
 };
 const letGo = (end: HTMLElement) => {
   end.style.removeProperty("--k2-unsaved-rest");
@@ -142,6 +170,9 @@ const caretInRichText = (host: HTMLElement): { top: number; bottom: number } | u
 const writes = (element: Element | null | undefined): element is HTMLElement =>
   element instanceof HTMLTextAreaElement || (element instanceof HTMLElement && element.isContentEditable);
 
+/** The keys that move the caret. On a Mac the others only scroll the page, which then is a scroll of the person. */
+const keys = keyboardPlatform() === "apple" ? /^Arrow/ : /^(Arrow|Home|End|Page)/;
+
 /** The element that has the focus, or had it before a popover that opened at it. */
 let focused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
 /** Whether a pointer is down: the page never moves under it. */
@@ -176,9 +207,37 @@ export const watchRoom = (bar: HTMLElement): (() => void) => {
   const column = place;
   const document = bar.ownerDocument;
   let ends: HTMLElement[] = [];
+  /** How high what stands below a drawing that fills the pane is, such as the list of changes of a `SettingsBar`. */
+  let more = 0;
+  const below = new WeakSet<Element>();
+  /** Finds the ends again; the room of what is no longer one goes. */
+  const find = () => {
+    const before = ends;
+    ends = endsOf(column);
+    for (const end of before)
+      if (!ends.includes(end)) {
+        end.removeAttribute("data-k2-unsaved-end");
+        letGo(end);
+      }
+    const inside = ends.some((end) => end.closest(".k2-canvas"));
+    if (inside) ends.forEach(mark);
+    column.toggleAttribute("data-k2-unsaved-inside", inside);
+    // it slides over the drawing at the end, above the bar, so the drawing leaves room for it too and stays where it is
+    more = 0;
+    for (let part = inside ? drawingIn(column)?.nextElementSibling : undefined; part; part = part.nextElementSibling) {
+      const { position, marginTop, marginBottom } = getComputedStyle(part);
+      if (part === bar || /absolute|fixed/.test(position) || part.getClientRects().length === 0) continue;
+      more += part.getBoundingClientRect().height + Number.parseFloat(marginTop) + Number.parseFloat(marginBottom);
+      if (below.has(part)) continue;
+      below.add(part);
+      sizes.observe(part);
+    }
+    column.toggleAttribute("data-k2-unsaved-more", more > 0);
+    column.style.setProperty("--k2-unsaved-more", `${more}px`);
+  };
 
   const hold = () => {
-    ends = endsOf(column);
+    find();
     for (const end of ends) keep(end, plenty);
     // Laid out while the bar still stands: WebKit styles what a pane holds only after it has laid the pane out (it is a size
     // container), so a page that scrolls outside the pane would be shorter for a moment and be pulled down.
@@ -199,11 +258,22 @@ export const watchRoom = (bar: HTMLElement): (() => void) => {
     return position === "fixed" ? bar.offsetHeight : 0;
   };
 
-  const reveal = () => {
+  /** Somebody has scrolled their field under the bar since they last wrote or went to a field. */
+  let away = false;
+  /** They did one of both with the pointer still down. */
+  let due = false;
+  /** Where the page was moved to from here, to tell it from a scroll of the person. */
+  const placed = new WeakMap<Element, number>();
+  /** The field in use, or what else the keyboard has reached. */
+  const inUse = (): HTMLElement | undefined => {
     const active = document.activeElement;
     const field = active?.closest("[popover]") ? focused : active;
-    if (!(field instanceof HTMLElement) || !field.isConnected || bar.contains(field) || !pane.contains(field)) return;
-    if (!field.closest(fields) && !field.matches(":focus-visible")) return;
+    if (!(field instanceof HTMLElement) || !field.isConnected || bar.contains(field) || !pane.contains(field)) return undefined;
+    return field.closest(fields) || field.matches(":focus-visible") ? field : undefined;
+  };
+  const reveal = () => {
+    const field = pressed || away ? undefined : inUse();
+    if (!field) return;
     const edge = bar.getBoundingClientRect().top;
     const scroller = scrollerOf(column.contains(field) ? (field.parentElement ?? column) : column);
     const view = Math.max(0, scroller.getBoundingClientRect().top) + (Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0);
@@ -224,6 +294,7 @@ export const watchRoom = (bar: HTMLElement): (() => void) => {
       const before = node.scrollTop;
       node.scrollBy({ top: by, behavior: "instant" });
       by -= Math.max(0, node.scrollTop - before);
+      placed.set(node, node.scrollTop);
     }
   };
 
@@ -232,7 +303,8 @@ export const watchRoom = (bar: HTMLElement): (() => void) => {
   /** Where the page stood when the bar came or changed its height, until the stylesheet knows that height. */
   let stood: Map<HTMLElement, number> | undefined;
   const next = () => {
-    if (!pressed) reveal();
+    due &&= pressed;
+    reveal();
     left -= 1;
     if (left > 0) {
       frame = requestAnimationFrame(next);
@@ -251,29 +323,62 @@ export const watchRoom = (bar: HTMLElement): (() => void) => {
   };
   /** The bar came or has another height: the room is there at once, whatever the stylesheet knows. */
   const fit = () => {
-    ends = endsOf(column);
+    find();
     stood = new Map(ends.map((end) => [end, scrollerOf(end).scrollTop]));
-    for (const end of ends) keep(end, Math.max(roomOf(end), needed()));
+    for (const end of ends) keep(end, Math.max(roomOf(end), needed() + more));
     paint();
-    if (!pressed) reveal();
+    reveal();
     soon();
   };
-  const moved = (event: KeyboardEvent) => {
-    if (/^(Arrow|Home|End|Page)/.test(event.key) && writes(focused)) soon();
+  /** Somebody writes or goes to a field: it comes up, after a press once the pointer is up. */
+  const ask = () => {
+    away = false;
+    if (pressed) due = true;
+    else soon();
   };
   const selected = () => {
-    if (writes(focused)) soon();
+    if (writes(focused)) ask();
   };
-  // before the click, so a list or a calendar opens at the field's last place
-  const released = () => {
-    if (!pressed) reveal();
+  // in the frame of the key, before the browser tells of the selection
+  const moved = (event: KeyboardEvent) => {
+    if (keys.test(event.key) && writes(focused)) ask();
+  };
+  const down = ({ target }: PointerEvent) => {
+    // a field that has the focus already and is pressed again; in a text the caret tells (it may be its scrollbar)
+    const field = focused?.closest(fields) ?? focused;
+    if (target instanceof Node && !writes(focused) && field?.contains(target)) ask();
+  };
+  const up = ({ type }: Event) => {
+    if (type === "pointercancel") due = false;
+    if (!due) return;
+    // on `mouseup`, before the click, so a list or a calendar opens at the field's last place
+    if (type === "mouseup") reveal();
+    soon();
+  };
+  const scrolled = ({ target }: Event) => {
+    const node = target === document ? document.scrollingElement : target;
+    if (!(node instanceof Element)) return;
+    // the drawing has another part now
+    if (ends.some((end) => !end.isConnected)) fit();
+    // What stands below the drawing goes again on the way back up, unless somebody is in it (a question).
+    const active = document.activeElement;
+    const drawing = more > 0 ? drawingIn(column) : null;
+    if (drawing?.contains(node) && node.scrollTop + node.clientHeight < node.scrollHeight - 1)
+      if (drawing.contains(active) || !column.contains(active)) column.scrollTop = 0;
+    // what the browser scrolls for a field that is just asked for is no scroll of the person
+    if (left > 0 || due || placed.get(node) === node.scrollTop) return;
+    const field = inUse();
+    if (field && node.contains(field))
+      away = (field.closest(".k2-field") ?? field).getBoundingClientRect().bottom > bar.getBoundingClientRect().top;
   };
 
-  fit();
   const sizes = new ResizeObserver((entries) => {
-    if (entries.some((entry) => entry.target === bar)) fit();
-    else if (!pressed) reveal();
+    if (entries.some(({ target }) => target === bar || below.has(target))) fit();
+    else reveal();
   });
+  fit();
+  const parts = new MutationObserver(fit);
+  parts.observe(column, { childList: true });
   sizes.observe(bar, { box: "border-box" });
   sizes.observe(column);
   const themes = new MutationObserver(paint);
@@ -286,29 +391,36 @@ export const watchRoom = (bar: HTMLElement): (() => void) => {
       watched = field && pane.contains(field) ? field : undefined;
       if (watched) sizes.observe(watched);
     }
-    soon();
+    ask();
   };
   follow();
   pane.addEventListener("focusin", follow);
-  pane.addEventListener("input", soon);
+  pane.addEventListener("input", ask);
   pane.addEventListener("keydown", moved);
-  pane.addEventListener("invalid", soon, true);
+  pane.addEventListener("invalid", ask, true);
   document.addEventListener("selectionchange", selected);
-  document.addEventListener("mouseup", released, true);
-  document.addEventListener("pointerup", soon, true);
+  document.addEventListener("pointerdown", down, true);
+  for (const type of ["pointerup", "pointercancel", "mouseup"]) document.addEventListener(type, up, true);
+  document.addEventListener("scroll", scrolled, { capture: true, passive: true });
 
   onCleanup(() => {
     cancelAnimationFrame(frame);
     sizes.disconnect();
     themes.disconnect();
+    parts.disconnect();
     pane.removeEventListener("focusin", follow);
-    pane.removeEventListener("input", soon);
+    pane.removeEventListener("input", ask);
     pane.removeEventListener("keydown", moved);
-    pane.removeEventListener("invalid", soon, true);
+    pane.removeEventListener("invalid", ask, true);
     document.removeEventListener("selectionchange", selected);
-    document.removeEventListener("mouseup", released, true);
-    document.removeEventListener("pointerup", soon, true);
+    document.removeEventListener("pointerdown", down, true);
+    for (const type of ["pointerup", "pointercancel", "mouseup"]) document.removeEventListener(type, up, true);
+    document.removeEventListener("scroll", scrolled, true);
+    column.removeAttribute("data-k2-unsaved-inside");
+    column.removeAttribute("data-k2-unsaved-more");
+    column.style.removeProperty("--k2-unsaved-more");
     for (const end of ends) {
+      end.removeAttribute("data-k2-unsaved-end");
       const gone = () => {
         if (trim(end)) return false;
         end.style.removeProperty("--k2-unsaved-ground");

@@ -402,7 +402,8 @@ test("every bar at the bottom has a scene that shows the page behind it", () => 
 for (const width of [1440, 390])
   for (const [selector, bar] of Object.entries(scenes))
     if (typeof bar === "string")
-      for (const place of ["pane", "split", "canvas"] as const)
+      // (only a form fills its pane and scrolls by itself, with the bar of unsaved changes)
+      for (const place of ["pane", "split", "canvas", ...(bar === "unsaved" ? (["fill"] as const) : [])] as const)
         test(`${width}: the page goes on behind the ${bar} bar in a ${place} to the bottom of its column`, async () => {
           const page = await browser.newPage({ viewport: { width, height: 700 } });
           page.setDefaultTimeout(3000);
@@ -420,12 +421,19 @@ for (const width of [1440, 390])
             await page.addScriptTag({ content: longClient });
             await page.waitForFunction(() => window.__k2Mounted === true);
             await page.locator(selector).waitFor();
+            // `back`: from the end up again as with a wheel, which moves the innermost part that scrolls
             for (const theme of ["light", "dark"])
-              for (const at of ["top", "middle", "end"] as const) {
+              for (const at of ["top", "middle", "end", "back"] as const) {
                 await page.evaluate(
                   ([theme, at]) => {
                     document.body.dataset.theme = theme;
-                    for (const element of [document.scrollingElement!, ...document.querySelectorAll("*")])
+                    const all = [document.scrollingElement!, ...document.querySelectorAll("*")];
+                    if (at === "back") {
+                      const last = document.querySelector(".k2-list[aria-label='Einträge']")!;
+                      all.findLast((element) => element.scrollTop > 0 && element.contains(last))?.scrollBy(0, -320);
+                      return;
+                    }
+                    for (const element of all)
                       element.scrollTop = { top: 0, middle: (element.scrollHeight - element.clientHeight) / 2, end: element.scrollHeight }[
                         at!
                       ]!;

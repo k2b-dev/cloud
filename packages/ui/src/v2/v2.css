@@ -20375,7 +20375,7 @@
    the middle, 22 px above it, 16 px and the safe area to touch. As every floating bar it lies over the page, which goes
    on behind it to the bottom of its column (product lead, 2026-12-30). Its room (the bar, what stands under it and 12 px
    over it) follows the end of the column: scrolled to the end, the last field stands whole above the bar. The field
-   with the focus always does (unsaved-room.ts). */
+   with the focus does until somebody scrolls away from it (unsaved-room.ts). */
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
   position: relative;
   --k2-unsaved-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px);
@@ -20410,6 +20410,7 @@
 .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
   /* so it begins, also in the server's picture; the script writes both on the element */
   --k2-unsaved-rest: 0px;
+  --k2-unsaved-more: 0px;
   --k2-unsaved-ground: transparent;
   --k2-unsaved-end: max(var(--k2-unsaved-room, 0px), var(--k2-unsaved-rest));
 }
@@ -20433,6 +20434,45 @@
 }
 .k2-ui .k2-scroll:has(> .k2-unsaved):is([data-split-only], :has(> .k2-table-scroll:is([data-virtual], [data-grid])))::after {
   content: none;
+}
+/* In a drawing that fills the pane an app's own part scrolls, not the pane: the script finds and marks it
+   (unsaved-room.ts), and its end keeps the room, so the drawing stays where it is. A text field has no `::after`; it
+   gets the room below its own padding. */
+.k2-ui .k2-scroll[data-k2-unsaved-inside]:not([data-k2-unsaved-more]):has(> .k2-unsaved)::after {
+  content: none;
+}
+/* What stands below such a drawing (the list of changes of a `SettingsBar`) would shorten it. It hangs out of the
+   column instead, and at the end it slides over the drawing, which stays, to its place above the bar. */
+.k2-ui .k2-scroll[data-k2-unsaved-more] > .k2-canvas[data-fill] {
+  position: sticky;
+  top: 0;
+  flex: 1 0 100%;
+}
+.k2-ui .k2-scroll[data-k2-unsaved-more] > .k2-canvas[data-fill] ~ :not(.k2-canvas, .k2-unsaved) {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-canvas[data-fill] :is([data-k2-unsaved-end], [data-k2-unsaved-rest]) {
+  --k2-unsaved-own: 0px;
+  --k2-unsaved-rest: 0px;
+  --k2-unsaved-ground: transparent;
+  --k2-unsaved-end: max(calc(var(--k2-unsaved-room, 0px) + var(--k2-unsaved-more, 0px)), var(--k2-unsaved-rest));
+  scroll-padding-bottom: var(--k2-unsaved-room, 0px);
+}
+.k2-ui .k2-canvas[data-fill] :is([data-k2-unsaved-end], [data-k2-unsaved-rest])::after {
+  content: "";
+  display: block;
+  flex: none;
+  box-sizing: content-box;
+  padding-bottom: var(--k2-unsaved-end);
+  margin-bottom: calc(-1 * var(--k2-unsaved-end));
+  background: var(--k2-unsaved-ground);
+}
+.k2-ui .k2-canvas[data-fill] textarea:is([data-k2-unsaved-end], [data-k2-unsaved-rest]) {
+  /* whatever the app gives it, also on the element */
+  padding-bottom: calc(var(--k2-unsaved-own) + var(--k2-unsaved-end)) !important;
 }
 /* a bar of actions and an app's own toolbar in the same column stand above it */
 .k2-ui .k2-scroll:has(> .k2-unsaved) > .k2-actionbar {

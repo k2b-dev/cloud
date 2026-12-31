@@ -6,6 +6,7 @@ import {
   Button,
   Canvas,
   CodeField,
+  createSettings,
   DateInput,
   Field,
   Input,
@@ -13,6 +14,7 @@ import {
   Row,
   Section,
   Select,
+  SettingsBar,
   Table,
   Text,
   UnsavedBar,
@@ -24,7 +26,8 @@ import {
 // `sections` a form in sections; `card` one white card longer than the window; `detail` a form as the open detail beside
 // a list; `columns` a split that is all the pane holds, the bar under both columns; `list` a card as the first column of a
 // split, on the phone in the page's own scroll; `nested` a form in a column that another pane scrolls; `drawn` a form
-// that scrolls in a drawing of the whole pane, as in the Assistant's settings; `fill` a text that fills the pane and
+// that scrolls in a drawing of the whole pane, as in the settings of Files; `settings` the same with a `SettingsBar`, whose
+// list of changes stands below the drawing, as in the Assistant's settings; `fill` a text that fills the pane and
 // scrolls by itself; `map` a drawing that fills the pane; `table` a virtual table; `short` a short form with a
 // line at the bottom; `foot` a form with a fixed foot on the phone; `fab` a floating main action; `touch` a workspace for touch with its dock; `plain`, `grows`,
 // `code`, `editor` and `pad` a text longer than the window: a plain field, one that grows, a CodeField, the TextEditor,
@@ -38,6 +41,7 @@ export type UnsavedRoomPage =
   | "list"
   | "nested"
   | "drawn"
+  | "settings"
   | "fill"
   | "map"
   | "table"
@@ -267,6 +271,28 @@ const pages: Record<UnsavedRoomPage, () => JSX.Element> = {
       {bar()}
     </Pane>
   ),
+  settings: () => {
+    const settings = createSettings();
+    settings.add({
+      changes: () => Array.from({ length: count() }, (_, index) => `Änderung ${index + 1}`),
+      discard: () => setCount(0),
+      save: async () => {
+        if (reason()) throw new Error(reason());
+        setCount(0);
+      },
+    });
+    return (
+      <Pane label="Einstellungen">
+        <Canvas label="Einstellungen" height="fill">
+          <div data-port="" style={{ "overflow-y": "auto", padding: "24px" }}>
+            <Fields from={1} to={14} />
+            <TextField name="Letztes Feld" />
+          </div>
+        </Canvas>
+        <SettingsBar settings={settings} />
+      </Pane>
+    );
+  },
   fill: () => (
     <Pane label="Notiz">
       <Canvas label="Notiz" height="fill">
