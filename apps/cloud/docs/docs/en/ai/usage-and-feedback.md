@@ -5,7 +5,7 @@ section: AI
 order: 1065
 description: Inspect AI reference costs, configure Assistant budgets and a background emergency stop, and investigate workflow costs.
 tags: [ai, usage, feedback, administration]
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 # Usage and feedback
@@ -312,6 +312,10 @@ Administrator endpoints:
   filters and `until` with the next `page`. The response contains `table`,
   `items`, `page`, `perPage` and `total`.
 - `GET /api/admin/core/ai-usage/runs/{chat|background}/{callUuid}`
+
+  Each run names the service account that asked in `serviceAccountId` and `serviceAccountName`,
+  also when it counts for the person who owns the account, and also after the account was
+  deleted. Both are `null` for other runs.
 - `GET|PUT /api/admin/core/ai-quotas`
 - `GET /api/admin/core/ai-quotas/models`, `/users`, `/balance`, `/report`
 - `GET /api/admin/core/ai/models` and `/models/{id}`

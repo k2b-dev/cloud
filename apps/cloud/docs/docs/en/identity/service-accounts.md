@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Service accounts
@@ -205,7 +205,7 @@ An account has one key at most.
 - **Create** answers `409` if the account has a valid key already. Replace that one.
 
 A new key opens everything that `access` allows, also when the last key of the
-account was only for AI models.
+account was one from before with a limit.
 
 The next request with an old key is refused, and its live connections close.
 
@@ -458,7 +458,7 @@ These rules hold for every new API key:
   the account with which an application itself signs in, `cloud.app/<appId>`. Its
   keys keep their scopes, and a new one can overlap with the old one. The
   database refuses a key at any other managed account too.
-- A personal key only for AI models keeps the scope `ai:inference`.
+- No new key can have the scope `ai:inference`, which older keys only for AI models carried.
 
 Two functions of `serviceAccountCredentials` in `@k2b/cloud/services` create and
 replace keys. [Resource API keys](/en/docs/identity/resource-api-keys) shows them
@@ -677,7 +677,7 @@ The same holds when an application answers `access.readable`. A Code account
 never counts as a resource manager and cannot receive `admin`, including through
 direct storage writes or account reclassification.
 
-Code accounts cannot receive API keys, including models-only keys, OAuth clients or
+Code accounts cannot receive API keys, OAuth clients or
 OAuth tokens. App keys belong only to a `resource_bound` account for
 `cloud.app/<appId>`, never to a Code account. The ordinary account creation
 and credential APIs remain limited to their existing kinds.
@@ -878,10 +878,9 @@ count. It can also enter applications that are open to every signed-in account, 
 resources where the account is eligible. The API refuses `access` and `scopes` with `400`.
 A new key never changes an existing one.
 
-A key of the organization does not work with the
-[OpenAI-compatible API](/en/docs/ai/openai-compatible-api), which accepts only keys that are
-limited to AI models. Nobody can create such a key any more, neither for an account of the
-organization nor for one of a person.
+A key of the organization also opens the
+[OpenAI-compatible API](/en/docs/ai/openai-compatible-api#connect-a-machine-account), with the
+AI models that are shared with its account.
 
 ## See every key and its owner
 

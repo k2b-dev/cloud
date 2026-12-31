@@ -5,7 +5,7 @@ section: Identity and access
 order: 320
 description: Choose resource authorization rules, request contexts, and SQL filtering for application data.
 tags: [identity, authorization, permissions, services]
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # Resource authorization
@@ -26,9 +26,9 @@ out to many recipients filters them in one batched query.
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
-The [OpenAI-compatible API](/en/docs/ai/openai-compatible-api#connect-a-client) accepts only
-keys with the access **AI models only**. Nobody can create such a key any more, so no new key
-opens this API at the moment.
+The [OpenAI-compatible API](/en/docs/ai/openai-compatible-api#connect-a-client) decides for
+itself which key opens it. A service account with rights of its own uses the AI models of its
+person there after the person added it. Nowhere else does this account count as the person.
 
 ## Permission levels
 

@@ -31,7 +31,8 @@ const de: Record<string, SettingCopy> = {
   },
   "ai.openai_api_max_concurrent_requests": {
     label: "Gleichzeitige Anfragen pro Konto (OpenAI-API)",
-    description: "Höchstzahl gleichzeitiger Anfragen an die OpenAI-kompatible API pro Konto, über alle Cloud-Instanzen hinweg.",
+    description:
+      "Höchstzahl gleichzeitiger Anfragen an die OpenAI-kompatible API über alle Cloud-Instanzen hinweg: für jede Person mit allen ihren Dienstkonten und für jedes Dienstkonto der Organisation.",
   },
   "user.account_requests.enabled": {
     label: "Account-Anfragen erlauben",

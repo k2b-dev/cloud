@@ -672,7 +672,8 @@ export const CORE_SETTINGS = {
     min: 1,
     max: 64,
     default: 4,
-    description: "Maximum simultaneous OpenAI-compatible API requests per account across all Cloud instances.",
+    description:
+      "Maximum simultaneous OpenAI-compatible API requests across all Cloud instances: for each person with all their service accounts, and for each service account of the organization.",
   },
   // ── PDF rendering ─────────────────────────────────────────────────────
   "gotenberg.url": {
