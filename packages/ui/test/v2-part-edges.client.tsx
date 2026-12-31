@@ -357,6 +357,7 @@ const elsewhere: Record<string, string> = {
   SettingsBar: "is the foot of settings",
   SettingsContent: "is the body of SettingsDialog",
   SettingsDialog: "is its own surface",
+  TimeCalendar: "needs a pane with a height of its own",
   Tools: "stands in a Bar or a head",
   UnsavedBar: "is a foot or floats",
   VirtualTableBody: "is the body of an app's own table",
