@@ -1,5 +1,5 @@
 import { listApps } from "@k2b/cloud";
-import { type AuthContext, auth, expectUserBackedActor, getLocale, rateLimit, respond, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, rateLimit, respond, v } from "@k2b/cloud/server";
 import { audit, latestGatewayRouteSnapshot, settingsDeleteLegacyKeys, settingsListLegacyKeys, settingsService } from "@k2b/cloud/services";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -103,7 +103,7 @@ export const apiRoutes = new Hono<AuthContext>()
       await audit.record({
         action: "gateway.app.remove",
         outcome: "allowed",
-        actor: { userId: expectUserBackedActor(c).id },
+        actor: { userId: c.get("user").id },
         target: { type: "app", id },
       });
     return respond(c, result);
@@ -120,7 +120,7 @@ export const apiRoutes = new Hono<AuthContext>()
     await audit.record({
       action: "settings.legacy.delete",
       outcome: "allowed",
-      actor: { userId: expectUserBackedActor(c).id },
+      actor: { userId: c.get("user").id },
       metadata: { keys: result.deleted },
     });
     return respond(c, ok(result));
@@ -136,7 +136,7 @@ export const apiRoutes = new Hono<AuthContext>()
       audit: {
         action: "settings.update",
         outcome: "allowed",
-        actor: { userId: expectUserBackedActor(c).id },
+        actor: { userId: c.get("user").id },
         target: { type: "setting", id: key },
       },
     });

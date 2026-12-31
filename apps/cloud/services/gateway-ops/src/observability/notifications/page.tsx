@@ -1,5 +1,5 @@
 import { hasRole } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { formatDateTime } from "@k2b/cloud/shared";
 import { AdminLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
@@ -22,7 +22,7 @@ export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = gatewayOpsMessages.resolve([locale]);
   const dateConfig = getDateConfig(c);
-  const user = expectUserBackedActor(c);
+  const user = c.get("user");
   const params = new URL(c.req.url).searchParams;
   const view = params.get("tab") === "legacy" ? "legacy" : "registry";
   const rawPage = Number(params.get("page") ?? 1);

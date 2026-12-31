@@ -541,7 +541,9 @@ and can list all keys that end beforehand.
 | Personal key with any scope, also one only for AI models | Ended |
 | Valid key of an account of the organization with the scope `admin` | Works as before and has no limit any more |
 | Any other key of an account of the organization, also one only for AI models | Ended |
-| Key of a Space, a notebook or another object, also a metrics token or a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away |
+| Key of a Space, a notebook or another object, also a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away |
+| Metrics token with the scope `metrics:read` | Works again as soon as Gateway operations has started |
+| Any other metrics token | Ended, because it could not read the metrics |
 | OAuth client that signs in as the account of an object | Refused in the same way. It works right away with the account of a new key |
 | Key of an application | Works as before |
 

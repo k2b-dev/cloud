@@ -431,13 +431,22 @@ function report(data: Data): string {
   // 3. The changeover: which keys end, or what it left behind
   const validIn = (...groups: string[]) => keys.filter((key) => key.valid && groups.includes(key.group));
   const ending = validIn("person.models", "person.other", "organization.models", "organization.other");
+  /** It opened nothing, so it ends when Gateway operations takes over the accounts of the metrics. */
+  const cannotReadMetrics = ({ valid, unlimited, scopes, account }: Key) =>
+    valid &&
+    !unlimited &&
+    account?.sort === "object" &&
+    account.app_id === "gateway-ops" &&
+    account.resource_type === "metrics" &&
+    (!scopes.includes("metrics:read") || scopes.includes("ai:inference"));
+  const listed = keys.filter((key) => ending.includes(key) || cannotReadMetrics(key));
   const goingOn = validIn("organization.admin", "organization.admin-partly");
   const entry = (key: Key, reason: string) => {
     const account = key.account;
     const owner =
       account?.sort === "person"
         ? `${quote(account.display_name ?? "")}, user name ${quote(account.uid ?? "")}`
-        : `the organization, account ${quote(account?.name ?? "")}`;
+        : `the ${account?.sort === "object" ? "metrics" : "organization"}, account ${quote(account?.name ?? "")}`;
     return [
       `  ${quote(key.name)}`,
       `    of ${owner}`,
@@ -469,16 +478,18 @@ function report(data: Data): string {
               : `    at ${objectOf(account)} ${show(account.resource_id)}`,
       );
   } else {
-    section(`3. KEYS THAT END WITH THE CHANGEOVER: ${ending.length}`);
-    lines.push("  Valid keys of people and of the organization, the last used first.");
-    for (const key of ending)
+    section(`3. KEYS THAT END WITH THE CHANGEOVER: ${listed.length}`);
+    lines.push("  Valid keys of people, of the organization, and of the metrics, the last used first.");
+    for (const key of listed)
       lines.push(
         "",
         ...entry(
           key,
           key.group.endsWith(".models")
             ? "ends because it is only for AI models"
-            : `ends because it has only these scopes: ${showScopes(key.scopes)}`,
+            : cannotReadMetrics(key)
+              ? `ends because it cannot read the metrics, its scopes: ${showScopes(key.scopes)}`
+              : `ends because it has only these scopes: ${showScopes(key.scopes)}`,
         ),
       );
     lines.push(
