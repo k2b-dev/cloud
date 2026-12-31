@@ -52,7 +52,8 @@ export const deadlineAt = (next: TimeCalendarTimes, dateConfig?: DateContext) =>
  * better of it, and rejects with the reason when it was refused. The calendar shows the change in the meantime.
  *
  * Whatever names an event of a series, or the times of an item, also says which repetition the person saw (`held.ts`), so
- * the server refuses it when someone else changed that in between. Changes of one series run one after another, because each of them starts from what the last one left.
+ * the server refuses it when someone else changed that in between. Changes of one series run one after another, because
+ * each of them starts from what the last one left.
  */
 export const createCalendarWrites = (params: {
   spaceId: string;
