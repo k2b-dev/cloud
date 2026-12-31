@@ -205,6 +205,25 @@ databaseSuite()("a shared agent", () => {
     ).toContain("service_account_object_ended");
   });
 
+  test("no agent of a person gets the id of an agent that ended after the transaction began", async () => {
+    const anna = await agents.addPerson();
+    for (const level of ["READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"]) {
+      const gone = await create(anna);
+      const late = sql.begin(`ISOLATION LEVEL ${level}`, async (tx) => {
+        await tx`SELECT 1 FROM ai.agents LIMIT 1`;
+        expect(said(await deleteSharedAgent({ shortId: gone.shortId }, { authority: await inBrowser(anna) }))).toBe("ok");
+        const [account] = await tx<{ id: string }[]>`INSERT INTO auth.service_accounts
+          (name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)
+          VALUES ('Example', ${anna}::uuid, 'owner', 'core', 'core.agent', ${gone.shortId}) RETURNING id`;
+        await tx`INSERT INTO ai.agents (short_id, owner_user_id, is_default, account_id, name)
+          VALUES (${gone.shortId}, ${anna}::uuid, true, ${account!.id}::uuid, 'Example')`;
+      });
+      expect(await answerOf(late), level).toBe(
+        level === "READ COMMITTED" ? "23514 ai_agents_ended" : "25000 Adding an agent needs a READ COMMITTED transaction",
+      );
+    }
+  });
+
   test("only Core creates, renames and deletes shared agents", async () => {
     const anna = await agents.addPerson();
     const { shortId } = await create(anna);

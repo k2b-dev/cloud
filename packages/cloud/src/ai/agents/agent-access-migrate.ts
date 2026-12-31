@@ -42,6 +42,8 @@ const createFunctions = (db: SQL) => {
   /** Every chat that goes along, or that loses the one who started it. */
   const chats = `ai.conversations chat WHERE chat.agent_id = ANY(agents) OR chat.private_to = person OR chat.created_by_user_id = person
               OR chat.created_by_service_account_id = ANY(accounts) ORDER BY chat.id FOR UPDATE`;
+  const managers = `auth.access held JOIN ai.agent_access grants ON held.id = grants.access_id
+              WHERE grants.agent_id = OLD.agent_id AND ${managesAgentSql("held")}`;
   return db
     .unsafe(
       [
@@ -62,7 +64,7 @@ const createFunctions = (db: SQL) => {
               RETURN NEW;
             END IF;
           ELSIF NOT EXISTS (SELECT 1 FROM auth.users WHERE id = OLD.user_id) AND NOT EXISTS (SELECT 1 FROM auth.groups WHERE id = OLD.group_id) THEN
-            -- The person or the group is being removed from Cloud, and that never fails because of an agent.
+            -- The person or the group is being removed from Cloud, and this rule never refuses that.
             RETURN OLD;
           END IF;
           IF EXISTS (SELECT 1 FROM ai.agent_access WHERE access_id = OLD.id) THEN
@@ -97,8 +99,14 @@ const createFunctions = (db: SQL) => {
           // Writes the agent instead of only reading it. Of two people who take "Manage" from each other at the same moment
           // the second one then sees the first, at every isolation level.
           `UPDATE ai.agents SET revision = revision WHERE id = OLD.agent_id;
-          IF FOUND AND NOT EXISTS (SELECT 1 FROM ai.agent_access grants JOIN auth.access held ON held.id = grants.access_id
-            WHERE grants.agent_id = OLD.agent_id AND ${managesAgentSql("held")}) THEN
+          IF NOT FOUND THEN RETURN NULL; END IF;
+          IF current_setting('transaction_isolation') <> 'read committed' THEN
+            -- An older view still shows a place that somebody has deleted, and a new manager can stand under the id of its entry.
+            -- This lock fails then. It passes over what others hold and never waits: whoever takes a manager away meets this
+            -- transaction at the agent, and the removal of a person must not wait for one that waits for it.
+            PERFORM 1 FROM ${managers} LIMIT 1 FOR KEY SHARE SKIP LOCKED;
+          END IF;
+          IF NOT EXISTS (SELECT 1 FROM ${managers}) THEN
             RAISE EXCEPTION 'At least one person or group keeps Manage at an agent'
               USING ERRCODE = '23514', CONSTRAINT = '${AGENT_LAST_MANAGER_CONSTRAINT}';
           END IF;
@@ -224,9 +232,13 @@ const createFunctions = (db: SQL) => {
  * an entry too. The two transactions then meet at the place: the second one waits and sees the first, or fails because its
  * view is older. An entry that gets another id counts as well, because one statement can put a manager under the old id.
  *
- * Everybody takes the entry first and then its place, also the removal of a person or a group. Only whoever moves a place, or
- * points it to another entry, holds the place already and then needs the entry. So `agent_place_moves` does not wait for the
- * entry. Otherwise the two could block each other, and Postgres could end the removal.
+ * The removal of a person or a group takes the entry first and then its place, and so does every function of Cloud. Whoever
+ * moves a place, or points it to another entry, holds the place and then needs that entry. So `agent_place_moves` does not
+ * wait for the entry. Otherwise the two could block each other, and Postgres could end the removal. This is still possible for
+ * SQL written by hand: it deletes a place, or points it to another entry, and then changes the entry that stood there.
+ *
+ * The rule itself decides on what is there now. In a transaction with an older view it therefore locks the place that it
+ * relies on, which fails when somebody has deleted that place.
  *
  * `auth.lock_chats_before_end()` is the one order in which a message, the deletion of an agent and the removal of a person
  * take their locks: first the chat, then the agent and the person. It waits for a chat, an agent or the person only while

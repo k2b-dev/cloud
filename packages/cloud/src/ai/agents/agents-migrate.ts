@@ -136,6 +136,10 @@ const createFunctions = (db: SQL) => {
           IF NOT FOUND THEN
             ${refuse("The account of an agent must be a new one, made for exactly this agent")}
           END IF;
+          IF current_setting('transaction_isolation') <> 'read committed' THEN
+            -- An older view of the data does not show the end of an agent that came after it.
+            RAISE EXCEPTION 'Adding an agent needs a READ COMMITTED transaction' USING ERRCODE = '25000';
+          END IF;
           IF EXISTS (SELECT 1 FROM auth.ended_resources WHERE type = '${AGENT_RESOURCE_TYPE}' AND id = NEW.short_id) THEN
             ${refuse("This id belonged to an agent that was deleted", AGENT_ENDED_CONSTRAINT)}
           END IF;`,

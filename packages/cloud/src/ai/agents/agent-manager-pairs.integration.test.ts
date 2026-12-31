@@ -16,7 +16,9 @@ type Lane = {
   anna: string;
   /** An entry with Use that a place can point to instead. */
   other: string;
-  holders: { anna: string; person: string; group: string };
+  /** An entry of Clara with Manage. It can take the id of another one. */
+  clara: string;
+  holders: { anna: string; person: string; group: string; clara: string };
   sessions: [SQL, SQL];
   pids: [number, number];
 };
@@ -35,6 +37,8 @@ type Start = (typeof STARTS)[number];
 const RAISE = "raise it";
 const LOWER = "lower it";
 const NEW_MANAGER = "give it a new id and put a manager under the old one";
+const TAKE = "take Manage from Anna";
+const REMOVE = "remove its person or group from Cloud";
 /** Everything that can happen to an entry or to its place at an agent. */
 const CHANGES: Record<string, (lane: Lane) => string> = {
   [RAISE]: ({ entry }) => `UPDATE auth.access SET permission = 'admin' WHERE id = '${entry}'`,
@@ -46,6 +50,13 @@ const CHANGES: Record<string, (lane: Lane) => string> = {
   [NEW_MANAGER]: ({ entry }) =>
     `WITH moved AS (UPDATE auth.access SET id = gen_random_uuid() WHERE id = '${entry}' RETURNING user_id, group_id)
       INSERT INTO auth.access (id, user_id, group_id, permission) SELECT '${entry}', user_id, group_id, 'admin' FROM moved`,
+  "put a new manager under its id": ({ entry, holders }) =>
+    `INSERT INTO auth.access (id, user_id, permission) VALUES ('${entry}', '${holders.clara}', 'admin')`,
+  "put a new manager under its id, or raise it on the conflict": ({ entry, holders }) =>
+    `INSERT INTO auth.access (id, user_id, permission) VALUES ('${entry}', '${holders.clara}', 'admin')
+      ON CONFLICT (id) DO UPDATE SET permission = 'admin'`,
+  "give its id to the entry of another manager": ({ entry, clara }) => `UPDATE auth.access SET id = '${entry}' WHERE id = '${clara}'`,
+  [TAKE]: ({ anna }) => `UPDATE auth.access SET permission = 'read' WHERE id = '${anna}'`,
   "link it": ({ here, entry }) => `INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES ('${here}', '${entry}', 'linked')`,
   "unlink it": ({ entry }) => `DELETE FROM ai.agent_access WHERE access_id = '${entry}'`,
   "move it to the other agent": ({ here, elsewhere, entry }) =>
@@ -58,7 +69,9 @@ const CHANGES: Record<string, (lane: Lane) => string> = {
 const NAMES = Object.keys(CHANGES);
 /** Whether the change can bring a manager to the agent. Then the same transaction takes "Manage" from Anna. */
 const bringsManager = (change: string, start: Start) =>
-  change === RAISE || change === NEW_MANAGER || change === "link it" || (start.place !== "here" && /^(move|point) /.test(change));
+  [RAISE, NEW_MANAGER, "link it"].includes(change) ||
+  /^(put|give its id) /.test(change) ||
+  (start.place !== "here" && /^(move|point) /.test(change));
 
 /** The second transaction writes while the first one is open. With an older view it can also write after that commit. */
 const TIMES = [
@@ -68,14 +81,16 @@ const TIMES = [
   { level: "SERIALIZABLE", late: false },
 ];
 
+const LAST_MANAGER = "23514 ai_agent_access_last_manager";
 const ANSWERS = [
   "accepted",
-  "23514 ai_agent_access_last_manager",
+  LAST_MANAGER,
   // One of the two raises what the other one turned into an entry for all signed-in people.
   "23514 ai_agent_access_recipient",
   // Postgres itself: an entry with a place keeps its id, a place needs its entry, and an entry has one place at an agent.
   "23503 agent_access_access_id_fkey",
   "23505 agent_access_pkey",
+  "23505 access_pkey",
   "40001",
   "40P01",
 ];
@@ -108,16 +123,23 @@ databaseSuite()("two transactions change who manages an agent", () => {
       entry: crypto.randomUUID(),
       anna: crypto.randomUUID(),
       other: crypto.randomUUID(),
-      holders: { anna: crypto.randomUUID(), person: crypto.randomUUID(), group: crypto.randomUUID() },
+      clara: crypto.randomUUID(),
+      holders: { anna: crypto.randomUUID(), person: crypto.randomUUID(), group: crypto.randomUUID(), clara: crypto.randomUUID() },
       sessions,
       pids: [await pidOf(sessions[0]), await pidOf(sessions[1])],
     };
   };
 
   /** Puts everything of a lane back to its start, whatever the last pair left behind. */
-  const prepare = ({ here, elsewhere, entry, anna, other, holders, sessions }: Lane, start: Start, holder: Holder) => {
+  const prepare = (
+    { here, elsewhere, entry, anna, other, clara, holders, sessions }: Lane,
+    start: Start,
+    holder: Holder,
+    withClara = false,
+  ) => {
     const place = (agent: string, id: string, name: string) => `('${agent}', '${id}', '${name}')`;
     const places = [place(here, anna, "anna")];
+    if (withClara) places.push(place(here, clara, "clara"), place(elsewhere, clara, "clara"));
     if (start.place === "nowhere") places.push(place(here, other, "other"));
     else places.push(place(start.place === "here" ? here : elsewhere, entry, "entry"));
     // No trigger runs at the entries here: neither the rules, which would refuse to clear the last pair away, nor the events.
@@ -126,17 +148,18 @@ databaseSuite()("two transactions change who manages an agent", () => {
         `BEGIN;
         SET LOCAL session_replication_role = replica;
         DELETE FROM ai.agent_access WHERE agent_id IN ('${here}', '${elsewhere}');
-        DELETE FROM auth.access WHERE id IN ('${entry}', '${anna}', '${other}')
-          OR user_id IN ('${holders.anna}', '${holders.person}') OR group_id = '${holders.group}';
+        DELETE FROM auth.access WHERE id IN ('${entry}', '${anna}', '${other}', '${clara}')
+          OR user_id IN ('${holders.anna}', '${holders.person}', '${holders.clara}') OR group_id = '${holders.group}';
         SET LOCAL session_replication_role = origin;
         INSERT INTO auth.users (id, uid, provider, profile, display_name)
-          SELECT id, 'pair-' || id, 'local', 'user', 'Example Person' FROM unnest(ARRAY['${holders.anna}', '${holders.person}']::uuid[]) id
+          SELECT id, 'pair-' || id, 'local', 'user', 'Example Person' 
+            FROM unnest(ARRAY['${holders.anna}', '${holders.person}', '${holders.clara}']::uuid[]) id
           ON CONFLICT (id) DO NOTHING;
         INSERT INTO auth.groups (id, cn, name, provider) VALUES ('${holders.group}', 'pair-${holders.group}', 'pair-${holders.group}', 'local')
           ON CONFLICT (id) DO NOTHING;
         SET LOCAL session_replication_role = replica;
         INSERT INTO auth.access (id, user_id, group_id, permission) VALUES
-          ('${anna}', '${holders.anna}', NULL, 'admin'), ('${other}', '${holders.person}', NULL, 'read'),
+          ('${anna}', '${holders.anna}', NULL, 'admin'), ('${other}', '${holders.person}', NULL, 'read'), ('${clara}', '${holders.clara}', NULL, 'admin'),
           ('${entry}', ${holder === "person" ? `'${holders.person}', NULL` : `NULL, '${holders.group}'`}, '${start.level}');
         INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES ${places.join(", ")};
         COMMIT`,
@@ -154,7 +177,6 @@ databaseSuite()("two transactions change who manages an agent", () => {
     while (!over && !(await isWaiting())) if (performance.now() >= deadline) throw new Error("A change neither waited nor finished");
     if (over) await watched;
   };
-  const lowerAnna = ({ anna }: Lane) => `UPDATE auth.access SET permission = 'read' WHERE id = '${anna}'`;
 
   /** Runs both in this order and returns both answers. `between` runs while the first one is open, before or after the second one starts. */
   const inTurn = async (
@@ -193,25 +215,48 @@ databaseSuite()("two transactions change who manages an agent", () => {
     );
   };
   const everyPair = NAMES.flatMap((one) => NAMES.map((two) => ({ one, two })));
+  const managersOf = ({ here }: Lane) => sql`SELECT 1 FROM ai.agent_access link JOIN auth.access held ON held.id = link.access_id
+    WHERE link.agent_id = ${here}::uuid AND held.permission = 'admin' AND (held.user_id IS NOT NULL OR held.group_id IS NOT NULL)`;
 
   test("whatever the two change, somebody still manages the agent", async () => {
     const wrong: string[] = [];
-    const cases = everyPair.flatMap((pair) =>
+    // A removal is allowed to take the last manager, so it is only the first of the two here.
+    const pairs = [...everyPair, ...NAMES.map((two) => ({ one: REMOVE, two }))];
+    const cases = pairs.flatMap((pair) =>
       STARTS.flatMap((start) =>
-        (start.place === "here" ? HOLDERS : HOLDERS.slice(0, 1)).flatMap((holder) =>
+        (start.level === "read" ? HOLDERS : HOLDERS.slice(0, 1)).flatMap((holder) =>
           TIMES.map((time) => ({ ...pair, start, holder, time })),
         ),
       ),
     );
     await inLanes(cases, async (lane, { one, two, start, holder, time }) => {
       await prepare(lane, start, holder);
-      const step = (change: string) => [CHANGES[change]!(lane), ...(bringsManager(change, start) ? [lowerAnna(lane)] : [])].join("; ");
+      const step = (change: string) =>
+        change === REMOVE
+          ? `DELETE FROM auth.${holder === "person" ? "users" : "groups"} WHERE id = '${lane.holders[holder]}'`
+          : [change, ...(bringsManager(change, start) ? [TAKE] : [])].map((name) => CHANGES[name]!(lane)).join("; ");
       const answers = await inTurn(lane, [step(one), step(two)], time);
-      const managers = await sql`SELECT 1 FROM ai.agent_access link JOIN auth.access held ON held.id = link.access_id
-        WHERE link.agent_id = ${lane.here}::uuid AND held.permission = 'admin' AND (held.user_id IS NOT NULL OR held.group_id IS NOT NULL)`;
+      const managers = await managersOf(lane);
       if (managers.length === 0 || answers.some((answer) => !ANSWERS.includes(answer)))
         wrong.push(
           `${holder} with ${start.level} ${start.place}: ${one}, then ${two}, ${time.level}${time.late ? " after the commit" : ""}: ${answers.join(", ")}, ${managers.length} managers`,
+        );
+    });
+    expect(wrong).toEqual([]);
+  }, 180_000);
+
+  test("while a third person manages the agent, nobody hears that a manager is missing", async () => {
+    const wrong: string[] = [];
+    const cases = everyPair.flatMap((pair) => TIMES.map((time) => ({ ...pair, time })));
+    await inLanes(cases, async (lane, { one, two, time }) => {
+      await prepare(lane, { place: "here", level: "admin" }, "person", true);
+      const step = (change: string) => (change === TAKE ? [change] : [change, TAKE]).map((name) => CHANGES[name]!(lane)).join("; ");
+      const answers = await inTurn(lane, [step(one), step(two)], time);
+      const managers = await managersOf(lane);
+      const refused = answers.some((answer) => answer === LAST_MANAGER || !ANSWERS.includes(answer));
+      if (managers.length === 0 || refused)
+        wrong.push(
+          `${one}, then ${two}, ${time.level}${time.late ? " after the commit" : ""}: ${answers.join(", ")}, ${managers.length} managers`,
         );
     });
     expect(wrong).toEqual([]);
@@ -227,15 +272,15 @@ databaseSuite()("two transactions change who manages an agent", () => {
     const cases = changes.flatMap((change) =>
       STARTS.filter(({ place }) => place === "here").flatMap((start) =>
         (["person", "group", "anna"] as const).flatMap((removed) =>
-          [false, true].map((afterSecond) => ({ change, start, removed, afterSecond })),
+          [false, true].flatMap((afterSecond) => TIMES.slice(0, 2).map((time) => ({ change, start, removed, afterSecond, time }))),
         ),
       ),
     );
-    await inLanes(cases, async (lane, { change, start, removed, afterSecond }) => {
+    await inLanes(cases, async (lane, { change, start, removed, afterSecond, time }) => {
       await prepare(lane, start, removed === "group" ? "group" : "person");
       const id = lane.holders[removed];
       let removal = Promise.resolve("not started");
-      const answers = await inTurn(lane, [CHANGES[LOWER]!(lane), CHANGES[change]!(lane)], TIMES[0]!, {
+      const answers = await inTurn(lane, [CHANGES[LOWER]!(lane), CHANGES[change]!(lane)], time, {
         afterSecond,
         run: async () => {
           const run: Promise<{ ok: boolean }> = removed === "group" ? localGroups.remove({ id }) : localUsers.remove({ id, actor });
@@ -250,7 +295,7 @@ databaseSuite()("two transactions change who manages an agent", () => {
       const said = await removal;
       if (said !== "accepted")
         wrong.push(
-          `${said}: remove ${removed}, ${start.level} ${start.place}, ${LOWER}, then ${change}, asked ${afterSecond ? "after both" : "between them"}: ${answers.join(", ")}`,
+          `${said}: remove ${removed}, ${start.level} ${start.place}, ${LOWER}, then ${change}, asked ${afterSecond ? "after both" : "between them"}, ${time.level}: ${answers.join(", ")}`,
         );
     });
     expect(wrong).toEqual([]);
