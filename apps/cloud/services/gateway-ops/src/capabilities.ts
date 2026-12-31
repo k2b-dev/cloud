@@ -9,6 +9,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { forgetGatewayAppStatus, readGatewayAppStatusDetail, readGatewayAppStatusSummary } from "./app-status";
 import { HealthTileDataSchema, HealthTileInputSchema, runHealthTile } from "./health-tile";
+import { metricsServiceAccounts } from "./observability/metrics/accounts";
 
 export const gatewayOpsCapabilities = defineCapabilities({
   protocolVersion: 2,
@@ -17,6 +18,9 @@ export const gatewayOpsCapabilities = defineCapabilities({
     baseLocale: "en",
     translations: {
       de: {
+        types: {
+          metrics: { title: "Metriken", description: "Die Metriken dieser Cloud für ein Monitoring-System." },
+        },
         queries: {
           health: {
             title: "Plattformzustand",
@@ -38,6 +42,14 @@ export const gatewayOpsCapabilities = defineCapabilities({
           },
         },
       },
+    },
+  },
+  types: {
+    metrics: {
+      title: "Metrics",
+      description: "The metrics of this Cloud for a monitoring system.",
+      icon: "ti ti-plug",
+      serviceAccounts: metricsServiceAccounts,
     },
   },
   queries: {
