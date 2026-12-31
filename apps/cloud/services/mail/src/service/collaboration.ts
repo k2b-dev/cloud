@@ -938,7 +938,8 @@ export const applyConversationAssignments = async (params: {
       params.expectedRevision === undefined)
   )
     return fail(err.badInput("Unassigned-only assignment requires one conversation, a revision, and a nonempty add"));
-  const userIds = [...new Set(params.assigneeUserIds)];
+  // An assignee ID counts the same in capital and small letters.
+  const userIds = [...new Set(params.assigneeUserIds.map((id) => id.toLowerCase()))];
   if (params.mode !== "replace" && userIds.length === 0) return fail(err.badInput("Add and remove require at least one user"));
   const requestedIds = [...new Set(params.conversationIds)];
   type ChangeEvent = NonNullable<CollaborationMutation<ConversationCollaboration>["event"]>;

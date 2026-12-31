@@ -445,6 +445,28 @@ suite("Mail REST access for service-account credentials", () => {
     expect(JSON.stringify(run.data)).not.toContain("Stranger");
   });
 
+  for (const [mode, times, left] of [
+    ["remove", 1, 0],
+    ["replace", 1, 1],
+    ["add", 2, 1],
+    ["replace", 2, 1],
+    ["remove", 2, 0],
+  ] as const)
+    test(`an assignee ID counts the same in capital and small letters: ${mode}, written ${times === 1 ? "once" : "both ways"}`, async () => {
+      const { id, shortId } = await conversationFixture(`Letters ${mode} ${times}`);
+      const assigned = () => sql<{ principal_id: string; assigned_at: Date }[]>`
+        SELECT principal_id, assigned_at FROM mail.conversation_assignees WHERE conversation_id = ${id}::uuid`;
+      if (mode !== "add") await assignTo({ conversationIds: [shortId], assigneeUserIds: [owner.id], mode: "add" });
+      const before = [...(await assigned())];
+      const capital = owner.id.toUpperCase();
+      const answer = await assignTo({ conversationIds: [shortId], assigneeUserIds: times === 1 ? [capital] : [capital, owner.id], mode });
+      expect(answer.status).toBe(200);
+      expect(answer.body.assignees.map(({ displayName }) => displayName)).toEqual(["Owner"]);
+      const after = [...(await assigned())];
+      expect(after.map((row) => row.principal_id)).toEqual(Array(left).fill(owner.id));
+      if (mode === "replace") expect(after).toEqual(before);
+    });
+
   for (const kind of ["agent", "standalone"] as const) {
     test(`${kind}: a person grants and assigns the named account; its token accesses only assigned conversations, within scopes and until revoked`, async () => {
       const name = `Mail ${kind} assignee ${suffix}`;
