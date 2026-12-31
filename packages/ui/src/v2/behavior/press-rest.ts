@@ -16,7 +16,8 @@ const PART = ".k2-act";
 const CELL = "td[data-actions]";
 
 type Seen = { part: Element | null; sign: string };
-type Place = Seen & { x: number; y: number; box: DOMRect };
+/** Where the pointer stands, the room around it, and where the table stood then: a scroll moves the whole table. */
+type Place = Seen & { x: number; y: number; box: DOMRect; table: DOMRect };
 type Held = Seen & { cell: Element | null };
 
 /** What a part offers now. Its name holds the action, its state and the row; a switch is one thing in both positions. */
@@ -26,6 +27,8 @@ const roomOf = (part: Element) => (part.closest("[data-form=words]") ? (part.clo
 
 const partOf = (target: EventTarget | null) => (target instanceof Element ? target.closest(PART) : null);
 const within = ({ left, right, top, bottom }: DOMRect, x: number, y: number) => x >= left && x < right && y >= top && y < bottom;
+/** What a person does to scroll: the wheel, a finger that the browser follows (it cancels the pointer), Page Down. */
+const SCROLLS = ["wheel", "pointercancel", "keydown"] as const;
 const isPress = (key: string) => key === "Enter" || key === " ";
 
 export function restPresses(table: HTMLElement): () => void {
@@ -35,9 +38,9 @@ export function restPresses(table: HTMLElement): () => void {
   let pointerRest: ReturnType<typeof setTimeout> | undefined;
   let keyRest: ReturnType<typeof setTimeout> | undefined;
   let marked: Element | undefined;
-  // the rows of a scroll are still being drawn, and the person turned the wheel since the last press
+  // the rows of a scroll are still being drawn, and the person did what scrolls since the last press
   let drawing = false;
-  let wheeled = false;
+  let scrolling = false;
   let scrolls = 0;
 
   const unmark = () => {
@@ -76,16 +79,28 @@ export function restPresses(table: HTMLElement): () => void {
     place = undefined;
   };
 
+  /** Goes along with a view that moved: a small way leaves the pointer on the same action, else its place is over. */
+  const follow = () => {
+    if (!place) return;
+    const now = table.getBoundingClientRect();
+    if (now.left === place.table.left && now.top === place.table.top) return;
+    const part = partOf(document.elementFromPoint(place.x, place.y));
+    if (part && part === place.part)
+      place = { ...place, table: now, box: pointerRest === undefined ? part.getBoundingClientRect() : roomOf(part) };
+    else forget();
+  };
   /** Looks whether something else stands where the pointer or the focus was left. */
   const look = () => {
     changes.takeRecords();
+    // the view moves before the page hears of the scroll, and the browser may name the new row or draw rows in between
+    if (scrolling) follow();
     if (place) {
       const { x, y } = place;
       const part = partOf(document.elementFromPoint(x, y));
       const sign = signOf(part);
       if (sign !== place.sign || (part !== place.part && !(part && place.part && part.closest("tr") === place.part.closest("tr")))) {
         const drawn = pointerRest === undefined && drawing;
-        place = { part, sign, x, y, box: part ? (drawn ? part.getBoundingClientRect() : roomOf(part)) : place.box };
+        place = { ...place, part, sign, box: part ? (drawn ? part.getBoundingClientRect() : roomOf(part)) : place.box };
         if (drawn && !part) place = undefined;
         else if (!drawn) restPointer();
       }
@@ -110,13 +125,14 @@ export function restPresses(table: HTMLElement): () => void {
   const point = (event: PointerEvent) => {
     const { clientX: x, clientY: y } = event;
     const part = partOf(event.target);
+    if (scrolling) follow();
     if (place && within(place.box, x, y)) {
       place = { ...place, x, y, ...(pointerRest === undefined ? {} : { part, sign: signOf(part) }) };
       return;
     }
     if (place) forget();
     if (!part) return;
-    place = { part, sign: signOf(part), x, y, box: part.getBoundingClientRect() };
+    place = { part, sign: signOf(part), x, y, box: part.getBoundingClientRect(), table: table.getBoundingClientRect() };
     watch();
   };
   const leave = (event: PointerEvent) => {
@@ -128,24 +144,24 @@ export function restPresses(table: HTMLElement): () => void {
     held = undefined;
     point(event);
   };
-  const wheel = () => {
-    wheeled = true;
+  const move = (event: Event) => {
+    if (event instanceof KeyboardEvent && isPress(event.key) && partOf(event.target)) return;
+    scrolling = true;
   };
-  // The page moves on under a pointer that stands still: what comes there comes by the person's own doing. A scroll
-  // without the wheel may also be the browser's, which keeps the rows in place when one above them leaves.
+  // The page moves on under a pointer that stands still: what comes there comes by the person's own doing. Any other
+  // scroll during a rest is the browser's, which keeps the rows in place when one above them leaves.
   const scroll = () => {
-    if (pointerRest !== undefined && !wheeled) return;
+    if (pointerRest !== undefined && !scrolling) {
+      if (place) place.table = table.getBoundingClientRect();
+      return;
+    }
     drawing = true;
     const turn = ++scrolls;
     const drawn = () => {
       if (turn === scrolls) drawing = false;
     };
     setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(drawn)), DRAWN_MS);
-    if (!place) return;
-    const part = partOf(document.elementFromPoint(place.x, place.y));
-    // a small turn between two clicks leaves the pointer on the same action
-    if (part && part === place.part) place.box = pointerRest === undefined ? part.getBoundingClientRect() : roomOf(part);
-    else forget();
+    follow();
   };
 
   const hold = (part: Element | null) => {
@@ -180,7 +196,7 @@ export function restPresses(table: HTMLElement): () => void {
       resting = pointerRest !== undefined && place !== undefined && within(place.box, event.clientX, event.clientY);
       if (resting) restPointer();
       // from here on a change is the answer to this press
-      if (part) drawing = wheeled = false;
+      if (part) drawing = scrolling = false;
     }
     if (!resting) return;
     event.preventDefault();
@@ -196,7 +212,7 @@ export function restPresses(table: HTMLElement): () => void {
   table.addEventListener("click", press, true);
   table.addEventListener("auxclick", press, true);
   table.addEventListener("keydown", keydown, true);
-  document.addEventListener("wheel", wheel, quiet);
+  for (const type of SCROLLS) document.addEventListener(type, move, quiet);
   document.addEventListener("scroll", scroll, quiet);
   return () => {
     forget();
@@ -210,7 +226,7 @@ export function restPresses(table: HTMLElement): () => void {
     table.removeEventListener("click", press, true);
     table.removeEventListener("auxclick", press, true);
     table.removeEventListener("keydown", keydown, true);
-    document.removeEventListener("wheel", wheel, quiet);
+    for (const type of SCROLLS) document.removeEventListener(type, move, quiet);
     document.removeEventListener("scroll", scroll, quiet);
   };
 }

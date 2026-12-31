@@ -330,31 +330,95 @@ test("a failure is read out with its reason, and a blocked action says why", () 
     expect(await log(page)).toEqual(["approve o1"]);
   }));
 
+/**
+ * Waits for what a person sees: the view stands where the scroll ends, and an action stands under the pointer. A click
+ * while the rows still move may begin on one row and end on another, which no browser counts. Returns the action's name.
+ */
+const arrived = async (page: Page, { x, y }: Point, to: number | "end") => {
+  await page.waitForFunction((to) => {
+    const { scrollTop, scrollHeight, clientHeight } = document.querySelector(".k2-table-scroll")!;
+    return Math.abs(scrollTop - (to === "end" ? scrollHeight - clientHeight : to)) < 1;
+  }, to);
+  await page.clock.runFor(100);
+  const name = await page.waitForFunction(([x, y]) => document.elementFromPoint(x, y)?.closest(".k2-act")?.getAttribute("aria-label"), [
+    x,
+    y,
+  ] as const);
+  return (await name.jsonValue())!;
+};
+
 test("a long list keeps the state with its row, and a click right after scrolling counts", () =>
   within({ scene: "long", count: 2000, delay: 900 }, async (page) => {
-    const { x, y } = await place(page, "Oak shelf");
-    await page.mouse.move(x, y);
-    await page.mouse.click(x, y);
-    const scroll = async (to: number) => {
-      await page.mouse.wheel(0, to);
-      await page.waitForFunction(
-        ([down]) => {
-          const box = document.querySelector(".k2-table-scroll")!;
-          return down ? box.scrollTop > 7000 : box.scrollTop === 0;
-        },
-        [to > 0],
-      );
-      await page.clock.runFor(100);
-    };
+    const at = await place(page, "Oak shelf");
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.click(at.x, at.y);
     // the row that has the focus stays drawn; without it the row leaves the page as any other
     await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-    await scroll(8000);
+    await page.mouse.wheel(0, 8000);
+    expect(await arrived(page, at, 8000)).toBe("Approve: Oak shelf 201");
     expect(await page.locator('[aria-label="Approving…: Oak shelf"]').count()).toBe(0);
-    await page.mouse.click(x, y);
-    expect((await log(page)).length).toBe(2);
-    expect((await log(page))[1]).toMatch(/^approve o\d{3}$/);
+    await page.mouse.click(at.x, at.y);
+    expect(await log(page)).toEqual(["approve o1", "approve o201"]);
     await page.clock.runFor(1000);
-    await scroll(-9000);
+    await page.mouse.wheel(0, -9000);
+    await arrived(page, at, 0);
     expect(await words(page, "Oak shelf")).toContain("Approved, 14:20");
     expect(await words(page, "Walnut table")).toContain("Approve");
   }));
+
+// The rest protects from what others change under the pointer. A row that the person scrolled there takes the next press
+// at once, also when the answer to the last press arrives on the way.
+for (const delay of [50, 900]) {
+  test(`after a small turn of the wheel the next row takes a press at once, with an answer after ${delay} ms`, () =>
+    within({ scene: "long", count: 2000, delay }, async (page) => {
+      const at = await place(page, "Oak shelf");
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.click(at.x, at.y);
+      await page.mouse.wheel(0, 120);
+      expect(await arrived(page, at, 120)).toBe("Approve: Maple chair");
+      await page.mouse.click(at.x, at.y);
+      expect(await log(page)).toEqual(["approve o1", "approve o4"]);
+    }));
+
+  test(`after a key that scrolls the next row takes a press at once, with an answer after ${delay} ms`, () =>
+    within({ scene: "long", count: 40, delay }, async (page) => {
+      const at = await place(page, "Oak shelf");
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.click(at.x, at.y);
+      // WebKit gives a pressed button no focus, and a key goes to what has it
+      await cell(page, "Oak shelf").locator(".k2-act").first().focus();
+      await page.keyboard.press("End");
+      expect(await arrived(page, at, "end")).toStartWith("Approve: ");
+      await page.mouse.click(at.x, at.y);
+      expect(await log(page)).toEqual(["approve o1", expect.stringMatching(/^approve o\d\d$/)]);
+    }));
+
+  // only Chromium lets a test move a finger
+  test.skipIf(process.env.TEST_BROWSER === "webkit")(
+    `after a finger moved the list the next row takes a tap at once, with an answer after ${delay} ms`,
+    () =>
+      within(
+        { scene: "long", count: 2000, delay },
+        async (page) => {
+          const at = await place(page, "Oak shelf");
+          await page.touchscreen.tap(at.x, at.y);
+          // From the action itself up over some rows. The browser takes the finger over before it leaves the cell, so the page
+          // hears of no move out of it.
+          const finger = await page.context().newCDPSession(page);
+          await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+          for (let step = 1; step <= 8; step += 1) {
+            await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x, y: at.y - step * 18 }] });
+            await settled(page);
+          }
+          await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          await settled(page);
+          await page.clock.runFor(100);
+          await settled(page);
+          expect(await page.evaluate(() => document.querySelector(".k2-table-scroll")!.scrollTop)).toBeGreaterThan(100);
+          await page.touchscreen.tap(at.x, at.y);
+          expect(await log(page)).toEqual(["approve o1", expect.stringMatching(/^approve o\d+$/)]);
+        },
+        { width: 1180, touch: true },
+      ),
+  );
+}
