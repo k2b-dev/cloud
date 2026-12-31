@@ -40,7 +40,10 @@ are absolute in one namespace, such as `/photo.jpg` or `/reports/summary.md`,
 and reject `..` segments. Names are stored in Unicode NFC, so a decomposed
 macOS spelling and its precomposed form address the same file. Each file records whether it came from the user or
 the assistant; tools cannot overwrite a user upload. Default limits are 50 MB
-per file and 250 MB per conversation. Forking a conversation copies its files.
+per file and 250 MB per conversation. The limit of the conversation also counts the
+[files of drafts](/en/docs/ai/chat-runtime-and-streaming#the-files-of-a-draft), of waiting
+messages, and recordings. Forking a conversation copies its files, and the draft of the person
+who copies with its files.
 The conversation owner can delete one file with
 `DELETE /conversations/:id/files?path=…`, which also backs
 `cld assistant files delete` and Assistant's file list. Reading or deleting a
@@ -126,7 +129,8 @@ The per-turn file inventory (`aiConversationFileManifest`) and `list_files`
 name files outside `/temp/` first, so working files never push uploads and
 results out of the bounded list.
 
-Every composer attachment is uploaded first. Messages and durable turn
+Every composer attachment is uploaded first, into the draft of the person. It becomes a file
+of the conversation when the message starts. Messages and durable turn
 configuration keep file references instead of inline binary data. For each
 turn, Cloud snapshots the exact newly attached files and a bounded, newest-first
 file inventory into the system context as untrusted metadata. Attached file

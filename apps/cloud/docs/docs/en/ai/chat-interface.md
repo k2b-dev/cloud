@@ -151,6 +151,11 @@ The controller holds the text in the input of the person who looks at the page:
   arrives once. Remove your copy only when `send` or `queueMessage` returned `true`.
 - A file that is still to be uploaded does not hold back the words: the controller stores the
   text in the draft first, and then the text with the file.
+- `uploadFile(id, file, onProgress)` uploads a file into the draft before the person sends, and
+  answers its `AiDraftUpload`. Later calls with the same `File` answer the same upload, so
+  `send` does not upload it again. `draftFileUrl(id, uploadId)` is the address of its bytes.
+- The option `uploadFile` of the controller replaces the request of the upload, for example to
+  report the progress. A request with `fetch` cannot report it.
 - `hasArrived(id, key)` asks the server for that key. `false` can also mean that nobody could ask.
 
 The text belongs to this person alone; see
@@ -340,6 +345,14 @@ reader and authorization before attaching the resource.
 A turn can attach up to 16 files or Cloud resources. The composer keeps them
 on one horizontal row and scrolls that row instead of growing into multiple
 attachment rows. Repeated same-named uploads receive distinct durable paths.
+
+Upload a file as soon as the person attaches it. Then it is on all of their devices, and it is
+[a file of the draft](/en/docs/ai/chat-runtime-and-streaming#the-files-of-a-draft) until they
+send. `aiUploadAttachment(upload)` makes the attachment of the composer from the finished
+upload. `aiChatAttachments(attachments, { uploadUrl })` shows its picture from the address that
+`uploadUrl(id)` returns. `aiComposerUploads()` and `aiComposerImageBytes()` read the files and
+the size of the images from the attachments. Show the progress of a running upload, and offer
+**Upload again** when it failed.
 
 To let **Attach files** take files from other Cloud applications as well, pass
 [`chooseFiles`](/en/docs/platform/file-providers) as `fileSelection.choose`

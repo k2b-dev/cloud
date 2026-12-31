@@ -553,20 +553,20 @@ describe("The words of a message on the phone, wherever the app ends", () => {
       }
     }, 30_000);
 
-  test.concurrent("Send again takes its words out of the draft, also if the server gave their photo another name", async () => {
+  test.concurrent("Send again after a restart takes its words and its photo out of the draft", async () => {
     const context = await newContext();
-    const page = await open(context, `${CHAT}&fail=/turns:net&taken=1`);
+    const page = await open(context, `${CHAT}&fail=/turns:net`);
     try {
       await field(page).fill(WORDS);
       await attach(page);
       await page.locator(".k2b-chat-composer__attachment").waitFor();
       await tapSend(page);
       await page.getByText("Deine Nachricht ist nicht bestätigt.").waitFor();
-      expect(await page.evaluate(() => sessionStorage.getItem("harness-drafts"))).toContain("Etikett-2.png");
+      expect(await page.evaluate(() => sessionStorage.getItem("harness-drafts"))).toContain("Etikett.png");
       await page.reload();
       await page.waitForSelector("body[data-ready]", { state: "attached" });
       await inHarness(page, (harness) => harness.fail.clear());
-      await page.getByRole("button", { name: "Nur den Text senden" }).click();
+      await sendAgain(page).click();
       await waitInPage(page, "the message arrives", arrived);
       await passTime(page);
       expect(await page.evaluate(() => sessionStorage.getItem("harness-drafts"))).not.toContain("Etikett");
@@ -718,7 +718,7 @@ describe("The text of a chat while a save is slow", () => {
       await release(page);
       await passTime(page);
       expect(await now(page)).toEqual(all(TYPED + MORE));
-      expect(await storedParts(page)).toEqual(["text", "file"]);
+      expect(await storedParts(page)).toEqual(["text", "upload"]);
     } finally {
       await context.close();
     }
@@ -761,7 +761,7 @@ describe("The text of a chat while a save is slow", () => {
       await settled(page);
       await passTime(page);
       expect(await now(page)).toEqual(all(`${TYPED}\n\n${SPOKEN}`));
-      expect(await storedParts(page)).toEqual(["text", "file"]);
+      expect(await storedParts(page)).toEqual(["text", "upload"]);
     } finally {
       await context.close();
     }

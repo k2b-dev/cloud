@@ -48,9 +48,10 @@ describe("launchAssistant", () => {
     ]);
   });
 
-  test("uploads browser files before saving their exact draft versions", async () => {
+  test("uploads browser files into the draft before the draft names them", async () => {
     const skill = { type: "resource", ref: { type: "core.ai.skill", id: "Sk2345" }, title: "cloud-grids", icon: "ti ti-sparkles" };
     const calls: Array<[string, RequestInit | undefined]> = [];
+    let file: { type: "upload"; id: string; name: string; mediaType: string; size: number } | undefined;
     globalThis.fetch = Object.assign(
       async (request: RequestInfo | URL, init?: RequestInit) => {
         const path = String(request);
@@ -58,12 +59,14 @@ describe("launchAssistant", () => {
         if (path === "/api/ai/conversations") {
           return Response.json({ id: "cHt234", shortId: "cHt234" }, { status: 201 });
         }
-        if (path.endsWith("/files")) {
-          return Response.json({ file: { path: "/brief.txt", mediaType: "text/plain", size: 5, version: 2 } });
+        const id = /\/draft\/files\/([0-9a-f-]{36})$/.exec(path)?.[1];
+        if (id) {
+          file = { type: "upload", id, name: "brief.txt", mediaType: "text/plain", size: 5 };
+          return Response.json({ file });
         }
         if (init?.method !== "PUT") return Response.json({ content: [skill], revision: 1, updatedAt: "2026-08-18T00:00:00.000Z" });
         return Response.json({
-          content: [{ type: "file", path: "/brief.txt", mediaType: "text/plain", size: 5, version: 2 }],
+          content: [file],
           revision: 2,
           updatedAt: "2026-08-18T00:00:00.000Z",
         });
@@ -76,13 +79,13 @@ describe("launchAssistant", () => {
     expect(launch.conversation.shortId).toBe("cHt234");
     expect(calls.map(([path, init]) => `${init?.method ?? "GET"} ${path}`)).toEqual([
       "POST /api/ai/conversations",
-      "POST /api/ai/conversations/cHt234/files",
+      `PUT /api/ai/conversations/cHt234/draft/files/${file!.id}`,
       "GET /api/ai/conversations/cHt234/draft",
       "PUT /api/ai/conversations/cHt234/draft",
     ]);
     expect(JSON.parse(String(calls[3]![1]?.body))).toEqual({
       expectedRevision: 1,
-      content: [skill, { type: "file", path: "/brief.txt", mediaType: "text/plain", size: 5, version: 2 }],
+      content: [skill, file],
     });
   });
 });

@@ -54,8 +54,9 @@ import { bindAiCurrentView } from "./current-view";
 import { createCloudAiLocalBashTool, createCloudAiLocalTools, createConfiguredDefaultCloudAiTools } from "./default-tools";
 import { enqueueAiDictation } from "./dictation-runtime";
 import { AiDictationConflict, AiDictationListSchema, AiDictationStartSchema, aiDictations } from "./dictations";
-import { aiDraftQuotes, aiDraftTurnContent } from "./draft-content";
-import { normalizeAiUploadMediaType } from "./file-media-type";
+import { aiDraftQuotes, aiDraftTurnContent, aiDraftUploads } from "./draft-content";
+import { AiFileWriteError } from "./file-content-version";
+import { aiUploadFileName, normalizeAiUploadMediaType } from "./file-media-type";
 import { AI_FILES_MAX_FILE_BYTES_DEFAULT, aiFileStore, decodeAiFileContent, guessAiMediaType, normalizeAiFilePath } from "./files-store";
 import { createAiFormRoutes } from "./form-routes";
 import { AiFormConflict } from "./forms";
@@ -83,6 +84,7 @@ import { aiMapRoutes } from "./map-routes";
 import { AI_MEMORY_CONTENT_MAX_CHARS, aiMemories } from "./memories";
 import { aiMemoryLearningRuns } from "./memory-learning-runs";
 import { createCloudAiMemoryTool } from "./memory-tool";
+import { aiMessageDraftFileRoutes } from "./message-draft-file-routes";
 import { messageDraftMessages } from "./message-draft-messages";
 import { aiMessageDraftRoutes, formerMessageClient, messageDraftRefusal } from "./message-draft-routes";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
@@ -481,6 +483,7 @@ export const aiRoutes = (() => {
       .route("/places", placeAssistantRoutes)
       .route("/conversations", aiMapRoutes)
       .route("/conversations", aiMessageDraftRoutes)
+      .route("/conversations", aiMessageDraftFileRoutes)
       .route("/conversations", aiWakeupRoutes)
       .route(
         "/conversations",
@@ -1341,9 +1344,9 @@ export const aiRoutes = (() => {
         if (!conversation) return notFound(c);
         const body = c.req.valid("json");
         const authority = auth.getAuthority(c);
-        // Before anything else: neither the key nor the version may tell a program something about the draft.
-        if (body.draftRevision !== undefined && !isInPerson(authority))
-          return messageDraftRefusal(c, new AiMessageDraftError("only_in_person"))!;
+        // Before anything else: neither the key, the version nor a file may tell a program something about the draft.
+        const namesDraft = body.draftRevision !== undefined || body.content?.some((part) => part.type === "upload");
+        if (namesDraft && !isInPerson(authority)) return messageDraftRefusal(c, new AiMessageDraftError("only_in_person"))!;
         const inputHash = messageSendHash(body.content ? { content: body.content } : { draftRevision: body.draftRevision! });
         const sender = { conversationId: conversation.id, senderId: senderId(ctx.actor) };
         const key = body.key === FORMER_PAGE_KEY ? await messageSendKeyOf({ ...sender, inputHash }) : body.key;
@@ -1374,6 +1377,7 @@ export const aiRoutes = (() => {
           const resourceParts = content.filter((part) => part.type === "resource");
           // Each quote must stand in a message of this chat; whose words they are comes from that message.
           const quotes = await resolveAiQuotes(conversation.id, aiDraftQuotes(content), aiConversations);
+          const uploads = aiDraftUploads(content);
           const turnContent = aiDraftTurnContent(content, quotes);
           const { input, message } = aiInputToUserMessage(aiTurnInputToContent({ content: turnContent }));
           const submission = {
@@ -1401,6 +1405,7 @@ export const aiRoutes = (() => {
             sendKey,
             ...(body.draftRevision === undefined ? {} : { draft: { authority, revision: body.draftRevision } }),
             ...(quotes.length ? { quotes } : {}),
+            ...(uploads.length ? { uploads: { files: uploads, authority } } : {}),
             resources: resourceParts.map((part) => ({ ref: part.ref, title: part.title, icon: part.icon, href: part.href })),
             expectedFiles: content.flatMap((part) => (part.type === "file" ? [{ path: part.path, version: part.version }] : [])),
           };
@@ -1435,6 +1440,7 @@ export const aiRoutes = (() => {
           if (refused) return refused;
           if (error instanceof AiQuoteError)
             return respond(c, { ok: false, error: aiQuoteErrorText(error.reason, getLocale(c)), status: 400, code: error.message });
+          if (error instanceof AiFileWriteError) return respond(c, fail(err.badInput(error.message)));
           if (error instanceof AiMessageQueueConflict)
             return respond(c, fail({ ...err.conflict(error.message), ...(error.code ? { code: error.code } : {}) }));
           return toAiErrorResponse(c, error);
@@ -2061,7 +2067,7 @@ export const aiRoutes = (() => {
         if (file.size > AI_FILES_MAX_FILE_BYTES_DEFAULT) {
           return respond(c, fail(err.badInput(`File exceeds the ${Math.floor(AI_FILES_MAX_FILE_BYTES_DEFAULT / (1024 * 1024))} MB limit`)));
         }
-        const name = (file.name || "upload").replaceAll("/", "_").replaceAll("\\", "_").replaceAll("\0", "").slice(0, 160) || "upload";
+        const name = aiUploadFileName(file);
         const directory = form?.get("directory") ?? "/";
         if (typeof directory !== "string") return respond(c, fail(err.badInput("Invalid directory")));
         const path = normalizeAiFilePath(`${directory.replace(/\/$/, "")}/${name}`);

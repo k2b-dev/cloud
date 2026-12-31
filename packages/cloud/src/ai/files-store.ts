@@ -96,38 +96,74 @@ export const createUniqueAiFileInTransaction = async (
   const bytes = isAiImage(input.path, input.mediaType ?? "application/octet-stream") ? stripImageMetadata(input.bytes) : input.bytes;
 
   await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE`;
-  const total = await aiConversationStoredBytes(tx, input.conversationId);
-  if (total + bytes.byteLength > maxConversation) {
-    throw new AiFileWriteError("STORAGE_FULL", `Conversation storage limit of ${Math.floor(maxConversation / (1024 * 1024))} MB exceeded.`);
-  }
+  await assertAiConversationStorage(tx, input.conversationId, bytes.byteLength, maxConversation);
+  const [path] = await freeAiFilePaths(tx, input.conversationId, [input.path]);
+  const [row] = await tx<FileRow[]>`
+      INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, dictation_recorded_at, updated_at)
+      VALUES (${input.conversationId}, ${path!}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, ${input.origin}, ${input.dictationRecordedAt ?? null}, now())
+      RETURNING path, size, media_type, origin, dictation_recorded_at, updated_at, version
+    `;
+  return toStat(row!);
+};
 
-  for (let number = 1; number <= 100; number++) {
-    const path = numberedAiFilePath(input.path, number);
-    const rows = await tx<FileRow[]>`
-        INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, dictation_recorded_at, updated_at)
-        SELECT ${input.conversationId}, ${path}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, ${input.origin}, ${input.dictationRecordedAt ?? null}, now()
-        WHERE NOT EXISTS (
-          SELECT 1 FROM ai.files WHERE conversation_id = ${input.conversationId} AND normalize(path, NFC) = ${path.normalize("NFC")}
-        )
-        ON CONFLICT (conversation_id, path) DO NOTHING
-        RETURNING path, size, media_type, origin, dictation_recorded_at, updated_at, version
-      `;
-    if (rows[0]) return toStat(rows[0]);
-  }
-  throw new Error("Could not allocate a unique file path.");
+/**
+ * A path for each wanted one that no file of the chat has, and none of the others here: the path itself, or with the next
+ * free number. The caller locked the chat, as every writer does.
+ */
+export const freeAiFilePaths = async (tx: SQL, conversationId: string, wanted: readonly string[]): Promise<string[]> => {
+  const rows = await tx<{ path: string }[]>`SELECT path FROM ai.files WHERE conversation_id = ${conversationId}`;
+  const taken = new Set(rows.map((row) => row.path.normalize("NFC")));
+  return wanted.map((path) => {
+    let number = 1;
+    while (taken.has(numberedAiFilePath(path, number).normalize("NFC"))) number++;
+    const free = numberedAiFilePath(path, number);
+    taken.add(free.normalize("NFC"));
+    return free;
+  });
+};
+
+/** Throws when `bytes` more do not fit into the chat. The caller locked the chat. */
+export const assertAiConversationStorage = async (
+  tx: SQL,
+  conversationId: string,
+  bytes: number,
+  max = AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT,
+): Promise<void> => {
+  if ((await aiConversationStoredBytes(tx, conversationId)) + bytes > max)
+    throw new AiFileWriteError("STORAGE_FULL", `Conversation storage limit of ${Math.floor(max / (1024 * 1024))} MB exceeded.`);
 };
 
 const createUniqueAiFile = (input: Parameters<typeof createUniqueAiFileInTransaction>[1]) =>
   sql.begin((tx) => createUniqueAiFileInTransaction(tx, input));
 
-/** Every file mutation holds the conversation row lock before checking this shared quota. */
-export const aiConversationStoredBytes = async (db: SQL, conversationId: string, excludingPath: string | null = null): Promise<number> => {
+/** What everybody who may read the chat sees of its storage: its files and its recordings. */
+const aiConversationFileBytes = async (db: SQL, conversationId: string, excludingPath: string | null = null): Promise<number> => {
   const [row] = await db<{ total: number | string }[]>`
     SELECT (SELECT COALESCE(SUM(size), 0) FROM ai.files
       WHERE conversation_id = ${conversationId} AND (${excludingPath}::text IS NULL OR path <> ${excludingPath}))
       + (SELECT COALESCE(SUM(octet_length(source_bytes)), 0) FROM ai.dictations WHERE conversation_id = ${conversationId}) AS total
   `;
   return Number(row?.total ?? 0);
+};
+
+/**
+ * What the storage limit of a chat counts: its files, its recordings, the files of drafts, and those that only a waiting
+ * message has. Such a file counts once on its whole way from the draft into the chat. A waiting message also holds copies of
+ * files in the chat; one of these counts by itself only once the file in the chat changed or is gone, and then once for all
+ * messages. Every file mutation holds the conversation row lock before it asks.
+ */
+const aiConversationStoredBytes = async (db: SQL, conversationId: string, excludingPath: string | null = null): Promise<number> => {
+  const [row] = await db<{ total: number | string }[]>`
+    SELECT (SELECT COALESCE(SUM(size), 0) FROM ai.message_draft_files WHERE conversation_id = ${conversationId})
+      + (SELECT COALESCE(SUM(size), 0) FROM (
+          SELECT DISTINCT waiting.path, waiting.version, waiting.size FROM ai.queued_message_files waiting
+          JOIN ai.queued_messages message ON message.id = waiting.message_id
+          WHERE message.conversation_id = ${conversationId} AND NOT EXISTS (SELECT 1 FROM ai.files file
+            WHERE file.conversation_id = message.conversation_id AND file.path = waiting.path AND file.version = waiting.version
+              AND (${excludingPath}::text IS NULL OR file.path <> ${excludingPath}))
+        ) alone) AS total
+  `;
+  return Number(row?.total ?? 0) + (await aiConversationFileBytes(db, conversationId, excludingPath));
 };
 
 /**
@@ -568,7 +604,7 @@ export const aiFileStore = {
   },
 
   async totalBytes(conversationId: string): Promise<number> {
-    return aiConversationStoredBytes(sql, conversationId);
+    return aiConversationFileBytes(sql, conversationId);
   },
 };
 
@@ -657,7 +693,7 @@ export const loadAiConversationFileOverview = async (
       ORDER BY updated_at DESC, path ASC
       LIMIT ${limits.looseWorkingFiles}
     `,
-    aiConversationStoredBytes(sql, conversationId),
+    aiConversationFileBytes(sql, conversationId),
   ]);
   return {
     files: files.map(toStat),

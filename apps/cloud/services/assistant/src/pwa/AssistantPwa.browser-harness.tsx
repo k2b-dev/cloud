@@ -326,6 +326,17 @@ const storeDraft = (id: string, content: AiConversationDraft["content"]) => {
   sessionStorage.setItem("harness-drafts", JSON.stringify([...drafts]));
   return next;
 };
+type DraftFile = Extract<AiConversationDraft["content"][number], { type: "upload" }>;
+/** The files of the person's drafts, also after a reload. A message takes its files along. */
+const draftFiles = (chat: string): DraftFile[] => JSON.parse(sessionStorage.getItem(`harness-files:${chat}`) ?? "[]");
+const setDraftFiles = (chat: string, files: DraftFile[]) => sessionStorage.setItem(`harness-files:${chat}`, JSON.stringify(files));
+const addDraftFile = (chat: string, file: DraftFile) => setDraftFiles(chat, [...draftFiles(chat).filter(({ id }) => id !== file.id), file]);
+const namedFiles = (content: AiConversationDraft["content"]) => content.filter((part) => part.type === "upload");
+/** The refusal of a text or a message that names a file which the server does not have. */
+const missingFile = (chat: string, content: AiConversationDraft["content"]) => {
+  const missing = namedFiles(content).find(({ id }) => !draftFiles(chat).some((file) => file.id === id));
+  return missing && json({ code: "draft_file_missing", message: `Diese Datei fehlt: ${missing.name}` }, 400);
+};
 const detailOf = (id: string): Detail | null => {
   const conversation =
     CHATS.find((entry) => entry.id === id) ??
@@ -578,6 +589,8 @@ type Harness = {
   elsewhere: (chat: string, text: string, ...more: AiConversationDraft["content"]) => void;
   /** What the server holds as the person's text. */
   stored: (chat: string) => string;
+  /** The names of the files that this text names. */
+  storedFiles: (chat: string) => string[];
   /** The live message that another device changed the person's text in this chat. */
   hear: (chat: string) => void;
   /** The messages that the server took, each with its chat, also before a reload. */
@@ -594,11 +607,15 @@ const harness: Harness = {
   requests: [],
   fail: new Set(params.get("fail")?.split(",").filter(Boolean) ?? []),
   hold: new Set(params.get("hold")?.split(",").filter(Boolean) ?? []),
-  elsewhere: (chat, text, ...more) => void storeDraft(chat, [{ type: "text", text }, ...more]),
+  elsewhere: (chat, text, ...more) => {
+    for (const file of namedFiles(more)) addDraftFile(chat, file);
+    storeDraft(chat, [{ type: "text", text }, ...more]);
+  },
   stored: (chat) =>
     draftOf(chat)
       .content.flatMap((part) => (part.type === "text" ? [part.text] : []))
       .join(""),
+  storedFiles: (chat) => namedFiles(draftOf(chat).content).map(({ name }) => name),
   hear: (chat) => {
     const { revision } = draftOf(chat);
     for (const socket of sockets) socket.tell("draft", { type: "ai.draft_changed", conversationId: chat, revision });
@@ -627,17 +644,20 @@ const dictations: Array<{
   disposition: string;
   text: string | null;
 }> = [];
+/** A pattern stands somewhere in the request, and at its end with `$`: `/draft$` means the text and not its files. */
+const isFor = (request: string, pattern: string) =>
+  pattern.endsWith("$") ? request.endsWith(pattern.slice(0, -1)) : request.includes(pattern);
 const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, location.href);
   const method = (init?.method ?? "GET").toUpperCase();
   const key = `${method} ${url.pathname}`;
   harness.requests.push(key);
   if (!navigator.onLine) throw new TypeError("Failed to fetch");
-  for (const pattern of harness.hold) if (key.includes(pattern)) await new Promise<void>((resolve) => pending.push(resolve));
+  for (const pattern of harness.hold) if (isFor(key, pattern)) await new Promise<void>((resolve) => pending.push(resolve));
   // `pattern:status` refuses with that status, such as 422; a bare pattern fails as the server would, with 500.
   for (const entry of harness.fail) {
     const [pattern, status] = entry.split(":");
-    if (!pattern || !key.includes(pattern)) continue;
+    if (!pattern || !isFor(key, pattern)) continue;
     // `pattern:net` stands for a request that never arrives, `pattern:lost` for one whose answer never comes back.
     if (status === "net") throw new TypeError("Failed to fetch");
     if (status === "lost") continue;
@@ -868,6 +888,24 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     for (const entry of dictations) entry.disposition = "discarded";
     return json({ disposition: "discarded" });
   }
+  const attached = /\/conversations\/([^/]+)\/draft\/files(?:\/([^/]+))?$/.exec(url.pathname);
+  if (attached) {
+    const [, chatId = "", id] = attached;
+    if (!id) return json({ files: draftFiles(chatId) });
+    if (method === "DELETE") {
+      if (!namedFiles(draftOf(chatId).content).some((file) => file.id === id))
+        setDraftFiles(
+          chatId,
+          draftFiles(chatId).filter((file) => file.id !== id),
+        );
+      return json({});
+    }
+    const file = init?.body instanceof FormData ? init.body.get("file") : null;
+    if (!(file instanceof File)) return json({ message: "No file" }, 400);
+    const stored: DraftFile = { type: "upload", id, name: file.name, mediaType: file.type, size: file.size };
+    addDraftFile(chatId, stored);
+    return json({ file: stored });
+  }
   const own = /\/conversations\/([^/]+)\/(draft|turns)$/.exec(url.pathname);
   if (own?.[2] === "draft") {
     const stored = draftOf(own[1]!);
@@ -875,22 +913,28 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     const body = JSON.parse(String(init?.body)) as { expectedRevision: number; content: AiConversationDraft["content"] };
     if (JSON.stringify(body.content) === JSON.stringify(stored.content)) return json(stored);
     if (body.expectedRevision !== stored.revision) return json({ code: "draft_conflict", message: "Another text is stored" }, 409);
-    return json(storeDraft(own[1]!, body.content));
+    return missingFile(own[1]!, body.content) ?? json(storeDraft(own[1]!, body.content));
   }
   if (own?.[2] === "turns") {
-    const body = JSON.parse(String(init?.body)) as { key: string; draftRevision?: number; content?: unknown };
+    const body = JSON.parse(String(init?.body)) as { key: string; draftRevision?: number; content?: AiConversationDraft["content"] };
+    if (harness.sent().some(({ key }) => key === body.key)) return json({ turn: { id: "turn-new", status: "queued" }, message: null });
+    const refused = missingFile(own[1]!, body.content ?? []);
+    if (refused) return refused;
     if (body.draftRevision !== undefined) {
       body.content = draftOf(own[1]!).content;
       if (body.draftRevision !== draftOf(own[1]!).revision) return json({ code: "draft_conflict", message: "Another text is stored" }, 409);
       storeDraft(own[1]!, []);
     }
-    if (!harness.sent().some(({ key }) => key === body.key))
-      sessionStorage.setItem("harness-sent", JSON.stringify([...harness.sent(), { chat: own[1]!, ...body }]));
+    sessionStorage.setItem("harness-sent", JSON.stringify([...harness.sent(), { chat: own[1]!, ...body }]));
+    const gone = namedFiles(body.content ?? []).map(({ id }) => id);
+    setDraftFiles(
+      own[1]!,
+      draftFiles(own[1]!).filter(({ id }) => !gone.includes(id)),
+    );
     return json({ turn: { id: "turn-new", status: "queued" }, message: null });
   }
   const asked = /\/sends\/([^/]+)$/.exec(url.pathname);
   if (asked) return json({ sent: harness.sent().some(({ key }) => key === asked[1]) ? { turn: null, message: null } : null });
-  if (method === "POST" && /\/files$/.test(url.pathname)) return json({ file: storedFile(init?.body) });
   if (/\/viewed$/.test(url.pathname)) return json({});
   return json({});
 };
@@ -901,9 +945,9 @@ const noted = async (input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const response = await answer(input, init);
   harness.note(`${request} loses its answer`);
   // `hold` with `pattern:answer`: the server has it, and its answer is on the way.
-  if ([...harness.hold].some((entry) => entry.endsWith(":answer") && request.includes(entry.slice(0, -":answer".length))))
+  if ([...harness.hold].some((entry) => entry.endsWith(":answer") && isFor(request, entry.slice(0, -":answer".length))))
     await new Promise<void>((resolve) => pending.push(resolve));
-  if ([...harness.fail].some((entry) => entry.endsWith(":lost") && request.includes(entry.slice(0, -":lost".length))))
+  if ([...harness.fail].some((entry) => entry.endsWith(":lost") && isFor(request, entry.slice(0, -":lost".length))))
     throw new TypeError("Failed to fetch");
   return response;
 };
@@ -915,44 +959,36 @@ for (const method of ["setItem", "removeItem"] as const) {
   };
 }
 window.fetch = Object.assign(noted, { preconnect: () => {} });
-const storedFile = (form: unknown) => {
-  const file = form instanceof FormData ? form.get("file") : null;
-  const name = file instanceof File ? file.name : "file";
-  return {
-    // `taken=1`: the chat has a file of that name already, so the server adds a number.
-    path: `/${params.get("taken") ? name.replace(".", "-2.") : name}`,
-    mediaType: "image/jpeg",
-    size: file instanceof File ? file.size : 1,
-    version: 1,
-  };
-};
-// Uploads report their progress over XMLHttpRequest; `upload=progress` stops at 64 %, `upload=wait` goes on from there with
-// `release()`, `upload=fail` fails.
+// Uploads report their progress over XMLHttpRequest, at 64 %, and then go the way of every request. `upload=progress` stops
+// there, `upload=wait` goes on with `release()`, `upload=fail` fails.
 class FakeUpload extends EventTarget {}
 class FakeRequest extends EventTarget {
   upload = new FakeUpload();
   status = 0;
   response: unknown = null;
   responseType = "";
-  open() {}
-  send(form: FormData) {
-    const file = form.get("file");
+  private target: [method: string, address: string] = ["PUT", ""];
+  open(...target: [method: string, address: string]) {
+    this.target = target;
+  }
+  send(body: FormData) {
+    const [method, address] = this.target;
     const mode = params.get("upload") ?? "ok";
-    const size = file instanceof File ? file.size : 1;
-    setTimeout(() => {
-      if (!navigator.onLine || mode === "fail") {
-        this.dispatchEvent(new Event("error"));
-        return;
-      }
-      this.upload.dispatchEvent(Object.assign(new Event("progress"), { lengthComputable: true, loaded: size * 0.64, total: size }));
-      if (mode === "progress") return;
-      const finish = () => {
-        this.status = 200;
-        this.response = { file: storedFile(form) };
+    const end = async () => {
+      try {
+        const response = await fetch(address, { method, body });
+        this.status = response.status;
+        this.response = await response.json();
         this.dispatchEvent(new Event("load"));
-      };
-      if (mode === "wait") pending.push(finish);
-      else finish();
+      } catch {
+        this.dispatchEvent(new Event("error"));
+      }
+    };
+    setTimeout(() => {
+      if (!navigator.onLine || mode === "fail") return this.dispatchEvent(new Event("error"));
+      this.upload.dispatchEvent(Object.assign(new Event("progress"), { lengthComputable: true, loaded: 64, total: 100 }));
+      if (mode === "wait") pending.push(() => void end());
+      else if (mode !== "progress") void end();
     }, 50);
   }
   abort() {}

@@ -157,6 +157,28 @@ person. Only Core uses them, so an application with a database role of its own n
 The columns `draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` stay in
 the database. The new Core neither reads nor writes them.
 
+## The files of a draft belong to the draft
+
+**Breaking:** A file that a person attaches to the text in the input belongs to their draft until
+they send the message. Before, the page put it into the chat at once. Then everybody who read the
+chat saw it, and the agent found it, even when the person removed it or never sent it.
+
+| Changed | What to do |
+| --- | --- |
+| `AiDraftContentPart` has the part `{ type: "upload", id, name, mediaType, size }`, also as the type `AiDraftUpload` | Handle it where you read the content of a draft. It has no `path`. The part `file` still names a file that is in the chat. |
+| `AiComposerAttachment` has the kind `upload` | Handle it where you go through the attachments of a composer |
+| `createAiChatController()` uploads the files of a message to `PUT /api/ai/conversations/:id/draft/files/:fileId` | Nothing. A server that you replace in a test needs this address. |
+| `launchAssistant()` puts its files into the draft of the person | Nothing. The files are in the chat after the person has sent. |
+| `draftSaveFailure()` can answer `files_missing` | Show `error()`, which names the files |
+
+`POST /api/ai/conversations/:id/files` still puts a file into the chat at once. Use it in
+programs, as `cld` does. A page that is open during the update uploads there until its reload,
+and goes on working.
+
+Core creates the table `ai.message_draft_files` when it starts. A row ends with the chat and with
+the person. Only Core uses it, so an application with a database role of its own needs no right.
+Drafts that already name files keep them, and these files stay in the chat.
+
 ## Tables for agents
 
 Core creates the tables of agents when it starts. Every person gets a personal agent

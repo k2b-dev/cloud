@@ -1,8 +1,9 @@
 import type { ChatAttachment, ChatMention, ChatModelOption, ChatSubmitInput } from "@k2b/ui";
+import { aiDraftUpload } from "../draft-content";
 import { AI_TURN_IMAGE_MAX_TOTAL_BYTES } from "../limits";
 import type { AiQuoteDraft } from "../quote-markers";
 import type { AiResourceMarker } from "../resource-markers";
-import type { AiDraftContentPart, AiUserContentPart } from "../types";
+import { type AiDraftContentPart, type AiDraftUpload, type AiUserContentPart, isAiImageMediaType } from "../types";
 import {
   type AiComposerAttachment,
   FILE_INPUT_ACCEPT,
@@ -32,6 +33,8 @@ export type AiComposerSendInput = {
   /** Passages quoted from the conversation, above the field. */
   quotes?: AiQuoteDraft[];
   storedFiles?: Array<{ path: string; mediaType: string; size: number; version: number }>;
+  /** Files of the draft whose upload has finished. */
+  uploads?: AiDraftUpload[];
 };
 
 export type AiComposerFileResult = {
@@ -62,24 +65,31 @@ export const aiChatModelOptions = (
 
 const isTextAttachment = (
   attachment: AiComposerAttachment,
-): attachment is Extract<AiComposerAttachment, { kind: "file" | "stored-file" }> =>
-  (attachment.kind === "file" || attachment.kind === "stored-file") &&
+): attachment is Extract<AiComposerAttachment, { kind: "file" | "stored-file" | "upload" }> =>
+  (attachment.kind === "file" || attachment.kind === "stored-file" || attachment.kind === "upload") &&
   (attachment.mediaType.startsWith("text/") || ["application/json", "application/xml", "application/yaml"].includes(attachment.mediaType));
 
 const attachmentName = (attachment: AiComposerAttachment): string =>
   isTextAttachment(attachment) && AI_PASTED_TEXT_FILE_NAME.test(attachment.name) ? "Pasted text" : attachment.name;
 
+const isUploadedImage = (attachment: AiComposerAttachment): boolean =>
+  attachment.kind === "upload" && isAiImageMediaType(attachment.mediaType);
+
 export const aiChatAttachments = (
   attachments: readonly AiComposerAttachment[],
-  options: { onShowText?: (attachment: AiComposerAttachment) => void | Promise<void> } = {},
+  options: {
+    onShowText?: (attachment: AiComposerAttachment) => void | Promise<void>;
+    /** Where an uploaded image of the draft can be seen. */
+    uploadUrl?: (id: string) => string | null | undefined;
+  } = {},
 ): ChatAttachment[] =>
   attachments.map((attachment) => ({
     id: attachment.id,
     name: attachmentName(attachment),
     size: "size" in attachment ? attachment.size : undefined,
-    kind: attachment.kind === "image" ? "image" : attachment.kind === "resource" ? "resource" : "file",
+    kind: attachment.kind === "image" || isUploadedImage(attachment) ? "image" : attachment.kind === "resource" ? "resource" : "file",
     icon:
-      attachment.kind === "image"
+      attachment.kind === "image" || isUploadedImage(attachment)
         ? "ti ti-photo"
         : isTextAttachment(attachment)
           ? "ti ti-file-text"
@@ -87,7 +97,12 @@ export const aiChatAttachments = (
             ? attachment.icon
             : `ti ${attachment.icon}`,
     href: attachment.kind === "resource" ? attachment.href : undefined,
-    previewUrl: attachment.kind === "image" ? imageSrc(attachment) : undefined,
+    previewUrl:
+      attachment.kind === "image"
+        ? imageSrc(attachment)
+        : isUploadedImage(attachment)
+          ? (options.uploadUrl?.(attachment.id) ?? undefined)
+          : undefined,
     data: attachment,
     action:
       options.onShowText && isTextAttachment(attachment) && attachment.size <= AI_COMPOSER_TEXT_MAX_BYTES
@@ -110,7 +125,7 @@ const isAiComposerAttachment = (value: unknown): value is AiComposerAttachment =
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<AiComposerAttachment>;
   return (
-    ["image", "file", "stored-file", "resource"].includes(candidate.kind ?? "") &&
+    ["image", "file", "upload", "stored-file", "resource"].includes(candidate.kind ?? "") &&
     typeof candidate.id === "string" &&
     typeof candidate.name === "string"
   );
@@ -148,6 +163,7 @@ export const aiComposerSendInput = (input: ChatSubmitInput): AiComposerSendInput
   const storedFiles = attachments
     .filter((attachment) => attachment.kind === "stored-file")
     .map(({ path, mediaType, size, version }) => ({ path, mediaType, size, version }));
+  const uploads = attachments.filter((attachment) => attachment.kind === "upload").map(aiDraftUpload);
   const content =
     attachments.length > 0
       ? ([...(input.text ? [{ type: "text" as const, text: input.text }] : [])] satisfies AiUserContentPart[])
@@ -159,6 +175,7 @@ export const aiComposerSendInput = (input: ChatSubmitInput): AiComposerSendInput
     files: files.length ? files.map((attachment) => attachment.file) : undefined,
     resources: resources.length ? resources : undefined,
     storedFiles: storedFiles.length ? storedFiles : undefined,
+    uploads: uploads.length ? uploads : undefined,
   };
 };
 
@@ -209,6 +226,7 @@ const composerAttachmentPart = (
 ): AiDraftContentPart => {
   if (attachment.kind === "resource")
     return { type: "resource", ref: attachment.ref, title: attachment.name, icon: attachment.icon, href: attachment.href, inline };
+  if (attachment.kind === "upload") return { type: "upload", ...aiDraftUpload(attachment) };
   return {
     type: "file",
     path: attachment.path,
@@ -218,6 +236,23 @@ const composerAttachmentPart = (
     inline,
   };
 };
+
+/** A file of the draft as the composer shows it. */
+export const aiUploadAttachment = (upload: AiDraftUpload): Extract<AiComposerAttachment, { kind: "upload" }> => ({
+  kind: "upload",
+  ...aiDraftUpload(upload),
+  icon: "ti ti-file",
+});
+
+/** The files of a draft among `attachments` by their uploads, finished or not. */
+export const aiComposerUploads = (attachments: readonly AiComposerAttachment[]): AiDraftUpload[] =>
+  attachments.flatMap((attachment) =>
+    attachment.kind === "upload" || attachment.kind === "file" || attachment.kind === "image" ? [aiDraftUpload(attachment)] : [],
+  );
+
+/** How much of the limit for images in one message `attachments` take. */
+export const aiComposerImageBytes = (attachments: readonly AiComposerAttachment[]): number =>
+  aiComposerUploads(attachments).reduce((sum, file) => sum + (isAiImageMediaType(file.mediaType) ? file.size : 0), 0);
 
 /** Hydrate the same ordered content used by the server draft and queued messages. */
 export function aiComposerDraft(content: readonly AiDraftContentPart[]): {
@@ -249,17 +284,19 @@ export function aiComposerDraft(content: readonly AiDraftContentPart[]): {
             icon: part.icon ?? "ti ti-link",
             href: part.href,
           }
-        : {
-            kind: "stored-file",
-            id: `file:${part.path}:${part.version}`,
-            path: part.path,
-            name: part.path.split("/").at(-1) || part.path,
-            version: part.version,
-            mediaType: part.mediaType,
-            size: part.size,
-            icon: "ti ti-file",
-          };
-    if (part.inline) {
+        : part.type === "upload"
+          ? aiUploadAttachment(part)
+          : {
+              kind: "stored-file",
+              id: `file:${part.path}:${part.version}`,
+              path: part.path,
+              name: part.path.split("/").at(-1) || part.path,
+              version: part.version,
+              mediaType: part.mediaType,
+              size: part.size,
+              icon: "ti ti-file",
+            };
+    if (part.type !== "upload" && part.inline) {
       mentions.push({ start: text.length, end: text.length + attachment.name.length, attachment: aiChatAttachments([attachment])[0]! });
       text += attachment.name;
     } else attachments.push(attachment);

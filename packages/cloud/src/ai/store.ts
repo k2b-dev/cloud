@@ -29,9 +29,11 @@ import {
   projectMigratedCapabilityCalls,
 } from "./capability-targets-history";
 import { aiTurnErrorText } from "./chat/turn-error";
+import { placeAiAttachments } from "./file-context";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS, AI_SIDEBAR_CONVERSATIONS_MAX } from "./limits";
 import { projectAiMaps } from "./map-store";
-import { copyMessageDraft, createMessageDraft, takeMessageDraft } from "./message-drafts";
+import { placeUploads } from "./message-draft-files";
+import { copyMessageDraft, createMessageDraft, draftPerson, takeMessageDraft } from "./message-drafts";
 import { assertNewMessageSend, recordMessageSend } from "./message-sends";
 import { AI_MEMORY_LEARNING_DEFAULT_ENABLED } from "./prefs";
 import type { AiTurnBlock } from "./protocol";
@@ -3143,6 +3145,20 @@ export const aiConversations: AiConversationService = {
       }
       // The text leaves the draft only together with this message: whatever refuses the message below brings it back.
       if (input.draft) await takeMessageDraft(tx, { ...input.draft, conversationId: input.conversationId });
+      // Its files get their final names only here, under the lock of the chat: another message or the agent may have taken
+      // a name since the message was written.
+      const { uploads, conversationId } = input;
+      const placed =
+        uploads &&
+        (await placeUploads(tx, {
+          conversationId,
+          uploads: uploads.files,
+          from: input.queuedMessageId
+            ? { messageId: input.queuedMessageId }
+            : { userId: await draftPerson(uploads.authority ?? null, conversationId, tx) },
+        }));
+      if (placed) input = placeAiAttachments(input, placed);
+      const placedPaths = new Set([...(placed?.values() ?? [])].map((file) => file.path));
       if (typeof input.truncateFromSeq === "number" && input.truncateFromSeq > 0) {
         await tx`
           DELETE FROM ai.messages
@@ -3181,14 +3197,15 @@ export const aiConversations: AiConversationService = {
       const turn = rowToTurn(turnRows[0]!);
       const attachedFiles = input.runConfig.files?.attached ?? [];
       for (const file of attachedFiles) {
-        const copied = input.queuedMessageId
-          ? await tx<
-              { path: string }[]
-            >`INSERT INTO ai.turn_files(turn_id,path,bytes,media_type,size,origin,dictation_recorded_at,updated_at,version)
+        const copied =
+          input.queuedMessageId && !placedPaths.has(file.path)
+            ? await tx<
+                { path: string }[]
+              >`INSERT INTO ai.turn_files(turn_id,path,bytes,media_type,size,origin,dictation_recorded_at,updated_at,version)
               SELECT ${turn.id}::uuid,path,bytes,media_type,size,origin,dictation_recorded_at,updated_at,version FROM ai.queued_message_files
               WHERE message_id = ${input.queuedMessageId}::uuid AND path = ${file.path} RETURNING path`
-          : input.retrySourceTurnId
-            ? await tx<{ path: string }[]>`
+            : input.retrySourceTurnId
+              ? await tx<{ path: string }[]>`
           INSERT INTO ai.turn_files (turn_id, path, bytes, media_type, size, origin, dictation_recorded_at, updated_at, version)
           SELECT ${turn.id}::uuid, path, bytes, media_type, size, origin, dictation_recorded_at, updated_at, version
           FROM ai.turn_files
@@ -3199,7 +3216,7 @@ export const aiConversations: AiConversationService = {
             AND version = ${file.version ?? -1}
           RETURNING path
         `
-            : await tx<{ path: string }[]>`
+              : await tx<{ path: string }[]>`
           INSERT INTO ai.turn_files (turn_id, path, bytes, media_type, size, origin, dictation_recorded_at, updated_at, version)
           SELECT ${turn.id}::uuid, path, bytes, media_type, size, origin, dictation_recorded_at, updated_at, version
           FROM ai.files

@@ -50,3 +50,7 @@ export const normalizeAiUploadMediaType = (path: string, mediaType: string): str
     return "application/zip";
   return mediaType || guessAiMediaType(path);
 };
+
+/** The name under which an uploaded file is stored: one path segment of at most 160 characters. */
+export const aiUploadFileName = (file: File): string =>
+  (file.name || "upload").replaceAll("/", "_").replaceAll("\\", "_").replaceAll("\0", "").slice(0, 160) || "upload";

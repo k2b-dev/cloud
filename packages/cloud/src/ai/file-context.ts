@@ -1,5 +1,6 @@
 import type { Message } from "@k2b/nessi";
 import { canonicalizeAiAttachmentMarkers, parseAiAttachmentMarkers } from "./attachments";
+import { aiUploadPath } from "./draft-content";
 import { type AiFileStat, aiFileStore, isAiWorkingFilePath } from "./files-store";
 import {
   AI_FILE_MANIFEST_MAX_ITEMS,
@@ -7,7 +8,7 @@ import {
   AI_TURN_ATTACHMENT_MAX_ITEMS,
   AI_TURN_IMAGE_MAX_TOTAL_BYTES,
 } from "./limits";
-import type { AiConversationFileSnapshot } from "./types";
+import type { AiChatTurnRunConfig, AiConversationFileSnapshot, AiConversationFileSnapshotEntry, AiDraftUpload } from "./types";
 import { isAiImageMediaType } from "./types";
 
 export { AI_FILE_MANIFEST_MAX_ITEMS, AI_IMAGE_INPUT_MAX_BYTES, AI_TURN_ATTACHMENT_MAX_ITEMS, AI_TURN_IMAGE_MAX_TOTAL_BYTES };
@@ -26,9 +27,16 @@ export const snapshotAiConversationFiles = async (
   conversationId: string,
   message: Message,
   expected?: ReadonlyArray<{ path: string; version: number }>,
+  /** Files of the draft that come into the chat with this message. */
+  uploads: readonly AiDraftUpload[] = [],
 ): Promise<AiConversationFileSnapshot | undefined> => {
   const all = await aiFileStore.list({ conversationId });
   const byPath = new Map(all.map((file) => [file.path, file]));
+  const updatedAt = new Date().toISOString();
+  for (const { mediaType, size, ...upload } of uploads) {
+    const path = aiUploadPath(upload);
+    byPath.set(path, { path, mediaType, size, origin: "user", updatedAt, version: 1 });
+  }
   const attached = attachmentPaths(message).map((path) => {
     const file = byPath.get(path);
     if (!file) throw new Error(`Attached conversation file does not exist: ${path}`);
@@ -70,9 +78,11 @@ export const aiConversationFileManifest = (files: readonly AiFileStat[]): { avai
 export const canonicalizeAiConversationAttachments = <T extends Message>(
   message: T,
   snapshot: AiConversationFileSnapshot | undefined,
-): T => {
-  if (!snapshot?.attached.length || message.role !== "user") return message;
-  const refs = new Map(snapshot.attached.map((file) => [file.path, file]));
+): T => (snapshot?.attached.length ? nameAttachments(message, new Map(snapshot.attached.map((file) => [file.path, file]))) : message);
+
+/** Every attachment that `refs` knows by its path gets the path and the details from there. */
+const nameAttachments = <T extends Message>(message: T, refs: ReadonlyMap<string, AiConversationFileSnapshotEntry>): T => {
+  if (message.role !== "user") return message;
   return {
     ...message,
     content: message.content.map((part) => {
@@ -80,6 +90,34 @@ export const canonicalizeAiConversationAttachments = <T extends Message>(
       if (part.type === "text") return { ...part, text: canonicalizeAiAttachmentMarkers(part.text, refs) };
       return part;
     }),
+  };
+};
+
+/**
+ * The message as it starts, once its files are in the chat: `placed` says for each path that the message named until then
+ * which file it is now. The words for the model, the message of the person and the list of files all name the final path.
+ */
+export const placeAiAttachments = <
+  T extends { userMessage: Message; runConfig: { input: AiChatTurnRunConfig["input"]; files?: AiConversationFileSnapshot } },
+>(
+  turn: T,
+  placed: ReadonlyMap<string, AiFileStat>,
+): T => {
+  const { input, files } = turn.runConfig;
+  const named = nameAttachments({ role: "user", content: typeof input === "string" ? [input] : input }, placed);
+  const added = [...placed.values()];
+  return {
+    ...turn,
+    userMessage: nameAttachments(turn.userMessage, placed),
+    runConfig: {
+      ...turn.runConfig,
+      input: named.content,
+      files: {
+        attached: (files?.attached ?? []).map((file) => placed.get(file.path) ?? file),
+        available: [...added, ...(files?.available ?? [])].slice(0, AI_FILE_MANIFEST_MAX_ITEMS),
+        total: (files?.total ?? 0) + added.length,
+      },
+    },
   };
 };
 

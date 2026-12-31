@@ -69,6 +69,40 @@ No list, no search, no export, no Capability and no request to a model contains 
 `readDraftOnOpen()` from `@k2b/cloud/ai/server`, which asks Core in the name of the visitor,
 and passes it on as `initialDraft`, so that the input is not empty for a moment.
 
+### The files of a draft
+
+A file that the person attaches belongs to the same draft until the message is sent. The
+server stores it in `ai.message_draft_files`. It is not in the chat yet, so no list of files,
+no search, no export, no tool and no agent finds it. The rules and the refusals are the ones
+of the text.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/ai/conversations/:id/draft/files` | Answers `{ files }` with `id`, `name`, `mediaType`, and `size` of each file |
+| `PUT /api/ai/conversations/:id/draft/files/:fileId` | Uploads one file as the form field `file` and answers `{ file }`. The page chooses `fileId`, a UUID in lower case. The same upload again changes nothing. |
+| `GET /api/ai/conversations/:id/draft/files/:fileId/content` | Answers the bytes |
+| `DELETE /api/ai/conversations/:id/draft/files/:fileId` | Deletes the file. While the stored draft names it, the answer is `409` with the code `draft_file_in_use`. |
+
+The content of a draft names a file in one of two ways, so two files with the same name never
+get mixed up:
+
+- `{ "type": "upload", "id", "name", "mediaType", "size" }` is a file of this draft. The ID
+  has a meaning only for this person in this chat.
+- `{ "type": "file", "path", "version", "mediaType", "size" }` is a file that is in the chat
+  already.
+
+If a draft or a message names an upload that is not there, the answer is `400` with the code
+`draft_file_missing`, and the message names the file. An upload of somebody else gets the same
+answer.
+
+A file that no stored draft names stays for 7 days after it was last named. Then the
+maintenance of the AI deletes it. So a text that a phone kept while it was offline still finds
+its files when the person chooses this text.
+
+One limit of 250 MB for each chat counts its files, the files of all drafts, the files of
+waiting messages, and recordings. An upload over the limit is refused. A message that was
+accepted never fails later because its own files do not fit.
+
 ## Send a message
 
 `POST /api/ai/conversations/:id/turns` is the one way to send, for the browser, the phone,
@@ -85,12 +119,17 @@ and passes it on as `initialDraft`, so that the input is not empty for a moment.
 - `content` brings the message along. It never touches a draft. Use it in every program.
 - `draftRevision` takes the place of `content` when a person sends the text in the input. It
   names the version that they have seen. Exactly this content leaves the draft in the
-  transaction that accepts the message. If the version is another one, or anything else
-  refuses the message, the draft stays as it is.
+  transaction that accepts the message. Its uploads come into the chat in the same transaction.
+  If the version is another one, or anything else refuses the message, the draft and its files
+  stay as they are.
 - `queue: true` lets the message join the queue instead of starting a turn at once.
 
 A message that starts at once answers `201` with `{ turn, message }`. A message in the queue
 answers `{ queued: true, id }`.
+
+An upload gets its path when it comes into the chat. If the name is taken, the path has a
+number, such as `/invoice-2.pdf`. The message, the list of files, and the words for the
+model all name this path.
 
 The server looks for the key first. A second attempt with the same key gets the first answer
 with `200`, also when the draft is empty by now, when the queue is full, and when the turn is
@@ -109,11 +148,13 @@ can send the same key again with `queue: true`.
 ## Queue follow-up messages
 
 A queued message keeps its text, resource references, model selection, and the exact bytes of
-its attachments. A draft that the person writes later is independent of it.
+its attachments. A draft that the person writes later is independent of it. The uploads of a
+queued message come into the chat when the message starts. Until then, no list of files shows
+them, and an agent that is still working does not find them. Removing the message deletes them.
 
 `POST /api/ai/conversations/:id/queue/:messageId/take-back` takes the person's own waiting
 message back into their draft. In one transaction, the message leaves the queue and its text
-goes behind what the person has written meanwhile. The answer is
+goes behind what the person has written meanwhile. Its uploads belong to the draft again. The answer is
 `{ draft, content, missingFiles }`. `missingFiles` names files that changed or are gone, with the
 folder when another file in the text has the same name. If the
 joined text is too long for one message, the answer is `400` and the message keeps waiting.
@@ -446,14 +487,15 @@ for the authenticated owner. Changed input returns a conflict. A deleted or
 archived conversation is unavailable; the request never creates a replacement.
 Use a new UUID only for a new, deliberate creation. Without `requestId`, each request creates a conversation.
 
-The structured composer draft contains text, exact stored-file versions,
+The structured composer draft contains text, [files](#the-files-of-a-draft),
 zero or more Cloud resource refs, and up to ten quotes. A launch writes the draft
 of the person who clicked. A program cannot create a chat with a `draft`: it gets `403`.
 
 In the browser controller, a failed `saveDraft`, `send`, or `queueMessage` answers
 `null` or `false`. `draftSaveFailure(conversationId)` then says whether its draft save
 failed: `"conflict"` when the saved draft has another revision; `"not_allowed"` when the person may no longer
-write in the chat or it is gone; `"failed"` for any other failure; or `null` when the
+write in the chat or it is gone; `"files_missing"` when the text names files that are gone, and
+`error()` says which; `"failed"` for any other failure; or `null` when the
 draft was saved. Only a conflict means that the saved draft changed. A conflict
 sets no chat error when the call named its `expectedDraftRevision`, so the app shows
 its own choice. Without that version, `error()` says that the text changed on
@@ -521,10 +563,12 @@ loaded tools. Search/load/list metadata tools cannot expose excluded operations.
 This restricts tools; it does not grant permissions or bypass Action approval.
 Preloading alone is not a restriction.
 
-`launchAssistant()` uploads browser `File` values after creating the private
-conversation and then stores their returned versions in the same draft. The
-JSON create endpoint itself accepts text and resource refs, not unuploaded file
-paths.
+`launchAssistant()` creates the private chat, uploads the browser `File` values into the draft
+of the person who clicked, and saves the draft with them. Nothing is in the chat before the
+person sends. If an upload or the save fails, `launchAssistant()` removes the chat that it has
+just created and throws. It never changes another chat or its draft. The
+JSON create endpoint itself accepts text and resource refs, not files that still have to be
+uploaded.
 
 The default tool source keeps discovery, `fetch_file`, `read_file`,
 `calculate`, and `view_image` available. Configured `web_search` and
@@ -606,6 +650,7 @@ limit before creating anything.
 | `/conversations` | List and create conversations |
 | `/conversations/:id` | Read or manage one conversation |
 | `/conversations/:id/draft` | Optimistically save text, files, and Cloud resources |
+| `/conversations/:id/draft/files` | Upload, list, read, and delete the files of the person's own draft |
 | `/conversations/:id/messages/search` | Search visible text inside one owned conversation |
 | `/conversations/:id/messages/:messageId/feedback` | Set or remove private owner feedback for one Assistant message |
 | `/conversations/:id/resources` | List or filter structured Cloud refs observed in one conversation |
@@ -846,7 +891,7 @@ liveConnection("/api/ai/live").subscribe("user", {}, {
 
 The channel `draft` tells the person's own sessions that their text in a chat was saved. Its
 data is an `AiDraftChanged`, `{ type: "ai.draft_changed", conversationId, revision }`, without
-the text. Its key is `d:<user ID>`, and only a person who acts themselves may subscribe. An API
+the text and the files. Its key is `d:<user ID>`, and only a person who acts themselves may subscribe. An API
 key, `cld`, or an agent gets `revoked` for it and hears nothing on `user` either. Saving a draft
 does not change the chat, so no list reloads. Check the data with `AiDraftChangedSchema`, and
 read the text again when `revision` is higher than the one you have. Never replace a text that
