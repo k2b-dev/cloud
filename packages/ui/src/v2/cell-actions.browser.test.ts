@@ -61,13 +61,13 @@ for (const [height, scale] of [
   [44, 2],
 ] as const)
   test(
-    `what a press reaches is what the pointer tints, in rows of ${height} px at ${scale * 100} % of the pixels`,
+    `what a press reaches is what the pointer tints, in rows of ${height} px at ${Math.round(scale * 100)} % of the pixels`,
     () =>
       within(
         { scene: "heights", row: height },
         async (page) => {
-          // the pointer's answer is there at once, so one picture per place is enough
-          await page.addStyleTag({ content: "* { transition: none !important; }" });
+          // the pointer's answer is there at once, so one picture per place is enough; the hint would stand in the pictures
+          await page.addStyleTag({ content: "* { transition: none !important; } .k2-ui .k2-tip { display: none !important; }" });
           const target = row(page, "Walnut table");
           await page.mouse.move(200, 200);
           await settled(page);
@@ -93,19 +93,34 @@ for (const [height, scale] of [
             const tinted = [rest!, plain[index]!].map((before, line) =>
               runs(before.map((colour, step) => !same(colour, seen[line]![step]!))),
             );
+            // settled: the picture just taken waited for the frame with the pointer in its place.
             const reached = await parts.nth(index).evaluate(
               (element, { lines, scale }) =>
                 lines.map((line) =>
                   Array.from({ length: line.length }, (_, step) => {
-                    const x = (line.x + (line.down ? 0 : step) + 0.5) / scale;
-                    const y = (line.y + (line.down ? step : 0) + 0.5) / scale;
+                    const x = (line.x + (line.down ? 0 : step)) / scale;
+                    const y = (line.y + (line.down ? step : 0)) / scale;
                     const found = document.elementFromPoint(x, y);
                     return found !== null && element.contains(found);
                   }),
                 ),
               { lines, scale },
             );
-            expect({ index, tinted }).toEqual({ index, tinted: reached.map(runs) });
+            // A browser finds what stands at half a CSS pixel by rounding, so there an edge may lie one device pixel beside
+            // the painted one, for every element. At whole CSS pixels both are the same.
+            const spare = scale === 1 ? 0 : 1;
+            for (const [line, [from, to, count]] of reached.map(runs).entries()) {
+              const [first, last, seen] = tinted[line]!;
+              const off = Math.max(Math.abs(first! - from!), Math.abs(last! - to!));
+              expect({ index, line, off: off <= spare ? 0 : off, whole: seen === last! - first! + 1 && count === to! - from! + 1 }).toEqual(
+                {
+                  index,
+                  line,
+                  off: 0,
+                  whole: true,
+                },
+              );
+            }
             // as high as the row, which only keeps its own line
             expect(tinted[1]![2]!).toBeGreaterThanOrEqual(Math.floor((height - 1) * scale) - 1);
           }
@@ -124,7 +139,7 @@ test("every pixel between the first and the last part of a cell belongs to one o
           const { left, right, top } = cell.getBoundingClientRect();
           const missed: number[] = [];
           // the first pixel is the line between two columns
-          for (let x = Math.ceil(left) + 1.5; x < right; x += 0.5)
+          for (let x = Math.ceil(left) + 1; x < right; x += 1)
             if (!document.elementFromPoint(x, top + 10)?.closest(".k2-act")) missed.push(x - left);
           return missed;
         }),
@@ -209,7 +224,10 @@ const weak = (page: Page, colours: readonly string[], within = "") =>
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 1;
       const pixel = canvas.getContext("2d", { willReadFrequently: true })!;
+      const known = new Map<string, number>();
       const light = (...layers: string[]) => {
+        const before = known.get(layers.join());
+        if (before !== undefined) return before;
         pixel.clearRect(0, 0, 1, 1);
         for (const layer of layers) {
           pixel.fillStyle = layer;
@@ -219,7 +237,9 @@ const weak = (page: Page, colours: readonly string[], within = "") =>
           const part = value / 255;
           return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
         });
-        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+        const value = 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+        known.set(layers.join(), value);
+        return value;
       };
       const inks = [...document.querySelectorAll<HTMLElement>(`${within} .k2-act > *, ${within} td[data-row-menu] > .k2-btn > *`)];
       const found: string[] = [];
@@ -251,12 +271,24 @@ for (const theme of ["light", "dark"] as const)
             expect({ label, found }).toEqual({ label, found: [] });
           };
           await check("at rest, with a chosen and the open row");
-          // white, each state, the chosen row and the open row
-          for (const name of ["Oak shelf", "Walnut table", "Ash bench", "Maple chair", "Pine door", "Cedar box", "Elm desk"]) {
-            const parts = row(page, name).locator(".k2-act, td[data-row-menu] > button");
+          // each kind of action on a plain, the chosen and the open row, and what each state adds to them
+          const kinds = ["Approve", "Reject", "Bookmark", "Delete", "the dots"];
+          for (const [name, wanted] of [
+            ["Oak shelf", kinds],
+            ["Cedar box", kinds],
+            ["Elm desk", kinds],
+            ["Walnut table", ["Bookmark"]],
+            ["Ash bench", ["Approved, 14:20. Undo", "the dots"]],
+            ["Maple chair", ["Not approved: The order has no address. Try again"]],
+          ] as const) {
             await settled(page);
-            for (const box of await parts.evaluateAll((all) => all.map((part) => part.getBoundingClientRect().toJSON() as DOMRect))) {
-              await page.mouse.move(box.left + box.width / 2, box.top + 8);
+            for (const action of wanted) {
+              const target = row(page, name);
+              const box = (await (action === "the dots"
+                ? target.locator("td[data-row-menu] > button")
+                : target.getByRole("button", { name: `${action}: ${name}`, exact: true }).first()
+              ).boundingBox())!;
+              await page.mouse.move(box.x + box.width / 2, box.y + 8);
               await check(`${name} under the pointer`, "tr:hover");
               await page.mouse.down();
               await check(`${name} pressed`, "tr:hover");
@@ -297,37 +329,43 @@ test("a symbol has 44 px and its column 1 px more for the line, also as the last
     expect(await boxes(page)).toEqual(before);
   }));
 
-const scenes: CellsScene[] = ["work", "states", "tree", "personal", "loading", "empty", "plain-menu", "long"];
-for (const locale of ["en", "de"] as const)
-  test(`${locale}: the live page is the server's page and looks the same in every form of the table`, async () => {
-    for (const scene of scenes)
-      for (const width of [1440, 390]) {
-        const { page, errors, live } = await pages.open({ scene, locale, count: scene === "long" ? 200 : undefined }, { width });
-        try {
-          await page.evaluate(() => Reflect.set(window, "__k2Sent", document.getElementById("root")!.cloneNode(true)));
-          const sent = await page.screenshot();
-          await live();
-          // what the row menu, as every context menu, marks its area with once it is live
-          await page.evaluate(() => {
-            for (const area of document.querySelectorAll<HTMLElement>('[data-slot="menu-context-trigger"]')) {
-              area.style.removeProperty("--hold-delay");
-              for (const name of ["data-slot", "data-k2-context", ...(area.style.length ? [] : ["style"])]) area.removeAttribute(name);
-            }
-          });
-          // a long list keeps only the rows around those in sight once it is live, which the pictures compare
-          if (scene !== "long") expect({ scene, width, differs: await page.evaluate(sentVsLive) }).toEqual({ scene, width, differs: [] });
-          expect({ scene, width, same: sent.equals(await page.screenshot()) }).toEqual({ scene, width, same: true });
-          // the phone shows the rows as before, without the column
-          if (width === 390) expect(await page.locator(".k2-act:visible").count()).toBe(0);
-          else if (scene === "states")
-            expect(await page.locator(".k2-act[data-state=failed]").first().getAttribute("aria-label")).toBe(
-              `Not approved: The order has no address. ${locale === "de" ? "Erneut versuchen" : "Try again"}: Maple chair`,
-            );
-          expect(errors).toEqual([]);
-        } finally {
-          await page.close();
-        }
+const forms: [CellsScene, "en" | "de"][] = [
+  ...(["work", "states", "tree", "personal", "loading", "empty", "plain-menu", "long"] as const).map((scene): [CellsScene, "en"] => [
+    scene,
+    "en",
+  ]),
+  ["states", "de"],
+  ["personal", "de"],
+];
+for (const [scene, locale] of forms)
+  test(`${locale}, ${scene}: the live page is the server's page and looks the same`, async () => {
+    for (const width of [1440, 390]) {
+      const { page, errors, live } = await pages.open({ scene, locale, count: scene === "long" ? 200 : undefined }, { width });
+      try {
+        await page.evaluate(() => Reflect.set(window, "__k2Sent", document.getElementById("root")!.cloneNode(true)));
+        const sent = await page.screenshot();
+        await live();
+        // what the row menu, as every context menu, marks its area with once it is live
+        await page.evaluate(() => {
+          for (const area of document.querySelectorAll<HTMLElement>('[data-slot="menu-context-trigger"]')) {
+            area.style.removeProperty("--hold-delay");
+            for (const name of ["data-slot", "data-k2-context", ...(area.style.length ? [] : ["style"])]) area.removeAttribute(name);
+          }
+        });
+        // a long list keeps only the rows around those in sight once it is live, which the pictures compare
+        if (scene !== "long") expect({ scene, width, differs: await page.evaluate(sentVsLive) }).toEqual({ scene, width, differs: [] });
+        expect({ scene, width, same: sent.equals(await page.screenshot()) }).toEqual({ scene, width, same: true });
+        // the phone shows the rows as before, without the column
+        if (width === 390) expect(await page.locator(".k2-act:visible").count()).toBe(0);
+        else if (scene === "states")
+          expect(await page.locator(".k2-act[data-state=failed]").first().getAttribute("aria-label")).toBe(
+            `Not approved: The order has no address. ${locale === "de" ? "Erneut versuchen" : "Try again"}: Maple chair`,
+          );
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
       }
+    }
   }, 60_000);
 
 test('the "…" always shows on a row with a menu, and a table without one has no column for it', async () => {

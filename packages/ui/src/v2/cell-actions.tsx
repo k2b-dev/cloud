@@ -196,7 +196,7 @@ export const ActionCell = <T,>(props: { column: ActionsColumn<T>; row: () => T }
   );
 
   return (
-    <span class="k2-acts" ref={root} data-form={words() ? "words" : "symbols"}>
+    <span class="k2-acts" ref={root} data-form={words() ? "words" : "symbols"} data-pair={words() && parts().length === 2 ? "" : undefined}>
       <Index each={parts()}>
         {(part, index) => (
           <Show when={part()} fallback={<span />}>
