@@ -239,10 +239,14 @@ loads the list in the browser, page by page, and says so when loading fails.
 Where a person chooses between levels, each one is a card that says what the program can do. By
 default, that is "Reads what is here." for **View**, "Reads and changes what is here." for **Edit**
 and "Also changes settings and access." for **Manage**. Where nobody can choose, the dialog shows
-the level in a row, and by default only the word "Access" stands below it. This is so if the type
-has only one level, and for an account that can only be read. If the default says too little or is
-not true in your application, pass a sentence of your own in `levelDescriptions`, in the language of
-the person. It then stands on the card and in the row. A level that you leave out keeps its default:
+the level in a row, and by default only the word "Access" stands below it. This is so for an account
+that can only be read. If the type has only one level, it is also so for a new account and for one
+that has this level already. An account without access, or with a level that the type no longer
+offers, shows a card even then, and the person selects it once before saving.
+
+If a default says too little or is not true in your application, pass a sentence of your own in
+`levelDescriptions`, in the language of the person. It then stands on the card and in the row. A
+level that you leave out keeps its default:
 
 ```tsx
 <ServiceAccounts
@@ -601,9 +605,12 @@ It is safer never to use an ID again.
 
 Compare a stored ID the way your application did until now. If it also accepted a UUID in
 capital letters, `objects` has to find that spelling too, and return `before` as stored. The
-example finds a UUID with hyphens in capital and in small letters, and compares all other IDs
-exactly. A `uuid` column also accepts a UUID without hyphens or in braces, and the example does not
-find those. If `objects` misses a spelling, it answers `null` for an object that is there, and Cloud
+example finds a UUID in capital and in small letters if its hyphens divide it into 8, 4, 4, 4 and
+12 digits, such as `5b0c8a1e-7d42-4f6b-9a3d-c1e2f4a6b8d0`. It compares every other text exactly. A
+`uuid` column accepts more spellings of the same UUID: without hyphens, with hyphens after other
+groups of four digits, or in braces. The example does not find those. If your application accepted
+them, bring a stored ID into the form above before you compare it, and still return `before` as
+stored. If `objects` misses a spelling, it answers `null` for an object that is there, and Cloud
 deletes the accounts from before the changeover with this ID and their keys.
 
 A converted key never allows more than its application allowed before. One thing is new: an old key

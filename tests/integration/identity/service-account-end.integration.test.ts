@@ -848,7 +848,7 @@ suiteFor(
     const addAt = (id: string) => addAccount(id, { status: "waiting", at: ["inventory", "inventory_item"] });
     const takeOver = () => as("inventory", takeOverItemAccounts);
 
-    test("finds a UUID with hyphens in capital and small letters, and any other ID only as it is", async () => {
+    test("finds a UUID of 8-4-4-4-12 digits in capital and small letters, and any other ID only as it is", async () => {
       const small = await addItem(FIRST);
       const capital = await addItem(SECOND.toUpperCase());
       const text = await addItem("Crate-7", THIRD);

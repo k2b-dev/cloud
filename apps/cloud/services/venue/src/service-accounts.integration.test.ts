@@ -388,7 +388,7 @@ suiteFor(
       expect(await shown(neighbour, other)).toBe("admin");
     });
 
-    test("an account of a person counts while the person manages the venue", async () => {
+    test("the entry of a person's account counts while the person manages the venue", async () => {
       const { at, manager, editor } = await staff("Library café");
       const second = await person("Tom Test");
       await share(at, { type: "user", userId: second.user.id }, "admin");
@@ -442,7 +442,7 @@ suiteFor(
       expect((await screens())?.atRest).toBeUndefined();
     });
 
-    test("a paused account that is added again keeps its entry, which then rests on what the person has now", async () => {
+    test("a paused entry stays the same one if the account is added again, and then rests on what the person has now", async () => {
       const { at, manager, editor } = await staff("Boathouse");
       const second = await person("Tom Test");
       await share(at, { type: "user", userId: second.user.id }, "admin");
