@@ -545,11 +545,16 @@ then stays, and the next start takes it over with its old keys. An object that c
 accounts are being deleted can lose them, as if it came back right after. It then works as usual
 and needs new keys.
 
-The last line in the log says how many have ended (`accounts`) and how many are left (`left`). If
-something blocks the deletion or [a grant that only the deletion
-needs](#grant-access-to-separate-database-roles) is missing, the application works all the same.
-Its log says why, and it tries again every 10 minutes. A failure does not start this time anew, so
-the next attempt can begin soon after it. A restart does no harm.
+Each pass of the deletion writes one line for each old type that still has such accounts. The line
+says how many of this type ended in this pass (`accounts`) and how many are left (`left`). So read
+all these lines in the logs of all containers, not only the last one. Together, their `accounts` say
+how many have ended.
+
+If something else holds a lock for a moment, the application tries these accounts again in the same
+pass, for about ten seconds. If they are still blocked then, or if [a grant that only the deletion
+needs](#grant-access-to-separate-database-roles) is missing, they wait for the next pass, and the
+application works all the same. Its log says why. A pass begins every 10 minutes. A failure does not
+start this time anew, so the next pass can begin soon after it. A restart does no harm.
 
 If a takeover failed in one container and this container started all the same, it deletes nothing
 before its next start, and its log says why. Another container of the application in which all
@@ -568,7 +573,7 @@ says how long it took, how many permissions it removed (`removedGrants`), and fo
 it found no object (`objectMissing`). Not all of these end: another takeover of the application can
 know the object, and an account that was created after the update stays. [The warning after the
 start](#when-an-application-takes-over-its-accounts) says how many will end if their object is not
-back by then, and the last line of the deletion says how many have ended.
+back by then, and the lines of the deletion say how many have ended.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and
