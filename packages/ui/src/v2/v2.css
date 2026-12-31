@@ -805,7 +805,7 @@
 }
 .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > :is(.k2-pane, .k2-split > .k2-pane:first-child) > .k2-scroll[data-filters=""]:first-child > .k2-above[data-empty] + .k2-filters {
   top: calc((var(--k2-ws-drawer, 0) - 1) * 100000px);
-  z-index: 5;
+  z-index: 2;
   background: var(--k2-surface);
 }
 /* A workspace without a head but with a `top`: the buttons stand at the start of the top, on its first line, and the
@@ -1235,8 +1235,13 @@
 }
 .k2-ui .k2-scroll[data-filters="held"] > .k2-filters {
   top: 0;
-  z-index: 5;
+  z-index: 2;
   background: var(--k2-surface);
+}
+/* The bar stands over the sticky heads of its list and under the grip at the column's edge: the list keeps the layers of
+   its heads to itself, as a table and a drawing do. */
+.k2-ui .k2-scroll[data-filters] > :is(.k2-virtual, .k2-table-phone, .k2-tiles, .k2-list, .k2-sec) {
+  isolation: isolate;
 }
 /* While the bar stays, the column can scroll as far as the bar's own place, however few rows are left: the search with
    a word in it does not move as its results come. */

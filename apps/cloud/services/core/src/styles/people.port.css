@@ -118,7 +118,7 @@
 .pl-list {
   --pl-top: var(--k2-list-top, 0px);
 }
-.pl-list > .pl-cols {
+.pl-list > .pl {
   position: sticky;
   top: var(--pl-top);
   z-index: 3;
