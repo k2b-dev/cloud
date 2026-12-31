@@ -10,10 +10,16 @@ const start = (command: string) => {
   return child;
 };
 
+const watch = (child: Bun.Subprocess) => {
+  const { describeOpen, stop } = watchCommand(child);
+  onTestFinished(stop);
+  return describeOpen;
+};
+
 describe.skipIf(!existsSync("/proc/self/stat"))("the report about an open local command", () => {
   test("says that a command which does not end is still there, and names it without its arguments", async () => {
     const child = start("echo ready; exec sleep 30.5");
-    const describeOpen = watchCommand(child);
+    const describeOpen = watch(child);
     await child.stdout.getReader().read();
     while (!describeOpen()?.includes("sleep")) await Bun.sleep(5);
 
@@ -28,7 +34,7 @@ describe.skipIf(!existsSync("/proc/self/stat"))("the report about an open local 
     const child = start("true");
     const ended = child.exited;
     Object.defineProperty(child, "exited", { value: new Promise<number>(() => {}) });
-    const describeOpen = watchCommand(child);
+    const describeOpen = watch(child);
     await Promise.all([ended, new Response(child.stdout).text(), new Response(child.stderr).text()]);
 
     const report = describeOpen();
@@ -38,7 +44,7 @@ describe.skipIf(!existsSync("/proc/self/stat"))("the report about an open local 
 
   test("names the program that still holds the output of a command that had ended", async () => {
     const child = start("setsid sleep 30 2>&- & echo $!; wait");
-    const describeOpen = watchCommand(child);
+    const describeOpen = watch(child);
     const output = child.stdout.getReader();
     const holder = Number(new TextDecoder().decode((await output.read()).value));
     onTestFinished(() => {
@@ -58,7 +64,7 @@ describe.skipIf(!existsSync("/proc/self/stat"))("the report about an open local 
 
   test("says nothing about a command that came to its end", async () => {
     const child = start("echo out; echo err >&2");
-    const describeOpen = watchCommand(child);
+    const describeOpen = watch(child);
     const output = child.stdout.getReader();
     const errors = child.stderr.getReader();
     for (const reader of [output, errors]) while (!(await reader.read()).done);

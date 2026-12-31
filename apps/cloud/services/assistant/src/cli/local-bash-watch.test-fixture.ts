@@ -43,10 +43,10 @@ const line = ({ pid, name, state }: MachineProcess): string => {
 };
 
 /**
- * Watches one started command from outside. The returned function says what is still open,
+ * Watches one started command from outside. `describeOpen` says what is still open,
  * or null when the process and both outputs have come to their end.
  */
-export const watchCommand = (child: Bun.Subprocess): (() => string | null) => {
+export const watchCommand = (child: Bun.Subprocess): { describeOpen: () => string | null; stop: () => void } => {
   const startedAt = performance.now();
   const outputs = [1, 2].flatMap((fd) => {
     const stream = fd === 1 ? child.stdout : child.stderr;
@@ -55,13 +55,16 @@ export const watchCommand = (child: Bun.Subprocess): (() => string | null) => {
     return [output];
   });
   // While the program is being loaded, the machine refuses this look for a moment.
+  let nextLook: ReturnType<typeof setTimeout> | undefined;
   const findEnds = (tries: number) => {
     for (const output of outputs) output.end ??= orNull(() => readlinkSync(`/proc/${child.pid}/fd/${output.fd}`));
-    if (tries > 0 && outputs.some(({ end }) => end === null)) setTimeout(() => findEnds(tries - 1), 1);
+    if (tries === 0 || outputs.every(({ end }) => end !== null)) return;
+    // runtime-timer: only a test looks here, at most 50 times, and stop() ends it with the test.
+    nextLook = setTimeout(() => findEnds(tries - 1), 1);
   };
   findEnds(50);
 
-  return () => {
+  const describeOpen = () => {
     const processOpen = Bun.peek.status(child.exited) === "pending";
     const openOutputs = outputs.filter(({ readers }) => {
       const reader = readers.mock.results.at(-1)?.value;
@@ -94,6 +97,7 @@ export const watchCommand = (child: Bun.Subprocess): (() => string | null) => {
       ? report("The command had ended. Cannot tell whether another program still holds what is open.")
       : report("The command HAD ENDED and no other program holds what is open, and that end was not noticed.");
   };
+  return { describeOpen, stop: () => clearTimeout(nextLook) };
 };
 
 /**
@@ -104,7 +108,7 @@ export const reportOpenLocalCommands = (afterMs = 4_500): void => {
   let stop: () => void = () => {};
   beforeEach(() => {
     const nativeSpawn = Bun.spawn;
-    const commands: Array<() => string | null> = [];
+    const commands: Array<ReturnType<typeof watchCommand>> = [];
     const spawn = spyOn(Bun, "spawn").mockImplementation((...args) => {
       const [command, options] = args;
       if (options !== undefined && (typeof options !== "object" || options === null)) throw new Error("Invalid spawn options");
@@ -114,12 +118,13 @@ export const reportOpenLocalCommands = (afterMs = 4_500): void => {
       return child;
     });
     const timer = setTimeout(() => {
-      const reports = commands.map((describeOpen) => describeOpen()).filter((report) => report !== null);
+      const reports = commands.map(({ describeOpen }) => describeOpen()).filter((report) => report !== null);
       for (const report of reports) console.error(report);
       if (commands.length > 0 && reports.length === 0) console.error("This test still waits, but not for a local command: all had ended.");
     }, afterMs);
     stop = () => {
       clearTimeout(timer);
+      for (const command of commands) command.stop();
       spawn.mockRestore();
     };
   });
