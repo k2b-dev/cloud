@@ -61,8 +61,9 @@ Only managers change access. Grant another manager before removing the last
 one. Base-owned Code gets no access automatically; see
 [Code account access](/en/apps/grids/automation#automate-a-base-with-code).
 
-The list marks an entry as **Paused** while it gives no access, for example if the
-service account belongs to a person who no longer manages the base.
+The list marks an entry as **Paused** while it gives no access. A service account of a
+person is paused, for example, while that person's own entry no longer allows
+**Manage**, even if they still manage the base through a group.
 
 ## Give a program access to a base
 

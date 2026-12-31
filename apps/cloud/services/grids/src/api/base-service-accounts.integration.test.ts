@@ -201,6 +201,18 @@ describe("The service accounts of a base", () => {
             `${who} ${method} ${status}`,
           );
 
+      // An account with Manage may do what a person with Manage may, except look after the accounts.
+      const everyone = { type: "authenticated" };
+      expect((await send(made.write.headers, "POST", `/bases/${base}/access`, { principal: everyone, permission: "read" })).status).toBe(
+        403,
+      );
+      const opened = await read<Entry>(
+        await send(made.admin.headers, "POST", `/bases/${base}/access`, { principal: everyone, permission: "read" }),
+      );
+      expect(await reaches(stranger, base)).toBe("read");
+      await read(await send(made.admin.headers, "DELETE", `/bases/${base}/access/${opened.id}`));
+      expect(await reaches(stranger, base)).toBe(404);
+
       expect((await send(anna.headers, "PATCH", accountsAt(base, `/${made.read.id}`), { level: "write" })).status).toBe(200);
       expect(await reaches(made.read, base)).toBe("write");
       expect((await send(anna.headers, "DELETE", accountsAt(base, `/${made.read.id}`))).status).toBe(200);
