@@ -388,7 +388,7 @@ function EventsTable(props: { paging: VirtualPaging; rows: EventView[]; empty: s
         { title: t().state, width: { min: 150, default: 170 }, cell: (row) => worded(row.state) },
         { title: t().attempts, width: { min: 70, default: 80 }, align: "end", cell: (row) => row.attempts, drop: true },
         { title: t().occurred, width: { min: 100, default: 120 }, align: "end", cell: (row) => row.occurred, drop: true },
-        { title: t().lastError, cell: (row) => row.error || "—", drop: true },
+        { title: t().lastError, rest: true, cell: (row) => row.error || "—", drop: true },
       ]}
     />
   );

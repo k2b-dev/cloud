@@ -265,7 +265,7 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
                 title: t().colCost14,
                 align: "end",
                 drop: true,
-                width: { min: 110, default: 120 },
+                width: { min: 110, default: 126 },
                 cell: cost,
               },
             ]}
