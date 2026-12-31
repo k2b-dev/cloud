@@ -103,6 +103,9 @@ Reject is idempotent, changes only the chosen suggestion to `rejected`, and
 leaves text and thread state unchanged. `--undo` reopens a rejected suggestion.
 Accepted suggestions must be undone before changing their rejection state.
 Resolve/reopen change only thread state; accepted threads require undo.
+Everyone with Edit can undo an accept or a rejection. The exception is a service
+account that a person gave rights of its own: it can undo only what it accepted
+or rejected itself.
 
 Only the author can `edit`, `delete`, or `restore` a root or reply, within ten
 minutes. A person and the programs with all their rights are one author; an

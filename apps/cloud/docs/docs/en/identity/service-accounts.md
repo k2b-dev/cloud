@@ -66,6 +66,9 @@ with the robot icon: use `isAgentServiceAccountKind(kind)` from
 `@k2b/cloud/contracts` in the browser, or `isOrganizationAccount(account)` from
 `@k2b/cloud/services` on the server.
 
+`isOwnAccountOfPerson(account)` from `@k2b/cloud/services` says whether a person gave
+the account rights of its own.
+
 Do not ask for the kind in new code, because the kinds are going away. `owner` says whose
 account it is: `{ kind: "resource", ref }` names the object of an account by its type,
 such as `inventory.item`, and its ID. See

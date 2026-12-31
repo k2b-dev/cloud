@@ -2,7 +2,7 @@ import { createSql, sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 
 import { authorizedId, REQUEST_IDLE_TIMEOUT_SECONDS, type RequestAuthority } from "@k2b/cloud/server";
-import { type StoredActor, serviceAccounts } from "@k2b/cloud/services";
+import { isOwnAccountOfPerson, type StoredActor, serviceAccounts } from "@k2b/cloud/services";
 import { SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
 import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import { SQL, type TransactionSQL } from "bun";
@@ -61,6 +61,7 @@ const messages = i18n.define({
       suggestion: "Only an open or rejected suggestion can change rejection status",
       key: "This idempotency key was used with different content",
       own: "Only the author may change this comment within ten minutes",
+      ownDecision: "This service account can only undo what it accepted or rejected itself",
       replies: "A comment with replies cannot be deleted",
       locked: "Unlock the note before accepting or undoing a suggestion",
       open: "Only an open comment with a suggestion can be accepted",
@@ -83,6 +84,7 @@ const messages = i18n.define({
       suggestion: "Nur ein offener oder abgelehnter Vorschlag kann abgelehnt oder wieder geöffnet werden",
       key: "Dieser Idempotenzschlüssel wurde mit anderem Inhalt verwendet",
       own: "Nur der Autor kann diesen Kommentar innerhalb von zehn Minuten ändern",
+      ownDecision: "Dieses Dienstkonto kann nur rückgängig machen, was es selbst übernommen oder abgelehnt hat",
       replies: "Ein Kommentar mit Antworten kann nicht gelöscht werden",
       locked: "Bitte die Notiz entsperren, bevor ein Vorschlag übernommen oder rückgängig gemacht wird",
       open: "Nur ein offener Kommentar mit Vorschlag kann übernommen werden",
@@ -105,8 +107,15 @@ const actor = (context: AnnotationContext) =>
         id: context.actor.user.id,
         name: context.actor.user.displayName ?? context.actor.user.uid,
         avatarHash: context.actor.user.avatarHash,
+        ownOfPerson: false,
       }
-    : { kind: "service_account" as const, id: context.actor.serviceAccount.id, name: context.actor.serviceAccount.name, avatarHash: null };
+    : {
+        kind: "service_account" as const,
+        id: context.actor.serviceAccount.id,
+        name: context.actor.serviceAccount.name,
+        avatarHash: null,
+        ownOfPerson: isOwnAccountOfPerson(context.actor.serviceAccount),
+      };
 const via = (context: AnnotationContext) => (context.origin === "assistant" || context.origin === "mcp" ? context.origin : null);
 const conflict = (message: string, details?: Record<string, unknown>): Result<never> =>
   fail({ code: "CONFLICT", message, status: 409, ...(details ? { details } : {}) });
@@ -237,6 +246,9 @@ const suggestionDecidedBy = (row: SuggestionRow): ActedBy | null =>
     : null;
 const stateSetBy = (row: RootRow): ActedBy | null =>
   row.state_by_kind && row.state_by_id ? { kind: row.state_by_kind, id: row.state_by_id } : null;
+/** Everyone with Edit may take back a decision about a suggestion. Only an account that a person gave rights of its own is limited to its own decisions. */
+const mayUndo = async (context: AnnotationContext, decidedBy: ActedBy | null) =>
+  !actor(context).ownOfPerson || (decidedBy !== null && serviceAccounts.isOwnActor(await writerOf(context), decidedBy.kind, decidedBy.id));
 /** Loads the names of everyone whom these comments or replies name. */
 const loadNames = (names: HistoryNames, rows: readonly (ReplyRow | RootRow)[]) =>
   names.load(
@@ -755,6 +767,8 @@ export const reject = async (noteId: string, id: string, input: z.input<typeof A
     if (pending) return conflict(words(context).pending, { operationId: pending.id, status: "pending" });
     const state = parsed.data.rejected ? "rejected" : "open";
     if (selected.suggestion_state !== state) {
+      if (state === "open" && !(await mayUndo(context, suggestionDecidedBy(selected))))
+        return fail(err.forbidden(words(context).ownDecision));
       const identity = actor(context);
       const table = parsed.data.replyId ? "notebooks.annotation_replies" : "notebooks.annotations";
       await tx`UPDATE ${sql(table)} SET suggestion_state = ${state}, suggestion_state_by_kind = ${identity.kind},
@@ -790,7 +804,10 @@ export const previewOperation = async (
   const [accepted] = await sql<OperationRow[]>`SELECT * FROM notebooks.annotation_operations
     WHERE annotation_id = ${id}::uuid AND kind = 'accept' AND status = 'applied'
     ORDER BY created_at DESC, id DESC LIMIT 1`;
-  return accepted ? ok({ before: accepted.after_text, after: accepted.before_text }) : conflict(words(context).accepted);
+  if (!accepted) return conflict(words(context).accepted);
+  if (!(await mayUndo(context, { kind: accepted.actor_kind, id: accepted.actor_id })))
+    return fail(err.forbidden(words(context).ownDecision));
+  return ok({ before: accepted.after_text, after: accepted.before_text });
 };
 
 class OperationConflict extends Error {
@@ -874,6 +891,8 @@ export const operate = async (
           OperationRow[]
         >`SELECT *, restore_revision::text FROM notebooks.annotation_operations WHERE annotation_id = ${id}::uuid AND kind = 'accept' AND status = 'applied' ORDER BY created_at DESC, id DESC LIMIT 1`;
         if (!accepted?.start_rel || !accepted.end_rel) return conflict(words(context).accepted);
+        if (!(await mayUndo(context, { kind: accepted.actor_kind, id: accepted.actor_id })))
+          return fail(err.forbidden(words(context).ownDecision));
         replyId = accepted.reply_id;
         before = accepted.after_text;
         after = accepted.before_text;

@@ -182,6 +182,9 @@ You and the programs with all your rights count as one author. An account with
 rights of its own is an author of its own.
 Resolve/reopen changes the thread state. Suggestions have their own
 `open`, `accepted`, or `rejected` state. Any writer may reject a suggestion.
+Everyone with Edit can undo an accept or a rejection. The exception is a service
+account that a person gave rights of its own: it can undo only what it accepted
+or rejected itself.
 Accept requires an open thread, an open suggestion, and an unlocked note.
 Agents should propose changes as replies and accept only when the person asks.
 

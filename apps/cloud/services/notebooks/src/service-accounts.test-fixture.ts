@@ -23,6 +23,8 @@ export type Program = {
   /** Null for Code. It has no key, so it only reaches capabilities. */
   api: Ask | null;
   run: (kind: "queries" | "actions", name: string, input: unknown) => Promise<{ ok: boolean; status: number; text: string; data: any }>;
+  /** The status of the review that people see before they approve the action. */
+  review: (action: string, input: unknown) => Promise<number>;
 };
 
 export const must = <T>(result: { ok: true; data: T } | { ok: false; error: unknown }): T => {
@@ -181,6 +183,11 @@ export const accountWorld = () => {
           text: JSON.stringify(result.ok ? result.data : result.error),
           data: result.ok ? result.data.data : null,
         };
+      },
+      review: async (action, input) => {
+        const operation = (notebooksCapabilities.actions as Record<string, any>)[action];
+        const result = await operation.review(operation.input.parse(input), context());
+        return result.ok ? 200 : result.error.status;
       },
     };
   };

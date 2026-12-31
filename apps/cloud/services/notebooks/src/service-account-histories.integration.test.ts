@@ -214,6 +214,60 @@ suite("Who stands in a history of Notebooks", () => {
     expect(await remark(bea.api, page, id)).toMatchObject({ state: "open" });
   });
 
+  test("an own account takes back only its own decisions about a suggestion, everyone else with Edit every one", async () => {
+    const page = await addPage(anna.api);
+    const wish = { quote: "beta", body: "Say it in Greek", suggestion: "βήτα", idempotencyKey: "decide-1" };
+    const { id } = await json<Remark>(await anna.api(remarks(page), "POST", wish));
+    const text = async () => (await json<{ contentMd: string }>(await bea.api(`/${book.shortId}/notes/${page}/content`))).contentMd;
+    const decide = (who: Ask, action: "accept" | "undo-accept", operationId: string = crypto.randomUUID()) =>
+      who(`${remarks(page)}/${id}/${action}`, "POST", { operationId });
+    const reject = (who: Ask, rejected: boolean) => who(`${remarks(page)}/${id}/reject`, "POST", { rejected });
+    const signedIn = async (sort: "of a notebook" | "of the organization") => {
+      const account = await world.addAccount(sort, { person: anna, notebook: book, name: `${sort} ${page}` });
+      expect((await world.share(anna, book, account.id, "write")).status).toBe(200);
+      return (await world.signIn(account, anna)).api!;
+    };
+    const keyOfNotebook = await signedIn("of a notebook");
+    const ofOrganization = await signedIn("of the organization");
+    const reporter = await world.signIn(accounts.own, anna);
+
+    for (const [decider, undoer] of [
+      [anna.api, keyOfNotebook],
+      [program, bea.api],
+      [keyOfNotebook, ofOrganization],
+    ] as const) {
+      await json(await decide(decider, "accept"));
+      const refused = crypto.randomUUID();
+      expect((await decide(own, "undo-accept", refused)).status).toBe(403);
+      const input = { noteId: page, annotationId: id, operationId: refused };
+      // Nobody is asked to approve what would be refused.
+      expect(await reporter.review("annotation.undo-accept", input)).toBe(403);
+      expect(await reporter.run("actions", "annotation.undo-accept", input)).toMatchObject({ status: 403 });
+      expect(await sql`SELECT id FROM notebooks.annotation_operations WHERE id = ${refused}::uuid`).toHaveLength(0);
+      expect(await text()).toContain("alpha βήτα gamma");
+      expect(await remark(bea.api, page, id)).toMatchObject({ state: "accepted", suggestionState: "accepted" });
+      await json(await decide(undoer, "undo-accept"));
+      expect(await text()).toContain("alpha beta gamma");
+
+      await json(await reject(decider, true));
+      expect((await reject(own, false)).status).toBe(403);
+      expect(await remark(bea.api, page, id)).toMatchObject({ suggestionState: "rejected" });
+      await json(await reject(undoer, false));
+    }
+    for (const undoer of [own, anna.api]) {
+      await json(await decide(own, "accept"));
+      expect(await text()).toContain("alpha βήτα gamma");
+      const operationId = crypto.randomUUID();
+      const undone = await json<unknown>(await decide(undoer, "undo-accept", operationId));
+      expect(await text()).toContain("alpha beta gamma");
+      // The same request once more gets the same answer.
+      expect(await json<unknown>(await decide(undoer, "undo-accept", operationId))).toEqual(undone);
+      await json(await reject(own, true));
+      await json(await reject(undoer, false));
+      expect(await remark(bea.api, page, id)).toMatchObject({ suggestionState: "open" });
+    }
+  });
+
   test("a comment keeps the name of its account once that is gone, and the stored name once its person is gone too", async () => {
     const page = await addPage(anna.api);
     const dora = await world.addPerson("Dora");
