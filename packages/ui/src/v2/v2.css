@@ -5120,7 +5120,8 @@
 }
 /* What the colours of a row's actions and of its "…" follow in each theme. In dark the open row already stands in the
    app's colour, so a very pale colour gives a tint that is a little less light, the red goes further towards the text,
-   and a pressed action is white: words and symbols then keep 4.5:1 with every colour (cell-actions.browser.test.ts). */
+   and a pressed action is white: words and symbols then keep 4.5:1 with every colour (cell-actions.browser.test.ts). A
+   browser without relative colours cannot tell a pale colour, so there every tint is a little darker. */
 .k2-ui .k2-table {
   --k2-act-app: var(--k2-app, var(--k2-blue));
   --k2-act-bad: 70%;
@@ -5130,6 +5131,7 @@
   .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-table,
   .k2-ui.dark .k2-table,
   .k2-ui[data-theme="dark"] .k2-table {
+    --k2-act-app: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 80%, #000000);
     --k2-act-bad: 35%;
     --k2-act-pressed: #ffffff;
   }
@@ -5146,7 +5148,7 @@
 /* Actions in a row (Column actions, cell-actions.tsx) and its "…" (Table menu). Each fills its part of the cell from line
    to line and as high as the row, and never makes a row higher: what takes the tint is what takes the press, to the
    pixel. The first pixel of a cell is the line between two columns (`--k2-table-line`). */
-.k2-ui .k2-table > tbody > tr > :is(td[data-actions], td[data-row-menu]) {
+.k2-ui .k2-table > tbody > tr > td[data-actions] {
   position: relative;
 }
 .k2-ui .k2-acts {
@@ -5242,19 +5244,30 @@
     animation: none;
   }
 }
+/* The "…" stands in every row, also in a plain list of thousands: it fills its cell without a position of its own, which
+   WebKit would pay for in every frame of a scroll. So its cell has no padding in any form of the table: with marks, in
+   two lines or as a grid, whose rules for the text of a cell are more specific than this one. */
+.k2-ui .k2-table > tbody > tr > td[data-row-menu] {
+  padding-block: 0 !important;
+  padding-inline: 1px 0 !important;
+  vertical-align: top !important;
+}
 .k2-ui .k2-table td[data-row-menu] > .k2-btn {
-  position: absolute;
-  inset: 0;
-  inset-inline-start: 1px;
-  width: auto;
+  display: flex;
+  width: 100%;
   min-width: 0;
-  height: auto;
+  height: 100%;
   min-height: 0;
+  padding: 0;
   margin: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: var(--k2-subtle);
+}
+/* its focus ring lies around it, over the cells beside and below */
+.k2-ui .k2-table td[data-row-menu] > .k2-btn:focus-visible {
+  position: relative;
 }
 .k2-ui .k2-table tr[data-menu-open] > td[data-row-menu] > .k2-btn,
 .k2-ui .k2-act:focus-visible {

@@ -6,6 +6,7 @@ import { shippedV2Css } from "../scripts/v2-island-css";
 import { launchBrowser, pageErrors, settled } from "./browser";
 import { bundleV2Entry } from "./v2-bundle";
 import type { CellsLook } from "./v2-cell-actions.fixture";
+import { withoutRelativeColours } from "./without-relative";
 
 export type OpenOptions = {
   width?: number;
@@ -15,6 +16,8 @@ export type OpenOptions = {
   scale?: number;
   touch?: boolean;
   motion?: boolean;
+  /** `false`: the sheet as a browser without relative colours reads it. */
+  relative?: boolean;
   /** Stops the page's clock, so a test says itself how much time passes between two presses. */
   still?: boolean;
 };
@@ -23,6 +26,7 @@ export type OpenOptions = {
 export const cellPages = async () => {
   const temp = mkdtempSync(join(tmpdir(), "k2-cell-actions-"));
   const css = shippedV2Css(readFileSync(resolve(import.meta.dir, "../src/v2/v2.css"), "utf8"));
+  const plain = withoutRelativeColours(css).sheet;
   const dist = resolve(import.meta.dir, "../dist");
   const file = join(temp, "server.js");
   await Bun.write(file, await bundleV2Entry("v2-cell-actions.server.tsx", "ssr"));
@@ -39,6 +43,7 @@ export const cellPages = async () => {
       scale = 1,
       touch = false,
       motion = false,
+      relative = true,
       still = false,
     }: OpenOptions = {},
   ) => {
@@ -57,7 +62,7 @@ export const cellPages = async () => {
       const { html, script } = render(look);
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="${look.locale ?? "en"}" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html, body { margin: 0; height: 100%; } body { --k2-app: ${app}; } #root { position: fixed; inset: 0; display: flex; }</style></head><body class="k2-ui"><div id="root">${html}</div><script>window.__cells = ${JSON.stringify({ look, log: [] })}</script></body></html>`,
+        body: `<!doctype html><html lang="${look.locale ?? "en"}" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${relative ? css : plain}</style><style>html, body { margin: 0; height: 100%; } body { --k2-app: ${app}; } #root { position: fixed; inset: 0; display: flex; }</style></head><body class="k2-ui"><div id="root">${html}</div><script>window.__cells = ${JSON.stringify({ look, log: [] })}</script></body></html>`,
       });
     });
     if (still) await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });

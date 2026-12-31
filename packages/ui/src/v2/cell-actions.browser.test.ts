@@ -327,9 +327,14 @@ const weak = (page: Page, theme: "light" | "dark", within = "") =>
     },
   );
 
-for (const theme of ["light", "dark"] as const)
+for (const [theme, relative] of [
+  ["light", true],
+  ["dark", true],
+  ["light", false],
+  ["dark", false],
+] as const)
   test(
-    `${theme}: words and symbols keep 4.5:1 with every app colour, at rest, under the pointer and pressed`,
+    `${theme}: words and symbols keep 4.5:1 with every app colour, at rest, under the pointer and pressed, ${relative ? "with" : "without"} relative colours`,
     () =>
       within(
         { scene: "states" },
@@ -367,7 +372,7 @@ for (const theme of ["light", "dark"] as const)
             }
           }
         },
-        { theme },
+        { theme, relative },
       ),
     120_000,
   );
