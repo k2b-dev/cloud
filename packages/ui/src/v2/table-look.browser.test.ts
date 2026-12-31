@@ -1005,21 +1005,21 @@ test("the '…' of a row has 3:1 on every ground: at rest, under the pointer, ch
           await page.mouse.move(1439, 519);
           await settled(page);
           const quiet = await color();
-          expect({ theme, look, name, rest: await contrast() >= 3 }).toEqual({ theme, look, name, rest: true });
+          expect({ theme, look, name, rest: (await contrast()) >= 3 }).toEqual({ theme, look, name, rest: true });
           await hoverInPlace(row);
           await settled(page);
-          expect({ theme, look, name, row: await contrast() >= 3 }).toEqual({ theme, look, name, row: true });
+          expect({ theme, look, name, row: (await contrast()) >= 3 }).toEqual({ theme, look, name, row: true });
           await hoverInPlace(more);
           await settled(page);
           // under the pointer it takes the text colour
           expect(await color()).not.toBe(quiet);
-          expect({ theme, look, name, dots: await contrast() >= 3 }).toEqual({ theme, look, name, dots: true });
+          expect({ theme, look, name, dots: (await contrast()) >= 3 }).toEqual({ theme, look, name, dots: true });
           await more.click();
           await page.getByRole("menuitem", { name: "Copy" }).waitFor();
           await page.mouse.move(1439, 519);
           await settled(page);
           expect(await color()).not.toBe(quiet);
-          expect({ theme, look, name, open: await contrast() >= 3 }).toEqual({ theme, look, name, open: true });
+          expect({ theme, look, name, open: (await contrast()) >= 3 }).toEqual({ theme, look, name, open: true });
           await page.keyboard.press("Escape");
           await page.getByRole("menuitem", { name: "Copy" }).waitFor({ state: "hidden" });
           await more.evaluate((button) => button.removeAttribute("data-sample"));
