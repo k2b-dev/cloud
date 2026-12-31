@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { launchBrowser } from "../../test/browser";
+import { launchBrowser, settled } from "../../test/browser";
 import { islandPage, shipped, testIslandRecipes } from "../../test/v2-islands.browser-suite";
 
 let browser: Browser;
@@ -75,5 +75,44 @@ test("the initial tabular search hides only the adjacent bar in the workspace he
     await opened.close();
   }
 });
+
+// Only one of the two buttons may empty a search: the browser's own, or the one that the field brings along. The end of
+// a field can stand in an island, and it comes and goes while a person types.
+test("a search hides the browser's button exactly while it has a button of its own, also when its end changes", async () => {
+  const end = (content: string) => `<span class="k2-input-end">${content}</span>`;
+  const own = end('<button class="k2-btn" data-variant="text">Clear</button>');
+  const island = (content: string) => `<solid-client>${content}</solid-client>`;
+  const field = (rest: string) => `<div class="k2-input" data-search="" style="width:320px"><input type="search">${rest}</div>`;
+  const opened = await islandPage(browser, shipped, `<div style="display:block">${field("")}</div>`, 1440);
+  try {
+    /** Whether a press where the browser draws its button empties the field. */
+    const browserButton = async () => {
+      const input = opened.locator("input");
+      await input.fill("Ada");
+      await settled(opened);
+      const box = (await input.boundingBox())!;
+      await opened.mouse.click(box.x + box.width - 8, box.y + box.height / 2);
+      return (await input.inputValue()) === "";
+    };
+    const show = (rest: string) => opened.locator(".k2-input").evaluate((node, html) => (node.outerHTML = html), field(rest));
+    expect(await browserButton()).toBe(true);
+    for (const [name, rest, shown] of [
+      ["a unit at the end", end("kg"), true],
+      ["a button of its own", own, false],
+      ["a button of its own in an island", island(own), false],
+    ] as const) {
+      await show(rest);
+      expect(await browserButton(), name).toBe(shown);
+    }
+    await opened.locator(".k2-input-end").evaluate((node) => node.before(document.createElement("i")));
+    expect(await browserButton(), "something came before the end in its island").toBe(false);
+    await opened.locator("solid-client").evaluate((node) => node.replaceChildren());
+    expect(await browserButton(), "the button of its own went").toBe(true);
+    await opened.locator("solid-client").evaluate((node, html) => (node.innerHTML = html), own);
+    expect(await browserButton(), "the button of its own came back").toBe(false);
+  } finally {
+    await opened.close();
+  }
+}, 30_000);
 
 testIslandRecipes(1440, () => browser);

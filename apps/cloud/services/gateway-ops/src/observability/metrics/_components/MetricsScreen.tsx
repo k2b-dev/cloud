@@ -111,38 +111,44 @@ export default function MetricsScreen(props: MetricsScreenProps) {
             />
           </>
         }
+        above={
+          <>
+            <Show when={props.ignored}>
+              {(text) => (
+                <Notice tone="warn" title={t().ignoredParts}>
+                  {text()}
+                </Notice>
+              )}
+            </Show>
+            <KeyCells cells={props.cells} />
+            <For each={props.unhealthy}>
+              {(collector) => (
+                <Notice tone="warn" title={collector.name}>
+                  {collector.error}
+                </Notice>
+              )}
+            </For>
+            <Section icon="key" title={t().bearerTokens} count={tokens().length} summary={t().bearerTokensDescription}>
+              <Show
+                when={tokens().length > 0}
+                fallback={
+                  <Empty
+                    illustration={<Illustration name="welcome" />}
+                    text={t().noMetricsTokens}
+                    inlineAction={{ label: create.label, onClick: create.onClick }}
+                  />
+                }
+              >
+                <List label={t().bearerTokens}>
+                  <For each={tokens()}>
+                    {(token) => <TokenRow token={token} onRevoked={(id) => setRevoked(new Set([...revoked(), id]))} />}
+                  </For>
+                </List>
+              </Show>
+            </Section>
+          </>
+        }
       >
-        <Show when={props.ignored}>
-          {(text) => (
-            <Notice tone="warn" title={t().ignoredParts}>
-              {text()}
-            </Notice>
-          )}
-        </Show>
-        <KeyCells cells={props.cells} />
-        <For each={props.unhealthy}>
-          {(collector) => (
-            <Notice tone="warn" title={collector.name}>
-              {collector.error}
-            </Notice>
-          )}
-        </For>
-        <Section icon="key" title={t().bearerTokens} count={tokens().length} summary={t().bearerTokensDescription}>
-          <Show
-            when={tokens().length > 0}
-            fallback={
-              <Empty
-                illustration={<Illustration name="welcome" />}
-                text={t().noMetricsTokens}
-                inlineAction={{ label: create.label, onClick: create.onClick }}
-              />
-            }
-          >
-            <List label={t().bearerTokens}>
-              <For each={tokens()}>{(token) => <TokenRow token={token} onRevoked={(id) => setRevoked(new Set([...revoked(), id]))} />}</For>
-            </List>
-          </Show>
-        </Section>
         <Table
           virtual={{ lines: 1 }}
           label={t().metrics}
