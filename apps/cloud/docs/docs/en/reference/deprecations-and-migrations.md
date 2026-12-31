@@ -25,8 +25,31 @@ of a venue show them under **Service accounts**. `cld venue api-keys` and the ro
 | `GET` and `POST` at `/api/venue/venues/<id>/api-keys` | The [routes for the service accounts of an object](/en/docs/identity/resource-api-keys#the-routes) at `/api/venue/_cloud/service-accounts/venue/<id>` |
 | `DELETE /api/venue/venues/<id>/api-keys/<key-id>` | `DELETE /api/venue/_cloud/service-accounts/venue/<id>/<account-id>/key/<key-id>` |
 
-The new commands need the ID of the venue from `cld venue list`, not its name, and a sign-in
-with the `admin` scope.
+The new commands need the ID of the venue from `cld venue list`, not its name.
+
+Only a person who manages the venue can use them. Sign in as this person with the `admin`
+scope, which a plain `cld login` does not ask for:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+A service account gets `403`, also with **Manage**. A
+[personal API key](/en/docs/identity/resource-api-keys#the-routes) of the person can list the
+accounts, change their name and level, and create one with `--no-key`. It cannot create,
+replace or delete a key, and it cannot delete an account.
+
+If a script reads the output, change two things:
+
+- **A new key stands in `key.token`.** The JSON of `cld venue api-keys create` and of the old
+  route had it in `token`. In a script, `add … --out <file>` is better: it writes the key
+  to a new file that only you can read, and shows it nowhere else.
+- **The list comes in pages.** The old list returned up to 500 keys at once. Now the command
+  returns 50 accounts and the route 20. `--per-page` and `per_page` raise this to at most 100.
+  As long as `pagination.has_next` is `true`, the script has to ask for the next page, with
+  `--page` or `page`.
+
+What else changes:
 
 - **A new key ends after 90 days** if you leave out `--expires`. Before, a key without
   `--expires-at` never ended. With `--expires never` this stays so, and a date such as

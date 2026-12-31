@@ -1008,9 +1008,11 @@ managing access in Pulse and Venue need an `admin` grant and a token
 with the `admin` scope. In Venue this holds for every service account,
 whoever it belongs to. New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
-An API key at a resource keeps its binding to that resource. In another
-application it cannot create a resource at the top level and has no personal
-views.
+An API key at a resource belongs to that resource and ends with it. Whether its account can
+also use other resources that somebody shares with it is
+[decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
+in Venue it can. In another application it cannot create a resource at the top level and has
+no personal views.
 
 ## Use a service account from the CLI
 

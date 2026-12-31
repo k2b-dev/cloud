@@ -110,9 +110,20 @@ Choose the lowest level that works:
 Cloud shows the key once, so store it at once. A service account takes no shifts, because
 only people do. Deleting the venue deletes its service accounts, and their keys stop working.
 
-You can also share a venue with your own service account under **Edit access**. It gets at
-most **Staff** and only while you are an admin of the venue. If you no longer are, its entry
-says **Paused**.
+You can also share a venue with a service account of your own. The search under **Edit
+access** does not find these accounts yet, so use the
+[command line](/en/docs/operations/cli-administration). Sign in with the `admin` scope, copy the
+ID of the account from the first command, and share the venue with it:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+cld account service-accounts list
+cld venue access grant "Cafe Counter" --service-account <account-id> --permission read
+```
+
+Your own account gets at most `write` and only while you are an admin of the venue. If you no
+longer are, its entry says **Paused**. You see the entry under **Edit access** and can
+change or remove it there.
 
 ## Manage the public page and feedback
 
