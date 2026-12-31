@@ -133,3 +133,26 @@ for (const [query, person] of [
         await page.evaluate(() => window.__work.showTeam(true));
       }
     }));
+
+for (const [query, person] of [
+  ["one", "Person 3"],
+  ["two", "Person 3Team 3"],
+] as const)
+  for (const [label, count] of [
+    ["that keeps the rows drawn", 400],
+    ["with skeletons in between", 3],
+  ] as const)
+    test(`${query}: a row follows its object during and after a reload ${label}`, () =>
+      withPage(query, 1440, 700, async (page) => {
+        await page.evaluate((count) => window.__work.load(count), count);
+        await settled(page);
+        expect(await page.locator(".k2-table tr[data-loading]").count()).toBeGreaterThan(0);
+        await page.evaluate(() => window.__work.rename(3, "Changed while it loads"));
+        await page.evaluate(() => window.__work.load(undefined));
+        await settled(page);
+        expect(await cells(page, 3)).toEqual(["Changed while it loads", person]);
+        await page.evaluate(() => window.__work.rename(3, "Changed after it"));
+        expect(await cells(page, 3)).toEqual(["Changed after it", person]);
+        await page.evaluate(() => window.__work.showTeam(true));
+        expect(await cells(page, 3)).toEqual(["of Team 3", "Changed after it", person]);
+      }));

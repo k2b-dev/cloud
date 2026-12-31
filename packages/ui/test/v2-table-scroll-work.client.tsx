@@ -16,6 +16,8 @@ declare global {
       rename: (index: number, name: string) => void;
       showTeam: (shown: boolean) => void;
       window: (on: boolean) => void;
+      /** Shows this many loading rows, or the rows again. As many as there are rows keeps the rows of the window. */
+      load: (rows: number | undefined) => void;
     };
   }
 }
@@ -67,6 +69,7 @@ const Page = () => {
   const [rows, setRows] = createSignal<readonly Entry[]>(Array.from({ length: 400 }, (_, index) => entry(index)));
   const [withTeam, setWithTeam] = createSignal(false);
   const [windowed, setWindowed] = createSignal(true);
+  const [loading, setLoading] = createSignal<number>();
   window.__work = {
     count: async (steps) => {
       const counted: Work = { runs: {}, reads: 0 };
@@ -83,6 +86,7 @@ const Page = () => {
     rename: (index, name) => setRows((rows) => rows.map((row, at) => (at === index ? { ...row, name } : row))),
     showTeam: setWithTeam,
     window: setWindowed,
+    load: setLoading,
   };
   return (
     <Workspace>
@@ -93,6 +97,7 @@ const Page = () => {
           rowKey={(row) => row.id}
           columns={withTeam() ? [team, name, person] : [name, person]}
           virtual={windowed() ? { lines: two ? 2 : 1 } : undefined}
+          loading={loading() === undefined ? undefined : { rows: loading(), lines: two ? 2 : 1 }}
           open={(row) => ({ href: `#${row.id}` })}
           phone={(row) => ({ lines: [row.name, row.person] })}
         />
