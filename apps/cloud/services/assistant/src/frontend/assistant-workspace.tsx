@@ -185,9 +185,11 @@ import {
   confirmComposerSave,
   editComposerSession,
   editDraftView,
+  holdComposerText,
   newComposerSession,
   observeComposerRevision,
   sameComposerSubmission,
+  takeComposerText,
   viewForDraft,
 } from "./composer-session";
 import { isPlainChat } from "./conversation-view";
@@ -924,31 +926,53 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       setComposerAttachmentsFor(key, next.attachments);
     });
   };
-  const saveComposer = (key: string, target: string, override?: ComposerOverride) => {
-    // An override snapshots this generation, even if newer edits arrive before its queued save starts.
-    const overrideGeneration = override ? session(key).editGeneration : undefined;
+  type StoredComposer = NonNullable<Awaited<ReturnType<typeof chat.saveDraft>>>;
+  /** Stores the field in its turn. `then` gets exactly what is stored now, before anything else of this field goes out. */
+  const storeComposer = <T,>(
+    key: string,
+    target: string,
+    then: (saved: StoredComposer, local: ComposerSession) => T | Promise<T>,
+    override?: ComposerOverride,
+  ): Promise<T | null> => {
+    // An override leaves the field now: what comes into it before its turn is not part of this save.
+    const held = override && holdComposerText(session(key), composerInput(key, override));
     return serializeComposer(key, async () => {
       const local = session(key);
-      if (local.conflict || chat.uncertainSubmissions()[target] !== undefined) return null;
-      const generation = overrideGeneration ?? local.editGeneration;
+      const taken = held ? held() : takeComposerText(local, composerInput(key));
+      if (!taken || chat.uncertainSubmissions()[target] !== undefined) return null;
       local.saving = true;
       try {
-        const saved = await chat.saveDraft({
-          ...composerInput(key, override),
-          conversationId: target,
-          expectedDraftRevision: local.baseRevision,
-        });
-        if (saved) {
-          confirmComposerSave(local, saved.revision, generation);
-          if (chat.error() === audioCopy().saveFailed) chat.setError(null);
-        } else {
+        const saved = await chat.saveDraft({ ...taken.input, conversationId: target });
+        if (!saved) {
           failComposerSave(local, target);
+          return null;
         }
-        return saved;
+        confirmComposerSave(local, saved.revision, taken.generation);
+        if (chat.error() === audioCopy().saveFailed) chat.setError(null);
+        return await then(saved, local);
       } finally {
         settleComposer(key, local);
       }
     });
+  };
+  const saveComposer = (key: string, target: string, override?: ComposerOverride) => storeComposer(key, target, (saved) => saved, override);
+  /**
+   * The server has put `added` behind the stored text. What the person wrote since the last save stays in front of it
+   * here too. If another device saved meanwhile as well, the version does not fit and the field shows both texts.
+   */
+  const joinStored = (key: string, local: ComposerSession, revision: number, added: Parameters<typeof aiComposerDraft>[0]) => {
+    if (!local.dirty || revision !== local.baseRevision + 1) return;
+    const next = restoreIntoDraft(
+      { text: composerDraft(key), attachments: composerAttachmentsFor(key), mentions: mentionsFor(key), quotes: quotesFor(key) },
+      aiComposerDraft(added),
+    );
+    batch(() => {
+      setComposerAttachmentsFor(key, next.attachments);
+      setComposerDrafts((drafts) => ({ ...drafts, [key]: next.text }));
+      setMentionsFor(key, next.mentions);
+      setQuotesFor(key, next.quotes);
+    });
+    local.baseRevision = revision;
   };
 
   const acceptsImages = () => true;
@@ -1594,25 +1618,21 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         }
       }
       const target = chat.activeConversationId()!;
-      if (!besideDraft) session(target).waiting = true;
+      const held = besideDraft ? undefined : holdComposerText(session(target), input);
       const sent = await serializeComposer(target, async () => {
         const local = session(target);
-        if (!besideDraft) {
-          local.waiting = false;
-          if (local.conflict) {
-            endSubmission(target, input, false, options.submitted);
-            return false;
-          }
+        const taken = held ? held() : { input: { ...input, besideDraft: true as const } };
+        if (!taken) {
+          endSubmission(target, input, false, options.submitted);
+          return false;
         }
         local.saving = true;
         try {
           if (!options.besideDraft) submissionSnapshots.set(target, input);
           const result = await chat.send({
-            ...input,
+            ...taken.input,
             ...(submittedView && generation === sharingGeneration ? { currentView: submittedView } : {}),
             conversationId: target,
-            expectedDraftRevision: local.baseRevision,
-            ...(besideDraft ? { besideDraft } : {}),
             model: selectedModelRequest(),
           });
           if (options.besideDraft) return result;
@@ -1654,11 +1674,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     if (!conversationId || composerSubmitting() || composerBusy()) return false;
     setComposerSubmitting(true);
     try {
-      session(conversationId).waiting = true;
+      const take = holdComposerText(session(conversationId), input);
       return await serializeComposer(conversationId, async () => {
         const local = session(conversationId);
-        local.waiting = false;
-        if (local.conflict) {
+        const taken = take();
+        if (!taken) {
           endSubmission(conversationId, input, false, submitted);
           return false;
         }
@@ -1666,10 +1686,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         try {
           submissionSnapshots.set(conversationId, input);
           const accepted = await chat.queueMessage({
-            ...input,
+            ...taken.input,
             ...(props.embedded && local.view ? { currentView: local.view } : {}),
             conversationId,
-            expectedDraftRevision: local.baseRevision,
             model: selectedModelRequest(),
           });
           endSubmission(conversationId, input, accepted, submitted);
@@ -1696,26 +1715,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       return serializeComposer(id, async () => {
         const local = session(id);
         if (local.conflict) return null;
-        const generation = local.editGeneration;
         local.saving = true;
         try {
           const back = await assistantApi.takeBackQueuedMessage(id, messageId);
           chat.knowDraft(id, back.draft);
-          // Written while the answer was on its way: it stays in front here too. If another device saved meanwhile as well,
-          // the version does not fit and the field shows both texts.
-          if (local.editGeneration !== generation && back.draft.revision === local.baseRevision + 1) {
-            const next = restoreIntoDraft(
-              { text: composerDraft(id), attachments: composerAttachmentsFor(id), mentions: mentionsFor(id), quotes: quotesFor(id) },
-              aiComposerDraft(back.content),
-            );
-            batch(() => {
-              setComposerAttachmentsFor(id, next.attachments);
-              setComposerDrafts((drafts) => ({ ...drafts, [id]: next.text }));
-              setMentionsFor(id, next.mentions);
-              setQuotesFor(id, next.quotes);
-            });
-            local.baseRevision = back.draft.revision;
-          }
+          joinStored(id, local, back.draft.revision, back.content);
           if (chat.activeConversationId() === id) focusComposer();
           return back;
         } finally {
@@ -2227,37 +2231,32 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       if (!created) return null;
       return { key: created.id, target: created.id };
     },
-    apply: async (key, target, id) => {
+    apply: async (key, target, { id, text }) => {
       const generation = session(key).editGeneration;
-      const saved = await saveComposer(key, target);
-      if (!saved || generation !== session(key).editGeneration) return false;
-      return serializeComposer(key, async () => {
-        const local = session(key);
-        if (local.conflict || local.editGeneration !== generation) return false;
-        local.saving = true;
-        try {
-          const response = await fetch(`/api/ai/conversations/${target}/dictations/${id}/apply`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ expectedRevision: local.baseRevision, content: saved.content }),
-          });
-          // The dictation reports any failure itself; only a changed saved draft is also a conflict.
-          if (!response.ok) {
-            if (response.status === 409) {
-              local.conflict = true;
-              await chat.loadDraft(target);
-            }
-            return false;
+      const applied = await storeComposer(key, target, async (saved, local) => {
+        if (local.editGeneration !== generation) return false;
+        const response = await fetch(`/api/ai/conversations/${target}/dictations/${id}/apply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expectedRevision: saved.revision, content: saved.content }),
+        });
+        // The dictation reports any failure itself; only a changed saved draft is also a conflict.
+        if (!response.ok) {
+          if (response.status === 409) {
+            local.conflict = true;
+            await chat.loadDraft(target);
           }
-          const result: { disposition: string; draft: AiConversationDraft | null } = await response.json();
-          if (result.draft) chat.knowDraft(target, result.draft);
-          else if (result.disposition === "applied") await chat.loadDraft(target);
-          await chat.refreshActiveConversation();
-          return result.disposition === "applied";
-        } finally {
-          settleComposer(key, local);
+          return false;
         }
+        const result: { disposition: string; draft: AiConversationDraft | null } = await response.json();
+        if (result.draft) {
+          chat.knowDraft(target, result.draft);
+          joinStored(key, local, result.draft.revision, [{ type: "text", text: text ?? "" }]);
+        } else if (result.disposition === "applied") await chat.loadDraft(target);
+        await chat.refreshActiveConversation();
+        return result.disposition === "applied";
       });
+      return Boolean(applied);
     },
   });
 

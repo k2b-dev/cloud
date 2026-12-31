@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import {
   confirmComposerSave,
   editComposerSession,
+  holdComposerText,
   newComposerSession,
   observeComposerRevision,
   sameComposerSubmission,
+  takeComposerText,
 } from "./composer-session";
 
 test("a remote refresh cannot lend its revision to old local text", () => {
@@ -43,18 +45,43 @@ test("the same text on both sides is no conflict, and an empty field takes the n
   expect(observeComposerRevision(empty, 5, () => "replace")).toBe("hydrate");
   expect(empty).toMatchObject({ baseRevision: 5, conflict: false });
 });
-test("a field whose text waits as a message takes no newer text, also when it is empty", () => {
+test("a text that was taken before its turn never goes out with the version of another device", () => {
   const session = newComposerSession(4);
   editComposerSession(session);
-  session.waiting = true;
+  const take = holdComposerText(session, { message: "Send this" });
   expect(observeComposerRevision(session, 5, () => "replace")).toBe("conflict");
   expect(session).toMatchObject({ baseRevision: 4, conflict: true });
-  // The page's own save is no newer text.
-  const own = newComposerSession(4);
-  editComposerSession(own);
-  own.waiting = true;
-  confirmComposerSave(own, 5, own.editGeneration);
-  expect(observeComposerRevision(own, 5, () => "replace")).toBe("keep");
+  expect(take()).toBeNull();
+});
+test("a text that was taken before its turn goes on from the page's own save, and later edits stay unsaved", () => {
+  const session = newComposerSession(4);
+  editComposerSession(session);
+  const take = holdComposerText(session, { message: "Send this" });
+  editComposerSession(session);
+  confirmComposerSave(session, 5, session.editGeneration);
+  expect(observeComposerRevision(session, 5, () => "replace")).toBe("keep");
+  const taken = take()!;
+  expect(taken.input).toEqual({ message: "Send this", expectedDraftRevision: 5 });
+  confirmComposerSave(session, 6, taken.generation);
+  expect(session).toMatchObject({ baseRevision: 6, dirty: true });
+});
+test("while one of two taken texts still waits, no other version comes in", () => {
+  const session = newComposerSession(4);
+  const first = holdComposerText(session, {});
+  const second = holdComposerText(session, {});
+  expect(first()).not.toBeNull();
+  expect(observeComposerRevision(session, 5, () => "replace")).toBe("conflict");
+  expect(second()).toBeNull();
+});
+test("a field in its turn gives its text with the version it is based on, and nothing while two versions are open", () => {
+  const session = newComposerSession(4);
+  editComposerSession(session);
+  expect(takeComposerText(session, { message: "Text" })).toEqual({
+    input: { message: "Text", expectedDraftRevision: 4 },
+    generation: session.editGeneration,
+  });
+  observeComposerRevision(session, 5);
+  expect(takeComposerText(session, { message: "Text" })).toBeNull();
 });
 
 test("accepted submission recognizes restored content without discarding newer text or replacement files", () => {

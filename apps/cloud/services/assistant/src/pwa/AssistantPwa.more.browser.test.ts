@@ -395,6 +395,24 @@ describe("The … of a chat in the Cloud app", () => {
   }, 30_000);
 });
 
+test("a suggestion on the start screen joins what the person has written already", async () => {
+  const page = await open("screen=start-empty");
+  try {
+    const suggestion = page.getByRole("button", { name: "Foto erklären lassen" });
+    await field(page).fill("Das Etikett ist kaum zu lesen.");
+    await attach(page);
+    await page.locator(".k2b-chat-composer__attachment:visible").waitFor();
+    await suggestion.click();
+    expect(await field(page).inputValue()).toBe("Das Etikett ist kaum zu lesen.\n\nWas ist auf diesem Foto?");
+    expect(await page.locator(".k2b-chat-composer__attachment:visible").count()).toBe(1);
+    await field(page).fill("");
+    await suggestion.click();
+    expect(await field(page).inputValue()).toBe("Was ist auf diesem Foto?");
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
 describe("A recording in the Cloud app", () => {
   const send = (page: Page) => page.locator("button.k2b-chat-composer__send:visible");
   const hint = (page: Page) => page.locator(".k2b-chat-composer__hint:visible");

@@ -383,6 +383,12 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     draft.edit(draftKey(), { text: value, mentions: reconcileChatMentions(text, value, mentions) }, reason !== "submit");
   };
 
+  /** A suggestion joins what the field holds already. */
+  const suggest = (text: string) => {
+    const current = draft.field().text;
+    setText(current.trim() ? `${current}\n\n${text}` : text);
+  };
+
   const liveDictation = createLiveDictationSource({ app: "assistant" });
   const canUseComposer = () => props.status.enabled && props.status.options.length > 0;
   const modelState = (): AiModelChooserState => ({ status: "ready", models: props.status });
@@ -523,7 +529,11 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       if (shown()) await chat.refreshActiveConversation().catch(() => undefined);
       return true;
     }
-    const submit = async (origin: { besideDraft: true } | { expectedDraftRevision: number }) => {
+    const submit = async ({
+      input,
+      quotes,
+      ...origin
+    }: Pick<FailedSend, "input" | "quotes"> & ({ besideDraft: true } | { expectedDraftRevision: number })) => {
       // The stored draft can still hold the words of a message that goes out again, also when the app ends right after it.
       if (besideField?.key && !(await draft.withdraw(conversationId))) return false;
       const message = { ...(await withUploadedFiles(input)), quotes, conversationId, model, sendKey: attempt.key, ...origin };
@@ -535,7 +545,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     };
     const sent = await during(
       conversationId,
-      besideField ? submit({ besideDraft: true }) : draft.sending(conversationId, (base) => submit({ expectedDraftRevision: base })),
+      besideField ? submit({ input, quotes, besideDraft: true }) : draft.sending(conversationId, { input, quotes }, submit),
     ).catch(() => false);
     // The message stands in the timeline either way: one without a confirmation tries the same submission again from
     // the hint line, one that never arrived waits there with "Send again".
@@ -696,7 +706,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       go({ level: "chat", id: created.id });
       return { key: created.id, target: created.id };
     },
-    apply: async (key, target, id) => {
+    apply: async (key, target, { id }) => {
       if (chat.activeConversationId() !== target) return false;
       // An earlier try may have inserted the recording without its answer arriving: then the draft holds its text already.
       const before = await fetch(`/api/ai/conversations/${target}/dictations/${id}`).then(
@@ -706,23 +716,13 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       if (!before) return false;
       if (before.disposition === "applied") return Boolean(await chat.loadDraft(target));
       if (before.disposition !== "pending") return true;
-      const saved = await draft.save(key);
-      if (!saved) return false;
-      const generation = draft.generation(key);
-      return draft.afterSaves(key, async (base) => {
+      return draft.inserting(key, before.text ?? "", async ({ content, revision }) => {
         const response = await fetch(`/api/ai/conversations/${target}/dictations/${id}/apply`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ expectedRevision: base, content: saved.content }),
+          body: JSON.stringify({ expectedRevision: revision, content }),
         });
-        if (!response.ok) {
-          await chat.loadDraft(target);
-          return false;
-        }
-        const result: { disposition: string; draft: AiConversationDraft | null } = await response.json();
-        if (result.draft) draft.joined(key, result.draft, { text: before.text ?? "" }, generation);
-        else if (result.disposition === "applied") await chat.loadDraft(target);
-        return result.disposition === "applied";
+        return response.ok ? response.json() : { disposition: "refused", draft: null };
       });
     },
   });
@@ -988,7 +988,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
               ]}
             >
               {(starter) => (
-                <Button variant="secondary" size="sm" disabled={!canUseComposer()} onClick={() => setText(starter.text)}>
+                <Button variant="secondary" size="sm" disabled={!canUseComposer()} onClick={() => suggest(starter.text)}>
                   <i class={starter.icon} aria-hidden="true" /> {starter.label}
                 </Button>
               )}

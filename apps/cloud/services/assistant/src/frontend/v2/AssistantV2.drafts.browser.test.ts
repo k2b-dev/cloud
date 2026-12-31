@@ -285,4 +285,174 @@ describe("The person's text in a chat on two pages", () => {
         }
       }, 60_000);
   }
+
+  /** The server stores the next save at once, and its answer waits until `go()`. */
+  const slowSave = async (page: Page, draft: StoredDraft) => {
+    const held = Promise.withResolvers<void>();
+    let asked = false;
+    await page.route("**/draft", async (route) => {
+      if (route.request().method() !== "PUT" || asked) return route.fallback();
+      asked = true;
+      const { content } = route.request().postDataJSON();
+      if (JSON.stringify(content) !== JSON.stringify(draft.content)) Object.assign(draft, { content, revision: draft.revision + 1 });
+      const json = { ...draft, updatedAt: null };
+      await held.promise;
+      await route.fulfill({ json });
+    });
+    return { go: () => held.resolve(), asked: () => until(() => asked) };
+  };
+  const storeElsewhere = async (page: Page, draft: StoredDraft, text: string) => {
+    Object.assign(draft, { content: words(text), revision: draft.revision + 1 });
+    await hear(page, draft);
+  };
+  const shown = async (page: Page, draft: StoredDraft) => ({
+    field: await field(page).inputValue(),
+    stored: textOf(draft),
+    cards: await conflict(page).count(),
+  });
+  /** The server of a recording with the text "Danke dir.", which it puts behind the stored text. `answer` can hold back its answer. */
+  const takeRecording = async (page: Page, draft: StoredDraft, answer: Promise<unknown> = Promise.resolve()) => {
+    const recording = {
+      id: "d1",
+      sourcePath: "/Aufnahme.wav",
+      operationId: "",
+      status: "succeeded",
+      disposition: "pending",
+      text: "Danke dir.",
+    };
+    await page.route("**/dictations", (route) => {
+      if (route.request().method() !== "POST")
+        return route.fulfill({ json: { items: recording.operationId ? [recording] : [], nextCursor: null } });
+      recording.operationId = /name="operationId"\r\n\r\n([^\r]+)/.exec(route.request().postDataBuffer()!.toString("latin1"))![1]!;
+      return route.fulfill({ json: recording });
+    });
+    await page.route("**/dictations/d1/apply", async (route) => {
+      const { expectedRevision, content } = route.request().postDataJSON() as { expectedRevision: number; content: unknown[] };
+      if (expectedRevision !== draft.revision)
+        return route.fulfill({ status: 409, json: { code: "draft_conflict", message: "Der Entwurf wurde geändert." } });
+      Object.assign(draft, {
+        content: words(`${textOf({ content, revision: 0 })}\n\n${recording.text}`),
+        revision: draft.revision + 1,
+      });
+      recording.disposition = "applied";
+      const json = { disposition: "applied", draft: { ...draft, updatedAt: null } };
+      await answer;
+      await route.fulfill({ json });
+    });
+  };
+  const all = (text: string) => ({ field: text, stored: text, cards: 0 });
+  const typesOf = (draft: StoredDraft) => draft.content.map((part) => (part as { type: string }).type);
+
+  test("words, a quote and a file that come during a save are stored by the next one", async () => {
+    const draft: StoredDraft = { content: [], revision: 0 };
+    const { context, page } = await open(wide, CHAT, { draft });
+    try {
+      await sending(page, draft, "");
+      const save = await slowSave(page, draft);
+      await field(page).fill("Bitte prüfe das Angebot.");
+      await save.asked();
+      await field(page).fill("Bitte prüfe das Angebot bis Freitag.");
+      await attach(page);
+      const own = page.locator('.k2b-chat-message[data-role="user"]').first();
+      await hoverInPlace(own);
+      await own.getByRole("button", { name: "Mehr" }).click();
+      await page.getByRole("menuitem", { name: "Zitieren" }).click();
+      await quotes(page).waitFor();
+      save.go();
+      await until(() => typesOf(draft).length === 3);
+      expect(typesOf(draft).toSorted()).toEqual(["file", "quote", "text"]);
+      expect(draft.content).toContainEqual(words("Bitte prüfe das Angebot bis Freitag.")[0]);
+      expect(await field(page).inputValue()).toBe("Bitte prüfe das Angebot bis Freitag.");
+      expect(await conflict(page).count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const other of [true, false])
+    test(`a recording ${other ? "does not replace what another device stored" : "leaves the words that were typed"} while the field is saved, and goes in with the next try`, async () => {
+      const draft: StoredDraft = { content: words("Bitte prüfe das Angebot."), revision: 1 };
+      const { context, page } = await open(wide, CHAT, { draft, recording: true });
+      try {
+        await takeRecording(page, draft);
+        await page.getByRole("button", { name: "Diktieren" }).click();
+        await page.locator(".assistant-recording-wave [style]").first().waitFor({ state: "attached" });
+        const save = await slowSave(page, draft);
+        await page.getByRole("button", { name: "Aufnahme stoppen" }).click();
+        await save.asked();
+        if (other) await storeElsewhere(page, draft, "Bitte prüfe die Rechnung.");
+        else await field(page).fill("Bitte prüfe das Angebot bis Freitag.");
+        save.go();
+        await page.getByText("Das Diktat konnte nicht eingefügt werden.").first().waitFor();
+        const text = other ? "Bitte prüfe die Rechnung." : "Bitte prüfe das Angebot bis Freitag.";
+        await until(() => textOf(draft) === text);
+        await waitForField(page, text);
+        await settled(page);
+        expect(await shown(page, draft)).toEqual(all(text));
+        await page.locator(".assistant-dictation-error").click();
+        await page.getByRole("menuitem", { name: "Erneut versuchen" }).click();
+        await waitForField(page, `${text}\n\nDanke dir.`);
+        expect(await shown(page, draft)).toEqual(all(`${text}\n\nDanke dir.`));
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  test("a recording goes behind the words that are typed while it is inserted", async () => {
+    const draft: StoredDraft = { content: words("Bitte prüfe das Angebot."), revision: 1 };
+    const { context, page } = await open(wide, CHAT, { draft, recording: true });
+    const answer = Promise.withResolvers<void>();
+    try {
+      await takeRecording(page, draft, answer.promise);
+      await page.getByRole("button", { name: "Diktieren" }).click();
+      await page.locator(".assistant-recording-wave [style]").first().waitFor({ state: "attached" });
+      await page.getByRole("button", { name: "Aufnahme stoppen" }).click();
+      await until(() => textOf(draft).endsWith("Danke dir."));
+      await field(page).fill("Bitte prüfe das Angebot bis Freitag.");
+      answer.resolve();
+      const text = "Bitte prüfe das Angebot bis Freitag.\n\nDanke dir.";
+      await waitForField(page, text);
+      await until(() => textOf(draft) === text);
+      await settled(page);
+      expect(await shown(page, draft)).toEqual(all(text));
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const during of ["the field is saved for it", "it is taken out"])
+    test(`a message that comes back from the queue goes behind the words that are typed while ${during}`, async () => {
+      const draft: StoredDraft = { content: [], revision: 0 };
+      const { context, page } = await open(wide, CHAT, { draft, queued: true });
+      const back = FIXTURE_QUEUE[0]!;
+      const saved = during === "the field is saved for it";
+      try {
+        const held = Promise.withResolvers<void>();
+        let asked = false;
+        await page.route("**/queue/*/take-back", async (route) => {
+          const joined = [textOf(draft), back.text].filter(Boolean).join("\n\n");
+          Object.assign(draft, { content: words(joined), revision: draft.revision + 1 });
+          const json = { draft: { ...draft, updatedAt: null }, content: back.content, missingFiles: [] };
+          asked = true;
+          await held.promise;
+          await route.fulfill({ json });
+        });
+        const queue = page.getByRole("region", { name: "Vorgemerkte Nachrichten" });
+        await queue.waitFor();
+        if ((await queue.getAttribute("data-open")) === null) await queue.locator(".gq-head").click();
+        const save = saved ? await slowSave(page, draft) : null;
+        if (save) await field(page).fill("Und zwar");
+        await queue.locator(".gq-deed--edit").click();
+        await (save ? save.asked() : until(() => asked));
+        await field(page).fill("Und zwar heute.");
+        save?.go();
+        held.resolve();
+        const text = `Und zwar heute.\n\n${back.text}`;
+        await waitForField(page, text);
+        await until(() => textOf(draft) === text);
+        expect(await shown(page, draft)).toEqual(all(text));
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 });

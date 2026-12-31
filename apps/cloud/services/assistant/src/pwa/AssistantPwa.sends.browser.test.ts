@@ -30,6 +30,7 @@ type Harness = {
   hold: Set<string>;
   release: () => void;
   stored: (chat: string) => string;
+  hear: (chat: string) => void;
   sent: () => Array<{ chat: string; key: string; content?: unknown }>;
 };
 const inHarness = <T>(page: Page, use: (harness: Harness) => T) => page.evaluate(`(${use.toString()})(window.harness)`) as Promise<T>;
@@ -636,6 +637,194 @@ describe("The words of a message on the phone, wherever the app ends", () => {
       await waitInPage(sends, "the message arrives", arrived);
       await settled(sends);
       expect(await sends.evaluate(() => JSON.stringify({ ...localStorage }))).toContain("Und wie alt ist es?");
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+});
+
+// What is stored or sent is always a text with the version that this text is based on. Each way that stores or sends is
+// tried while the answer to a save is slow and the field, or another device, goes on.
+describe("The text of a chat while a save is slow", () => {
+  const DRAFT = "PUT /api/ai/conversations/pflege/draft";
+  const TYPED = "Mach daraus eine Karte für A6";
+  const MORE = " und schick sie bis Freitag an die Druckerei";
+  const SPOKEN = "Verschick sie an alle.";
+  const card = (page: Page) => page.getByText("Der gespeicherte Entwurf wurde geändert.");
+  const now = async (page: Page) => ({
+    field: await field(page).inputValue(),
+    stored: await inHarness(page, (harness) => harness.stored("pflege")),
+    cards: await card(page).count(),
+  });
+  const all = (text: string) => ({ field: text, stored: text, cards: 0 });
+  const storedParts = (page: Page) =>
+    page.evaluate(() =>
+      (JSON.parse(sessionStorage.getItem("harness-drafts") ?? "[]") as Array<[string, { content: Array<{ type: string }> }]>).flatMap(
+        ([, draft]) => draft.content.map((part) => part.type),
+      ),
+    );
+  const saves = (page: Page) => inHarness(page, (harness) => harness.requests.filter((request) => request.startsWith("PUT ")).length);
+  /** Holds the next save, `:answer` only its answer, starts it and returns once it is on its way. */
+  const holdSave = async (page: Page, hold: string, start: () => Promise<unknown>) => {
+    const before = await saves(page);
+    await page.evaluate((hold) => (window as unknown as { harness: Harness }).harness.hold.add(hold), hold);
+    await start();
+    await page.waitForFunction(
+      (before) =>
+        (window as unknown as { harness: Harness }).harness.requests.filter((request) => request.startsWith("PUT ")).length > before,
+      before,
+    );
+    await settled(page);
+  };
+  const release = async (page: Page) => {
+    await inHarness(page, (harness) => {
+      harness.hold.clear();
+      harness.release();
+    });
+    await settled(page);
+  };
+  /** The text is stored and a recording runs; its end inserts it, which starts with a save. */
+  const recording = async (page: Page) => {
+    await field(page).fill(TYPED);
+    await page.getByRole("button", { name: "Diktieren" }).click();
+    await passTime(page);
+    expect(await now(page)).toEqual(all(TYPED));
+    return () => page.getByRole("button", { name: "Aufnahme stoppen" }).click();
+  };
+  const applied = (page: Page) => inHarness(page, (harness) => harness.requests.filter((request) => request.endsWith("/apply")).length);
+
+  test.concurrent("words, a photo and a removed quote that come during a save are stored by the next one", async () => {
+    const context = await newContext();
+    const page = await open(context, CHAT);
+    try {
+      await inHarness(page, (harness) =>
+        harness.elsewhere("pflege", "Mach daraus eine Karte für A6", {
+          type: "quote",
+          messageId: "m1",
+          from: "assistant",
+          text: "Das Etikett klebt innen.",
+        }),
+      );
+      await inHarness(page, (harness) => harness.hear("pflege"));
+      await page.locator(".k2b-chat-composer__quote").waitFor();
+      await holdSave(page, `${DRAFT}:answer`, async () => {
+        await field(page).fill(`${TYPED}!`);
+        await passTime(page);
+      });
+      await field(page).fill(TYPED + MORE);
+      await attach(page);
+      await page.locator(".k2b-chat-composer__attachment").waitFor();
+      await page.getByRole("button", { name: "Zitat entfernen" }).click();
+      await release(page);
+      await passTime(page);
+      expect(await now(page)).toEqual(all(TYPED + MORE));
+      expect(await storedParts(page)).toEqual(["text", "file"]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  // The field saves itself after two seconds: with three, a second save waits when the first one is answered.
+  for (const wait of [300, 3_000])
+    test.concurrent(`words typed ${wait / 1000} s before the recording's save is answered stay in front of the recording`, async () => {
+      const context = await newContext();
+      const page = await open(context, `${CHAT}&record=1`);
+      try {
+        const stop = await recording(page);
+        await holdSave(page, DRAFT, stop);
+        await field(page).fill(TYPED + MORE);
+        await page.clock.fastForward(wait);
+        await release(page);
+        await waitInPage(page, "the recording is inserted", () => !document.querySelector(".assistant-pwa-recording"));
+        await settled(page);
+        expect(await card(page).count()).toBe(0);
+        await passTime(page);
+        expect(await now(page)).toEqual(all(`${TYPED}${MORE}\n\n${SPOKEN}`));
+        expect(await applied(page)).toBe(1);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
+  test.concurrent("a photo that still uploads while a recording is inserted stays, and no other device is blamed", async () => {
+    const context = await newContext();
+    const page = await open(context, `${CHAT}&record=1&upload=wait`);
+    try {
+      const stop = await recording(page);
+      await attach(page);
+      await page.locator(".k2b-chat-composer__attachment").waitFor();
+      await stop();
+      await waitInPage(page, "the recording is inserted", () => !document.querySelector(".assistant-pwa-recording"));
+      await settled(page);
+      expect(await now(page)).toEqual(all(`${TYPED}\n\n${SPOKEN}`));
+      await inHarness(page, (harness) => harness.release());
+      await settled(page);
+      await passTime(page);
+      expect(await now(page)).toEqual(all(`${TYPED}\n\n${SPOKEN}`));
+      expect(await storedParts(page)).toEqual(["text", "file"]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  for (const heard of [true, false])
+    test.concurrent(`a recording does not replace what another device stored meanwhile, ${heard ? "which the phone knows" : "of which the phone knows nothing"}`, async () => {
+      const context = await newContext();
+      const page = await open(context, `${CHAT}&record=1`);
+      try {
+        const stop = await recording(page);
+        await holdSave(page, `${DRAFT}:answer`, stop);
+        await inHarness(page, (harness) => harness.elsewhere("pflege", "Text vom Computer"));
+        if (heard) await inHarness(page, (harness) => harness.hear("pflege"));
+        await settled(page);
+        await release(page);
+        await waitInPage(page, "the recording is inserted or refused", () => {
+          const recording = document.querySelector(".assistant-pwa-recording");
+          return !recording || recording.querySelector("[role=alert]");
+        });
+        await passTime(page);
+        expect(await now(page)).toEqual(all("Text vom Computer"));
+        expect(await page.locator(".assistant-pwa-recording [role=alert]").textContent()).toContain(
+          "Das Diktat konnte nicht eingefügt werden.",
+        );
+
+        await page.locator(".assistant-pwa-recording button").first().click();
+        await page.getByRole("menuitem", { name: "Erneut versuchen" }).click();
+        await page.locator(".assistant-pwa-recording").waitFor({ state: "detached" });
+        await passTime(page);
+        expect(await now(page)).toEqual(all(`Text vom Computer\n\n${SPOKEN}`));
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
+  test.concurrent("a text that is left for the list is stored with its own version, and both texts are shown later", async () => {
+    const context = await newContext();
+    const page = await open(context, "screen=start");
+    const openChat = async () => {
+      await page.click("a[href='/pwa/assistant/c/messe']");
+      await page.waitForURL(/\/c\/messe$/);
+      await page.locator(".assistant-pwa-chat__composer textarea:visible").waitFor();
+      await page.locator(".assistant-pwa-chat-skeleton").waitFor({ state: "detached" });
+    };
+    try {
+      await openChat();
+      await holdSave(page, "PUT /api/ai/conversations/messe/draft:answer", async () => {
+        await field(page).fill(TYPED);
+        await passTime(page);
+      });
+      await field(page).fill(TYPED + MORE);
+      await page.goBack();
+      await page.locator(".assistant-pwa-row").first().waitFor();
+      await inHarness(page, (harness) => harness.elsewhere("messe", "Text vom Computer"));
+      await inHarness(page, (harness) => harness.hear("messe"));
+      await release(page);
+      await passTime(page);
+      expect(await inHarness(page, (harness) => harness.stored("messe"))).toBe("Text vom Computer");
+      await openChat();
+      await card(page).waitFor();
+      expect(await field(page).inputValue()).toBe(TYPED + MORE);
+      expect(await page.locator("body").innerText()).toContain("Text vom Computer");
     } finally {
       await context.close();
     }

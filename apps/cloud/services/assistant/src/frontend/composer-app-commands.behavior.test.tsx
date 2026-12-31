@@ -14,6 +14,17 @@ const openCommand = mock(async (_id: string, _input: unknown, _options: { return
   return true;
 });
 mock.module("@k2b/cloud/browser/commands", () => ({ ...commandsModule, openCommand }));
+/** The live message that another device changed the person's text in a chat. */
+let hearDraft: (event: { type: "ai.draft_changed"; conversationId: string; revision: number }) => Promise<void> = async () => {};
+mock.module("@k2b/cloud/browser/live", () => ({
+  live: {
+    create: (options: { channel: string; parse: (data: unknown) => unknown; apply: (events: { data: unknown }[]) => Promise<void> }) => {
+      if (options.channel === "draft") hearDraft = (event) => options.apply([{ data: options.parse(event) }]);
+      return { status: () => "live", retry: () => {} };
+    },
+  },
+  liveConnection: () => ({ subscribe: () => ({ close: () => {} }) }),
+}));
 const { default: PageIsland } = await import("./AssistantWorkspace.island");
 const { default: PanelIsland } = await import("./AssistantPanel.island");
 bootstrap.cleanup();
@@ -87,7 +98,7 @@ const mount = async (
   } = {},
 ) => {
   setSystemTime(new Date(now));
-  const stored: AiConversationDraft = { content: options.content ?? [], revision: 4, updatedAt: null };
+  let stored: AiConversationDraft = { content: options.content ?? [], revision: 4, updatedAt: null };
   const dom = createDomTestHarness();
   cleanups.push(dom.cleanup);
   const path = options.newChat ? "/app/assistant" : "/app/assistant?conversation=chat01";
@@ -256,6 +267,10 @@ const mount = async (
     saves,
     creates,
     dispose,
+    storeElsewhere: async (text: string, revision: number) => {
+      stored = { content: [{ type: "text", text }], revision, updatedAt: now };
+      await hearDraft({ type: "ai.draft_changed", conversationId: conversation.id, revision });
+    },
     status: () => dom.root.querySelector(".k2b-chat-composer__status")?.textContent,
   };
 };
@@ -425,6 +440,22 @@ test("a composer that goes away while the draft saves, such as for Approvals, op
   release();
   await Bun.sleep(50);
   expect(openCommand).not.toHaveBeenCalled();
+});
+
+test("a queued app-opening save does not replace what another device stored after the choice", async () => {
+  const saveGate = Promise.withResolvers<void>();
+  const h = await mount({ saveGate: saveGate.promise });
+  await waitFor(() => h.saves.length === 1, 3_000);
+  h.choose();
+  // The server has the first save, its answer is on the way, and then the other device stores its text.
+  await h.storeElsewhere("Text vom Telefon", 6);
+  saveGate.resolve();
+  await waitFor(() => Boolean(h.status()?.includes("Nichts wurde geöffnet")));
+  expect(h.saves).toEqual([{ expectedRevision: 4, content: [{ type: "text", text: "Plan /" }] }]);
+  expect(openCommand).not.toHaveBeenCalled();
+  expect(h.input.value).toBe("Plan /");
+  expect(h.root.textContent).toContain("Der gespeicherte Entwurf wurde geändert.");
+  expect(h.root.textContent).toContain("Text vom Telefon");
 });
 
 test("a queued app-opening save does not mark edits made after Escape as saved", async () => {

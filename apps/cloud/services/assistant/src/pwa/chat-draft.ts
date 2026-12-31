@@ -8,8 +8,10 @@ import {
   type ComposerSession,
   confirmComposerSave,
   editComposerSession,
+  holdComposerText,
   newComposerSession,
   observeComposerRevision,
+  takeComposerText,
 } from "../frontend/composer-session";
 import { restoreIntoDraft } from "../frontend/queue-restore";
 
@@ -208,32 +210,31 @@ export const createChatDraft = (input: {
     );
     return next;
   };
-  const save = async (key: string) => {
-    // Without the stored version nobody knows which files and quotes belong to the text.
-    if (key === NEW_DRAFT || (!chat.draftOf(key) && !(await chat.loadDraft(key)))) return null;
-    return exclusively(key, async (local) => {
-      if (local.conflict || !input.online() || chat.uncertainSubmissions()[key] !== undefined) return null;
-      const generation = local.editGeneration;
-      const { message, complete } = input.message(field(key));
-      const saved = await chat.saveDraft({ ...message, conversationId: key, expectedDraftRevision: local.baseRevision });
-      if (saved) {
-        confirmComposerSave(local, saved.revision, generation);
-        emptied.delete(key);
-        // A file that is still on its way keeps the field unsaved; its end saves again.
-        if (!complete) local.dirty = true;
-        if (!local.dirty) forget(key);
-        if (chat.error() === input.saveFailed()) chat.setError(null);
-        return saved;
-      }
-      const failure = chat.draftSaveFailure(key);
-      if (failure === "conflict") local.conflict = true;
-      // Offline has its own line; the text is on this device and saves by itself once the network is back.
-      else if (failure === "failed") chat.setError(navigator.onLine ? input.saveFailed() : null);
-      return null;
-    });
+  // Without the stored version nobody knows which files and quotes belong to the text.
+  const loaded = async (key: string) => key !== NEW_DRAFT && Boolean(chat.draftOf(key) ?? (await chat.loadDraft(key)));
+  /** Stores the field in its turn. The answer is what is stored now: this content with its version. */
+  const store = async (key: string, local: ComposerSession) => {
+    if (!input.online() || chat.uncertainSubmissions()[key] !== undefined) return null;
+    const { message, complete } = input.message(field(key));
+    const taken = takeComposerText(local, { ...message, conversationId: key });
+    if (!taken) return null;
+    const saved = await chat.saveDraft(taken.input);
+    if (saved) {
+      confirmComposerSave(local, saved.revision, taken.generation);
+      emptied.delete(key);
+      // A file that is still on its way keeps the field unsaved; its end saves again.
+      if (!complete) local.dirty = true;
+      if (!local.dirty) forget(key);
+      if (chat.error() === input.saveFailed()) chat.setError(null);
+      return saved;
+    }
+    const failure = chat.draftSaveFailure(key);
+    if (failure === "conflict") local.conflict = true;
+    // Offline has its own line; the text is on this device and saves by itself once the network is back.
+    else if (failure === "failed") chat.setError(navigator.onLine ? input.saveFailed() : null);
+    return null;
   };
-
-  const afterSaves = <T>(key: string, action: (base: number) => Promise<T>) => exclusively(key, (local) => action(local.baseRevision));
+  const save = async (key: string) => ((await loaded(key)) ? exclusively(key, (local) => store(key, local)) : null);
 
   /**
    * `keepIt`: this device keeps the text of a field with every change of it, also of a file or a quote. The composer empties
@@ -277,29 +278,56 @@ export const createChatDraft = (input: {
     fieldOf: field,
     edit,
     save,
-    /** Runs after every save of this chat's field, and no other one runs until it ends. `base` is the version that the field shows. */
-    afterSaves,
     /**
-     * Sends what this chat's field held, as `afterSaves` does. However long that waits, the stored text stays until the
+     * Sends what this chat's field held, after its saves. However long that waits, the stored text stays until the
      * message takes it. The caller keeps the message on this device before. False without `send`: another device stored a
      * text meanwhile, which then comes into the field.
      */
-    sending: (key: string, send: (base: number) => Promise<boolean>) => {
+    sending: <Message extends object>(
+      key: string,
+      message: Message,
+      send: (message: Message & { expectedDraftRevision: number }) => Promise<boolean>,
+    ) => {
       emptied.add(key);
       edit(key, { quotes: [] }, true);
-      session(key).waiting = true;
-      return exclusively(key, async (local) => {
-        local.waiting = false;
-        return !local.conflict && send(local.baseRevision);
+      const take = holdComposerText(session(key), message);
+      return exclusively(key, async () => {
+        const taken = take();
+        return taken ? send(taken.input) : false;
       });
     },
+    /**
+     * Saves the field and lets the server put `text` behind exactly what that save stored. What the field got meanwhile
+     * stays in front of it. False: it is not in the draft, such as after a newer text of another device.
+     */
+    inserting: async (
+      key: string,
+      text: string,
+      insert: (stored: {
+        content: AiConversationDraft["content"];
+        revision: number;
+      }) => Promise<{ disposition: string; draft: AiConversationDraft | null }>,
+    ) =>
+      (await loaded(key)) &&
+      exclusively(key, async (local) => {
+        const stored = await store(key, local);
+        const result = stored && (await insert(stored));
+        if (result?.draft) {
+          if (local.dirty) {
+            edit(key, restoreIntoDraft(field(key), { ...EMPTY, text }));
+            local.baseRevision = result.draft.revision;
+          }
+          chat.knowDraft(key, result.draft);
+        } else if (result) await chat.loadDraft(key);
+        return result?.disposition === "applied";
+      }),
     /**
      * Takes a message that this device still keeps out of the stored draft, by saving the field as it is now. A text that
      * another device stored since stays. False: nobody knows what is stored.
      */
     withdraw: async (key: string) => {
       // An earlier save may have arrived without its answer.
-      if (!(await afterSaves(key, () => chat.loadDraft(key)))) return false;
+      if (!(await exclusively(key, () => chat.loadDraft(key)))) return false;
       const local = session(key);
       const settled = () => !local.dirty || local.conflict;
       return settled() || Boolean(await save(key)) || settled();
@@ -323,16 +351,6 @@ export const createChatDraft = (input: {
       setField(from, EMPTY);
       forget(from);
     },
-    /** The server put `added` behind the stored text of this field. What was typed meanwhile stays in front of it. */
-    joined: (key: string, draft: AiConversationDraft, added: Partial<ChatField>, generation: number) => {
-      const local = session(key);
-      if (local.editGeneration !== generation && draft.revision === local.baseRevision + 1) {
-        edit(key, restoreIntoDraft(field(key), { ...EMPTY, ...added }));
-        local.baseRevision = draft.revision;
-      }
-      chat.knowDraft(key, draft);
-    },
-    generation: (key: string) => session(key).editGeneration,
     /** The newer stored text, while the field holds another one. */
     conflict: (): { saved: AiConversationDraft | null } | null => (
       version(), session(input.key()).conflict ? { saved: chat.draftOf(input.key()) } : null
