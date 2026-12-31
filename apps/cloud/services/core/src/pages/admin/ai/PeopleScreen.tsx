@@ -307,7 +307,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
               columns={[
                 {
                   title: t().account,
-                  width: { min: 180, default: 240 },
+                  width: { min: 180, default: 210 },
                   // slot for #4208/#4223 (DP): Column avatar of the account (it replaces the Avatar in the cell)
                   sort: sorted("label"),
                   cell: (row) => (
@@ -319,7 +319,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                 },
                 {
                   title: t().costShort,
-                  width: { min: 90, default: 90 },
+                  width: { min: 100, default: 120 },
                   align: "end",
                   sort: sorted("cost"),
                   cell: (row) => amount(row.cost),
