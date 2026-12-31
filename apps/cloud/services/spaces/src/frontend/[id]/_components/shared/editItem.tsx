@@ -2,7 +2,7 @@ import type { DateContext } from "@k2b/stdlib";
 import { apiClient } from "@/api/client";
 import type { SpaceColumn, SpaceItem, SpaceTag, UpdateItem } from "@/contracts";
 import { openDialog } from "../../../lib/open-dialog";
-import { readResponseError, readSaveError } from "../../../lib/response";
+import { readCreateError, readResponseError, readSaveError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
 import { type ClaimFields, resolveAssigneeClaim, resolveCompletionClaim } from "./claim/claim";
 import ItemForm, { type ItemFormData } from "./ItemForm";
@@ -25,7 +25,12 @@ type EditItemParams = {
 };
 
 /** Creates one item in the given Space; a refusal throws the server's reason, or `failure` when it gives none. */
-export const createSpaceItem = async (spaceId: string, data: ItemFormData, failure: string, signal?: AbortSignal): Promise<SpaceItem> => {
+export const createSpaceItem = async (
+  spaceId: string,
+  data: ItemFormData & { requestKey: string },
+  failure: string,
+  signal?: AbortSignal,
+): Promise<SpaceItem> => {
   const res = await apiClient[":id"].items.$post(
     {
       param: { id: spaceId },
@@ -40,7 +45,7 @@ export const createSpaceItem = async (spaceId: string, data: ItemFormData, failu
     },
     { init: { signal: signal } },
   );
-  if (!res.ok) throw new Error(await readResponseError(res, failure));
+  if (!res.ok) throw await readCreateError(res, failure);
   return res.json();
 };
 

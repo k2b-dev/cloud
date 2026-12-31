@@ -267,7 +267,7 @@ export type WorkspaceProps = {
   head?: JSX.Element;
   /**
    * What stands across every column under the head, above a list and its open detail alike: the page as a whole, such
-   * as a mirror's figure with its last sync and its exceptions (a `Band`, or the `Canvas` of a port). It keeps its
+   * as a mirror's last sync and its exceptions (a `Band`, or the `Canvas` of a port). It keeps its
    * place and its height when a detail opens or closes, from the server's markup on. On the phone it scrolls away with
    * the page, and while a detail is the page it gives way, as the list does.
    */
@@ -1697,7 +1697,7 @@ export const Bar = (props: BarProps) => {
 export type BandProps = {
   /**
    * A tone only by meaning: a note, AI, "yours", wrong, waiting, or `app`: the tint of the app's colour (the page's
-   * own with `Workspace accent`), for the one statement that belongs to it, such as a hero without a picture above it.
+   * own with `Workspace accent`), for the one statement that belongs to it, such as the name of a place without a `Cover`.
    */
   tone?: "note" | "ai" | "yours" | "bad" | "warn" | "app";
   /** A name for the band, for assistive technology. */

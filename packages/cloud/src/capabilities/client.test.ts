@@ -34,7 +34,7 @@ describe("public capability client", () => {
     expect(result).toEqual({ ok: true, data: { data: { id: "one" } } });
     expect(url).toBe("/api/capabilities/v1/actions/demo%20app/item.rename");
     expect(new Headers(request?.headers).get("idempotency-key")).toBe("attempt-1");
-    expect(new Headers(request?.headers).get("x-cloud-view-level")).toBe("2");
+    expect(new Headers(request?.headers).get("x-cloud-view-level")).toBe("3");
     expect(request?.credentials).toBe("same-origin");
   });
 

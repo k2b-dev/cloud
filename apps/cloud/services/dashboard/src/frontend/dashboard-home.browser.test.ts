@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { WidgetResponse, WidgetStreamLine } from "@k2b/cloud/contracts";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, missedByFinger, offLook, settled } from "../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../packages/ui/test/dialog-small-window";
@@ -289,7 +289,22 @@ const shoot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: resolve(shots, `${name}.png`) });
 };
 
-const open = async (view: View, options: { lang?: string; props?: DashboardHomeProps; engine?: Browser } = {}) => {
+/** Holds the page's `Date` at one instant; timers and frames stay real. */
+const pinDate = (at: number) => {
+  const RealDate = Date;
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0) super(at);
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return at;
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
+const open = async (view: View, options: { lang?: string; props?: DashboardHomeProps; engine?: Browser; now?: number } = {}) => {
   props = options.props ?? baseProps;
   const context = await (options.engine ?? browser).newContext({
     viewport: { width: view.width, height: view.height },
@@ -299,6 +314,7 @@ const open = async (view: View, options: { lang?: string; props?: DashboardHomeP
   });
   const page = await context.newPage();
   page.setDefaultTimeout(5_000);
+  if (options.now !== undefined) await page.addInitScript(pinDate, options.now);
   // what assistive technology hears, kept: the live regions say each news once and then let it go
   await page.addInitScript(() => {
     const said: string[] = [];
@@ -484,6 +500,391 @@ describe("the dashboard on v2 in a browser", () => {
       await second.close();
     }
   }, 60_000);
+
+  for (const [view, size] of [
+    [desktop, "medium"],
+    [desktop, "small"],
+    [phone, "medium"],
+    [phone, "small"],
+  ] as const)
+    test(`a form in a ${size} tile at ${view.width} px holds its date fields and their open calendar`, async () => {
+      const formId = "8a1f0d2e-6b9c-4d3a-9f1e-2c4b5a6d7e8f";
+      const block = {
+        kind: "Form",
+        id: "rent",
+        title: "Rent a bike",
+        fields: [
+          { kind: "date", name: "day", label: "Rental day", max: "2026-12-31", value: "2026-12-04" },
+          { kind: "datetime", name: "pickup", label: "Pick-up" },
+        ],
+        submit: "Rent",
+        then: { action: "bikes.action.rent" },
+      } as const;
+      answer = async (asked, write) => {
+        for (const entry of asked)
+          write({
+            type: "widget",
+            id: entry.id,
+            key: entry.key,
+            status: "ok",
+            ms: 1,
+            widget: { title: "Bikes", blocks: [], formId, view: { version: 1, blocks: [{ ...block, fields: [...block.fields] }] } },
+          });
+      };
+      forms.length = 0;
+      const { page, close } = await open(view, {
+        now: Date.parse("2026-12-09T08:00:00Z"),
+        props: {
+          ...baseProps,
+          today: "Wednesday, December 9",
+          timeZone: "Asia/Kolkata",
+          catalog: [{ ...catalog[0]!, sizes: ["small", "medium"], capability: true }],
+          board: [{ ...board[0], size }],
+          kept: [],
+        },
+      });
+      const name = (state: string) => `dashboard-form-${size}-${state}-${view.width}`;
+      const press = (target: Locator) => (view.touch ? target.tap() : target.click());
+      try {
+        await answered(page, "spaces/today");
+        const widget = tile(page, "spaces/today");
+        const day = widget.getByRole("textbox", { name: "Rental day" });
+        const pickup = widget.getByRole("group", { name: "Pick-up" });
+        await day.waitFor();
+        await settled(page);
+        await shoot(page, name("empty"));
+        // both parts of the time stay inside the tile and are wide enough for what they show
+        const cut = await widget.evaluate((node) => {
+          const edge = node.getBoundingClientRect();
+          return [...node.querySelectorAll<HTMLElement>(".k2-input")]
+            .filter((input) => {
+              const box = input.getBoundingClientRect();
+              return box.left < edge.left || box.right > edge.right;
+            })
+            .map((input) => input.textContent);
+        });
+        expect(cut).toEqual([]);
+
+        await press(widget.locator('[data-field="day"]').getByRole("button", { name: "Open calendar" }));
+        const calendar = page.locator(".k2-dpop");
+        await calendar.waitFor();
+        await settled(page);
+        const box = (await calendar.boundingBox())!;
+        expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height).toBeTrue();
+        // nothing of the tile lies over the calendar or cuts it off
+        const last = calendar.locator('[data-value="2026-12-31"]');
+        expect(
+          await last.evaluate((node) => {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          }),
+        ).toBeTrue();
+        await shoot(page, name("calendar"));
+        await press(last);
+        await calendar.waitFor({ state: "detached" });
+        await pickup.getByRole("textbox", { name: "Day" }).fill("12/30/2026");
+        const time = pickup.getByRole("textbox", { name: "Time" });
+        await time.fill("12:30 PM");
+        await time.press("Tab");
+        await settled(page);
+        // every part shows all it holds, beside each other or, in a narrow tile, one below the other
+        const cutOff = (input: HTMLInputElement) => input.scrollWidth > input.clientWidth;
+        for (const part of [day, pickup.getByRole("textbox", { name: "Day" }), time]) expect(await part.evaluate(cutOff)).toBeFalse();
+        const parts = await pickup.locator(".k2-input").evaluateAll((all) => all.map((part) => part.getBoundingClientRect().top));
+        expect(parts[1]! > parts[0]!).toBe(size === "small" && view.touch);
+        await shoot(page, name("filled"));
+        await day.fill("01/01/2027");
+        const send = widget.getByRole("button", { name: "Rent", exact: true });
+        await press(send);
+        await widget.getByText("Enter 12/31/2026 or earlier.").waitFor();
+        expect(forms).toHaveLength(0);
+        await settled(page);
+        await shoot(page, name("error"));
+        await day.fill("12/31/2026");
+        await press(send);
+        await widget.getByText("Your entry didn't go through. Try again.").waitFor();
+        // half past twelve in a zone with half an hour
+        expect(forms).toEqual([{ id: formId, values: { day: "2026-12-31", pickup: "2026-12-30T07:00:00.000Z" } }]);
+      } finally {
+        answer = answerAll;
+        await close();
+      }
+    }, 30_000);
+
+  for (const { touch, lang, label } of [
+    { touch: false, lang: "en", label: "Expected moment of returning it to the main station" },
+    { touch: true, lang: "en", label: "Expected moment of returning it to the main station" },
+    { touch: false, lang: "de", label: "Voraussichtlicher Rückgabezeitpunkt an der Fahrradhauptstation" },
+    { touch: true, lang: "de", label: "Voraussichtlicher Rückgabezeitpunkt an der Fahrradhauptstation" },
+  ])
+    test(`a form shows every day, time, label and message whole at each width of a tile (${lang}, ${touch ? "finger" : "mouse"})`, async () => {
+      const said = { label, hint: label, required: true } as const;
+      const block = {
+        kind: "Form",
+        id: "rent",
+        title: "Rent a bike",
+        fields: [
+          { kind: "text", name: "note", ...said },
+          { kind: "date", name: "day", ...said, max: "2028-08-20", value: "2028-08-20" },
+          { kind: "datetime", name: "back", ...said, max: "2028-08-20T10:08:00Z", value: "2028-08-20T10:08:00Z" },
+        ],
+        submit: "Rent",
+        then: { action: "bikes.action.rent" },
+      } as const;
+      answer = async (asked, write) => {
+        for (const entry of asked)
+          write({
+            type: "widget",
+            id: entry.id,
+            key: entry.key,
+            status: "ok",
+            ms: 1,
+            widget: {
+              title: "Bikes",
+              blocks: [],
+              formId: "8a1f0d2e-6b9c-4d3a-9f1e-2c4b5a6d7e8f",
+              view: { version: 1, blocks: [{ ...block, fields: [...block.fields] }] },
+            },
+          });
+      };
+      const { page, close } = await open(
+        { width: 320, height: 844, touch },
+        {
+          lang,
+          now: Date.parse("2026-12-09T08:00:00Z"),
+          props: {
+            ...baseProps,
+            catalog: [{ ...catalog[0]!, sizes: ["small"], capability: true }],
+            board: [{ ...board[0], size: "small" }],
+            kept: [],
+          },
+        },
+      );
+      try {
+        await answered(page, "spaces/today");
+        const widget = tile(page, "spaces/today");
+        // the widest days and times, and the field's own words about them
+        const texts = lang === "de" ? ["28.08.2028", "28.08.2028", "20:08"] : ["08/28/2028", "08/28/2028", "10:08 PM"];
+        const inputs = widget.locator("[data-kind='date'] input, [data-kind='datetime'] input");
+        await inputs.first().waitFor();
+        /** What stands around each input, on a page and in the shell of the phone apps, where all of it is larger. */
+        const looks = () =>
+          widget.evaluate((node) => {
+            const look = (element: Element) => {
+              const { color, fontSize, fontWeight, lineHeight } = getComputedStyle(element);
+              return [color, fontSize, fontWeight, lineHeight].join(" ");
+            };
+            const read = () =>
+              ["text", "date", "datetime"].map((kind) => {
+                const field = node.querySelector(`[data-kind="${kind}"]`)!;
+                const message =
+                  field.querySelector(".k2b-field__error, .k2-field-message") ?? field.querySelector(".k2b-field__description")!;
+                return {
+                  label: look(field.querySelector("label, .k2-field-label")!),
+                  message: look(message),
+                  input: getComputedStyle(field.querySelector("input")!).fontSize,
+                };
+              });
+            const clocks = () => look(node.querySelector(".cloud-blocks__form-clocks")!);
+            const page = { fields: read(), clocks: clocks() };
+            document.documentElement.setAttribute("data-k2b-mobile-shell", "");
+            const height = (kind: string) =>
+              node.querySelector(`[data-kind="${kind}"] :is(.k2-input, .k2b-input-frame, .k2b-text-input)`)!.getBoundingClientRect().height;
+            // wide enough for a day and its calendar button on one line
+            node.style.width = "400px";
+            const shell = { fields: read(), clocks: clocks(), heights: ["text", "date", "datetime"].map(height) };
+            node.style.width = "";
+            document.documentElement.removeAttribute("data-k2b-mobile-shell");
+            return { page, shell };
+          });
+        await settled(page);
+        const hints = await looks();
+        for (const { fields, clocks } of [hints.page, hints.shell]) {
+          expect(fields).toEqual([fields[0]!, fields[0]!, fields[0]!]);
+          // the line about a change of the clocks reads as a hint
+          expect(clocks).toBe(fields[0]!.message);
+        }
+        expect(hints.shell.fields[0]!.message).not.toBe(hints.page.fields[0]!.message);
+        // in the shell every field is as high as the text field
+        expect(new Set(hints.shell.heights).size).toBe(1);
+        for (const [index, text] of texts.entries()) {
+          await inputs.nth(index).fill(text);
+          await inputs.nth(index).press("Tab");
+        }
+        await widget.getByRole("button", { name: "Rent", exact: true }).click();
+        await widget.locator(".k2-field-message[data-error]").nth(1).waitFor();
+        await settled(page);
+        await shoot(page, `dashboard-form-narrow-${lang}-${touch ? "finger" : "mouse"}`);
+        const errors = await looks();
+        for (const { fields } of [errors.page, errors.shell]) expect(fields).toEqual([fields[0]!, fields[0]!, fields[0]!]);
+        const found = await widget.evaluate((node) => {
+          const narrowest = node.getBoundingClientRect().width;
+          const field = (kind: string) => node.querySelector<HTMLElement>(`[data-kind="${kind}"]`)!;
+          const height = (element: Element) => Math.round(element.getBoundingClientRect().height);
+          const cut: string[] = [];
+          const beside: boolean[] = [];
+          for (let width = narrowest; width < 680; width += 4) {
+            node.style.width = `${width}px`;
+            const say = (what: string) => cut.push(`${what} at ${Math.round(width)} px`);
+            for (const input of node.querySelectorAll<HTMLInputElement>(".k2-input > input"))
+              if (input.scrollWidth > input.clientWidth) say(`${input.value}: ${input.clientWidth} of ${input.scrollWidth} px`);
+            for (const kind of ["date", "datetime"]) {
+              const labels = [field("text").querySelector("label")!, field(kind).querySelector(".k2-field-label")!];
+              if (height(labels[0]!) !== height(labels[1]!)) say(`the label of ${kind}: ${labels.map(height).join(" and ")} px high`);
+              for (const part of field(kind).querySelectorAll<HTMLElement>(".k2-field-label, .k2-field-message, .k2-input, .k2-input-end"))
+                if (
+                  part.scrollWidth > part.clientWidth + 1 ||
+                  part.getBoundingClientRect().right > field(kind).getBoundingClientRect().right + 0.5
+                )
+                  say(`${part.className} of ${kind}`);
+            }
+            const [day, time] = [...field("datetime").querySelectorAll(".k2-input")].map((part) => part.getBoundingClientRect().top);
+            beside.push(day === time);
+          }
+          return { narrowest, cut, turns: beside.filter((now, at) => at > 0 && now !== beside[at - 1]).length };
+        });
+        expect(found.narrowest).toBeLessThan(150);
+        expect(found.cut).toEqual([]);
+        // below each other in a narrow place, beside each other in a wide one, and nothing in between
+        expect(found.turns).toBe(1);
+      } finally {
+        answer = answerAll;
+        await close();
+      }
+    }, 30_000);
+
+  for (const { touch, lang } of [
+    { touch: false, lang: "en" },
+    { touch: true, lang: "en" },
+    { touch: false, lang: "de" },
+    { touch: true, lang: "de" },
+  ])
+    test(`a form with every kind of field breaks no word that has room (${lang}, ${touch ? "finger" : "mouse"})`, async () => {
+      const options = [
+        { value: "city", label: "City bike" },
+        { value: "cargo", label: "Cargo bike with a box" },
+      ];
+      const said = { hint: "What the shop should know", required: true } as const;
+      const block = {
+        kind: "Form",
+        id: "rent",
+        title: "Rent a bike",
+        fields: [
+          { kind: "text", name: "text", label: "Your name", ...said },
+          { kind: "markdown", name: "markdown", label: "Note for the shop", value: "Some **words**", ...said },
+          { kind: "multiline", name: "multiline", label: "Where you go", value: "To the lake", ...said },
+          { kind: "number", name: "from", label: "First day", unit: "km", ...said },
+          { kind: "number", name: "to", label: "Second day", unit: "km", ...said },
+          { kind: "choice", mode: "one", name: "one", label: "Kind of bike", options, ...said },
+          { kind: "choice", mode: "many", name: "many", label: "Other bikes", options, ...said },
+          { kind: "date", name: "day", label: "Rental day", ...said },
+          { kind: "datetime", name: "back", label: "Back by", ...said },
+        ],
+        submit: "Rent",
+        then: { action: "bikes.action.rent" },
+      } as const;
+      answer = async (asked, write) => {
+        for (const entry of asked)
+          write({
+            type: "widget",
+            id: entry.id,
+            key: entry.key,
+            status: "ok",
+            ms: 1,
+            widget: {
+              title: "Bikes",
+              blocks: [],
+              formId: "8a1f0d2e-6b9c-4d3a-9f1e-2c4b5a6d7e8f",
+              view: {
+                version: 1,
+                blocks: [
+                  {
+                    ...block,
+                    fields: block.fields.map((field) =>
+                      field.kind === "choice" ? { ...field, options: [...field.options] } : { ...field },
+                    ),
+                  },
+                ],
+              },
+            },
+          });
+      };
+      const { page, close } = await open(
+        { width: 320, height: 844, touch },
+        {
+          lang,
+          props: {
+            ...baseProps,
+            catalog: [{ ...catalog[0]!, sizes: ["small"], capability: true }],
+            board: [{ ...board[0], size: "small" }],
+            kept: [],
+          },
+        },
+      );
+      try {
+        await answered(page, "spaces/today");
+        const widget = tile(page, "spaces/today");
+        await widget.locator("[data-kind='date'] input").waitFor();
+        await widget.locator("[data-kind='markdown'] textarea").waitFor();
+        await settled(page);
+        /**
+         * Each word of the form itself that stands on more than one line although it had room, with the width of the tile.
+         * What a person writes is not read: Markdown breaks long words on its own, in a font of the machine.
+         */
+        const broken = () =>
+          widget.evaluate((node) => {
+            const form = node.querySelector("form")!;
+            const whole = document.createElement("style");
+            whole.textContent = "[data-whole] * { overflow-wrap: normal !important; }";
+            document.head.append(whole);
+            const lines = (range: Range) => new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size;
+            /** Kept whole, the word stays inside everything around it. */
+            const hasRoom = (range: Range, text: Node) => {
+              form.setAttribute("data-whole", "");
+              const { right } = range.getBoundingClientRect();
+              let fits = true;
+              for (let around = text.parentElement!; around !== form; around = around.parentElement!)
+                if (right > around.getBoundingClientRect().right + 0.5) fits = false;
+              form.removeAttribute("data-whole");
+              return fits;
+            };
+            const found = new Set<string>();
+            let read = 0;
+            const narrowest = node.getBoundingClientRect().width;
+            // up to a width with two fields beside each other
+            for (let width = narrowest; width < 480; width += 8) {
+              node.style.width = `${width}px`;
+              const texts = document.createTreeWalker(form, NodeFilter.SHOW_TEXT);
+              for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+                if (text.parentElement!.closest("textarea, .k2b-markdown-editor__preview")) continue;
+                const range = document.createRange();
+                range.selectNodeContents(text);
+                const oneLine = lines(range) < 2;
+                for (const word of text.textContent!.matchAll(/[^\s-]+/g)) {
+                  read += 1;
+                  if (oneLine) continue;
+                  range.setStart(text, word.index);
+                  range.setEnd(text, word.index + word[0].length);
+                  if (lines(range) > 1 && hasRoom(range, text)) found.add(`${word[0]} at ${Math.round(width)} px`);
+                }
+              }
+            }
+            node.style.width = "";
+            whole.remove();
+            return { found: [...found], read };
+          });
+        const hints = await broken();
+        expect(hints.read).toBeGreaterThan(1_000);
+        expect(hints.found).toEqual([]);
+        await widget.getByRole("button", { name: "Rent", exact: true }).click();
+        await widget.locator(".k2-field-message[data-error]").nth(1).waitFor();
+        await settled(page);
+        expect((await broken()).found).toEqual([]);
+      } finally {
+        answer = answerAll;
+        await close();
+      }
+    }, 30_000);
 
   test("other settings end a widget's form: its entry is asked about, and a late answer never shows in the new view", async () => {
     // the widget is about the item its settings name; every answer issues a form of its own for it
