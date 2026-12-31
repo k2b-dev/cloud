@@ -80,6 +80,10 @@ async function example(scene: keyof typeof states | "", width: number, exercise:
     expect(await count(page, "112 receipts").count()).toBe(1);
     await checkGroup(page, "Next 7 days", "15", "€10,399.65");
     await hydrate(page);
+    // these two begin to load their next page at once: only its end says where the list stands
+    if (scene === "pageError") await retry(page).waitFor();
+    if (scene === "paging") await receipt(page, "IN-2026-1824").waitFor();
+    await settled(page);
     expect(await describeV2Page(page, "#root")).not.toContain("Problems");
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
     await exercise(page);
