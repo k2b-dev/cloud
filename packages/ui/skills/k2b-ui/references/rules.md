@@ -18,7 +18,8 @@ Follow [the approval process](mockups.md#from-brief-to-approved-screen).
 - Prefer few pages that do their job. Leave out an overview when the switcher
   in the navigation already leads to every item. Open the last used item instead.
 - A head never holds only an action. Put it at the end of the [title line](primitives.md#section).
-- Never [sum up a list above it](#numbers-above-a-list). Show the [exception on its row](recipes.md#frametsx-the-frame-of-an-app).
+- Never [sum up a list above it](#numbers-above-a-list).
+  Show the [exception on its row](recipes.md#frametsx-the-frame-of-an-app).
 - Never name a [group](primitives.md#group) like its only row.
 - Draw no line under a toolbar or between things that [belong together](look.md#6-two-line-weights).
 - Keep [corners concentric](primitives.md#overlays-dialog-menu-popover-toast). Add the inset to the inner radius.

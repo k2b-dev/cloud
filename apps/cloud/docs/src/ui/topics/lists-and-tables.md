@@ -614,9 +614,8 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 
 - Open an entry by `href`; add `onNavigate` to open it in place. Give every wide table a `phone(row)`.
 - Put the count on the tab or on the entry in the sidebar, and work that is due into [`Pending`](/en/ui/v2/lists-and-tables/pending). The [design rules](/en/ui/v2/rules#numbers) say why.
-- Keep the `lead` of a `StatusRow` short. A lead longer than the row is cut, with "…". Each fact has its own `facts` entry, so it stands whole or gives way whole; an exception goes in a tinted chip in its `marks`. Below 600 px of row the chips never cut the lead: those without room beside it take a line under it, and the row grows by that line. Core's browser tests catch a cut lead with `cutStatusWords`.
+- Keep row text and the `lead` of a `StatusRow` short; what is longer than its place is cut with "…". Each fact has its own `facts` entry, so it stands whole or gives way whole; an exception goes in a tinted chip in its `marks`. Below 600 px of row the chips never cut the lead: those without room beside it take a line under it, and the row grows by that line. Core's browser tests catch a cut lead with `cutStatusWords`.
 - Show a row's state at the row: a slot without a value says "Missing" in its warn or bad tone, a tool that is off says a quiet "Off", the default entry carries its mark after its name ("Default · built in").
-- Keep row text short; long text is cut with "…".
 
 ### Don't
 

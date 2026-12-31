@@ -523,8 +523,8 @@ in type and real data. Do not imitate depth with bevels, gloss or textures.
 Add no colour without a meaning.
 
 - **No grey bands.** Group heads and a "next step" line stand on the
-  surface. A column head is quiet meta words (500 12px/16px, subtle) over the clear line. It stands on the quiet grey
-  (`--k2-n50`), and on the surface where the table has groups, so that these
+  surface. A column head is quiet meta words (500 12px/16px, subtle) over
+  the clear line. It stands on the quiet grey (`--k2-n50`), and on the surface where the table has groups, so that these
   lead. A group head keeps its own type. Otherwise grey ground is only for
   state and furniture: hover, pressed, the sidebar's ground, the track of
   a segmented control, code.
