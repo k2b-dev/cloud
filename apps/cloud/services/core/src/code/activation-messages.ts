@@ -3,7 +3,7 @@ import type { CodeActivationFailure } from "./activation-contracts";
 
 /**
  * Why switching on waits or stopped, by the code that the activation keeps. Others than the person who started it read
- * these sentences too, so none of them says "you".
+ * these sentences too, so none of them takes the reader for that person.
  */
 const activationMessages = i18n.define({
   baseLocale: "en",

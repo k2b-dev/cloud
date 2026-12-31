@@ -150,7 +150,7 @@ removed from the application list, the activation stops instead.
 reason. If the person who started it was locked, reached their end date or lost
 Manage, another person who may activate the Code starts a new activation. If
 only the sign-in ended, the same person signs in again and starts a new one.
-See [Activate a Code version](/en/docs/platform/code-activation) for all reasons.
+See [Activate a Code version](/en/docs/platform/code-activation) for the reasons.
 A failed or cancelled attempt leaves the previous version and all normal shares
 unchanged.
 

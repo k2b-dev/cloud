@@ -174,19 +174,12 @@ A missing title pauses Code with `pauseReason: "owner_not_found"`
 outcome. A reader outage refuses admission for retry. Neither case deletes
 Code; deletion requires the explicit helper.
 
-Core asks for the owners of these paused Codes about once a minute. When an
-owner is back, for example a base restored from the trash, its Code goes on by
-itself with the same version, account and mandate. It stays paused if that
-version has no valid approval any more or its account cannot read a place whose
-events start it. Someone can then resume it by hand and sees the reason. Events
-from the time in between are not replayed. A manual pause, a policy pause and a
-revoked version stay as they are.
-
 What the trash means depends on the application. If it keeps the owner in the
 trash and reports the end only when the owner is deleted for good, as Grids does
-for a base, the Code stops in the trash and comes back. If it reports the end
-when a person deletes the owner, as Mail does for a mailbox, the Code is
-deleted for good and restoring the owner does not bring it back.
+for a base, the Code stops in the trash. After the owner is restored, someone must
+activate it again; it keeps its account. If it reports the end when a person
+deletes the owner, as Mail does for a mailbox, the Code is deleted for good and
+restoring the owner does not bring it back.
 
 Core exports `checkCodeOwnerBeforeRun(code)` and
 `readCodeRunOwnerTitle(code, db)`. The scheduler calls the guard after committing
