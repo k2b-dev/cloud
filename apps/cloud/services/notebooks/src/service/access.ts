@@ -1,10 +1,11 @@
-import { sql } from "@k2b/cloud";
-import type { ResourcePrincipal, ServiceAccountCredential } from "@k2b/cloud/contracts";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
+import type { CloudResourceRef, ResourcePrincipal, ServiceAccountCredential } from "@k2b/cloud/contracts";
 import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   type AccessPrincipalColumns,
   type AccessSubject,
+  accessAtRest,
   authorizedId,
   buildAccessPrincipalCondition,
   buildAccessPrincipalPermission,
@@ -18,20 +19,15 @@ import {
   type PermissionLevel,
   type Principal,
   type RequestAuthority,
+  renewAccess,
+  requestCaller,
   resolveDisplayNames,
   updateAccess,
 } from "@k2b/cloud/server";
-import {
-  accounts,
-  escapeLikePattern,
-  type ServiceAccountKind,
-  serviceAccountCredentials,
-  serviceAccounts,
-  serviceAccountUsesOwnGrants,
-} from "@k2b/cloud/services";
+import { accounts, escapeLikePattern, type ServiceAccountKind, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { type ResourceReader, resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL, SQLQuery } from "bun";
+import type { SQL, SQLQuery, TransactionSQL } from "bun";
 import { type NotebookMinimum, type NotebookPermissions, notebookGrant, notebookMember } from "../permissions";
 import { resolveNotebookApiKeyPermission } from "./api-key-permissions";
 import { invalidated, workspaceTransaction } from "./workspace-events";
@@ -53,12 +49,39 @@ type DbNotebookAccess = {
   user_avatar_hash: string | null;
   group_name: string | null;
   service_account_kind: ServiceAccountKind | null;
+  at_rest: boolean;
 };
 
 export const NOTEBOOKS_APP_ID = "notebooks";
 export const NOTEBOOK_RESOURCE_TYPE = "notebook";
-/** The notebook as Cloud names it for its service accounts. */
-export const notebookObject = (notebookId: string) => ({ type: `${NOTEBOOKS_APP_ID}.${NOTEBOOK_RESOURCE_TYPE}`, id: notebookId });
+/**
+ * The notebook as Cloud names it for its service accounts: by its short ID. An account can still carry the UUID until
+ * Notebooks takes it over, so the end of a notebook and "Manage" at its own notebook go by both. Only here.
+ */
+export const notebookObjects = (notebook: { id: string; shortId: string }): readonly [CloudResourceRef, CloudResourceRef] => {
+  const type = `${NOTEBOOKS_APP_ID}.${NOTEBOOK_RESOURCE_TYPE}`;
+  return [
+    { type, id: notebook.shortId },
+    { type, id: notebook.id },
+  ];
+};
+
+/** The notebook under the name that this service account carries, so that the account of a notebook can manage it. */
+const notebookObjectFor = async (
+  notebook: { id: string; shortId: string },
+  principal: Principal | undefined,
+  db: SQL,
+): Promise<CloudResourceRef> => {
+  const [object, before] = notebookObjects(notebook);
+  const account = principal?.type === "service_account" ? await serviceAccounts.get({ id: principal.serviceAccountId }, db) : null;
+  return account?.owner?.kind === "resource" && account.owner.ref.id === before.id ? before : object;
+};
+
+/** The entries of the notebook. Notebooks inherit none. */
+const resourceAccessOf = (notebookId: string) => ({
+  own: sql`SELECT access_id FROM notebooks.notebook_access WHERE notebook_id = ${notebookId}::uuid`,
+  inherited: null,
+});
 
 export type NotebookApiKey = ServiceAccountCredential & {
   permission: PermissionLevel;
@@ -69,7 +92,7 @@ export type NotebookAccessCaller = RequestAuthority & { locale?: string };
 
 const authorizeAccessMutation = async (notebookId: string, caller: NotebookAccessCaller | undefined, db: SQL): Promise<boolean> => {
   if (!caller) return true;
-  const user = caller.actor.kind === "user" ? caller.actor.user : caller.actor.delegatedUser;
+  const user = requestCaller(caller).person;
   if (
     user &&
     hasRole(user, "admin") &&
@@ -78,21 +101,6 @@ const authorizeAccessMutation = async (notebookId: string, caller: NotebookAcces
     return true;
   const admitted = await createPermissionContext(caller, { app: NOTEBOOKS_APP_ID, db }).require(notebookGrant, notebookId, "admin");
   return admitted.ok && authorizedId(admitted.data, notebookGrant, "admin") === notebookId;
-};
-
-/**
- * Reads across Notebooks. A resource-bound service account must pass its bound
- * Notebook; a standalone or agent account is limited only by its own grants.
- * The kind is read from the account row, so a caller that omits a binding
- * fails closed.
- */
-export const mayReadAcrossNotebooks = async (params: {
-  serviceAccountId?: string | null;
-  boundNotebookId?: string | null;
-}): Promise<boolean> => {
-  if (!params.serviceAccountId || params.boundNotebookId) return true;
-  const account = await serviceAccounts.get({ id: params.serviceAccountId });
-  return Boolean(account && serviceAccountUsesOwnGrants(account.kind));
 };
 
 type NotebookReader = { userId?: string | null; serviceAccountId?: string | null };
@@ -140,6 +148,7 @@ const mapAccessRow = (row: DbNotebookAccess): AccessEntry => {
     createdAt: row.created_at.toISOString(),
     ...(principal.type === "user" ? { avatarHash: row.user_avatar_hash } : {}),
     serviceAccountKind: row.service_account_kind ?? undefined,
+    ...(row.at_rest ? { atRest: true as const } : {}),
   };
 };
 
@@ -231,7 +240,8 @@ const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Pro
             u.uid AS user_uid,
             u.avatar_hash AS user_avatar_hash,
             g.name AS group_name,
-            sa.kind AS service_account_kind
+            sa.kind AS service_account_kind,
+            ${accessAtRest()} AS at_rest
           ${baseQuery}
           ORDER BY
             CASE
@@ -256,7 +266,8 @@ const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Pro
             u.uid AS user_uid,
             u.avatar_hash AS user_avatar_hash,
             g.name AS group_name,
-            sa.kind AS service_account_kind
+            sa.kind AS service_account_kind,
+            ${accessAtRest()} AS at_rest
           ${baseQuery}
           ORDER BY
             CASE
@@ -283,11 +294,17 @@ const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Pro
 };
 
 /**
+ * For every change of who has access. It holds the account first and then waits for the notebook, while the deletion of a
+ * notebook holds the notebook and then waits for its accounts. When PostgreSQL ends one of them, the person can try again.
+ */
+const accessTransaction: typeof workspaceTransaction = (run, database) => busyOnLockConflict(() => workspaceTransaction(run, database));
+
+/**
  * Add an access entry to a notebook.
  */
 export const addNotebookAccess = async (notebookId: string, accessId: string): Promise<Result<void>> => {
   try {
-    await workspaceTransaction(async (tx) => {
+    await accessTransaction(async (tx) => {
       await tx`
       INSERT INTO notebooks.notebook_access (notebook_id, access_id)
       VALUES (${notebookId}::uuid, ${accessId}::uuid)
@@ -326,6 +343,12 @@ export const countNotebookAccess = async (notebookId: string): Promise<number> =
   return row?.count ?? 0;
 };
 
+const lockNotebook = async (notebookId: string, tx: TransactionSQL) => {
+  const [row] = await tx<{ id: string; shortId: string }[]>`
+    SELECT id, short_id AS "shortId" FROM notebooks.notebooks WHERE id = ${notebookId}::uuid FOR UPDATE`;
+  return row ?? null;
+};
+
 /** Serialize grant mutations on the resource, then check the caller and the remaining managers. */
 const mutateNotebookAccess = async (params: {
   notebookId: string;
@@ -333,14 +356,15 @@ const mutateNotebookAccess = async (params: {
   permission?: PermissionLevel;
   caller?: NotebookAccessCaller;
 }): Promise<Result<void>> => {
-  const result = await workspaceTransaction(async (tx): Promise<Result<void>> => {
+  const result = await accessTransaction(async (tx): Promise<Result<void>> => {
     if (!(await lockAccessMutationAuthority({ subject: params.caller?.accessSubject ?? null, accessId: params.accessId }, tx)))
       return fail(err.forbidden("Access denied"));
-    const [resource] = await tx`SELECT id FROM notebooks.notebooks WHERE id = ${params.notebookId}::uuid FOR UPDATE`;
+    const resource = await lockNotebook(params.notebookId, tx);
     if (!resource) return fail(err.notFound("Notebook"));
     const before = (await readNotebookAccessPage({ notebookId: params.notebookId }, tx)).items;
     if (!(await authorizeAccessMutation(params.notebookId, params.caller, tx))) return fail(err.forbidden("Access denied"));
-    if (!before.some((entry) => entry.id === params.accessId)) return fail(err.notFound("Access entry for this notebook"));
+    const entry = before.find(({ id }) => id === params.accessId);
+    if (!entry) return fail(err.notFound("Access entry for this notebook"));
     const permission = params.permission;
     const after =
       permission === undefined
@@ -352,7 +376,10 @@ const mutateNotebookAccess = async (params: {
     const changed =
       params.permission === undefined
         ? await deleteAccess({ id: params.accessId }, tx)
-        : await updateAccess({ id: params.accessId, permission: params.permission, object: notebookObject(params.notebookId) }, tx);
+        : await updateAccess(
+            { id: params.accessId, permission: params.permission, object: await notebookObjectFor(resource, entry.principal, tx) },
+            tx,
+          );
     if (changed.ok) await invalidated({ notebookId: params.notebookId, reason: "permissions", scopes: ["permissions"] }, tx);
     return changed;
   });
@@ -397,6 +424,35 @@ export const getNotebookMemberPermission = async (params: {
 };
 
 /**
+ * Writes who gets access, for every way of sharing a notebook. An account of a person with rights of its own can have an
+ * entry at rest, because the person did not manage the notebook for a while. Sharing with it again renews that entry.
+ */
+const writeGrant = async (
+  params: { notebook: { id: string; shortId: string }; principal: Principal; permission: PermissionLevel; known?: AccessEntry },
+  tx: TransactionSQL,
+): Promise<Result<{ id: string }>> => {
+  const { notebook, principal, permission, known } = params;
+  const resourceAccess = resourceAccessOf(notebook.id);
+  if (known?.atRest) {
+    const renewed = await renewAccess({ id: known.id, permission, resourceAccess }, tx);
+    return renewed.ok ? ok({ id: known.id }) : renewed;
+  }
+  if (known)
+    return fail({
+      code: "CONFLICT",
+      message: "This principal already has access to this notebook",
+      status: 409,
+    });
+  const created = await createAccess(
+    { principal, permission, resourceAccess, object: await notebookObjectFor(notebook, principal, tx) },
+    tx,
+  );
+  if (!created.ok) return created;
+  await tx`INSERT INTO notebooks.notebook_access (notebook_id, access_id) VALUES (${notebook.id}::uuid, ${created.data.id}::uuid)`;
+  return created;
+};
+
+/**
  * Create a new access entry and add it to a notebook.
  */
 export const grantNotebookAccess = async (params: {
@@ -406,14 +462,14 @@ export const grantNotebookAccess = async (params: {
   caller?: NotebookAccessCaller;
 }): Promise<Result<AccessEntry>> => {
   const { notebookId, principal, permission } = params;
-  const result = await workspaceTransaction(async (tx): Promise<Result<string>> => {
+  const result = await accessTransaction(async (tx): Promise<Result<string>> => {
     if (!(await lockAccessMutationAuthority({ subject: params.caller?.accessSubject ?? null, principal }, tx)))
       return fail(err.forbidden("Access denied"));
-    const [resource] = await tx`SELECT id FROM notebooks.notebooks WHERE id = ${notebookId}::uuid FOR UPDATE`;
+    const resource = await lockNotebook(notebookId, tx);
     if (!resource) return fail(err.notFound("Notebook"));
     const before = (await readNotebookAccessPage({ notebookId }, tx)).items;
     if (!(await authorizeAccessMutation(notebookId, params.caller, tx))) return fail(err.forbidden("Access denied"));
-    const duplicate = before.some(({ principal: existing }) => {
+    const known = before.find(({ principal: existing }) => {
       switch (principal.type) {
         case "user":
           return existing.type === "user" && existing.userId === principal.userId;
@@ -425,20 +481,13 @@ export const grantNotebookAccess = async (params: {
           return existing.type === principal.type;
       }
     });
-    if (duplicate)
-      return fail({
-        code: "CONFLICT",
-        message: "This principal already has access to this notebook",
-        status: 409,
-      });
-    const created = await createAccess({ principal, permission, object: notebookObject(notebookId) }, tx);
-    if (!created.ok) return created;
-    await tx`INSERT INTO notebooks.notebook_access (notebook_id, access_id) VALUES (${notebookId}::uuid, ${created.data.id}::uuid)`;
+    const written = await writeGrant({ notebook: resource, principal, permission, known }, tx);
+    if (!written.ok) return written;
     await invalidated({ notebookId, reason: "permissions", scopes: ["permissions"] }, tx);
-    return ok(created.data.id);
+    return ok(written.data.id);
   });
   if (!result.ok) return result;
-  const viewer = params.caller?.actor.kind === "user" ? params.caller.actor.user : params.caller?.actor.delegatedUser;
+  const viewer = params.caller && requestCaller(params.caller).person;
   const created = (
     await listNotebookAccess(notebookId, sql, {
       canManageTarget: true,
@@ -521,21 +570,12 @@ export const listNotebookApiKeys = async (notebookId: string): Promise<NotebookA
   });
 };
 
-/** Current account grants and resource binding, independent of credential scopes. */
-export const getResourceNotebookPermissions = async (
-  notebookId: string,
-  readers: readonly ResourceReader[],
-): Promise<PermissionLevel[]> => {
-  const granted = await getEffectivePermissions({
+/** Current grants of the accounts, independent of credential scopes. */
+export const getResourceNotebookPermissions = (notebookId: string, readers: readonly ResourceReader[]): Promise<PermissionLevel[]> =>
+  getEffectivePermissions({
     accessIds: sql`SELECT access_id FROM notebooks.notebook_access WHERE notebook_id = ${notebookId}::uuid`,
     subjects: readers.map((reader) => reader.subject),
   });
-  return readers.map(({ binding }, index) =>
-    binding && (binding.appId !== NOTEBOOKS_APP_ID || binding.resourceType !== NOTEBOOK_RESOURCE_TYPE || binding.resourceId !== notebookId)
-      ? "none"
-      : (granted[index] ?? "none"),
-  );
-};
 
 export const readableNotebookPrincipals = async (
   notebookId: string,

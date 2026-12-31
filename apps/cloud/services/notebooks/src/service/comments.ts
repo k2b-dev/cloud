@@ -3,6 +3,7 @@ import { err, fail, ok, type PageParams, type Paginated, paginate, type Result }
 import { publishNotebooksEvent } from "../app-events";
 import { generateUniqueShortId } from "../lib/short-id";
 import * as activity from "./activity";
+import { type HistoryActor, type HistoryNames, historyNames } from "./history-names";
 import * as workspaceEvents from "./workspace-events";
 
 export const COMMENT_CONTENT_MAX_LENGTH = 5_000;
@@ -28,6 +29,7 @@ type DbNoteComment = {
   note_id: string;
   author_user_id: string | null;
   author_display_name: string;
+  author_account_id: string | null;
   author_avatar_hash: string | null;
   content: string;
   created_at: Date;
@@ -43,14 +45,21 @@ export const canMutateComment = (
     viewerUserId && comment.authorUserId === viewerUserId && now - new Date(comment.createdAt).getTime() <= COMMENT_MUTATION_WINDOW_MS,
   );
 
-const mapComment = (row: DbNoteComment, viewerUserId?: string | null): NoteComment => {
+const authorOf = (row: DbNoteComment): HistoryActor =>
+  row.author_account_id
+    ? { kind: "service_account", id: row.author_account_id, personId: row.author_user_id }
+    : { kind: "user", id: row.author_user_id };
+
+/** The stored name is shown only where Cloud no longer knows who wrote the comment. */
+const mapComment = (row: DbNoteComment, names: HistoryNames, viewerUserId?: string | null): NoteComment => {
+  const author = names.of(authorOf(row));
   const mutable = canMutateComment({ authorUserId: row.author_user_id, createdAt: row.created_at }, viewerUserId);
   return {
     id: row.id,
     shortId: row.short_id,
     noteId: row.note_id,
     authorUserId: row.author_user_id,
-    authorDisplayName: row.author_display_name,
+    authorDisplayName: author.known ? author.name : row.author_display_name,
     authorAvatarHash: row.author_avatar_hash,
     content: row.content,
     createdAt: row.created_at.toISOString(),
@@ -58,6 +67,12 @@ const mapComment = (row: DbNoteComment, viewerUserId?: string | null): NoteComme
     canEdit: mutable,
     canDelete: mutable,
   };
+};
+
+const mapComments = async (rows: readonly DbNoteComment[], reader: { userId?: string | null; locale?: string }) => {
+  const names = historyNames(reader.locale);
+  await names.load(rows.map(authorOf));
+  return rows.map((row) => mapComment(row, names, reader.userId));
 };
 
 const verifyNoteInNotebook = async (config: { notebookId: string; noteId: string }): Promise<boolean> => {
@@ -70,7 +85,11 @@ const verifyNoteInNotebook = async (config: { notebookId: string; noteId: string
   return Boolean(row);
 };
 
-export const getByShortId = async (config: { shortId: string; viewerUserId?: string | null }): Promise<NoteComment | null> => {
+export const getByShortId = async (config: {
+  shortId: string;
+  viewerUserId?: string | null;
+  locale?: string;
+}): Promise<NoteComment | null> => {
   const [row] = await sql<DbNoteComment[]>`
     SELECT
       comment.id,
@@ -78,6 +97,7 @@ export const getByShortId = async (config: { shortId: string; viewerUserId?: str
       comment.note_id,
       comment.author_user_id,
       comment.author_display_name,
+      comment.author_account_id,
       author.avatar_hash AS author_avatar_hash,
       comment.content,
       comment.created_at,
@@ -86,7 +106,7 @@ export const getByShortId = async (config: { shortId: string; viewerUserId?: str
     LEFT JOIN auth.users author ON author.id = comment.author_user_id
     WHERE comment.short_id = ${config.shortId}
   `;
-  return row ? mapComment(row, config.viewerUserId) : null;
+  return row ? (await mapComments([row], { userId: config.viewerUserId, locale: config.locale }))[0]! : null;
 };
 
 /** Lists a bounded page newest first. Consumers reverse loaded pages for chronological display. */
@@ -96,6 +116,7 @@ export const listPage = async (config: {
   viewerUserId?: string | null;
   pagination?: PageParams;
   offset?: number;
+  locale?: string;
 }): Promise<Paginated<NoteComment>> => {
   const { page, perPage, offset: pageOffset } = paginate(config.pagination ?? { page: 1, perPage: 30 });
   const offset = config.offset ?? pageOffset;
@@ -114,6 +135,7 @@ export const listPage = async (config: {
         comment.note_id,
         comment.author_user_id,
         comment.author_display_name,
+      comment.author_account_id,
         author.avatar_hash AS author_avatar_hash,
         comment.content,
         comment.created_at,
@@ -128,13 +150,15 @@ export const listPage = async (config: {
   ]);
   const total = countRow?.count ?? 0;
   return {
-    items: rows.map((row) => mapComment(row, config.viewerUserId)),
+    items: await mapComments(rows, { userId: config.viewerUserId, locale: config.locale }),
     page,
     perPage,
     total,
     hasNext: offset + rows.length < total,
   };
 };
+
+const accountOf = (actor: activity.NotebookActivityIdentity) => (actor.kind === "service_account" ? actor.id : null);
 
 const validateContent = (content: string): Result<string> => {
   const trimmed = content.trim();
@@ -149,6 +173,9 @@ export const create = async (config: {
   notebookId: string;
   noteId: string;
   authorUserId: string;
+  /** Who acted for this person: the person, or a program with all their rights. */
+  actor: activity.NotebookActivityIdentity;
+  locale?: string;
   authorDisplayName: string;
   content: string;
 }): Promise<Result<NoteComment>> => {
@@ -160,9 +187,10 @@ export const create = async (config: {
   const row = await workspaceEvents.workspaceTransaction(async (tx) => {
     const [row] = await tx<DbNoteComment[]>`
     WITH inserted AS (
-      INSERT INTO notebooks.note_comments (short_id, note_id, author_user_id, author_display_name, content)
-      VALUES (${shortId}, ${config.noteId}::uuid, ${config.authorUserId}::uuid, ${config.authorDisplayName}, ${content.data})
-      RETURNING id, short_id, note_id, author_user_id, author_display_name, content, created_at, updated_at
+      INSERT INTO notebooks.note_comments (short_id, note_id, author_user_id, author_display_name, author_account_id, content)
+      VALUES (${shortId}, ${config.noteId}::uuid, ${config.authorUserId}::uuid, ${config.authorDisplayName},
+        ${accountOf(config.actor)}::uuid, ${content.data})
+      RETURNING id, short_id, note_id, author_user_id, author_display_name, author_account_id, content, created_at, updated_at
     )
     SELECT
       inserted.id,
@@ -170,6 +198,7 @@ export const create = async (config: {
       inserted.note_id,
       inserted.author_user_id,
       inserted.author_display_name,
+      inserted.author_account_id,
       author.avatar_hash AS author_avatar_hash,
       inserted.content,
       inserted.created_at,
@@ -185,7 +214,7 @@ export const create = async (config: {
         {
           notebookId: config.notebookId,
           noteId: config.noteId,
-          actor: { kind: "user", id: config.authorUserId },
+          actor: config.actor,
           action: "comment.created",
           metadata: { commentId: row.short_id },
         },
@@ -197,7 +226,7 @@ export const create = async (config: {
   });
   if (!row) return fail(err.internal("Failed to create comment"));
 
-  return ok(mapComment(row, config.authorUserId));
+  return ok((await mapComments([row], { userId: config.authorUserId, locale: config.locale }))[0]!);
 };
 
 export const update = async (config: {
@@ -205,6 +234,9 @@ export const update = async (config: {
   noteId: string;
   commentId: string;
   authorUserId: string;
+  /** Who acted for this person: the person, or a program with all their rights. */
+  actor: activity.NotebookActivityIdentity;
+  locale?: string;
   content: string;
 }): Promise<Result<NoteComment>> => {
   const content = validateContent(config.content);
@@ -225,7 +257,7 @@ export const update = async (config: {
         AND note_id = ${config.noteId}::uuid
         AND author_user_id = ${config.authorUserId}::uuid
         AND created_at >= now() - interval '10 minutes'
-      RETURNING id, short_id, note_id, author_user_id, author_display_name, content, created_at, updated_at
+      RETURNING id, short_id, note_id, author_user_id, author_display_name, author_account_id, content, created_at, updated_at
     )
     SELECT
       updated.id,
@@ -233,6 +265,7 @@ export const update = async (config: {
       updated.note_id,
       updated.author_user_id,
       updated.author_display_name,
+      updated.author_account_id,
       author.avatar_hash AS author_avatar_hash,
       updated.content,
       updated.created_at,
@@ -245,7 +278,7 @@ export const update = async (config: {
         {
           notebookId: config.notebookId,
           noteId: config.noteId,
-          actor: { kind: "user", id: config.authorUserId },
+          actor: config.actor,
           action: "comment.updated",
           metadata: { commentId: row.short_id },
         },
@@ -257,7 +290,7 @@ export const update = async (config: {
   });
   if (!row) return fail(err.forbidden("Comments can only be edited within 10 minutes"));
 
-  return ok(mapComment(row, config.authorUserId));
+  return ok((await mapComments([row], { userId: config.authorUserId, locale: config.locale }))[0]!);
 };
 
 export const remove = async (config: {
@@ -265,6 +298,9 @@ export const remove = async (config: {
   noteId: string;
   commentId: string;
   authorUserId: string;
+  /** Who acted for this person: the person, or a program with all their rights. */
+  actor: activity.NotebookActivityIdentity;
+  locale?: string;
 }): Promise<Result<void>> => {
   if (!(await verifyNoteInNotebook(config))) return fail(err.notFound("Note"));
   const existing = await getByShortId({ shortId: config.commentId, viewerUserId: config.authorUserId });
@@ -286,7 +322,7 @@ export const remove = async (config: {
         {
           notebookId: config.notebookId,
           noteId: config.noteId,
-          actor: { kind: "user", id: config.authorUserId },
+          actor: config.actor,
           action: "comment.deleted",
           metadata: { commentId: existing.shortId },
         },

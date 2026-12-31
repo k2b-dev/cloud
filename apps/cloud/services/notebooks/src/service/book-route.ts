@@ -97,6 +97,7 @@ export const loadBookRoute = async ({
         canWrite: common.canWrite,
         userId: params.userId,
         bypassAccess: params.bypassAccess ?? false,
+        locale: params.locale,
         book: loaded.document,
       }),
     ]);

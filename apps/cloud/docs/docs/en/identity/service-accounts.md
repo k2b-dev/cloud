@@ -66,6 +66,9 @@ with the robot icon: use `isAgentServiceAccountKind(kind)` from
 `@k2b/cloud/contracts` in the browser, or `isOrganizationAccount(account)` from
 `@k2b/cloud/services` on the server.
 
+`isOwnAccountOfPerson(account)` from `@k2b/cloud/services` says whether a person gave
+the account rights of its own.
+
 Do not ask for the kind in new code, because the kinds are going away. `owner` says whose
 account it is: `{ kind: "resource", ref }` names the object of an account by its type,
 such as `inventory.item`, and its ID. See
@@ -1030,7 +1033,8 @@ settings, hours, shift templates, and page sections, listing a venue's API
 keys, and managing access in Pulse and Venue need an `admin` grant and a token
 with the `admin` scope. New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
-An API key at a resource keeps its binding to that resource. In another
+An API key at a resource keeps its binding to that resource. In Notebooks it
+also reaches the notebooks that were shared with its account. In another
 application it cannot create a resource at the top level and has no personal
 views.
 

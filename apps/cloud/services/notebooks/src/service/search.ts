@@ -2,7 +2,7 @@ import { sql } from "@k2b/cloud";
 import type { PaginationParams } from "@k2b/cloud/contracts";
 import { logger, toPgTextArray, withoutRequestSql } from "@k2b/cloud/services";
 import { coverOf } from "../lib/note-appearance";
-import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
+import { buildNotebookVisibleAccessCondition } from "./access";
 import type { Note } from "./notes";
 
 export type SearchFilters = {
@@ -265,24 +265,18 @@ export const searchInNotebook = async (params: {
 export const searchAcross = async (params: {
   userId: string | null;
   serviceAccountId?: string | null;
-  boundNotebookId?: string | null;
   notebookId?: string;
   shortIds?: string[];
   filters: SearchFilters;
   pagination: PaginationParams;
 }): Promise<{ hits: SearchHit[]; total: number }> => {
-  if (!(await mayReadAcrossNotebooks(params))) return { hits: [], total: 0 };
-  if (params.boundNotebookId && params.notebookId && params.boundNotebookId !== params.notebookId) {
-    return { hits: [], total: 0 };
-  }
   const principalMatch = buildNotebookVisibleAccessCondition({
     userId: params.userId,
     serviceAccountId: params.serviceAccountId,
   });
-  const notebookId = params.notebookId ?? params.boundNotebookId ?? undefined;
+  const { notebookId } = params;
   return searchWithCondition({
     ...params,
-    notebookId,
     condition: sql`
       ${notebookId ? sql`n.notebook_id = ${notebookId}::uuid` : sql`true`}
       AND ${params.shortIds ? sql`n.short_id = ANY(${toPgTextArray(params.shortIds)}::text[])` : sql`true`}
