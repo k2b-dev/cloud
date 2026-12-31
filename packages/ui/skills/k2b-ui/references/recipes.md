@@ -576,6 +576,20 @@ open row in the app's hands, so it can stand in the address.
   places, positions, a short history. A whole record opens as its own page.
 - Rows without details leave out their chevron with `when(row)`.
 
+## table-signs.tsx: signs before the words of a column
+
+![payments with signs at 1440 px](../images/table-signs-1440.png)
+![payments with signs at 390 px](../images/table-signs-390.png)
+
+A column with `icon` leads its words with a sign of 16 px, then 6 px, then the word.
+Each way of payment has one. Among the states only "Paid" and "Overdue" have one.
+
+- Not every state needs a sign, only one that helps to find the row.
+- All words of a column start on one line: a row without a sign keeps the
+  place. A sign never replaces the word, and a cell without words shows none.
+- The word carries the tone (`Text tone` or `Chip status`); the sign takes it.
+- On the phone the app gives the sign with `Text icon` in its own lines.
+
 ## table-without-head.tsx: a short table without its head
 
 ![positions without column heads at 1440 px](../images/table-without-head-1440.png)

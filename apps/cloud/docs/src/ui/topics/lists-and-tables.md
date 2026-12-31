@@ -103,6 +103,16 @@ The four items in a quote show quantities with their units and a calculated tota
 
 <Example recipe="table-without-head" height="440" default="Line items" />
 
+## Signs before a word
+
+A column with `icon` leads its words with a small sign: the way of each payment, or a state. The column is asked for each row and answers with a Tabler icon name or nothing. Every row of the column keeps the sign's place, so all words start on one line, and the head starts where the signs stand. The sign is quiet and takes the tone of a toned `Text` or `Chip`. A screen reader hears the word alone, so the word says what the sign shows.
+
+Not every state needs a sign, only one that helps to find the row. In the phone form the app draws the lines, so it gives the sign there with `Text icon`, where a row without one leaves no gap.
+
+`Select` options show the same sign with their `icon`. `Choice` and the filters of a list query show words only.
+
+<Example recipe="table-signs" height="440" default="Payments" />
+
 ## List or table?
 
 ### List

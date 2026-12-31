@@ -1570,6 +1570,16 @@ const cellText = (value: CellValue): string => {
 };
 
 /**
+ * Whether a cell shows any words: nothing, a boolean, blank text or a list of only these does not. An element counts as
+ * words, as its content is unknown here.
+ */
+const hasWords = (value: CellValue): boolean => {
+  const shows = (part: unknown): boolean =>
+    typeof part === "string" ? part.trim() !== "" : Array.isArray(part) ? part.some(shows) : part != null && typeof part !== "boolean";
+  return value !== null && typeof value === "object" && "lines" in value ? shows(value.lines[0]) : shows(value);
+};
+
+/**
  * The words of a text for comparing names: composed alike (NFC, so "José" typed either way is one word), split at
  * whatever is no letter, mark or digit (spaces of any kind, punctuation), and lowered without a locale, so the server
  * and every browser lower alike.
@@ -1600,17 +1610,6 @@ export type Column<T> = {
   cell: (row: T) => CellValue;
   /** Numbers and amounts stand at the end, in tabular figures that line up; other columns keep proportional ones. */
   align?: "start" | "end";
-  /**
-   * The cell leads with the thing's mark: a base's symbol in 24 px, a file's thumbnail or type in 32 (with them every
-   * mark of the table), rule: each thing its mark.
-   */
-  mark?: (row: T) => MarkProps;
-  /**
-   * The cell leads with a person, such as the owner. Where the cell's words hold the name, the avatar is decoration;
-   * where they do not (only a time, such as who changed a file and when), the avatar carries the name for assistive
-   * technology. A row without one leads with nothing.
-   */
-  avatar?: (row: T) => Person | undefined;
   /**
    * A column that people can make wider or narrower: its minimum and default in px; `{ fixed }`: one width, no line to
    * drag. The column is exactly that wide; cut text never widens it. Without a width it is 184 px wide, and narrower
@@ -1645,17 +1644,46 @@ export type Column<T> = {
   filter?: string;
 } & (
   | {
-      /** One field of a keyed row. Give this column a stable id. */
-      id: string;
-      editor: TableEditor<T>;
-      readOnlyReason?: never;
+      /**
+       * The cell leads with the thing's mark: a base's symbol in 24 px, a file's thumbnail or type in 32 (with them
+       * every mark of the table), rule: each thing its mark.
+       */
+      mark?: (row: T) => MarkProps;
+      /**
+       * The cell leads with a person, such as the owner. Where the cell's words hold the name, the avatar is
+       * decoration; where they do not (only a time, such as who changed a file and when), the avatar carries the name
+       * for assistive technology. A row without one leads with nothing.
+       */
+      avatar?: (row: T) => Person | undefined;
+      icon?: never;
     }
-  // Keep the named read branch free of an editor key for contextual typing of number callbacks.
-  | (({ id: string } | { id?: never; editor?: never }) & {
-      /** Why this entire column is read only, for example a computed value. The explanation appears once in its head. */
-      readOnlyReason?: string;
-    })
-);
+  | {
+      /**
+       * A small sign before the cell's word, such as the way of a payment: a Tabler icon name without the `ti-`
+       * prefix, or `undefined` for a row without one. The sign is quiet and takes the tone of a toned `Text` or `Chip`
+       * in the cell. It is decoration, so the word says the same; a cell without words shows none. Every row of the
+       * column keeps the sign's place, so all words start on one line. The head starts where the signs stand. Not
+       * together with `mark` or `avatar`. The phone form draws the app's own lines: give the sign there with
+       * `Text icon`, where a row without one leaves no gap.
+       */
+      icon?: (row: T) => string | undefined;
+      mark?: never;
+      avatar?: never;
+    }
+) &
+  (
+    | {
+        /** One field of a keyed row. Give this column a stable id. */
+        id: string;
+        editor: TableEditor<T>;
+        readOnlyReason?: never;
+      }
+    // Keep the named read branch free of an editor key for contextual typing of number callbacks.
+    | (({ id: string } | { id?: never; editor?: never }) & {
+        /** Why this entire column is read only, for example a computed value. The explanation appears once in its head. */
+        readOnlyReason?: string;
+      })
+  );
 
 /** Where pressing a column head leads: the address of the rows sorted by it, or a deed that sorts them in place. */
 export type SortTarget = {
@@ -3270,7 +3298,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     inTree = false,
     nameId?: () => string | undefined,
   ) => {
-    const lines = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
+    // the sign before the word; its column keeps its place also where a row has none
+    const sign = column.icon && createMemo(() => (hasWords(value()) ? column.icon?.(row()) : undefined));
+    const lines = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined, sign);
     if (!column.mark && !column.avatar) return lines;
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
     const mark = createMemo(() => column.mark?.(row()));
@@ -3300,6 +3330,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     inTree = false,
     nameId?: () => string | undefined,
     deeds?: string,
+    sign?: () => string | undefined,
   ) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
     const line = (content: () => JSX.Element, second = false) => {
@@ -3311,7 +3342,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           data-second={second ? "" : undefined}
           // the first column names the row, in every table and whatever its rows do
           data-name={!second && column === columns()[0] ? "" : undefined}
+          data-cell-sign={column.icon ? "" : undefined}
         >
+          {!second && sign ? (
+            <Show when={sign()}>
+              {(name) => (
+                <span class="k2-cell-sign">
+                  <Icon name={name()} />
+                </span>
+              )}
+            </Show>
+          ) : null}
           {content()}
         </span>
       );
@@ -3372,11 +3413,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             data-sticky={firstSticky(columnIndex())}
             style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
           >
-            <span class="k2-cell-line">
+            <span class="k2-cell-line" data-cell-sign={column.icon ? "" : undefined}>
               <span class="k2-skel" />
             </span>
             <Show when={lines() === "2"}>
-              <span class="k2-cell-line" data-second="">
+              <span class="k2-cell-line" data-second="" data-cell-sign={column.icon ? "" : undefined}>
                 <span class="k2-skel" />
               </span>
             </Show>
