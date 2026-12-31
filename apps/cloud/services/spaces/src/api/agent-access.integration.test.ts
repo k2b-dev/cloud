@@ -6,6 +6,7 @@ import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
 import { databaseSuite, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { app } from "../config";
@@ -58,7 +59,7 @@ const apiAs = async (account: { id: string }, scopes: string[]) => {
 };
 
 suite("Spaces REST access for standalone agents", () => {
-  test("an agent works only inside its direct grant and within its scopes; resource-bound keys stay bound", async () => {
+  test("an agent and the key of a Space work only inside their direct access and within the limits of their sign-in", async () => {
     const suffix = crypto.randomUUID().slice(0, 8);
     const spaces = await sql<{ id: string; short_id: string }[]>`
       INSERT INTO spaces.spaces (short_id, name) VALUES (${newShortId()}, ${`Agent granted ${suffix}`}), (${newShortId()}, ${`Agent other ${suffix}`})
@@ -131,26 +132,41 @@ suite("Spaces REST access for standalone agents", () => {
       expect((await denied(`${itemPath}/comments`, { method: "POST", body: { content: "Denied" } })).status).toBe(403);
       expect((await denied(`${itemPath}/claim`, { method: "POST", body: { claimId: crypto.randomUUID() } })).status).toBe(403);
 
-      // A resource-bound key keeps seeing only its bound Space, even with a grant elsewhere, and still cannot comment.
-      const boundCall = await apiAs(bound, ["read"]);
-      expect(((await (await boundCall("/")).json()) as { id: string }[]).map((space) => space.id)).toEqual([granted.short_id]);
-      expect((await boundCall(`/${other.short_id}`)).status).toBe(403);
+      // The account of a Space reaches what is shared with it, and creates no Space, like the agent.
+      const boundCall = await apiAs(bound, ["spaces:read"]);
+      const listedSpaces = async () => ((await (await boundCall("/")).json()) as { id: string }[]).map((space) => space.id).toSorted();
+      expect(await listedSpaces()).toEqual([granted.short_id, other.short_id].toSorted());
       const boundManager = await apiAs(bound, ["admin"]);
       const otherAccessPath = `/${other.short_id}/access`;
-      expect((await boundManager(otherAccessPath)).status).toBe(403);
-      expect(
-        (await boundManager(otherAccessPath, { method: "POST", body: { principal: { type: "authenticated" }, permission: "read" } }))
-          .status,
-      ).toBe(403);
-      expect(
-        (await boundManager(`${otherAccessPath}/${otherBoundAccessId}`, { method: "PATCH", body: { permission: "read" } })).status,
-      ).toBe(403);
-      expect((await boundManager(`${otherAccessPath}/${otherBoundAccessId}`, { method: "DELETE" })).status).toBe(403);
+      const share = { principal: { type: "authenticated" }, permission: "read" };
+      expect((await boundCall(otherAccessPath)).status).toBe(403);
+      expect((await boundManager(otherAccessPath)).status).toBe(200);
+      for (const account of [boundManager, call]) {
+        expect((await account("/", { method: "POST", body: { name: "New Space", color: "#6366f1" } })).status).toBe(403);
+      }
 
-      expect(
-        (await (await apiAs(bound, ["read", "write"]))(`${itemPath}/comments`, { method: "POST", body: { content: "No" } })).status,
-      ).toBe(403);
+      // Without its entry it sees nothing of that Space and cannot share it.
+      await sql`DELETE FROM auth.access WHERE id = ${otherBoundAccessId}::uuid`;
+      expect(await listedSpaces()).toEqual([granted.short_id]);
+      expect((await boundCall(`/${other.short_id}`)).status).toBe(403);
+      expect((await boundManager(otherAccessPath)).status).toBe(403);
+      expect((await boundManager(otherAccessPath, { method: "POST", body: share })).status).toBe(403);
+
+      // With "Edit" it comments under its own name. A sign-in that only reads cannot, and one that writes cannot delete the Space.
+      expect((await boundCall(`${itemPath}/comments`, { method: "POST", body: { content: "No" } })).status).toBe(403);
+      const boundWriter = await apiAs(bound, ["read", "write"]);
+      const remark = await boundWriter(`${itemPath}/comments`, { method: "POST", body: { content: "Done." } });
+      expect(remark.status).toBe(200);
+      expect(await remark.json()).toMatchObject({ userId: null, userName: bound.name, content: "Done." });
+      await sql`UPDATE auth.access SET permission = 'admin' WHERE service_account_id = ${bound.id}::uuid`;
+      expect((await boundWriter(`/${granted.short_id}`, { method: "DELETE" })).status).toBe(403);
+      // Only Spaces itself may end the accounts of a Space.
+      clearProcessApplicationId();
+      bindProcessApplicationId("spaces");
+      expect((await boundManager(`/${granted.short_id}`, { method: "DELETE" })).status).toBe(200);
     } finally {
+      clearProcessApplicationId();
+      bindProcessApplicationId("core");
       await sql`DELETE FROM spaces.spaces WHERE id IN (${granted.id}::uuid, ${other.id}::uuid)`;
       for (const id of accountIds) {
         await sql`DELETE FROM auth.service_account_credentials WHERE service_account_id = ${id}::uuid`;

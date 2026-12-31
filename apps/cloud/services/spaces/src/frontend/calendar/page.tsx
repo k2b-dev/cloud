@@ -42,7 +42,7 @@ export default ssr<AuthContext>(async (c) => {
   const dateConfig = getDateConfig(c);
   const route = drawnCloudCalendarRoute(parseCloudCalendarRoute(new URL(c.req.url), dateConfig));
   const range = viewWindow(route.view, route.date, dateConfig);
-  const sidebarPromise = loadSpacesSidebar({ userId: user.id, cookieHeader: c.req.header("Cookie"), dateConfig });
+  const sidebarPromise = loadSpacesSidebar({ reader: { kind: "user", id: user.id }, cookieHeader: c.req.header("Cookie"), dateConfig });
 
   let sources: CalendarSourceView[] | null = null;
   try {

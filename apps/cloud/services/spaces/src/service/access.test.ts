@@ -57,7 +57,7 @@ test("resource service-account collections fail closed without a valid space bin
   }
 });
 
-databaseTest("Space pages filter and paginate in SQL while enforcing resource bindings", async () => {
+databaseTest("Space pages filter and paginate in SQL and follow the access entries", async () => {
   const suffix = crypto.randomUUID();
   const [user] = await sql<{ id: string }[]>`
     INSERT INTO auth.users (uid, provider, profile, display_name, mail)
@@ -115,12 +115,11 @@ databaseTest("Space pages filter and paginate in SQL while enforcing resource bi
     });
     expect(writable.items.map((entry) => entry.id)).toEqual([createdSpaces[1]!.id]);
 
-    const bound = await listSpacesPage({
+    const keySpaces = await listSpacesPage({
       subject: { type: "service_account", serviceAccountId: serviceAccount!.id },
-      boundSpaceId: createdSpaces[0]!.id,
       pagination: { page: 1, perPage: 10 },
     });
-    expect(bound.items.map((entry) => entry.id)).toEqual([createdSpaces[0]!.id]);
+    expect(keySpaces.items.map((entry) => entry.id)).toEqual(createdSpaces.map((space) => space.id));
     const ids = createdSpaces.map((space) => space.id);
     const meter = await meterSql();
     try {
@@ -135,8 +134,8 @@ databaseTest("Space pages filter and paginate in SQL while enforcing resource bi
       });
       expect(statements).toHaveLength(1);
       const key = createPermissionContext(testAuthority({ type: "service_account", serviceAccountId: serviceAccount!.id }, ids[0]!));
-      expect((await key.require(spaceRule, bound.items[0]!.id, "admin")).ok).toBe(true);
-      expect((await key.require(spaceRule, ids[1]!, "read")).ok).toBe(false);
+      expect((await key.require(spaceRule, ids[0]!, "admin")).ok).toBe(true);
+      expect((await key.require(spaceRule, ids[1]!, "admin")).ok).toBe(true);
     } finally {
       await meter.close();
     }

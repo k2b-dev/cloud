@@ -320,8 +320,14 @@ A manager can grant View/Edit to a person, group, or service account under
 **Space settings → Access → Edit access**. Manage access and an `admin`
 credential scope are both required to change sharing. A read/write scope cannot
 manage it. Grant another manager before removing the last one (`LAST_MANAGER`,
-409). A Space resource API key remains bound to that Space, and creating it
-requires a user-backed identity.
+409). Creating an API key of a Space requires a person or a personal API key.
+
+The access of a Space decides for every service account, also for the API key of
+another Space. With Edit, a service account claims tasks, comments, and reacts
+under its own name. Only people and their personal API keys create Spaces. If a
+Space is public, every service account can read it, and only an account with
+Edit there can change it. A service account that belongs to a person, with
+rights of its own, rests while this person does not manage the Space.
 
 ### Code access to a Space
 
@@ -349,7 +355,8 @@ cld --profile work spaces done Item01 --claim-id "$claim_id" --from result.md --
 
 Replace the example IDs and commit hash. Prepare `handoff.md` and `result.md` with your notes. Retain that claim ID for retries,
 progress, completion, and release. Claims do not expire and are not locks on
-ordinary edits. A competing claim conflicts even under the same account.
+ordinary edits. A competing claim conflicts even under the same account. You and
+your personal API keys share a claim, so either of you can go on with its ID.
 When stopping, use `cld --profile work spaces release Item01 --claim-id "$claim_id"`.
 An ended claim returns 409. Read the current work before acting.
 

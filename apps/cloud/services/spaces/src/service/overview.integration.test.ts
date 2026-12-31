@@ -36,7 +36,7 @@ testFor("database")("selected overview views preserve counts, filters and access
       VALUES (${user!.id}::uuid, 'read') RETURNING id`;
     accessId = access!.id;
     await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${spaceIds[0]!}::uuid, ${accessId}::uuid)`;
-    const params = { userId: user!.id, dateConfig: { locale: "en", timeZone: "UTC" } };
+    const params = { reader: { kind: "user" as const, id: user!.id }, dateConfig: { locale: "en", timeZone: "UTC" } };
     const full = await dashboardSnapshot({ ...params, todoLimit: 30 });
     for (const view of ["mine", "today", "upcoming"] as const) {
       const selected = await loadOverviewWork({ ...params, view });
@@ -134,7 +134,7 @@ testFor("database")("every view counts exactly the rows it pages through", async
       await sql`INSERT INTO spaces.items (short_id, space_id, column_id, title, starts_at, ends_at)
         VALUES (${newShortId()}, ${space!.id}::uuid, ${open!.id}::uuid, ${`Today fixture ${index}`}, ${at(9)}::timestamptz, ${at(10)}::timestamptz)`;
     await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${access!.id}::uuid)`;
-    const params = { userId: user!.id, dateConfig: { locale: "en", timeZone: "UTC" } };
+    const params = { reader: { kind: "user" as const, id: user!.id }, dateConfig: { locale: "en", timeZone: "UTC" } };
     const paged = async (view: "mine" | "today" | "upcoming") => {
       const first = await loadOverviewWork({ ...params, view, day: { now: new Date(at(12)) } });
       if (view === "today") expect(first.items[0]).toMatchObject({ title: "Whole day", allDay: true });
@@ -184,7 +184,7 @@ testFor("database")("each overview view reads a pinned number of statements", as
       VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Metered fixture', CURRENT_TIMESTAMP) RETURNING id`;
     await sql`INSERT INTO spaces.item_assignees (item_id, user_id) VALUES (${item!.id}::uuid, ${user!.id}::uuid)`;
     await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${access!.id}::uuid)`;
-    const params = { userId: user!.id, dateConfig: { locale: "en", timeZone: "UTC" } };
+    const params = { reader: { kind: "user" as const, id: user!.id }, dateConfig: { locale: "en", timeZone: "UTC" } };
     const cost: Record<string, number> = {};
     for (const view of ["mine", "today", "upcoming"] as const) {
       cost[view] = (await meter.during(() => loadOverviewWork({ ...params, view }))).length;
@@ -246,7 +246,7 @@ testFor("database")("For me on the web lists and counts assigned events; the PWA
           CURRENT_TIMESTAMP - INTERVAL '3 days', CURRENT_TIMESTAMP - INTERVAL '3 days' + INTERVAL '1 hour')
       RETURNING id`;
     for (const item of items) await sql`INSERT INTO spaces.item_assignees (item_id, user_id) VALUES (${item.id}::uuid, ${user!.id}::uuid)`;
-    const params = { userId: user!.id, dateConfig: { locale: "en", timeZone: "UTC" } };
+    const params = { reader: { kind: "user" as const, id: user!.id }, dateConfig: { locale: "en", timeZone: "UTC" } };
     const web = await loadOverviewWork({ ...params, view: "mine", kinds: "work" });
     expect(web.items.map((item) => item.title).sort()).toEqual(["Kinds event", "Kinds task"]);
     expect(web.counts.mine).toBe(2);
@@ -293,7 +293,12 @@ testFor("database")("a work row names the claim it saw: the reader's own by its 
     const theirs = items[1]!;
     await sql`INSERT INTO spaces.task_work (item_id, claim) VALUES (${mine.id}::uuid, ${claim(own, reader.id)}::jsonb),
       (${theirs.id}::uuid, ${claim(other, holder.id)}::jsonb)`;
-    const work = await loadOverviewWork({ userId: reader.id, view: "mine", kinds: "work", dateConfig: { locale: "en", timeZone: "UTC" } });
+    const work = await loadOverviewWork({
+      reader: { kind: "user", id: reader.id },
+      view: "mine",
+      kinds: "work",
+      dateConfig: { locale: "en", timeZone: "UTC" },
+    });
     const byTitle = Object.fromEntries(work.items.map((item) => [item.title, item.claimed]));
     expect(byTitle).toEqual({ Mine: { id: own }, Theirs: { id: other, by: "Claim holder" }, "Nobody on it": undefined });
   } finally {

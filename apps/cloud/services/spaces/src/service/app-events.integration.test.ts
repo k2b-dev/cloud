@@ -313,6 +313,7 @@ suite("Spaces declared resource event producers", () => {
       requestId: crypto.randomUUID(),
       itemId: item.id,
       author: { kind: "user" as const, id: userIds[0]! },
+      reader: { kind: "user" as const, id: userIds[0]! },
       content: "Private comment",
     };
     expect((await comments.create(input)).ok).toBe(true);

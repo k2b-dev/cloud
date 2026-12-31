@@ -36,16 +36,19 @@ suite("Spaces comment pagination", () => {
         VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Review policy', 1024)
         RETURNING id
       `;
+      const self = { kind: "user" as const, id: user!.id };
+      const other = { kind: "user" as const, id: otherUser!.id };
       const input = {
         requestId: crypto.randomUUID(),
         itemId: item!.id,
-        author: { kind: "user" as const, id: user!.id },
+        author: self,
+        reader: self,
         content: "Initial context",
       };
       const [created, retry] = await Promise.all([createComment(input), createComment(input)]);
       expect(created.ok && retry.ok && created.data.id === retry.data.id).toBe(true);
       expect(await createComment({ ...input, content: "Different request" })).toMatchObject({ ok: false, status: 409 });
-      expect(await createComment({ ...input, author: { kind: "user", id: otherUser!.id } })).toMatchObject({ ok: false, status: 409 });
+      expect(await createComment({ ...input, author: other, reader: other })).toMatchObject({ ok: false, status: 409 });
       expect(created).toMatchObject({ ok: true, data: { canEdit: true, canDelete: true } });
       if (!created.ok) return;
       // Nothing publishes in this process, so the update waits in the outbox, written with the comment.
@@ -54,30 +57,33 @@ suite("Spaces comment pagination", () => {
       `;
       expect(pending.map((row) => row.payload.d)).toEqual([{ type: "item.updated", itemId: expect.any(String) }]);
 
-      const otherView = await list({ itemId: item!.id, viewerUserId: otherUser!.id });
+      const otherView = await list({ itemId: item!.id, reader: other });
       expect(otherView.items[0]).toMatchObject({ canEdit: false, canDelete: false });
-      expect(await updateComment({ id: created.data.id, content: "Overwrite", userId: otherUser!.id })).toMatchObject({
+      expect(await updateComment({ id: created.data.id, content: "Overwrite", author: other, reader: other })).toMatchObject({
         ok: false,
         status: 403,
       });
-      expect(await updateComment({ id: created.data.id, content: "Corrected context", userId: user!.id })).toMatchObject({ ok: true });
+      expect(await updateComment({ id: created.data.id, content: "Corrected context", author: self, reader: self })).toMatchObject({
+        ok: true,
+      });
 
       await sql`
         UPDATE spaces.comments
         SET created_at = now() - interval '11 minutes'
         WHERE id = ${created.data.id}::uuid
       `;
-      const expiredView = await list({ itemId: item!.id, viewerUserId: user!.id });
+      const expiredView = await list({ itemId: item!.id, reader: self });
       expect(expiredView.items[0]).toMatchObject({ canEdit: false, canDelete: false });
-      expect(await updateComment({ id: created.data.id, content: "Too late", userId: user!.id })).toMatchObject({
+      expect(await updateComment({ id: created.data.id, content: "Too late", author: self, reader: self })).toMatchObject({
         ok: false,
         status: 403,
       });
-      expect(await removeComment({ id: created.data.id, userId: user!.id })).toMatchObject({ ok: false, status: 403 });
+      expect(await removeComment({ id: created.data.id, author: self, reader: self })).toMatchObject({ ok: false, status: 403 });
 
-      const removable = await createComment({ itemId: item!.id, author: { kind: "user", id: user!.id }, content: "Remove promptly" });
+      const removable = await createComment({ itemId: item!.id, author: self, reader: self, content: "Remove promptly" });
       expect(removable.ok).toBe(true);
-      if (removable.ok) expect(await removeComment({ id: removable.data.id, userId: user!.id })).toEqual({ ok: true, data: undefined });
+      if (removable.ok)
+        expect(await removeComment({ id: removable.data.id, author: self, reader: self })).toEqual({ ok: true, data: undefined });
     } finally {
       await sql`DELETE FROM events.outbox WHERE app_id = 'spaces' AND ordering_key = ${space!.id}`;
       await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;

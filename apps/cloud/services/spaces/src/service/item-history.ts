@@ -1,8 +1,9 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import type { AccessSubject, RequestAuthority } from "@k2b/cloud/server";
-import { assigneeNames, list, type SpaceActivityEvent, type SpaceActivityIdentity } from "./activity";
+import { assigneeNames, list, type SpaceActivityEvent } from "./activity";
 import { presentActivityOrigins } from "./activity-origins";
 import { itemActivityRow } from "./activity-timeline";
+import { readerOf } from "./people";
 
 export type ItemHistoryEntry = { event: Omit<SpaceActivityEvent, "changes">; row: ReturnType<typeof itemActivityRow> };
 
@@ -27,17 +28,21 @@ export const readItemHistory = async (params: {
     cursor: params.cursor,
     limit: params.limit,
     changes: true,
+    locale,
   });
   const [origins, names] = await Promise.all([
     presentActivityOrigins(page.items, params.authority, params.caller, locale),
-    assigneeNames(page.items),
+    assigneeNames(page.items, locale),
   ]);
-  const assigneeId = subject.type === "user" ? subject.userId : subject.serviceAccountId;
-  const viewer: SpaceActivityIdentity = { kind: subject.type === "user" ? "user" : "service_account", id: assigneeId };
+  // "You" is what the person did by hand or the account itself; a program of the person appears with its name.
+  const viewer = readerOf(subject);
   return {
     entries: page.items.map(({ changes, ...event }) => ({
       event,
-      row: itemActivityRow({ ...event, changes }, { names, viewer, assigneeId, locale, timeZone, origin: origins.get(event.id) }),
+      row: itemActivityRow(
+        { ...event, changes },
+        { names, viewer, assigneeId: viewer.id, locale, timeZone, origin: origins.get(event.id) },
+      ),
     })),
     nextCursor: page.nextCursor,
   };

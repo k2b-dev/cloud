@@ -467,7 +467,8 @@ covers:
 - drafts and comments in Mail, the lock on a draft, sent messages that count as
   their own, and the events that concern them
 - comments on notes
-- claimed tasks in Spaces
+- in Spaces: "My tasks", tasks that one of them took over, comments, and reactions. A task
+  that a personal key takes over is assigned to its person
 - a running SQL query in Pulse, which any of them can cancel
 
 The history still names who acted: the person or the key. An account with rights
@@ -481,8 +482,6 @@ Some things do not follow this rule yet:
 
 - Undo of a move in Mail works across the keys of a person. The browser and the
   keys cannot undo each other's moves.
-- In Spaces, the browser asks before a person goes on with a task that their key
-  claimed, and a person cannot edit a comment that their key wrote.
 - A repeated request that saves an alert rule in Pulse is found across the keys,
   but not between the browser and a key.
 - Only the key that confirmed a permanent removal in Grids can retry it. Only the
@@ -973,8 +972,11 @@ Two limits apply to every request, and the lower one wins:
 Scopes never add access to an existing resource, and there is no resource
 binding to widen or narrow. [Choose the credential](#choose-the-credential) lists
 the actions that need no grant.
-In Spaces an account of the organization lists the Spaces it was granted, reads and changes items,
-claims tasks, reports progress, and comments under its own name. In Notebooks
+In Spaces every account with rights of its own, such as one of the organization or an API
+key at a Space, lists the Spaces that are shared with it and those that are public. With
+`write` it changes items, takes over tasks, reports progress, comments, and reacts under
+its own name. It has its own "My tasks", and it can edit and delete its own comments for
+10 minutes, like a person. In Notebooks
 it lists its notebooks, reads notes, and writes notes with a `write` grant. In
 Contacts it lists, searches, and resolves its contact books and contacts, and
 creates or changes contacts with a `write` grant. In Mail it lists and works in
@@ -994,8 +996,7 @@ cannot create bases. In Venue it lists its venues and reads
 their dashboards.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
 person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, managing Pulse source tokens, personal
-views such as favorites and the Spaces work overview, editing or deleting
-comments (and, in Notebooks, writing comments), writing contact notes, and
+views such as favorites, writing comments in Notebooks, writing contact notes, and
 signing up for or cancelling Venue shifts. Managing access in Spaces, Notebooks, and Contacts follows the admin grant
 and credential scope, also for service accounts. Listing
 API keys stays user-only in those applications.

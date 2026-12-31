@@ -182,8 +182,9 @@ and that a reader cannot.
 ### Upgrade Spaces user claims and assignments
 
 Spaces now assigns a person when they claim a task. On each start, an
-idempotent backfill adds missing assignee rows for active user claims. It skips
-claims whose user was deleted and service-account claims. No configuration is
+idempotent backfill adds missing assignee rows for active claims. A claim of a
+program with all rights of a person assigns this person. It skips completed
+tasks and claims whose user or account was deleted. No configuration is
 required. The backfill logs only when it adds rows.
 
 Assignee replacements that remove an active user claim holder now return

@@ -16,7 +16,7 @@ import { spacesService } from "./service";
 import { spacesPublicResources } from "./service/public-resources";
 import { isTaskOverdue } from "./task-overdue";
 
-type WorkContext = { subject: AccessSubject; boundSpaceId?: string | null; spaceId?: string; dateConfig?: DateContext };
+type WorkContext = { subject: AccessSubject; spaceId?: string; dateConfig?: DateContext };
 const page = (offset: number, count: number, limit: number) => capabilityPage(count > limit ? encodeWorkCursor(offset + limit) : undefined);
 
 export const boundedWorkPage = <T>(data: T[], offset: number, remaining: number) => {
@@ -73,7 +73,6 @@ export const runEventAgenda = async (input: z.infer<typeof EventAgendaInputSchem
         to: input.to,
         assignedTo: input.assignedTo,
         spaceId: context.spaceId,
-        boundSpaceId: context.boundSpaceId,
         subject: context.subject,
         dateConfig: context.dateConfig,
       }),

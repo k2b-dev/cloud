@@ -18,6 +18,7 @@ import * as itemResourceReferences from "./item-resource-references";
 import * as itemTemplates from "./item-templates";
 import * as items from "./items";
 import { resolveLinkPreviews } from "./link-previews";
+import type { SpaceReader } from "./people";
 import type { ReactionViewer } from "./reactions";
 import * as reactions from "./reactions";
 import * as spaces from "./spaces";
@@ -54,14 +55,12 @@ export const spacesService = {
     listWithPermission: spaces.listPage,
     list: async (config: {
       subject: AccessSubject;
-      boundSpaceId?: string | null;
       requiredLevel?: "read" | "write" | "admin";
       pagination?: PageParams;
       filter?: { query?: string };
     }): Promise<Paginated<Space>> => {
       const items = await spaces.list({
         subject: config.subject,
-        boundSpaceId: config.boundSpaceId,
         requiredLevel: config.requiredLevel,
       });
 
@@ -247,19 +246,20 @@ export const spacesService = {
     list: async (config: {
       itemId: string;
       recurrenceId?: string | null;
-      viewerUserId?: string | null;
+      reader?: SpaceReader;
       pagination?: PageParams;
       filter?: { query?: string };
     }): Promise<Paginated<SpaceComment>> => {
       return comments.list({
         itemId: config.itemId,
         recurrenceId: config.recurrenceId,
-        viewerUserId: config.viewerUserId,
+        reader: config.reader,
         pagination: config.pagination,
         query: config.filter?.query,
       });
     },
     get: comments.get,
+    isOwn: comments.isOwn,
     create: comments.create,
     update: comments.update,
     remove: comments.remove,

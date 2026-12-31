@@ -4,14 +4,15 @@ import { audit, decryptSecret, encryptSecret, escapeLikePattern, logger, toPgTex
 import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import type { CreateSpace, MutationResult, Space, SpaceDetail, UpdateSpace } from "@/contracts";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
-import { spaceObject } from "../permissions";
-import { buildSpacePermission, buildSpacePrincipalCondition, grantSpaceAccess, mayReadAcrossSpaces } from "./access";
+import { spaceObjects } from "../permissions";
+import { buildSpacePermission, buildSpacePrincipalCondition, grantSpaceAccess } from "./access";
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
 import { listVirtual as listVirtualColumns } from "./columns";
 import { list as listItemTemplates } from "./item-templates";
 import { publishSpaceChange, spacesLive } from "./live";
 import { spacesMessages } from "./messages";
+import { nameAccounts } from "./people";
 import { rank } from "./rank";
 
 // ==========================
@@ -115,17 +116,13 @@ const starterColumns = (starter: NonNullable<CreateSpace["starter"]>, locale?: s
  */
 export const list = async (params: {
   subject: AccessSubject;
-  boundSpaceId?: string | null;
   requiredLevel?: PermissionLevel;
   query?: string;
   shortIds?: string[];
   limit?: number;
 }): Promise<Space[]> => {
-  if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return [];
   const principalMatch = buildSpacePrincipalCondition(params.subject);
   const level = buildSpacePermission(params.subject);
-  const bindingMatch =
-    params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   const permissionMatch =
     params.requiredLevel === "admin"
       ? sql`${level} = 'admin'::auth.permission_level`
@@ -143,7 +140,6 @@ export const list = async (params: {
     LEFT JOIN auth.access a ON sa.access_id = a.id
     WHERE ${permissionMatch}
       AND ${principalMatch}
-      AND ${bindingMatch}
       AND ${requested}
       AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
     ORDER BY s.name
@@ -155,7 +151,6 @@ export const list = async (params: {
 /** List an actor's accessible Spaces with effective permission and SQL-side filtering/pagination. */
 export const listPage = async (params: {
   subject: AccessSubject;
-  boundSpaceId?: string | null;
   requiredLevel?: PermissionLevel;
   query?: string;
   shortIds?: string[];
@@ -163,12 +158,9 @@ export const listPage = async (params: {
 }): Promise<Paginated<SpaceWithPermission>> => {
   const { page, perPage, offset: pageOffset } = paginate(params.pagination);
   const offset = params.pagination?.offset ?? pageOffset;
-  if (!(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) return { items: [], page, perPage, total: 0, hasNext: false };
 
   const principalMatch = buildSpacePrincipalCondition(params.subject);
   const level = buildSpacePermission(params.subject);
-  const bindingMatch =
-    params.subject.type === "service_account" && params.boundSpaceId ? sql`s.id = ${params.boundSpaceId}::uuid` : sql`true`;
   const permissionMatch =
     params.requiredLevel === "admin"
       ? sql`${level} = 'admin'::auth.permission_level`
@@ -186,7 +178,6 @@ export const listPage = async (params: {
     JOIN auth.access a ON sa.access_id = a.id
     WHERE ${permissionMatch}
       AND ${principalMatch}
-      AND ${bindingMatch}
       AND ${requested}
       AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
   `;
@@ -209,7 +200,6 @@ export const listPage = async (params: {
     JOIN auth.access a ON sa.access_id = a.id
     WHERE ${permissionMatch}
       AND ${principalMatch}
-      AND ${bindingMatch}
       AND ${requested}
       AND (${pattern}::text IS NULL OR s.name ILIKE ${pattern} OR s.description ILIKE ${pattern})
     GROUP BY s.id, s.name, s.description, s.color, s.ical_token, s.created_at, s.updated_at
@@ -442,34 +432,29 @@ export type SpaceAdminWriter = {
 const ADMIN_WRITERS = 6;
 
 /** Who changed a Space in the administration's window, most changes first: one statement, at most six. */
-export const adminWriters = async (params: { spaceId: string; now?: Date }): Promise<SpaceAdminWriter[]> => {
+export const adminWriters = async (params: { spaceId: string; now?: Date; locale?: string }): Promise<SpaceAdminWriter[]> => {
   const now = params.now ?? new Date();
-  const rows = await sql<
-    { kind: SpaceAdminWriter["kind"]; id: string; name: string; avatar_hash: string | null; changes: number; last_at: Date }[]
-  >`
+  const rows = await sql<{ kind: SpaceAdminWriter["kind"]; id: string; changes: number; last_at: Date }[]>`
     SELECT
       e.actor_kind AS kind,
       e.actor_id AS id,
-      COALESCE(NULLIF(u.display_name, ''), u.uid, sa.name, '') AS name,
-      u.avatar_hash,
       SUM(e.occurrence_count)::int AS changes,
       MAX(e.last_occurred_at) AS last_at
     FROM spaces.activity_events e
-    LEFT JOIN auth.users u ON e.actor_kind = 'user' AND u.id = e.actor_id
-    LEFT JOIN auth.service_accounts sa ON e.actor_kind = 'service_account' AND sa.id = e.actor_id
     WHERE e.space_id = ${params.spaceId}::uuid
       AND e.actor_kind <> 'system'
       AND e.last_occurred_at >= ${windowStart(now)}
       AND e.last_occurred_at <= ${now}
-    GROUP BY e.actor_kind, e.actor_id, u.display_name, u.uid, u.avatar_hash, sa.name
+    GROUP BY e.actor_kind, e.actor_id
     ORDER BY changes DESC, last_at DESC
     LIMIT ${ADMIN_WRITERS}
   `;
-  return rows.map((row) => ({
+  const names = await nameAccounts(rows, params.locale);
+  return rows.map((row, index) => ({
     kind: row.kind,
     id: row.id,
-    name: row.name,
-    avatarHash: row.avatar_hash,
+    name: names[index]?.label ?? "",
+    avatarHash: names[index]?.avatarHash ?? null,
     changes: row.changes,
     lastAt: new Date(row.last_at).toISOString(),
   }));
@@ -674,9 +659,11 @@ export const update = async (params: { id: string; data: UpdateSpace; actor?: Sp
  */
 export const remove = async (params: { id: string; actorId?: string }): Promise<MutationResult<void>> => {
   const deleted = await sql.begin(async (tx) => {
-    const result = await tx`DELETE FROM spaces.spaces WHERE id = ${params.id}`;
-    if (result.count > 0) {
-      await resourceEnded(tx, spaceObject(params.id));
+    const [space] = await tx<{ id: string; shortId: string }[]>`
+      DELETE FROM spaces.spaces WHERE id = ${params.id} RETURNING id, short_id AS "shortId"
+    `;
+    if (space) {
+      for (const object of spaceObjects(space)) await resourceEnded(tx, object);
       if (params.actorId)
         await audit.record(
           { action: "spaces.delete", outcome: "allowed", actor: { userId: params.actorId }, target: { type: "space", id: params.id } },
@@ -684,7 +671,7 @@ export const remove = async (params: { id: string; actorId?: string }): Promise<
         );
       await publishSpaceChange(tx, { type: "space.deleted", spaceId: params.id });
     }
-    return result.count > 0;
+    return Boolean(space);
   });
   if (!deleted) {
     return { ok: false, error: "Space not found", status: 404 };

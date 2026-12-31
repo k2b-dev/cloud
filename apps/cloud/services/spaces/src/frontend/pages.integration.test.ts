@@ -234,23 +234,25 @@ const paths = (fixture: Fixture) => ({
  * has no tagged entry to look up (47 before). The Cloud calendar's pin leaves out its source pages, one statement each on top of it
  * (#4637; before, the stand-in read only the first 100 entries, and each page cost 10 statements and re-read the
  * whole period).
+ * The names of who holds a claim or acted come from the shared names of a history, in one statement of their own (+1). The
+ * open task has three such reads: its claim, its comments and its history (+3).
  */
 const STATEMENTS = {
-  home: 8,
-  "home today": 8,
-  "home upcoming": 8,
+  home: 9,
+  "home today": 9,
+  "home upcoming": 9,
   // Deadline groups are disjoint, so their counts also give the list total.
-  list: 34,
-  table: 34,
-  kanban: 34,
-  "kanban filtered": 34,
-  "kanban one column": 31,
-  "kanban one column filtered": 22,
-  month: 31,
-  week: 31,
-  day: 41,
+  list: 35,
+  table: 35,
+  kanban: 35,
+  "kanban filtered": 35,
+  "kanban one column": 32,
+  "kanban one column filtered": 23,
+  month: 32,
+  week: 32,
+  day: 42,
   // The detail reads the task, its comments and the first entries of its history (+1). Only settings load the list of members.
-  "list with item": 50,
+  "list with item": 53,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
   settings: 25,
   // Only Integrations reads destination columns: fixed for 6 or 100 reachable Spaces.

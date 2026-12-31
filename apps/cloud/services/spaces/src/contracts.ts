@@ -117,10 +117,10 @@ export type SpaceAssignableUser = z.infer<typeof SpaceAssignableUserSchema>;
 
 export const SpaceItemClaimSchema = z.object({
   id: UuidSchema.describe("Claim ID; reuse it to release this exact claim"),
-  actor: WorkActorSchema.describe("Account currently working on the task"),
+  actor: WorkActorSchema.describe("Whom the claim belongs to: a person, also for a program with all their rights, or a service account"),
   serviceAccountKind: ServiceAccountKindSchema.optional(),
-  displayName: z.string().describe("Display name of the claiming account"),
-  avatarHash: z.string().nullable().describe("Avatar hash of the claiming user, null for service accounts"),
+  displayName: z.string().describe("Name of the account that took the task, with its person for a program with all their rights"),
+  avatarHash: z.string().nullable().describe("Avatar hash of the person, null for a service account with rights of its own"),
   claimedAt: z.string().describe("Claim timestamp (ISO)"),
 });
 export type SpaceItemClaim = z.infer<typeof SpaceItemClaimSchema>;

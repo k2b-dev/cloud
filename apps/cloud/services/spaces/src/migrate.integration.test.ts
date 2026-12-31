@@ -1,11 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { settleBackgroundIndexBuilds } from "@k2b/cloud/services/concurrent-index";
+import { addColumns } from "@k2b/cloud/services/migration-ddl";
 import { SQL } from "bun";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { migrate } from "./migrate";
+import * as comments from "./service/comments";
 import { readCalendarSourcePage } from "./service/items";
+import * as reactions from "./service/reactions";
 
 const database = testInfra.database ? await useMigratedDatabase("spaces_migrate") : undefined;
 afterAll(async () => {
@@ -133,6 +136,84 @@ databaseSuite()("Spaces startup migration", () => {
       await Promise.all([holder.close(), builder.close(), probe.close()]);
       await migration.catch(() => undefined);
     }
+  }, 120_000);
+
+  test("comments and reactions let go of the accounts table while sign-ins go on, and keep who wrote them", async () => {
+    // The tables as cloud-v0.102.0 leaves them.
+    await sql`ALTER TABLE spaces.comments ADD CONSTRAINT comments_service_account_id_fkey
+      FOREIGN KEY (service_account_id) REFERENCES auth.service_accounts(id) ON DELETE SET NULL`.simple();
+    await sql`ALTER TABLE spaces.item_reactions ADD CONSTRAINT item_reactions_service_account_id_fkey
+      FOREIGN KEY (service_account_id) REFERENCES auth.service_accounts(id) ON DELETE CASCADE`.simple();
+    const references = async () =>
+      (
+        await sql<{ name: string }[]>`SELECT conname AS name FROM pg_constraint
+          WHERE connamespace = 'spaces'::regnamespace AND confrelid = 'auth.service_accounts'::regclass ORDER BY 1`
+      ).map((row) => row.name);
+    expect(await references()).toContain("comments_service_account_id_fkey");
+    const signIn = new SQL({ url: database!.url, max: 1 });
+    const other = new SQL({ url: database!.url, max: 1 });
+    await signIn`BEGIN`.simple();
+    await signIn`SELECT 1 FROM auth.service_accounts LIMIT 1`;
+    const waits = async () =>
+      (
+        await sql`SELECT 1 FROM pg_locks WHERE relation = 'auth.service_accounts'::regclass AND NOT granted AND mode = 'AccessExclusiveLock'`
+      ).length > 0;
+    const until = async (state: boolean) => {
+      const deadline = Date.now() + 20_000;
+      while ((await waits()) !== state) {
+        if (Date.now() > deadline) throw new Error(`The start did not ${state ? "wait for" : "let go of"} the accounts`);
+        await Bun.sleep(5);
+      }
+    };
+    const migration = migrate();
+    try {
+      // It gives up and tries again, so a sign-in behind it waits only for one attempt.
+      await until(true);
+      await other`SELECT 1 FROM auth.service_accounts LIMIT 1`;
+      await until(true);
+    } finally {
+      await signIn`ROLLBACK`.simple();
+      await Promise.all([signIn.close(), other.close()]);
+      await migration;
+    }
+    const left = await references();
+    expect(left).not.toContain("comments_service_account_id_fkey");
+    expect(left).not.toContain("item_reactions_service_account_id_fkey");
+
+    // An older release that starts beside this one runs these statements, and writes in this form.
+    const before = await catalog();
+    await addColumns(sql, "spaces.comments", {
+      service_account_id: "UUID REFERENCES auth.service_accounts(id) ON DELETE SET NULL",
+    });
+    await sql`CREATE TABLE IF NOT EXISTS spaces.item_reactions (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      item_id UUID NOT NULL REFERENCES spaces.items(id) ON DELETE CASCADE,
+      emoji TEXT NOT NULL,
+      user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+      service_account_id UUID REFERENCES auth.service_accounts(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+      CONSTRAINT item_reactions_one_reactor CHECK (num_nonnulls(user_id, service_account_id) = 1)
+    )`.simple();
+    expect(await catalog()).toEqual(before);
+    const accountId = crypto.randomUUID();
+    await sql`INSERT INTO auth.service_accounts (id, name, kind) VALUES (${accountId}::uuid, 'Night export', 'agent')`;
+    const [space] = await sql<{ id: string }[]>`INSERT INTO spaces.spaces (short_id, name) VALUES ('KeepN1', 'Kept names') RETURNING id`;
+    const [column] = await sql<{ id: string }[]>`INSERT INTO spaces.columns (short_id, space_id, name)
+      VALUES ('KeepN2', ${space!.id}::uuid, 'Open') RETURNING id`;
+    const [item] = await sql<{ id: string }[]>`INSERT INTO spaces.items (short_id, space_id, column_id, title)
+      VALUES ('KeepN3', ${space!.id}::uuid, ${column!.id}::uuid, 'Kept') RETURNING id`;
+    await sql`INSERT INTO spaces.comments (id, short_id, item_id, recurrence_id, user_id, service_account_id, content)
+      VALUES (gen_random_uuid(), 'KeepN4', ${item!.id}::uuid, NULL, NULL, ${accountId}::uuid, 'Exported') ON CONFLICT (id) DO NOTHING`;
+    await sql`INSERT INTO spaces.item_reactions (item_id, emoji, service_account_id, created_at)
+      VALUES (${item!.id}::uuid, '👍', ${accountId}::uuid, clock_timestamp())
+      ON CONFLICT (item_id, emoji, service_account_id) WHERE service_account_id IS NOT NULL DO NOTHING`;
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
+    const reader = { kind: "user" as const, id: crypto.randomUUID() };
+    expect((await comments.list({ itemId: item!.id, reader })).items.map((comment) => comment.userName)).toEqual(["Night export"]);
+    expect(await reactions.listForItem(item!.id, reader)).toMatchObject([
+      { emoji: "👍", count: 1, own: false, people: [{ displayName: "Night export" }] },
+    ]);
+    await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
   }, 120_000);
 
   // An installation from before the short-ID constraints, the TEXT ids and the optional message id converges on start.

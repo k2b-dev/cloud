@@ -43,8 +43,8 @@ person, group, or service account and save the access changes.
 
 An assignment does not share the Space. If someone is absent from **Assigned**,
 check their access first. Service accounts need direct access. A Space API key
-can only be assigned within its own Space. Personal automation keys cannot be
-assignees.
+can only be assigned within its own Space. Personal API keys cannot be assignees:
+when one of them claims a task, its person is assigned.
 
 Give another account **Manage** before removing the last manager. Spaces refuses
 a change that would leave it without a manager. For integration credentials,
@@ -137,6 +137,11 @@ Choose **I'm on it** to claim an open, unblocked task and assign yourself.
 Your claim stays until it is released, the task is completed or the task moves
 to another Space. It does not prevent other people from editing the task.
 Choose **Release** when you stop. You can leave a handoff note.
+
+A task that your personal API key claims is yours too. You find it under
+**For me**, and you can report progress or release it here. The same holds for
+comments and reactions. The name says which key it was, such as "Anna via
+Backup script".
 
 **Take over** makes you the current worker and replaces the previous worker's
 assignment. Completing or transferring another worker's claimed task asks for

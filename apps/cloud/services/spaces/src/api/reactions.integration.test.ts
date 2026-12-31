@@ -166,11 +166,15 @@ suite("Spaces reactions", () => {
       expect((await summary(await first.call(path, "PUT"))).reactions[0]).toEqual({ emoji: "👍🏽", count: 1, own: true, people: [] });
       expect((await summary(await first.call(path, "PUT"))).reactions[0]?.count).toBe(1);
       const two = await summary(await f.users[1]!.call(path, "PUT"));
-      expect(two.reactions[0]).toMatchObject({ count: 2, own: true, people: [{ kind: "user", id: first.id, displayName: "Person 0" }] });
+      expect(two.reactions[0]).toMatchObject({
+        count: 2,
+        own: true,
+        people: [{ kind: "user", id: first.id, displayName: "Person 0 via reactions test" }],
+      });
       for (const user of f.users.slice(2, 5)) await summary(await user.call(path, "PUT"));
       for (const [index, user] of f.users.slice(0, 5).entries()) {
         await sql`UPDATE spaces.item_reactions SET created_at = ${`2026-10-0${index + 1}T08:00:00Z`}::timestamptz
-          WHERE item_id = ${f.itemId} AND user_id = ${user.id}::uuid`;
+          WHERE item_id = ${f.itemId} AND service_account_id IN (SELECT id FROM auth.service_accounts WHERE delegated_user_id = ${user.id}::uuid)`;
       }
       const read = await f.reader(f.itemPath);
       expect(read.status).toBe(200);
@@ -194,7 +198,12 @@ suite("Spaces reactions", () => {
       expect((await summary(await first.call(heart, "PUT"))).reactions.find((r) => r.emoji === "❤️")?.people).toEqual([
         { kind: "service_account", id: f.agentId, displayName: "Reaction agent" },
       ]);
-      expect((await f.bound(path, "PUT")).status).toBe(403);
+      // The account of the Space reacts under its own name too.
+      expect((await summary(await f.bound(heart, "PUT"))).reactions.find((r) => r.emoji === "❤️")).toMatchObject({ count: 3, own: true });
+      expect((await summary(await f.bound(heart, "DELETE"))).reactions.find((r) => r.emoji === "❤️")).toMatchObject({
+        count: 2,
+        own: false,
+      });
       expect((await summary(await first.call(heart, "DELETE"))).reactions.find((r) => r.emoji === "❤️")).toMatchObject({
         count: 1,
         own: false,
@@ -212,7 +221,7 @@ suite("Spaces reactions", () => {
       await summary(await f.users[1]!.call(b, "PUT"));
       await sql`UPDATE spaces.item_reactions SET created_at = '2026-10-02T08:00:00Z' WHERE item_id = ${f.itemId} AND emoji = '❤️'`;
       await summary(await f.users[1]!.call(a, "PUT"));
-      await sql`UPDATE spaces.item_reactions SET created_at = '2026-10-03T08:00:00Z' WHERE item_id = ${f.itemId} AND user_id = ${f.users[1]!.id} AND emoji = '👍'`;
+      await sql`UPDATE spaces.item_reactions SET created_at = '2026-10-03T08:00:00Z' WHERE item_id = ${f.itemId} AND service_account_id IN (SELECT id FROM auth.service_accounts WHERE delegated_user_id = ${f.users[1]!.id}::uuid) AND emoji = '👍'`;
       expect((await reactions.listForItem(f.itemId, { kind: "user", id: f.users[0]!.id })).map((r) => r.emoji)).toEqual(["👍", "❤️"]);
       expect((await summary(await f.users[0]!.call(a, "DELETE"))).reactions.map((r) => r.emoji)).toEqual(["❤️", "👍"]);
       await summary(await f.users[1]!.call(b, "DELETE"));
@@ -230,7 +239,7 @@ suite("Spaces reactions", () => {
           const [item] = await tx<{ pid: number }[]>`
             SELECT pg_backend_pid() AS pid FROM spaces.items WHERE id = ${f.itemId} FOR NO KEY UPDATE
           `;
-          pendingAdd = reactions.add({ itemId: f.itemId, spaceId: f.spaceId, emoji: "👍", actor });
+          pendingAdd = reactions.add({ itemId: f.itemId, spaceId: f.spaceId, emoji: "👍", actor, reader: actor });
           const deadline = Date.now() + 5_000;
           while (true) {
             const [row] = await sql<{ blocked: boolean }[]>`
@@ -282,7 +291,13 @@ suite("Spaces reactions", () => {
       const otherSpaceId = crypto.randomUUID();
       for (const operation of [reactions.add, reactions.remove])
         expect(
-          await operation({ itemId: f.itemId, spaceId: otherSpaceId, emoji: "👍", actor: { kind: "user", id: f.users[0]!.id } }),
+          await operation({
+            itemId: f.itemId,
+            spaceId: otherSpaceId,
+            emoji: "👍",
+            actor: { kind: "user", id: f.users[0]!.id },
+            reader: { kind: "user", id: f.users[0]!.id },
+          }),
         ).toMatchObject({ ok: false, error: { status: 404 } });
       expect(await reactions.listForItem(f.itemId, { kind: "user", id: f.users[0]!.id })).toEqual([]);
     }));
@@ -297,7 +312,13 @@ suite("Spaces reactions", () => {
       for (const operation of [reactions.add, reactions.remove])
         for (const emoji of ["", " ", "❤", "ab", "👍👍"]) {
           expect(
-            await operation({ itemId: f.itemId, spaceId: f.spaceId, emoji, actor: { kind: "user", id: f.users[0]!.id } }),
+            await operation({
+              itemId: f.itemId,
+              spaceId: f.spaceId,
+              emoji,
+              actor: { kind: "user", id: f.users[0]!.id },
+              reader: { kind: "user", id: f.users[0]!.id },
+            }),
           ).toMatchObject({
             ok: false,
             error: { status: 400 },
@@ -337,7 +358,13 @@ suite("Spaces reactions", () => {
       >`SELECT count(*)::int AS count FROM spaces.item_reactions WHERE item_id = ${f.itemId}`;
       expect(remaining?.count).toBe(0);
       expect(
-        await reactions.remove({ itemId: f.itemId, spaceId: f.spaceId, emoji: "👍", actor: { kind: "user", id: f.users[0]!.id } }),
+        await reactions.remove({
+          itemId: f.itemId,
+          spaceId: f.spaceId,
+          emoji: "👍",
+          actor: { kind: "user", id: f.users[0]!.id },
+          reader: { kind: "user", id: f.users[0]!.id },
+        }),
       ).toMatchObject({
         ok: false,
         error: { status: 404 },

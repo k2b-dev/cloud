@@ -205,9 +205,9 @@ calendar, `suggested`, and `writable` grant nothing. Authorize every Query and
 Action with the normal `actor` and `accessSubject` path, including credential
 scope and resource bindings. Do not derive access from `accessSubject` alone.
 
-A resource-bound Spaces account remains restricted to its bound Space even
-when it has another Space grant. An unbound account uses its own grants and
-credential scopes. Never keep catalogs or source results across people.
+In Spaces, the access entries of a Space decide for every account, also for the
+API key of another Space. The scopes of its credential limit what it may do.
+Never keep catalogs or source results across people.
 A caller-dependent error stays an error; its translated explanation belongs
 to the application, while consumer state carries stable codes.
 

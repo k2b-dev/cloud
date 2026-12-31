@@ -54,7 +54,7 @@ testFor("database")("Today filters every snapshot query and authorizes the selec
         VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, ${`${name} event`}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '1 hour')`;
       await sql`INSERT INTO spaces.item_assignees (item_id, user_id) VALUES (${todo!.id}::uuid, ${user.id}::uuid)`;
     }
-    const params = { userId: user.id, todoLimit: 6, dateConfig: { locale: "en", timeZone: "UTC" } };
+    const params = { reader: { kind: "user" as const, id: user.id }, todoLimit: 6, dateConfig: { locale: "en", timeZone: "UTC" } };
     const snapshot = await dashboardSnapshot(params);
     expect(snapshot).toMatchObject({ openTodoCount: 4, assignedToMeCount: 2, urgentCount: 2, todayCount: 2, upcomingCount: 2 });
     expect(snapshot.events).toHaveLength(2);

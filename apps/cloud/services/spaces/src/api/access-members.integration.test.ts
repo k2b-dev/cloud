@@ -109,8 +109,9 @@ suite("Spaces access members", () => {
       expect((await asAgent(`/${shared.short_id}/access/members`)).status).toBe(200);
       // The managers' list with grant IDs stays theirs.
       expect((await asReader(`/${shared.short_id}/access`)).status).toBe(403);
-      // A key bound to another space holds nothing here, even with a grant.
-      expect((await asBound(`/${shared.short_id}/access/members`)).status).toBe(403);
+      // The account of another Space sees what is shared with it, and nothing of its own Space without access there.
+      expect((await asBound(`/${shared.short_id}/access/members`)).status).toBe(200);
+      expect((await asBound(`/${closed.short_id}/access/members`)).status).toBe(403);
 
       // Reading only through public access never shows who else has access.
       expect((await asLinkReader(`/${shared.short_id}`)).status).toBe(200);

@@ -140,6 +140,20 @@ const claimHolderJoins = () => sql`
 `;
 
 /**
+ * Comments and reactions keep the ID of a service account that was deleted, so its name can still be read. With a foreign
+ * key the database would remove the ID, or the whole reaction, together with the account.
+ */
+const keepDeletedAccounts = async (table: "comments" | "item_reactions"): Promise<void> => {
+  const constraint = `${table}_service_account_id_fkey`;
+  const [found] = await sql`SELECT 1 FROM pg_constraint WHERE conrelid = ${`spaces.${table}`}::regclass AND conname = ${constraint}`;
+  if (!found) return;
+  // Dropping the reference locks the table it points to as well, and every sign-in with a key reads that one.
+  await withTableLock(sql, [`spaces.${table}`, "auth.service_accounts"], (tx) =>
+    tx.unsafe(`ALTER TABLE spaces.${table} DROP CONSTRAINT IF EXISTS ${constraint}`).simple(),
+  );
+};
+
+/**
  * Assigns the person or service account holding a claim where an older release left them unassigned; runs on every start. A start without
  * such claims only reads. Each repair holds the item row lock that claims and assignee changes hold, and reads the
  * claim again under it, so a replica starting while another releases or unassigns the holder cannot assign them back.
@@ -822,7 +836,8 @@ export const migrate = async (): Promise<void> => {
   await createIndexes(sql, "spaces.comments", [{ name: "idx_comments_short_id", definition: "(short_id)", unique: true }]);
   await sql`DROP INDEX IF EXISTS spaces.idx_comments_item`.simple();
   // Standalone and agent service accounts author comments under their own name.
-  await addColumns(sql, "spaces.comments", { service_account_id: "UUID REFERENCES auth.service_accounts(id) ON DELETE SET NULL" });
+  await addColumns(sql, "spaces.comments", { service_account_id: "UUID" });
+  await keepDeletedAccounts("comments");
   console.log("  ✓ spaces.comments table");
 
   await sql`
@@ -831,7 +846,7 @@ export const migrate = async (): Promise<void> => {
       item_id UUID NOT NULL REFERENCES spaces.items(id) ON DELETE CASCADE,
       emoji TEXT NOT NULL,
       user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
-      service_account_id UUID REFERENCES auth.service_accounts(id) ON DELETE CASCADE,
+      service_account_id UUID,
       created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
       CONSTRAINT item_reactions_one_reactor CHECK (num_nonnulls(user_id, service_account_id) = 1)
     )
@@ -845,6 +860,7 @@ export const migrate = async (): Promise<void> => {
     },
     { name: "idx_item_reactions_item_emoji_created", definition: "(item_id, emoji, created_at)" },
   ]);
+  await keepDeletedAccounts("item_reactions");
 
   await sql`
     CREATE OR REPLACE FUNCTION spaces.check_overlap(

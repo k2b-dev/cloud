@@ -14,7 +14,9 @@ const paging = {
 };
 const selection = {
   spaceId: ResourceShortIdSchema.optional().describe("Omit to search all accessible Spaces."),
-  assignedTo: AssignedToFilterSchema.default("all").describe("Assignment filter; me requires a user-backed actor."),
+  assignedTo: AssignedToFilterSchema.default("all").describe(
+    "Assignment filter; me means the person, or the service account that has rights of its own.",
+  ),
 };
 export const TaskFocusInputSchema = z
   .object({

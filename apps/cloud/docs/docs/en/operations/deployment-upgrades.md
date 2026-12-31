@@ -275,6 +275,10 @@ Core records that it converted, so a later start changes nothing. Of two Cores t
 together only one converts. Every key that ended, every new account and every disabled account
 has an entry in the audit log with the reason "Changeover to one account for each API key".
 
+In Spaces, a task that a personal key has taken over is assigned to the person of the key.
+Whoever takes this person off the task also ends the claim of the key, so take them off only
+when the key no longer works on the task.
+
 Work that was stored before the update keeps the limit of the key that ordered it. A
 permanent removal in Grids or a link to a file can be refused afterwards. It then shows as
 failed, and you start it again with a key that works. A scheduled mail

@@ -2,8 +2,10 @@ import { sql } from "@k2b/cloud";
 import type { AccessSubject } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import type { SpaceActivityAction } from "../overview-contracts";
-import { buildSpacePrincipalCondition, mayReadAcrossSpaces } from "./access";
+import { WorkActorSchema } from "../work-contracts";
+import { buildSpacePrincipalCondition } from "./access";
 import { changeFacts, type ItemChanges, ItemChangesSchema, listDifference } from "./activity-metadata";
+import { nameAccounts, type SpaceAccount } from "./people";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
 
 type SqlExecutor = typeof sql;
@@ -56,9 +58,6 @@ type ActivityRow = {
   item_kind: "task" | "event";
   actor_kind: SpaceActivityIdentity["kind"];
   actor_id: string | null;
-  actor_display_name: string;
-  actor_avatar_hash: string | null;
-  actor_gone: boolean;
   action: string;
   metadata: Record<string, unknown> | string;
   occurrence_count: number;
@@ -174,7 +173,6 @@ export const record = async (
 
 export const list = async (params: {
   subject: AccessSubject;
-  boundSpaceId?: string | null;
   spaceId?: string | null;
   itemId?: string | null;
   cursor?: string;
@@ -186,17 +184,14 @@ export const list = async (params: {
   spaceIds?: ReachableSpaceIds;
   /** Also reads the value before and after of each change. */
   changes?: boolean;
+  /** The language of the names. */
+  locale?: string;
 }): Promise<SpaceActivityPage> => {
-  // A read across Spaces checks the subject's reach itself, as every other cross-Space read does: a Space-bound
-  // account reads only with its binding, whatever path calls this.
-  if (!params.spaceId && !params.itemId && !(await mayReadAcrossSpaces(params.subject, params.boundSpaceId))) {
-    return { items: [], nextCursor: null };
-  }
   const cursor = decodeActivityCursor(params.cursor);
   const limit = Math.min(Math.max(params.limit ?? 30, 1), 100);
   // A read across Spaces filters by the reachable ids, so it stays on idx_spaces_activity_space;
   // a read of one Space or task checks the grants of the rows it already narrowed to.
-  const narrowed = Boolean(params.spaceId || params.itemId || params.boundSpaceId);
+  const narrowed = Boolean(params.spaceId || params.itemId);
   const spaceIds = params.spaceIds ?? (narrowed ? null : await listReachableSpaceIds(params.subject));
   const reachable = spaceIds
     ? sql`activity.space_id = ANY(${toPgUuidArray(reachableIdsForSql(spaceIds))}::uuid[])`
@@ -210,22 +205,15 @@ export const list = async (params: {
       CASE WHEN item.starts_at IS NOT NULL AND item.ends_at IS NOT NULL THEN 'event' ELSE 'task' END AS item_kind,
       COALESCE(item.title, activity.metadata->>'itemTitle') AS item_title,
       activity.actor_kind, activity.actor_id,
-      COALESCE(NULLIF(actor_user.display_name, ''), actor_user.uid, actor_service.name,
-        CASE activity.actor_kind WHEN 'system' THEN 'System' WHEN 'user' THEN 'Former user' ELSE 'Former service account' END
-      ) AS actor_display_name,
-      actor_user.avatar_hash AS actor_avatar_hash,
-      (activity.actor_kind = 'service_account' AND actor_service.id IS NULL) AS actor_gone, activity.action, activity.metadata,
+      activity.action, activity.metadata,
       activity.occurrence_count, activity.created_at, activity.last_occurred_at, activity.last_occurred_at::text AS cursor_at
     FROM spaces.activity_events activity
     JOIN spaces.spaces space ON space.id = activity.space_id
     LEFT JOIN spaces.items item ON item.id = activity.item_id
-    LEFT JOIN auth.users actor_user ON activity.actor_kind = 'user' AND actor_user.id = activity.actor_id
-    LEFT JOIN auth.service_accounts actor_service ON activity.actor_kind = 'service_account' AND actor_service.id = activity.actor_id
     WHERE ${reachable}
       AND (${!params.timeline} OR (item.id IS NOT NULL AND item.space_id = activity.space_id AND activity.action NOT LIKE 'comment.%'))
       AND (${params.before ?? null}::timestamptz IS NULL OR activity.last_occurred_at < ${params.before ?? null}::timestamptz)
       AND (${params.after ?? null}::timestamptz IS NULL OR activity.last_occurred_at > ${params.after ?? null}::timestamptz)
-      AND (${params.boundSpaceId ?? null}::uuid IS NULL OR activity.space_id = ${params.boundSpaceId ?? null}::uuid)
       AND (${params.spaceId ?? null}::uuid IS NULL OR activity.space_id = ${params.spaceId ?? null}::uuid)
       AND (${params.itemId ?? null}::uuid IS NULL OR activity.item_id = ${params.itemId ?? null}::uuid)
       AND (${cursor?.lastOccurredAt ?? null}::timestamptz IS NULL OR (activity.last_occurred_at, activity.id) < (${cursor?.lastOccurredAt ?? null}::timestamptz, ${cursor?.id ?? null}::bigint))
@@ -233,8 +221,26 @@ export const list = async (params: {
     LIMIT ${limit + 1}
   `;
   const hasMore = rows.length > limit;
-  const items = rows.slice(0, limit).map(
-    (row): SpaceActivityEvent => ({
+  const shown = rows.slice(0, limit).map((row) => {
+    const { metadata: stored, ...changes } = readMetadata(row.metadata, params.changes);
+    const metadata: Record<string, unknown> = stored;
+    const from = WorkActorSchema.safeParse(metadata.from);
+    return { row, metadata, changes, from: from.success ? from.data : null };
+  });
+  // One read names everyone: who acted, and whom a take-over took the task from.
+  const names = await nameAccounts(
+    shown.flatMap(({ row, from }) => [
+      row.actor_kind !== "system" && row.actor_id ? { kind: row.actor_kind, id: row.actor_id } : null,
+      from,
+    ]),
+    params.locale,
+  );
+  const items = shown.map(({ row, metadata, changes, from }, index): SpaceActivityEvent => {
+    const actor = names[index * 2];
+    const holder = names[index * 2 + 1];
+    // An entry from before keeps the name it stored once nobody knows its account any more.
+    const fromName = from && holder && (holder.known || typeof metadata.fromName !== "string") ? holder.label : metadata.fromName;
+    return {
       id: String(row.id),
       ...(params.timeline ? { cursor: encodeCursor({ id: String(row.id), lastOccurredAt: row.cursor_at }) } : {}),
       space: { id: row.space_id, shortId: row.space_short_id, name: row.space_name, color: row.space_color },
@@ -245,36 +251,42 @@ export const list = async (params: {
       actor: {
         kind: row.actor_kind,
         id: row.actor_id,
-        displayName: row.actor_display_name,
-        avatarHash: row.actor_avatar_hash,
-        gone: row.actor_gone,
+        displayName: actor?.label ?? "System",
+        avatarHash: actor?.avatarHash ?? null,
+        gone: actor?.gone ?? false,
       },
       action: row.action,
-      ...readMetadata(row.metadata, params.changes),
+      metadata: from ? { ...metadata, fromName } : metadata,
+      ...changes,
       occurrenceCount: row.occurrence_count,
       createdAt: new Date(row.created_at).toISOString(),
       lastOccurredAt: new Date(row.last_occurred_at).toISOString(),
-    }),
-  );
+    };
+  });
   const last = rows.slice(0, limit).at(-1);
   return { items, nextCursor: hasMore && last ? encodeCursor({ id: String(last.id), lastOccurredAt: last.cursor_at }) : null };
 };
 
-/** The names of everyone these entries assigned or removed, in one read; who no longer exists is absent. */
-export const assigneeNames = async (events: readonly SpaceActivityEvent[]): Promise<Map<string, string>> => {
-  const ids = new Set(
-    events.flatMap(({ changes }) => {
-      if (!changes?.assignees) return [];
-      const { added, removed } = listDifference(changes.assignees, (id) => id);
-      return [...added, ...removed];
-    }),
+/** The names of everyone these entries assigned or removed, in one read, also of deleted accounts; who is unknown is absent. */
+export const assigneeNames = async (events: readonly SpaceActivityEvent[], locale?: string): Promise<Map<string, string>> => {
+  const ids = [
+    ...new Set(
+      events.flatMap(({ changes }) => {
+        if (!changes?.assignees) return [];
+        const { added, removed } = listDifference(changes.assignees, (id) => id);
+        return [...added, ...removed];
+      }),
+    ),
+  ];
+  // An entry keeps the bare ID, which only one of the two directories knows.
+  const named = await nameAccounts(
+    ids.flatMap((id): SpaceAccount[] => [
+      { kind: "user", id },
+      { kind: "service_account", id },
+    ]),
+    locale,
   );
-  if (ids.size === 0) return new Map();
-  const wanted = toPgUuidArray([...ids]);
-  const rows = await sql<{ id: string; name: string }[]>`
-    SELECT id, COALESCE(NULLIF(display_name, ''), uid) AS name FROM auth.users WHERE id = ANY(${wanted}::uuid[])
-    UNION ALL
-    SELECT id, name FROM auth.service_accounts WHERE id = ANY(${wanted}::uuid[])
-  `;
-  return new Map(rows.map((row) => [row.id, row.name]));
+  return new Map(
+    ids.flatMap((id, index) => named.slice(index * 2, index * 2 + 2).flatMap((name) => (name?.known ? [[id, name.label]] : []))),
+  );
 };

@@ -65,7 +65,7 @@ suiteFor("database")("the sidebar reads only what it shows (integration)", () =>
     const pinned = [spaces[27]!.shortId, pinnedLate.shortId, hidden.shortId];
     const recent = [spaces[25]!.shortId, denied.shortId];
     const sidebar = await loadSpacesSidebar({
-      userId: reader,
+      reader: { kind: "user", id: reader },
       cookieHeader: cookie({ pinnedSpaceIds: pinned, recentSpaceIds: recent }),
       openSpaceId: spaces[28]!.shortId,
       myWorkCount: 0,
@@ -130,7 +130,7 @@ suiteFor("database")("the sidebar reads only what it shows (integration)", () =>
 
     // Another person lists only their own Space, even when the reader's Space is named as open; one who reaches nothing
     // gets an empty sidebar and nothing to count.
-    expect(await loadSpacesSidebar({ userId: other, myWorkCount: 0, openSpaceId: spaces[0]!.shortId })).toEqual({
+    expect(await loadSpacesSidebar({ reader: { kind: "user", id: other }, myWorkCount: 0, openSpaceId: spaces[0]!.shortId })).toEqual({
       spaces: [{ id: hidden.shortId, name: hidden.name, color: expect.any(String), openItemCount: 0 }],
       unlistedSpaceCount: 0,
       pinnedSpaceIds: [],
@@ -138,7 +138,7 @@ suiteFor("database")("the sidebar reads only what it shows (integration)", () =>
       myWorkCount: 0,
     });
     const nobody = await user("Sidebar nobody fixture");
-    expect(await loadSpacesSidebar({ userId: nobody, myWorkCount: 0 })).toEqual({
+    expect(await loadSpacesSidebar({ reader: { kind: "user", id: nobody }, myWorkCount: 0 })).toEqual({
       spaces: [],
       unlistedSpaceCount: 0,
       pinnedSpaceIds: [],

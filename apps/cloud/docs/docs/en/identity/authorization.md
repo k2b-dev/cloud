@@ -373,11 +373,12 @@ A user ID alone cannot establish authority.
 
 ## Limit resource-bound credentials
 
-A resource-bound service account must pass three checks:
+A resource-bound service account must pass two checks:
 
-1. its `owner.ref` names the requested resource, by type and ID;
-2. its service-account principal has a matching access grant;
-3. its credential scope allows the operation. A new API key has no scopes, so
+1. its service-account principal has a matching access grant. An application whose accounts
+   stay at their own resource also compares `owner.ref` with the requested resource. Spaces
+   does not, so an account reaches every Space that is shared with it;
+2. its credential scope allows the operation. A new API key has no scopes, so
    only the grant limits it.
 
 With scopes, the effective permission is the lower of the resource grant and the
