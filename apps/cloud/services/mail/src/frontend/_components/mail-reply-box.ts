@@ -39,8 +39,9 @@ export const replyBoxDelivery = (messages: readonly Pick<MailWorkspaceMessage, "
 
 /**
  * The box's local text per conversation, in the signed-in person's Mail storage (cleared when they sign out):
- * `note` is unsaved note text (never in the draft), `pending` words that no draft has yet with the reply they were
- * written for (`MailReplyWords`), and `meanwhile` those that met another reply (a JSON list of texts, newest first).
+ * `note` is unsaved note text (never in the draft), `pending` what was typed while another send held the reply place,
+ * and `meanwhile` those texts after Undo brought the earlier reply back, and the first words of a reply that a draft
+ * replaced (a JSON list, newest first). The first words themselves stand only in their open field.
  */
 export type MailReplyBoxPart = "note" | "pending" | "meanwhile";
 export const mailReplyBoxKey = (mailboxId: string, conversationId: string, part: MailReplyBoxPart): string =>
@@ -86,22 +87,6 @@ export const writeMailReplyNote = (storage: Pick<Storage, "setItem" | "removeIte
   } catch {
     /* The text stays in the box. */
   }
-};
-
-/** Words that no draft has yet: typed before the editor stood, or while another send held the reply place. */
-export type MailReplyWords = { text: string; messageId: string | null; intent: MailReplyMailMode | null };
-
-/** The stored `pending` words; a text without its reply, as earlier versions stored it, belongs to none. */
-export const readMailReplyWords = (stored: string): MailReplyWords | null => {
-  if (!stored.trim()) return null;
-  try {
-    const { text, messageId, intent } = JSON.parse(stored);
-    if (typeof text === "string" && typeof messageId === "string" && isMailReplyMailMode(intent))
-      return text.trim() ? { text, messageId, intent } : null;
-  } catch {
-    /* Not written by this version. */
-  }
-  return { text: stored, messageId: null, intent: null };
 };
 
 /** The stored `meanwhile` copies, newest first (a JSON list of texts). */
