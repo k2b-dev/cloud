@@ -1,4 +1,4 @@
-import type { SQL } from "bun";
+import type { SQL, SQLQuery } from "bun";
 import { sql } from "../runtime/clients";
 import { logger } from "../services/logging";
 import { storedPersonChatAccessSql, storedPersonRestsSql } from "./agents/chat-access";
@@ -43,6 +43,18 @@ const workQuery = (db: SQL, work: CompletionWork) =>
  */
 const senderReads = (alias: "source" | "target") => storedPersonChatAccessSql(sql`receipt.account_id`, { atLeast: "read", alias });
 
+/**
+ * The line waits for its person: their account is locked or expired, and it could still arrive, because the chat it goes to
+ * is there and not archived. `isReceipt` finds the one receipt of the work, by a unique column. The sweep leaves out what this
+ * puts off, so a line that waits takes no place in the batch, and one that cannot arrive any more ends. That includes a line
+ * without a receipt, which goes with its person.
+ *
+ * It is one lookup per line on purpose: PostgreSQL would answer an `EXISTS` here by reading every open chat.
+ */
+const waitsForPerson = (isReceipt: SQLQuery) => sql`COALESCE((
+  SELECT source.archived_at IS NULL AND ${storedPersonRestsSql(sql`receipt.account_id`)} FROM ai.chat_send_receipts receipt
+  JOIN ai.conversations source ON source.id=receipt.source_conversation_id WHERE ${isReceipt}),FALSE)`;
+
 const markSkippedUnlessDeferred = async (db: SQL, work: CompletionWork) => {
   // A missing/archived origin is final, including after it is restored, and so is a chat that the sender lost.
   // A busy source is deferred, and so is a sender whose account is locked or expired: they find the fact when they are back.
@@ -52,7 +64,7 @@ const markSkippedUnlessDeferred = async (db: SQL, work: CompletionWork) => {
     JOIN ai.conversations source ON source.id=receipt.source_conversation_id AND source.archived_at IS NULL
     JOIN ai.turns source_turn ON source_turn.id=receipt.source_turn_id AND source_turn.conversation_id=source.id
     WHERE receipt.conversation_id=work.conversation_id
-      AND (${storedPersonRestsSql(sql`receipt.account_id`)} OR (${senderReads("target")} AND ${senderReads("source")}))
+      AND (${waitsForPerson(sql`receipt.id=work.receipt_id`)} OR (${senderReads("target")} AND ${senderReads("source")}))
       AND NOT EXISTS (SELECT 1 FROM ai.messages fact WHERE fact.delegated_source_turn_id=source_turn.id
         AND (fact.delegated_target_turn_id=work.target_turn_id OR
           (work.target_turn_id IS NULL AND fact.delegated_send_receipt_id=receipt.id)))`;
@@ -144,27 +156,23 @@ async function appendDone(work: CompletionWork, db: SQL): Promise<void> {
 export const appendAiChatDone = (turnId: string, db: SQL): Promise<void> => appendDone({ kind: "turn", id: turnId }, db);
 export const appendAiQueuedChatDone = (queueId: string, db: SQL): Promise<void> => appendDone({ kind: "queue", id: queueId }, db);
 
-/** The sender in a turn's stored send. The text was never checked, and a value that is no ID must not stop the whole sweep. */
-const turnSenderRests = () => sql`CASE WHEN turns.run_config#>>'{send,accountId}' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-  THEN ${storedPersonRestsSql(sql`(turns.run_config#>>'{send,accountId}')::uuid`)} ELSE FALSE END`;
+/** The receipt of a turn's message. The text was never checked, and a value that is no ID must not stop the whole sweep. */
+const turnReceiptId = () => sql`CASE WHEN turns.run_config#>>'{send,id}' ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+  THEN (turns.run_config#>>'{send,id}')::uuid END`;
 
-/**
- * Restart repair, including turns ended by the runtime sweep and queue requests that never started. The work of a sender who
- * is locked or expired stays out until the account counts again, so it takes no place in the batch.
- */
+/** Restart repair, including turns ended by the runtime sweep and queue requests that never started. */
 export async function sweepAiChatDone(limit: number): Promise<void> {
   const pending = await sql<(CompletionWork & { completed_at: Date })[]>`
     SELECT id,'turn' AS kind,completed_at FROM ai.turns
     WHERE status IN ('completed','failed','aborted') AND delegated_done_at IS NULL
       AND delegated_done_fail_count < ${MAX_COMPLETION_FAILURES}
       AND run_config#>>'{writerOrigin,kind}'='chat' AND run_config#>>'{send,id}' IS NOT NULL
-      AND NOT ${turnSenderRests()}
+      AND NOT ${waitsForPerson(sql`receipt.id=${turnReceiptId()}`)}
     UNION ALL
     SELECT q.id,'queue',q.created_at FROM ai.queued_messages q
-    JOIN ai.chat_send_receipts receipt ON receipt.queued_message_id=q.id AND receipt.origin->>'kind'='chat'
     WHERE q.status IN ('cancelled','failed') AND q.submitted_turn_id IS NULL AND q.origin->>'kind'='chat'
       AND q.delegated_done_at IS NULL AND q.delegated_done_fail_count < ${MAX_COMPLETION_FAILURES}
-      AND NOT ${storedPersonRestsSql(sql`receipt.account_id`)}
+      AND NOT ${waitsForPerson(sql`receipt.queued_message_id=q.id`)}
     ORDER BY completed_at,id LIMIT ${limit}`;
   for (const work of pending) {
     try {

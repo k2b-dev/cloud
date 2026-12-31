@@ -7,6 +7,7 @@ import { prepareAgents } from "./agents/agents.test-fixture";
 import { addChat, inBrowser } from "./agents/chat-access.test-fixture";
 import { editAiApprovalDraft } from "./draft-edit";
 import { beginAiCall } from "./inference-calls";
+import { mapFixture } from "./map.test-fixture";
 import { aiMaps } from "./map-store";
 import { loadAiMessageOrigins } from "./message-origin";
 import { aiSettingsFixture } from "./model-fixture";
@@ -30,12 +31,18 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
   let stranger: string;
   /** By the kind of the chat: without an agent, of a personal agent, of a team, and started by an account. */
   const chats = {} as Record<"own" | "personal" | "team" | "account", string>;
+  /** "Use" at the team, and a private chat of their own, where a stored person only reads. */
+  let member: string;
+  let privateChat: string;
 
   beforeAll(async () => {
     database = await useMigratedDatabase("chat_owner_answers");
     [owner, stranger] = [await agents.addPerson("Example owner"), await agents.addPerson("Example stranger")];
     const personal = await agents.addPersonal(owner);
-    const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: owner }, level: "admin" }] });
+    member = await agents.addPerson("Example member");
+    const use = { principal: { type: "user" as const, userId: member }, level: "read" as const };
+    const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: owner }, level: "admin" }, use] });
+    privateChat = await addChat({ agentId: (await agents.addPrivateChats({ grants: [use] })).id, privateTo: member });
     chats.own = await addChat({ userId: owner });
     chats.personal = await addChat({ agentId: personal.id, userId: owner });
     chats.team = await addChat({ agentId: team.id, userId: stranger });
@@ -108,26 +115,47 @@ databaseSuite()("the answers about a chat for its person and for somebody else",
     for (const state of ["locked", "expired"] as const) expect(await whileOwnerIs(state, found)).toBeNull();
     await sql`UPDATE ai.turns SET status = 'completed' WHERE id = ${turnId}::uuid`;
 
+    // Reading is enough to find the call.
+    const [privateTurn, privateRequest] = [await addTurn(privateChat, {}, "running"), crypto.randomUUID()];
+    await sql`INSERT INTO ai.tool_calls (turn_id, conversation_id, call_id, tool_name, status, request_id)
+      VALUES (${privateTurn}::uuid, ${privateChat}::uuid, 'call', 'mail.search', 'running', ${privateRequest})`;
+    expect(await aiToolAudit.capabilityConversation(privateRequest, member)).toBe(privateChat);
+    await sql`UPDATE ai.turns SET status = 'completed' WHERE id = ${privateTurn}::uuid`;
+
     expect(await countAiOpenQuestions(stranger)).toBe(0);
     const map = { id: crypto.randomUUID(), revision: 1 } as Parameters<typeof aiMaps.save>[2]["map"];
     await expect(aiMaps.save(chats.own, stranger, { map })).rejects.toThrow("MAP_FORBIDDEN");
     await expect(whileOwnerIs("locked", () => aiMaps.save(chats.own, owner, { map }))).rejects.toThrow("MAP_FORBIDDEN");
   });
 
+  test("a map is changed by whoever uses the chat, and not by a stored person in their private chat", async () => {
+    const map = { ...mapFixture(), id: crypto.randomUUID() };
+    await aiMaps.save(chats.team, member, { map });
+    const next = () => aiMaps.mutate(chats.team, member, 1, map.id, async (before) => ({ map: { ...before.map, revision: 2 } }));
+    expect((await next()).map.revision).toBe(2);
+
+    await expect(aiMaps.save(privateChat, member, { map: { ...map, id: crypto.randomUUID() } })).rejects.toThrow("MAP_FORBIDDEN");
+    await sql`UPDATE ai.maps SET conversation_id = ${privateChat}::uuid WHERE id = ${map.id}::uuid`;
+    await expect(aiMaps.mutate(privateChat, member, 2, map.id, async (before) => before)).rejects.toThrow("MAP_FORBIDDEN");
+  });
+
   test("the origin of a message links a chat only for whoever may read it", async () => {
-    const [chat] = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.conversations WHERE id = ${chats.own}::uuid`;
-    const done = { id: crypto.randomUUID(), conversationId: chats.own, turnId: null, messageSeq: null };
-    const load = async (userId: string | null) => {
+    const load = async (userId: string | null, chatId = chats.own) => {
+      const [chat] = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.conversations WHERE id = ${chatId}::uuid`;
+      const done = { id: crypto.randomUUID(), conversationId: chatId, turnId: null, messageSeq: null };
       const { origins, doneChats } = await loadAiMessageOrigins(
         [{ kind: "chat", id: chat!.short_id, turnId: createAiShortId() }],
         { userId },
-        { conversationId: chats.own, turnIds: [], doneMessages: [done] },
+        { conversationId: chatId, turnIds: [], doneMessages: [done] },
       );
-      return { link: "href" in origins[0]! ? (origins[0].href ?? null) : null, done: doneChats.has(done.id) };
+      const href = "href" in origins[0]! ? origins[0].href : undefined;
+      return { link: href === `/app/assistant?conversation=${chat!.short_id}`, done: doneChats.has(done.id) };
     };
-    const linked = { link: `/app/assistant?conversation=${chat!.short_id}`, done: true };
-    const nothing = { link: null, done: false };
+    const linked = { link: true, done: true };
+    const nothing = { link: false, done: false };
     expect(await load(owner)).toEqual(linked);
+    expect(await load(member, privateChat)).toEqual(linked);
+    expect(await load(owner, privateChat)).toEqual(nothing);
     expect(await load(stranger)).toEqual(nothing);
     expect(await load(null)).toEqual(nothing);
     for (const state of ["locked", "expired"] as const) expect(await whileOwnerIs(state, () => load(owner))).toEqual(nothing);

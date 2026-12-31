@@ -3,6 +3,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services";
+import { prepareAgents } from "./agents/agents.test-fixture";
 import { AUTOMATION_TURN_BUDGET } from "./code-authoring-turn";
 import { aiLiveChannels } from "./live";
 import { AiMessageQueueConflict, drainQueuedMessages, type QueuedChatSubmission } from "./message-queue";
@@ -75,6 +76,13 @@ suiteFor(
     await database?.drop();
   });
   const chat = () => aiConversations.createConversation({ ownerUserId: owner });
+  const agents = prepareAgents();
+  /** The chat belongs to an agent from here on, at which its person has "Use". */
+  const giveTo = async (kind: "team" | "private_chats", chatId: string) => {
+    const grants = [{ principal: { type: "user" as const, userId: owner }, level: "read" as const }];
+    const agent = await (kind === "team" ? agents.addTeam({ grants }) : agents.addPrivateChats({ grants }));
+    await sql`UPDATE ai.conversations SET agent_id=${agent.id}::uuid,private_to=${kind === "team" ? null : owner}::uuid WHERE id=${chatId}::uuid`;
+  };
   const tick = (at = due) => tickAiWakeups(async () => {}, { now: at });
 
   test("only owner with matching accessSubject can create, edit, delete or list", async () => {
@@ -224,6 +232,7 @@ suiteFor(
     ["is locked", (_chatId: string) => sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`],
     ["is expired", (_chatId: string) => sql`UPDATE auth.users SET account_expires='2000-01-01' WHERE id=${owner}::uuid`],
     ["lost the chat", (chatId: string) => sql`UPDATE ai.conversations SET created_by_user_id=${other}::uuid WHERE id=${chatId}::uuid`],
+    ["has only a private chat there", (chatId: string) => giveTo("private_chats", chatId)],
   ])("a due alarm of a person who %s sends nothing and stays to catch up", async (_, change) => {
     const own = await chat();
     const alarm = await aiWakeups.create(own.shortId, note, subject, "de", now);
@@ -236,6 +245,13 @@ suiteFor(
     } finally {
       await sql`UPDATE auth.users SET status='active',account_expires=NULL WHERE id=${owner}::uuid`;
     }
+  });
+
+  test("a due alarm in the chat of a team is sent for a person who only uses it", async () => {
+    const own = await chat();
+    await aiWakeups.create(own.shortId, note, subject, "de", now);
+    await giveTo("team", own.id);
+    expect(await tick()).toMatchObject({ queued: 1 });
   });
 
   test("downtime coalesces recurrence, pending source stays unique, archive pauses", async () => {
