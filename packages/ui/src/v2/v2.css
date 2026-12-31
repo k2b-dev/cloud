@@ -5551,9 +5551,10 @@
   box-sizing: border-box;
 }
 /* RowsHandle, the arrow keys and cell editing reveal the same row below the visible headings. A windowed list scrolls to
-   the item around the row and reads its margin, so the item has it too.
+   the item around the row and reads its margin, so the item has it too. So has the head of a group on the phone and
+   above tiles, which the Tab key brings back from under a later one (table-group.tsx).
    The pane's scroll padding covers the record. The table owns the columns and the group below them. */
-.k2-ui .k2-scroll[data-filters] :is(.k2-virtual-item, .k2-row) {
+.k2-ui .k2-scroll[data-filters] :is(.k2-virtual-item, .k2-row, .k2-bar[data-group], .k2-tile-group) {
   scroll-margin-top: var(--k2-reveal, var(--k2-list-top, 0px));
 }
 .k2-ui .k2-virtual[data-grouped] > .k2-virtual-item:not([data-group]) {

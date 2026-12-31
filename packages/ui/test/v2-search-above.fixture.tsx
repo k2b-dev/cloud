@@ -14,6 +14,8 @@ export type SearchAboveScene = {
    * table that the application draws itself. `heads`: the groups under column headings that the application draws.
    * `table-groups`: the table in groups. `rows`: the list without them. */
   list?: "table" | "table-groups" | "rows" | "groups" | "heads" | "section" | "drawing";
+  /** How many orders a group of `table-groups` holds: 100, if nothing is said. */
+  perGroup?: number;
   /** The list opens at this order. */
   initialKey?: string;
   /** The page opens with a filter that a person did not set: the orders of 2026. */
@@ -81,7 +83,10 @@ export function SearchAbove(props: SearchAboveScene) {
     navigate(`/orders?${query.serialize(next)}`, { scroll: "manual", viewTransition: false });
     change(next);
   };
-  const groupOf = (order: { number: string }) => ({ key: order.number.slice(0, 4), label: `${order.number.slice(0, 4)}…` });
+  const groupOf = (order: { number: string }) => {
+    const key = props.perGroup ? `Group ${Math.ceil(Number(order.number.slice(2)) / props.perGroup)}` : order.number.slice(0, 4);
+    return { key, label: `${key}…` };
+  };
   const restoreKey = () => (props.placePerQuery ? `orders:${query.serialize(state())}` : "orders");
   let handle: RowsHandle | undefined;
   onMount(() => {

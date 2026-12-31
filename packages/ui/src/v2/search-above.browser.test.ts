@@ -261,6 +261,39 @@ for (const width of [1440, 390]) {
       });
     }, 30_000);
 
+  test(`${width}: the Tab key brings back the head of a group with its first row under it, not behind the search`, async () => {
+    await withPage({ address: "/orders?owner=mira", list: "table-groups", perGroup: 3 }, width, async (page) => {
+      await wheel(page, 1500);
+      // the last head that a later one covers; a key was the last thing pressed, as with the Tab key
+      await page.keyboard.press("Shift");
+      const group = await page.evaluate(() => {
+        const toggles = [...document.querySelectorAll<HTMLElement>("[data-group] .k2-group-toggle")].filter(
+          (toggle) => toggle.getClientRects().length > 0,
+        );
+        const covered = toggles.filter((toggle) => {
+          const box = toggle.getBoundingClientRect();
+          return !toggle.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+        });
+        const toggle = covered.filter((each) => each.getBoundingClientRect().top < innerHeight / 2).at(-1);
+        toggle?.focus();
+        return toggle?.textContent;
+      });
+      expect(group).toStartWith("Group ");
+      await settled(page);
+      const seen = await page.evaluate(() => {
+        const toggle = document.activeElement!;
+        const free = (element: Element) => {
+          const box = element.getBoundingClientRect();
+          return element.contains(document.elementFromPoint(box.left + 40, box.top + 3));
+        };
+        const head = toggle.closest<HTMLElement>("[data-group]")!;
+        const next = head.parentElement!.querySelector(`[data-virtual-index="${Number(head.dataset.virtualIndex) + 1}"]`);
+        return { head: free(head), row: next ? free(next) : "no row" };
+      });
+      expect(seen).toEqual({ head: true, row: true });
+    });
+  }, 30_000);
+
   test(`${width}: the heads of groups stand under the search that stays`, async () => {
     await withPage({ address: "/orders?owner=mira", tiles: 2, list: "groups" }, width, async (page) => {
       await wheel(page, 9000);
