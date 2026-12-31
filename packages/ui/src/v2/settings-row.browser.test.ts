@@ -321,23 +321,6 @@ for (const scene of ["en", "en:dialog"]) {
     });
   }, 15_000);
 
-  test(`an answer that comes between two key presses takes the focus from nobody (${scene})`, async () => {
-    await withRows(scene, 1440, async (page) => {
-      await tooMany(page);
-      await tell(page, { hold: true });
-      await page.getByRole("button", { name: "Save" }).click();
-      const short = row(page, "Short name").locator("input");
-      await short.click();
-      await page.keyboard.type("7");
-      await tell(page, { hold: false });
-      await row(page, "Devices").locator("[data-error]").waitFor();
-      await settled(page);
-      await page.keyboard.type("7");
-      expect([await foldOpen(page), await inFocus(page)]).toEqual(["true", "Short name"]);
-      expect([await short.inputValue(), await row(page, "Devices").locator("input").inputValue()]).toEqual(["77", "30"]);
-    });
-  }, 15_000);
-
   test(`an error that a choice or a switch causes in the fold takes the focus from nobody (${scene})`, async () => {
     await withRows(scene, 1440, async (page) => {
       await row(page, "Language").getByRole("combobox").click();
@@ -348,13 +331,31 @@ for (const scene of ["en", "en:dialog"]) {
     });
     // Safari gives a pressed switch no focus
     await withRows(scene, 1440, async (page) => {
-      await row(page, "Alerts").getByRole("switch").click();
+      await row(page, "Alerts").locator(".k2-switch").click();
       await tell(page, { devices: oneLine });
       expect(await foldOpen(page)).toBe("true");
       expect(await inFocus(page)).not.toBe("Devices");
     });
   }, 15_000);
 }
+
+// a settings dialog cannot be typed in while it saves
+test("an answer that comes between two key presses takes the focus from nobody", async () => {
+  await withRows("en", 1440, async (page) => {
+    await tooMany(page);
+    await tell(page, { hold: true });
+    await page.getByRole("button", { name: "Save" }).click();
+    const short = row(page, "Short name").locator("input");
+    await short.click();
+    await page.keyboard.type("7");
+    await tell(page, { hold: false });
+    await row(page, "Devices").locator("[data-error]").waitFor();
+    await settled(page);
+    await page.keyboard.type("7");
+    expect([await foldOpen(page), await inFocus(page)]).toEqual(["true", "Short name"]);
+    expect([await short.inputValue(), await row(page, "Devices").locator("input").inputValue()]).toEqual(["77", "30"]);
+  });
+}, 15_000);
 
 test("an error that typing elsewhere causes in the fold opens it and leaves the focus where the person types", async () => {
   await withRows("de", 1440, async (page) => {
