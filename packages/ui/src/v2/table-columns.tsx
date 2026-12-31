@@ -1,6 +1,7 @@
 import { type Accessor, createEffect, createMemo, createSignal, mergeProps, onCleanup } from "solid-js";
 import { type GripOptions, useGrip } from "./behavior/resize";
-import { holdsActions, type TableColumn, widthOf } from "./cell-actions";
+import { holdsActions, widthOf } from "./cell-action-width";
+import type { TableColumn } from "./cell-actions";
 import {
   hasSteps,
   LAST_MIN_PX,

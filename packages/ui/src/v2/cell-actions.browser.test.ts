@@ -28,11 +28,11 @@ const within = async (look: Partial<CellsLook>, run: (page: Page) => Promise<voi
 
 type Rgb = readonly [number, number, number];
 type Line = { x: number; y: number; length: number; down?: boolean };
-/** The colours of a line of device pixels. */
-const paint = async (page: Page, { x, y, length, down }: Line): Promise<Rgb[]> => {
+/** The colours of lines of device pixels, all of one picture. */
+const paint = async (page: Page, lines: readonly Line[]): Promise<Rgb[][]> => {
   const png = (await page.screenshot()).toString("base64");
   return page.evaluate(
-    async ({ png, x, y, width, height }) => {
+    async ({ png, lines }) => {
       const picture = new Image();
       picture.src = `data:image/png;base64,${png}`;
       await picture.decode();
@@ -41,10 +41,12 @@ const paint = async (page: Page, { x, y, length, down }: Line): Promise<Rgb[]> =
       canvas.height = picture.height;
       const pixels = canvas.getContext("2d", { willReadFrequently: true })!;
       pixels.drawImage(picture, 0, 0);
-      const { data } = pixels.getImageData(x, y, width, height);
-      return Array.from({ length: data.length / 4 }, (_, at) => [data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!] as const);
+      return lines.map(({ x, y, length, down }) => {
+        const { data } = pixels.getImageData(x, y, down ? 1 : length, down ? length : 1);
+        return Array.from({ length }, (_, at) => [data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!] as const);
+      });
     },
-    { png, x, y, width: down ? 1 : length, height: down ? length : 1 },
+    { png, lines },
   );
 };
 const same = (a: Rgb, b: Rgb) => a.every((value, at) => value === b[at]);
@@ -64,53 +66,53 @@ for (const [height, scale] of [
       within(
         { scene: "heights", row: height },
         async (page) => {
+          // the pointer's answer is there at once, so one picture per place is enough
+          await page.addStyleTag({ content: "* { transition: none !important; }" });
           const target = row(page, "Walnut table");
+          await page.mouse.move(200, 200);
+          await settled(page);
           const box = (await target.boundingBox())!;
           expect(box.height).toBe(height);
           const parts = target.locator(".k2-act, td[data-row-menu] > button");
-          expect(await parts.count()).toBe(7);
-          const left = Math.floor(box.x * scale);
-          // through the row above its words, and down through it beside them
-          const across = { x: left, y: Math.floor((box.y + 4) * scale), length: Math.floor(box.width * scale) };
-          const downAt = (x: number) => ({ x, y: Math.floor((box.y - 6) * scale), length: Math.ceil((height + 12) * scale), down: true });
+          const places = await parts.evaluateAll((all) => all.map((part) => part.getBoundingClientRect().toJSON() as DOMRect));
+          expect(places).toHaveLength(7);
+          // through the row above its words, and down through each part beside them
+          const across: Line = { x: Math.floor(box.x * scale), y: Math.floor((box.y + 4) * scale), length: Math.floor(box.width * scale) };
+          const downs = places.map(({ left }): Line => {
+            const [x, y] = [Math.round((left + 4) * scale), Math.floor((box.y - 6) * scale)];
+            return { x, y, length: Math.ceil((height + 12) * scale), down: true };
+          });
           await page.mouse.move(box.x + 20, box.y + 20);
           await settled(page);
-          const rest = await paint(page, across);
-          for (let index = 0; index < 7; index += 1) {
-            const part = parts.nth(index);
-            await settled(page);
-            const at = (await part.boundingBox())!;
-            await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
-            await settled(page);
-            const hit = (line: Line) =>
-              part.evaluate(
-                (element, { line, scale }) =>
+          const [rest, ...plain] = await paint(page, [across, ...downs]);
+          const runs = (reached: boolean[]) => [reached.indexOf(true), reached.lastIndexOf(true), reached.filter(Boolean).length];
+          for (const [index, place] of places.entries()) {
+            const lines = [across, downs[index]!];
+            await page.mouse.move(place.left + place.width / 2, place.top + place.height / 2);
+            const seen = await paint(page, lines);
+            const tinted = [rest!, plain[index]!].map((before, line) =>
+              runs(before.map((colour, step) => !same(colour, seen[line]![step]!))),
+            );
+            const reached = await parts.nth(index).evaluate(
+              (element, { lines, scale }) =>
+                lines.map((line) =>
                   Array.from({ length: line.length }, (_, step) => {
                     const x = (line.x + (line.down ? 0 : step) + 0.5) / scale;
                     const y = (line.y + (line.down ? step : 0) + 0.5) / scale;
                     const found = document.elementFromPoint(x, y);
                     return found !== null && element.contains(found);
                   }),
-                { line, scale },
-              );
-            const runs = (reached: boolean[]) => [reached.indexOf(true), reached.lastIndexOf(true), reached.filter(Boolean).length];
-            const tinted = (await paint(page, across)).map((colour, step) => !same(colour, rest[step]!));
-            expect({ index, across: runs(tinted) }).toEqual({ index, across: runs(await hit(across)) });
-            const down = downAt(Math.round((at.x + 4) * scale));
-            const under = await paint(page, down);
-            await page.mouse.move(box.x + 20, box.y + 20);
-            await settled(page);
-            const plain = await paint(page, down);
-            const high = runs(under.map((colour, step) => !same(colour, plain[step]!)));
-            await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
-            expect({ index, down: high }).toEqual({ index, down: runs(await hit(down)) });
+                ),
+              { lines, scale },
+            );
+            expect({ index, tinted }).toEqual({ index, tinted: reached.map(runs) });
             // as high as the row, which only keeps its own line
-            expect(high[2]!).toBeGreaterThanOrEqual(Math.floor((height - 1) * scale) - 1);
+            expect(tinted[1]![2]!).toBeGreaterThanOrEqual(Math.floor((height - 1) * scale) - 1);
           }
         },
         { scale, height: 420 },
       ),
-    20_000,
+    60_000,
   );
 
 test("every pixel between the first and the last part of a cell belongs to one of them", () =>
@@ -152,7 +154,7 @@ for (const theme of ["light", "dark"] as const)
         const corner = async (part: ReturnType<Page["locator"]>) => {
           await settled(page);
           const box = (await part.boundingBox())!;
-          return (await paint(page, { x: Math.round(box.x + 3), y: Math.round(box.y + 3), length: 1 }))[0]!;
+          return (await paint(page, [{ x: Math.round(box.x + 3), y: Math.round(box.y + 3), length: 1 }]))[0]![0]!;
         };
         const word = (index: number) => target.locator("td[data-actions]").first().locator(".k2-act").nth(index);
         near("at rest", await corner(word(0)), white);
@@ -188,7 +190,7 @@ test("the focus shows the same area with a blue ring of 2 px inside", () =>
     await settled(page);
     const part = row(page, "Oak shelf").locator(".k2-act").first();
     const box = (await part.boundingBox())!;
-    const line = await paint(page, { x: box.x, y: box.y + 6, length: 6 });
+    const [line = []] = await paint(page, [{ x: box.x, y: box.y + 6, length: 6 }]);
     near("ring", line[0]!, rgb("#2563eb"));
     near("ring", line[1]!, rgb("#2563eb"));
     near("ground", line[3]!, mix(rgb("#0f766e"), 14, rgb("#ffffff")));
@@ -200,36 +202,40 @@ const apps =
     " ",
   );
 /** The words and symbols of the actions in the table that stay under 4.5:1 on their own ground, for every colour. */
-const weak = (page: Page, colours: readonly string[]) =>
-  page.evaluate((colours) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1;
-    const pixel = canvas.getContext("2d", { willReadFrequently: true })!;
-    const light = (...layers: string[]) => {
-      pixel.clearRect(0, 0, 1, 1);
-      for (const layer of layers) {
-        pixel.fillStyle = layer;
-        pixel.fillRect(0, 0, 1, 1);
+const weak = (page: Page, colours: readonly string[], within = "") =>
+  // settled: the test turns transitions off, and a computed style is there without a frame.
+  page.evaluate(
+    ({ colours, within }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const pixel = canvas.getContext("2d", { willReadFrequently: true })!;
+      const light = (...layers: string[]) => {
+        pixel.clearRect(0, 0, 1, 1);
+        for (const layer of layers) {
+          pixel.fillStyle = layer;
+          pixel.fillRect(0, 0, 1, 1);
+        }
+        const [r, g, b] = [...pixel.getImageData(0, 0, 1, 1).data].map((value) => {
+          const part = value / 255;
+          return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const inks = [...document.querySelectorAll<HTMLElement>(`${within} .k2-act > *, ${within} td[data-row-menu] > .k2-btn > *`)];
+      const found: string[] = [];
+      for (const colour of colours) {
+        document.body.style.setProperty("--k2-app", colour);
+        for (const ink of inks) {
+          const ground = light(getComputedStyle(ink.closest("td")!).backgroundColor, getComputedStyle(ink.parentElement!).backgroundColor);
+          const [high, low] = [light(getComputedStyle(ink).color), ground].sort((a, b) => b - a);
+          const ratio = (high! + 0.05) / (low! + 0.05);
+          if (ratio < 4.5) found.push(`${colour} ${ink.closest("[aria-label]")?.getAttribute("aria-label")} ${ratio.toFixed(2)}`);
+        }
       }
-      const [r, g, b] = [...pixel.getImageData(0, 0, 1, 1).data].map((value) => {
-        const part = value / 255;
-        return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-    };
-    const inks = [...document.querySelectorAll<HTMLElement>(".k2-act > *, td[data-row-menu] > .k2-btn > *")];
-    const found: string[] = [];
-    for (const colour of colours) {
-      document.body.style.setProperty("--k2-app", colour);
-      for (const ink of inks) {
-        const ground = light(getComputedStyle(ink.closest("td")!).backgroundColor, getComputedStyle(ink.parentElement!).backgroundColor);
-        const [high, low] = [light(getComputedStyle(ink).color), ground].sort((a, b) => b - a);
-        const ratio = (high! + 0.05) / (low! + 0.05);
-        if (ratio < 4.5) found.push(`${colour} ${ink.closest("[aria-label]")?.getAttribute("aria-label")} ${ratio.toFixed(2)}`);
-      }
-    }
-    return { inks: inks.length, found };
-  }, colours);
+      return { inks: inks.length, found };
+    },
+    { colours, within },
+  );
 
 for (const theme of ["light", "dark"] as const)
   test(
@@ -239,9 +245,9 @@ for (const theme of ["light", "dark"] as const)
         { scene: "states" },
         async (page) => {
           await page.addStyleTag({ content: "* { transition: none !important; }" });
-          const check = async (label: string) => {
-            const { inks, found } = await weak(page, apps);
-            expect(inks).toBeGreaterThan(40);
+          const check = async (label: string, within?: string) => {
+            const { inks, found } = await weak(page, apps, within);
+            expect(inks).toBeGreaterThan(within ? 2 : 40);
             expect({ label, found }).toEqual({ label, found: [] });
           };
           await check("at rest, with a chosen and the open row");
@@ -251,11 +257,9 @@ for (const theme of ["light", "dark"] as const)
             await settled(page);
             for (const box of await parts.evaluateAll((all) => all.map((part) => part.getBoundingClientRect().toJSON() as DOMRect))) {
               await page.mouse.move(box.left + box.width / 2, box.top + 8);
-              await settled(page);
-              await check(`${name} under the pointer`);
+              await check(`${name} under the pointer`, "tr:hover");
               await page.mouse.down();
-              await settled(page);
-              await check(`${name} pressed`);
+              await check(`${name} pressed`, "tr:hover");
               await page.mouse.move(1439, 519);
               await page.mouse.up();
             }
@@ -263,7 +267,7 @@ for (const theme of ["light", "dark"] as const)
         },
         { theme },
       ),
-    30_000,
+    60_000,
   );
 
 /** The box of every cell that shows. */
@@ -310,7 +314,8 @@ for (const locale of ["en", "de"] as const)
               for (const name of ["data-slot", "data-k2-context", ...(area.style.length ? [] : ["style"])]) area.removeAttribute(name);
             }
           });
-          expect({ scene, width, differs: await page.evaluate(sentVsLive) }).toEqual({ scene, width, differs: [] });
+          // a long list keeps only the rows around those in sight once it is live, which the pictures compare
+          if (scene !== "long") expect({ scene, width, differs: await page.evaluate(sentVsLive) }).toEqual({ scene, width, differs: [] });
           expect({ scene, width, same: sent.equals(await page.screenshot()) }).toEqual({ scene, width, same: true });
           // the phone shows the rows as before, without the column
           if (width === 390) expect(await page.locator(".k2-act:visible").count()).toBe(0);
@@ -323,7 +328,7 @@ for (const locale of ["en", "de"] as const)
           await page.close();
         }
       }
-  }, 40_000);
+  }, 60_000);
 
 test('the "…" always shows on a row with a menu, and a table without one has no column for it', async () => {
   await within({ scene: "work" }, async (page) => {

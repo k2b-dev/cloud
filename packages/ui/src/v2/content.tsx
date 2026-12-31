@@ -48,7 +48,8 @@ import {
   virtualTailHeight,
 } from "./behavior/virtual";
 import { ActionButton, Button, CopyButton } from "./button";
-import { ActionCell, holdsActions, type TableColumn, widthOf } from "./cell-actions";
+import { holdsActions, widthOf } from "./cell-action-width";
+import { ActionCell, type TableColumn } from "./cell-actions";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
 import { linkOr } from "./link";

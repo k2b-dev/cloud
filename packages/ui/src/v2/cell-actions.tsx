@@ -78,19 +78,6 @@ export type ActionsColumn<T> = ActionsHead<T> &
 
 export type TableColumn<T> = Column<T> | ActionsColumn<T>;
 
-export const holdsActions = <T,>(column: TableColumn<T>): column is ActionsColumn<T> => column.actions !== undefined;
-
-const SYMBOL_PX = 44;
-const LINE_PX = 1;
-const WORDS: ColumnWidth = { min: 120, default: 240 };
-
-/** The width of a column as the table counts with it. */
-export const widthOf = <T,>(column: TableColumn<T>): ColumnWidth | undefined => {
-  if (!holdsActions(column)) return column.width;
-  const { symbols } = column.actions;
-  return symbols ? { fixed: SYMBOL_PX * symbols.length + LINE_PX } : (column.width ?? WORDS);
-};
-
 type State = "ready" | CellStatus["state"];
 type Part = {
   state: State;

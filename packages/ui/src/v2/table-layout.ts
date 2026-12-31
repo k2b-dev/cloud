@@ -1,6 +1,7 @@
 import { deleteCookie, writeJsonCookie } from "@k2b/stdlib/browser";
 import { createMemo, createSignal } from "solid-js";
-import { type ActionsColumn, widthOf } from "./cell-actions";
+import { widthOf } from "./cell-action-width";
+import type { ActionsColumn } from "./cell-actions";
 import type { Column } from "./content";
 import type { SizedColumn } from "./table-distribution";
 import { draggable } from "./types";
