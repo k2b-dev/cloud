@@ -921,12 +921,12 @@ export default function RunsScreen(props: RunsScreenProps) {
               marks: <Chip status="ok">{number(row.count)}</Chip>,
             })}
             columns={[
-              { title: t().minute, width: { min: 110, default: 120 }, cell: (row) => minuteAt(row.at) },
-              { title: t().name, width: { min: 220, default: 340 }, cell: (row) => ({ lines: [row.name, row.source] }) },
+              { title: t().minute, width: { min: 110, default: 145 }, cell: (row) => minuteAt(row.at) },
+              { title: t().name, width: { min: 220, default: 340 }, rest: true, cell: (row) => ({ lines: [row.name, row.source] }) },
               { title: t().app, width: { min: 100, default: 130 }, cell: (row) => appChip(row.appId), drop: true },
-              { title: t().count, width: { min: 80, default: 90 }, align: "end", cell: (row) => number(row.count) },
-              { title: t().average, width: { min: 100, default: 110 }, align: "end", cell: (row) => ms(row.avgDurationMs), drop: true },
-              { title: "P95", width: { min: 90, default: 100 }, align: "end", cell: (row) => ms(row.p95DurationMs), drop: true },
+              { title: t().count, width: { min: 80, default: 96 }, align: "end", cell: (row) => number(row.count) },
+              { title: t().average, width: { min: 100, default: 104 }, align: "end", cell: (row) => ms(row.avgDurationMs), drop: true },
+              { title: "P95", width: { min: 90, default: 90 }, align: "end", cell: (row) => ms(row.p95DurationMs), drop: true },
               { title: t().longest, width: { min: 100, default: 110 }, align: "end", cell: (row) => ms(row.maxDurationMs), drop: true },
             ]}
           />
@@ -992,6 +992,8 @@ export default function RunsScreen(props: RunsScreenProps) {
               },
               {
                 title: t().runNow,
+                // the button, and beside it what became of the start: a chip and a second button
+                rest: true,
                 cell: (row) =>
                   row.handlerAvailable ? (
                     <RunNow appId={row.appId} schedulerId={row.schedulerId} scheduleId={row.id} lastRunId={row.lastRunId} />

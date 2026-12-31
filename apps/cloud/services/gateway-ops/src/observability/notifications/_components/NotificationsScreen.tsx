@@ -402,7 +402,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                       ),
                       drop: true,
                     },
-                    { title: t().events7d, width: { min: 100, default: 110 }, align: "end", cell: (row) => row.events },
+                    { title: t().events7d, width: { min: 100, default: 131 }, align: "end", cell: (row) => row.events },
                     {
                       title: t().failures7d,
                       width: { min: 100, default: 110 },
@@ -450,9 +450,9 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                   phone={(row) => ({ lines: [row.subject, row.recipient], time: row.created, marks: statusChip(row.status) })}
                   columns={[
                     { title: t().subject, width: { min: 240, default: 380 }, cell: (row) => ({ lines: [row.subject, row.recipient] }) },
-                    { title: t().status, width: { min: 130, default: 150 }, cell: (row) => statusChip(row.status) },
+                    { title: t().status, width: { min: 130, default: 153 }, cell: (row) => statusChip(row.status) },
                     { title: t().sentBy, width: { min: 120, default: 160 }, cell: (row) => row.sentBy ?? t().system, drop: true },
-                    { title: t().created, width: { min: 130, default: 150 }, cell: (row) => row.created },
+                    { title: t().created, width: { min: 130, default: 168 }, cell: (row) => row.created },
                   ]}
                 />
               </>
