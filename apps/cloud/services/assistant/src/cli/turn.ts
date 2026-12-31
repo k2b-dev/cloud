@@ -134,6 +134,15 @@ const messageBodySchema = z.object({
 /** Why a message cannot start a turn right now, although the chat would take it later. */
 const CHAT_IS_BUSY = new Set(["turn_running", "queue_waiting", "queue_held"]);
 const SEND_AGAIN_AFTER_MS = [500, 2_000];
+/** The code of a refusal; the answer itself stays readable. */
+const refusalCode = async (response: Response): Promise<string> => {
+  if (response.status !== 409) return "";
+  const body = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  return typeof body?.code === "string" ? body.code : "";
+};
 
 /** The message joined the queue of its chat instead of starting a turn. */
 export type QueuedMessage = { queued: true; id: string };
@@ -185,17 +194,11 @@ const sendMessage = async (
     ...(input.localContext ? { localContext: input.localContext } : {}),
     clientToolIds: [...new Set(input.clientToolIds ?? [])],
   });
-  const refusal =
-    response.status === 409
-      ? await response
-          .clone()
-          .json()
-          .catch(() => null)
-      : null;
   // The first attempt may have started a turn whose answer was lost: that answer comes back here, never a second message.
-  const answer = await ctx.readJson<TurnSubmission | QueuedMessage>(
-    CHAT_IS_BUSY.has(refusal?.code) ? await post({ ...message, queue: true }) : response,
-  );
+  const queued = CHAT_IS_BUSY.has(await refusalCode(response)) ? await post({ ...message, queue: true }) : null;
+  // A program with an API key never gets into the queue. Why the chat did not take its message is in the first answer.
+  const decisive = queued && (await refusalCode(queued)) !== "queue_person_only" ? queued : response;
+  const answer = await ctx.readJson<TurnSubmission | QueuedMessage>(decisive);
   return "queued" in answer ? { queued: answer, localTools: Boolean(input.client) } : { submitted: answer };
 };
 

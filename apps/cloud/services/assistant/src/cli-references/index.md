@@ -316,7 +316,7 @@ output and detached execution. These modes offer no local tools.
 
 A CLI message and the text that somebody writes in the input of the same chat are independent. The CLI brings its text, files, and resources along, never reads or changes that text, and needs no empty input.
 
-When the chat is busy, the message joins its queue: while an answer runs, while other messages wait, or after a **Stop**. The CLI says so. A message that waits runs without the files and commands of this computer. When it cannot join, for example because the queue is full, the CLI shows the reason and sends nothing. If the connection breaks while a message is sent, the CLI tries again with the same key, so the chat gets the message once.
+When the chat is busy, the message joins its queue: while an answer runs, while other messages wait, or after a **Stop**. The CLI says so. A message that waits runs without the files and commands of this computer. When it cannot join, for example because the queue is full, the CLI shows the reason and sends nothing. With an API key a message never joins the queue; the CLI then says why the chat does not take it now. If the connection breaks while a message is sent, the CLI tries again with the same key, so the chat gets the message once.
 
 This needs the Assistant commands of the current release. After an update of Cloud, older ones refuse to send and name the way out: run `cld plugins update assistant`.
 

@@ -107,6 +107,41 @@ describe("Attachments in the Cloud app", () => {
     }
   }, 30_000);
 
+  // The device keeps words, not files. A message whose photo is gone says so instead of asking about a missing picture.
+  for (const words of ["Was steht auf dem Etikett?", ""])
+    test(`a message that was not sent names its lost photo after a restart, ${words ? "with" : "without"} words`, async () => {
+      const page = await open("screen=chat-x&chat=pflege&fail=/turns:422");
+      const sent = () => page.evaluate(() => (window as unknown as { harness: { sent: () => unknown[] } }).harness.sent());
+      const failed = page.locator(".k2b-chat-message[data-status='error']");
+      const restart = async () => {
+        await page.goto(`${harness.url}?screen=chat-x&chat=pflege`);
+        await page.waitForSelector("body[data-ready]", { state: "attached" });
+        await failed.getByText("Beim Neustart der App verloren: Etikett.png.").waitFor();
+      };
+      try {
+        await attach(page);
+        await page.locator(".k2b-chat-composer__attachment-progress").waitFor({ state: "detached" });
+        if (words) await field(page).fill(words);
+        await page.click("button.k2b-chat-composer__send:visible");
+        await failed.waitFor();
+        expect(await failed.innerText()).not.toContain("verloren");
+        await restart();
+        // Nothing that was lost comes back with another restart, so the message still says it.
+        await restart();
+        await settled(page);
+        await shot(page, `390-phone-lost-photo-${words ? "with" : "without"}-words`);
+        expect(await page.getByRole("button", { name: "Erneut senden" }).count()).toBe(0);
+        const textOnly = failed.getByRole("button", { name: "Nur den Text senden" });
+        expect(await textOnly.count()).toBe(words ? 1 : 0);
+        await (words ? textOnly : failed.getByRole("button", { name: "Nachricht verwerfen" })).click();
+        await failed.waitFor({ state: "detached" });
+        await page.waitForFunction(() => Object.keys(localStorage).every((key) => !key.includes("assistant.unsent")));
+        expect(await sent()).toHaveLength(words ? 1 : 0);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
   test("offline an attachment waits for the network and goes on by itself when it returns", async () => {
     const page = await open("screen=chat-attach-offline&chat=pflege&upload=progress");
     try {

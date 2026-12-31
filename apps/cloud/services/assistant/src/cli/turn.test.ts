@@ -161,13 +161,30 @@ for (const code of ["turn_running", "queue_waiting", "queue_held"])
     expect(queuedNotice({ localTools: true })).toContain("without the files and commands of this computer");
   });
 
-test("a message that cannot wait either shows why in the words of the server", async () => {
-  const { ctx, requests } = setup();
+/** Shows a refusal in the words of the server, as `cld` does. */
+const showsRefusals = (ctx: CloudCliContext) => {
   ctx.readJson = async (response) => {
     const body = await response.json();
     if (!response.ok) throw new Error(body.message);
     return body;
   };
+};
+for (const [code, reason] of [
+  ["turn_running", "Running turn already exists"],
+  ["queue_waiting", "Queued messages must be sent first."],
+  ["queue_held", "A person stopped this chat; only their next message resumes it."],
+] as const)
+  test(`a program that cannot join the queue hears why the chat did not take its message (${code})`, async () => {
+    const { ctx, requests } = setup();
+    showsRefusals(ctx);
+    answers(ctx, refused(code, reason), refused("queue_person_only", "A program with an API key cannot join this queue."));
+    await expect(send(ctx, { message: "Continue" })).rejects.toThrow(reason);
+    expect(requests).toHaveLength(2);
+  });
+
+test("a message that cannot wait either shows why in the words of the server", async () => {
+  const { ctx, requests } = setup();
+  showsRefusals(ctx);
   answers(ctx, refused("queue_waiting", "Queued messages must be sent first."), refused("CONFLICT", "The queue is full."));
   await expect(send(ctx, { message: "Continue" })).rejects.toThrow("The queue is full.");
   expect(requests).toHaveLength(2);

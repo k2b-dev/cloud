@@ -574,8 +574,8 @@ type Harness = {
   elsewhere: (chat: string, text: string) => void;
   /** What the server holds as the person's text. */
   stored: (chat: string) => string;
-  /** The keys of the messages that the server took, also before a reload. */
-  sent: () => string[];
+  /** The messages that the server took, each with its chat, also before a reload. */
+  sent: () => Array<{ chat: string; key: string; content?: unknown }>;
 };
 const pending: Array<() => void> = [];
 const harness: Harness = {
@@ -862,12 +862,13 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
       if (body.draftRevision !== draftOf(own[1]!).revision) return json({ code: "draft_conflict", message: "Another text is stored" }, 409);
       storeDraft(own[1]!, []);
     }
-    if (!harness.sent().includes(body.key)) sessionStorage.setItem("harness-sent", JSON.stringify([...harness.sent(), body.key]));
+    if (!harness.sent().some(({ key }) => key === body.key))
+      sessionStorage.setItem("harness-sent", JSON.stringify([...harness.sent(), { chat: own[1]!, ...body }]));
     if (harness.fail.has("/turns:lost")) throw new TypeError("Failed to fetch");
     return json({ turn: { id: "turn-new", status: "queued" }, message: null });
   }
   const asked = /\/sends\/([^/]+)$/.exec(url.pathname);
-  if (asked) return json({ sent: harness.sent().includes(asked[1]!) ? { turn: null, message: null } : null });
+  if (asked) return json({ sent: harness.sent().some(({ key }) => key === asked[1]) ? { turn: null, message: null } : null });
   if (/\/viewed$/.test(url.pathname)) return json({});
   return json({});
 };

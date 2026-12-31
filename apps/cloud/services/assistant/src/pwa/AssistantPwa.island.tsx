@@ -67,6 +67,7 @@ import { AssistantCodeVersionCard } from "../frontend/code-version-card-deferred
 import { createCodeVersionCardStore } from "../frontend/code-version-card-store";
 import { DraftConflictCard } from "../frontend/DraftConflictCard";
 import { assistantMessages } from "../frontend/messages";
+import { restoreIntoDraft } from "../frontend/queue-restore";
 import { waitingQuestionsView } from "../frontend/waiting-questions";
 import type { SecretTitles } from "../secret-titles";
 import type { AssistantSidebarChat } from "../sidebar";
@@ -132,14 +133,31 @@ const KeptMessagesSchema = z.string().pipe(
         return [];
       }
     },
-    z.array(z.object({ key: z.uuid(), text: z.string() })),
+    z.array(
+      z.object({
+        key: z.uuid(),
+        text: z.string(),
+        quotes: z.array(
+          z.object({ messageId: z.string(), from: z.enum(["assistant", "user", "automation"]).optional(), text: z.string() }),
+        ),
+        lost: z.array(z.string()),
+      }),
+    ),
   ),
 );
 /**
  * A message that did not reach its chat stays in the timeline with "Send again" instead of in the field. Every attempt
- * goes out with the same `key`, so it arrives once. `open`: an attempt runs, or its answer is missing.
+ * goes out with the same `key`, so it arrives once. `open`: an attempt runs, or its answer is missing. `lost`: the names of
+ * its attachments, which this device does not keep over a restart.
  */
-type FailedSend = { key: string; conversationId: string; input: ChatSubmitInput; quotes: AiQuoteDraft[]; open?: boolean };
+type FailedSend = {
+  key: string;
+  conversationId: string;
+  input: ChatSubmitInput;
+  quotes: AiQuoteDraft[];
+  open?: boolean;
+  lost?: string[];
+};
 
 /**
  * The Assistant in the Cloud app. The start lists recent chats and what waits for the person, with a field to ask
@@ -325,7 +343,9 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     const current = address();
     return current.level === "chat" ? current.id : NEW_DRAFT;
   };
-  const [notice, setNotice] = createSignal<string | null>(null);
+  /** What the hint line says about one field; another field that is open by then does not show it. */
+  const [noticeOf, setNoticeOf] = createSignal<{ key: string; text: string } | null>(null);
+  const notice = () => (noticeOf()?.key === draftKey() ? noticeOf()?.text : null);
   const draft = createChatDraft({
     chat,
     userId: props.userId,
@@ -362,21 +382,33 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   });
 
   // While an answer is written, Stop replaces Send; a question that waits for the person leaves the field as it is.
-  const [sending, setSending] = createSignal(false);
+  const [sendingIn, setSendingIn] = createSignal<readonly string[]>([]);
+  const sending = () => sendingIn().includes(draftKey());
+  /** Only the field of `key` waits for this work. */
+  const during = <T,>(key: string, work: Promise<T>): Promise<T> => {
+    setSendingIn((all) => [...all, key]);
+    return work.finally(() => setSendingIn((all) => all.filter((_, index) => index !== all.indexOf(key))));
+  };
   const answering = () => chat.runStatus() === "streaming" && !sending();
   const [failed, setFailed] = createSignal<readonly FailedSend[]>([]);
   /** Kept on this device as well, because the text is nowhere else any more: a reload shows them again. */
   const failedId = (conversationId: string) => `assistant.unsent:${conversationId}`;
   const keepFailed = (conversationId: string) => {
-    const kept = failed().flatMap(({ key, input, ...entry }) =>
-      entry.conversationId === conversationId && input.text ? [{ key, text: input.text }] : [],
-    );
+    const kept = failed()
+      .filter((entry) => entry.conversationId === conversationId)
+      .map(({ key, input, quotes, lost = [] }) => ({
+        key,
+        text: input.text,
+        quotes,
+        lost: [...lost, ...[...input.attachments, ...(input.mentions ?? []).map((mention) => mention.attachment)].map(({ name }) => name)],
+      }));
     if (kept.length) pwaDrafts.write(props.userId, failedId(conversationId), JSON.stringify(kept));
     else pwaDrafts.remove(props.userId, failedId(conversationId));
   };
-  /** Its place is at the end: a new failure stands in the chat as its own entry. */
+  const failedOf = (key: string) => failed().find((entry) => entry.key === key);
+  /** A new failure stands at the end of the chat as its own entry; one that is known keeps its place. */
   const putFailed = (entry: FailedSend) => {
-    setFailed((current) => [...current.filter((other) => other.key !== entry.key), entry]);
+    setFailed((all) => (failedOf(entry.key) ? all.map((other) => (other.key === entry.key ? entry : other)) : [...all, entry]));
     keepFailed(entry.conversationId);
   };
   const dropFailed = ({ key, conversationId }: FailedSend) => {
@@ -386,11 +418,10 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   const restoreFailed = (conversationId: string) => {
     const kept = pwaDrafts.read(props.userId, failedId(conversationId));
     if (!kept || failed().some((entry) => entry.conversationId === conversationId)) return;
-    const messages = (KeptMessagesSchema.safeParse(kept).data ?? []).map(({ key, text }) => ({
-      key,
+    const messages = (KeptMessagesSchema.safeParse(kept).data ?? []).map(({ text, ...entry }) => ({
+      ...entry,
       conversationId,
       input: { intent: "send" as const, text, attachments: [] },
-      quotes: [],
       open: true,
     }));
     setFailed((current) => [...current, ...messages]);
@@ -398,11 +429,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     for (const message of messages)
       void chat
         .hasArrived(conversationId, message.key)
-        .then((arrived) =>
-          arrived
-            ? dropFailed(message)
-            : setFailed((all) => all.map((entry) => (entry.key === message.key ? { ...entry, open: false } : entry))),
-        );
+        .then((arrived) => (arrived ? dropFailed(message) : putFailed({ ...message, open: false })));
   };
   onMount(() => createEffect(on(draftKey, (key) => key !== NEW_DRAFT && restoreFailed(key))));
   /** The message whose answer was lost, for each chat. */
@@ -417,7 +444,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     if (!target) return;
     const result = await chat.retrySubmission(target);
     if (result !== "accepted" && result !== "refused") return;
-    chat.setError(null);
+    if (chat.activeConversationId() === target) chat.setError(null);
     const message = unconfirmedSends.get(target);
     unconfirmedSends.delete(target);
     if (!message) return;
@@ -425,57 +452,79 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     if (result === "refused") putFailed({ ...message, open: false });
     else dropFailed(message);
   };
-  const [creating, setCreating] = createSignal(false);
+  /** The chat for what the start's field holds. It opens by itself, unless the person has opened something else meanwhile. */
+  const startChat = async () => {
+    const created = await during(NEW_DRAFT, chat.createConversation({ requestId: crypto.randomUUID() }));
+    if (!created) setNoticeOf({ key: NEW_DRAFT, text: t().createFailed });
+    return created;
+  };
 
   /**
    * Sends to the open chat, or starts a chat first. False keeps the text in the field. A message that is not the text in
-   * the field, such as one sent again from the timeline, names its quotes, and its key if it was tried before; the field and its draft stay as they are.
+   * the field, such as one sent again from the timeline, names its quotes, and its key if it was tried before; the field
+   * and its draft stay as they are. The person can open another chat at every `await`: the chat and the model are those of
+   * the tap, and what the page shows changes only while it still shows that chat.
    */
-  const send = async (input: ChatSubmitInput, besideField?: { key?: string; quotes: AiQuoteDraft[] }): Promise<boolean> => {
+  const send = async (input: ChatSubmitInput, besideField?: Partial<FailedSend> & Pick<FailedSend, "quotes">): Promise<boolean> => {
     if (!online() || !canUseComposer() || recorder.busy()) return false;
     // A recording that finishes later no longer lands in a field that was sent meanwhile.
     recorder.invalidateAutomatic();
     // Until the server confirms or refuses the last message, a new one would not reach it; the text stays.
-    const open = chat.activeConversationId();
-    if (open && chat.uncertainSubmissions()[open] !== undefined) return false;
+    let target = besideField?.conversationId ?? chat.activeConversationId();
+    if (target && chat.uncertainSubmissions()[target] !== undefined) return false;
     // Another device stored a newer text: the person decides above the field first.
     if (!besideField && draft.conflict()) return false;
     const { quotes } = besideField ?? draft.field();
-    setNotice(null);
-    let target = chat.activeConversationId();
+    const model = selectedModel();
+    setNoticeOf(null);
     if (!target) {
-      setCreating(true);
-      const created = await chat.createConversation({ requestId: crypto.randomUUID() }).finally(() => setCreating(false));
+      const created = await startChat();
       if (!created) {
-        setNotice(t().createFailed);
-        return false;
+        if (draftKey() === NEW_DRAFT) return false;
+        // Another field is open by now, and the composer would put the text back into that one.
+        const { text, mentions = [] } = input;
+        const returned = { text, mentions: [...mentions], attachments: aiComposerAttachmentRecords(input.attachments), quotes };
+        draft.edit(NEW_DRAFT, restoreIntoDraft(draft.fieldOf(NEW_DRAFT), returned));
+        return true;
       }
       target = created.id;
-      draft.clear(NEW_DRAFT);
-      go({ level: "chat", id: target });
+      draft.taken(NEW_DRAFT, true);
+      if (chat.activeConversationId() === target) go({ level: "chat", id: target });
     }
-    setSending(true);
     const conversationId = target;
+    const shown = () => chat.activeConversationId() === conversationId;
     if (!besideField) draft.edit(conversationId, { quotes: [] }, false);
-    const attempt: FailedSend = { key: besideField?.key ?? crypto.randomUUID(), conversationId, input, quotes };
+    const attempt: FailedSend = { key: besideField?.key ?? crypto.randomUUID(), conversationId, input, quotes, lost: besideField?.lost };
     // The text of the field is stored as a draft. This one is nowhere else, so the device keeps it until the server answers.
     if (besideField) putFailed({ ...attempt, open: true });
-    const message = { ...(await withUploadedFiles(input)), quotes, conversationId, model: selectedModel() };
-    const submit = (origin: { besideDraft: { key: string } } | { expectedDraftRevision: number }) =>
-      input.intent === "queue" || chat.running() ? chat.queueMessage({ ...message, ...origin }) : chat.send({ ...message, ...origin });
-    const sent = await (besideField
-      ? submit({ besideDraft: { key: attempt.key } })
-      : draft.sending(conversationId, (base) => submit({ expectedDraftRevision: base }))
-    ).finally(() => setSending(false));
+    if (besideField?.key && (await chat.hasArrived(conversationId, attempt.key))) {
+      dropFailed(attempt);
+      if (shown()) await chat.refreshActiveConversation().catch(() => undefined);
+      return true;
+    }
+    const deliver = async () => {
+      const message = { ...(await withUploadedFiles(input)), quotes, conversationId, model };
+      // Whether a chat is busy is known only once it is open and loaded. The queue takes both: it starts at once if it can.
+      const submit = (origin: { besideDraft: { key: string } } | { expectedDraftRevision: number }) =>
+        input.intent === "queue" || !shown() || chat.conversation()?.id !== conversationId || chat.running()
+          ? chat.queueMessage({ ...message, ...origin })
+          : chat.send({ ...message, ...origin });
+      return besideField
+        ? submit({ besideDraft: { key: attempt.key } })
+        : draft.sending(conversationId, (base) => submit({ expectedDraftRevision: base }));
+    };
+    const sent = await during(conversationId, deliver()).catch(() => false);
     // The message stands in the timeline either way: one without a confirmation tries the same submission again from
-    // the hint line, one that never arrived waits there with "Send again".
-    const unknown = !sent && chat.uncertainSubmissions()[conversationId] !== undefined;
-    if (!sent) chat.setError(null);
+    // the hint line, one that never arrived waits there with "Send again". Another message of this chat can be the one
+    // without a confirmation; then this one never went out.
+    const uncertain = chat.uncertainSubmissions()[conversationId];
+    const unknown = !sent && uncertain !== undefined && (besideField ? uncertain === attempt.key : !failedOf(uncertain));
+    if (!sent && shown()) chat.setError(null);
     if (unknown) unconfirmedSends.set(conversationId, attempt);
     else if (!sent) putFailed(attempt);
     else dropFailed(attempt);
     if (!besideField) draft.taken(conversationId, sent || unknown);
-    if (sent) void reloadList(true).catch(() => undefined);
+    if (sent || !shown()) void reloadList(true).catch(() => undefined);
     return true;
   };
 
@@ -596,7 +645,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     setAttachments(key, [...draft.fieldOf(key).attachments, ...result.attachments]);
     if (key !== NEW_DRAFT) for (const record of result.attachments) startUpload(key, record);
     const reasons = [...result.errors, ...(result.discarded ? [t().discarded({ count: result.discarded })] : [])];
-    setNotice(reasons.length ? reasons.join(" ") : null);
+    setNoticeOf(reasons.length ? { key, text: reasons.join(" ") } : null);
   };
 
   // ---- a recording instead of live dictation: its text appears after Stop. The server keeps the recording with the
@@ -617,12 +666,8 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       const key = draftKey();
       if (key !== NEW_DRAFT) return recordingTarget() ? { key, target: key } : null;
       // A recording needs its chat first, as sending does; the field's text and files move along into it.
-      setCreating(true);
-      const created = await chat.createConversation({ requestId: crypto.randomUUID() }).finally(() => setCreating(false));
-      if (!created) {
-        setNotice(t().createFailed);
-        return null;
-      }
+      const created = await startChat();
+      if (!created || chat.activeConversationId() !== created.id) return null;
       const moved = draft.fieldOf(NEW_DRAFT).attachments;
       draft.move(NEW_DRAFT, created.id);
       for (const record of moved) startUpload(created.id, record);
@@ -816,7 +861,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       value={draft.field().text}
       onValueChange={setText}
       onSubmit={(input) => send(input)}
-      state={chat.runStatus() === "stopping" ? "stopping" : answering() ? "running" : creating() || sending() ? "submitting" : "idle"}
+      state={chat.runStatus() === "stopping" ? "stopping" : answering() ? "running" : sending() ? "submitting" : "idle"}
       runningSubmitIntent="queue"
       onStop={answering() ? () => void chat.abort() : undefined}
       attachments={shownAttachments()}
@@ -958,32 +1003,50 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     void importOnDemand(() => import("@k2b/cloud/browser/files")).then((files) => files?.saveFiles([{ name, content: link.href }]));
   };
 
+  const resend = async (pending: FailedSend) => {
+    if (!failedOf(pending.key)?.open) await send(pending.input, pending);
+  };
+  /** After a restart: what this device did not keep, and what the person can do with the rest. */
+  const LostAttachments = (lost: { pending: FailedSend }) => (
+    <div class="assistant-pwa-lost">
+      <span>{t().lost({ names: lost.pending.lost!.join(", ") })}</span>
+      <Show when={!lost.pending.open}>
+        <Show when={lost.pending.input.text.trim()}>
+          <button type="button" class="assistant-pwa-hint__link" onClick={() => void resend(lost.pending)}>
+            {t().sendText}
+          </button>
+        </Show>
+        <button type="button" class="assistant-pwa-hint__link" data-danger="true" onClick={() => dropFailed(lost.pending)}>
+          {t().discardMessage}
+        </button>
+      </Show>
+    </div>
+  );
   const failedItems = (): ChatTimelineItem[] =>
     failed()
-      .filter((pending) => pending.conversationId === chat.activeConversationId() && !pending.open)
+      .filter(
+        ({ key, conversationId }) =>
+          conversationId === chat.activeConversationId() && !chat.messages().some((sent) => sent.meta?.sendKey === key),
+      )
       .map((pending) => ({
         kind: "message" as const,
         id: `assistant-pwa-failed-send:${pending.key}`,
         role: "user" as const,
-        content: pending.input.text,
+        content: pending.lost?.length ? (
+          <>
+            {pending.input.text}
+            <LostAttachments pending={pending} />
+          </>
+        ) : (
+          pending.input.text
+        ),
         attachments: pending.input.attachments,
-        status: "error" as const,
+        status: pending.open ? ("pending" as const) : ("error" as const),
         actionDisplay: "inline" as const,
-        actions: [
-          {
-            id: "resend",
-            label: t().resend,
-            icon: "ti ti-reload",
-            // Until the server has answered, this device keeps the message with its key.
-            onSelect: async () => {
-              putFailed({ ...pending, open: true });
-              if (await chat.hasArrived(pending.conversationId, pending.key)) {
-                dropFailed(pending);
-                await chat.refreshActiveConversation();
-              } else if (!(await send(pending.input, pending).catch(() => false))) putFailed(pending);
-            },
-          },
-        ],
+        actions:
+          pending.open || pending.lost?.length
+            ? []
+            : [{ id: "resend", label: t().resend, icon: "ti ti-reload", onSelect: () => resend(pending) }],
       }));
 
   const Timeline = () => {

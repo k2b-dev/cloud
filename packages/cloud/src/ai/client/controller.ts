@@ -1087,7 +1087,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         loopDoneReason: null,
         compactedAt: null,
         // Until the server checks them, the message shows its quotes as the composer held them.
-        meta: input.quotes?.length ? { quotes: pendingQuotes(input.quotes) } : null,
+        meta: {
+          ...(typeof input.besideDraft === "object" ? { sendKey: input.besideDraft.key } : {}),
+          ...(input.quotes?.length ? { quotes: pendingQuotes(input.quotes) } : {}),
+        },
         createdAt: new Date().toISOString(),
       };
       setPendingSends((current) => ({ ...current, [conversationId]: optimistic }));

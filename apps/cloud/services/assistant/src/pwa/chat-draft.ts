@@ -238,10 +238,6 @@ export const createChatDraft = (input: {
       setField(from, EMPTY);
       forget(from);
     },
-    clear: (key: string) => {
-      setField(key, EMPTY);
-      forget(key);
-    },
     /** The server put `added` behind the stored text of this field. What was typed meanwhile stays in front of it. */
     joined: (key: string, draft: AiConversationDraft, added: Partial<ChatField>, generation: number) => {
       const local = session(key);
