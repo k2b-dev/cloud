@@ -94,7 +94,12 @@ function revealGroup(event: FocusEvent & { currentTarget: HTMLSpanElement }) {
   if (!band || !(event.target instanceof HTMLElement) || !event.target.matches(":focus-visible")) return;
   const box = event.target.getBoundingClientRect();
   const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-  if (!row.style.translate && (!hit?.closest("tr[data-group], .k2-bar[data-group], .k2-tile-group") || band.contains(hit))) return;
+  // pushed out by the next heading: by the script above, or in a wide table by its scroll timeline (v2.css)
+  if (
+    !getComputedStyle(row).translate.includes("-") &&
+    (!hit?.closest("tr[data-group], .k2-bar[data-group], .k2-tile-group") || band.contains(hit))
+  )
+    return;
   const origin = band.closest("tr[data-group]") ?? band;
   if (origin === band) band.style.position = "relative";
   origin.scrollIntoView({ block: "start", inline: "nearest" });

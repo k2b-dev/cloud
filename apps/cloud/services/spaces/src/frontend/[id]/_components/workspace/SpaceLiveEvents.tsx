@@ -47,7 +47,7 @@ export default function SpaceLiveEvents(props: Props) {
 
     // Deadline views (overdue, today, this week) depend on the current day, and no event announces a new day.
     // A page without an SSR cursor may have missed changes before its subscription started. A failed
-    // refresh keeps the old day, so the next return to the tab tries again.
+    // refresh keeps the old day, so the next minute or return to the tab tries again.
     const today = () => dates.formatDateKey(new Date(), props.dateConfig);
     let snapshotDay = props.initialCursor === null ? null : props.snapshotDay;
     const refreshForNewDay = () => {
@@ -88,9 +88,12 @@ export default function SpaceLiveEvents(props: Props) {
 
     refreshForNewDay();
     document.addEventListener("visibilitychange", refreshForNewDay);
+    // A page that stays open over midnight.
+    const midnight = setInterval(refreshForNewDay, 60_000);
     onCleanup(() => {
       stopped = true;
       document.removeEventListener("visibilitychange", refreshForNewDay);
+      clearInterval(midnight);
       subscription.close();
     });
   });

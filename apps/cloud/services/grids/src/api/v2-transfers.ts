@@ -32,7 +32,10 @@ const responses = {
   429: jsonResponse(ErrorResponseSchema, "Transfer budget full"),
 };
 
-/** Transfers use small JSON intents and resumable binary chunks; files never enter a NATS payload. */
+/**
+ * Transfers use small JSON intents and resumable binary chunks; files never enter a NATS payload. Whoever starts, retries
+ * or cancels one needs a sign-in that may write, also for the export of a base that they only read.
+ */
 const v2TransfersApi = new Hono<AuthContext>()
   .use(auth.requireRole("authenticated"))
   .get(

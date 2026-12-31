@@ -93,6 +93,32 @@ test("the views are tabs of the address; the comparison shows people or models, 
   expect(errors).toEqual([]);
 });
 
+test.each(["users", "models"])("every German heading of the %s comparison is whole on a desktop", async (compare) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${fixture.url}?locale=de&sec=usage&view=comparisons&compare=${compare}`);
+  await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const headings = await main()
+    .locator("thead th")
+    .evaluateAll((cells) =>
+      cells.map((cell) => {
+        // the words end with "…" in a part of their own; the line to drag reaches out of every cell
+        const words = [...cell.querySelectorAll("*")].filter((part) => getComputedStyle(part).textOverflow === "ellipsis");
+        return { text: cell.textContent?.trim(), whole: words.length > 0 && words.every((part) => part.scrollWidth <= part.clientWidth) };
+      }),
+    );
+  expect(headings.map((heading) => heading.text)).toContain("Durchschnittliche Dauer");
+  expect(headings.filter((heading) => !heading.whole)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test.each(["users", "models"])("the %s comparison stands as a table in a window of 1280 px, not as the phone's rows", async (compare) => {
+  await goto(`sec=usage&view=comparisons&compare=${compare}`, 1280);
+  expect(await main().locator("thead th").allInnerTexts()).toContain("Tokens");
+  await main().getByRole("table").waitFor({ state: "visible" });
+  expect(errors).toEqual([]);
+});
+
 test("filters from the address read as statements with names, and Reset returns to the period alone", async () => {
   await goto(`sec=usage&view=runs&userId=${ADA}&range=7d`);
   const bar = main().locator('[data-k2-part="FilterBar"]');

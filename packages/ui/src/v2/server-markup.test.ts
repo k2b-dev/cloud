@@ -627,7 +627,7 @@ test("a fixed width keeps a column and a table column without a grip", async () 
     );
   expect(table(fixed)).not.toContain("k2-cgrip");
   expect(table({ min: 280, default: 360 })).toContain("k2-cgrip");
-  expect(table(fixed)).toContain("width:360px");
+  expect(table(fixed)).toContain("--k2-col-0:360px");
 });
 
 // A meter near or at its limit says so in colour too, as the chip beside it says it in words.

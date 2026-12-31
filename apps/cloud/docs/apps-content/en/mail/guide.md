@@ -183,7 +183,7 @@ Done and Archive when you want to close work and clear the Inbox.
 | --- | --- |
 | Hide work until a date | **Show later**; it returns with its status at that time, or earlier on new incoming mail |
 | Remind only yourself | A personal reminder sends you a Cloud notification without changing shared status |
-| Reuse filters | A saved view under **Settings → Organization**, combining folders, tags, assignment, and status |
+| Reuse filters | A saved view under **Settings → Organization**, combining folders, tags, assignment, and status. The assignee can be anyone to whom a conversation in this mailbox can be assigned |
 
 Done conversations cannot be snoozed. For a shared mailbox, take new work from
 Unassigned and continue from Assigned to me. For a personal mailbox, work from
@@ -209,11 +209,15 @@ A mailbox manager can share these access levels:
 | **View assigned only** | Read and comment only on conversations assigned to that account |
 | **Edit assigned only** | View assigned conversations, reply, forward, schedule, move, tag, summarize, snooze, and finish them |
 
+For every change, even an internal note, a program also needs a sign-in that may
+write.
+
 A mailbox always keeps at least one administrator with an active account: a
-person who is neither locked nor expired, an active service account, or a group
-with such a member. Mail refuses to remove or lower the last one. First give
-**Manage** to someone else with an active account, then make your change. If a
-mailbox has no active administrator, ask a Cloud administrator to add one.
+person who is neither locked nor expired, an active service account of the
+organization, or a group with such a member. Mail refuses to remove or lower the
+last one. First give **Manage** to someone else with an active account, then make
+your change. If a mailbox has no active administrator, ask a Cloud administrator
+to add one.
 
 Assigned-only editors cannot compose new messages, assign others, use mailbox
 recipient suggestions, manage tags or folders, change settings, or merge and
@@ -221,6 +225,18 @@ split conversations. Counts, search, attachments, and live updates follow the
 same restriction. Removing an assignment ends that access immediately, including
 queued and scheduled actions started under it. A separate mailbox-wide grant
 continues to apply.
+
+You can also share a mailbox that you manage with your own service account that
+has rights of its own, with **View** or **Edit**, for the whole mailbox or for
+assigned conversations only. The account sees exactly what you share. When a
+conversation is assigned, the account of a person is offered only to its owner,
+to a program with all rights of the owner, and to the account itself. Its access
+stops while you do not manage the whole mailbox: with **Edit** or with assigned
+conversations only, it reads nothing. If you manage the mailbox again through the
+same entry, the access comes back. If you manage it in another way, for example
+through a group, add the account again. If your entry is removed, the entry of the
+account is removed with it. Being a Cloud administrator is not enough to share a
+mailbox with such an account.
 
 ## Choose where a folder's mail appears
 

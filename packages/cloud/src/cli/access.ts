@@ -426,7 +426,8 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
 
   const grant = command("access grant", {
     summary: `Grant direct ${adapter.resourceLabel} access`,
-    description: "Creates a new direct grant. If the principal already has a direct grant, use `access set` to update it idempotently.",
+    description:
+      "Creates a new direct grant. If the service account of a person who manages access here has a paused grant, that grant counts again. If the principal already has a direct grant that counts, use `access set` to update it idempotently: an app can refuse a second one with 409.",
     args: resourceArgs,
     flags: {
       ...principalFlags(principalFlagOptions),
@@ -449,7 +450,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
   const set = command("access set", {
     summary: `Create or update direct ${adapter.resourceLabel} access`,
     description:
-      "Idempotent agent-friendly command: with --access-id it patches that entry; otherwise it resolves the principal, updates an existing direct grant, or creates one.",
+      "Idempotent agent-friendly command: with --access-id it patches that entry; otherwise it resolves the principal, updates an existing direct grant, or creates one. A paused grant is granted again, as with `access grant`; with --access-id it stays paused.",
     args: resourceArgs,
     flags: {
       ...principalFlags(principalFlagOptions),
