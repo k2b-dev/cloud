@@ -12,6 +12,9 @@ export type AccountPage = InferResponseType<Client[":objectId"]["$get"], 200>;
 export type Account = AccountPage["items"][number];
 export type Level = Offer["levels"][number];
 
+/** The most accounts that the routes answer at once. */
+export const LARGEST_PAGE = "100";
+
 export class ServiceAccountError extends Error {
   constructor(
     readonly status: number,

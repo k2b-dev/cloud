@@ -141,7 +141,7 @@ class Server {
   levels = ["read", "write", "admin"];
   requests: { method: string; path: string; body: unknown }[] = [];
   /** Answers the next matching requests instead of the routes. */
-  refuse: ((method: string, path: string) => Refusal | undefined) | undefined;
+  refuse: ((method: string, path: string, search: URLSearchParams) => Refusal | undefined) | undefined;
   /** Holds every answer back until it resolves. */
   hold: Promise<void> | undefined;
   /** Does what is asked, and then the answer gets lost on its way: the connection ends, or the gateway answers for the app. */
@@ -161,7 +161,7 @@ class Server {
     const body = request.postData() ? request.postDataJSON() : undefined;
     this.requests.push({ method, path: url.pathname, body });
     await this.hold;
-    const refusal = this.refuse?.(method, url.pathname);
+    const refusal = this.refuse?.(method, url.pathname, url.searchParams);
     if (refusal)
       return refusal.html
         ? route.fulfill({ status: refusal.status, contentType: "text/html", body: "<h1>Bad gateway</h1>" })
@@ -824,31 +824,84 @@ describe("a new account", () => {
     });
   });
 
-  test.each([
-    { ...desktop, locale: "en", words: ["Create", "Can start right away", "This key no longer works", "Done"] },
-    { ...phone, locale: "de", words: ["Erstellen", "Kann sofort loslegen", "Dieser Schlüssel gilt nicht mehr", "Fertig"] },
-  ] as const)("$name-$locale: a key that somebody deletes while it is in sight stays there with a notice", async (look) => {
-    const { locale, words, ...view } = look;
-    const [create, starts, over, done] = words;
-    const server = new Server(usual());
-    await withPage(server, { view, locale }, async (tab) => {
-      await section(tab)
-        .getByRole("button", { name: locale === "de" ? "Neues Dienstkonto" : "New service account" })
-        .click();
-      const opened = tab.getByRole("dialog");
-      await opened.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
-      await opened.getByRole("button", { name: create, exact: true }).click();
-      await opened.getByText(starts).waitFor();
-      await row(tab, "Harbour scale").waitFor();
-      server.accounts = server.accounts.map((entry) => (entry.name === "Harbour scale" ? { ...entry, key: null } : entry));
+  /** So many accounts that a new one stands on a page of the list that was not read. */
+  const fullPage = () => Array.from({ length: 50 }, (_, index) => account(index + 100, `Sensor ${index + 1}`));
+  const newScale = async (tab: Page, locale: "en" | "de", create: string) => {
+    await section(tab)
+      .getByRole("button", { name: locale === "de" ? "Neues Dienstkonto" : "New service account" })
+      .click();
+    const opened = tab.getByRole("dialog");
+    await opened.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+    await opened.getByRole("button", { name: create, exact: true }).click();
+    await opened.getByText(tokenOf(1)).waitFor();
+    await settled(tab);
+    return opened;
+  };
+  const changeScale = (server: Server, now: Partial<Account>) => {
+    server.accounts = server.accounts.map((entry) => (entry.name === "Harbour scale" ? { ...entry, ...now } : entry));
+  };
+
+  describe.each([
+    ["in the list", usual, 1],
+    ["on a page of the list that was not read", fullPage, 0],
+  ] as const)("a key in sight of an account %s", (_, accounts, rows) => {
+    test.each([
+      { ...desktop, locale: "en", words: ["Create", "Can start right away", "This key no longer works", "Done"] },
+      { ...phone, locale: "de", words: ["Erstellen", "Kann sofort loslegen", "Dieser Schlüssel gilt nicht mehr", "Fertig"] },
+    ] as const)("$name-$locale: that somebody deletes stays there with a notice", async (look) => {
+      const { locale, words, ...view } = look;
+      const [create, starts, over, done] = words;
+      const server = new Server(accounts());
+      await withPage(server, { view, locale }, async (tab) => {
+        const opened = await newScale(tab, locale, create);
+        expect(await opened.getByText(starts).count()).toBe(1);
+        expect(await row(tab, "Harbour scale").count()).toBe(rows);
+        changeScale(server, { key: null });
+        await comeBackTo(tab);
+        await opened.getByText(over).waitFor();
+        expect(await opened.getByText(starts).count()).toBe(0);
+        expect(await opened.getByText(tokenOf(1)).count()).toBe(1);
+        if (rows) {
+          await clean(tab);
+          await picture(tab, `key-over-${view.name}-${locale}`);
+        }
+        await opened.getByRole("button", { name: done }).click();
+        await allClosed(tab);
+      });
+    });
+  });
+
+  test("a new key of an account on a page that was not read says when it is replaced, or its account disabled or deleted", async () => {
+    const server = new Server(fullPage());
+    await withPage(server, {}, async (tab) => {
+      const opened = await newScale(tab, "en", "Create");
+      changeScale(server, { key: key(77, null) });
       await comeBackTo(tab);
-      await opened.getByText(over).waitFor();
-      expect(await opened.getByText(starts).count()).toBe(0);
+      await opened.getByText("This key no longer works").waitFor();
+      changeScale(server, { status: "disabled" });
+      await comeBackTo(tab);
+      await opened.getByText("An administrator has disabled this service account.", { exact: false }).waitFor();
+      server.accounts = server.accounts.filter(({ name }) => name !== "Harbour scale");
+      await comeBackTo(tab);
+      await opened.getByText(DELETED.en.title).waitFor();
+      expect(await opened.getByText("Can start right away").count()).toBe(0);
       expect(await opened.getByText(tokenOf(1)).count()).toBe(1);
-      await clean(tab);
-      await picture(tab, `key-over-${view.name}-${locale}`);
-      await opened.getByRole("button", { name: done }).click();
-      await allClosed(tab);
+    });
+  });
+
+  test("on a page of the list that cannot be read, the dialog says that it may be out of date and can be tried again", async () => {
+    const server = new Server(fullPage());
+    await withPage(server, {}, async (tab) => {
+      const opened = await newScale(tab, "en", "Create");
+      server.refuse = (_, __, search) => (search.get("per_page") === "100" ? { status: 502, html: true } : undefined);
+      changeScale(server, { key: null });
+      await comeBackTo(tab);
+      await opened.getByText("This service account may be out of date").waitFor();
+      expect(await opened.getByText(tokenOf(1)).count()).toBe(1);
+      server.refuse = undefined;
+      await opened.getByRole("button", { name: "Try again" }).click();
+      await opened.getByText("This key no longer works").waitFor();
+      expect(await opened.getByText("This service account may be out of date").count()).toBe(0);
     });
   });
 
@@ -1615,6 +1668,14 @@ describe("an account", () => {
       await settled(tab);
       expect(await opened.getByText(DELETED.en.title).count()).toBe(0);
       expect(await opened.getByRole("button", { name: "Replace" }).isEnabled()).toBe(true);
+      // The dialog goes on following it there, with everything that somebody else changes.
+      const level = () => opened.getByRole("radio", { name: /View/ }).isChecked();
+      expect(await level()).toBe(false);
+      server.accounts = server.accounts.map((entry) => (entry.id === uuid(1) ? { ...entry, name: "Order form", level: "read" } : entry));
+      await comeBackTo(tab);
+      await settled(tab);
+      expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Order form");
+      expect(await level()).toBe(true);
     });
   });
 

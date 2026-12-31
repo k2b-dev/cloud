@@ -97,8 +97,10 @@ type Refusal = { status: number; code?: string; message?: string; html?: true };
 /** The routes of Core for a person's own accounts, as far as the page can tell. */
 class Server {
   requests: { method: string; path: string; body: unknown }[] = [];
-  refuse: ((method: string, path: string) => Refusal | undefined) | undefined;
+  refuse: ((method: string, path: string, search: URLSearchParams) => Refusal | undefined) | undefined;
   hold: Promise<void> | undefined;
+  /** Which requests `hold` holds back, if not all. */
+  holds: ((search: URLSearchParams) => boolean) | undefined;
   /** Reads what is true now, and lets the answer wait on its way. */
   holdAnswer: Promise<void> | undefined;
   /** Does what is asked, and then the answer gets lost on its way. */
@@ -111,8 +113,8 @@ class Server {
     const method = request.method();
     const body = request.postData() ? request.postDataJSON() : undefined;
     this.requests.push({ method, path: url.pathname, body });
-    await this.hold;
-    const refusal = this.refuse?.(method, url.pathname);
+    if (this.holds?.(url.searchParams) ?? true) await this.hold;
+    const refusal = this.refuse?.(method, url.pathname, url.searchParams);
     if (refusal?.html) return route.fulfill({ status: refusal.status, contentType: "text/html", body: "<h1>Bad gateway</h1>" });
     if (refusal) return route.fulfill({ status: refusal.status, json: { code: refusal.code, message: refusal.message ?? "Refused" } });
     const [status, json] = this.handle(method, url, body);
@@ -994,6 +996,11 @@ describe("an opened account", () => {
       await row(tab, "Sensor 1").first().waitFor();
       await settled(tab);
       expect(await opened.getByText(DELETED.en.title).count()).toBe(0);
+      // The dialog goes on following it there.
+      api.change(uuid(1), { name: "Order form" });
+      await comeBackTo(tab);
+      await settled(tab);
+      expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Order form");
       await opened.getByRole("button", { name: "Replace" }).click();
       await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace" }).click();
       await dialog(tab, "New API key").getByText(tokenOf(1)).waitFor();
@@ -1040,37 +1047,80 @@ describe("an opened account", () => {
     });
   });
 
-  test.each<[string, Partial<PersonServiceAccount>, string]>([
-    ["is deleted", { key: null }, "This key no longer works"],
-    ["is replaced", { key: key(77, null) }, "This key no longer works"],
-    ["ends", { key: key(101, "2027-03-10T09:59:00.000Z", null, "expired") }, "This key no longer works"],
-    ["stops with its account", { status: "disabled", key: key(101, null, null, "account_disabled") }, "An administrator has disabled"],
-  ])("a new key that %s elsewhere stays in sight, and the dialog no longer says that it works", async (_, change, says) => {
-    const api = new Server(usual());
-    await withPage(api, {}, async (tab) => {
-      const create = await startNew(tab);
-      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
-      await create.getByRole("radio", { name: "Everything I may do" }).check();
-      await create.getByRole("button", { name: "Create", exact: true }).click();
-      const ready = dialog(tab, "Harbour scale is ready");
-      await ready.getByText("Can start right away").waitFor();
-      await row(tab, "Harbour scale").waitFor();
-      await comeBackTo(tab);
-      await settled(tab);
-      expect(await ready.getByText("Can start right away").count()).toBe(1);
+  /** So many accounts that a new one stands on a page of the list that was not read. */
+  const fullPage = () => Array.from({ length: 50 }, (_, index) => account(index + 100, `Sensor ${index + 1}`, { access: "owner" }));
+  const createKey = async (tab: Page) => {
+    const create = await startNew(tab);
+    await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+    await create.getByRole("radio", { name: "Everything I may do" }).check();
+    await create.getByRole("button", { name: "Create", exact: true }).click();
+    await dialog(tab, "Harbour scale is ready").getByText("Can start right away").waitFor();
+    await settled(tab);
+  };
+  const harbourScale = (api: Server) => api.accounts.find(({ name }) => name === "Harbour scale")!;
 
-      api.change(api.accounts.find(({ name }) => name === "Harbour scale")!.id, change);
+  describe.each([
+    ["in the list", usual, 1],
+    ["on a page of the list that was not read", fullPage, 0],
+  ] as const)("a new key of an account %s", (_, accounts, rows) => {
+    test.each<[string, Partial<PersonServiceAccount>, string]>([
+      ["is deleted", { key: null }, "This key no longer works"],
+      ["is replaced", { key: key(77, null) }, "This key no longer works"],
+      ["ends", { key: key(101, "2027-03-10T09:59:00.000Z", null, "expired") }, "This key no longer works"],
+      ["stops with its account", { status: "disabled", key: key(101, null, null, "account_disabled") }, "An administrator has disabled"],
+    ])("that %s elsewhere stays in sight, and the dialog no longer says that it works", async (_, change, says) => {
+      const api = new Server(accounts());
+      await withPage(api, {}, async (tab) => {
+        await createKey(tab);
+        await comeBackTo(tab);
+        await settled(tab);
+        expect(await row(tab, "Harbour scale").count()).toBe(rows);
+        expect(await dialog(tab, "Harbour scale is ready").getByText("Can start right away").count()).toBe(1);
+
+        api.change(harbourScale(api).id, change);
+        await comeBackTo(tab);
+        const over = dialog(tab, "Service account");
+        await over.getByText(says, { exact: false }).waitFor();
+        expect(await over.getByText("Can start right away").count()).toBe(0);
+        expect(await over.getByText(tokenOf(1)).count()).toBe(1);
+        if (change.key === null) {
+          if (rows) await clean(tab, "key-over-1440-en");
+          // Nobody has copied it, and there is nothing left to lose.
+          await over.getByRole("button", { name: "Done" }).click();
+          await allClosed(tab);
+        }
+      });
+    });
+  });
+
+  test("a new key of an account that somebody deletes on a page of the list that was not read stays, and the dialog says so", async () => {
+    const api = new Server(fullPage());
+    await withPage(api, {}, async (tab) => {
+      await createKey(tab);
+      api.accounts = api.accounts.filter(({ name }) => name !== "Harbour scale");
       await comeBackTo(tab);
-      const over = dialog(tab, "Service account");
-      await over.getByText(says, { exact: false }).waitFor();
-      expect(await over.getByText("Can start right away").count()).toBe(0);
-      expect(await over.getByText(tokenOf(1)).count()).toBe(1);
-      if (change.key === null) {
-        await clean(tab, "key-over-1440-en");
-        // Nobody has copied it, and there is nothing left to lose.
-        await over.getByRole("button", { name: "Done" }).click();
-        await allClosed(tab);
-      }
+      const opened = dialog(tab, "Service account");
+      await opened.getByText(DELETED.en.title).waitFor();
+      expect(await opened.getByText("Can start right away").count()).toBe(0);
+      expect(await opened.getByText(tokenOf(1)).count()).toBe(1);
+    });
+  });
+
+  test("on a page of the list that cannot be read says that it may be out of date, and can be tried again", async () => {
+    const api = new Server(fullPage());
+    await withPage(api, {}, async (tab) => {
+      await createKey(tab);
+      api.refuse = (method, _, search) => (method === "GET" && search.get("per_page") === "100" ? { status: 502, html: true } : undefined);
+      api.change(harbourScale(api).id, { key: null });
+      await comeBackTo(tab);
+      const opened = tab.getByRole("dialog");
+      await opened.getByText("This service account may be out of date").waitFor();
+      await clean(tab, "account-stale-1440-en");
+      expect(await opened.getByText(tokenOf(1)).count()).toBe(1);
+      api.refuse = undefined;
+      await opened.getByRole("button", { name: "Try again" }).click();
+      await opened.getByText("This key no longer works").waitFor();
+      expect(await opened.getByText("This service account may be out of date").count()).toBe(0);
     });
   });
 
@@ -1398,10 +1448,16 @@ describe("a sign-in that is too old", () => {
   });
 
   describe("for an account on a later page of the list", () => {
-    /** Back from the sign-in for a new key of one of 120 accounts, with the second page of the list on its way. */
+    const isSecond = (search: URLSearchParams) => search.get("page") === "2";
+    /** Back from the sign-in for a new key of one of 120 accounts, with the second page of the search on its way. */
     const comeBack = async (api: Server, tab: Page, id = 110) => {
       const arrives = Promise.withResolvers<void>();
       api.hold = arrives.promise;
+      const reached = Promise.withResolvers<void>();
+      api.holds = (search) => {
+        if (isSecond(search)) reached.resolve();
+        return isSecond(search);
+      };
       const draft = {
         personId: person.id,
         accountId: uuid(id),
@@ -1411,11 +1467,11 @@ describe("a sign-in that is too old", () => {
         wanted: { validity: "keep", endless: false },
       };
       await tab.evaluate((kept) => sessionStorage.setItem("k2b:confirm-identity:continue=service-account", kept), JSON.stringify(draft));
-      const asked = tab.waitForRequest((request) => request.url().includes(`${PATH}?page=2`));
       await tab.goto(`${origin}${PAGE}?continue=service-account&reauthenticate=1`);
-      await asked;
+      await reached.promise;
       // Only this one request waits.
       api.hold = undefined;
+      api.holds = undefined;
       return arrives.resolve;
     };
     const many = () =>
@@ -1437,7 +1493,10 @@ describe("a sign-in that is too old", () => {
         expect(await tab.getByRole("dialog").count()).toBe(0);
         arrive();
         await replace(tab).getByText(UI.en.opens).waitFor();
-        // Page 2 has the accounts up to 100, so page 3 was read too.
+        // Looking for the account brings no rows to the list: the second group starts on a later page.
+        const group = (name = "") => tab.locator("#root").getByText(name, { exact: true });
+        expect(await group(UI.en.groups[0]).count()).toBe(1);
+        expect(await group(UI.en.groups[1]).count()).toBe(0);
         await replace(tab).getByRole("button", { name: "Replace" }).click();
         await dialog(tab, /New API key/).waitFor();
         expect(api.changes().map(({ path }) => path)).toEqual([`${PATH}/${uuid(110)}/keys/${uuid(1010)}/replace`]);
@@ -1521,19 +1580,19 @@ describe("a sign-in that is too old", () => {
     test("a page that cannot be read makes the draft wait, and it goes on when the list loads", async () => {
       const api = many();
       await withPage(api, {}, async (tab) => {
-        api.refuse = (method) => (method === "GET" ? { status: 502, html: true } : undefined);
+        api.refuse = (_, __, search) => (isSecond(search) ? { status: 502, html: true } : undefined);
         (await comeBack(api, tab))();
         const waits = tab.getByText("What you entered before you signed in opens as soon as the list loads.");
         await waits.waitFor();
         await settled(tab);
         // It fails once more, and asks nothing by itself. One message says so, with one way to go on.
-        expect(api.requests).toHaveLength(1);
+        expect(api.requests).toHaveLength(2);
         expect(await retries(tab).count()).toBe(1);
         expect(await tab.getByText("Couldn't load more entries").count()).toBe(0);
         await retries(tab).click();
         await waits.waitFor();
         await settled(tab);
-        expect(api.requests).toHaveLength(2);
+        expect(api.requests).toHaveLength(4);
         expect(await tab.getByRole("dialog").count()).toBe(0);
 
         api.refuse = undefined;
@@ -1551,8 +1610,8 @@ describe("a sign-in that is too old", () => {
         (await comeBack(api, tab))();
         await tab.getByRole("region", { name: "Notifications" }).getByText("no longer exists").waitFor();
         expect(await keptInTab(tab)).toEqual({ search: "", draft: false });
-        // The rest of the list, and then once more all three pages.
-        expect(api.requests).toHaveLength(5);
+        // Both pages, and then the account itself.
+        expect(api.requests).toHaveLength(3);
         await openAccount(tab, "Sensor 3");
       });
     });
@@ -1560,13 +1619,13 @@ describe("a sign-in that is too old", () => {
     test("an account that moved to a page that was read before still gets its key", async () => {
       const api = many();
       await withPage(api, {}, async (tab) => {
-        const arrive = await comeBack(api, tab, 51);
-        // The first page has accounts 1 to 50. Without the first one, account 51 stands there and on no later page.
+        const arrive = await comeBack(api, tab, 101);
+        // The first page has accounts 1 to 100. Without the first one, account 101 stands there and on no later page.
         api.accounts = api.accounts.slice(1);
         arrive();
         await replace(tab).getByRole("button", { name: "Replace" }).click();
         await dialog(tab, /New API key/).waitFor();
-        expect(api.changes().map(({ path }) => path)).toEqual([`${PATH}/${uuid(51)}/keys/${uuid(951)}/replace`]);
+        expect(api.changes().map(({ path }) => path)).toEqual([`${PATH}/${uuid(101)}/keys/${uuid(1001)}/replace`]);
       });
     });
   });

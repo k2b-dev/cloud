@@ -4,7 +4,7 @@ import { coreClient } from "../../clients/core";
 import type { ServiceAccountAccess } from "../../contracts/shared";
 import { HistoryActorName, historyActorFace } from "../../history/v2";
 import type { AccountDraft, AccountHome } from "./account-home";
-import { accepted } from "./api";
+import { accepted, LARGEST_PAGE } from "./api";
 import type { PersonAccountWords } from "./person-messages";
 
 export type AccountPerson = { id: string; name: string; avatarHash?: string | null };
@@ -58,6 +58,7 @@ export const personHome = (props: {
     makesKeys: props.makesKeys,
     firstAccess: "own",
 
+    page: async (page) => (await accepted(routes.$get({ query: { page: String(page), per_page: LARGEST_PAGE } }))).json(),
     create: async ({ access, ...account }) =>
       (await accepted(routes.$post({ json: { ...account, access: isAccess(access) ? access : "own" } }))).json(),
     save: (id, { name = "" }) => accepted(routes[":id"].$patch({ ...at(id), json: { name } })),

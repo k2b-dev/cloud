@@ -1,13 +1,13 @@
 import { query } from "@k2b/stdlib/solid";
 import { Empty, Notice, Section, useLocale, useToast } from "@k2b/ui/v2";
 import type { InferResponseType } from "hono/client";
-import { createEffect, createMemo, createSignal, type JSX, onMount, Show, untrack } from "solid-js";
+import { createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
 import { cloudAvatarImage } from "../../account/avatar-url";
 import { coreClient } from "../../clients/core";
 import { AvatarStateSchema } from "../../contracts/profile";
 import { AccountRows } from "./AccountRows";
-import type { AccountDraft } from "./account-home";
+import { type AccountDraft, type HomeAccount, readAccount } from "./account-home";
 import { accountList } from "./account-list";
 import { keyLine } from "./account-words";
 import { accepted } from "./api";
@@ -88,7 +88,7 @@ export const usePersonServiceAccounts = (props: {
   const empty = () => accounts().length === 0;
   const { listed, read, failed } = accountList(list, accounts);
 
-  const [opened, setOpened] = createSignal<{ account: Account | null; draft?: AccountDraft } | null>(null);
+  const [opened, setOpened] = createSignal<{ account: HomeAccount | null; draft?: AccountDraft } | null>(null);
   const home = personHome({
     person: props.person,
     get t() {
@@ -103,8 +103,24 @@ export const usePersonServiceAccounts = (props: {
     signInAgain: (draft) => props.signInAgain({ ...draft, personId: props.person.id }),
   });
 
-  /** A draft whose account stands on a page of the list that is not here yet. */
-  const [waiting, setWaiting] = createSignal<{ draft: AccountDraft; forget: () => void; readAgain?: true } | null>(null);
+  /** A draft that waits for its account, which can stand on a page of the list that is not here, and whether asking failed. */
+  const [waiting, setWaiting] = createSignal<{ draft: AccountDraft; accountId: string; forget: () => void } | null>(null);
+  const [askFailed, setAskFailed] = createSignal(false);
+  onCleanup(() => setWaiting(null));
+  const goOn = async () => {
+    const kept = waiting();
+    if (!kept) return;
+    setAskFailed(false);
+    const account = listed(kept.accountId) ?? (await readAccount(home, kept.accountId).catch(() => undefined));
+    // The person went on with something else.
+    if (waiting() !== kept) return;
+    // The notice above the list says that the draft waits, and "Try again" goes on.
+    if (account === undefined) return void setAskFailed(true);
+    if (account) setOpened({ account, draft: kept.draft });
+    else toast(t().draftGone, { status: "bad" });
+    kept.forget();
+    setWaiting(null);
+  };
   /** The person goes on with something else: a draft that waits comes up neither now nor after a reload. */
   const open = (account: Account | null) => {
     const kept = waiting();
@@ -121,33 +137,22 @@ export const usePersonServiceAccounts = (props: {
     if (!returned) return;
     const draft = DraftSchema.safeParse(returned.draft).data;
     const { forget } = returned;
-    if (draft?.accountId && draft.personId === props.person.id) return void setWaiting({ draft, forget });
+    if (draft?.accountId && draft.personId === props.person.id) {
+      setWaiting({ draft, accountId: draft.accountId, forget });
+      return void goOn();
+    }
     forget();
     // A link in an email signs in in another tab, where nothing was kept.
     if (!draft) return void (returned.signedIn && toast(t().draftLost, { status: "bad" }));
     if (draft.personId === props.person.id) setOpened({ account: null, draft });
   });
-  // Every read of the list that ends comes by here again: `loadMore` alone does not say whether it loaded anything.
-  createEffect(() => {
-    const kept = waiting();
-    if (!kept) return;
-    const { draft, forget } = kept;
-    const account = accounts().find(({ id }) => id === draft.accountId);
-    if (account) setOpened({ account, draft });
-    // The notice above the list says that the draft waits, and "Try again" goes on.
-    else if (list.loadingMore() || list.refreshing() || list.error()) return;
-    else if (list.hasMore()) return void untrack(list.loadMore);
-    else if (!kept.readAgain) {
-      // Somebody deleted another account between two pages, and this one moved to a page that was read before.
-      untrack(() => void list.refresh());
-      return void setWaiting({ ...kept, readAgain: true });
-    } else toast(t().draftGone, { status: "bad" });
-    forget();
-    setWaiting(null);
-  });
-
-  /** One message for one failure: the one that says what waits, or the one at the end of the list for its next page. */
-  const says = () => failed() === "list" || (failed() !== null && waiting() !== null);
+  /** One message for one failure: the one above the list, which also says what waits, or the one at its end for the next page. */
+  const draftWaits = () => waiting() !== null && askFailed();
+  const says = () => failed() === "list" || draftWaits();
+  const tryAgain = () => {
+    if (failed()) void list.refresh();
+    void goOn();
+  };
   /** One group. The list goes on in the last one, because the server sends the groups one after the other. */
   const group = (title: string, shown: () => Account[], last: () => boolean): JSX.Element => (
     <Show when={shown().length > 0}>
@@ -175,8 +180,8 @@ export const usePersonServiceAccounts = (props: {
     section: (): JSX.Element => (
       <>
         <Show when={says()}>
-          <Notice tone="warn" title={t().refreshFailed} actions={[{ label: t().retry, onClick: () => void list.refresh() }]}>
-            {waiting() ? t().draftWaits : t().refreshFailedText}
+          <Notice tone="warn" title={t().refreshFailed} actions={[{ label: t().retry, onClick: tryAgain }]}>
+            {draftWaits() ? t().draftWaits : t().refreshFailedText}
           </Notice>
         </Show>
         <Show

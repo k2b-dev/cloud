@@ -24,7 +24,7 @@ import { insideMobileApp } from "../../browser/app-session";
 import { randomRobotAvatar } from "../../contracts/avatar";
 import { renderAvatarSvg } from "../../shared/avatar-art";
 import { AccountFace, AccountPortrait, nameProblem } from "./AccountFace.port";
-import type { AccountDraft, AccountHome, HomeAccount } from "./account-home";
+import { type AccountDraft, type AccountHome, type HomeAccount, readAccount } from "./account-home";
 import type { AccountList } from "./account-list";
 import { accountImage } from "./account-words";
 import { changed, refusalText, ServiceAccountError } from "./api";
@@ -193,32 +193,34 @@ export function ServiceAccountDialog(props: {
     const key = props.list.listed(known.id)?.key;
     if (key && key !== known.key && key.id === known.key?.id) setAccount({ ...known, key });
   });
-  /** The list was read and does not have the account. It can stand on a page that was not, so the server is asked for it. */
-  const isDeleted = (id: string) =>
-    home
-      .picture(id)
-      .load()
-      .then(
-        () => false,
-        (cause) => cause instanceof ServiceAccountError && cause.status === 404,
-      );
+  /** The account stands on a page that the list did not read, and looking for it failed: nobody knows what is true now. */
+  const [stale, setStale] = createSignal(false);
+  /** Two looks can overlap. Only the later one counts, whichever is answered first. */
+  let looks = 0;
+  let answered = 0;
   /**
-   * Reads the list again, and the dialog follows it. A list that could not be read says nothing about the account, and
-   * neither does an answer that was asked for before a change: every change reads again itself.
+   * Reads the list again, and the dialog follows it, also when the account stands on a page that the list did not read. A
+   * list that could not be read says nothing about the account, and neither does an answer that was asked for before a
+   * change: every change reads again itself.
    */
   const readAgain = async (id: string, leavesKeyStep = true) => {
     const before = changes;
-    if (!(await props.list.read()) || gone.signal.aborted) return;
-    const now = props.list.listed(id);
-    if (now) {
-      if (changes !== before) return;
-      follow(now);
-      if (leavesKeyStep) leaveKeyStep();
-    } else if (!deleted() && (await isDeleted(id)) && !gone.signal.aborted && !deleted()) {
+    const mine = ++looks;
+    if (!(await props.list.read()) || gone.signal.aborted || deleted()) return;
+    const now = props.list.listed(id) ?? (await readAccount(home, id).catch(() => undefined));
+    if (gone.signal.aborted || deleted()) return;
+    if (now === null) {
       setDeleted(true);
       // A new key that is in sight stays until the person is done with it.
       if (step() === "form" || step() === "validity") goTo("form");
+      return;
     }
+    if (changes !== before || mine < answered) return;
+    answered = mine;
+    setStale(!now);
+    if (!now) return;
+    follow(now);
+    if (leavesKeyStep) leaveKeyStep();
   };
   /**
    * Somebody looks at the account: what it is now, such as when its key was last used, comes from the server. A read that
@@ -715,6 +717,11 @@ export function ServiceAccountDialog(props: {
         </Switch>
       }
     >
+      <Show when={stale() && !deleted()}>
+        <Notice tone="warn" title={t().accountStale} actions={[{ label: t().retry, onClick: look }]}>
+          {t().refreshFailedText}
+        </Notice>
+      </Show>
       <Switch>
         <Match when={deleted() && step() === "form"}>{deletedForm()}</Match>
         <Match when={managed() && home.ReadOnly && account()}>{(known) => <Dynamic component={home.ReadOnly} account={known()} />}</Match>

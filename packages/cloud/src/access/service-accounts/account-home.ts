@@ -2,7 +2,7 @@ import type { ConfirmOptions } from "@k2b/ui/v2";
 import type { Component } from "solid-js";
 import type { ProfilePictureState } from "../../account/ProfilePictureDialog";
 import type { SaveServiceAccountAvatar } from "../../contracts/profile";
-import type { Account } from "./api";
+import { type Account, ServiceAccountError } from "./api";
 import type { ValidityChoice } from "./KeyParts";
 import type { ServiceAccountWords } from "./messages";
 
@@ -45,6 +45,8 @@ export type AccountHome = {
   firstAccess: string | null;
   /** What has to work before a change is sent. When it fails, nothing was changed. */
   prepare?: () => Promise<unknown>;
+  /** One page of the accounts that live here, as large as the server allows. */
+  page: (page: number) => Promise<{ items: readonly HomeAccount[]; pagination: { has_next: boolean } }>;
   create: (account: {
     name: string;
     access: string;
@@ -82,4 +84,36 @@ export type AccountHome = {
    * answers false and stays when the browser cannot keep it; `noRoom` says so.
    */
   signInAgain?: { question: () => ConfirmOptions; leave: (draft: AccountDraft) => boolean; noRoom: () => string };
+};
+
+/**
+ * One account as the server has it now, for a list whose rows do not show it: it can stand on a page that was not read. Null
+ * when it is gone. Throws when that cannot be told, and the rows stay as they are.
+ */
+export const readAccount = async (home: AccountHome, id: string): Promise<HomeAccount | null> => {
+  const find = async () => {
+    for (let page = 1; ; page++) {
+      const { items, pagination } = await home.page(page);
+      const found = items.find((account) => account.id === id);
+      if (found || !pagination.has_next) return found;
+    }
+  };
+  const isGone = () =>
+    home
+      .picture(id)
+      .load()
+      .then(
+        () => false,
+        (cause) => {
+          if (cause instanceof ServiceAccountError && cause.status === 404) return true;
+          throw cause;
+        },
+      );
+  const found = await find();
+  if (found) return found;
+  if (await isGone()) return null;
+  // Somebody deleted another account between two pages, and this one moved to a page that was read before.
+  const moved = await find();
+  if (!moved) throw new Error("The account is on no page of the list");
+  return moved;
 };

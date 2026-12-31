@@ -11,6 +11,7 @@ export const serviceAccountMessages = i18n.define({
       loadFailed: "The service accounts could not be loaded.",
       refreshFailed: "The list may be out of date",
       refreshFailedText: "The latest changes could not be loaded.",
+      accountStale: "This service account may be out of date",
       retry: "Try again",
       empty:
         "A service account is an account for a program, such as a form or a backup: you decide what it may do and later see what it did.",
@@ -145,6 +146,7 @@ export const serviceAccountMessages = i18n.define({
       loadFailed: "Die Dienstkonten konnten nicht geladen werden.",
       refreshFailed: "Die Liste ist vielleicht nicht aktuell",
       refreshFailedText: "Die letzten Änderungen konnten nicht geladen werden.",
+      accountStale: "Dieses Dienstkonto ist vielleicht nicht aktuell",
       retry: "Erneut versuchen",
       empty:
         "Ein Dienstkonto ist ein eigenes Konto für ein Programm, etwa ein Formular oder ein Backup: Du entscheidest, was es darf, und siehst später, was es getan hat.",

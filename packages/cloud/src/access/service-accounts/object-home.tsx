@@ -3,7 +3,7 @@ import { Show } from "solid-js";
 import type { CloudResourceRef } from "../../contracts/capabilities";
 import type { AccountHome, HomeAccount } from "./account-home";
 import { accountImage, codeWords, isCode, levelWords } from "./account-words";
-import { type Account, accepted, type Level, serviceAccountsOf } from "./api";
+import { type Account, accepted, LARGEST_PAGE, type Level, serviceAccountsOf } from "./api";
 import type { ServiceAccountWords } from "./messages";
 
 const LEVEL_ICONS: Record<Level, string> = { read: "eye", write: "pencil", admin: "settings" };
@@ -61,6 +61,13 @@ export const objectHome = (props: {
     firstAccess: levels[0] ?? null,
     prepare: () => serviceAccountsOf(object),
 
+    page: async (page) => {
+      const { routes, param } = await serviceAccountsOf(object);
+      const { items, pagination } = await (
+        await accepted(routes.$get({ param, query: { page: String(page), per_page: LARGEST_PAGE } }))
+      ).json();
+      return { items: items.map(objectAccount), pagination };
+    },
     create: async ({ access, ...account }) => {
       const level = offered(access);
       if (!level) throw new Error(props.t.failed);
