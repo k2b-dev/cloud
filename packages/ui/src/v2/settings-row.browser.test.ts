@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
-import { longAddress, type Told } from "../../test/v2-settings-row.fixture";
+import type { Told } from "../../test/v2-settings-row.fixture";
 
 // The rows of a settings page (`Setting` in a `SettingsCategory`): nothing that a person or the server does to one row
 // moves another. Measured at the widths a page has, and in a narrow column of a wide window.
@@ -188,6 +188,8 @@ test("a cut text is whole for the pointer, the keys and assistive technology, an
   for (const width of [1440, 390])
     await withRows("en", width, async (page) => {
       const address = row(page, "Address");
+      const longAddress = await address.locator("input").inputValue();
+      expect(longAddress.length).toBe(200);
       await address.locator("input").fill("https://a.example.org");
       await settled(page);
       const was = address.locator(".k2-field-was > span");

@@ -25,7 +25,7 @@ declare global {
   }
 }
 
-export const longAddress = `https://cloud.example.org/${"sign-in/".repeat(21)}start`;
+const longAddress = `https://cloud.example.org/${"sign-in/".repeat(21)}start/`;
 const text = {
   en: { hint: "Shown on every page.", refused: "The server allows 20 devices at most." },
   de: { hint: "Steht auf jeder Seite.", refused: "Der Server erlaubt höchstens 20 Geräte." },
@@ -98,7 +98,7 @@ const Rows = ({ locale, state }: { locale: "en" | "de"; state?: string }) => {
           <Input value={draft.value().address} onInput={(value) => draft.set("address", value)} />
         </Setting>
         <Setting label="Start" hint={t.hint} was={was("day")}>
-          <DateInput value={draft.value().day || undefined} onChange={(value) => draft.set("day", value ?? "")} />
+          <DateInput value={draft.value().day || undefined} onInput={(value) => draft.set("day", value)} />
         </Setting>
         <Setting label="About" hint={t.hint} was={was("about")}>
           <Input multiline value={draft.value().about} onInput={(value) => draft.set("about", value)} />

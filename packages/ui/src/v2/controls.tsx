@@ -719,7 +719,7 @@ export const Input = (incoming: InputProps) => {
     control.focus({ preventScroll: true });
   });
   const invalid = () => field?.invalid || props.invalid;
-  // the unit of a setting's number ("Stay signed in, hours") is read with its name
+  // the unit of a setting's number ("Stay signed in h") is read with its name
   const unit = field?.setting && props.type === "number" ? createUniqueId() : undefined;
   const named = () => unit !== undefined && !!field?.label && typeof end() === "string";
   if (props.type === "password") field?.setting?.secret();

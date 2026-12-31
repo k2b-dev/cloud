@@ -227,7 +227,7 @@ Use one setting per line on a settings page, inside a [SettingsCategory](/en/ui/
 
 **Secrets.** With an `Input type="password"`, the row says only “changed”. It never shows `was` or `default`.
 
-**Numbers and units.** All number fields have the same width. Pass the unit as plain text, such as `end="h"`. A screen reader then hears it with the name: “Stay signed in, h”.
+**Numbers and units.** All number fields have the same width. Pass the unit as plain text, such as `end="h"`. A screen reader then hears it with the name: “Stay signed in h”.
 
 **Long values.** A text of several lines keeps its height and scrolls, and so do tags. Set `rows` for more lines of text.
 

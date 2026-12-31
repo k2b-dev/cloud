@@ -676,7 +676,7 @@ test("a setting stands with its value beside its name, and an unsaved change say
     expect(found).toEqual({ beside: true, width: 168, was: "changed · was 12 h", inside: true });
     // the controls of all settings stand in one line down the page
     const lefts = await page
-      .locator("[data-k2-part='Setting'] > :is(.k2-input, .k2-check)")
+      .locator("[data-k2-part='Setting'] > :is(.k2-input, .k2-check):visible")
       .evaluateAll((elements) => [...new Set(elements.map((element) => Math.round(element.getBoundingClientRect().left)))]);
     expect(lefts.length).toBe(1);
     // the deed of a setting stands between its name and its control, and moves neither

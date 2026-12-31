@@ -85,6 +85,7 @@ import {
   SegmentedControl,
   Select,
   Setting,
+  SettingsCategory,
   SignatureInput,
   Slider,
   Spark,
@@ -295,6 +296,13 @@ const parts: Record<string, () => JSX.Element> = {
     <Setting label="Titel" name="setting">
       <Input value="Werkstatt" onInput={noop} />
     </Setting>
+  ),
+  SettingsCategory: () => (
+    <SettingsCategory title="Sitzungen" summary="Wie lange Personen angemeldet bleiben.">
+      <Setting label="Titel" name="category-setting">
+        <Input value="Werkstatt" onInput={noop} />
+      </Setting>
+    </SettingsCategory>
   ),
   SignatureInput: () => <SignatureInput label="Unterschrift" value={null} onChange={noop} />,
   Slider: () => <Slider label="Deckkraft" value={50} onChange={noop} />,
