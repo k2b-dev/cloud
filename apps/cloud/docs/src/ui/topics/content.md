@@ -507,6 +507,21 @@ const show = (next: TimeCalendarPlace) => setPlace({ ...next, go: ++go });
 - **List:** the button beside the slider shows what is planned from today on, only days with events. The same button or any step leads back.
 - **Phone:** in a place narrower than 560 px a small month with up to three dots a day stands above the events of the chosen day. The width of the calendar counts, not the one of the window. With `onCreate`, that day has a **New event** button, and the floating `primary` of the Workspace gives way to it.
 
+#### Put your own controls into its head
+
+- **Controls:** `headControls` stands before "Today", on every width and also in the first picture of the server. It is the place for one control that chooses what the calendar shows, such as a `Menu` with `icon="filter"`. A button without words gets the look of the button for the list. Say in its `label` what it does and what is chosen, and set `marked` while the choice differs from the default. When the head has little room, the title gives way.
+- **Nothing to show:** give `instead` an `Empty`, a `Failed` or a `Loading` while there are no days to show, such as when no calendar is chosen. It takes the place of the days. The head stays, so an open menu in `headControls` stays open and people can choose again. Leave `instead` out for days that are only free.
+
+```tsx
+<TimeCalendar
+  {...calendar}
+  headControls={
+    <Menu icon="filter" label={`Choose calendars: ${chosen().length} chosen`} marked={!isDefault()} items={calendars()} />
+  }
+  instead={chosen().length === 0 ? <Empty fill text="No calendar chosen." /> : undefined}
+/>
+```
+
 #### Load events as people roll
 
 - **Which days:** `load` names the days that are loaded, loading or failed. `onNeed` asks for days that `load` does not name yet. Those days say that they load, so that they never look free.

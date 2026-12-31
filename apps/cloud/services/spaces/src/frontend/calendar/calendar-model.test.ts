@@ -324,12 +324,11 @@ describe("status", () => {
       ["spaces:Space1", { appId: "spaces", state: spaces, error: null }],
       ["meetings:board:a", { appId: "meetings", state: meetings, error: null }],
     ]);
-  test("loading comes first, then a failure, then busy-only calendars", () => {
-    expect(calendarStatus(selection, sources, reads("ok", "pending"))).toEqual({ kind: "loading", count: 1, total: 2 });
+  test("loading comes first, then a failure, then a read cut short", () => {
+    expect(calendarStatus(selection, sources, reads("ok", "pending"))).toEqual({ kind: "loading" });
     expect(calendarStatus(selection, sources, reads("failed", "ok"))).toEqual({ kind: "failed", apps: ["Spaces"], count: 1 });
     expect(calendarStatus(selection, sources, reads("ok", "truncated"))).toEqual({ kind: "truncated" });
-    expect(calendarStatus(selection, sources, reads("ok", "ok"))).toEqual({ kind: "busy", names: ["Meetings · Board"] });
-    expect(calendarStatus(["spaces:Space1"], sources, reads("ok", "ok"))).toBeNull();
+    expect(calendarStatus(selection, sources, reads("ok", "ok"))).toBeNull();
   });
 
   test("a failed calendar stays failed when another calendar of its app answers", () => {

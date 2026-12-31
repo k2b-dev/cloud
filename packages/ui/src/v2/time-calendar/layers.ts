@@ -4,6 +4,16 @@ import type { Clock } from "./clock";
 /** Whether someone can see and use it. What the page hides or locks takes no Escape, and takes none away from what shows. */
 export const isShown = (element: Element): boolean => element.checkVisibility({ visibilityProperty: true }) && !element.closest("[inert]");
 
+/** What the page put into the calendar: the controls in its head, and what stands in place of the days. */
+const OF_PAGE = ".k2-tcal-controls, .k2-tcal-instead";
+/** Clicks there mean what the page says, and nothing of the calendar. */
+export const isOfPage = (target: EventTarget | null): boolean => target instanceof Element && target.closest(OF_PAGE) !== null;
+/** Something that a control of the page opened, such as its menu: the keys and the focus in it are its own. */
+export const isOpenedByPage = (target: EventTarget | null): boolean => {
+  const layer = target instanceof Element ? target.closest("[popover], dialog, [role=dialog], [role=menu]") : null;
+  return layer !== null && isOfPage(layer);
+};
+
 /**
  * What of the calendar can stand over each other: the window for something new, the card of an entry or the list of a day,
  * and something that a finger or the mouse carries. Escape closes only what came last. `open-layers.ts` knows the order of

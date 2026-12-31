@@ -15,7 +15,6 @@ import {
   drawnSource,
   itemInRange,
   itemKey,
-  nextTodayItem,
   parseCloudCalendarRoute,
   requestBatches,
   requestRanges,
@@ -86,11 +85,8 @@ export default ssr<AuthContext>(async (c) => {
   const sidebar = await sidebarPromise;
   const now = new Date(started).toISOString();
   // A crowded month day carries what its cell draws and counts the rest for "+N"; the browser reads those days again
-  // (#6092). The entry the status row names stays, so the row says the same before and after, and so do the entries of
-  // an app the server did not read in full.
-  const next = nextTodayItem(items, now, today, dateConfig);
-  const keep = [...unplannedItems(items, reads), ...(next ? [next.item] : [])];
-  const picture = planCloudFirstPicture(items, route, range, dateConfig, keep);
+  // (#6092). The entries of an app the server did not read in full stay.
+  const picture = planCloudFirstPicture(items, route, range, dateConfig, unplannedItems(items, reads));
 
   return () => (
     <Layout
@@ -114,7 +110,6 @@ export default ssr<AuthContext>(async (c) => {
         // only a cut month carries the count, so no other view pays for an empty prop
         {...(picture.omittedByDay ? { omittedByDay: picture.omittedByDay } : {})}
         reads={reads}
-        today={today}
         now={now}
         canCreateSpace
         dateConfig={dateConfig}
