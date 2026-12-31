@@ -15,8 +15,8 @@ const kinds = [
 const inCapitals = (principal: (typeof kinds)[number]) =>
   Object.fromEntries(Object.entries(principal).map(([key, value]) => [key, key === "type" ? value : value.toUpperCase()]));
 
-/** The recipient as earlier releases describe it. An application and its callers can run different releases. */
-const earlier = z.discriminatedUnion("type", [
+/** The recipient as its published schema describes it, which does not mention the small letters. */
+const published = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("user").describe("One user account."),
     userId: z.uuid().describe("Exact user ID returned by the Accounts directory."),
@@ -60,12 +60,14 @@ describe("the recipient of an access entry", () => {
     expect(PrincipalSchema.safeParse({ type: "user", userId: "NOT-AN-ID" }).success).toBe(false);
   });
 
-  test("its published schema and the checksum of a manifest stay as in earlier releases", () => {
+  test("the published schema does not mention small letters, and the checksum of a manifest stays the same", () => {
     for (const io of ["input", "output"] as const)
-      expect(z.toJSONSchema(AuthenticatedPrincipalSchema, { io })).toEqual(z.toJSONSchema(earlier, { io }));
-    const [now, before] = [AuthenticatedPrincipalSchema, earlier].map((schema) => compileCapabilityManifest("notes", sharing(schema)));
-    expect(now).toEqual(before!);
-    // Recorded with the schema of earlier releases. A changed checksum makes them refuse the application.
-    expect(now?.manifestHash).toBe("0d96bcdd9d242a935e64ae677a42a44c0ffff35f7c31efc783372d675d8b3d56");
+      expect(z.toJSONSchema(AuthenticatedPrincipalSchema, { io })).toEqual(z.toJSONSchema(published, { io }));
+    const [actual, expected] = [AuthenticatedPrincipalSchema, published].map((schema) =>
+      compileCapabilityManifest("notes", sharing(schema)),
+    );
+    expect(actual).toEqual(expected!);
+    // An application and its callers can run different versions, so the checksum has to stay the same.
+    expect(actual?.manifestHash).toBe("0d96bcdd9d242a935e64ae677a42a44c0ffff35f7c31efc783372d675d8b3d56");
   });
 });
