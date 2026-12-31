@@ -36,7 +36,7 @@ describe.skipIf(isServer)("Delete a mailbox", () => {
               address: "info@example.test",
               mails: 4812,
               folders: 6,
-              accessEntries: 5,
+              peopleAndGroups: 5,
               code,
               remove,
               close: (deleted: boolean) => closed.push(deleted),

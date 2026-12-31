@@ -776,7 +776,6 @@ suite("Mail REST access for service-account credentials", () => {
         displayName: name,
         avatarHash: null,
         type: "service_account" as const,
-        serviceAccountKind: kind,
       };
       expect(await eligible.json()).toEqual([expect.objectContaining({ ...principal, scope: "assigned" })]);
       const change = await loadAssignmentReviewChange({
@@ -1033,9 +1032,8 @@ suite("Mail REST access for service-account credentials", () => {
     const withoutGrant = await insertAccount(`Without grant ${suffix}`, mailboxId);
     for (const id of [matching, foreign, personalId]) await grant(id, "write");
     const response = await call("owner-session", `/mailboxes/${mailboxShortId}/assignable-users?limit=200`);
-    const eligible = (await response.json()) as Array<{ id: string; serviceAccountKind?: string }>;
-    for (const id of [matching, foreign])
-      expect(eligible).toContainEqual(expect.objectContaining({ id, serviceAccountKind: "resource_bound" }));
+    const eligible = (await response.json()) as Array<{ id: string }>;
+    for (const id of [matching, foreign]) expect(eligible).toContainEqual(expect.objectContaining({ id, type: "service_account" }));
     expect(eligible.some((principal) => principal.id === withoutGrant || principal.id === personalId)).toBe(false);
     const conversation = await conversationFixture("bound eligibility");
     for (const id of [withoutGrant, personalId])

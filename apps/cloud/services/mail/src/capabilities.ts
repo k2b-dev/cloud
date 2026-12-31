@@ -120,6 +120,7 @@ import { waitForMessageHydration } from "./service/message-readiness";
 import type { ConversationSummary, MessageSummary } from "./service/messages";
 import { listMessageActionStates, type MessageActionState } from "./service/search-actions";
 import { sendContentChanged } from "./service/send-content";
+import { mailboxServiceAccounts } from "./service/service-accounts";
 
 /**
  * A reply draft from Gustav or the API quotes the message it answers unless the caller chooses (null leaves it out), as
@@ -6427,6 +6428,7 @@ export const mailCapabilities = prepareCapabilities(
           },
         },
         pages: ["/app/mail/:id"],
+        serviceAccounts: mailboxServiceAccounts,
       },
       "sender-identity": {
         container: "mailbox",

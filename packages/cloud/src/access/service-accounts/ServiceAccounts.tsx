@@ -19,6 +19,16 @@ export type ServiceAccountsProps = {
   type: string;
   /** The ID of the object. */
   id: string;
+  /**
+   * Runs after somebody created, changed or deleted an account here, for a page that also shows the access of the accounts
+   * somewhere else. It also runs after a request without an answer, because the change may have happened.
+   */
+  onChange?: () => void;
+  /**
+   * What a level covers at one account, if that differs in the application: one short phrase in the language of the person.
+   * It stands beside the level in the list and below the chosen level in the dialog. `accountId` is null for a new account.
+   */
+  accessNote?: (access: { accountId: string | null; level: Level }) => string | undefined;
 };
 
 /**
@@ -107,7 +117,13 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
             <AccountRows
               label={t().title}
               accounts={accounts()}
-              line={(account) => accountLine(account, context())}
+              line={(account) =>
+                accountLine(
+                  account,
+                  context(),
+                  account.level ? props.accessNote?.({ accountId: account.id, level: account.level }) : undefined,
+                )
+              }
               time={context()}
               paging={
                 failed() === "list"
@@ -124,6 +140,8 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
           const home = objectHome({
             object: shown.object,
             levels: levels(),
+            onChange: () => props.onChange?.(),
+            accessNote: (access) => props.accessNote?.(access),
             get t() {
               return t();
             },

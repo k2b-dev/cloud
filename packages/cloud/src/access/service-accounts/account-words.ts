@@ -25,11 +25,12 @@ export const keyLine = ({ key }: Pick<HomeAccount, "key">, context: TimeContext)
   return `${keyEndLine(key, context)} · ${used}`;
 };
 
-/** "Can edit · Key until 30 Jun 2027 · last used today at 09:40" */
-export const accountLine = (account: Account, context: TimeContext): string => {
+/** "Can edit · Key until 30 Jun 2027 · last used today at 09:40". `note` comes after the level, if the application has one. */
+export const accountLine = (account: Account, context: TimeContext, note?: string): string => {
   const { t } = context;
-  if (account.managedBy) return [levelWords(account.level, t), isCode(account) ? codeWords(t.code, account, context) : t.byApp].join(" · ");
-  return [levelWords(account.level, t), keyLine(account, context)].join(" · ");
+  const access = [levelWords(account.level, t), ...(note ? [note] : [])];
+  if (account.managedBy) return [...access, isCode(account) ? codeWords(t.code, account, context) : t.byApp].join(" · ");
+  return [...access, keyLine(account, context)].join(" · ");
 };
 
 /** The one thing at an account that somebody has to know: it is disabled, it waits, or its key ends soon. */
