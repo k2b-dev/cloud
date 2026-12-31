@@ -37,7 +37,9 @@ afterAll(async () => {
 
 type Options = { width: number; height?: number; live?: "island" | "attach" | "no script"; dir?: "rtl"; timelines?: false };
 const name = (scene: HeadingsScene) =>
-  [scene.wide && "wide", scene.kind ?? "plain", scene.two && "two", "in", scene.place].filter(Boolean).join(" ");
+  [scene.wide && "wide", scene.kind ?? "plain", scene.open && `of ${scene.open}`, scene.inner, scene.two && "two", "in", scene.place]
+    .filter(Boolean)
+    .join(" ");
 
 const withPage = async (scene: HeadingsScene, options: Options, run: (page: Page) => Promise<void>) => {
   // a phone and a window at 200 % have two pixels where a wide window has one
@@ -71,7 +73,8 @@ const withPage = async (scene: HeadingsScene, options: Options, run: (page: Page
           await Bun.write(join(shots, `${options.width}-${name(scene).replaceAll(" ", "-")}-server.png`), first);
           await Bun.write(join(shots, `${options.width}-${name(scene).replaceAll(" ", "-")}-live.png`), second);
         }
-        expect(difference).toBeLessThan(20);
+        // a page of nested tables shows twice the rows with such letters
+        expect(difference).toBeLessThan(scene.kind?.includes("nested") ? 40 : 20);
         expect(await cells(page)).toEqual(sentCells);
       }
     }
@@ -117,7 +120,7 @@ const changed = async (before: Buffer, after: Buffer) => {
   );
 };
 
-type Heads = { label: string; off: number; group: number | undefined; seen: boolean; aligned: boolean };
+type Heads = { label: string; off: number; group: number | undefined; words: number | undefined; seen: boolean; aligned: boolean };
 declare global {
   interface Window {
     /** What scrolls the rows of the table. */
@@ -125,7 +128,8 @@ declare global {
     __scroll: (label: string, by: number, from: "top" | "end") => Promise<void>;
     /**
      * For each table in view: how far its headings stand from their place (`offset` px below the top of what scrolls, less at
-     * the table's own start and end), how far the current group's heading stands from the headings, whether a person sees the
+     * the table's own start and end), how far the current group's heading stands from the headings, how far
+     * its words stand from their place in it, from where the next group's heading pushes them out, whether a person sees the
      * headings there, and whether each stands over its column.
      */
     __headingsAt: (offset: number) => Heads[];
@@ -165,6 +169,10 @@ const helpers = (page: Page) =>
         const bands = [...table.querySelectorAll<HTMLElement>("tbody > tr[data-group]")];
         const band = bands.findLast((row) => row.getBoundingClientRect().top <= top + head.height + 0.5);
         const groupTop = band && Math.min(top + head.height, box.bottom - band.offsetHeight);
+        const words = (row: HTMLElement) =>
+          row.querySelector(".k2-group-row")!.getBoundingClientRect().top - row.children[0]!.getBoundingClientRect().top;
+        const next = band && bands[bands.indexOf(band) + 1];
+        const push = next ? Math.min(0, next.getBoundingClientRect().top - band.children[0]!.getBoundingClientRect().bottom) : 0;
         const x = Math.max(place.getBoundingClientRect().left, 0) + 30;
         const hit = (y: number) => document.elementFromPoint(x, y);
         const row = table.querySelector("tbody > tr:not([data-group], .k2-virtual-gap, [data-detail])");
@@ -174,6 +182,8 @@ const helpers = (page: Page) =>
             label: table.getAttribute("aria-label") ?? "",
             off: round(head.top - top),
             group: band && groupTop !== undefined ? round(band.children[0]!.getBoundingClientRect().top - groupTop) : undefined,
+            // nothing pushes the words of the last group
+            words: band && round(words(band) - words(bands.at(-1)!) - push),
             seen:
               top + 2 < view ||
               (hit(top + head.height / 2)?.closest("thead") === table.tHead && hit(top + 2)?.closest("thead") === table.tHead),
@@ -192,15 +202,10 @@ const scroll = async (page: Page, by: number) => {
 
 const right = (found: Heads[]) => {
   expect(found.length).toBeGreaterThan(0);
-  for (const { label, off, group, seen, aligned } of found)
-    expect({ label, off: Math.abs(off) <= 0.13, group: Math.abs(group ?? 0) <= 0.13, seen, aligned, found: [off, group] }).toEqual({
-      label,
-      off: true,
-      group: true,
-      seen: true,
-      aligned: true,
-      found: [off, group],
-    });
+  for (const { label, seen, aligned, ...px } of found) {
+    const away = [px.off, px.group, px.words].map((off) => (Math.abs(off ?? 0) <= 0.13 ? 0 : off));
+    expect({ label, away, seen, aligned }).toEqual({ label, away: [0, 0, 0], seen: true, aligned: true });
+  }
 };
 const now = (page: Page) => page.evaluate(() => window.__headingsAt(0));
 
@@ -228,6 +233,8 @@ const through = async (page: Page, offset = 0, label = "Orders", again = false) 
   );
   expect(steps.length).toBe(again ? 4 : 8);
   for (const [step, found] of steps.entries()) {
+    // the table can begin below the first view
+    if (!step && found.length === 0) continue;
     if (step) expect(found.map((one) => one.label)).toContain(label);
     right(found);
   }
@@ -253,8 +260,19 @@ const scenes: HeadingsScene[] = [
   { place: "section", kind: "tree" },
   { place: "wrapper", kind: "sticky" },
   { place: "wrapper", kind: "details" },
+  { place: "head wrapper", kind: "details", open: "A-100" },
+  { place: "wrapper", kind: "details", open: "A-100", inner: "wide" },
+  { place: "away", kind: "details", open: "A-100", inner: "wide" },
+  { place: "padded area", kind: "details", open: "A-100" },
+  { place: "padded area", kind: "details", open: "A-100", inner: "wide" },
+  { place: "center", kind: "details", open: "A-100", inner: "wide" },
+  { place: "center area", kind: "details", open: "A-100", inner: "wide" },
   { place: "wrapper", two: true, rows: 40 },
   { place: "area" },
+  { place: "padded area" },
+  { place: "center" },
+  { place: "away" },
+  { place: "away detail" },
 ];
 const wide: HeadingsScene[] = [
   { place: "column" },
@@ -274,16 +292,32 @@ const wide: HeadingsScene[] = [
   { place: "section", kind: "tree" },
   { place: "wrapper", kind: "sticky" },
   { place: "wrapper", two: true, rows: 40 },
+  { place: "padded area" },
+  { place: "center" },
+  { place: "away" },
+  { place: "away detail" },
 ];
-/** What sticks at the top of the column: the record's line and its tabs. On a phone the head scrolls away whole. */
-const offsetOf = (scene: HeadingsScene, width: number) => (scene.place.startsWith("head") && width >= 1024 ? 56 + 36 : 0);
+/** What sticks at the top of the column: the record's line and its tabs; and its padding. On a phone the head scrolls away whole. */
+const offsetOf = async (page: Page, scene: HeadingsScene, width: number) => {
+  if (scene.place === "padded area") return 12;
+  if (scene.place === "center") return width >= 1024 ? 20 : 16;
+  // on a wide screen the column reaches up under this head
+  if (scene.place.startsWith("away") && width >= 1024)
+    return await page.evaluate(() => {
+      const pane = document.querySelector("[data-head-shrinks]")!;
+      return (
+        pane.querySelector(".k2-ohead")!.getBoundingClientRect().bottom - pane.querySelector(".k2-scroll")!.getBoundingClientRect().top
+      );
+    });
+  return scene.place.startsWith("head") && width >= 1024 ? 56 + 36 : 0;
+};
 
 for (const width of [1440, 390]) {
   for (const scene of scenes)
     test(`${width} px: ${name(scene)}`, () =>
       withPage(scene, { width }, async (page) => {
         await helpers(page);
-        await through(page, offsetOf(scene, width));
+        await through(page, await offsetOf(page, scene, width));
         if (shots) {
           mkdirSync(shots, { recursive: true });
           await scroll(page, 333);
@@ -296,7 +330,7 @@ for (const width of [1440, 390]) {
     test(`${width} px, sideways too: ${name({ ...scene, wide: true })}`, () =>
       withPage({ ...scene, wide: true }, { width }, async (page) => {
         await helpers(page);
-        const offset = offsetOf(scene, width);
+        const offset = await offsetOf(page, scene, width);
         await through(page, offset);
         await scroll(page, 333);
         const end = await page.evaluate(() => {
@@ -319,6 +353,169 @@ for (const width of [1440, 390]) {
         }
       }));
 }
+
+/** Turns the wheel over the table by one notch, and waits until the page is still. */
+const notch = async (page: Page, by: number) => {
+  const top = () => page.evaluate(() => window.__scroller(document.querySelector<HTMLElement>('table[aria-label="Orders"]')!).scrollTop);
+  const before = await top();
+  await page.mouse.wheel(0, by);
+  await page.waitForFunction((want) => {
+    const area = window.__scroller(document.querySelector<HTMLElement>('table[aria-label="Orders"]')!);
+    return Math.abs(area.scrollTop - want) < 1;
+  }, before + by);
+  await settled(page);
+};
+
+for (const kind of ["groups", "long groups"] as const)
+  for (const wide of [true, false])
+    test(`the words of a group stay in its heading after each notch of the wheel: ${wide ? "wide " : ""}${kind}`, () =>
+      withPage({ place: "wrapper", kind, wide }, { width: 1440 }, async (page) => {
+        await helpers(page);
+        await page.mouse.move(700, 400);
+        // up over the start of a group, where its heading pushes the one before, and down again
+        await scroll(page, 790);
+        for (const by of [-40, ...Array<number>(16).fill(-30), ...Array<number>(16).fill(30), 100, -100]) {
+          await notch(page, by);
+          right(await now(page));
+        }
+      }));
+
+for (const scene of [
+  { place: "column" },
+  { place: "column", kind: "groups", wide: true },
+  { place: "wrapper", kind: "groups" },
+  { place: "wrapper", wide: true },
+  { place: "section" },
+  { place: "section", kind: "groups", wide: true },
+  { place: "wrapper", kind: "details" },
+  { place: "head wrapper", wide: true },
+  { place: "center" },
+  { place: "center", kind: "groups", wide: true },
+  { place: "padded area" },
+  { place: "padded area", kind: "groups", wide: true },
+  { place: "padded area", kind: "details", open: "A-100", inner: "wide" },
+  { place: "away", kind: "groups" },
+] satisfies HeadingsScene[])
+  test(`the Tab key keeps the focused row below the headings: ${name(scene)}`, () =>
+    withPage(scene, { width: 1440 }, async (page) => {
+      await helpers(page);
+      const label = scene.kind === "details" ? "Parts" : "Orders";
+      await page.evaluate((label) => window.__scroll(label, 500, "top"), label);
+      await settled(page);
+      await page.evaluate((label) => {
+        const table = document.querySelector<HTMLTableElement>(`table[aria-label="${label}"]`)!;
+        const head = table.tHead!.getBoundingClientRect();
+        const links = [...table.querySelectorAll<HTMLElement>("a.k2-row-open")];
+        links[links.findIndex((link) => link.getBoundingClientRect().top > head.bottom + 80)]!.focus();
+      }, label);
+      const seen: string[] = [];
+      // the rows of the details are the most to draw, and have no groups to pass
+      const steps = scene.kind === "details" ? 6 : 9;
+      for (const key of [...Array<string>(steps).fill("Shift+Tab"), ...Array<string>(4).fill("Tab")]) {
+        await page.keyboard.press(key);
+        await settled(page);
+        const found = await page.evaluate((label) => {
+          const table = document.querySelector<HTMLTableElement>(`table[aria-label="${label}"]`)!;
+          const link = document.activeElement!;
+          // the button that folds a group stands in its heading
+          if (link.matches(".k2-group-toggle")) {
+            const box = link.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return { text: link.textContent ?? "", covered: !link.contains(hit) };
+          }
+          const row = link.closest("tr")!.getBoundingClientRect();
+          const head = table.tHead!.getBoundingClientRect();
+          const covers = [head, ...[...table.querySelectorAll("tr[data-group] > td")].map((cell) => cell.getBoundingClientRect())];
+          return {
+            text: link.textContent ?? "",
+            // the headings and the group's heading each end above the row or stand below its start
+            covered: covers.some((box) => box.top < row.top + 0.5 && box.bottom > row.top + 0.5),
+          };
+        }, label);
+        expect(found).toEqual({ text: found.text, covered: false });
+        seen.push(found.text);
+        right(await page.evaluate((offset) => window.__headingsAt(offset), await offsetOf(page, scene, 1440)));
+      }
+      expect(new Set(seen).size).toBe(steps);
+    }));
+
+// A table in the details of a row, in every combination: the table around it fits its place or is wider, it fits or is wider
+// itself (the four tables of one page), with and without groups, below what sticks in the column or not, with and without a
+// padding of what scrolls. Its headings begin where the headings around it end. Where the wide table around it has its own
+// scroll area, they go with their table (a known limit), start it and cover none of its rows.
+const nested: HeadingsScene[] = [
+  { place: "column" },
+  { place: "wrapper" },
+  { place: "center" },
+  { place: "head" },
+  { place: "head wrapper" },
+  { place: "away" },
+  { place: "split wrapper" },
+  ...(["area", "center area", "head area"] as const).flatMap((place) => [
+    { place, pad: 0 },
+    { place, pad: 24 },
+  ]),
+];
+for (const [width, kind] of [
+  [1440, "nested"],
+  [1440, "nested groups"],
+  [390, "nested"],
+  [390, "nested groups"],
+  [390, "phone nested"],
+  [390, "phone nested groups"],
+] as const)
+  for (const scene of nested)
+    test(`${width} px: headings begin where those around them end: ${name({ ...scene, kind })}, padding ${scene.pad ?? "of the column"}`, () =>
+      withPage({ ...scene, kind }, { width }, async (page) => {
+        await helpers(page);
+        const found = await page.evaluate(async (away) => {
+          const frame = () => new Promise((done) => requestAnimationFrame(done));
+          const found = [];
+          for (const inner of document.querySelectorAll<HTMLTableElement>('table[aria-label="Parts"]')) {
+            const around = inner.parentElement!.parentElement!.closest<HTMLElement>(".k2-table-scroll, .k2-table-phone");
+            if (!around || !inner.offsetWidth) continue;
+            const phone = around.matches(".k2-table-phone");
+            const outer = around.querySelector<HTMLElement>(phone ? ".k2-list" : "table")!;
+            const area = window.__scroller(inner);
+            const holds = !phone && getComputedStyle(around).overflowY === "auto";
+            for (const by of [-200, 120, 300, "end"] as const) {
+              // before and past the start of the inner table, and as it leaves
+              const box = inner.getBoundingClientRect();
+              area.scrollTop += (by === "end" ? box.bottom - 90 : box.top + by) - area.getBoundingClientRect().top;
+              for (let count = 0; count < 3; count++) await frame();
+              const table = inner.getBoundingClientRect();
+              const head = inner.tHead!.getBoundingClientRect();
+              const band = outer.querySelector(phone ? ":scope > .k2-bar[data-group]" : ":scope > tbody > tr[data-group] > td");
+              const last = band ?? (phone ? undefined : outer.querySelector(":scope > thead"));
+              const end = last?.getBoundingClientRect() ?? {
+                left: table.left,
+                // the rows of a phone have no headings; under a head that scrolls away its room goes too
+                bottom: area.getBoundingClientRect().top + (away ? 0 : Number.parseFloat(getComputedStyle(area).paddingTop)),
+              };
+              const place = holds ? table.top : Math.min(Math.max(end.bottom, table.top), table.bottom - head.height);
+              found.push({
+                table: outer.getAttribute("aria-label"),
+                by,
+                holds,
+                off: Math.abs(head.top - place) < 0.2 ? 0 : head.top - place,
+                // the headings around it are never covered, also while the inner ones leave
+                seen: holds || !last || last.contains(document.elementFromPoint(Math.max(end.left, 0) + 30, end.bottom - 5)),
+                sizes: `${around.dataset.k2Fits} around ${inner.parentElement!.dataset.k2Fits}`,
+              });
+            }
+          }
+          return found;
+        }, scene.place === "away");
+        expect(found.length).toBe(4 * 4);
+        expect(found.filter((one) => one.off !== 0 || !one.seen)).toEqual([]);
+        // on the wide page each table is what its name says, and only the wide ones around another hold it
+        if (width === 1440)
+          for (const { table, holds, sizes } of found) {
+            const [around, inner] = table!.split(" around ");
+            expect({ table, sizes }).toEqual({ table, sizes: `${around === "fits"} around ${inner === "fits"}` });
+            expect({ table, holds }).toEqual({ table, holds: around === "wide" && !/^(column|head)$/.test(scene.place) });
+          }
+      }));
 
 const styleOf = (page: Page, selector: string, property: string) =>
   page
@@ -437,6 +634,36 @@ for (const width of [1440, 390])
       });
       expect(off).toBeGreaterThan(0);
     }));
+
+test("the Tab key keeps the focused row of the phone's list below the group's heading", () =>
+  withPage({ place: "section", kind: "phone groups" }, { width: 390 }, async (page) => {
+    await page.evaluate(() => {
+      document.querySelector(".k2-pane > .k2-scroll")!.scrollTop = 1500;
+    });
+    await settled(page);
+    await page.evaluate(() => {
+      const links = [...document.querySelectorAll<HTMLElement>(".k2-table-phone a.k2-row-open")];
+      links[links.findIndex((link) => link.getBoundingClientRect().top > 250)]!.focus();
+    });
+    let rows = 0;
+    for (let step = 0; step < 12; step++) {
+      await page.keyboard.press("Shift+Tab");
+      await settled(page);
+      const covered = await page.evaluate(() => {
+        const link = document.activeElement!;
+        if (!link.matches(".k2-row-open")) return undefined;
+        const row = link.getBoundingClientRect();
+        return [...document.querySelectorAll(".k2-table-phone .k2-bar[data-group]")].some((bar) => {
+          const box = bar.getBoundingClientRect();
+          return box.top < row.top + 0.5 && box.bottom > row.top + 0.5;
+        });
+      });
+      if (covered === undefined) continue;
+      expect(covered).toBe(false);
+      rows++;
+    }
+    expect(rows).toBeGreaterThan(8);
+  }));
 
 for (const options of [
   { width: 1440, dir: "rtl" },

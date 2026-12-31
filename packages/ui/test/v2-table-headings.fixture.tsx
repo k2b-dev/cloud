@@ -38,9 +38,40 @@ export type HeadingsPlace =
   | "dialog"
   | "card"
   | "area"
+  | "padded area"
+  | "center"
+  | "center area"
+  | "away"
+  | "away detail"
   | "head area";
-export type HeadingsKind = "plain" | "long" | "groups" | "long groups" | "tree" | "sticky" | "details" | "phone groups";
-export type HeadingsScene = { place: HeadingsPlace; kind?: HeadingsKind; wide?: boolean; two?: boolean; rows?: number };
+export type HeadingsKind =
+  | "plain"
+  | "long"
+  | "groups"
+  | "long groups"
+  | "tree"
+  | "sticky"
+  | "details"
+  | "group details"
+  | "phone groups"
+  | "nested"
+  | "nested groups"
+  | "phone nested"
+  | "phone nested groups"
+  | "phone details"
+  | "phone group details";
+/** `open`: the row whose details are open; `inner`: the table in them is wider than the window. */
+export type HeadingsScene = {
+  place: HeadingsPlace;
+  kind?: HeadingsKind;
+  wide?: boolean;
+  two?: boolean;
+  rows?: number;
+  open?: string;
+  inner?: "wide";
+  /** The padding of the application's own scroll area. */
+  pad?: number;
+};
 
 type Order = { id: string; customer: string; amount: string; lines?: Order[] };
 const customers = ["Northwind Studio", "Blue Harbor Books", "Maple and Stone"];
@@ -82,8 +113,8 @@ const Orders = (props: { scene: HeadingsScene; label: string }) => {
       open={(row) => ({ href: `#${row.id}` })}
       virtual={long() ? {} : undefined}
       sticky={kind() === "sticky"}
-      phone={kind() === "phone groups" ? (row) => ({ lines: [row.customer, row.id] }) : undefined}
-      group={kind().endsWith("groups") ? group : undefined}
+      phone={kind().startsWith("phone") ? (row) => ({ lines: [row.customer, row.id] }) : undefined}
+      group={/group/.test(kind()) ? group : undefined}
       tree={
         kind() === "tree"
           ? {
@@ -95,11 +126,19 @@ const Orders = (props: { scene: HeadingsScene; label: string }) => {
           : undefined
       }
       expand={
-        kind() === "details"
+        kind().endsWith("details")
           ? {
-              open: "A-102",
+              open: props.scene.open ?? "A-102",
               onOpenChange: () => {},
-              content: () => <Table label="Parts" rows={orders(30)} rowKey={(row) => row.id} columns={columns(false)} />,
+              content: () => (
+                <Table
+                  label="Parts"
+                  rows={orders(props.scene.rows ?? 30)}
+                  rowKey={(row) => row.id}
+                  open={(row) => ({ href: `#part-${row.id}` })}
+                  columns={columns(props.scene.inner === "wide")}
+                />
+              ),
             }
           : undefined
       }
@@ -107,9 +146,24 @@ const Orders = (props: { scene: HeadingsScene; label: string }) => {
   );
 };
 
+const detailsKind = (nested: HeadingsKind | undefined): HeadingsKind =>
+  `${nested?.startsWith("phone") ? "phone " : ""}${nested?.endsWith("groups") ? "group " : ""}details` as const;
+
 const Tables = (props: { scene: HeadingsScene }) => (
   <>
-    <Orders scene={props.scene} label="Orders" />
+    {props.scene.kind?.includes("nested") ? (
+      // tables with details that hold a table: each of the two as wide as its place, or wider
+      [false, true].flatMap((wide) =>
+        [undefined, "wide" as const].map((inner) => (
+          <Orders
+            scene={{ place: props.scene.place, kind: detailsKind(props.scene.kind), wide, inner, open: "A-100", rows: 12 }}
+            label={`${wide ? "wide" : "fits"} around ${inner ?? "fits"}`}
+          />
+        )),
+      )
+    ) : (
+      <Orders scene={props.scene} label="Orders" />
+    )}
     {props.scene.two ? <Orders scene={props.scene} label="Returns" /> : undefined}
   </>
 );
@@ -153,6 +207,27 @@ const RecordPage = (props: { children: JSX.Element }) => (
       {props.children}
     </Pane>
   </Workspace>
+);
+
+/** A record whose head scrolls away with the rows on the phone, as its column begins with a large table. */
+const AwayPane = (props: { children: JSX.Element }) => (
+  <Pane
+    detail
+    label="Customer"
+    back={{ label: "Customers", href: "#customers" }}
+    head={<RecordHead name="Northwind Studio" meta="Customer since 2021" facts={[{ label: "Open", value: "3 orders" }]} tabs={tabs()} />}
+  >
+    <Table
+      label="Parts"
+      sticky
+      phone={(row) => ({ lines: [row.customer, row.id] })}
+      rows={orders(12)}
+      rowKey={(row) => row.id}
+      columns={columns(false)}
+    />
+    <Section title="Open orders">{props.children}</Section>
+    <Below />
+  </Pane>
 );
 
 export function HeadingsFixture(scene: HeadingsScene) {
@@ -279,11 +354,44 @@ export function HeadingsFixture(scene: HeadingsScene) {
       </Match>
       <Match when={scene.place === "head area"}>
         <RecordPage>
-          <Wrapped depth={1} style={{ height: "300px", "overflow-y": "auto", flex: "none" }}>
+          <Wrapped depth={1} style={{ height: "300px", "overflow-y": "auto", "padding-top": `${scene.pad ?? 0}px`, flex: "none" }}>
             {tables()}
           </Wrapped>
           <Below />
         </RecordPage>
+      </Match>
+      <Match when={scene.place === "center"}>
+        <Workspace>
+          <Pane label="Orders" center>
+            <Section title="Open orders">{tables()}</Section>
+            <Below />
+          </Pane>
+        </Workspace>
+      </Match>
+      <Match when={scene.place === "center area"}>
+        <Workspace>
+          <Pane label="Orders" center>
+            <Wrapped depth={1} style={{ height: "300px", "overflow-y": "auto", "padding-top": `${scene.pad ?? 0}px` }}>
+              {tables()}
+            </Wrapped>
+            <Below />
+          </Pane>
+        </Workspace>
+      </Match>
+      <Match when={scene.place === "away"}>
+        <Workspace>
+          <AwayPane>{tables()}</AwayPane>
+        </Workspace>
+      </Match>
+      <Match when={scene.place === "away detail"}>
+        <Workspace>
+          <Pane.Split>
+            <Pane label="Customers">
+              <Below />
+            </Pane>
+            <AwayPane>{tables()}</AwayPane>
+          </Pane.Split>
+        </Workspace>
       </Match>
       <Match when={scene.place === "bar"}>
         {page(() => (
@@ -308,7 +416,17 @@ export function HeadingsFixture(scene: HeadingsScene) {
       <Match when={scene.place === "area"}>
         {page(() => (
           <>
-            <Wrapped depth={1} style={{ height: "300px", "overflow-y": "auto" }}>
+            <Wrapped depth={1} style={{ height: "300px", "overflow-y": "auto", "padding-top": `${scene.pad ?? 0}px` }}>
+              {tables()}
+            </Wrapped>
+            <Below />
+          </>
+        ))}
+      </Match>
+      <Match when={scene.place === "padded area"}>
+        {page(() => (
+          <>
+            <Wrapped depth={1} style={{ height: "300px", "overflow-y": "auto", padding: `${scene.pad ?? 12}px` }}>
               {tables()}
             </Wrapped>
             <Below />
