@@ -236,7 +236,7 @@ export const startEndingServiceAccounts = (passEveryMs = PASS_EVERY_MS): (() => 
   if (!left.length) return async () => {};
   for (const task of left)
     log.warn(
-      `The object of these service accounts from before no longer exists. They end with their keys in ${MINUTES} minutes. Another container that started earlier ends them earlier. If this number cannot be right, stop all containers of the application now`,
+      `The object of these service accounts from before no longer exists. They end with their keys in ${MINUTES} minutes if it is not back by then. Another container that was ready earlier ends them earlier. If this number cannot be right, stop all containers of the application now`,
       { type: typesOf(task.takeover), accounts: task.accounts.length },
     );
   const job = startRuntimeInterval({

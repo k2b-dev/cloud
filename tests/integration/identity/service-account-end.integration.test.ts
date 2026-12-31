@@ -222,7 +222,7 @@ suiteFor(
     return lines.filter(([prefix]) => String(prefix).includes("service-account-end")).map((line) => line.slice(1));
   };
   const ANNOUNCED = expect.stringMatching(
-    /no longer exists\. They end with their keys in 10 minutes\. Another container .* earlier\. If .*, stop all containers of the application now$/,
+    /no longer exists\. They end with their keys in 10 minutes if it is not back by then\. Another container that was ready earlier .*\. If .*, stop all containers of the application now$/,
   );
   const DONE = "Ended service accounts from before whose object no longer exists";
   const until = async (condition: () => boolean | Promise<boolean>) => {

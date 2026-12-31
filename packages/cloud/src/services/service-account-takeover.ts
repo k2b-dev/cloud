@@ -31,10 +31,11 @@ export type ServiceAccountsBefore = {
    * minutes after the application is ready, Cloud asks every takeover under this old name once more. If none of them knows the
    * object then, its accounts from before end with their keys, for good. So throw if you cannot know the answer, because a
    * wrong `null` can end the keys of a living object. It also receives ids of today, if a key was created under the old type
-   * with one: find these objects too, or throw. An object that `resourceEnded()` reported counts as gone until
-   * `resourceRestored()`, whatever this answers. Answer every id that it receives: a missing answer stops the takeover, and so
-   * do two different ones for the same id. An id can be any text. Read with `tx` only, and lock the rows with `ORDER BY id FOR
-   * SHARE`: the deletion of an object then waits, instead of meeting this transaction in a deadlock.
+   * with one: find these objects too, or throw. If an id can mean two objects, do not choose one: throw, or answer `null` if
+   * its keys shall end. An object that `resourceEnded()` reported counts as gone until `resourceRestored()`, whatever this
+   * answers. Answer every id that it receives: a missing answer stops the takeover, and so do two different ones for the same
+   * id. An id can be any text. Read with `tx` only, and lock the rows with `ORDER BY id FOR SHARE`: the deletion of an object
+   * then waits, instead of meeting this transaction in a deadlock.
    */
   objects: (tx: TransactionSQL, ids: readonly string[]) => Promise<readonly { before: string; id: string | null }[]>;
   /**

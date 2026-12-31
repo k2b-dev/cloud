@@ -227,6 +227,7 @@ databaseSuite()("an application with a database role of its own", () => {
       // It has them from the release before.
       for (const [table, rights] of [
         ["auth.service_accounts", ["SELECT", "INSERT", "UPDATE"]],
+        ["auth.service_account_credentials", ["SELECT", "UPDATE"]],
         ["auth.access", ["SELECT", "INSERT", "UPDATE", "DELETE"]],
       ] as const)
         for (const right of rights) {

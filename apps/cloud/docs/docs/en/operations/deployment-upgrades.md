@@ -279,10 +279,11 @@ end.
    ```
 
    Look at the log of each application as soon as it is ready. A warning says how many old
-   accounts will end because their object is gone. **If this number cannot be right, stop all
-   containers of the application within 10 minutes after the first of them became ready.** Go by
-   the first container, because a later one can warn when most of this time is over.
-   [After that, you can no longer keep these accounts](#when-an-application-takes-over-its-accounts).
+   accounts will end if their object is not back by then. **If this number cannot be right, stop
+   all containers of the application within 10 minutes after the first of them became ready.** Go
+   by the first container, because a later one can warn when most of this time is over. After that,
+   [the deletion begins](#when-an-application-takes-over-its-accounts), and only the backup brings
+   back what is deleted.
 
 6. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
    needs no new key, because [metrics tokens with the scope `metrics:read` go on by
@@ -412,10 +413,8 @@ Each table is needed for something else:
   accounts, and **`oauth.clients`** says which accounts an OAuth client uses. An
   application reads both when it
   [takes over the accounts of its objects](#when-an-application-takes-over-its-accounts).
-  Without the grants, such an application does not start.
 - **`auth.app_access`** exists already and holds the lists of who may enter an application.
-  An application that takes over its accounts lets them go on entering it. Without the grant,
-  it does not start.
+  An application that takes over its accounts lets them go on entering it.
 - **`auth.service_account_groups`** exists already and holds the groups of the service
   accounts. An application that takes over its accounts needs the grant only to delete those
   [whose object is gone](#when-an-application-takes-over-its-accounts), after its start. The
@@ -426,9 +425,17 @@ Each table is needed for something else:
   To keep them, [stop all containers of the application in
   time](#when-an-application-takes-over-its-accounts).
 
-  The takeover itself needs `SELECT`, `INSERT` and `UPDATE` on `auth.service_accounts`, and
-  `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `auth.access`. Your roles may have these rights from
-  before. If one of them is missing for the takeover, the application does not start.
+  The takeover itself needs `SELECT`, `INSERT` and `UPDATE` on `auth.service_accounts`, `SELECT` and
+  `UPDATE` on `auth.service_account_credentials`, and `SELECT`, `INSERT`, `UPDATE` and `DELETE` on
+  `auth.access`. Your roles may have these rights from before.
+
+**Grant all of them. A start without an error does not prove that they are there,** because
+PostgreSQL checks a right only when a statement needs it. An application that takes over its accounts
+reads `auth.service_account_changeover`, `auth.service_accounts` and
+`auth.service_account_credentials` at every start. It needs the other rights only if old accounts
+wait for it, and some only for certain accounts. If one is missing that the takeover needs, the
+application does not start. If one is missing that only the deletion needs, the application works,
+and its log says so only when the deletion begins.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere
@@ -524,12 +531,12 @@ after the update stays, because its key works.
 
 The application deletes them 10 minutes after it is ready, so this holds up neither its start nor
 another application. As soon as it is ready, a warning in its log says how many accounts of a
-type will end (`accounts`). **If this number cannot be right, stop all containers of the
-application within 10 minutes after the first of them became ready.** Nothing is deleted then. Each
-container has its own 10 minutes, so one that started earlier deletes the accounts earlier than the
-log of a later one says. The number is wrong, for example, if a table of the application is empty
-because its data is not restored yet. Find the cause before you start the application again: each
-container then warns again and waits another 10 minutes.
+type will end if their object is not back by then (`accounts`). **If this number cannot be right,
+stop all containers of the application within 10 minutes after the first of them became ready.**
+Nothing is deleted then. Each container has its own 10 minutes, so one that was ready earlier
+deletes the accounts earlier than the log of a later one says. The number is wrong, for example, if
+a table of the application is empty because its data is not restored yet. Find the cause before you
+start the application again: each container then warns again and waits another 10 minutes.
 
 Right before the deletion, the application looks once more: an account whose object is back by
 then stays, and the next start takes it over with its old keys. An object that comes back while its
@@ -557,8 +564,8 @@ says at the start how many accounts there are, then twice a minute how far it is
 says how long it took, how many permissions it removed (`removedGrants`), and for how many accounts
 it found no object (`objectMissing`). Not all of these end: another takeover of the application can
 know the object, and an account that was created after the update stays. [The warning after the
-start](#when-an-application-takes-over-its-accounts) says how many will end, and the last line of
-the deletion says how many have ended.
+start](#when-an-application-takes-over-its-accounts) says how many will end if their object is not
+back by then, and the last line of the deletion says how many have ended.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and

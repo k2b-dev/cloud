@@ -520,16 +520,26 @@ type under its old name. These objects are there, so `objects` has to find them 
 does, or throw. If it answers `null`, the accounts from before the changeover are deleted with
 their keys.
 
-Search for both IDs only if no ID of today was ever the old ID of another object. Otherwise the
-key of one object can open another one. This can happen with numbers, for example. Then nobody can
-tell which object such an ID means, and Cloud cannot either: search only for the old ID.
+**Never choose between two objects.** An ID of today can also be the old ID of another object, for
+example if both are numbers. If you then search for both IDs, the key of one object can open the
+other one. This also holds if one of the two objects is gone. Which IDs to search for depends on
+your application:
+
+- **No ID of today was ever the old ID of another object:** search for both, as the example does.
+- **Some were, and your application always stored the old ID:** search only for the old ID.
+- **Some were, and it can have stored both:** nobody can tell which object such an ID means, and
+  Cloud cannot either. Throw, and the takeover stops there until you know. Or answer `null` for
+  exactly these IDs. Then the keys from before with these IDs end, and people create new ones. This
+  `null` is your decision that these keys end, not the answer to an error. Search for both with all
+  other IDs.
 
 The deletion begins 10 minutes after `app.start()` has made your application ready, and takes a
-few accounts at a time. The log says at the start how many accounts will end. If this number cannot
-be right, an operator has to stop all containers of the application within 10 minutes after the
-first of them became ready, because each container has its own 10 minutes. Cloud calls `objects`
-once more in the transaction that deletes, so it can run at any time while your application works.
-An object that is back by then keeps its accounts, and the next start takes them over.
+few accounts at a time. The log says at the start how many accounts will end if their object is not
+back by then. If this number cannot be right, an operator has to stop all containers of the
+application within 10 minutes after the first of them became ready, because each container has its
+own 10 minutes. Cloud calls `objects` once more in the transaction that deletes, so it can run at
+any time while your application works. An object that is back by then keeps its accounts, and the
+next start takes them over.
 
 An object that comes back while Cloud deletes its accounts can lose them, as if it came back right
 after. All accounts from before with the same old `type` and the same stored ID end in one
@@ -548,9 +558,9 @@ goes on, and its log says why.
 `resourceEnded()` was called for it. Otherwise Cloud goes on counting it as ended, also if
 `objects` returns its ID, and deletes its accounts from before the changeover with their keys.
 
-If your application gives the ID of a deleted object to a new one, answer `null` for the
-accounts of the deleted object. Otherwise its old keys open the new object. It is safer never
-to use an ID again.
+If your application gives the ID of a deleted object to a new one, this ID can mean two objects,
+too: throw, or answer `null` for it. Otherwise the old keys of the deleted object open the new one.
+It is safer never to use an ID again.
 
 Cloud knows the scopes `read`, `write`, `admin`, `<app>:read`, `<app>:write`,
 `<app>:admin` and `<app>:*`. Without `grants`, none of them counts by itself: name every
@@ -573,10 +583,10 @@ You can make these calls one after the other or at the same time.
 
 ### The number of accounts that end
 
-As soon as your application is ready, a warning in its log says how many accounts from before will end
-because their object is gone or in the trash, once for each old name. An account counts if none of
-the calls for this name knows its object. An account that was created since the changeover does
-not count, because it stays.
+The object of some accounts from before can be gone or in the trash. As soon as your application is
+ready, a warning in its log says how many of them will end if their object is not back by then, once
+for each old name. An account counts if none of the calls for this name knows its object. An
+account that was created since the changeover does not count, because it stays.
 
 The log of each single call has a number of its own, `objectMissing`. It can also count accounts
 that another call takes over, and accounts that were created since the changeover.
