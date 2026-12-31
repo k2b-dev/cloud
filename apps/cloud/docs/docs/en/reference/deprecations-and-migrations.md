@@ -186,10 +186,10 @@ says what an administrator does.
   the application has taken over.
 - **You created keys for objects with `createResourceApiToken()`.** Their accounts wait
   until your application calls `takeOverServiceAccounts()` from `@k2b/cloud` in its setup.
-  Without this call the keys never work again. A converted key never allows more than its
-  application allowed before. If your application accepted scopes with its own name in front,
-  name them in `scopes`. See
+  Without this call the keys never work again. See
   [Take over the accounts from before](/en/docs/identity/resource-api-keys#take-over-the-accounts-from-before).
+  A converted key never allows more than its application allowed before. If your application
+  accepted scopes with its own name in front, name them in `scopes`.
 
 ## Accounts and keys of a person are created in Core
 
