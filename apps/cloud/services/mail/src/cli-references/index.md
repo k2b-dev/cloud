@@ -279,8 +279,13 @@ A grant's scope is `mailbox` (the default) or `assigned`. Assigned grants are
 available to people, groups, and service accounts with `read` or `write`; `ls` and `access list`
 show the scope. With assigned `write`, a principal can act on its currently
 assigned conversations, reply or forward, manage those drafts and attachments,
-and send or schedule them. Assigned `read` permits comments, personal reminders,
-and viewing presence on those conversations. Composing presence requires `write`.
+and send or schedule them. Assigned `read` permits comments on those conversations.
+
+Personal reminders and presence are only for people, and for a program with all
+rights of a person. For them, `read` is enough for reminders and viewing presence;
+composing presence requires `write`. A service account with rights of its own is
+refused at every level: reminders answer `ONLY_FOR_PEOPLE`, and presence answers
+`403`.
 
 A service account that a person owns and that has rights of its own can get `read`
 or `write` while this person manages the whole mailbox through a grant. Otherwise
