@@ -7,6 +7,7 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
+import { withoutRelativeColours } from "../../test/without-relative";
 import type { IllustrationName } from "../internal/illustration";
 
 // The spot illustrations as the server sends them, measured in Chromium: each stays 160 × 120 in a place that would
@@ -154,23 +155,9 @@ test("every role has a colour in light and dark, and follows the app's colour", 
 // and the hard ones, yellow, ochre, pale greys and a pale yellow, whose own ink as text falls under 3:1 in light.
 const appColours = ["", "#0f766e", "#1e1b4b", "#eab308", "#a16207", "#d4d4d8", "#cbd5e1", "#fef08a", "#ffffff"];
 
-// A browser without relative colours skips every `@supports (color: oklch(from …))` block: the same sheet without them
-// (the clamp of the pictures in a choice and the one of the illustrations).
-const relativeBlocks: string[] = [];
-const withoutRelative = (() => {
-  let sheet = css;
-  for (let start = sheet.indexOf("@supports (color: oklch(from "); start >= 0; start = sheet.indexOf("@supports (color: oklch(from ")) {
-    let depth = 0;
-    let end = start;
-    for (; end < sheet.length; end++) {
-      if (sheet[end] === "{") depth++;
-      if (sheet[end] === "}" && --depth === 0) break;
-    }
-    relativeBlocks.push(sheet.slice(start, end + 1));
-    sheet = sheet.slice(0, start) + sheet.slice(end + 1);
-  }
-  return sheet;
-})();
+// The same sheet for a browser without relative colours (the clamps of the actions in a table, of the pictures in a choice
+// and of the illustrations).
+const { sheet: withoutRelative, blocks: relativeBlocks } = withoutRelativeColours(css);
 const sheets = [
   ["with relative colours", css],
   ["without relative colours", withoutRelative],
@@ -179,8 +166,11 @@ const sheets = [
 test("the sheet for a browser without relative colours lacks exactly the clamps", () => {
   expect(css).toContain("oklch(from");
   expect(withoutRelative).not.toContain("oklch(from");
-  // two small blocks: the clamp of the pictures in a choice and the one of the illustrations, nothing else
-  expect(relativeBlocks.map((block) => ["--k2-pic-", "--k2-ill-"].filter((name) => block.includes(name)))).toEqual([
+  // Three small blocks, nothing else: the clamp of the pictures in a choice, the one of the illustrations, and the one of
+  // the tint of a row's actions, which a very pale app colour makes too light in dark (`cell-actions.browser.test.ts`
+  // proves its contrast, with this block and without).
+  expect(relativeBlocks.map((block) => ["--k2-act-", "--k2-pic-", "--k2-ill-"].filter((name) => block.includes(name)))).toEqual([
+    ["--k2-act-"],
     ["--k2-pic-"],
     ["--k2-ill-"],
   ]);
