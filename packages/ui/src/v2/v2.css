@@ -1229,7 +1229,7 @@
    so no row moves. `--k2-list-top` is the height it takes there: the heads of the list stand below it
    (`--k2-table-offset`, "What a column says to the tables in it"), and what is scrolled to comes to stand below both. */
 .k2-ui .k2-scroll,
-.k2-ui :is(dialog, [popover]) {
+.k2-ui :is([popover], .k2-dialog, .k2-lightbox) {
   --k2-list-top: 0px;
 }
 .k2-ui .k2-scroll[data-filters="held"] {

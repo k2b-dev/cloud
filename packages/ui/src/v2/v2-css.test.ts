@@ -271,6 +271,8 @@ const foreignVariables = new Set([
   "--k2-table-group-at", // how far down its table a group's heading stands (table-room.ts)
   "--k2-grip-show",
   "--k2-grip-line", // how far a dragged line reaches down the table (table-columns.tsx)
+  "--k2-filters-h", // the height of a list's search and of its scroll area, which the search stays in (filter-hold.ts)
+  "--k2-filters-view",
   "--k2-typed", // how many characters a person has typed beside the chips (select-search-field.tsx)
 ]);
 
