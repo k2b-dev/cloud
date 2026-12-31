@@ -178,6 +178,17 @@ test("a table whose rows have no '…' has no such column, and none moves when t
   });
 });
 
+test("in a table with marks the '…' stands in the middle of its row", async () => {
+  await withPage(
+    async (page) => {
+      const [button, line] = await Promise.all([dots(page, "Angebot").boundingBox(), row(page, "Angebot").boundingBox()]);
+      if (!button || !line) throw new Error("no row");
+      expect(Math.abs(button.y + button.height / 2 - (line.y + line.height / 2))).toBeLessThanOrEqual(1);
+    },
+    { search: "?marks" },
+  );
+});
+
 test("a right-click on a row opens the same menu at the pointer, and another row takes it over", async () => {
   await withPage(async (page) => {
     await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });

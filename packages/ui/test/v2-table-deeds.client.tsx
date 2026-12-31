@@ -10,7 +10,7 @@ import { Button, Dialog, Input, Pane, Table, Workspace } from "../src/v2";
 // `?nested` puts a table with deeds of its own in "Fotos"' row; `?virtual` shows 300 files in a virtual table.
 // `?scope` puts it all in a dark scope with an app colour and counts who watches that scope. `__files` changes the
 // rows while a test runs and unmounts the page. The page has a key of its own, U, as Files' "Dateien hochladen", and
-// a field. `?bare` shows files without deeds. What ran lands in `window.__deeds`.
+// a field. `?bare` shows files without deeds, `?marks` puts a mark before each name. What ran lands in `window.__deeds`.
 
 type File = { id: string; name: string; size: string; locked?: boolean; bare?: boolean; children?: File[] };
 
@@ -46,6 +46,7 @@ const inner = search.has("inner");
 const nested = search.has("nested");
 const virtual = search.has("virtual");
 const scope = search.has("scope");
+const marks = search.has("marks");
 
 const start: File[] = virtual
   ? Array.from({ length: 300 }, (_, index) => {
@@ -122,7 +123,13 @@ render(() => {
           virtual={virtual ? { restoreKey: "table-deeds" } : undefined}
           open={plain ? undefined : (file) => ({ href: `#open=${file.id}` })}
           columns={[
-            { title: "Name", rest: true, width: { min: 200, default: 320 }, cell: (file) => file.name },
+            {
+              title: "Name",
+              rest: true,
+              width: { min: 200, default: 320 },
+              mark: marks ? () => ({ icon: "file" }) : undefined,
+              cell: (file) => file.name,
+            },
             { title: "Größe", width: { fixed: 100 }, align: "end", cell: (file) => file.size },
             ...(inner
               ? [
