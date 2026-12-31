@@ -14,7 +14,7 @@ import {
   PresentedViewSchema,
   resolveCapabilityResourceReader,
 } from "../contracts/capabilities";
-import { CAPABILITY_VIEW_LEVEL } from "../contracts/capability-view-level";
+import { pageViewLevel } from "../contracts/capability-view-level";
 import {
   type AuthContext,
   auth,
@@ -57,7 +57,7 @@ async function readSearchPreview(
     authority: params.authority,
     locale: params.locale,
     origin: "http",
-    viewLevel: CAPABILITY_VIEW_LEVEL,
+    viewLevel: pageViewLevel(request.headers),
     kind: "queries",
     appId,
     capabilityId: reader.localId,

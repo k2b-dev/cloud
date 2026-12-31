@@ -16,7 +16,8 @@
  *
  * A pull request runs the full set too when it changes
  * - a file outside every workspace: root configuration, the lockfile, `scripts/`, `tests/`, `patches/`, `.github/`, …;
- * - a critical path of `factory.json`, matched as scripts/review-lock.ts does;
+ * - a critical path, which `factory.json` on main or in this checkout names; the checkout of a pull request to a line
+ *   holds the list of the line, so both lists count, as in scripts/review-lock.ts;
  * - a file of `packages/ui/test/` that runs the tests of every workspace;
  * - no file at all, or when the selection fails, for example on a `factory.json` that cannot be read.
  * The label `full-tests` never gets here: the `changes` job then calls `--all`.
@@ -95,12 +96,18 @@ export const changedWorkspaces = (changed: string[], dirs: string[], critical: B
   return [...touched].sort();
 };
 
-/** The selection for a CI event: only a pull request selects partially; the merge queue and every other event run the full set. */
-export const selectionFor = (event: string, changed: string[], root = workspaceRoot): string[] | "all" => {
+/**
+ * The selection for a CI event: only a pull request selects partially; the merge queue and every other event run the full
+ * set. `mainFactory` is the content of `factory.json` on main.
+ */
+export const selectionFor = (event: string, changed: string[], mainFactory: string, root = workspaceRoot): string[] | "all" => {
   if (event !== "pull_request") return "all";
   const dirs = workspacePackages(root);
   if (dirs.length === 0) throw new Error("No workspace packages found");
-  return changedWorkspaces(changed, dirs, criticalGlobs(readFileSync(join(root, "factory.json"), "utf8")));
+  return changedWorkspaces(changed, dirs, [
+    ...criticalGlobs(mainFactory, "factory.json on main"),
+    ...criticalGlobs(readFileSync(join(root, "factory.json"), "utf8"), "factory.json"),
+  ]);
 };
 
 /**
@@ -122,9 +129,9 @@ export const fullSelection = (counts: Record<Kind, number> = fullShards) => ({
 });
 
 /** Use precisely the runner's discovery and Grids exclusion; never start tests. */
-export const selectTests = async (event: string, changed: string[], root = workspaceRoot) => {
+export const selectTests = async (event: string, changed: string[], mainFactory: string, root = workspaceRoot) => {
   try {
-    const workspaces = selectionFor(event, changed, root);
+    const workspaces = selectionFor(event, changed, mainFactory, root);
     if (workspaces === "all") return fullSelection(await testShardCounts("all", root));
     const [unit, webkit, integration] = await Promise.all([
       discoverTestSuites(root, { integration: false, workspaces }),
@@ -150,6 +157,12 @@ export const selectTests = async (event: string, changed: string[], root = works
   }
 };
 
+/** `factory.json` on main as this repository last fetched it. What cannot be read is no list, which selects the full set. */
+const mainFactoryJson = () => {
+  const { exitCode, stdout } = Bun.spawnSync(["git", "show", "refs/remotes/origin/main:factory.json"], { stderr: "inherit" });
+  return exitCode === 0 ? stdout.toString() : "";
+};
+
 if (import.meta.main) {
   const args = Bun.argv.slice(2);
   const event = args[0] === "--event" && args.length === 2 ? args[1] : undefined;
@@ -160,6 +173,8 @@ if (import.meta.main) {
     process.exit(args.includes("--help") ? 0 : 2);
   }
   const selection =
-    event === undefined ? await selectTests("workflow_dispatch", []) : await selectTests(event, (await Bun.stdin.text()).split("\n"));
+    event === undefined
+      ? await selectTests("workflow_dispatch", [], "")
+      : await selectTests(event, (await Bun.stdin.text()).split("\n"), event === "pull_request" ? mainFactoryJson() : "");
   for (const [key, value] of Object.entries(selection)) console.log(`${key}=${Array.isArray(value) ? JSON.stringify(value) : value}`);
 }

@@ -2,7 +2,8 @@ import { createSignal, type JSX, Show } from "solid-js";
 import { MarkdownEditor } from "../inputs/markdown/MarkdownEditor";
 import { NumberInput } from "../inputs/NumberInput";
 import { Combobox } from "../v2/combobox";
-import { DateInput, DateTimeInput, Field, Select } from "../v2/controls";
+import { Field, Select } from "../v2/controls";
+import { DateInput, DateTimeInput } from "../v2/date-controls";
 import { FileDrop } from "../v2/file-drop";
 import { elementHost, emit, german, locale } from "./host";
 

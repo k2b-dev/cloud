@@ -20,7 +20,9 @@ import committedWeights from "./test-weights.json";
 import { workspacePackages, workspaceRoot } from "./workspace";
 
 const dirs = workspacePackages();
-const critical = criticalGlobs(readFileSync(join(workspaceRoot, "factory.json"), "utf8"));
+/** Also the list of main, unless a test gives another one. */
+const factory = readFileSync(join(workspaceRoot, "factory.json"), "utf8");
+const critical = criticalGlobs(factory, "factory.json");
 const select = (...changed: string[]) => changedWorkspaces(changed, dirs, critical);
 const [unit, webkit, integration] = await Promise.all([
   discoverTestSuites(workspaceRoot),
@@ -31,9 +33,9 @@ const discovered = { unit, webkit, integration };
 const fullCounts = await testShardCounts();
 // Repository discovery reads thousands of files; prepare it outside a test's 5 s deadline.
 const [docsSelection, weatherSelection, emptySelection] = await Promise.all([
-  selectTests("pull_request", ["apps/cloud/docs/docs/en/x.md"]),
-  selectTests("pull_request", ["apps/cloud/services/weather/src/x.ts"]),
-  selectTests("pull_request", [".changeset/quiet-name.md"]),
+  selectTests("pull_request", ["apps/cloud/docs/docs/en/x.md"], factory),
+  selectTests("pull_request", ["apps/cloud/services/weather/src/x.ts"], factory),
+  selectTests("pull_request", [".changeset/quiet-name.md"], factory),
 ]);
 const selectedSuites = (kind: keyof typeof discovered, workspaces: string[]) =>
   selectSuites(discovered[kind], { integration: kind === "integration", workspaces }, workspaceRoot);
@@ -96,8 +98,7 @@ test("a critical path selects the full set, also inside a workspace that would s
   ])
     expect({ file, selected: select(file) }).toEqual({ file, selected: "all" });
   expect(select("apps/cloud/services/mail/src/schema.sql.md")).toEqual(["apps/cloud/services/mail"]);
-  // The list is the one of the checkout, so a line can name more paths than main.
-  const more = criticalGlobs(JSON.stringify({ critical: ["apps/cloud/services/weather/src/forecast/**"] }));
+  const more = criticalGlobs('{"critical":["apps/cloud/services/weather/src/forecast/**"]}', "factory.json");
   expect(changedWorkspaces(["apps/cloud/services/weather/src/forecast/a b/ü.ts"], dirs, more)).toBe("all");
   expect(changedWorkspaces(["apps/cloud/services/weather/src/x.ts"], dirs, more)).toEqual(["apps/cloud/services/weather"]);
 });
@@ -312,16 +313,16 @@ test("a queue entry with a merge commit is compared with the state right before 
 
 test("only a pull request selects partially; every other event runs the full set (#4672 review 3)", () => {
   const changed = ["apps/cloud/services/mail/src/x.ts"];
-  expect(selectionFor("pull_request", changed)).toEqual(["apps/cloud/services/mail"]);
+  expect(selectionFor("pull_request", changed, factory)).toEqual(["apps/cloud/services/mail"]);
   for (const event of ["merge_group", "workflow_dispatch", "push", "schedule", "pull_request_target", ""])
-    expect({ event, selection: selectionFor(event, changed) }).toEqual({ event, selection: "all" });
+    expect({ event, selection: selectionFor(event, changed, factory) }).toEqual({ event, selection: "all" });
   // The changes job passes the event and has no other way to a partial selection.
   expect(changesStep).toContain("EVENT: ${{ github.event_name }}");
   expect(changesStep).toContain('bun scripts/affected-workspaces.ts --event "$EVENT"');
   expect(changesStep.match(/bun scripts\/affected-workspaces\.ts(?! --all)/g)?.length).toBe(1);
 });
 
-test("a factory.json that cannot be read selects the full set", async () => {
+test("the critical paths of main and of the checkout add up, and a list that cannot be read selects the full set", async () => {
   const root = mkdtempSync(join(tmpdir(), "cloud-affected-factory-"));
   try {
     const files: Record<string, string> = {
@@ -334,13 +335,22 @@ test("a factory.json that cannot be read selects the full set", async () => {
       await mkdir(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), content);
     }
-    const selected = async () => (await selectTests("pull_request", ["packages/a/src/x.ts"], root)).workspaces;
+    const other = '{"critical":["packages/a/src/access/**"]}';
+    const selected = async (main = other) => (await selectTests("pull_request", ["packages/a/src/x.ts"], main, root)).workspaces;
     expect(await selected()).toBe("all");
     for (const content of ["", "{", "null", "[]", "{}", '{"critical":"**"}', '{"critical":[1]}']) {
       writeFileSync(join(root, "factory.json"), content);
       expect({ content, selected: await selected() }).toEqual({ content, selected: "all" });
+      writeFileSync(join(root, "factory.json"), other);
+      expect({ content, selectedForMain: await selected(content) }).toEqual({ content, selectedForMain: "all" });
     }
-    writeFileSync(join(root, "factory.json"), '{"critical":["packages/a/src/access/**"]}');
+    expect(await selected()).toBe("packages/a");
+    // Each list counts alone: a line may name more paths than main, and main one that the line does not have yet.
+    const own = '{"critical":["packages/a/src/x.ts"]}';
+    expect(await selected(own)).toBe("all");
+    writeFileSync(join(root, "factory.json"), own);
+    expect(await selected()).toBe("all");
+    writeFileSync(join(root, "factory.json"), '{"critical":[]}');
     expect(await selected()).toBe("packages/a");
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -349,9 +359,17 @@ test("a factory.json that cannot be read selects the full set", async () => {
 
 /**
  * Runs the whole filter step of the changes job, in a repository whose last commit changes these files, and returns its
- * outputs. The scripts are those of this checkout, so the workspaces and the critical paths are too.
+ * outputs. The scripts are those of this checkout, so the workspaces and its critical paths are too. `mainFactory` is
+ * `factory.json` on main; `null` leaves out that branch.
  */
-const changesOutputs = async (files: string[], event = "pull_request", fullTests = false): Promise<Record<string, string>> => {
+const changesOutputs = async (
+  files: string[],
+  {
+    event = "pull_request",
+    fullTests = false,
+    mainFactory = factory,
+  }: { event?: string; fullTests?: boolean; mainFactory?: string | null } = {},
+): Promise<Record<string, string>> => {
   const repo = mkdtempSync(join(tmpdir(), "cloud-affected-step-"));
   try {
     const run = async (args: string[], env: Record<string, string> = {}, input = "") => {
@@ -371,8 +389,8 @@ const changesOutputs = async (files: string[], event = "pull_request", fullTests
       return stdout.trim();
     };
     await run(["git", "init", "--quiet", "--initial-branch=main", "--template="]);
-    const commit = (message: string, body: string[]) => [
-      "commit refs/heads/main",
+    const commit = (message: string, body: string[], ref = "refs/heads/main") => [
+      `commit ${ref}`,
       "committer t <t@example.test> 946684800 +0000",
       `data ${message.length}`,
       message,
@@ -388,6 +406,13 @@ const changesOutputs = async (files: string[], event = "pull_request", fullTests
           "change",
           files.flatMap((file) => [`M 100644 inline ${JSON.stringify(file)}`, "data 1", "x"]),
         ),
+        ...(mainFactory === null
+          ? []
+          : commit(
+              "main",
+              ["M 100644 inline factory.json", `data ${Buffer.byteLength(mainFactory)}`, mainFactory],
+              "refs/remotes/origin/main",
+            )),
         "done",
         "",
       ].join("\n"),
@@ -448,10 +473,10 @@ test("the changes job starts the tests of an application only for the applicatio
 test("a critical path runs every test, the label and a name that Git quotes run everything, and the queue leaves out nothing", async () => {
   const [criticalPath, labeled, quoted, queued, queuedMail] = await Promise.all([
     changesOutputs(["apps/cloud/services/mail/src/schema.sql"]),
-    changesOutputs(["apps/cloud/services/weather/src/x.ts"], "pull_request", true),
+    changesOutputs(["apps/cloud/services/weather/src/x.ts"], { fullTests: true }),
     changesOutputs(['apps/cloud/services/weather/src/a "b".ts']),
-    changesOutputs(["packages/cloud/src/styles/global.css"], "merge_group"),
-    changesOutputs(["apps/cloud/services/mail/src/x.ts"], "merge_group"),
+    changesOutputs(["packages/cloud/src/styles/global.css"], { event: "merge_group" }),
+    changesOutputs(["apps/cloud/services/mail/src/x.ts"], { event: "merge_group" }),
   ]);
   for (const outputs of [criticalPath, labeled, quoted, queued, queuedMail]) {
     expect(outputs.workspaces).toBe("all");
@@ -465,6 +490,23 @@ test("a critical path runs every test, the label and a name that Git quotes run 
   // The label and a quoted name also start every build and check.
   const everything = flags.filter((flag) => flag !== "release");
   for (const outputs of [labeled, quoted]) expect(on(outputs, everything)).toEqual(everything);
+}, 60_000);
+
+test("the changes job adds the critical paths of main, and runs every test when it cannot read them", async () => {
+  const file = "apps/cloud/services/weather/src/x.ts";
+  const [same, more, none, broken] = await Promise.all([
+    changesOutputs([file]),
+    changesOutputs([file], { mainFactory: JSON.stringify({ critical: [file] }) }),
+    changesOutputs([file], { mainFactory: null }),
+    changesOutputs([file], { mainFactory: "{" }),
+  ]);
+  expect(same.workspaces).toBe("apps/cloud/services/weather");
+  for (const outputs of [more, none, broken]) {
+    expect(outputs.workspaces).toBe("all");
+    expect(on(outputs, testFlags)).toEqual(testFlags);
+  }
+  // Only a checkout of the whole history brings the other branches along, and with them origin/main.
+  expect(ci.split("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}")).toHaveLength(3);
 }, 60_000);
 
 test("the label counts with the event of the pull request, and setting it starts no run", () => {
@@ -635,11 +677,11 @@ test("a planned selection fits its shards the same way the runner splits it", ()
 
 test("a selection error runs the full set, also without a repository to read", async () => {
   expect(
-    await selectTests("pull_request", ["apps/cloud/services/weather/src/x.ts"], join(workspaceRoot, "missing-selection-root")),
+    await selectTests("pull_request", ["apps/cloud/services/weather/src/x.ts"], factory, join(workspaceRoot, "missing-selection-root")),
   ).toEqual(fullSelection());
   for (const event of ["merge_group", "schedule", "workflow_dispatch"])
-    expect(await selectTests(event, ["apps/cloud/services/weather/src/x.ts"], join(workspaceRoot, "missing-selection-root"))).toEqual(
-      fullSelection(),
-    );
+    expect(
+      await selectTests(event, ["apps/cloud/services/weather/src/x.ts"], factory, join(workspaceRoot, "missing-selection-root")),
+    ).toEqual(fullSelection());
   expect(changesStep).toContain("|| selection=$(bun scripts/affected-workspaces.ts --all)");
 });
