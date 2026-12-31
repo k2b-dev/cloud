@@ -4334,12 +4334,11 @@
 .k2-ui .k2-row-badge > .k2-icon {
   font-size: 11px;
 }
-/* an end that shows on hover (Row endOnHover, and a Table row's "…", Table menu): it keeps its place unseen until the
+/* an end that shows on hover (Row endOnHover): it keeps its place unseen until the
    pointer is over the row, the focus is in it or its menu is open; a touch screen does not draw it (the row's deeds are
    a long press away) */
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open], :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end,
-  .k2-ui .k2-table tr:not(:hover, :focus-within, [data-menu-open]) > td[data-row-menu] > .k2-btn {
+  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open], :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end {
     opacity: 0;
   }
 }
@@ -4360,8 +4359,7 @@
   box-shadow: inset 0 0 0 2px var(--k2-blue);
 }
 @media not all and (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-row[data-end-hover] > .k2-row-end,
-  .k2-ui .k2-table td[data-row-menu] > .k2-btn {
+  .k2-ui .k2-row[data-end-hover] > .k2-row-end {
     display: none;
   }
   /* the end is not drawn there, so the second line takes its column too (as in a row without an end) */
@@ -5128,7 +5126,7 @@
     color: var(--k2-text);
   }
 }
-/* the column of the rows' "…" (Table menu): as wide on every row, so nothing moves when one shows; its button stands
+/* the column of the rows' "…" (Table menu): as wide on every row; its button stands
    in the middle of the row and reaches into its padding instead of growing it, its icon on the table's edge */
 .k2-ui .k2-table col[data-row-menu] {
   width: 44px;
@@ -5157,6 +5155,15 @@
   display: flex;
   margin: -8px 0 -8px auto;
   color: var(--k2-subtle);
+}
+/* the "…" always shows in the quiet colour; it gets darker under the pointer and while its menu is open */
+.k2-ui .k2-table tr[data-menu-open] > td[data-row-menu] > .k2-btn {
+  color: var(--k2-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover {
+    color: var(--k2-text);
+  }
 }
 .k2-ui .k2-table > tbody > tr:nth-last-child(1 of :not([hidden])):not([data-group]) > td {
   border-bottom: 0;

@@ -8,7 +8,7 @@ import type {} from "../../test/v2-table-deeds.client";
 import { describeV2Page, measureV2Layout } from "./testing";
 
 // The deeds of a table's rows (`Table menu`, test/v2-table-deeds.client.tsx), as Files' rows have them: a "…" at the
-// row's end shows on hover and focus in a column that keeps its room, a right-click, a long press and Shift+F10 open
+// row's end always shows in a column of its own, a right-click, a long press and Shift+F10 open
 // the same menu, the row keeps the pointer's tint while it is open, and an entry's key (F2, Delete) runs it on the
 // row's focus once at a time, while the page's own key (U), the table's moves, a field, a control and a dialog in a
 // cell keep theirs. All rows share one menu. `TABLE_DEEDS_SHOTS=<dir>` keeps pictures.
@@ -90,15 +90,15 @@ const noMenu = async (page: Page) => {
   expect(await menu(page).count()).toBe(0);
 };
 
-test("1440: a row's '…' shows on hover in its own column, its menu keeps the row tinted, and an entry runs instead of the row's link", async () => {
+test("1440: a row's '…' always shows in its own column, its menu keeps the row tinted, and an entry runs instead of the row's link", async () => {
   await withPage(async (page) => {
     const before = await cells(page);
-    expect(await opacity(page, "Angebot")).toBe("0");
+    expect(await opacity(page, "Angebot")).toBe("1");
     // one menu and one context area for all rows: no menu stands on a row
     expect(await page.evaluate(() => document.querySelectorAll('tbody [id^="k2-context-"], tbody [aria-haspopup]').length)).toBe(0);
     expect(await page.evaluate(() => document.querySelectorAll('[id^="k2-context-"]').length)).toBeLessThanOrEqual(2);
     await hoverInPlace(row(page, "Angebot"));
-    await page.waitForFunction(() => getComputedStyle(document.querySelectorAll("td[data-row-menu] > .k2-btn")[1]!).opacity === "1");
+    await settled(page);
     expect(await cells(page)).toEqual(before);
     // the "…" is the pointer's only: no Tab stop and hidden from assistive technology, its row names Shift+F10
     expect(await dots(page, "Angebot").getAttribute("tabindex")).toBe("-1");
@@ -147,6 +147,37 @@ test("1440: a row's '…' shows on hover in its own column, its menu keeps the r
   });
 });
 
+const menuColumns = (page: Page) => page.locator("thead [data-row-menu], colgroup col[data-row-menu]").count();
+
+test("a table whose rows have no '…' has no such column, and none moves when the last row with one goes", async () => {
+  await withPage(
+    async (page) => {
+      expect(await menuColumns(page)).toBe(0);
+      expect(await page.locator("tbody [data-row-menu]").count()).toBe(0);
+    },
+    { search: "?bare" },
+  );
+  await withPage(async (page) => {
+    const before = await cells(page);
+    // only some rows have one: the others keep an empty cell
+    await page.evaluate(() => window.__files?.bare("angebot"));
+    await settled(page);
+    expect(await dots(page, "Angebot").count()).toBe(0);
+    expect(await dots(page, "Aufmaß").count()).toBe(1);
+    expect(await cells(page)).toEqual(before);
+    // the last "…" goes: the column stays while its rows do
+    await page.evaluate(() => window.__files?.bare());
+    await settled(page);
+    expect(await page.locator("td[data-row-menu] > .k2-btn").count()).toBe(0);
+    expect(await cells(page)).toEqual(before);
+    // other rows, none with deeds: no column
+    await page.evaluate(() => window.__files?.replace());
+    await row(page, "Plan.pdf").waitFor();
+    await settled(page);
+    expect(await menuColumns(page)).toBe(0);
+  });
+});
+
 test("a right-click on a row opens the same menu at the pointer, and another row takes it over", async () => {
   await withPage(async (page) => {
     await row(page, "Angebot").click({ button: "right", position: { x: 300, y: 10 } });
@@ -168,8 +199,6 @@ test("the keys: Shift+F10 opens the menu, F2 and Delete run once at a time on th
     const link = row(page, "Angebot").locator(".k2-row-open");
     await link.focus();
     await settled(page);
-    // the focus in the row shows its "…" too
-    expect(await opacity(page, "Angebot")).toBe("1");
     await page.keyboard.press("Shift+F10");
     await menu(page).getByRole("menuitem", { name: "Öffnen" }).waitFor();
     expect(await page.locator(".k2-menu").count()).toBe(1);

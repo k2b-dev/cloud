@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
 import { shippedV2Css } from "../../scripts/v2-island-css";
 import { browserName, hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { paintedContrast } from "../../test/painted-contrast";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { TableLook } from "../../test/v2-table-look.fixture";
 import type { TableLayoutValue } from "./table-layout";
@@ -985,3 +986,45 @@ for (const theme of ["light", "dark"] as const)
         }
       });
   }, 60_000);
+
+test("the '…' of a row has 3:1 on every ground: at rest, under the pointer, chosen, open and in a group", async () => {
+  for (const theme of ["light", "dark"] as const) {
+    // `controls` has a chosen and an open row, `groups` the rows under a group head; late rows carry a warning dot
+    for (const [look, names] of [
+      ["controls", ["Oak shelf", "Walnut table", "Maple chair"]],
+      ["groups", ["Oak shelf", "Maple chair"]],
+    ] as const) {
+      await withLook(look, { theme }, async (page) => {
+        for (const name of names) {
+          const row = rowOf(page, name);
+          const more = row.locator("[data-row-menu] button");
+          await more.evaluate((button) => button.setAttribute("data-sample", ""));
+          const contrast = async () =>
+            (await paintedContrast(page, [{ name: "dots", selector: "[data-sample] .k2-icon", ground: "[data-sample]" }])).dots!;
+          const color = () => more.evaluate((button) => getComputedStyle(button).color);
+          await page.mouse.move(1439, 519);
+          await settled(page);
+          const quiet = await color();
+          expect({ theme, look, name, rest: await contrast() >= 3 }).toEqual({ theme, look, name, rest: true });
+          await hoverInPlace(row);
+          await settled(page);
+          expect({ theme, look, name, row: await contrast() >= 3 }).toEqual({ theme, look, name, row: true });
+          await hoverInPlace(more);
+          await settled(page);
+          // under the pointer it takes the text colour
+          expect(await color()).not.toBe(quiet);
+          expect({ theme, look, name, dots: await contrast() >= 3 }).toEqual({ theme, look, name, dots: true });
+          await more.click();
+          await page.getByRole("menuitem", { name: "Copy" }).waitFor();
+          await page.mouse.move(1439, 519);
+          await settled(page);
+          expect(await color()).not.toBe(quiet);
+          expect({ theme, look, name, open: await contrast() >= 3 }).toEqual({ theme, look, name, open: true });
+          await page.keyboard.press("Escape");
+          await page.getByRole("menuitem", { name: "Copy" }).waitFor({ state: "hidden" });
+          await more.evaluate((button) => button.removeAttribute("data-sample"));
+        }
+      });
+    }
+  }
+}, 60_000);
