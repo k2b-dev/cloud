@@ -8,7 +8,8 @@ import type {} from "../../test/v2-menu-grows.client";
 
 // A section that arrives in an open menu (test/v2-menu-grows.client.tsx) leaves the focus on its entry, whichever that
 // is, and the arrow keys go on from there: beside its button at 1440 px, as a sheet at 390 px (#6739). So does a tick in
-// a submenu, which gives every level new entries (#7551).
+// a submenu, which gives every level new entries (#7551). The entry above it keeps its name, however long the value beside
+// it gets.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
@@ -70,11 +71,20 @@ for (const width of [1440, 390])
       await page.keyboard.press("ArrowRight");
       await tick("Offen").waitFor();
       await settled(page);
-      for (const name of ["Offen", "In Arbeit", "Fertig"]) {
+      for (const name of ["Offen", "In Arbeit", "Fertig", "Wartet auf eine Antwort des Lieferanten"]) {
         expect(await focused(page)).toBe(name);
         await page.keyboard.press("Space");
         await settled(page);
         expect([await tick(name).getAttribute("aria-checked"), await focused(page)]).toEqual(["true", name]);
         await page.keyboard.press("ArrowDown");
       }
+      const row = await page.getByRole("menuitem", { name: "Zustand" }).evaluate((element) => {
+        const [name, value] = [element.querySelector(".k2-mi-label")!, element.querySelector(".k2-mi-meta")!];
+        return {
+          whole: name.clientWidth > 0 && name.scrollWidth <= name.clientWidth,
+          shortened: value.scrollWidth > value.clientWidth,
+          wider: element.scrollWidth - element.clientWidth,
+        };
+      });
+      expect(row).toEqual({ whole: true, shortened: true, wider: 0 });
     }));

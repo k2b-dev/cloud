@@ -1,4 +1,5 @@
-import { Menu, type MenuItem } from "@k2b/ui/v2";
+import { useLocale } from "@k2b/ui";
+import { choiceWords, Menu, type MenuItem } from "@k2b/ui/v2";
 import { useSpaceMessages } from "../../messages";
 import { type CalendarColorBy, type CalendarFilter, defaultCalendarFilter } from "./filter";
 import { CALENDAR_FILTER_ICONS, calendarFilterOf, calendarStateOf, type SpaceCalendarQuery } from "./query";
@@ -14,6 +15,7 @@ export default function CalendarChoices(props: {
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useSpaceMessages();
+  const locale = useLocale();
   const colorLabel = (color: CalendarColorBy) => ({ tag: t.tags, status: t.status, priority: t.priority, person: t.person })[color];
   const state = () => calendarStateOf(props.filter, "calendar");
   /** The values of each filter that is set. */
@@ -38,11 +40,7 @@ export default function CalendarChoices(props: {
           label: field.label,
           icon: CALENDAR_FILTER_ICONS[key],
           disabled: field.options.length === 0,
-          meta:
-            field.options
-              .filter(({ value }) => values.includes(value))
-              .map(({ label }) => label)
-              .join(", ") || undefined,
+          meta: choiceWords(field, values, locale()) || undefined,
           items: field.options.map(({ value, label }): MenuItem => {
             const checked = values.includes(value);
             const next = withValues(

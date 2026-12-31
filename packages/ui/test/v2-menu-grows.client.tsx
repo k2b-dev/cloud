@@ -43,7 +43,7 @@ render(
                   {
                     label: "Zustand",
                     meta: states().join(", ") || undefined,
-                    items: ["Offen", "In Arbeit", "Fertig"].map((label) => ({
+                    items: ["Offen", "In Arbeit", "Fertig", "Wartet auf eine Antwort des Lieferanten"].map((label) => ({
                       label,
                       checked: states().includes(label),
                       onClick: () => setStates((now) => (now.includes(label) ? now.filter((each) => each !== label) : [...now, label])),

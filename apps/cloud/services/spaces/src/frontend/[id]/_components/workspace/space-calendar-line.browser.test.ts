@@ -385,6 +385,102 @@ describe("the filter", () => {
     }
   }, 60_000);
 
+  // Each row: the address, and the words for its five fields in English and in German.
+  const LONG_TAG = "Deliveries that need a signature from the customer";
+  const LONG_STATUS = "Returned because something in the delivery was missing";
+  const ids = (kind: "Tag" | "Col", ...numbers: number[]) => numbers.map((number) => `${kind}${String(number).padStart(3, "0")}`).join(",");
+  const choices = {
+    "one long value": {
+      address: `ctype=task&cassigned=unassigned&cpriority=urgent&ccolumns=${ids("Col", 8)}&ctags=${ids("Tag", 9)}`,
+      en: { Kind: "Deadlines", Assignment: "Unassigned", Priority: "Urgent", Status: LONG_STATUS, Tags: LONG_TAG },
+      de: { Art: "Fällige Aufgaben", Zuständigkeit: "Nicht zugewiesen", Priorität: "Dringend", Status: LONG_STATUS, Tags: LONG_TAG },
+    },
+    "three and four values": {
+      address: `ctype=event&cassigned=assigned&cpriority=urgent,high,low&ccolumns=${ids("Col", 1, 2, 3, 4)}&ctags=${ids("Tag", 1, 2, 3, 4)}`,
+      en: {
+        Kind: "Events",
+        Assignment: "Assigned",
+        Priority: "Urgent, High or Low",
+        Status: "To do, In progress or 2 more",
+        Tags: "Warehouse, Purchasing or 2 more",
+      },
+      de: {
+        Art: "Termine",
+        Zuständigkeit: "Zugewiesen",
+        Priorität: "Dringend, Hoch oder Niedrig",
+        Status: "To do, In progress oder 2 weitere",
+        Tags: "Warehouse, Purchasing oder 2 weitere",
+      },
+    },
+    "five and eight values": {
+      address: `ctype=task&cassigned=me&cpriority=urgent,high,medium,low&ccolumns=${ids("Col", 1, 2, 3, 4, 5)}&ctags=${ids("Tag", 1, 2, 3, 4, 5, 6, 7, 8)}`,
+      en: {
+        Kind: "Deadlines",
+        Assignment: "Me",
+        Priority: "Urgent, High or 2 more",
+        Status: "To do, In progress or 3 more",
+        Tags: "Warehouse, Purchasing or 6 more",
+      },
+      de: {
+        Art: "Fällige Aufgaben",
+        Zuständigkeit: "Mir",
+        Priorität: "Dringend, Hoch oder 2 weitere",
+        Status: "To do, In progress oder 3 weitere",
+        Tags: "Warehouse, Purchasing oder 6 weitere",
+      },
+    },
+    "long values": {
+      address: `ccolumns=${ids("Col", 8, 7)}&ctags=${ids("Tag", 9, 10, 1, 2)}`,
+      en: {
+        Status: `${LONG_STATUS} or Waits for a second offer from another supplier`,
+        Tags: `${LONG_TAG}, Returns that wait for an answer from the supplier or 2 more`,
+      },
+      de: {
+        Status: `${LONG_STATUS} oder Waits for a second offer from another supplier`,
+        Tags: `${LONG_TAG}, Returns that wait for an answer from the supplier oder 2 weitere`,
+      },
+    },
+  };
+  for (const [amount, { address, ...words }] of Object.entries(choices))
+    for (const view of [wide, phone])
+      for (const locale of ["en", "de"] as const)
+        test(`${view.name} ${locale}, ${amount}: every field of the menu keeps its name, and says what is chosen as the line does`, async () => {
+          const { tab, context, errors } = await open(view, `${MONTH}&many&${address}`, calendarServer(), "usual", locale);
+          try {
+            const said = (await line(tab).locator(".k2-stmt-b").allTextContents()).map((text) => text.replaceAll(/\s+/g, " ").trim());
+            expect(await line(tab).evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+            for (const [name, value] of Object.entries(words[locale])) {
+              expect(said.find((text) => text.startsWith(`${name} `))).toEndWith(` ${value}`);
+              await filterButton(tab).click();
+              const row = field(tab, name);
+              const readable = async () => {
+                await settled(tab);
+                const seen = await row.evaluate((element) => {
+                  const label = element.querySelector(".k2-mi-label")!;
+                  const last = element.querySelector(":scope > .k2-icon:last-child")!.getBoundingClientRect();
+                  return {
+                    name: label.textContent,
+                    whole: label.clientWidth > 0 && label.scrollWidth <= label.clientWidth,
+                    value: element.querySelector(".k2-mi-meta")!.textContent,
+                    wider: element.scrollWidth - element.clientWidth,
+                    arrow: last.width > 0 && last.right <= element.getBoundingClientRect().right,
+                  };
+                });
+                expect(seen).toEqual({ name, whole: true, value, wider: 0, arrow: true });
+              };
+              await readable();
+              // On a phone the row is the head of the open list.
+              await row.click();
+              await tab.getByRole("menuitemcheckbox").first().waitFor();
+              await readable();
+              await closeMenus(tab);
+            }
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }, 60_000);
+
   test("a reload and a shared address show the same, and Back and Forward bring filter and colors with them", async () => {
     const { tab, context, errors } = await open(wide, LIST);
     try {

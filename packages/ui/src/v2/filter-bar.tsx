@@ -24,7 +24,7 @@ import { usePopover } from "./behavior/popover";
 import { Button } from "./button";
 import { Check, Field, Input } from "./controls";
 import { DatePicker } from "./date-picker";
-import { type FilterMessages, useFilterMessages } from "./filter-messages";
+import { type FilterMessages, filterMessagesOf, useFilterMessages } from "./filter-messages";
 import {
   type choiceTree,
   type DateRangeField,
@@ -108,6 +108,12 @@ const listParts = (labels: readonly { text: string; missing?: boolean }[], t: Fi
   return parts;
 };
 
+const choiceParts = (options: readonly ListQueryOption[], values: readonly string[], t: FilterMessages): Part[] =>
+  listParts(
+    values.map((code) => ({ text: labelOf(options, code) })),
+    t,
+  );
+
 type Formats = { locale: string; number: (value: number) => string; minute: (text: string) => string };
 
 /**
@@ -179,10 +185,7 @@ const valueParts = (
 ): Part[] => {
   switch (definition.kind) {
     case "choice":
-      return listParts(
-        codes(value).map((code) => ({ text: labelOf(definition.options, code) })),
-        t,
-      );
+      return choiceParts(definition.options, codes(value), t);
     case "lookup":
       return listParts(
         codes(value).map((code) => {
@@ -240,6 +243,13 @@ const statementParts = (definition: ListQueryField, values: Part[], t: FilterMes
 ];
 
 const plain = (parts: readonly Part[]) => parts.map((part) => part.text).join("");
+
+/**
+ * The chosen values of a choice in the words of its statement, for a page that offers its filters in a menu of its own
+ * (`statements="only"`): "New or Paid", and above three values "New, Paid or 2 more". Empty without a value.
+ */
+export const choiceWords = (field: { readonly options: readonly ListQueryOption[] }, values: readonly string[], locale: string): string =>
+  plain(choiceParts(field.options, values, filterMessagesOf(locale)));
 
 // ── The address ────────────────────────────────────────────────────────────────────────────────────────────────
 

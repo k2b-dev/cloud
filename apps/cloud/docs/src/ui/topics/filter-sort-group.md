@@ -159,7 +159,7 @@ Use a `FilterBar` when people narrow a list by several fields. It shows every ac
   - Without `search`, at the start of the bar's end.
   - In a toolbar, in front of the other controls.
 - **Order.** Sort a table by its column headings with `tableOrder`. For tiles or a list, put a [`ListOrder`](/en/ui/v2/filter-sort-group/list-order) into `end`.
-- **Only what is set.** Put a bar with `statements="only"` into a row of your own that wraps (`display: flex; flex-wrap: wrap`), and show the row while a filter is set. Keep it while `onOpenChange` says that an editor is open, so the last filter can still be changed. The bar does not tell screen readers how many results there are, because the row comes and goes. Do that with [`announce`](/en/ui/v2/dialogs-and-overlays/toast). Pass `results=""` while the number is not known, so nothing in the row moves.
+- **Only what is set.** Put a bar with `statements="only"` into a row of your own that wraps (`display: flex; flex-wrap: wrap`), and show the row while a filter is set. Keep it while `onOpenChange` says that an editor is open, so the last filter can still be changed. The bar does not tell screen readers how many results there are, because the row comes and goes. Do that with [`announce`](/en/ui/v2/dialogs-and-overlays/toast). Pass `results=""` while the number is not known, so nothing in the row moves. In the menu that offers the filters, `choiceWords(field, values, locale)` names the chosen values in the words of the bar, such as “Open, Paid or 3 more”.
 - **In a toolbar of your own.** `variant="toolbar"` leaves out the frame and the padding. It has no search. Add `compact` when the toolbar stands in a narrow column on a wide screen.
 
 <Props of="FilterBar" />

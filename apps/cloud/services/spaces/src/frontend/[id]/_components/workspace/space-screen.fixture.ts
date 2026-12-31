@@ -35,6 +35,28 @@ const tags: SpaceTag[] = [
   { id: "Tag002", spaceId: "Space1", name: "Purchasing", color: "#8b5cf6" },
   { id: "Tag003", spaceId: "Space1", name: "Routes", color: "#0ea5e9" },
 ];
+/** For an address with `many`: more tags and statuses than a line holds, the last two of each with long names. */
+const manyTags: SpaceTag[] = [
+  ...tags,
+  ...[
+    "Customer visit",
+    "Maintenance",
+    "Safety",
+    "Accounting",
+    "Training",
+    "Deliveries that need a signature from the customer",
+    "Returns that wait for an answer from the supplier",
+  ].map((name, index) => ({ id: `Tag${String(index + 4).padStart(3, "0")}`, spaceId: "Space1", name, color: "#64748b" })),
+];
+const manyColumns: SpaceColumn[] = [
+  ...columns,
+  ...[
+    "Ordered",
+    "On the way",
+    "Waits for a second offer from another supplier",
+    "Returned because something in the delivery was missing",
+  ].map((name, index) => ({ id: `Col00${index + 5}`, spaceId: "Space1", name, color: null, rank: String(index + 5), isDone: false })),
+];
 const robin = { id: SPACE_USER, kind: "user" as const, displayName: "Robin Example", avatarHash: null };
 const kim = { id: "22222222-2222-4222-8222-222222222222", kind: "user" as const, displayName: "Kim Example", avatarHash: null };
 
@@ -507,9 +529,9 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     icalToken: "calendar-token",
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
-    columns,
+    columns: url.searchParams.has("many") ? manyColumns : columns,
     virtualColumns: [],
-    tags,
+    tags: url.searchParams.has("many") ? manyTags : tags,
     templates: url.searchParams.has("templates") ? fixtureTemplates : [],
   };
   const okState: Extract<SpacesWorkspaceState, { kind: "ok" }> = {

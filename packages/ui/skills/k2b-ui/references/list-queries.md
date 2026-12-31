@@ -32,6 +32,7 @@ opens a row of removable statements and Reset. Only that row wraps.
 Clearing the last condition removes it.
 A calendar offers its filters in `TimeCalendar headControls` instead. There
 `FilterBar statements="only"` shows what is set, in a row above the calendar.
+`choiceWords(field, values, locale)` gives the menu the same shortened words.
 
 Show the count on the active tab or the [sidebar entry](rules.md#numbers-above-a-list).
 Where neither has it, use `results` or a short count in `quick`.
