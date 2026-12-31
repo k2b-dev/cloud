@@ -181,7 +181,7 @@ test("a refetch that draws the rows again does not end the rest", () =>
     const { x, y } = await place(page, "Oak shelf");
     await page.mouse.move(x, y);
     await page.mouse.click(x, y);
-    await page.evaluate(() => window.__cells.refresh());
+    await page.evaluate(() => window.__cellActions.refresh());
     await hurry(page, { x, y }, 5);
     expect(await log(page)).toEqual(["approve o1"]);
   }));
@@ -241,7 +241,7 @@ test("a row that somebody else takes away does not hand a click to the next one"
     const { x, y } = await place(page, "Oak shelf");
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.evaluate(() => window.__cells.remove("o1"));
+    await page.evaluate(() => window.__cellActions.remove("o1"));
     await page.mouse.up();
     await page.mouse.click(x, y);
     expect(await log(page)).toEqual([]);
@@ -255,7 +255,7 @@ const under = async (page: Page, { x, y }: Point) => {
 
 // Nobody moved the pointer, and another row stands under it: whoever just clicks meant the row before.
 const moves: Record<string, (page: Page) => Promise<unknown>> = {
-  "a row at the end of the list goes": (page) => page.evaluate(() => window.__cells.remove("o40")),
+  "a row at the end of the list goes": (page) => page.evaluate(() => window.__cellActions.remove("o40")),
   "a line appears above the table": (page) =>
     page.evaluate(() => {
       const line = document.createElement("div");

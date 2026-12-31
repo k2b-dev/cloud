@@ -62,7 +62,7 @@ export const cellPages = async () => {
       const { html, script } = render(look);
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="${look.locale ?? "en"}" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${relative ? css : plain}</style><style>html, body { margin: 0; height: 100%; } body { --k2-app: ${app}; } #root { position: fixed; inset: 0; display: flex; }</style></head><body class="k2-ui"><div id="root">${html}</div><script>window.__cells = ${JSON.stringify({ look, log: [] })}</script></body></html>`,
+        body: `<!doctype html><html lang="${look.locale ?? "en"}" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${relative ? css : plain}</style><style>html, body { margin: 0; height: 100%; } body { --k2-app: ${app}; } #root { position: fixed; inset: 0; display: flex; }</style></head><body class="k2-ui"><div id="root">${html}</div><script>window.__cellActions = ${JSON.stringify({ look, log: [] })}</script></body></html>`,
       });
     });
     if (still) await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });
@@ -85,4 +85,4 @@ export const cellPages = async () => {
 };
 
 export const row = (page: Page, name: string) => page.locator("table > tbody > tr").filter({ hasText: name }).first();
-export const log = (page: Page) => page.evaluate(() => [...window.__cells.log]);
+export const log = (page: Page) => page.evaluate(() => [...window.__cellActions.log]);

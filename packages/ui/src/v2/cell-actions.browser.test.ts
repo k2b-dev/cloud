@@ -475,7 +475,7 @@ test('the "…" always shows on a row with a menu', async () => {
     expect(shown).toEqual([true, true, true, true, true, false, true, true]);
     // a row without a menu opens there as anywhere
     await row(page, "Birch frame").locator("td[data-row-menu]").click();
-    expect(await page.evaluate(() => window.__cells.log)).toEqual(["open o6"]);
+    expect(await page.evaluate(() => window.__cellActions.log)).toEqual(["open o6"]);
   });
 });
 
@@ -498,7 +498,7 @@ test("a column of symbols has a name for assistive technology, and loading rows 
     // the arrow stands with the name, and an action in a child row acts on the child
     expect(await row(page, "Ash bench").getAttribute("aria-level")).toBe("2");
     await row(page, "Ash bench").getByRole("button", { name: "Approve: Ash bench" }).click();
-    expect(await page.evaluate(() => window.__cells.log)).toEqual(["approve o3"]);
+    expect(await page.evaluate(() => window.__cellActions.log)).toEqual(["approve o3"]);
   });
 });
 
@@ -506,7 +506,7 @@ test("a person who hides the name keeps a row that opens by its next text", () =
   within({ scene: "personal", initial: { hidden: ["order", "customer"] } }, async (page) => {
     // only actions are left: the first of them never opens the row
     await page.locator("tbody td[data-actions]").first().locator(".k2-act").first().click();
-    expect(await page.evaluate(() => window.__cells.log)).toEqual(["approve o1"]);
+    expect(await page.evaluate(() => window.__cellActions.log)).toEqual(["approve o1"]);
   }));
 
 test("the turning symbol leaves the words of the rows below as they are", () =>

@@ -16,7 +16,7 @@ import {
 
 // Actions in the cells of the shared Table with made-up orders (src/v2/cell-actions.browser.test.ts and
 // src/v2/cell-action-presses.browser.test.ts). A press runs at once, answers after `delay` and leaves a line in
-// `window.__cells.log`, so a test counts what really ran.
+// `window.__cellActions.log`, so a test counts what really ran.
 
 export type CellsScene = "work" | "states" | "tree" | "personal" | "loading" | "empty" | "long" | "heights";
 export type CellsLook = {
@@ -74,7 +74,7 @@ export const CellsFixture = (props: CellsLook) => {
   const [rows, setRows] = createSignal(orders(props.count ?? 8));
   const [status, setStatus] = createSignal<Readonly<Record<string, CellStatus | undefined>>>(props.scene === "states" ? states : {});
   const [kept, setKept] = createSignal<ReadonlySet<string>>(new Set(props.scene === "states" ? ["o2"] : []));
-  const log = (line: string) => window.__cells.log.push(line);
+  const log = (line: string) => window.__cellActions.log.push(line);
   const put = (id: string, next: CellStatus | undefined) => setStatus((all) => ({ ...all, [id]: next }));
   const remove = (id: string) => setRows((all) => all.filter((row) => row.id !== id));
 
@@ -116,7 +116,7 @@ export const CellsFixture = (props: CellsLook) => {
     else run();
   };
 
-  if (!isServer) Object.assign(window.__cells, { refresh: () => setRows((all) => all.map((row) => ({ ...row }))), remove });
+  if (!isServer) Object.assign(window.__cellActions, { refresh: () => setRows((all) => all.map((row) => ({ ...row }))), remove });
 
   const text: Column<Order>[] = [
     {
