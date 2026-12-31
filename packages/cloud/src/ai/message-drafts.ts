@@ -39,7 +39,7 @@ const toDraft = (row: DraftRow | undefined): AiConversationDraft =>
  * only while they may write in the chat. Pass the transaction that locked the chat, so that a right that was taken away
  * meanwhile counts.
  */
-const draftPerson = async (authority: RequestAuthority | null, conversationId: string, db: SQL): Promise<string> => {
+export const draftPerson = async (authority: RequestAuthority | null, conversationId: string, db: SQL): Promise<string> => {
   if (!authority || !isInPerson(authority) || authority.actor.kind !== "user") throw new AiMessageDraftError("only_in_person");
   const { level } = await chatAccess(authority, conversationId, { db });
   if (level === "none") throw new AiMessageDraftError("not_found");

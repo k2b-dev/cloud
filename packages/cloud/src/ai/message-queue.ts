@@ -22,7 +22,7 @@ import {
 import { canonicalizeAiConversationAttachments } from "./file-context";
 import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "./files-store";
 import { aiDraftContentProblem, aiInputToUserMessage, aiTurnInputToContent } from "./http";
-import { returnIntoMessageDraft, takeMessageDraft } from "./message-drafts";
+import { draftPerson, returnIntoMessageDraft, takeMessageDraft } from "./message-drafts";
 import { type AiOriginViewer, projectAiMessageOrigins } from "./message-origin";
 import { assertNewMessageSend, recordMessageSend } from "./message-sends";
 import { AiMessageQueueConflict } from "./queue-conflict";
@@ -428,6 +428,7 @@ export const updateQueuedMessage = async (conversationId: string, id: string, ac
 /**
  * Takes a waiting message back: it leaves the queue and stands behind the author's draft in the same transaction, so its
  * text is in one of the two places at any moment. Null when the entry does not wait any more or somebody else wrote it.
+ * Throws `AiMessageDraftError` for everybody who may not write in the chat.
  */
 export const takeBackQueuedMessage = async (input: {
   authority: RequestAuthority;
@@ -436,7 +437,8 @@ export const takeBackQueuedMessage = async (input: {
 }): Promise<{ draft: AiConversationDraft; content: AiDraftContentPart[]; missingFiles: string[] } | null> =>
   sql.begin(async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
-    const author = input.authority.actor.kind === "user" ? input.authority.actor.user.id : null;
+    // Before anything about the message: a chat that a person may not open answers like one that does not exist.
+    const author = await draftPerson(input.authority, input.conversationId, tx);
     const [row] = await tx<{ content: StoredAiDraftContentPart[] }[]>`SELECT content FROM ai.queued_messages
       WHERE id = ${input.id}::uuid AND conversation_id = ${input.conversationId}::uuid AND automation_source IS NULL
         AND author_user_id = ${author}::uuid AND status IN ('pending','failed') FOR UPDATE`;

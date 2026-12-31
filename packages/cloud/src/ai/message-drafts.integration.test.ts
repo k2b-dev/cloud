@@ -474,6 +474,80 @@ suiteFor(
     expect(await stored(chat.id)).toHaveLength(2);
   });
 
+  test("a chat that a person may not open answers like one that does not exist, on every route of a chat", async () => {
+    const ben = await agents.addPerson("Ben Example");
+    const foreign = (await aiConversations.getConversation({ conversationId: await addChat({ userId: ben }) }))!;
+    await addMessage(foreign.id, "Which table fits?");
+    await writeDraft(foreign.id, ben, SECRET);
+    const [message] = await aiConversations.listMessages({ conversationId: foreign.id });
+    const [uuid, turnId, revision] = [crypto.randomUUID(), createAiShortId(), 1];
+    const content = [{ type: "text", text: "Example" }];
+    const answer = { turnId, toolCallId: "call", blockId: "block" };
+    /** What a route needs so that it looks for the chat: `?` starts a query, everything else is the body. */
+    const needs: Record<string, unknown> = {
+      "PUT /draft": { expectedRevision: 1, content },
+      "PATCH ": { title: "Example" },
+      "PUT /done": { done: true },
+      "POST /turns": { key: uuid, content },
+      "POST /turns/:turnId/steer": { message: "Example", clientRequestId: "example" },
+      "POST /turns/:turnId/actions/:callId": { type: "approval_response", approved: true },
+      "PATCH /queue/:messageId": { text: "Example" },
+      "GET /messages/search": "?q=table",
+      "PUT /messages/:messageId/feedback": { rating: "up" },
+      "POST /messages/:messageId/retry": {},
+      "POST /messages/:messageId/fork": {},
+      "POST /compact": {},
+      "POST /forms": { ...answer, values: {} },
+      "POST /choices": { ...answer, ids: [] },
+      "POST /maps/:mapId/action": { revision, command: { type: "location", destinationId: "a", point: { lat: 48, lon: 9 } } },
+      "POST /wakeups": { at: new Date(Date.now() + 3_600_000).toISOString(), timezone: "Europe/Berlin", note: "Example" },
+      "PATCH /wakeups/:wakeupId": { revision, note: "Example" },
+      "DELETE /wakeups/:wakeupId": { revision },
+      "POST /wakeups/:wakeupId/catch-up": { revision },
+      "POST /dictations/discard": { operationId: uuid },
+      "POST /dictations/:dictationId/apply": { expectedRevision: 1, content },
+      "POST /dictations/:dictationId/action": { action: "retry" },
+      "GET /files/content": "?path=/example.txt",
+      "DELETE /files": "?path=/example.txt",
+      "PUT /files/content": { path: "/example.txt", content: "Example" },
+      "POST /files/rename": { from: "/example.txt", to: "/other.txt" },
+    };
+    const prefix = "/conversations/:conversationId";
+    const routes = [
+      ...new Set(
+        aiRoutes.routes
+          .filter(({ method, path }) => method !== "ALL" && path.startsWith(prefix))
+          .map(({ method, path }) => `${method} ${path.slice(prefix.length)}`),
+      ),
+    ];
+    expect(Object.keys(needs).filter((route) => !routes.includes(route))).toEqual([]);
+    expect(routes.length).toBeGreaterThan(50);
+    const different: string[] = [];
+    for (const [way, sent] of headers)
+      for (const route of routes) {
+        const [method, path] = route.split(" ") as [string, string];
+        const need = needs[route];
+        const target = path
+          .replace("/messages/:messageId", `/messages/${message!.shortId}`)
+          .replace(/:(turnId|dictationId)/, turnId)
+          .replace(/:\w+/g, uuid);
+        const ask = async (chat: string) => {
+          const response = await aiRoutes.request(`/conversations/${chat}${target}${typeof need === "string" ? need : ""}`, {
+            method,
+            headers: { "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress(), origin, ...sent },
+            ...(typeof need === "object" ? { body: JSON.stringify(need) } : {}),
+            signal: AbortSignal.timeout(10_000),
+          });
+          return `${response.status} ${await start(response)}`;
+        };
+        const [theirs, nobodys] = [await ask(foreign.shortId), await ask(createAiShortId())];
+        // A new route of a chat needs a row above when it refuses the request before it looks for the chat.
+        if (way === "browser") expect(theirs, route).not.toMatch(/^400 /);
+        if (theirs !== nobodys) different.push(`${way}: ${route}`);
+      }
+    expect(different).toEqual([]);
+  }, 120_000);
+
   test("a draft ends with its chat and with its person", async () => {
     const [ben, chat] = [await agents.addPerson("Ben Example"), await chatOf("browser")];
     await writeDraft(chat.id, anna, SECRET);

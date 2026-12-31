@@ -386,9 +386,12 @@ suiteFor(
   test("nobody takes back the message of somebody else or of a program", async () => {
     await busy();
     const waiting = await send({ content: text("And the price?"), queue: true });
-    expect((await as("ben")("POST", `/queue/${waiting.body.id}/take-back`)).status).toBe(404);
+    expect(await as("ben")("POST", `/queue/${waiting.body.id}/take-back`)).toMatchObject({
+      status: 404,
+      body: { code: "draft_not_found" },
+    });
     await sql`UPDATE ai.queued_messages SET author_user_id = ${people.ben.id}::uuid WHERE id = ${waiting.body.id}::uuid`;
-    expect((await anna("POST", `/queue/${waiting.body.id}/take-back`)).status).toBe(404);
+    expect(await anna("POST", `/queue/${waiting.body.id}/take-back`)).toMatchObject({ status: 404, body: { code: "NOT_FOUND" } });
     expect((await sql`SELECT status FROM ai.queued_messages WHERE id = ${waiting.body.id}::uuid`)[0].status).toBe("pending");
   });
 
