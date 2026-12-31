@@ -53,6 +53,13 @@
   --k2-line-control: var(--k2-n300);
   --k2-grip: #8a8e97;
 
+  /* a table's two grounds: the column heads the darker one, the heads of groups the lighter one. In the column heads a
+     pressed control takes the next step, and the quiet ink keeps 4.5:1 on their ground */
+  --k2-columns-ground: var(--k2-n100);
+  --k2-columns-fill: var(--k2-n200);
+  --k2-columns-ink: var(--k2-subtle);
+  --k2-group-ground: var(--k2-n50);
+
   /* action and selection */
   --k2-blue: #2563eb;
   --k2-blue-ink: #1d4ed8;
@@ -236,6 +243,13 @@
     --k2-muted: #bdbdc6;
     --k2-subtle: #8d8d98;
     --k2-grip: #6b7280;
+
+    /* half a step stronger than in light, where one step is hard to see */
+    --k2-columns-ground: color-mix(in srgb, var(--k2-n100), var(--k2-n200));
+    /* the dark n300, and the dark ink on a tint */
+    --k2-columns-fill: #3a4552;
+    --k2-columns-ink: color-mix(in srgb, var(--k2-n500) 40%, var(--k2-n600));
+    --k2-group-ground: color-mix(in srgb, var(--k2-n50), var(--k2-n100));
 
     --k2-blue: #2563eb;
     --k2-blue-ink: #93c5fd;
@@ -4899,7 +4913,9 @@
 /* separate borders, so a row of 40 px is 40 px with its line, as in the large table of the mockup */
 .k2-ui .k2-table {
   /* the ground of the head; a sorted or filtered head and a held first column stand on it too */
-  --k2-head-ground: var(--k2-n50);
+  --k2-head-ground: var(--k2-columns-ground);
+  --k2-head-fill: var(--k2-columns-fill);
+  --k2-head-ink: var(--k2-columns-ink);
   width: 100%;
   /* the least the columns need together (table-distribution.ts): a place narrower than that scrolls sideways */
   min-width: max(100%, var(--k2-table-least, 0px));
@@ -4915,10 +4931,18 @@
   display: none;
   width: 0.02px;
 }
-/* With groups the head stays white, so that the heads of the groups lead; in a card it is a small head without a ground. */
-.k2-ui .k2-table-scroll[data-grouped] > .k2-table,
+/* in a card it is a small head without a ground */
 .k2-ui .k2-group .k2-table {
   --k2-head-ground: var(--k2-surface);
+  --k2-head-fill: var(--k2-n100);
+  --k2-head-ink: var(--k2-subtle-rest);
+}
+.k2-ui .k2-table > thead > tr > th {
+  --k2-subtle: var(--k2-head-ink);
+}
+/* a popup that opens from a column head has the quiet ink of its own ground */
+.k2-ui .k2-table > thead > tr > th :is([popover], .k2-dialog) {
+  --k2-subtle: var(--k2-subtle-rest);
 }
 .k2-ui .k2-table > thead > tr > th,
 .k2-ui .k2-table > thead > tr > td {
@@ -5012,10 +5036,10 @@
   vertical-align: top;
 }
 /* A group's head is one short line of 36 px in every table: with chosen rows, windowed or plain, its words in the middle.
-   It never takes the height of two-line rows. Keep the border's space without drawing a line between a heading and its
-   first row. */
+   It never takes the height of two-line rows. It stands on its own ground with a line to its first row, also closed. */
 .k2-ui .k2-table tr[data-group] > td {
-  border-bottom-color: transparent;
+  background-color: var(--k2-group-ground);
+  border-bottom-color: var(--k2-line);
   height: var(--k2-h-columns);
   padding-block: 0;
   vertical-align: middle;
@@ -5134,7 +5158,7 @@
   margin: -8px 0 -8px auto;
   color: var(--k2-subtle);
 }
-.k2-ui .k2-table > tbody > tr:nth-last-child(1 of :not([hidden])) > td {
+.k2-ui .k2-table > tbody > tr:nth-last-child(1 of :not([hidden])):not([data-group]) > td {
   border-bottom: 0;
 }
 /* A group inside one list (ListGroup), the rhythm's second step: the clear line above it, 16 px of air against a row's
@@ -5419,7 +5443,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  background: var(--k2-surface);
+  background: var(--k2-group-ground);
 }
 .k2-ui .k2-table .k2-virtual-gap > td {
   padding: 0;
@@ -5627,7 +5651,7 @@
 .k2-ui .k2-virtual-item > .k2-row[data-lines="2"]:not([data-marks]) > .k2-row-lead {
   grid-row: 1 / 3;
 }
-.k2-ui .k2-table-scroll[data-virtual] tr[data-last] > td {
+.k2-ui .k2-table-scroll[data-virtual] tr[data-last]:not([data-group]) > td {
   border-bottom-color: transparent;
 }
 /* A small table (in a group, on a record) wraps its text like the mockup; a table with column widths keeps one line
@@ -5731,15 +5755,10 @@
   vertical-align: top;
   margin-block: -2px;
 }
-/* Amounts share the text baseline. A 32 px badge reaches 6 px into the air around its 20 px line;
-   a 20 px mark needs no negative margin. Neither changes the cell's first line or the circle's size. */
+/* Amounts share the text baseline; their 20 px line changes neither the cell's first line nor its height. */
 .k2-ui .k2-table .k2-cell-line > .k2-chip[data-kind="amount"],
 .k2-ui .k2-table .k2-cell-line > .k2-inline > .k2-chip[data-kind="amount"] {
   vertical-align: baseline;
-  margin-block: -6px;
-}
-.k2-ui .k2-table .k2-cell-line > .k2-chip[data-kind="amount"][data-variant="mark"],
-.k2-ui .k2-table .k2-cell-line > .k2-inline > .k2-chip[data-kind="amount"][data-variant="mark"] {
   margin-block: 0;
 }
 .k2-ui .k2-table td:last-child > .k2-btn[data-variant="text"]:nth-last-child(1 of :not([popover], [data-slot$="-content"])) {
@@ -6240,12 +6259,12 @@
   }
 }
 .k2-ui .k2-th-filter[aria-expanded="true"] {
-  background: var(--k2-n100);
+  background: var(--k2-head-fill, var(--k2-n100));
   color: var(--k2-text);
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-th-filter:hover {
-    background: var(--k2-n100);
+    background: var(--k2-head-fill, var(--k2-n100));
     color: var(--k2-text);
   }
 }
@@ -6269,7 +6288,7 @@
 }
 .k2-ui .k2-table[data-grid] tr[data-group] > td {
   height: var(--k2-h-columns);
-  background: var(--k2-surface);
+  background: var(--k2-group-ground);
   padding: 0;
 }
 .k2-ui .k2-group-row {
@@ -6296,7 +6315,7 @@
   position: sticky;
   top: calc(var(--k2-table-offset, 0px) + var(--k2-table-head, var(--k2-h-columns)));
   z-index: 2;
-  background: var(--k2-surface);
+  background: var(--k2-group-ground);
 }
 .k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-bar[data-group],
 .k2-ui .k2-tiles > .k2-tile-group {
@@ -6304,6 +6323,9 @@
   top: 0;
   z-index: 2;
   background: var(--k2-surface);
+}
+.k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-bar[data-group] {
+  background: var(--k2-group-ground);
 }
 .k2-ui .k2-tiles > :is(.k2-tile-group, .k2-tile-end-page) {
   grid-column: 1 / -1;
@@ -6322,6 +6344,22 @@
   align-items: center;
   font-weight: 600;
   vertical-align: middle;
+}
+.k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-row {
+  font-weight: 400;
+}
+/* also a name that an application hands in as strong text */
+.k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-label .k2-strong {
+  font-weight: inherit;
+}
+/* a placeholder or a pressed action in a table's group head takes the next step, so its ground does not swallow it */
+.k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-row > .k2-btn {
+  --k2-n100: var(--k2-n200);
+}
+@media (forced-colors: none) {
+  .k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-row > .k2-skel {
+    --k2-skel-ink: var(--k2-n200);
+  }
 }
 .k2-ui .k2-group-toggle {
   background: transparent;
@@ -6641,8 +6679,8 @@
   display: none;
 }
 .k2-ui .k2-table-phone .k2-bar {
-  border-bottom-color: transparent;
-  background: var(--k2-surface);
+  border-bottom-color: var(--k2-line);
+  background: var(--k2-group-ground);
   height: var(--k2-h-columns);
 }
 .k2-ui .k2-table-phone .k2-bar > .k2-group-row {
@@ -7970,21 +8008,23 @@
   border-color: var(--k2-blue);
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
 }
+/* The badge's box gives way where the amount belongs to a table's cell: the cell sets the `--k2-cell-amount-*` names
+   below, and a popup or a list takes them back. */
 .k2-ui .k2-chip[data-kind="amount"] {
-  height: 32px;
+  height: var(--k2-cell-amount-height, 32px);
   /* the arrow's side is the start, the figures' side the end, in either writing direction */
-  padding-block: calc((32px - 2px - 1lh) / 2);
-  padding-inline: 6px 12px;
-  gap: 8px;
+  padding-block: var(--k2-cell-amount-pad, calc((32px - 2px - 1lh) / 2));
+  padding-inline: var(--k2-cell-amount-pad, 6px 12px);
+  gap: var(--k2-cell-amount-gap, 8px);
   font: var(--k2-t-lead);
   /* Optional app tokens are readable inks; derive the faint fill from the same ink. Without a token the mix is
      surface on surface, preserving the neutral default. Apps supply an ink for each theme at 4.5:1 on its tint. */
-  background: color-mix(in srgb, var(--k2-amount-in, var(--k2-surface)) 10%, var(--k2-surface));
+  background: var(--k2-cell-amount-ground, color-mix(in srgb, var(--k2-amount-in, var(--k2-surface)) 10%, var(--k2-surface)));
   color: var(--k2-amount-in, var(--k2-text));
-  border: 1px solid var(--k2-line-control);
+  border: var(--k2-cell-amount-line, 1px solid var(--k2-line-control));
 }
 .k2-ui .k2-chip[data-kind="amount"][data-direction="out"] {
-  background: color-mix(in srgb, var(--k2-amount-out, var(--k2-n100)) 10%, var(--k2-n100));
+  background: var(--k2-cell-amount-ground, color-mix(in srgb, var(--k2-amount-out, var(--k2-n100)) 10%, var(--k2-n100)));
   color: var(--k2-amount-out, var(--k2-text-2));
 }
 /* The words supply the flex box's baseline; the circle stays centred on their cap height. */
@@ -7992,13 +8032,13 @@
   align-self: baseline;
 }
 .k2-ui .k2-chip[data-kind="amount"] > .k2-icon {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--k2-r-round);
+  width: var(--k2-cell-amount-arrow, 20px);
+  height: var(--k2-cell-amount-arrow, 20px);
+  border-radius: var(--k2-cell-amount-arrow-round, var(--k2-r-round));
   display: grid;
   place-items: center;
-  background: var(--k2-surface);
-  font-size: 13px;
+  background: var(--k2-cell-amount-ground, var(--k2-surface));
+  font-size: var(--k2-cell-amount-arrow, 13px);
 }
 .k2-ui .k2-chip[data-kind="amount"][data-variant="mark"] {
   height: auto;
@@ -8009,25 +8049,39 @@
 }
 .k2-ui .k2-chip[data-kind="amount"][data-variant="mark"] > .k2-icon {
   background: none;
-  border: 1px solid currentColor;
+  border: var(--k2-cell-amount-line, 1px solid currentColor);
 }
 /* Amounts in rows share the row's type, whether drawn as a badge or a mark. */
 .k2-ui :is(.k2-row, .k2-table tbody) .k2-chip[data-kind="amount"] {
   font: inherit;
 }
-/* In a column of amounts (a table's end column, a row's end or time) a mark keeps the badge's box without its ground,
-   its end padding and border (12 + 1 px): the figures of money in and out end on one edge, and so do their boxes. It
-   does not depend on the other rows, so nothing moves when a badge scrolls into a window of rows or leaves it. Only the
-   slot's own amount: a mark in a popup or in facts inside the slot stands alone and keeps no padding. */
-.k2-ui
-  :is(
-    .k2-table [data-align="end"] .k2-cell-line,
-    .k2-table [data-align="end"] .k2-cell-line > .k2-inline,
-    .k2-row-end,
-    .k2-row-time
-  )
-  > .k2-chip[data-kind="amount"][data-variant="mark"] {
-  padding-inline-end: calc(12px + 1px);
+/* In a column of amounts at a row's end or time a mark keeps the badge's box without its ground, its end padding and
+   border (12 + 1 px): the figures of money in and out end on one edge, and so do their boxes. It does not depend on the
+   other rows, so nothing moves when a badge scrolls into a window of rows or leaves it. Only the slot's own amount: a
+   mark in a popup or in facts inside the slot stands alone and keeps no padding. */
+.k2-ui :is(.k2-row-end, .k2-row-time) > .k2-chip[data-kind="amount"][data-variant="mark"] {
+  padding-inline-end: var(--k2-cell-amount-pad, calc(12px + 1px));
+}
+/* In a table and its phone form every amount is the arrow and the figure in its colour, without badge or circle, so
+   the figures end on the edge of the column's other numbers. The nearest owner decides: what a popup opens or a list
+   holds inside a cell or a row's details keeps the badge, and a table inside that one draws cells again. */
+.k2-ui :is([popover], .k2-dialog, .k2-lightbox, .k2-list:not(.k2-table-phone > .k2-list)) {
+  --k2-cell-amount-height: initial;
+  --k2-cell-amount-pad: initial;
+  --k2-cell-amount-gap: initial;
+  --k2-cell-amount-ground: initial;
+  --k2-cell-amount-line: initial;
+  --k2-cell-amount-arrow: initial;
+  --k2-cell-amount-arrow-round: initial;
+}
+.k2-ui :is(.k2-table td, .k2-table-phone > .k2-list) {
+  --k2-cell-amount-height: auto;
+  --k2-cell-amount-pad: 0;
+  --k2-cell-amount-gap: 6px;
+  --k2-cell-amount-ground: transparent;
+  --k2-cell-amount-line: 0;
+  --k2-cell-amount-arrow: 14px;
+  --k2-cell-amount-arrow-round: 0;
 }
 .k2-ui .k2-dot {
   width: 8px;
@@ -18908,6 +18962,18 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+/* An entry with a submenu keeps its name: the value set in there, which can be any length, gives way first. On the phone
+   the entry is the head of its open submenu too. */
+.k2-ui .k2-mi[aria-haspopup="menu"] > .k2-mi-label {
+  flex: 1 1 auto;
+}
+.k2-ui .k2-mi[aria-haspopup="menu"] > .k2-mi-label + .k2-mi-meta {
+  flex: 0 999999 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* the keys of an entry (MenuItem keys), as words or keycaps, and a status row's shortcuts: a touch screen without a
    pointer that hovers has no keyboard to speak of (after the status row's own rule, which this one overrules) */
 @media (hover: none) and (pointer: coarse) {
@@ -24658,6 +24724,21 @@
   .k2-ui .k2-pop.k2-fpop {
     width: calc(100vw - 16px);
   }
+}
+
+/* Only what is set (`statements="only"`): its parts stand in the row of the page, which wraps between them. */
+.k2-ui .k2-fbar[data-statements="only"],
+.k2-ui .k2-fbar[data-statements="only"] > :is(.k2-fbar-flow, .k2-fbar-tail) {
+  display: contents;
+}
+.k2-ui .k2-fbar[data-statements="only"] :is(.k2-fbar-and, .k2-fbar-reset) {
+  display: inline-flex;
+}
+.k2-ui .k2-fbar[data-statements="only"] > .k2-fbar-tail > .k2-fbar-results {
+  display: block;
+  flex: none;
+  /* a count that comes, goes or gets another digit moves no line */
+  min-width: 12ch;
 }
 
 /* Search and count share the first line. Only applied values start a second row.

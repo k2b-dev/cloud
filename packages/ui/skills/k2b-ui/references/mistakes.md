@@ -186,7 +186,7 @@ See [rule 8](rules.md#the-rules) and [line weights](look.md#6-two-line-weights).
 - A row of counts above a list, in tiles or without a frame: see
   [numbers above a list](rules.md#numbers-above-a-list).
 - A grey band of your own behind a column head or a hint line: heads stand
-  on the surface, a hint is one line
+  on the surface (a `Table` grounds its own), a hint is one line
   ([calm surfaces](look.md#13-calm-surfaces-light-lines-no-grey-bands)).
 - A state written in green or blue in every row of a column: grey words,
   the colour on the sign.

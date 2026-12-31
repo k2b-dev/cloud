@@ -1300,7 +1300,7 @@ identity-dependent features. `sticky` works independently.
 Options include `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
-=> { key, head: () => JSX, meta?, count?, action? }` (group heads of 36 px on the surface, as wide as the columns that show;
+=> { key, head: () => JSX, meta?, count?, action? }` (group heads of 36 px on a light ground with a line under them, as wide as the columns that show;
 `action` is one quiet text action after the head and figures, also on the phone; `groupsFold={false}` for groups that are
 only headings, such as days: no arrow, the name on the text edge, always open), `sort: { column,
 direction }` (the column sorted now: an arrow and darker words in its head,
@@ -1530,7 +1530,7 @@ of a span and optional server time `now`. Give the bar a `label`.
   `open` (a hollow ring: not yet or closed now, "Opens Sat at 10:00"),
   `running` (a blue ring that turns, still for less motion: "Active").
   Colour stays for state only; "Paused" is `warn` or `open`.
-  `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text. The host may set `--k2-amount-in` / `--k2-amount-out` as readable inks per theme (4.5:1 on their tint and surface); the badge derives a 10% tint from the one ink. `variant="mark"` keeps the arrow in a circle and the number without a badge ground; in a table's end column and at a row's end or time it keeps the badge's end padding, so in and out figures end on one edge. Table amounts default to plain tabular numbers; in an app with an approved money-direction language both may stand in rows, where they inherit the row's type and weight; the arrow names its direction in the inherited locale.
+  `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text. The host may set `--k2-amount-in` / `--k2-amount-out` as readable inks per theme (4.5:1 on their tint and surface); the badge derives a 10% tint from the one ink. `variant="mark"` keeps the arrow in a circle and the number without a badge ground; at a row's end or time it keeps the badge's end padding, so in and out figures end on one edge. A table and its phone form draw both variants as a 14 px arrow without circle, 6 px and the figure, without ground or border. Table amounts default to plain tabular numbers; in an app with an approved money-direction language both may stand in rows, where they inherit the row's type and weight; the arrow names its direction in the inherited locale.
   With `status`, `quiet` drops the tinted round: a grey dot for `ok`,
   a coloured dot for `warn` or `bad`, and its word on the chip's height. A state that asks for
   nothing keeps its word in the ink of the text ("● Active"); `warn` and
@@ -2574,7 +2574,11 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
 Use `query` from `defineListQuery` in `@k2b/ui/v2/list-query`, `state` and
 `onChange`. See [list queries](list-queries.md) for search, counts, statement
 placement, ordering, history and view choices. `fields` and
-`statements="below"` are mutually exclusive. `variant="toolbar"` takes
+`statements="below"` are mutually exclusive. `statements="only"` shows what
+is set, Reset and `results` for a page that offers its filters elsewhere:
+its parts stand in the page's own wrapping flex row. Keep that row while
+`onOpenChange` reports an open editor, tell the count with `announce`, and
+pass `results=""` while it is unknown. `variant="toolbar"` takes
 external search. `base` supplies the filters for Reset. `names` holds
 resolved labels per field. `note` holds quiet supporting text. A field with
   `required` and `quiet: true` is the list's scope at
