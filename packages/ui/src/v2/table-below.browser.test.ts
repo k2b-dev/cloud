@@ -98,97 +98,146 @@ const withPage = async (scene: BelowScene, options: { width?: number; stored?: u
   }
 };
 
+// Each test steps through several widths, which takes longer than the 5 s of a plain test on a busy machine.
+const stepsMs = 30_000;
+
 const one = ["Number", "Partner", "Amount"];
 const two = ["Number", "Partner", "We receive", "We pay"];
 const shown = (titles: string[]) => ({ titles, broken: [] });
 
-test("at every width around the number one of the two forms shows, also in groups, trees, long lists and loading rows", () =>
-  withPage("tables", {}, async (page) => {
-    for (const [width, form] of [
-      [899, one],
-      [899.5, one],
-      [900, two],
-      [900.5, two],
-      [1440, two],
-      [400, one],
-    ] as const) {
-      await pane(page, width);
-      const found = await tables(page);
-      for (const name of ["Grouped", "Tree", "Long", "Loading"]) expect([width, name, found[name]]).toEqual([width, name, shown(form)]);
-      // no pane holds this one: it counts as wide at every width
-      expect(found.Paneless).toEqual(shown(two));
-    }
-  }));
+test(
+  "at every width around the number one of the two forms shows, also in groups, trees, long lists and loading rows",
+  () =>
+    withPage("tables", {}, async (page) => {
+      for (const [width, form] of [
+        [899, one],
+        [899.5, one],
+        [900, two],
+        [900.5, two],
+        [1440, two],
+        [400, one],
+      ] as const) {
+        await pane(page, width);
+        const found = await tables(page);
+        for (const name of ["Grouped", "Tree", "Long", "Loading"]) expect([width, name, found[name]]).toEqual([width, name, shown(form)]);
+        // no pane holds this one: it counts as wide at every width
+        expect(found.Paneless).toEqual(shown(two));
+      }
+    }),
+  stepsMs,
+);
 
-test("a column with both numbers shows between them, one whose numbers leave no width never, and `drop` still drops", () =>
-  withPage("tables", {}, async (page) => {
-    for (const [width, between, short] of [
-      [479.5, false, false],
-      [480, false, true],
-      [699.5, false, true],
-      [700, true, true],
-      [899.5, true, true],
-      [900, true, false],
-      [999.5, true, false],
-      [1000, false, false],
-    ] as const) {
-      await pane(page, width);
-      const found = await tables(page);
-      const base = ["Number", "Partner"];
-      expect([width, found.Between]).toEqual([width, shown(between ? [...base, "Between"] : base)]);
-      expect([width, found.Never]).toEqual([width, shown(base)]);
-      expect([width, found.Dropped]).toEqual([width, shown(short ? [...base, "Short"] : base)]);
-    }
-  }));
+test(
+  "a column with both numbers shows between them, one whose numbers leave no width never, and `drop` still drops",
+  () =>
+    withPage("tables", {}, async (page) => {
+      for (const [width, between, short] of [
+        [479.5, false, false],
+        [480, false, true],
+        [699.5, false, true],
+        [700, true, true],
+        [899.5, true, true],
+        [900, true, false],
+        [999.5, true, false],
+        [1000, false, false],
+      ] as const) {
+        await pane(page, width);
+        const found = await tables(page);
+        const base = ["Number", "Partner"];
+        expect([width, found.Between]).toEqual([width, shown(between ? [...base, "Between"] : base)]);
+        expect([width, found.Never]).toEqual([width, shown(base)]);
+        expect([width, found.Dropped]).toEqual([width, shown(short ? [...base, "Short"] : base)]);
+      }
+    }),
+  stepsMs,
+);
 
-test("a press on one head keeps its order in the other form, and the hidden head takes no Tab stop", () =>
-  withPage("tables", {}, async (page) => {
-    const grouped = page.getByRole("table", { name: "Grouped" });
-    const sorted = () =>
-      grouped.evaluate((table) =>
-        [...table.querySelectorAll("th[aria-sort]")]
-          .filter((head) => head.getClientRects().length)
-          .map((head) => `${head.textContent?.trim()} ${head.getAttribute("aria-sort")}`),
-      );
-    await pane(page, 800);
-    await grouped.getByRole("button", { name: "Amount" }).click();
-    await settled(page);
-    expect(await sorted()).toEqual(["Amount descending"]);
-    await pane(page, 1200);
-    expect(await sorted()).toEqual(["We receive descending", "We pay descending"]);
-    expect(await grouped.getByRole("button", { name: "Amount" }).count()).toBe(0);
-  }));
+test(
+  "a press on one head keeps its order in the other form, and the hidden head takes no Tab stop",
+  () =>
+    withPage("tables", {}, async (page) => {
+      const grouped = page.getByRole("table", { name: "Grouped" });
+      const sorted = () =>
+        grouped.evaluate((table) =>
+          [...table.querySelectorAll("th[aria-sort]")]
+            .filter((head) => head.getClientRects().length)
+            .map((head) => `${head.textContent?.trim()} ${head.getAttribute("aria-sort")}`),
+        );
+      await pane(page, 800);
+      await grouped.getByRole("button", { name: "Amount" }).click();
+      await settled(page);
+      expect(await sorted()).toEqual(["Amount descending"]);
+      await pane(page, 1200);
+      expect(await sorted()).toEqual(["We receive descending", "We pay descending"]);
+      expect(await grouped.getByRole("button", { name: "Amount" }).count()).toBe(0);
+    }),
+  stepsMs,
+);
 
-test("personal columns follow the same numbers, and the menu keeps a chosen form at every width", () =>
-  withPage("personal", {}, async (page) => {
-    for (const [width, form] of [
-      [899.5, one],
-      [900, two],
-      [800, one],
-    ] as const) {
-      await pane(page, width);
-      expect([width, (await tables(page)).Personal]).toEqual([width, shown(form)]);
-    }
-    await pane(page, 1200);
-    await page.getByRole("button", { name: "Columns" }).click();
-    const amount = page.getByRole("checkbox", { name: "Amount" });
-    expect(await amount.isChecked()).toBe(false);
-    expect(await page.locator(".k2-column-menu").innerText()).toContain("When space is tight");
-    await amount.check();
-    await settled(page);
-    expect((await tables(page)).Personal).toEqual(shown([...one, "We receive", "We pay"]));
-    await pane(page, 800);
-    expect((await tables(page)).Personal).toEqual(shown(one));
-  }));
+test(
+  "personal columns follow the same numbers, and the menu keeps a chosen form at every width",
+  () =>
+    withPage("personal", {}, async (page) => {
+      for (const [width, form] of [
+        [899.5, one],
+        [900, two],
+        [800, one],
+      ] as const) {
+        await pane(page, width);
+        expect([width, (await tables(page)).Personal]).toEqual([width, shown(form)]);
+      }
+      await pane(page, 1200);
+      await page.getByRole("button", { name: "Columns" }).click();
+      const amount = page.getByRole("checkbox", { name: "Amount" });
+      expect(await amount.isChecked()).toBe(false);
+      expect(await page.locator(".k2-column-menu").innerText()).toContain("When space is tight");
+      await amount.check();
+      await settled(page);
+      expect((await tables(page)).Personal).toEqual(shown([...one, "We receive", "We pay"]));
+      await pane(page, 800);
+      expect((await tables(page)).Personal).toEqual(shown(one));
+    }),
+  stepsMs,
+);
 
-test("a phone form counts the width of one form only, and the phone shows the one amount", async () => {
-  await withPage("phone", {}, async (page) => {
-    // Number 110, Partner 200 and Amount 120 make 430 px; with both forms it would be 670
-    await pane(page, 600);
-    expect((await tables(page)).Phone).toEqual(shown(one));
-  });
-  await withPage("phone", { width: 390 }, async (page) => {
-    expect(await page.locator(".k2-table-phone .k2-row").first().innerText()).toContain("120 €");
-    expect(await page.getByRole("table", { name: "Phone" }).count()).toBe(0);
-  });
-});
+test(
+  "a phone form counts the width of one form only, and the phone shows the one amount",
+  async () => {
+    await withPage("phone", {}, async (page) => {
+      // Number 110, Partner 200 and Amount 120 make 430 px; with both forms it would be 670
+      await pane(page, 600);
+      expect((await tables(page)).Phone).toEqual(shown(one));
+    });
+    await withPage("phone", { width: 390 }, async (page) => {
+      expect(await page.locator(".k2-table-phone .k2-row").first().innerText()).toContain("120 €");
+      expect(await page.getByRole("table", { name: "Phone" }).count()).toBe(0);
+    });
+  },
+  stepsMs,
+);
+
+test(
+  "a column that `below` hides adds nothing to the width at which a phone table becomes the list",
+  () =>
+    withPage("fit", {}, async (page) => {
+      const two = shown(["Partner", "Number"]);
+      const three = shown(["Partner", "Number", "Amount"]);
+      const list = shown([]);
+      for (const [width, below500, below750, below900] of [
+        [699.5, list, list, list],
+        [700, two, list, list],
+        [749.5, two, list, list],
+        [750, two, two, list],
+        [819.5, two, two, list],
+        [820, two, two, three],
+        [900, two, two, two],
+      ] as const) {
+        await pane(page, width);
+        const found = await tables(page);
+        expect([width, found["Below 500"], found["Below 750"], found["Below 900"]]).toEqual([width, below500, below750, below900]);
+        // the pair from 500 px on and the one amount below it make the rows at the same width as the pair alone
+        expect([width, found.Pair]).toEqual([width, width < 700 ? list : shown(["Partner", "Number", "We receive", "We pay"])]);
+      }
+    }),
+  stepsMs,
+);

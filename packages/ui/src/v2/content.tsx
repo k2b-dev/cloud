@@ -63,7 +63,7 @@ import type { TableEditor } from "./table-draft";
 import { createTableEditing } from "./table-edit";
 import { hasEditor } from "./table-edit-field";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
-import type { TableLayout } from "./table-layout";
+import { type TableLayout, widthRange } from "./table-layout";
 import { tipText } from "./tips";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
@@ -3250,9 +3250,19 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const fitPx = () => {
     if (props.phone && layout()) return 660;
     if (!props.phone || grid() || !sized()) return undefined;
-    const px = columns().reduce(
-      (sum, column) => sum + (column.width && !column.from ? columnPx(column.width) : 0),
-      actionWidth() + (props.menu ? ROW_MENU_PX : 0),
+    // Columns with `from` join only a wider table. One with `below` counts only in a pane narrower than its number.
+    const narrow = columns().flatMap((column) =>
+      column.width && !column.from ? [{ px: columnPx(column.width), below: widthRange(column).below ?? Number.POSITIVE_INFINITY }] : [],
+    );
+    const reserved = actionWidth() + (props.menu ? ROW_MENU_PX : 0);
+    // the widest pane that is still narrower than the columns it would show
+    const px = Math.max(
+      ...[Number.POSITIVE_INFINITY, ...narrow.map((column) => column.below)].map((limit) =>
+        Math.min(
+          limit,
+          narrow.reduce((sum, column) => (column.below >= limit ? sum + column.px : sum), reserved),
+        ),
+      ),
     );
     return px > 480 ? px : undefined;
   };

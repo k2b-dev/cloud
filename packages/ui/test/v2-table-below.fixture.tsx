@@ -5,7 +5,7 @@ import type { LayoutColumn } from "../src/v2/table-layout";
 // One amount where a table has little room, "We receive" and "We pay" in its place where it has more
 // (src/v2/table-below.browser.test.ts). All documents are invented.
 
-export type BelowScene = "tables" | "personal" | "phone";
+export type BelowScene = "tables" | "personal" | "phone" | "fit";
 export type BelowSnapshot = { scene: BelowScene; initial?: TableLayoutValue };
 
 type Doc = { id: string; partner: string; kind: "in" | "out"; amount: string };
@@ -102,6 +102,39 @@ function Tables() {
   );
 }
 
+// Phone tables of 700 px: a column with `below` adds to that only in a pane where it shows.
+const wide: LayoutColumn<Doc>[] = [
+  { ...partner, width: { min: 120, default: 400 } },
+  { ...number, width: { min: 80, default: 300 } },
+];
+function Fit() {
+  return (
+    <For each={[500, 750, 900]}>
+      {(at) => (
+        <Table
+          label={`Below ${at}`}
+          columns={[...wide, ...amounts(at).slice(0, 1)]}
+          rows={documents(1)}
+          rowKey={(row) => row.id}
+          phone={(row) => ({ lines: [row.partner, row.amount] })}
+        />
+      )}
+    </For>
+  );
+}
+// the same with the pair in the place of the one amount
+function Pair() {
+  return (
+    <Table
+      label="Pair"
+      columns={[...wide, ...amounts(500)]}
+      rows={documents(1)}
+      rowKey={(row) => row.id}
+      phone={(row) => ({ lines: [row.partner, row.amount] })}
+    />
+  );
+}
+
 function Personal(props: { initial?: TableLayoutValue }) {
   const layout = createTableLayout<Doc>({
     key: "documents",
@@ -125,6 +158,11 @@ export function BelowFixture(props: BelowSnapshot) {
             {(scene) =>
               scene === "tables" ? (
                 <Tables />
+              ) : scene === "fit" ? (
+                <>
+                  <Fit />
+                  <Pair />
+                </>
               ) : scene === "personal" ? (
                 <Personal initial={props.initial} />
               ) : (
