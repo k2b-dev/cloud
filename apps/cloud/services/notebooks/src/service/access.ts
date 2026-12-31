@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
 import type { CloudResourceRef, ResourcePrincipal, ServiceAccountCredential } from "@k2b/cloud/contracts";
 import { hasRole } from "@k2b/cloud/contracts";
 import {
@@ -294,11 +294,17 @@ const readNotebookAccessPage = async (config: NotebookAccessQuery, db: SQL): Pro
 };
 
 /**
+ * For every change of who has access. It holds the account first and then waits for the notebook, while the deletion of a
+ * notebook holds the notebook and then waits for its accounts. When PostgreSQL ends one of them, the person can try again.
+ */
+const accessTransaction: typeof workspaceTransaction = (run, database) => busyOnLockConflict(() => workspaceTransaction(run, database));
+
+/**
  * Add an access entry to a notebook.
  */
 export const addNotebookAccess = async (notebookId: string, accessId: string): Promise<Result<void>> => {
   try {
-    await workspaceTransaction(async (tx) => {
+    await accessTransaction(async (tx) => {
       await tx`
       INSERT INTO notebooks.notebook_access (notebook_id, access_id)
       VALUES (${notebookId}::uuid, ${accessId}::uuid)
@@ -350,7 +356,7 @@ const mutateNotebookAccess = async (params: {
   permission?: PermissionLevel;
   caller?: NotebookAccessCaller;
 }): Promise<Result<void>> => {
-  const result = await workspaceTransaction(async (tx): Promise<Result<void>> => {
+  const result = await accessTransaction(async (tx): Promise<Result<void>> => {
     if (!(await lockAccessMutationAuthority({ subject: params.caller?.accessSubject ?? null, accessId: params.accessId }, tx)))
       return fail(err.forbidden("Access denied"));
     const resource = await lockNotebook(params.notebookId, tx);
@@ -456,7 +462,7 @@ export const grantNotebookAccess = async (params: {
   caller?: NotebookAccessCaller;
 }): Promise<Result<AccessEntry>> => {
   const { notebookId, principal, permission } = params;
-  const result = await workspaceTransaction(async (tx): Promise<Result<string>> => {
+  const result = await accessTransaction(async (tx): Promise<Result<string>> => {
     if (!(await lockAccessMutationAuthority({ subject: params.caller?.accessSubject ?? null, principal }, tx)))
       return fail(err.forbidden("Access denied"));
     const resource = await lockNotebook(notebookId, tx);

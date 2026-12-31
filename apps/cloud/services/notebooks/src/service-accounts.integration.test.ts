@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccounts } from "@k2b/cloud/services";
+import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { notebooksService } from "./service";
@@ -368,5 +369,36 @@ suite("What service accounts reach in Notebooks", () => {
     const still = await (await world.signIn(visitor, anna)).api!(`/${other.shortId}`);
     expect({ status: still.status, name: ((await still.json()) as { name: string }).name }).toEqual({ status: 200, name: other.name });
     expect(await notebooksService.notebook.remove({ id: book.id })).toMatchObject({ ok: false, status: 404 });
+  });
+
+  test("a change of access while the notebook is deleted never fails with an error of the database and leaves no entry", async () => {
+    const changes = {
+      share: (book: Notebook, account: string) => () => world.share(anna, book, account, "read"),
+      change: (book: Notebook, _: string, entry: string) => () =>
+        anna.api(`/${book.shortId}/access/${entry}`, "PATCH", { permission: "write" }),
+      "take away": (book: Notebook, _: string, entry: string) => () => anna.api(`/${book.shortId}/access/${entry}`, "DELETE"),
+    };
+    for (const [name, change] of Object.entries(changes))
+      for (const first of ["the deletion", "the change"]) {
+        const book = await world.addNotebook(anna, `Contested ${word}`);
+        // The deletion ends this account, and the change holds it.
+        const account = await world.addAccount("of a notebook", { person: anna, notebook: book });
+        const shared = name === "share" ? null : await world.share(anna, book, account.id, "read");
+        const entry = shared ? ((await shared.json()) as { id: string }).id : "";
+        const remove = () => anna.api(`/${book.shortId}`, "DELETE");
+        const other = change(book, account.id, entry);
+        const answers = await inLockOrder(
+          (holder) => holder`SELECT 1 FROM notebooks.notebooks WHERE id = ${book.id}::uuid FOR UPDATE`,
+          first === "the deletion" ? [remove, other] : [other, remove],
+        );
+        for (const { status } of answers)
+          expect({ name, first, status, known: [200, 404, 409].includes(status) }).toMatchObject({ known: true });
+        // Whoever was told to try again can do so.
+        const removed = answers[first === "the deletion" ? 0 : 1]!;
+        if (removed.status === 409) expect((await remove()).status).toBe(200);
+        expect(await sql`SELECT 1 FROM notebooks.notebook_access WHERE notebook_id = ${book.id}::uuid`).toHaveLength(0);
+        expect(await sql`SELECT 1 FROM auth.access WHERE service_account_id = ${account.id}::uuid`).toHaveLength(0);
+        expect((await other()).status).toBeOneOf([403, 404]);
+      }
   });
 });
