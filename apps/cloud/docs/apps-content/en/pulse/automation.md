@@ -227,8 +227,8 @@ own to change something.
   cld pulse access grant Ops001 --service-account "Backup script" --permission write
   ```
 
-  Use the ID instead of the name if several accounts have this name, if the account
-  belongs to another person, or if you are a guest and the account is not your own.
+  Use the ID instead of the name if several accounts have this name, or if you are a
+  guest and the account is not your own.
 
 An account of a person with rights of its own gets Edit at most. Its entry stops
 counting while this person does not manage the base, and **Members** shows it as
