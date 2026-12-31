@@ -79,51 +79,68 @@ const ENDS_QUOTE = new Set(["code", "heading", "hr", "html", "table"]);
 /** Line `index` of a text, or undefined below its end. */
 type LineAt = (index: number) => string | undefined;
 
-/** The lines of `source` and then those of `below`, each read when somebody asks for it. */
-const readLines = (source: string, below?: LineAt) => {
-  const lines: string[] = [];
-  let offset = 0;
-  /** How many lines `source` has, once all of them are read. */
-  let own = Number.POSITIVE_INFINITY;
-  const lineAt: LineAt = (index) => {
+/** The quote that starts with the first line of `source`. Each line is read once, when somebody asks for it. */
+class QuoteLines {
+  readonly lines: string[] = [];
+  /** Which of the lines that belong to the quote have a `>`. */
+  private readonly signs: boolean[] = [];
+  private ended = false;
+  private paragraph = false;
+  private offset = 0;
+  /** How many lines `source` has, once all of them are read. The lines of `below` follow them. */
+  private own = Number.POSITIVE_INFINITY;
+
+  constructor(
+    private readonly source: string,
+    private readonly below: LineAt | undefined,
+  ) {}
+
+  /** Whether line `index` belongs to the quote. */
+  has(index: number): boolean {
+    while (!this.ended && this.signs.length <= index) this.readSign(this.lineAt(this.signs.length));
+    return index < this.signs.length;
+  }
+
+  /** Whether it does and has a `>`. */
+  signed(index: number): boolean {
+    return this.has(index) && this.signs[index]!;
+  }
+
+  /** How many of the first `count` lines are from `below`. */
+  borrowed(count: number): number {
+    return Math.max(0, count - this.own);
+  }
+
+  /** A line without `>` can only continue a paragraph. */
+  private readSign(line: string | undefined): void {
+    const sign = line === undefined ? null : QUOTE_LINE.exec(line);
+    // Only spaces and tabs leave a line empty in Markdown; a no-break space is a word.
+    if (sign) this.paragraph = /[^ \t]/.test(line!.slice(sign[0].length));
+    else if (line === undefined || !this.paragraph) this.ended = true;
+    else {
+      const lineBreak = this.lineAt(this.signs.length + 1) === undefined ? "" : "\n";
+      this.ended = Lexer.rules.block.gfm.blockquote.exec(`> x\n${line}${lineBreak}`)![0].length === 4;
+    }
+    if (!this.ended) this.signs.push(sign !== null);
+  }
+
+  private lineAt(index: number): string | undefined {
+    const { lines, source } = this;
     while (lines.length <= index) {
-      if (lines.length < own) {
-        const end = lineEnd(source, offset);
-        lines.push(source.slice(offset, end));
-        if (end === source.length) own = lines.length;
-        offset = end + 1;
+      if (lines.length < this.own) {
+        const end = lineEnd(source, this.offset);
+        lines.push(source.slice(this.offset, end));
+        if (end === source.length) this.own = lines.length;
+        this.offset = end + 1;
       } else {
-        const line = below?.(lines.length - own);
+        const line = this.below?.(lines.length - this.own);
         if (line === undefined) return undefined;
         lines.push(line);
       }
     }
     return lines[index];
-  };
-  return { lines, lineAt, own: () => own };
-};
-
-/** Those of the lines that belong to the quote that starts with line 0. A line without `>` can only continue a paragraph. */
-const quoteLines = (lineAt: LineAt): LineAt => {
-  let length = 0;
-  let ended = false;
-  let paragraph = false;
-  return (index) => {
-    while (!ended && length <= index) {
-      const line = lineAt(length);
-      const sign = line === undefined ? null : QUOTE_LINE.exec(line);
-      // Only spaces and tabs leave a line empty in Markdown; a no-break space is a word.
-      if (sign) paragraph = /[^ \t]/.test(line!.slice(sign[0].length));
-      else if (line === undefined || !paragraph) ended = true;
-      else {
-        const lineBreak = lineAt(length + 1) === undefined ? "" : "\n";
-        ended = Lexer.rules.block.gfm.blockquote.exec(`> x\n${line}${lineBreak}`)![0].length === 4;
-      }
-      if (!ended) length++;
-    }
-    return index < length ? lineAt(index) : undefined;
-  };
-};
+  }
+}
 
 /**
  * marked's tokenizer for finding out where the blocks of a GFM document start and end, not for rendering them: it has the
@@ -152,22 +169,22 @@ export class BlockTokenizer extends Tokenizer {
     const { below, depth } = this;
     const { state } = this.lexer;
     const { top } = state;
-    const { lines, lineAt, own } = readLines(source, below);
-    const quoted = quoteLines(lineAt);
-    const signed = (index: number) => QUOTE_LINE.test(quoted(index) ?? "");
+    const quote = new QuoteLines(source, below);
+    const { lines } = quote;
     const texts: string[] = [];
     const tokens: Token[] = [];
     let at = 0;
-    while (quoted(at) !== undefined) {
+    while (quote.has(at)) {
       // As marked reads a quote: the lines without `>`, then those with one, up to the next line without one.
       const start = at;
-      while (quoted(at) !== undefined && !signed(at)) at++;
-      while (signed(at)) at++;
+      while (quote.has(at) && !quote.signed(at)) at++;
+      while (quote.signed(at)) at++;
       const text = this.withoutSigns(lines.slice(start, at).join("\n"));
       texts.push(text);
-      if (quoted(at) === undefined) break;
+      if (!quote.has(at)) break;
       const next = at;
-      const inside: LineAt = (index) => quoted(index)?.replace(this.rules.other.blockquoteSetextReplace2, "");
+      const inside: LineAt = (index) =>
+        quote.has(index) ? lines[index]!.replace(this.rules.other.blockquoteSetextReplace2, "") : undefined;
       this.below = depth < MAX_DEPTH ? (index) => inside(next + index) : undefined;
       this.depth++;
       state.top = true;
@@ -178,12 +195,12 @@ export class BlockTokenizer extends Tokenizer {
       if (last && ENDS_QUOTE.has(last.type)) break;
       if (last?.type === "blockquote") {
         const end = at + (this.below ? this.taken : Number.POSITIVE_INFINITY);
-        for (; at < end && quoted(at) !== undefined; at++) texts.push(inside(at)!);
+        for (; at < end && quote.has(at); at++) texts.push(inside(at)!);
         // marked leaves out an empty line at the very end.
-        if (inside(at) === "" && quoted(at + 1) === undefined) at++;
-        if (quoted(at) !== undefined && !signed(at)) break;
+        if (inside(at) === "" && !quote.has(at + 1)) at++;
+        if (quote.has(at) && !quote.signed(at)) break;
       } else if (last?.type === "list") {
-        at += this.continued(last as Tokens.List, quoted, at);
+        at += this.continued(last as Tokens.List, quote, at);
         if (at > next) texts.push(lines.slice(next, at).join("\n"));
       } else if (last?.type === "paragraph") {
         // The next lines go on with this paragraph, and nobody reads its words.
@@ -191,7 +208,7 @@ export class BlockTokenizer extends Tokenizer {
       }
     }
     this.below = below;
-    this.taken = Math.max(0, at - own());
+    this.taken = quote.borrowed(at);
     return { type: "blockquote", raw: lines.slice(0, at).join("\n"), tokens, text: texts.join("\n") };
   }
 
@@ -204,15 +221,15 @@ export class BlockTokenizer extends Tokenizer {
   }
 
   /** How many lines from `at` on continue the `list` above them. */
-  private continued(list: Tokens.List, quoted: LineAt, at: number): number {
+  private continued(list: Tokens.List, quote: QuoteLines, at: number): number {
     // A list that ends within the lines read so far does not depend on the next ones.
     for (let size = 8; ; size *= 2) {
-      const next: string[] = [];
-      for (let line = quoted(at); line !== undefined && next.length < size; line = quoted(at + next.length)) next.push(line);
-      const source = `${list.raw}\n${next.join("\n")}`;
+      let end = at;
+      while (end < at + size && quote.has(end)) end++;
+      const source = `${list.raw}\n${quote.lines.slice(at, end).join("\n")}`;
       const more = source.slice(list.raw.length + 1, this.list(source)!.raw.length);
       const taken = more ? more.split("\n").length : 0;
-      if (taken < next.length - 2 || next.length < size) return taken;
+      if (taken < end - at - 2 || end < at + size) return taken;
     }
   }
 }
