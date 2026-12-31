@@ -120,7 +120,7 @@ describe("Grids durable destruction jobs", () => {
     await stopSync?.();
     clearProcessApplicationId();
     await database?.drop();
-  });
+  }, 120_000);
 
   const fixture = async (count = 2) => {
     setSystemTime(new Date("2026-12-10T12:00:00Z"));

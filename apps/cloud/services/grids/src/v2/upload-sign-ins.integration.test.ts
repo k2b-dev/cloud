@@ -117,7 +117,7 @@ describe("A Grids upload and the sign-ins of a person", () => {
     if (previousAppDir === undefined) delete process.env.APP_DIR;
     else process.env.APP_DIR = previousAppDir;
     await database.drop();
-  });
+  }, 120_000);
 
   /** A base of Anna's with a file field, in which Ben and the account with rights of its own may write. */
   const newBase = async () => {

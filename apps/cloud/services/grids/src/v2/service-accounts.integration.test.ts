@@ -137,7 +137,7 @@ describe("Service accounts in Grids", () => {
     if (previousAppDir === undefined) delete process.env.APP_DIR;
     else process.env.APP_DIR = previousAppDir;
     await database.drop();
-  });
+  }, 120_000);
 
   /** One table with a record, a draft in the trash and a file field. */
   const fixture = async (name: string) => {
