@@ -1,4 +1,4 @@
-import { batch, createSignal } from "solid-js";
+import { batch, createMemo, createSignal, mapArray } from "solid-js";
 import { Button, Choice, type ChoiceDetailedOption, Dialog, Field, Workspace } from "../src/v2";
 
 export type Scene = {
@@ -123,7 +123,8 @@ export const Fixture = (props: { scene: Scene }) => {
     if (scene.late) waiting.push(values);
     else setValue(values);
   };
-  const bare = () => options().map(({ value, label }) => ({ value, label }));
+  // chips show the words alone: an option the page kept stays the same object here too
+  const bare = createMemo(mapArray(options, ({ value, label }) => ({ value, label })));
   const choice = () => (
     <Field label={t.question} hint={t.hint} required={scene.required} error={scene.error}>
       {scene.kind === "chips" ? (
