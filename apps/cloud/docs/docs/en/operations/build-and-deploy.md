@@ -426,7 +426,7 @@ file.
 | Tag | Meaning | Use |
 | --- | --- | --- |
 | `vX.Y.Z` | One released Cloud version; the same tag on every image in the set | Production |
-| `sha-<12 commit>` | A build of a commit on `main`, after the merge queue tested it; not a release | Staging and pre-release verification |
+| `sha-<12 commit>` | A build of a commit on `main`; not a release | Staging and pre-release verification |
 
 `main` and `latest` tags do not exist. The former `cloud-<image>-v*` per-app
 tags are gone; all images of one installation carry the same Cloud version.
@@ -435,16 +435,17 @@ The Cloud platform's production Compose requires one `CLOUD_IMAGE_TAG` for its
 runtime image set. A separately released application uses its own immutable
 image tag while remaining on the same private network.
 
-The merge queue runs Grids certification before a change to Grids or to a shared
-path, such as `packages/cloud/`, reaches `main`: the full Grids and shared workflow
+The merge queue runs Grids certification when a change touches Grids or a shared
+path, such as `packages/cloud/`: the full Grids and shared workflow
 tests with PostgreSQL, NATS JetStream, Valkey and real PDF rendering. A change only
 to `packages/ui`, which Grids also uses, does not start it there. The nightly run
 repeats the certification on `main`. A pull request runs it only when it changes
 Grids or needs everything, so a green pull request alone does not prove that the
 certification passed. See
 [Which tests run when](/en/docs/contributing/testing-ci#which-tests-run-when).
-The certification does not replace the operator's backup restoration and process
-recovery checks.
+A [fix merged from a security advisory](/en/docs/contributing/release-process#release-a-fix-merged-from-a-security-advisory)
+does not go through the merge queue. The certification does not replace the
+operator's backup restoration and process recovery checks.
 
 See [Release process](/en/docs/contributing/release-process) for how versions
 and tags are produced.

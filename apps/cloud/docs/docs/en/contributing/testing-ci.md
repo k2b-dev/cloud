@@ -46,11 +46,13 @@ does not start a stop job. The `ci-gate` check enforces these rules.
 
 ### Which tests run when
 
-A pull request runs the tests of what it changes. The merge queue runs all unit,
-WebKit, and integration tests on the result that lands, so no commit reaches
-`main` without them. Three test jobs are the exception, because they keep a path
-filter in the queue too: the Grids certification, `mail-bm25`, and
+A pull request runs the tests of what it changes. The merge queue runs the full
+set of unit, WebKit, and integration tests on the merge result. Three test jobs
+keep a path filter in the queue too: the Grids certification, `mail-bm25`, and
 `runner-attacks`. The integration tests of Grids run only in its certification.
+
+A [fix merged from a security advisory](/en/docs/contributing/release-process#release-a-fix-merged-from-a-security-advisory)
+does not go through the merge queue.
 
 | Run | Unit, WebKit, and integration tests | Grids certification, `mail-bm25`, `runner-attacks` |
 | --- | --- | --- |
@@ -61,15 +63,13 @@ filter in the queue too: the Grids certification, `mail-bm25`, and
 | Workflow started by hand | All | All three |
 | Nightly run | All integration tests, on three versions of PostgreSQL, and the first of 15 parts of the unit tests. WebKit runs only a few time budgets and the Chat smoke test | Grids certification |
 
-The nightly run does not repeat what a pull request left out. That is the task of
-the merge queue.
+The nightly run does not replace the merge queue: it leaves out most unit and
+WebKit tests.
 
 A pull request to a branch `line/<name>` and the merge queue of that branch
-follow the same rows. The release pull request changes files outside every
-package, so it runs everything. Type checks, repository checks, production
-bundles, packed packages, images, and the documentation build do not follow
-this selection. They still run for everything that depends on a changed shared
-package.
+follow the same rows. The release pull request changes `bun.lock`, so it runs
+everything. Type checks, repository checks, production bundles, packed packages,
+images, and the documentation build do not follow this selection.
 
 `runner-attacks` runs the attack tests of Runner. In the merge queue it runs when
 a change touches Runner, a shared path, `apps/cloud/deploy/`, or a Compose file
@@ -77,14 +77,14 @@ a change touches Runner, a shared path, `apps/cloud/deploy/`, or a Compose file
 `changes` of `ci.yml`, for example `packages/cloud/` and `bun.lock`. A pull request
 that changes Runner or needs everything runs the attack tests too. If it only
 touches a shared path, such as a file of `packages/cloud/` that is not critical,
-they run in the merge queue. A change that touches none of these paths lands
-without them.
+they run in the merge queue. For a change that touches none of these paths, the
+queue does not run them.
 
 A pull request does not run the tests of a package only because it uses a
 changed one. A change to a component in `packages/ui` runs the tests of
 `packages/ui`, but not the browser tests of every application that shows the
 component. The same is true for a test that reads a file of another package.
-The merge queue finds such a failure.
+The full set in the merge queue is there to find such a failure.
 
 #### When a pull request runs everything
 
@@ -121,8 +121,7 @@ The queue may run a test that your pull request did not run. If it fails there:
 3. If your change caused the failure, fix the code or the test. Set the label
    `full-tests` before you push, so the pull request runs all tests this time.
 4. If your change did not cause it, do not start the run again to get a green
-   one. A red test is never repeated, see
-   [When a job may be started again](#when-a-job-may-be-started-again).
+   one, see [When a job may be started again](#when-a-job-may-be-started-again).
 
 #### Suites kept for a shared package
 
@@ -375,7 +374,7 @@ of reserve). Nightly uses the same server and readiness check in each Postgres
 matrix entry.
 
 A pull request runs Grids certification when it changes Grids or needs
-everything; the merge queue also runs it for shared platform inputs.
+everything; the merge queue runs it when Grids or a shared path changed.
 Its three jobs distribute whole phases. The first two share the browser tests
 so that they can run alongside the long database tests in the third job.
 Each Grids file runs exactly once in certification. A skipped test fails the job.

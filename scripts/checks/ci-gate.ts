@@ -107,8 +107,8 @@ export const gateStep = (workflow: Workflow) => workflow.jobs.gate?.steps.find((
  * `gate` is the only required status check, so it must see every job and
  * accept a skip only where the job's own path filter caused it. Draft gates
  * always fail so a light result cannot authorize a PR after it becomes ready. The gate
- * compares each skip with the outputs of `changes`, so a job that should have run cannot
- * hide as skipped, and outside a pull request it demands the full test selection. A skip that
+ * compares each skip with the outputs of `changes`, to find a job that was skipped although
+ * it was needed, and outside a pull request it demands the full test selection. A skip that
  * cascades from a failed or abandoned upstream job is then always visible as
  * that upstream job's result. The stop jobs are not gate inputs; see
  * `stoppedJobs`.

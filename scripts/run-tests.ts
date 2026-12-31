@@ -83,8 +83,8 @@ export type Options = {
 /**
  * Suites of other workspaces that a selection with this workspace also runs. Between 17 and 31 December 2026, each of
  * them was red in at least three pull requests that had not changed its own workspace, until a commit changed the
- * product or the test. It is listed for the shared workspaces that these pull requests had changed (#7553). What a
- * change breaks in any other suite is found in the merge queue.
+ * product or the test. It is listed for the shared workspaces that these pull requests had changed (#7553). The
+ * full set in the merge queue is there to find what a change breaks in other suites.
  */
 export const keptSuites: Record<string, readonly string[]> = {
   "packages/ui": [

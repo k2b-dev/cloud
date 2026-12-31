@@ -60,8 +60,8 @@ success or failure.
 ## Release gate
 
 The `grids` job of `ci.yml` runs the same command. In the merge queue it runs when a
-change touches Grids or a shared path, so a failed or cancelled certification
-keeps such a change off `main`. A pull request runs it only when it changes Grids
+change touches Grids or a shared path, and a failed or cancelled certification
+stops such a change there. A pull request runs it only when it changes Grids
 or needs everything, see
 [Which tests run when](../../../docs/docs/en/contributing/testing-ci.md#which-tests-run-when).
 The nightly run repeats it. A failed job keeps its reports and logs as a workflow

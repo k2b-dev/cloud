@@ -25,7 +25,7 @@ commit. The maintainers take care of it.
 lists the steps, and the
 [software factory](https://github.com/k2b-dev/software-factory) defines the
 roles. The maintainers put the pull request into the merge queue, which runs the
-gate on the exact merge result, with
+gate on the exact merge result, often with
 [more tests than the pull request](/en/docs/contributing/testing-ci#which-tests-run-when),
 lets only
 [reviewed commits](/en/docs/contributing/testing-ci#only-reviewed-commits-land)

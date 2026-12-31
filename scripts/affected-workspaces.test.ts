@@ -51,7 +51,7 @@ test("a change selects the workspaces that own the changed files and nothing tha
     "apps/cloud/services/mail",
     "packages/ui",
   ]);
-  // Tests of Cloud read these pages. Such a reader is found in the merge queue.
+  // Tests of Cloud read these pages. The full set in the merge queue covers such a reader.
   expect(select("apps/cloud/docs/docs/en/platform/code-sdk.md")).toEqual(["apps/cloud/docs"]);
   // The project below tests/ is a workspace of its own.
   expect(select("tests/fixtures/ui-ssr/src/page.tsx")).toEqual(["tests/fixtures/ui-ssr"]);
