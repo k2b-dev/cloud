@@ -1,11 +1,12 @@
 import { createMemo, createSignal, type JSX, Show } from "solid-js";
-import { type CellValue, Chip, type Column, Pane, Table, Workspace } from "../src/v2";
+import { type CellValue, Chip, type Column, Dot, Pane, Table, Text, Workspace } from "../src/v2";
 
 // A table whose rows change while they are drawn (src/v2/table-cell-changes.browser.test.ts). All names are invented.
 
 /** `note` is the second text of every cell; `lead` says whether the row has its person. */
 export type Entry = { id: string; name: string; state: string; note?: string; lead: boolean };
-export type Config = { virtual: boolean; count: number; personFirst?: boolean };
+/** `first` says what the name of a row is made of: its words (when not set), one element, or an element and words. */
+export type Config = { virtual: boolean; count: number; personFirst?: boolean; first?: "element" | "parts" };
 
 declare global {
   interface Window {
@@ -50,11 +51,22 @@ export const CellChanges = (props: Config) => {
       link,
       redraw: () => setDrawing((drawing) => drawing + 1),
     });
+  const name = (row: Entry) =>
+    props.first === "element" ? (
+      <Text weight="strong">{row.name}</Text>
+    ) : props.first === "parts" ? (
+      <>
+        <Dot status="ok" />
+        {row.name}
+      </>
+    ) : (
+      row.name
+    );
   const columns: Column<Entry>[] = [
     {
       title: "Entry",
       width: { min: 160, default: 200 },
-      cell: (row) => texts(row.name, row.note ?? remark()),
+      cell: (row) => texts(name(row), row.note ?? remark()),
       avatar: props.personFirst ? person : undefined,
     },
     { title: "State", width: { min: 120, default: 160 }, cell: (row) => texts(row.state, row.note) },

@@ -243,14 +243,15 @@ for (const personFirst of [false, true])
         expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("State 2");
       }));
 
-test("a cell keeps its texts when the row gets or loses its link", () =>
-  withPage({ virtual: false, count: 12 }, "browser", 1440, async (page) => {
-    for (const state of ["one", "two", "led two", "led one"] as const) {
-      await change(page, 2, states[state]);
-      for (const on of [false, true]) {
-        await page.evaluate((on) => window.__cells.link(on), on);
-        await compare(page, `${state}, link=${on}`);
-        expect(await page.locator('.k2-table a[href="#E-2"]').count()).toBe(on ? 1 : 0);
+for (const first of [undefined, "element", "parts"] as const)
+  test(`a cell keeps its texts when the row gets or loses its link, the first text is ${first ?? "words"}`, () =>
+    withPage({ virtual: false, count: 12, first }, "browser", 1440, async (page) => {
+      for (const state of ["one", "two", "led two", "led one"] as const) {
+        await change(page, 2, states[state]);
+        for (const on of [false, true]) {
+          await page.evaluate((on) => window.__cells.link(on), on);
+          await compare(page, `${state}, link=${on}`);
+          expect(await page.locator('.k2-table a[href="#E-2"]').count()).toBe(on ? 1 : 0);
+        }
       }
-    }
-  }));
+    }));

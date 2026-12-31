@@ -533,7 +533,9 @@ describe("the activity page on v2", () => {
         await row.filter({ hasText: "08:25" }).waitFor();
         await settled(tab);
         await shoot(tab, `batch-after-retry-light-${view.name}`);
-        expect(await texts()).toEqual(view.touch ? ["20. Nov. 2026, 08:25", "Gesendet"] : [["Gesendet"], ["20. Nov. 2026, 08:25", "2 Versuche"]]);
+        expect(await texts()).toEqual(
+          view.touch ? ["20. Nov. 2026, 08:25", "Gesendet"] : [["Gesendet"], ["20. Nov. 2026, 08:25", "2 Versuche"]],
+        );
         expect(await element?.evaluate((row) => row.isConnected)).toBe(true);
         expect(errors).toEqual([]);
       } finally {
