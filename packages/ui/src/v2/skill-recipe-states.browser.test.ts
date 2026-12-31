@@ -527,6 +527,13 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
                 throw new Error(`${where}: could not press \"${step}\"`, { cause: error });
               });
 
+            // A list that opens further down is measured at its start: a row can end right behind the sticky headings, where
+            // its covered line counts as a double. A scroll would close what the presses opened.
+            if (!listed[name]?.[state]?.length)
+              await page.locator(".k2-table-scroll[data-virtual]").evaluateAll((lists) => {
+                for (const list of lists) list.scrollTo({ top: 0 });
+              });
+            await settled(page);
             const outline = await describeV2Page(page, "body");
             expect(`${where}\n${outline}`).not.toContain("Problems");
             const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });

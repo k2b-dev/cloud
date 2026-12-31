@@ -204,6 +204,8 @@ test("the article table keeps its focus, rows and address until the latest sort 
     const original = await table.locator("th[aria-sort]").textContent();
     const scroll = page.locator(".k2-table-scroll");
     await scroll.evaluate((node) => node.scrollTo(0, 120));
+    // the scroll brings further rows into the window, a frame later
+    await table.locator('tbody a[href^="#/items/"]').nth(before.length).waitFor({ state: "attached" });
     await settled(page);
     const visible = await rows();
     const held = await table.locator("tbody tr[data-virtual-index]").first().elementHandle();
