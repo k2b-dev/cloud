@@ -47,7 +47,7 @@ const administrator = defineRule({
     name: "notebooks.administrator",
     canonicalize,
     load: async (scope, ids) => {
-      const user = scope.actor.kind === "user" ? scope.actor.user : scope.actor.delegatedUser;
+      const user = requestCaller(scope).person;
       return new Map(ids.map((id) => [id, !!user && hasRole(user, "admin")]));
     },
   }),
@@ -86,11 +86,13 @@ export const capabilityPermissions = (entry: Pick<CapabilityExecutionContext, "a
   return notebookPermissions(entry.authority, entry.signal);
 };
 /** The access that counts belongs to whoever signed in: the person, also through a program with all their rights, or the account itself. */
-export const actsForSubject = ({ actor, accessSubject: subject }: Pick<RequestAuthority, "actor" | "accessSubject">): boolean => {
-  const person = actor.kind === "user" ? actor.user : actor.delegatedUser;
+export const actsForSubject = (authority: RequestAuthority | undefined): boolean => {
+  if (!authority) return false;
+  const { accessSubject: subject } = authority;
+  const { account, person } = requestCaller(authority);
   return subject.type === "user"
     ? subject.userId === person?.id
-    : actor.kind === "service_account" && !person && subject.serviceAccountId === actor.serviceAccount.id;
+    : account.kind === "service_account" && !person && subject.serviceAccountId === account.id;
 };
 declare module "hono" {
   interface ContextVariableMap {

@@ -156,7 +156,7 @@ const effectivePermission = (permission: Exclude<PermissionLevel, "none">, conte
 
 /** The sign-in allows this much in Notebooks. Which notebooks the caller reaches follows from the entries of each one. */
 const requireSignIn = (context: CapabilityExecutionContext, required: PermissionLevel): Result<void> =>
-  actsForSubject(context) && hasPermission(actorCredentialScopeCeiling(context.actor, NOTEBOOKS_APP_ID), required)
+  actsForSubject(context.authority) && hasPermission(actorCredentialScopeCeiling(context.actor, NOTEBOOKS_APP_ID), required)
     ? ok()
     : fail(err.forbidden(capabilityMessages(context).accessDenied));
 

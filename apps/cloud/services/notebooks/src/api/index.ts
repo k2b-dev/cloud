@@ -909,7 +909,7 @@ const markFavorites = async (notebookId: string, userId: string, notes: Pick<Sid
   for (const note of notes) if (favorites.has(note.id)) note.favorite = true;
 };
 
-const getUserBackedActor = (c: Context<AuthContext>): User | null => auth.getCaller(c).person;
+const personOf = (c: Context<AuthContext>): User | null => auth.getCaller(c).person;
 const messages = (c: Context<AuthContext>) => notebookApiMessages.resolve([getLocale(c)]).t;
 const notFoundMessage = (message: string) => ({ code: "NOT_FOUND" as const, message, status: 404 as const });
 
@@ -973,7 +973,7 @@ const pageTemplatePlaceholders = (c: Context<AuthContext>) => {
 };
 
 const requireUserBackedActor = (c: Context<AuthContext>): Result<User> => {
-  const user = getUserBackedActor(c);
+  const user = personOf(c);
   if (!user) {
     return fail(err.forbidden(messages(c).userRequired));
   }
@@ -981,7 +981,7 @@ const requireUserBackedActor = (c: Context<AuthContext>): Result<User> => {
 };
 
 const getNotebookAccessSubject = (c: Context<AuthContext>) => {
-  const user = getUserBackedActor(c);
+  const user = personOf(c);
   const accessSubject = c.get("accessSubject");
   return {
     user,
@@ -1745,7 +1745,7 @@ const app = new Hono<AuthContext>()
         .filter((match) => match![1] && !parents.has(match![1]))
         .map((match) => ({ parentId: match![1]!, total: 0, offset: 0, items: [] }));
       const windows = [...levels, ...gone, ...(revealed?.levels ?? [])];
-      const user = getUserBackedActor(c);
+      const user = personOf(c);
       if (user && !scope.book)
         await markFavorites(
           notebook!.id,
@@ -2247,7 +2247,7 @@ const app = new Hono<AuthContext>()
           permissions: c.get("notebookPermissions"),
           name: body.name,
           noteId: note.data.id,
-          createdBy: getUserBackedActor(c)?.id ?? null,
+          createdBy: personOf(c)?.id ?? null,
           locale: getLocale(c),
         }),
         201,
@@ -4476,7 +4476,7 @@ const UpdateSettingSchema = z.object({
 });
 
 const requireAdmin = (c: Context<AuthContext>) => {
-  const user = getUserBackedActor(c);
+  const user = personOf(c);
   if (!user || !hasRole(user, "admin")) {
     return respond(c, fail(err.forbidden(messages(c).adminRequired)));
   }

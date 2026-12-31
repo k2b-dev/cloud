@@ -129,7 +129,7 @@ export const authorize = async (noteId: string, context: AnnotationContext, writ
     const notebook = await notebooks.get({ id: note.notebookId });
     if (context.target.type !== "notebooks.notebook" || context.target.id !== notebook?.shortId) return notFound(context);
   }
-  if (!actsForSubject(context)) return notFound(context);
+  if (!actsForSubject(context.authority)) return notFound(context);
   const permissions = context.permissions ?? capabilityPermissions(context);
   const read = await permissions.context.require(notebookGrant, note.notebookId, "read");
   if (!read.ok) return notFound(context);
