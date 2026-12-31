@@ -184,7 +184,7 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
         },
         {
           title: t().destructive,
-          width: { min: 110, default: 150 },
+          width: { min: 110, default: 154 },
           align: "end",
           cell: (row) => (row.destructive > 0 ? row.destructive.toLocaleString(locale()) : "—"),
           drop: true,

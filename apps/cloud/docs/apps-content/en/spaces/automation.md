@@ -224,6 +224,7 @@ The generated reference owns request bodies, filters, responses, and errors.
 | Uncertain response | Reuse the unchanged body and `requestKey` (CLI: `--request-key`). Receipts last 24 hours. Changed input returns `IDEMPOTENCY_CONFLICT`, and a deleted/transferred result returns `CREATE_RESULT_GONE`. REST retries without a key can duplicate. |
 | Title changed concurrently | Send `expectedTitle` from your read. `TITLE_CONFLICT` (409) changes nothing. Read and review again. |
 | Repetition changed concurrently | Send `expectedRecurrence` from your read with a new `recurrence` or a new time of a series, `null` for an event that did not repeat. `RECURRENCE_CONFLICT` (409) changes nothing. Read and review again. |
+| Series moved before you change or delete one of its events | Send the `recurrence` of the series as `expectedRecurrence` with the `recurrenceId`. `RECURRENCE_CONFLICT` (409) changes nothing. Read the events again. |
 | Concurrent assignment | Use replacement **or** add/remove deltas, never both. For CLI/capability changes, release the claim before removing its holder. |
 | Date-only deadline | Send `YYYY-MM-DD` for all-day, an offset-aware ISO date-time for timed, or `null` to clear. |
 | Stale move neighbor | Reload the column after a 404/409 before retrying. Neighbor IDs take precedence over a rank. |
@@ -257,6 +258,13 @@ of it. To delete less, pass `occurrence` with the `recurrenceId` that
 - `following` deletes that event and all later ones. An event counts by its place
   in the series, not by the time it was moved to.
 
+Also pass `expectedRecurrence`: the `recurrence` that `spaces.event.agenda`
+returned with the event. If somebody moved the series or changed how it repeats
+since then, the time can belong to another event. The request then fails with
+`RECURRENCE_CONFLICT`, and nothing is deleted. Without the field, the event that
+has this time now is deleted. See
+[Name one event of a series](/en/docs/reference/spaces-task-mutations#name-one-event-of-a-series).
+
 A series stores no time zone of its own. Which events it has for a deletion
 follows the time zone of the installation, never that of the caller.
 `recurrenceId` is therefore the time of the event in that zone, or the stored
@@ -267,9 +275,11 @@ Deleting the same event again changes nothing. A series with no event left is
 deleted. Deleting the `itemId` of a changed event deletes only that event.
 
 In the terminal, `cld spaces rm <item> --occurrence <time>` deletes one event and
-`--following` adds the later ones. Over HTTP, send
-`POST /api/spaces/{id}/items/{itemId}/recurrence/remove` with `recurrenceId` and
-`scope`, where `itemId` is the series. A series can leave out at most 1,000
+`--following` adds the later ones. It sends the repetition that it reads before
+it deletes; `--expected-recurrence` and `--expected-start` replace it with what
+you read earlier. Over HTTP, send
+`POST /api/spaces/{id}/items/{itemId}/recurrence/remove` with `recurrenceId`,
+`scope`, and `expectedRecurrence`, where `itemId` is the series. A series can leave out at most 1,000
 events one by one.
 
 However an event leaves its series, its date leaves with it. An item update that

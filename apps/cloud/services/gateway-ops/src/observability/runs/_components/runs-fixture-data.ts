@@ -267,6 +267,15 @@ export const fixtureMinutes = (page = 1, data: FixtureData = "normal"): TraceSuc
             maxDurationMs: 86_400_000 * 3,
             p95DurationMs: null,
           },
+          {
+            at: new Date(NOW - 70_000).toISOString(),
+            ...MINUTE_JOBS[0]!,
+            category: "job" as const,
+            count: 3,
+            avgDurationMs: 613_000,
+            maxDurationMs: 36_840_000,
+            p95DurationMs: 1_023_000,
+          },
         ]
       : Array.from({ length: 240 }, (_, index) => {
           const job = MINUTE_JOBS[index % 3]!;

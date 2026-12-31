@@ -115,7 +115,8 @@ existing screen. A draft can start from the nearest [recipe](recipes.md).
   type and weight, never larger. Silence this warning only for that exception with
   `data-v2="Chip amount=out direction-language"` (also `in`) on the chip,
   or `data-v2="Table direction-language"` on its enclosing table. The
-  mockup sets `--k2-amount-in` / `--k2-amount-out` and draws out as a mark;
+  mockup sets `--k2-amount-in` / `--k2-amount-out` and draws out as a mark (in a
+  table, both directions as a bare arrow and figure);
   a port uses `Chip amount variant="mark"` and sets no token: the host
   sets them on its v2 scope (look rule 4). The
   opt-in records approval; it does not grant
