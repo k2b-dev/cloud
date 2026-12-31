@@ -993,8 +993,9 @@ export default function RunsScreen(props: RunsScreenProps) {
               },
               {
                 title: t().runNow,
-                // the button, and beside it what became of the start: a chip and a second button
+                // the button, and beside it what became of the start: a chip and a second button, under it without room
                 rest: true,
+                wrap: true,
                 cell: (row) =>
                   row.handlerAvailable ? (
                     <RunNow appId={row.appId} schedulerId={row.schedulerId} scheduleId={row.id} lastRunId={row.lastRunId} />

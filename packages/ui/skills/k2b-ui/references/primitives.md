@@ -1231,8 +1231,7 @@ search/filtering. Export/print from the dataset, not the DOM. Measured budgets a
 `columns: Column<T>[] | TableLayout<T>`, `rows: T[]`, `label`, `color` (as on `List`: the
 open row in the tint of the app it belongs to, a chosen row blue; rows part
 with the quiet line, the column head with the clear one). A column: `title`, `cell(row)`
-returning one value or `{ lines: [line, quietLine] }` (52 px data rows, also
-with `select`; text top-aligned, the checkbox centred), `align: "end"` for
+returning one value or `{ lines: [text, quietText] }` (two texts, see below), `align: "end"` for
 numbers and amounts (their figures tabular; every other column keeps proportional figures), `width={{ min, default }}` (exactly that wide, cut text
 never widens it; the line after its heading moves it, by a drag or the keys; `{ fixed }`: one width, no line to drag), `wrap` (a text column
 breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone with its width; the other columns keep theirs), `sort` (its head is pressed to sort:
@@ -1252,6 +1251,20 @@ that does not open the row (a log message after its time, an error after a
 status). The last column never gets narrower than 52 px, so its button can be
 pressed. When the declared widths exceed the pane, a table scrolls sideways; a
 personal layout first shrinks automatic widths to their minimum.
+
+Two texts of a cell stand beside each other, the quiet one 8 px after the
+first on its baseline, when the table is at least 80 px wider than its
+columns: declared widths, 160 px for a column without one, 44 px each for
+the checkboxes and the "…" menu; hidden columns and dragged widths do not
+count. All rows are then 40 px high, 44 with a `mark`. In a narrower table the
+quiet text stands under the first in rows of 52 px, text top-aligned, the
+checkbox centred. The quiet text is cut first, and the pointer shows both in
+full. With `align: "end"` it stands before the number. Its column gets up to
+160 px of the free room, unless its width is `{ fixed }`; the column with the
+free width gets the rest, so declare its `width` or `wrap` when it holds
+buttons. With a `wrap` column, `tree`, `select={{ mode: "row" }}` or no
+declared width the texts stay under each other. Put at most two facts into a
+cell; a third gets a column of its own.
 
 People move the line between two headings. 13 px around it react, and it turns
 blue under the pointer, with the focus and down the whole table during a drag.
