@@ -26,7 +26,7 @@ import {
 // split, on the phone in the page's own scroll; `nested` a form in a column that another pane scrolls; `drawn` a form
 // that scrolls in a drawing of the whole pane, as in the Assistant's settings; `fill` a text that fills the pane and
 // scrolls by itself; `map` a drawing that fills the pane; `table` a virtual table; `short` a short form with a
-// line at the bottom; `foot` a form with a fixed foot on the phone; `fab` a floating main action; `plain`, `grows`,
+// line at the bottom; `foot` a form with a fixed foot on the phone; `fab` a floating main action; `touch` a workspace for touch with its dock; `plain`, `grows`,
 // `code`, `editor` and `pad` a text longer than the window: a plain field, one that grows, a CodeField, the TextEditor,
 // and the TextEditor in a drawing of the whole pane that scrolls by itself.
 
@@ -44,6 +44,7 @@ export type UnsavedRoomPage =
   | "short"
   | "foot"
   | "fab"
+  | "touch"
   | "plain"
   | "grows"
   | "code"
@@ -165,6 +166,16 @@ const Card = (props: { children: JSX.Element }) => (
       </div>
     </div>
   </Canvas>
+);
+
+const Places = () => (
+  <Pane label="Orte">
+    <Section title="Orte">
+      <Fields from={1} to={12} />
+      <TextField name="Letztes Feld" />
+    </Section>
+    {bar()}
+  </Pane>
 );
 
 const pages: Record<UnsavedRoomPage, () => JSX.Element> = {
@@ -308,15 +319,8 @@ const pages: Record<UnsavedRoomPage, () => JSX.Element> = {
       {bar()}
     </Pane>
   ),
-  fab: () => (
-    <Pane label="Orte">
-      <Section title="Orte">
-        <Fields from={1} to={12} />
-        <TextField name="Letztes Feld" />
-      </Section>
-      {bar()}
-    </Pane>
-  ),
+  fab: () => <Places />,
+  touch: () => <Places />,
   plain: () => (
     <Pane label="Text">
       <Section title="Text">
@@ -411,7 +415,8 @@ render(
     <LocaleProvider locale="de">
       <Workspace
         detail={page === "detail" ? true : undefined}
-        primary={page === "fab" ? { label: "Ort hinzufügen", icon: "plus" } : undefined}
+        touch={page === "touch"}
+        primary={page === "fab" || page === "touch" ? { label: "Ort hinzufügen", icon: "plus" } : undefined}
       >
         <Show when={page} keyed>
           {(name) => pages[name]()}

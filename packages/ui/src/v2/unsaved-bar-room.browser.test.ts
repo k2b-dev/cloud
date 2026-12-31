@@ -198,6 +198,7 @@ const pages = [
   "short",
   "foot",
   "fab",
+  "touch",
   "plain",
   "grows",
   "code",
@@ -224,7 +225,7 @@ for (const width of [1440, 390])
       });
     }, 30_000);
 
-const forms = ["sections", "detail", "columns", "list", "nested", "drawn", "foot", "fab"] as const;
+const forms = ["sections", "detail", "columns", "list", "nested", "drawn", "foot", "fab", "touch"] as const;
 for (const width of [1440, 390])
   for (const name of forms)
     test(`${width} px, ${name}: the field with the focus stands above the bar, by key, press and the first change`, async () => {
