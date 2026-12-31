@@ -25,6 +25,7 @@ import { Button } from "./button";
 import { Check, Field, Input } from "./controls";
 import { DatePicker } from "./date-picker";
 import { type FilterMessages, useFilterMessages } from "./filter-messages";
+import { linkAlone } from "./link-alone";
 import {
   type choiceTree,
   type DateRangeField,
@@ -1049,7 +1050,11 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       <Show when={hasTail()}>
         <div class="k2-fbar-tail" data-slot="end" ref={watchTail}>
           <Show when={search() === undefined && props.variant !== "toolbar" && quick()}>
-            {(chip) => <span class="k2-fbar-quick">{chip()}</span>}
+            {(chip) => (
+              <span class="k2-fbar-quick" data-link-alone={linkAlone(chip(), "things")}>
+                {chip()}
+              </span>
+            )}
           </Show>
           <Show when={!below() && count()}>
             <span class="k2-fbar-results" role="status">
@@ -1159,7 +1164,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
               </span>
             </Show>
             <Show when={search() !== undefined && quick()}>
-              <span class="k2-fbar-shortcut">{quick()}</span>
+              <span class="k2-fbar-shortcut" data-link-alone={linkAlone(quick(), "things")}>
+                {quick()}
+              </span>
             </Show>
             {/* on the phone: the order opens the sheet at its place; the grouping and the display wait in "Ansicht" */}
             <OrderButtons query={props.query} state={props.state} onOpen={(display) => openSheet({ display })} />
@@ -1194,7 +1201,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
             </Show>
           </span>
           <Show when={quick()}>
-            <span class="k2-fbar-shortcut">{quick()}</span>
+            <span class="k2-fbar-shortcut" data-link-alone={linkAlone(quick(), "things")}>
+              {quick()}
+            </span>
           </Show>
           {endControls()}
         </div>

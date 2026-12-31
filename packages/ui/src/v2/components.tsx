@@ -35,6 +35,7 @@ import { type FoldParts, measureSteps, measureTabs, settleTabs } from "./fold-me
 import { HeadScrollsContext } from "./head-scrolls";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
+import { linkAlone } from "./link-alone";
 import { ListGroup } from "./list-group";
 import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
@@ -1940,6 +1941,7 @@ export const Steps = (props: StepsProps) => {
           <li
             class="k2-step"
             data-state={step.state}
+            data-link-alone={step.href === undefined ? undefined : ""}
             aria-current={index() === current() ? "step" : undefined}
             style={custom({ "--k2-step-share": stepShare(step) })}
           >
@@ -2436,7 +2438,13 @@ const RecordHeadBlock = (
           <h1 class="k2-record-title" data-k2-name="" tabindex="-1" title={props.name} data-clamp={props.clampName ? "" : undefined}>
             {props.name}
           </h1>
-          <Show when={props.meta}>{(value) => <span class="k2-ohead-meta">{value()}</span>}</Show>
+          <Show when={props.meta}>
+            {(value) => (
+              <span class="k2-ohead-meta" data-link-alone={linkAlone(value())}>
+                {value()}
+              </span>
+            )}
+          </Show>
         </div>
         <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
         <Show when={props.made.brief()}>
@@ -2462,18 +2470,21 @@ const RecordHeadBlock = (
       <Show when={props.facts?.length}>
         <dl class="k2-ohead-facts">
           <For each={props.facts}>
-            {(fact) => (
-              <div class="k2-ohead-fact" data-lead={fact.lead ? "" : undefined} data-wide-only={fact.wideOnly ? "" : undefined}>
-                <dt>{fact.label}</dt>
-                <dd>
-                  <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
-                  {fact.value}
-                  <Show when={fact.hint}>
-                    <span class="k2-ohead-hint">{fact.hint}</span>
-                  </Show>
-                </dd>
-              </div>
-            )}
+            {(fact) => {
+              const value = resolveChildren(() => fact.value);
+              return (
+                <div class="k2-ohead-fact" data-lead={fact.lead ? "" : undefined} data-wide-only={fact.wideOnly ? "" : undefined}>
+                  <dt>{fact.label}</dt>
+                  <dd data-link-alone={linkAlone(value())}>
+                    <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
+                    {value()}
+                    <Show when={fact.hint}>
+                      <span class="k2-ohead-hint">{fact.hint}</span>
+                    </Show>
+                  </dd>
+                </div>
+              );
+            }}
           </For>
         </dl>
       </Show>
@@ -2560,7 +2571,9 @@ const RecordLine = (props: RecordHeadProps) => {
             >
               {props.name}
             </h1>
-            <span class="k2-record-meta">{meta()}</span>
+            <span class="k2-record-meta" data-link-alone={linkAlone(meta())}>
+              {meta()}
+            </span>
           </div>
         )}
       </Show>
@@ -2582,12 +2595,17 @@ const RecordLine = (props: RecordHeadProps) => {
       <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
       <For each={props.ids}>
         {(id) => (
-          <span class="k2-record-id">
+          <span class="k2-record-id" data-link-alone={id.href === undefined ? undefined : ""}>
             <Show when={id.icon && !id.label}>
               <Icon name={id.icon!} />
             </Show>
             {/* the words in a part of their own, so a short place cuts them with "…" (a flex box alone cuts without) */}
-            <Dynamic component={linkOr(id.href, "span")} class="k2-record-id-text" href={id.href} onNavigate={id.onNavigate}>
+            <Dynamic
+              component={linkOr(id.href, "span")}
+              class={id.href === undefined ? "k2-record-id-text" : "k2-record-id-text k2-link"}
+              href={id.href}
+              onNavigate={id.onNavigate}
+            >
               <Show when={id.label}>{id.label} </Show>
               <Show when={id.label} fallback={id.value}>
                 <b>{id.value}</b>

@@ -15,6 +15,7 @@ import {
   Failed,
   FilterBar,
   Illustration,
+  Inline,
   Notice,
   Pane,
   Progress,
@@ -527,10 +528,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
               <Show when={code.pending}>
                 {(pending) => (
                   <p class="ca-why">
-                    {t().waitsForApproval}{" "}
-                    <a class="ca-link" href={codeAreaHref(reviewAddress(query, pending().id))}>
-                      <span>{t().openApproval}</span>
-                    </a>
+                    {t().waitsForApproval} <Text href={codeAreaHref(reviewAddress(query, pending().id))}>{t().openApproval}</Text>
                   </p>
                 )}
               </Show>
@@ -564,11 +562,11 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
               <h2>{t().lastCall}</h2>
               <Show when={code.lastRun} fallback={<p>{t().noRuns}</p>}>
                 {(last) => (
-                  <a class="ca-link" href={codeAreaHref({ ...query, sec: "code", tab: "runs" })}>
-                    <span>
+                  <Inline>
+                    <Text href={codeAreaHref({ ...query, sec: "code", tab: "runs" })}>
                       {when(last().at)} · {t().runState({ s: last().state })}
-                    </span>
-                  </a>
+                    </Text>
+                  </Inline>
                 )}
               </Show>
             </div>

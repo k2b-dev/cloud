@@ -584,6 +584,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* One rule for every link (look.md, "Content links"). A link has a line, because in a sentence nothing else shows it. A
+   link that stands alone gives it up where a pointer can bring it back: `data-link-alone` is set by the part that holds
+   the place (link-alone.ts), and a link that leads with its mark (a shortcut to a place) is a thing to press. Touch
+   screens and forced colours keep the line, and so does a link whose page is loading. A decoration takes no room, so
+   nothing moves. */
 .k2-ui .k2-link {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--k2-app-text) 60%, var(--k2-surface));
@@ -595,6 +600,14 @@
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-link[href]:hover {
     text-decoration-color: currentColor;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  @media (forced-colors: none) {
+    .k2-ui [data-link-alone] > .k2-link:not(:hover):not(:focus-visible):not([data-nav-loading]),
+    .k2-ui .k2-link:has(> .k2-mk:first-child):not(:hover):not(:focus-visible):not([data-nav-loading]) {
+      text-decoration-line: none;
+    }
   }
 }
 .k2-ui .k2-link[href]:focus-visible {
@@ -636,19 +649,6 @@
     forced-color-adjust: none;
     background: Mark;
     color: MarkText;
-  }
-}
-/* a link that leads with its mark (a shortcut to a place) is a thing to press, not a word in a sentence: its mark
-   says it is a link, so no line runs under it; the line comes with the pointer and the focus */
-.k2-ui .k2-link:has(> .k2-mk:first-child) {
-  text-decoration: none;
-}
-.k2-ui .k2-link:has(> .k2-mk:first-child):focus-visible {
-  text-decoration: underline;
-}
-@media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-link:has(> .k2-mk:first-child):hover {
-    text-decoration: underline;
   }
 }
 
@@ -4441,16 +4441,15 @@
   display: inline;
   max-width: 100%;
 }
-/* Row stretches a separate control over the title. Table puts the control in its first cell.
+/* Row stretches a separate control over the title. Table puts the control in its first cell. The title has no line
+   until the pointer or the focus is on the row, also on a touch screen: the whole row is the target.
    Keep notes, other cells and the strike on completed tasks intact. */
 .k2-ui .k2-row[data-open] {
-  --k2-row-underlined: underline;
-  --k2-row-underline: color-mix(in srgb, currentColor 45%, transparent);
+  --k2-row-underlined: none;
 }
 .k2-ui .k2-row[data-open]:not([data-done]) > .k2-row-l1 > .k2-row-title,
 .k2-ui .k2-cell-line > .k2-row-open {
   text-decoration-line: var(--k2-row-underlined, underline);
-  text-decoration-color: var(--k2-row-underline, currentColor);
   text-underline-offset: 3px;
 }
 /* In a table, in columns and in its phone form, a name stands without a line until the pointer is where a press opens
@@ -4461,6 +4460,15 @@
 .k2-ui .k2-table-phone > .k2-list > .k2-row[data-open],
 .k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row[data-open] {
   --k2-row-underlined: none;
+}
+/* forced colours take the tint of a row under the pointer, so what opens has its line at rest, in tables too */
+@media (forced-colors: active) {
+  .k2-ui .k2-row[data-open],
+  .k2-ui .k2-table tr[data-open],
+  .k2-ui .k2-table-phone > .k2-list > .k2-row[data-open],
+  .k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row[data-open] {
+    --k2-row-underlined: underline;
+  }
 }
 .k2-ui .k2-table .k2-cell-line[data-name],
 .k2-ui .k2-table-phone > .k2-list > .k2-row > .k2-row-l1 > .k2-row-title,
@@ -4474,7 +4482,7 @@
 /* A tree takes focus on the row itself. */
 .k2-ui .k2-row[data-open]:focus-visible,
 .k2-ui .k2-row:has(> .k2-row-open:focus-visible) {
-  --k2-row-underline: currentColor;
+  --k2-row-underlined: underline;
 }
 @media (hover: hover) and (pointer: fine) {
   /* Match the click passed on by Table's openRow. A control in another cell keeps its own target. */
@@ -4483,7 +4491,6 @@
     :has(a:not(.k2-row-open):hover, button:not(.k2-row-open):hover, input:not(.k2-row-open):hover, label:not(.k2-row-open):hover, select:not(.k2-row-open):hover, textarea:not(.k2-row-open):hover, [role="menu"]:not(.k2-row-open):hover, [popover]:not(.k2-row-open):hover, .k2-tree-chev[data-branch]:not(.k2-row-open):hover)
   ) {
     --k2-row-underlined: underline;
-    --k2-row-underline: currentColor;
   }
   .k2-ui :is(.k2-row-end, .k2-row-time, .k2-cell-line, .k2-table td[data-row-menu], .k2-cell-line > .k2-tools, .k2-row-end > .k2-tools)
     > .k2-btn:hover:not(:disabled, [aria-disabled="true"], [data-variant="primary"], [data-variant="ai"]) {
@@ -6454,13 +6461,13 @@
   text-overflow: ellipsis;
   vertical-align: middle;
 }
-.k2-ui .k2-group-label > a {
+.k2-ui .k2-group-label > a:not(.k2-link) {
   color: inherit;
   text-decoration: none;
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-group-toggle:hover .k2-group-label,
-  .k2-ui .k2-group-label > a:hover {
+  .k2-ui .k2-group-label > a:not(.k2-link):hover {
     text-decoration: underline;
     text-underline-offset: 3px;
   }
@@ -16245,9 +16252,6 @@
   text-overflow: ellipsis;
 }
 .k2-ui .k2-record-id-text[href] {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
   outline-offset: -2px;
 }
 .k2-ui .k2-record-id > .k2-btn {
@@ -25288,7 +25292,7 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-.k2-ui .k2-board-foot :is(a, .k2-btn) {
+.k2-ui .k2-board-foot :is(a:not(.k2-link), .k2-btn) {
   color: inherit;
   text-decoration: none;
 }

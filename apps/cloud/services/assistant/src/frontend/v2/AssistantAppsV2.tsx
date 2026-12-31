@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { type Action, Button, Canvas, Empty, Failed, Illustration, Loading, Mark, Pane, VirtualTableBody } from "@k2b/ui/v2";
+import { type Action, Button, Canvas, Empty, Failed, Illustration, Loading, Mark, Pane, Text, VirtualTableBody } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import {
   type CodeListDay,
@@ -315,15 +315,15 @@ export default function AssistantAppsV2(
                             linkedPages
                             pages={() =>
                               namedPages(managed().row).length || remainingPages(managed().row) ? (
-                                <>
+                                <Text>
                                   <For each={namedPages(managed().row)}>
                                     {(page, index) => (
                                       <>
                                         <Show when={index() > 0}>, </Show>
-                                        <a href={page.href} target="_blank" rel="noopener" title={page.title ?? undefined}>
+                                        <Text href={page.href} newTab title={page.title ?? undefined}>
                                           {page.title}
                                           <i class="ti ti-external-link" aria-hidden="true" />
-                                        </a>
+                                        </Text>
                                       </>
                                     )}
                                   </For>
@@ -336,15 +336,15 @@ export default function AssistantAppsV2(
                                           fallback={<span class="cp-muted">{v2().codeMorePages({ count: count() })}</span>}
                                         >
                                           {(href) => (
-                                            <a class="cp-muted" href={href()}>
+                                            <Text muted href={href()}>
                                               {v2().codeMorePages({ count: count() })}
-                                            </a>
+                                            </Text>
                                           )}
                                         </Show>
                                       </>
                                     )}
                                   </Show>
-                                </>
+                                </Text>
                               ) : null
                             }
                           />

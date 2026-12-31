@@ -352,16 +352,13 @@ div.pl-line[data-last] {
   min-width: 0;
   padding: 8px 0;
 }
-.pl-words b {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
 .pl-words > * {
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.pl-words > span {
+/* the name comes first; what follows is quiet */
+.pl-words > span + span {
   color: var(--k2-subtle);
 }
 div.pl-line .pl-words {
@@ -373,13 +370,8 @@ div.pl-line .pl-words > * {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-div.pl-line .pl-words > b {
+div.pl-line .pl-words > :first-child {
   flex: 0 1 auto;
-}
-.pl a.pl-ref {
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--k2-blue) 55%, var(--k2-surface));
-  text-underline-offset: 3px;
 }
 .pl-line-end {
   display: flex;

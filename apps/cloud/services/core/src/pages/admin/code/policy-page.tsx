@@ -1,3 +1,4 @@
+import { Text } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import type { CodePolicyRow, CodePolicyRule } from "../../../code/policy-contracts";
 import { codeAreaHref } from "./area";
@@ -86,11 +87,8 @@ export function PolicyForm(props: { editor: CodePolicyEditor; pausedHref: string
                     <span aria-hidden="true">·</span>
                   </Show>
                   <span>
-                    {t().groupWord}{" "}
-                    <a class="cpo-link" href={codeAreaHref({ sec: "groups", id: rule.groupId })}>
-                      {e.groupName(rule.groupId)}
-                    </a>
-                    : {t().value({ value: rule.value })}
+                    {t().groupWord} <Text href={codeAreaHref({ sec: "groups", id: rule.groupId })}>{e.groupName(rule.groupId)}</Text>:{" "}
+                    {t().value({ value: rule.value })}
                   </span>
                 </>
               )}
@@ -132,11 +130,8 @@ export function PolicyForm(props: { editor: CodePolicyEditor; pausedHref: string
             </For>
           </fieldset>
           <p class="cpo-note">
-            {t().presetsNote}{" "}
-            <a class="cpo-link" href={codeAreaHref({ sec: "groups" })}>
-              {t().groups}
-            </a>
-            .<Show when={e.draft().preset !== e.baseline().preset}> {t().before({ value: e.presetLabel(e.baseline().preset) })}</Show>
+            {t().presetsNote} <Text href={codeAreaHref({ sec: "groups" })}>{t().groups}</Text>.
+            <Show when={e.draft().preset !== e.baseline().preset}> {t().before({ value: e.presetLabel(e.baseline().preset) })}</Show>
           </p>
         </section>
       </Show>

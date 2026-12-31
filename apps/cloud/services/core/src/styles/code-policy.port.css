@@ -34,10 +34,6 @@
 .cpo-muted {
   color: var(--k2-n500);
 }
-.cpo-link {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
 
 /* ── the page: the policy scrolls in its column ── */
 .cpo-main {

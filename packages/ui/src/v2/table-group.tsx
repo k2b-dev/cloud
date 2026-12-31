@@ -1,5 +1,6 @@
-import { createEffect, createMemo, createSignal, createUniqueId, type JSX, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, type JSX, onCleanup, children as resolveChildren, Show } from "solid-js";
 import { ActionButton } from "./button";
+import { linkAlone } from "./link-alone";
 import { Icon } from "./marks";
 import { controlsOf, nameOf, uniqueName } from "./row-focus";
 import type { Action } from "./types";
@@ -130,6 +131,7 @@ export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<type
     }
     return props.group.head();
   });
+  const words = resolveChildren(head);
   const plain = () => typeof head() === "string" || typeof head() === "number";
   const collapsed = () => props.folds.collapsed(props.group);
   const summary = () => props.group.meta !== props.group.count && props.group.meta;
@@ -157,8 +159,8 @@ export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<type
         </button>
       </Show>
       <Show when={!plain() || !props.folds.folding()}>
-        <span class="k2-group-label" id={id} ref={label}>
-          {head()}
+        <span class="k2-group-label" id={id} ref={label} data-link-alone={linkAlone(words())}>
+          {words()}
         </span>
       </Show>
       <Show when={props.group.count}>
