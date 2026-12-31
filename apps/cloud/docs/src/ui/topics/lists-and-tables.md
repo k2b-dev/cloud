@@ -458,7 +458,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - The table adds up the widths you declare. A column without a `width` counts 160 px, the checkboxes 44 px and the "…" menu 44 px. Hidden columns and widths that people dragged do not count.
 - Where the room ends, the second text is cut first. The pointer then shows both texts in full.
 - With `align: "end"` the second text stands before the first, so the numbers still end at one edge.
-- A column with two texts gets up to 160 px of the free room, unless its width is `{ fixed }`.
+- A column with two texts gets up to 160 px of the free room, unless its width is `{ fixed }`. The column with the free width gets the rest. If it holds buttons, declare the `width` they need, or `wrap`, so they stay in reach.
 - Put at most two facts into a cell. Give a third one, such as the time of the last run, a column of its own.
 - The texts always stand under each other in a table with a `wrap` column, with no declared `width`, with `tree` or with `select={{ mode: "row" }}`. The phone rows keep their form too.
 

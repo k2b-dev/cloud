@@ -1206,10 +1206,11 @@ count. All rows are then 40 px high, 44 with a `mark`. In a narrower table the
 quiet text stands under the first in rows of 52 px, text top-aligned, the
 checkbox centred. The quiet text is cut first, and the pointer shows both in
 full. With `align: "end"` it stands before the number. Its column gets up to
-160 px of the free room, unless its width is `{ fixed }`. With a `wrap`
-column, `tree`, `select={{ mode: "row" }}` or no declared width the texts
-stay under each other. Put at most two facts into a cell; a third gets a
-column of its own.
+160 px of the free room, unless its width is `{ fixed }`; the column with the
+free width gets the rest, so declare its `width` or `wrap` when it holds
+buttons. With a `wrap` column, `tree`, `select={{ mode: "row" }}` or no
+declared width the texts stay under each other. Put at most two facts into a
+cell; a third gets a column of its own.
 
 People move the line between two headings. 13 px around it react, and it turns
 blue under the pointer, with the focus and down the whole table during a drag.
