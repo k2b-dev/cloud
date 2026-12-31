@@ -114,7 +114,24 @@ const wheel = async (page: Page, by: number) => {
   await settled(page);
   const before = (await look(page)).offset;
   await page.mouse.wheel(0, by);
-  await page.waitForFunction((from) => document.querySelector(".k2-pane > .k2-scroll")!.scrollTop !== from, before);
+  // WebKit rolls on over many frames after one turn of the wheel: the list has to move, and then to stand for ten frames
+  await page.evaluate(
+    (from) =>
+      new Promise<void>((done) => {
+        const scroll = document.querySelector(".k2-pane > .k2-scroll")!;
+        let last = scroll.scrollTop;
+        let still = 0;
+        const frame = () => {
+          const at = scroll.scrollTop;
+          still = at === last && Math.round(at) !== from ? still + 1 : 0;
+          last = at;
+          if (still >= 10) done();
+          else requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }),
+    before,
+  );
   await settled(page);
 };
 const press = async (page: Page, name: string | RegExp, how: "mouse" | "finger" | "keyboard" = "mouse") => {
