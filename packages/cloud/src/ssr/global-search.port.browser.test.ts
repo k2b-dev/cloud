@@ -472,6 +472,96 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 30_000);
 
+  for (const view of [desktop, phone])
+    test(`a preview's date fields open their calendar inside the dialog and keep half an entry across hits (${view.width}px)`, async () => {
+      const { page, close } = await open(view, "q=rechnung%202026-118");
+      try {
+        const id = "3446bb69-4a2c-4a96-b238-9fb54ef61387";
+        const form = {
+          kind: "Form",
+          id: "rent",
+          title: "Rad ausleihen",
+          fields: [
+            { kind: "date", name: "day", label: "Miettag", min: "2026-12-01", max: "2026-12-31" },
+            { kind: "datetime", name: "pickup", label: "Abholung" },
+          ],
+          submit: "Ausleihen",
+          then: { action: "bikes.action.rent" },
+        };
+        const levels: (string | undefined)[] = [];
+        await page.route("**/api/search/preview?*", (route) => {
+          if (new URL(route.request().url()).searchParams.get("id") !== "message1") return route.continue();
+          levels.push(route.request().headers()["x-cloud-view-level"]);
+          return route.fulfill({ json: { formId: id, view: { version: 1, blocks: [form] } } });
+        });
+        const endpoint = "**/api/capabilities/v1/forms";
+        await page.route(endpoint, (route) => route.fulfill({ json: { status: "invalid", errors: { day: "too_small" } } }));
+        await page.reload();
+        await waitForRows(page, 6);
+        const press = (target: Locator) => (view.touch ? target.tap() : target.click());
+        // on the phone the preview is a second step
+        const visit = async (row: number) => {
+          if (view.touch && (await port(page).locator(".gs-list").isHidden()))
+            await press(port(page).getByRole("button", { name: "Zurück zu Ergebnissen" }));
+          await press(rows(page).nth(row));
+        };
+        if (view.touch) await visit(0);
+        const shown = port(page).locator(".cloud-blocks__form");
+        const day = shown.getByRole("textbox", { name: "Miettag" });
+        const pickup = shown.getByRole("group", { name: "Abholung" });
+        await day.waitFor();
+        await shoot(page, `form-dates-empty-${view.width}`);
+        // the page says that it draws date fields, or Core would send it the form as text
+        expect(new Set(levels)).toEqual(new Set(["3"]));
+
+        const calendar = page.locator(".k2-dpop");
+        await press(shown.locator('[data-field="day"]').getByRole("button", { name: "Kalender öffnen" }));
+        await calendar.waitFor();
+        await settled(page);
+        const box = (await calendar.boundingBox())!;
+        expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height).toBeTrue();
+        await shoot(page, `form-dates-calendar-${view.width}`);
+        await press(calendar.locator('[data-value="2026-12-04"]'));
+        await calendar.waitFor({ state: "detached" });
+        expect(await day.inputValue()).toBe("04.12.2026");
+        // Escape closes the open calendar alone: neither the search nor a question about the entry
+        await press(shown.locator('[data-field="day"]').getByRole("button", { name: "Kalender öffnen" }));
+        await calendar.waitFor();
+        await page.keyboard.press("Escape");
+        await calendar.waitFor({ state: "detached" });
+        await day.waitFor();
+        expect(await page.getByRole("button", { name: "Verwerfen", exact: true }).count()).toBe(0);
+
+        // a time without its day is kept as it stands while another hit is shown
+        await pickup.getByRole("textbox", { name: "Uhrzeit" }).fill("9:30");
+        await visit(1);
+        await shown.waitFor({ state: "detached" });
+        await visit(0);
+        await day.waitFor();
+        expect(await day.inputValue()).toBe("04.12.2026");
+        expect(await pickup.getByRole("textbox", { name: "Uhrzeit" }).inputValue()).toBe("09:30");
+        const send = shown.getByRole("button", { name: "Ausleihen" });
+        await press(send);
+        await shown.getByText("Bitte auch einen Tag eingeben.").waitFor();
+        await pickup.getByRole("textbox", { name: "Tag" }).fill("05.12.2026");
+        await pickup.getByRole("textbox", { name: "Tag" }).press("Tab");
+        await shoot(page, `form-dates-filled-${view.width}`);
+        const submitted = page.waitForRequest(endpoint);
+        await press(send);
+        expect((await submitted).postDataJSON()).toEqual({ id, values: { day: "2026-12-04", pickup: "2026-12-05T08:30:00.000Z" } });
+        // Core's own check has the last word, and everything entered stays
+        await shown.getByText("01.12.2026 oder später eingeben.").waitFor();
+        expect(await day.inputValue()).toBe("04.12.2026");
+        expect(await pickup.getByRole("textbox", { name: "Uhrzeit" }).inputValue()).toBe("09:30");
+        await day.fill("02.01.2027");
+        await day.press("Tab");
+        await shown.getByText("31.12.2026 oder früher eingeben.").waitFor();
+        await shoot(page, `form-dates-error-${view.width}`);
+      } finally {
+        await close();
+      }
+    }, 30_000);
+
   test("a hit keeps what became of its form's entry while the person looks at another hit", async () => {
     const { page, close } = await open(desktop, "q=rechnung%202026-118");
     try {

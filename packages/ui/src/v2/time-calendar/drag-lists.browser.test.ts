@@ -303,11 +303,7 @@ test.skipIf(browserName === "webkit")(
       const touch = await fingers(page);
       // It holds still first, and then goes to the day.
       const share = (at: number) => Math.min(1, Math.max(0, (at - 0.6) / 0.3));
-      await touch(
-        (at) => [{ x: from.x + (to.x - from.x) * share(at), y: from.y + (to.y - from.y) * share(at) }],
-        1500,
-        async () => {},
-      );
+      await touch((at) => [{ x: from.x + (to.x - from.x) * share(at), y: from.y + (to.y - from.y) * share(at) }], 1500);
       await nextFrames(page);
       expect(await changes(page)).toEqual(told);
       expect(await daysOf(page, where)).toEqual([NEW]);

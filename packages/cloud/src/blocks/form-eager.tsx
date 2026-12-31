@@ -2,11 +2,12 @@
 import type { ComponentProps } from "solid-js";
 import { drawingKey } from "../ai/chat/chart-handoff";
 import { FormBlock as Form } from "./FormBlock";
+import { FormDateField } from "./FormDateField";
 import { ServerDrawing } from "./on-demand";
 
-export const FormBlock = (props: ComponentProps<typeof Form>) => (
+export const FormBlock = (props: Omit<ComponentProps<typeof Form>, "dateField">) => (
   <ServerDrawing name={drawingKey("Form", props.block)}>
-    <Form {...props} />
+    <Form {...props} dateField={FormDateField} />
   </ServerDrawing>
 );
 

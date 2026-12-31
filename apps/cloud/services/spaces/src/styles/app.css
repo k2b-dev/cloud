@@ -114,7 +114,7 @@
 .k2b-ui .spaces-pwa-space__row[data-done] .spaces-pwa__check i { color: var(--k2b-success-text); }
 .spaces-pwa-space__blocked { color: var(--k2b-warning-text); }
 .spaces-pwa-space__people { display: inline-flex; align-items: center; }
-.spaces-pwa-space__people > * + * { margin-left: -.375rem; }
+.spaces-pwa-space__people > :where(:not(:first-child)) { margin-left: -.375rem; }
 .spaces-pwa-space__more-people { margin-left: .25rem; color: var(--k2b-text-muted); font-size: .8125rem; }
 .spaces-pwa-space__more { display: flex; min-height: 2.75rem; align-items: center; gap: .5rem; padding-left: 2.75rem; }
 .spaces-pwa-space__state { display: flex; flex: 1 0 auto; flex-direction: column; }
@@ -175,7 +175,7 @@
 .spaces-pwa-task__link { padding: 0; border: 0; background: none; color: var(--k2b-text); font: inherit; font-weight: 500; text-decoration: underline; text-decoration-color: var(--ui-app-accent-border, currentColor); text-underline-offset: 3px; cursor: pointer; }
 .spaces-pwa-task__title-actions { display: flex; justify-content: flex-end; gap: .5rem; }
 .spaces-pwa-task__avatars { display: inline-flex; }
-.spaces-pwa-task__avatars > * + * { margin-left: -.375rem; }
+.spaces-pwa-task__avatars > :where(:not(:first-child)) { margin-left: -.375rem; }
 .spaces-pwa-task__section { display: flex; flex-direction: column; gap: .375rem; padding-left: 3.25rem; }
 .spaces-pwa-task__section h4 { display: flex; min-height: 1.5rem; align-items: center; gap: .5rem; margin: 0; font-size: 1rem; font-weight: 600; }
 .spaces-pwa-task__aside { display: inline-flex; align-items: center; gap: .375rem; margin-left: auto; color: var(--k2b-text-muted); font-size: .875rem; font-weight: 400; font-variant-numeric: tabular-nums; }

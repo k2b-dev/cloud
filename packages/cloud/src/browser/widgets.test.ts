@@ -27,11 +27,14 @@ test("the browser sends entry settings with POST and retains GET keys and sizes"
       method: "POST",
       body: JSON.stringify({ widgets: requests }),
       signal,
-      headers: { accept: "application/x-ndjson", "x-cloud-locale": "de-CH", "content-type": "application/json" },
+      headers: { accept: "application/x-ndjson", "x-cloud-locale": "de-CH", "content-type": "application/json", "x-cloud-view-level": "3" },
     });
     await streamWidgets({ ...options, keys: ["spaces/today"], sizes: { "spaces/today": "medium" } });
     expect(calls[1]?.url).toBe("/api/widgets/v1?widget=spaces%2Ftoday%40medium");
-    expect(calls[1]?.init).toEqual({ signal, headers: { accept: "application/x-ndjson", "x-cloud-locale": "de-CH" } });
+    expect(calls[1]?.init).toEqual({
+      signal,
+      headers: { accept: "application/x-ndjson", "x-cloud-locale": "de-CH", "x-cloud-view-level": "3" },
+    });
     expect(lines).toHaveLength(4);
   } finally {
     globalThis.fetch = originalFetch;

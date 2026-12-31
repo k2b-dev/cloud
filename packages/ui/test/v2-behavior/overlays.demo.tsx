@@ -1,5 +1,6 @@
 import { createSignal, For } from "solid-js";
-import { useDialog, useMenu, usePopover } from "../../src/v2/behavior/overlays";
+import { useDialog, useMenu } from "../../src/v2/behavior/overlays";
+import { usePopover } from "../../src/v2/behavior/popover";
 
 const actionLabels: Record<string, string> = { read: "Als gelesen markiert", archive: "Archiviert", delete: "Gelöscht" };
 const menuItems = [
