@@ -181,7 +181,7 @@ suite("Spaces reactions", () => {
       const item = (await read.json()) as SpaceItem;
       expect(item.reactions?.[0]).toMatchObject({ count: 5, own: false });
       expect(item.reactions?.[0]?.people.map((p) => p.id)).toEqual(f.users.slice(0, 3).map((u) => u.id));
-      expect((await reactions.listForItem(f.itemId, { kind: "user", id: f.users[5]!.id }))[0]).toEqual(item.reactions?.[0]);
+      expect((await reactions.listForItem(f.itemId, { kind: "user", id: f.users[5]!.id, locale: "en" }))[0]).toEqual(item.reactions?.[0]);
       const own = await summary(await first.call(path, "PUT"));
       expect(own.reactions[0]?.people.map((p) => p.id)).toEqual(f.users.slice(1, 4).map((u) => u.id));
       expect(own.reactions[0]?.people.some((p) => p.id === first.id)).toBe(false);
@@ -222,12 +222,18 @@ suite("Spaces reactions", () => {
       await sql`UPDATE spaces.item_reactions SET created_at = '2026-10-02T08:00:00Z' WHERE item_id = ${f.itemId} AND emoji = '❤️'`;
       await summary(await f.users[1]!.call(a, "PUT"));
       await sql`UPDATE spaces.item_reactions SET created_at = '2026-10-03T08:00:00Z' WHERE item_id = ${f.itemId} AND service_account_id IN (SELECT id FROM auth.service_accounts WHERE delegated_user_id = ${f.users[1]!.id}::uuid) AND emoji = '👍'`;
-      expect((await reactions.listForItem(f.itemId, { kind: "user", id: f.users[0]!.id })).map((r) => r.emoji)).toEqual(["👍", "❤️"]);
+      expect((await reactions.listForItem(f.itemId, { kind: "user", id: f.users[0]!.id, locale: "en" })).map((r) => r.emoji)).toEqual([
+        "👍",
+        "❤️",
+      ]);
       expect((await summary(await f.users[0]!.call(a, "DELETE"))).reactions.map((r) => r.emoji)).toEqual(["❤️", "👍"]);
       await summary(await f.users[1]!.call(b, "DELETE"));
       await summary(await f.users[1]!.call(b, "PUT"));
       await sql`UPDATE spaces.item_reactions SET created_at = '2026-10-04T08:00:00Z' WHERE item_id = ${f.itemId} AND emoji = '❤️'`;
-      expect((await reactions.listForItem(f.itemId, { kind: "user", id: f.users[0]!.id })).map((r) => r.emoji)).toEqual(["👍", "❤️"]);
+      expect((await reactions.listForItem(f.itemId, { kind: "user", id: f.users[0]!.id, locale: "en" })).map((r) => r.emoji)).toEqual([
+        "👍",
+        "❤️",
+      ]);
     }));
 
   test.each(["user", "service_account"] as const)("a waiting %s add orders emoji after the lock holder's reaction", (kind) =>
@@ -239,7 +245,7 @@ suite("Spaces reactions", () => {
           const [item] = await tx<{ pid: number }[]>`
             SELECT pg_backend_pid() AS pid FROM spaces.items WHERE id = ${f.itemId} FOR NO KEY UPDATE
           `;
-          pendingAdd = reactions.add({ itemId: f.itemId, spaceId: f.spaceId, emoji: "👍", actor, reader: actor });
+          pendingAdd = reactions.add({ itemId: f.itemId, spaceId: f.spaceId, emoji: "👍", actor, reader: { ...actor, locale: "en" } });
           const deadline = Date.now() + 5_000;
           while (true) {
             const [row] = await sql<{ blocked: boolean }[]>`
@@ -282,7 +288,7 @@ suite("Spaces reactions", () => {
       const responses = await Promise.all(emojiSet.map((emoji) => f.users[0]!.call(reactionPath(f.itemPath, emoji), "PUT")));
       expect(responses.filter((r) => r.status === 200)).toHaveLength(20);
       expect(responses.filter((r) => r.status === 409)).toHaveLength(10);
-      expect(await reactions.listForItem(f.itemId, { kind: "user", id: f.users[0]!.id })).toHaveLength(20);
+      expect(await reactions.listForItem(f.itemId, { kind: "user", id: f.users[0]!.id, locale: "en" })).toHaveLength(20);
     }));
 
   test("an intent authorized for another Space finds no item", () =>
@@ -296,10 +302,10 @@ suite("Spaces reactions", () => {
             spaceId: otherSpaceId,
             emoji: "👍",
             actor: { kind: "user", id: f.users[0]!.id },
-            reader: { kind: "user", id: f.users[0]!.id },
+            reader: { kind: "user", id: f.users[0]!.id, locale: "en" },
           }),
         ).toMatchObject({ ok: false, error: { status: 404 } });
-      expect(await reactions.listForItem(f.itemId, { kind: "user", id: f.users[0]!.id })).toEqual([]);
+      expect(await reactions.listForItem(f.itemId, { kind: "user", id: f.users[0]!.id, locale: "en" })).toEqual([]);
     }));
 
   test("invalid emoji are 400, empty route segments are missing, service also validates", () =>
@@ -317,7 +323,7 @@ suite("Spaces reactions", () => {
               spaceId: f.spaceId,
               emoji,
               actor: { kind: "user", id: f.users[0]!.id },
-              reader: { kind: "user", id: f.users[0]!.id },
+              reader: { kind: "user", id: f.users[0]!.id, locale: "en" },
             }),
           ).toMatchObject({
             ok: false,
@@ -363,7 +369,7 @@ suite("Spaces reactions", () => {
           spaceId: f.spaceId,
           emoji: "👍",
           actor: { kind: "user", id: f.users[0]!.id },
-          reader: { kind: "user", id: f.users[0]!.id },
+          reader: { kind: "user", id: f.users[0]!.id, locale: "en" },
         }),
       ).toMatchObject({
         ok: false,

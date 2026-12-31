@@ -36,8 +36,8 @@ suite("Spaces comment pagination", () => {
         VALUES (${newShortId()}, ${space!.id}::uuid, ${column!.id}::uuid, 'Review policy', 1024)
         RETURNING id
       `;
-      const self = { kind: "user" as const, id: user!.id };
-      const other = { kind: "user" as const, id: otherUser!.id };
+      const self = { kind: "user" as const, id: user!.id, locale: "en" };
+      const other = { kind: "user" as const, id: otherUser!.id, locale: "en" };
       const input = {
         requestId: crypto.randomUUID(),
         itemId: item!.id,
@@ -134,12 +134,12 @@ suite("Spaces comment pagination", () => {
         FROM unnest(${commentShortIds}::text[]) WITH ORDINALITY AS generated(short_id, entry)
       `;
 
-      const first = await list({ itemId: item!.id, pagination: { page: 1, perPage: 20 } });
+      const first = await list({ itemId: item!.id, reader: null, pagination: { page: 1, perPage: 20 } });
       expect(first.total).toBe(55);
       expect(first.hasNext).toBe(true);
       expect(first.items.map((entry) => entry.content)).toEqual(Array.from({ length: 20 }, (_, index) => `Comment ${index + 36}`));
 
-      const last = await list({ itemId: item!.id, pagination: { page: 3, perPage: 20 } });
+      const last = await list({ itemId: item!.id, reader: null, pagination: { page: 3, perPage: 20 } });
       expect(last.hasNext).toBe(false);
       expect(last.items.map((entry) => entry.content)).toEqual(Array.from({ length: 15 }, (_, index) => `Comment ${index + 1}`));
 
@@ -181,9 +181,9 @@ suite("Spaces comment pagination", () => {
           (${newShortId()}, ${item!.id}::uuid, ${secondOccurrence}::timestamptz, NULL, 'Second occurrence')
       `;
 
-      const series = await list({ itemId: item!.id });
+      const series = await list({ itemId: item!.id, reader: null });
       expect(series.total).toBe(55);
-      const occurrence = await list({ itemId: item!.id, recurrenceId: firstOccurrence });
+      const occurrence = await list({ itemId: item!.id, reader: null, recurrenceId: firstOccurrence });
       expect(occurrence.items.map((entry) => [entry.content, entry.recurrenceId])).toEqual([["First occurrence", firstOccurrence]]);
 
       const [override] = await sql<{ id: string }[]>`
@@ -218,7 +218,7 @@ suite("Spaces comment pagination", () => {
       `;
       expect(shiftedOverride?.recurrence_id.toISOString()).toBe("2026-07-17T10:00:00.000Z");
       expect(shiftedOverride?.starts_at.toISOString()).toBe("2026-07-17T11:00:00.000Z");
-      const shiftedOccurrence = await list({ itemId: item!.id, recurrenceId: "2026-07-17T10:00:00.000Z" });
+      const shiftedOccurrence = await list({ itemId: item!.id, reader: null, recurrenceId: "2026-07-17T10:00:00.000Z" });
       expect(shiftedOccurrence.items.map((entry) => entry.content)).toEqual(["First occurrence"]);
 
       const splitRecurrenceId = "2026-07-18T10:00:00.000Z";
@@ -264,9 +264,9 @@ suite("Spaces comment pagination", () => {
       expect(movedOverride?.recurring_event_id).toBe(split.data.id);
       expect(movedOverride?.recurrence_id.toISOString()).toBe("2026-07-18T12:00:00.000Z");
       expect(movedOverride?.starts_at.toISOString()).toBe("2026-07-18T15:00:00.000Z");
-      const movedComment = await list({ itemId: split.data.id, recurrenceId: "2026-07-18T12:00:00.000Z" });
+      const movedComment = await list({ itemId: split.data.id, reader: null, recurrenceId: "2026-07-18T12:00:00.000Z" });
       expect(movedComment.items.map((entry) => entry.content)).toEqual(["Second occurrence"]);
-      expect((await list({ itemId: item!.id, recurrenceId: splitRecurrenceId })).total).toBe(0);
+      expect((await list({ itemId: item!.id, reader: null, recurrenceId: splitRecurrenceId })).total).toBe(0);
       const [splitReference] = await sql<{ count: number }[]>`
         SELECT COUNT(*)::int AS count
         FROM spaces.item_resource_refs
@@ -302,7 +302,9 @@ suite("Spaces comment pagination", () => {
           AND recurrence_rrule IS NOT NULL
       `;
       expect(seriesAfter?.count).toBe(seriesBefore?.count);
-      expect((await list({ itemId: split.data.id, recurrenceId: "2026-07-18T14:00:00.000Z" })).items[0]?.content).toBe("Second occurrence");
+      expect((await list({ itemId: split.data.id, reader: null, recurrenceId: "2026-07-18T14:00:00.000Z" })).items[0]?.content).toBe(
+        "Second occurrence",
+      );
     } finally {
       await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
     }

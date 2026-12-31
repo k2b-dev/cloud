@@ -329,7 +329,8 @@ const requireItemUuid = async <L extends SpaceMinimum>(
   required: L,
   options: { in?: string; viewer?: SpaceReader } = { in: context.target?.id },
 ) => {
-  const item = await spacesService.item.get({ id: internalId, viewer: options.viewer });
+  const { viewer } = options;
+  const item = await spacesService.item.get({ id: internalId, ...(viewer ? { viewer } : { locale: context.locale }) });
   if (!item) return capabilityFail(context, err.notFound("Item"), "itemNotFound");
   const access = await requireSpaceUuid(item.spaceId, context, required);
   const inSpace = options.in ?? context.target?.id;
@@ -829,9 +830,9 @@ const runItemReferenceFind = async (input: z.infer<typeof ItemResourceReferenceF
     limit: input.limit + 1,
   });
   const truncated = itemIds.length > input.limit;
-  const items = (await Promise.all(itemIds.slice(0, input.limit).map((id) => spacesService.item.get({ id })))).filter(
-    (item): item is SpaceItem => item !== null,
-  );
+  const items = (
+    await Promise.all(itemIds.slice(0, input.limit).map((id) => spacesService.item.get({ id, locale: context.locale })))
+  ).filter((item): item is SpaceItem => item !== null);
   const [publicItems, publicSpaces] = await Promise.all([
     spacesPublicResources.projectItems(items),
     spacesPublicResources.projectSpaces(spaces.items),
@@ -1518,6 +1519,7 @@ const runItemTagsSet = async (input: z.infer<typeof ItemTagsSetInputSchema>, con
       await authorizedSpace.updateItem(resolved.data.proof, {
         id: resolved.data.internalId,
         data: { tagIds },
+        locale: context.locale,
         actor: spaceActivityActor(context),
         access: context.authority,
       }),
@@ -1867,6 +1869,7 @@ const runTaskUpdate = async (input: z.infer<typeof TaskUpdateInputSchema>, conte
         id: resolved.data.internalId,
         access: context.authority,
         data: { ...data, ...(data.tagIds ? { tagIds } : {}) },
+        locale: context.locale,
         actor: spaceActivityActor(context),
       }),
       (item) => itemUpdateSummary(resolved.data.item, item, input, context),
@@ -1888,6 +1891,7 @@ const runTaskSetCompleted = async (input: z.infer<typeof TaskSetCompletedInputSc
         commit: input.commit,
         claimId: input.claimId,
         force: input.force,
+        locale: context.locale,
         actor: spaceActivityActor(context),
       }),
       (item) =>
@@ -2135,6 +2139,7 @@ const runEventUpdate = async (input: z.infer<typeof EventUpdateInputSchema>, con
         id: resolved.data.internalId,
         access: context.authority,
         data: { ...data, ...(data.tagIds ? { tagIds } : {}) },
+        locale: context.locale,
         actor: spaceActivityActor(context),
       }),
       (item) => itemUpdateSummary(resolved.data.item, item, input, context),
@@ -2166,8 +2171,13 @@ const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, conte
       // One event goes by its own title, which a changed one may have; read it before it is gone.
       const ownTitle =
         item.recurrence && input.occurrence.scope === "this"
-          ? (await spacesService.item.getRecurringOverride({ recurringEventId: internalId, recurrenceId: input.occurrence.recurrenceId }))
-              ?.title
+          ? (
+              await spacesService.item.getRecurringOverride({
+                recurringEventId: internalId,
+                recurrenceId: input.occurrence.recurrenceId,
+                locale: context.locale,
+              })
+            )?.title
           : undefined;
       const result = await authorizedSpace.removeRecurrence(proof, { id: seriesId, data: input.occurrence, ...change });
       if (!result.ok) return mutationError(result, context);
@@ -2208,7 +2218,11 @@ const reviewItemDelete = async (
   // The date a person sees: a changed event shows its own time, not the one it had in the series.
   const own =
     item.recurrence && occurrence
-      ? await spacesService.item.getRecurringOverride({ recurringEventId: internalId, recurrenceId: occurrence.recurrenceId })
+      ? await spacesService.item.getRecurringOverride({
+          recurringEventId: internalId,
+          recurrenceId: occurrence.recurrenceId,
+          locale: context.locale,
+        })
       : item;
   const startsAt = own?.startsAt ?? occurrence?.recurrenceId ?? item.startsAt!;
   const dateConfig = await capabilityDateConfig(context);

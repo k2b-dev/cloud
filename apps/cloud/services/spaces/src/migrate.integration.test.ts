@@ -208,7 +208,7 @@ databaseSuite()("Spaces startup migration", () => {
       VALUES (${item!.id}::uuid, '👍', ${accountId}::uuid, clock_timestamp())
       ON CONFLICT (item_id, emoji, service_account_id) WHERE service_account_id IS NOT NULL DO NOTHING`;
     await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
-    const reader = { kind: "user" as const, id: crypto.randomUUID() };
+    const reader = { kind: "user" as const, id: crypto.randomUUID(), locale: "en" };
     expect((await comments.list({ itemId: item!.id, reader })).items.map((comment) => comment.userName)).toEqual(["Night export"]);
     expect(await reactions.listForItem(item!.id, reader)).toMatchObject([
       { emoji: "👍", count: 1, own: false, people: [{ displayName: "Night export" }] },

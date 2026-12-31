@@ -71,7 +71,7 @@ suite("overview reads across the reachable Spaces", () => {
   // The resolution adds one statement to a read on its own and one to the page, whose reads all filter by it. The
   // sidebar is one bounded statement over the resolved ids, plus its "My work" count when the page has none.
   test("pin the statements per overview path", async () => {
-    const self = { kind: "user" as const, id: reader };
+    const self = { kind: "user" as const, id: reader, locale: "en" };
     const subject = { type: "user" as const, userId: reader };
     const meter = await meterSql();
     try {
@@ -82,14 +82,14 @@ suite("overview reads across the reachable Spaces", () => {
       for (const view of views) expect(await count(() => loadOverviewWork({ reader: self, view, dateConfig }))).toBe(4);
       expect(await count(() => loadOverviewCounts({ reader: self, dateConfig }))).toBe(2);
       expect(await count(() => loadSpacesSidebar({ reader: self, dateConfig }))).toBe(3);
-      expect(await count(() => activity.list({ subject, limit: 30 }))).toBe(3);
+      expect(await count(() => activity.list({ subject, locale: "en", limit: 30 }))).toBe(3);
       // The overview page as it runs: one resolution shared by work with its day, sidebar and activity.
       const page = async () => {
         const spaceIds = await listReachableSpaceIds(subject);
         const work = await loadOverviewWork({ reader: self, view: "mine", dateConfig, day: { now: NOW }, spaceIds });
         await Promise.all([
           loadSpacesSidebar({ reader: self, dateConfig, spaceIds, myWorkCount: work.counts.mine }),
-          activity.list({ subject, limit: 30, spaceIds }),
+          activity.list({ subject, locale: "en", limit: 30, spaceIds }),
         ]);
       };
       // The resolution 1, the work 3 (counts with the day, my work, writable Spaces: a row's status, people, claim, place
@@ -101,7 +101,7 @@ suite("overview reads across the reachable Spaces", () => {
   });
 
   test("keep to direct and nested group grants, skip private and `none` Spaces, and empty on revocation", async () => {
-    const self = { kind: "user" as const, id: reader };
+    const self = { kind: "user" as const, id: reader, locale: "en" };
     const subject = { type: "user" as const, userId: reader };
     expect(await listReachableSpaceIds(subject)).toHaveLength(2);
     expect(await listReachableSpaceIds(subject)).toContain(direct.id);
@@ -120,7 +120,7 @@ suite("overview reads across the reachable Spaces", () => {
       ["Group", 2],
     ]);
     expect(sidebar.myWorkCount).toBe(4);
-    expect((await activity.list({ subject })).items.map((event) => event.space.name).sort()).toEqual(["Direct", "Group"]);
+    expect((await activity.list({ subject, locale: "en" })).items.map((event) => event.space.name).sort()).toEqual(["Direct", "Group"]);
 
     await sql`DELETE FROM auth.access WHERE id = ${direct.accessId}::uuid`;
     await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${reader}::uuid`;
@@ -128,15 +128,19 @@ suite("overview reads across the reachable Spaces", () => {
     expect(await loadOverviewCounts({ reader: self, dateConfig })).toEqual({ mine: 0, today: 0, upcoming: 0 });
     for (const view of views) expect((await loadOverviewWork({ reader: self, view, dateConfig })).items).toEqual([]);
     expect(await loadSpacesSidebar({ reader: self, dateConfig })).toMatchObject({ spaces: [], myWorkCount: 0 });
-    expect((await activity.list({ subject })).items).toEqual([]);
+    expect((await activity.list({ subject, locale: "en" })).items).toEqual([]);
   });
 
   test("a person without Spaces reads zero and empty lists", async () => {
-    expect(await loadOverviewCounts({ reader: { kind: "user", id: nobody }, dateConfig })).toEqual({ mine: 0, today: 0, upcoming: 0 });
+    expect(await loadOverviewCounts({ reader: { kind: "user", id: nobody, locale: "en" }, dateConfig })).toEqual({
+      mine: 0,
+      today: 0,
+      upcoming: 0,
+    });
     for (const view of views)
-      expect((await loadOverviewWork({ reader: { kind: "user", id: nobody }, view, dateConfig })).items).toEqual([]);
+      expect((await loadOverviewWork({ reader: { kind: "user", id: nobody, locale: "en" }, view, dateConfig })).items).toEqual([]);
     expect(await loadSpacesSidebar({ reader: { kind: "user", id: nobody }, dateConfig })).toMatchObject({ spaces: [], myWorkCount: 0 });
-    expect((await activity.list({ subject: { type: "user", userId: nobody } })).items).toEqual([]);
+    expect((await activity.list({ subject: { type: "user", userId: nobody }, locale: "en" })).items).toEqual([]);
   });
 
   test("the account of a Space reads activity where its entries say, and nowhere else", async () => {
@@ -148,13 +152,13 @@ suite("overview reads across the reachable Spaces", () => {
     for (const other of others)
       await sql`INSERT INTO spaces.activity_events (space_id, actor_kind, actor_id, action, created_at, last_occurred_at)
         VALUES (${other.id}::uuid, 'user', ${reader}::uuid, 'space.updated', '2026-11-27T10:00:00Z', '2026-11-27T10:00:00Z')`;
-    expect((await activity.list({ subject })).items).toEqual([]);
+    expect((await activity.list({ subject, locale: "en" })).items).toEqual([]);
     for (const spaceId of [direct.id, others[0]!.id]) {
       const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
         VALUES (${account!.id}::uuid, 'read') RETURNING id`;
       await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${spaceId}::uuid, ${grant!.id}::uuid)`;
     }
-    const seen = await activity.list({ subject });
+    const seen = await activity.list({ subject, locale: "en" });
     expect(new Set(seen.items.map((entry) => entry.space.id))).toEqual(new Set([direct.id, others[0]!.id]));
   });
 });

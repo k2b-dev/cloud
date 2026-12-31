@@ -11,6 +11,7 @@ import { spacesCapabilities } from "./capabilities";
 import { ItemFilterSchema, MAX_ITEM_REACTION_EMOJI } from "./contracts";
 import { newShortId } from "./lib/short-id";
 import { spacePermissions, spaceRule } from "./permissions";
+import { loadPwaTask } from "./pwa/task";
 import { spacesService } from "./service";
 import {
   getActorsSpacePermissions,
@@ -200,7 +201,7 @@ describe("Service accounts in Spaces", () => {
       focus: await lists("task.focus", {}),
       agenda: await lists("event.agenda", agenda),
       containers: await lists("space.containers", {}),
-      activity: holds(JSON.stringify((await activity.list({ subject: caller.accessSubject })).items)),
+      activity: holds(JSON.stringify((await activity.list({ subject: caller.accessSubject, locale: "en" })).items)),
       sidebar: holds(JSON.stringify(await loadSpacesSidebar({ reader, dateConfig }))),
       space: status(await query("space.read", { id: open.shortId }, caller)),
       task: status(await query("item.read", { id: open.task.shortId }, caller)),
@@ -534,6 +535,34 @@ describe("Service accounts in Spaces", () => {
     120_000,
   );
 
+  accountTest("an opened and a changed task name who holds it in the language of the reader", async () => {
+    const open = await fixture("Held");
+    await share(open, { type: "user", userId: ben.id }, "write");
+    const script = programOf(await program(ben, "Backup script"), ben);
+    must(await taskWork.change({ ...work(open, script), operation: "claim", claimId: crypto.randomUUID() }));
+    const { id } = open.task;
+    for (const [locale, name] of [
+      ["en", "Ben Test via Backup script"],
+      ["de", "Ben Test über Backup script"],
+    ] as const) {
+      const actor = { kind: "user" as const, id: anna.id };
+      const opened = {
+        viewer: await spacesService.item.get({ id, viewer: readerOf(manager.accessSubject, locale) }),
+        language: await spacesService.item.get({ id, locale }),
+        phone: await loadPwaTask({
+          spaceShortId: open.shortId,
+          taskShortId: open.task.shortId,
+          permissions: spacePermissions(manager),
+          locale,
+        }),
+        updated: must(await spacesService.item.update({ id, data: { priority: "high" }, actor, locale })),
+        moved: must(await spacesService.item.move({ id, columnId: open.columnId, actor, locale })),
+        reopened: must(await spacesService.item.setCompleted({ id, completed: false, actor, locale })),
+      };
+      for (const [way, task] of Object.entries(opened)) expect({ way, name: task?.claim?.displayName }).toEqual({ way, name });
+    }
+  });
+
   accountTest("an own account claims, comments and reacts for itself", async () => {
     const open = await fixture("Alone");
     const own = await sorts.own();
@@ -579,7 +608,7 @@ describe("Service accounts in Spaces", () => {
             userId: ben.id,
           });
         must(await comments.remove({ id, ...as(writes[(writes.indexOf(first) + 1) % writes.length]!) }));
-        expect(await comments.get({ id })).toBeNull();
+        expect(await comments.get({ id, reader: null })).toBeNull();
       }
     },
     120_000,

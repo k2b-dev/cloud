@@ -48,7 +48,7 @@ const render = async <E extends AuthContext>(c: Context<E>, options: { task?: Pw
   // The reachable Spaces' ids are read once for both the work and the switcher's Space list.
   const spaceIds = await listReachableSpaceIds({ type: "user", userId: user.id });
   const work = await loadOverviewWork({
-    reader: { kind: "user", id: user.id },
+    reader: { kind: "user", id: user.id, locale: getLocale(c) },
     view: list.kind === "mine" ? list.view : "mine",
     dateConfig,
     spaceIds,
@@ -138,6 +138,7 @@ export const taskPage = ssr<AuthContext>(async (c) => {
     spaceShortId: c.req.param("space") ?? "",
     taskShortId: c.req.param("task") ?? "",
     permissions: spaceRequest(c).permissions,
+    locale: getLocale(c),
   });
   const json = wantsJson(c);
   if (!task) return json ? c.json({ message: "Not found" }, 404) : ssr.error(c, 404, { layout: "pwa" });

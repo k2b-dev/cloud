@@ -185,7 +185,8 @@ export const list = async (params: {
   /** Also reads the value before and after of each change. */
   changes?: boolean;
   /** The language of the names. */
-  locale?: string;
+  /** The language of the names in the entries. */
+  locale: string;
 }): Promise<SpaceActivityPage> => {
   const cursor = decodeActivityCursor(params.cursor);
   const limit = Math.min(Math.max(params.limit ?? 30, 1), 100);
@@ -268,7 +269,7 @@ export const list = async (params: {
 };
 
 /** The names of everyone these entries assigned or removed, in one read, also of deleted accounts; who is unknown is absent. */
-export const assigneeNames = async (events: readonly SpaceActivityEvent[], locale?: string): Promise<Map<string, string>> => {
+export const assigneeNames = async (events: readonly SpaceActivityEvent[], locale: string): Promise<Map<string, string>> => {
   const ids = [
     ...new Set(
       events.flatMap(({ changes }) => {

@@ -401,12 +401,13 @@ const respondMessage = async (c: Context, resultPromise: Promise<Result<void> | 
 };
 
 /**
- * Ensures an item exists and belongs to the requested space before mutation handlers run.
+ * Ensures an item exists and belongs to the requested space before mutation handlers run. A route that answers with
+ * the item names its viewer.
  */
 const requireItemInSpace = async (spaceId: string, itemShortId: string, viewer?: SpaceReader) => {
   const itemId = await resolvePublicId("items", itemShortId);
   if (!itemId) return fail(err.notFound("Item"));
-  const item = await spacesService.item.get({ id: itemId, viewer });
+  const item = await spacesService.item.get({ id: itemId, ...(viewer ? { viewer } : { locale: null }) });
   if (!item || item.spaceId !== spaceId) {
     return fail(err.notFound("Item"));
   }
@@ -2591,6 +2592,7 @@ const app = new Hono<AuthContext>()
             id: itemCheck.data.id,
             data: resolvedData.data,
             dateConfig: getDateConfig(c),
+            locale: getLocale(c),
             actor: getActingAccount(c),
             access: auth.getAuthority(c),
           }),
@@ -2760,6 +2762,7 @@ const app = new Hono<AuthContext>()
             completed,
             claimId,
             force,
+            locale: getLocale(c),
             actor: getActingAccount(c),
           }),
           projectItems,
@@ -3052,6 +3055,7 @@ const app = new Hono<AuthContext>()
             commit,
             claimId,
             force,
+            locale: getLocale(c),
             actor: getActingAccount(c),
           }),
           projectItems,

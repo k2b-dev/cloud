@@ -49,7 +49,7 @@ import { cutCalendarSourcePage } from "./calendar-source-page";
 import { publishDependentsChange } from "./item-dependencies";
 import { insertMany as insertItemResourceReferences } from "./item-resource-references";
 import { publishSpaceChange, spacesLive } from "./live";
-import { assignedItemIds, holderSql, nameAccounts, readerOf, type SpaceAccount, type SpaceReader, subjectOf } from "./people";
+import { accountOf, assignedItemIds, holderSql, nameAccounts, type SpaceAccount, type SpaceReader, subjectOf } from "./people";
 import { projectItems } from "./public-resources";
 import { rank } from "./rank";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
@@ -938,7 +938,11 @@ const claimHolder = () => holderSql(sql`(tw.claim->'actor'->>'kind')`, claimAcco
  * The claims of these tasks as readers see them: a task that a program with all rights of a person took over is held by
  * this person, and the name says through which program.
  */
-const getClaimsByItemIds = async (itemIds: string[], locale?: string, db: SqlExecutor = sql): Promise<Map<string, SpaceItemClaim>> => {
+const getClaimsByItemIds = async (
+  itemIds: string[],
+  locale: string | null,
+  db: SqlExecutor = sql,
+): Promise<Map<string, SpaceItemClaim>> => {
   if (itemIds.length === 0) return new Map();
   const rows = await db<
     {
@@ -981,7 +985,7 @@ const hydrateRelations = async (items: SpaceItem[], viewer?: ReactionViewer): Pr
       getTagsByItemIds(itemIds),
       getActiveBlockerCountsByItemIds(itemIds),
       getLastActivityByItemIds(itemIds),
-      getClaimsByItemIds(itemIds, viewer?.locale),
+      getClaimsByItemIds(itemIds, viewer?.locale ?? null),
       viewer ? getReactionsByItemIds(itemIds, viewer) : null,
     ]);
   for (const item of items) {
@@ -1040,14 +1044,14 @@ const upcomingMatch = (dateConfig?: DateContext) => {
  */
 export type WorkKinds = "tasks" | "work";
 
-const assignedOpenTaskMatch = (reader: SpaceReader, kinds: WorkKinds = "tasks", dateConfig?: DateContext) =>
+const assignedOpenTaskMatch = (reader: SpaceAccount, kinds: WorkKinds = "tasks", dateConfig?: DateContext) =>
   sql`(i.completed_at IS NULL AND c.is_done = false
     AND ${kinds === "work" ? sql`((i.starts_at IS NULL OR i.ends_at IS NULL) OR i.ends_at > ${deadlineWindow(dateConfig).todayStart}::timestamptz)` : sql`(i.starts_at IS NULL OR i.ends_at IS NULL)`}
     AND i.id IN ${assignedItemIds(reader)})`;
 
 /** The web sidebar needs just one count. Start with the reader's assignments instead of computing the
  * dashboard's other five totals and date buckets for every item in every reachable Space. */
-export async function countMyWork(reader: SpaceReader, spaceIds: ReachableSpaceIds, dateConfig?: DateContext) {
+export async function countMyWork(reader: SpaceAccount, spaceIds: ReachableSpaceIds, dateConfig?: DateContext) {
   const [row] = await sql<{ count: number }[]>`
     SELECT COUNT(*)::int AS count
     FROM spaces.items i
@@ -1973,7 +1977,11 @@ export const findByTitle = async (params: { spaceId: string; title: string; limi
     LIMIT ${params.limit}
   `;
 
-export const get = async (params: { id: string; viewer?: ReactionViewer }, db: SqlExecutor = sql): Promise<SpaceItem | null> => {
+/** An item to read: for a viewer with their reactions, or with the name of the claim in a language. */
+export type ItemReading = { viewer: ReactionViewer; locale?: undefined } | { viewer?: undefined; locale: string | null };
+
+/** Without a viewer and a language the item is only checked, and nobody reads the name in its claim. */
+export const get = async (params: { id: string } & Partial<ItemReading>, db: SqlExecutor = sql): Promise<SpaceItem | null> => {
   const [row] = await db<DbItem[]>`
     SELECT
       i.id,
@@ -2011,7 +2019,7 @@ export const get = async (params: { id: string; viewer?: ReactionViewer }, db: S
     getAssignees(item.id, db),
     getTags(item.id, db),
     getActiveBlockerCountsByItemIds([item.id], db),
-    getClaimsByItemIds([item.id], undefined, db),
+    getClaimsByItemIds([item.id], params.viewer?.locale ?? params.locale ?? null, db),
     params.viewer ? getReactionsByItemIds([item.id], params.viewer) : null,
   ]);
   item.assignees = assignees;
@@ -2023,18 +2031,18 @@ export const get = async (params: { id: string; viewer?: ReactionViewer }, db: S
   return item;
 };
 
-export const getRecurringOverride = async (params: {
-  recurringEventId: string;
-  recurrenceId: string;
-  viewer?: ReactionViewer;
-}): Promise<SpaceItem | null> => {
+export const getRecurringOverride = async ({
+  recurringEventId,
+  recurrenceId,
+  ...reading
+}: { recurringEventId: string; recurrenceId: string } & ItemReading): Promise<SpaceItem | null> => {
   const [row] = await sql<{ id: string }[]>`
     SELECT id
     FROM spaces.items
-    WHERE recurring_event_id = ${params.recurringEventId}
-      AND recurrence_id = ${params.recurrenceId}::timestamptz
+    WHERE recurring_event_id = ${recurringEventId}
+      AND recurrence_id = ${recurrenceId}::timestamptz
   `;
-  return row ? get({ id: row.id, viewer: params.viewer }) : null;
+  return row ? get({ id: row.id, ...reading }) : null;
 };
 
 const writableSpaceId = async (tx: SqlExecutor, id: string, authority?: RequestAuthority) => {
@@ -2298,6 +2306,8 @@ export const update = async (params: {
   actor?: SpaceActivityIdentity;
   access?: RequestAuthority;
   expectedSpaceId?: string;
+  /** The language of the name in the claim of the returned item. */
+  locale?: string;
 }): Promise<MutationResult<SpaceItem>> => {
   const { id, data } = params;
 
@@ -2645,7 +2655,7 @@ export const update = async (params: {
   });
   if (!result.ok) return result;
 
-  const item = await get({ id: result.data.id });
+  const item = await get({ id: result.data.id, locale: params.locale ?? null });
   if (!item) {
     return { ok: false, error: "Failed to load updated item", status: 500 };
   }
@@ -3242,6 +3252,8 @@ export const move = async (params: {
   /** Takes over the claim given as `claimId` from another account; any writer may. */
   force?: boolean;
   actor?: SpaceActivityIdentity;
+  /** The language of the name in the claim of the returned item. */
+  locale?: string;
 }): Promise<MutationResult<SpaceItem>> => {
   const { id, columnId, afterItemId, beforeItemId } = params;
   if (afterItemId !== undefined && beforeItemId !== undefined)
@@ -3369,7 +3381,7 @@ export const move = async (params: {
   });
   if (!result.ok) return result;
 
-  const item = await get({ id: result.data.id });
+  const item = await get({ id: result.data.id, locale: params.locale ?? null });
   if (!item) {
     return { ok: false, error: "Failed to load moved item", status: 500 };
   }
@@ -3391,6 +3403,8 @@ export const setCompleted = async (params: {
   /** Takes over the claim given as `claimId` from another account; any writer may. */
   force?: boolean;
   actor?: SpaceActivityIdentity;
+  /** The language of the name in the claim of the returned item. */
+  locale?: string;
 }): Promise<MutationResult<SpaceItem>> => {
   const input = CompletionInputSchema.safeParse(params);
   if (!input.success) return { ok: false, error: input.error.issues[0]!.message, status: 400 };
@@ -3514,7 +3528,7 @@ export const setCompleted = async (params: {
   });
   if (!result.ok) return result;
 
-  const item = await get({ id: result.data.id });
+  const item = await get({ id: result.data.id, locale: params.locale ?? null });
   if (!item) {
     return { ok: false, error: "Failed to load item", status: 500 };
   }
@@ -3664,7 +3678,7 @@ const calendarAssignmentMatch = (assignedTo: AssignedToFilter | undefined, subje
   if (assignedTo === "assigned") return sql`EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id)`;
   if (assignedTo === "unassigned") return sql`NOT EXISTS (SELECT 1 FROM spaces.item_assignees ia WHERE ia.item_id = i.id)`;
   if (assignedTo === "me") {
-    return sql`i.id IN ${assignedItemIds(readerOf(subject))}`;
+    return sql`i.id IN ${assignedItemIds(accountOf(subject))}`;
   }
   return sql`true`;
 };

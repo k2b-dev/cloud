@@ -170,7 +170,7 @@ suite("Spaces service-account assignees", () => {
         (
           await listFiltered({
             spaceId: f.spaceId,
-            viewer: { kind: "user", id: f.userId },
+            viewer: { kind: "user", id: f.userId, locale: "en" },
             filter: ItemFilterSchema.parse({ type: "task", ...values }),
           })
         ).items.map((item) => item.id);

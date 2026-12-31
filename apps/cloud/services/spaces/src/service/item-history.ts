@@ -3,7 +3,7 @@ import type { AccessSubject, RequestAuthority } from "@k2b/cloud/server";
 import { assigneeNames, list, type SpaceActivityEvent } from "./activity";
 import { presentActivityOrigins } from "./activity-origins";
 import { itemActivityRow } from "./activity-timeline";
-import { readerOf } from "./people";
+import { accountOf } from "./people";
 
 export type ItemHistoryEntry = { event: Omit<SpaceActivityEvent, "changes">; row: ReturnType<typeof itemActivityRow> };
 
@@ -35,7 +35,7 @@ export const readItemHistory = async (params: {
     assigneeNames(page.items, locale),
   ]);
   // "You" is what the person did by hand or the account itself; a program of the person appears with its name.
-  const viewer = readerOf(subject);
+  const viewer = accountOf(subject);
   return {
     entries: page.items.map(({ changes, ...event }) => ({
       event,

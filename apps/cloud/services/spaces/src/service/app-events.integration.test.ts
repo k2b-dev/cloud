@@ -313,7 +313,7 @@ suite("Spaces declared resource event producers", () => {
       requestId: crypto.randomUUID(),
       itemId: item.id,
       author: { kind: "user" as const, id: userIds[0]! },
-      reader: { kind: "user" as const, id: userIds[0]! },
+      reader: { kind: "user" as const, id: userIds[0]!, locale: "en" },
       content: "Private comment",
     };
     expect((await comments.create(input)).ok).toBe(true);
@@ -337,7 +337,7 @@ suite("Spaces declared resource event producers", () => {
     } finally {
       failure.mockRestore();
     }
-    expect(await comments.get({ id: failedId })).toBeNull();
+    expect(await comments.get({ id: failedId, reader: null })).toBeNull();
     expect((await pending(space.short_id)).filter((e) => e.type === "spaces.comment.created")).toEqual(events);
   });
 

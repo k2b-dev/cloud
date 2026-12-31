@@ -2430,6 +2430,7 @@ describe("spaces capabilities", () => {
       id: itemUuid,
       data: { tagIds: [tagUuid] },
       actor: { kind: "user", id: userId },
+      locale: "en",
       access: userContext.authority,
       expectedSpaceId: spaceUuid,
     });

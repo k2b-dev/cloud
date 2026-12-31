@@ -26,6 +26,9 @@ import * as tags from "./tags";
 import * as work from "./task-work";
 import * as wormholes from "./wormholes";
 
+/** A change that answers with the item, and the language of the reader who gets it. */
+type InLanguage<Change extends (params: never) => unknown> = Parameters<Change>[0] & { locale: string };
+
 const paginateItems = <T>(items: T[], pagination?: PageParams): Paginated<T> => {
   if (!pagination) {
     return {
@@ -201,17 +204,18 @@ export const spacesService = {
     listAssignableUsers: items.listAssignableUsers,
     /** Single-query cross-space search used by the global search dialog. */
     searchAcross: items.searchAcross,
-    get: items.get,
+    // Whoever gets an item reads who claimed it, so each of these asks for the language of its reader.
+    get: (params: { id: string } & items.ItemReading) => items.get(params),
     findByTitle: items.findByTitle,
     getRecurringOverride: items.getRecurringOverride,
     create: items.create,
     replayCreate: items.replayCreate,
-    update: items.update,
+    update: (params: InLanguage<typeof items.update>) => items.update(params),
     splitRecurring: items.splitRecurring,
     removeRecurrence: items.removeRecurrence,
     remove: items.remove,
-    move: items.move,
-    setCompleted: items.setCompleted,
+    move: (params: InLanguage<typeof items.move>) => items.move(params),
+    setCompleted: (params: InLanguage<typeof items.setCompleted>) => items.setCompleted(params),
     setAssignees: items.setAssignees,
     setTags: items.setTags,
     calendar: {
@@ -246,7 +250,7 @@ export const spacesService = {
     list: async (config: {
       itemId: string;
       recurrenceId?: string | null;
-      reader?: SpaceReader;
+      reader: SpaceReader | null;
       pagination?: PageParams;
       filter?: { query?: string };
     }): Promise<Paginated<SpaceComment>> => {

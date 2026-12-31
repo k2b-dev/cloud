@@ -432,7 +432,7 @@ export type SpaceAdminWriter = {
 const ADMIN_WRITERS = 6;
 
 /** Who changed a Space in the administration's window, most changes first: one statement, at most six. */
-export const adminWriters = async (params: { spaceId: string; now?: Date; locale?: string }): Promise<SpaceAdminWriter[]> => {
+export const adminWriters = async (params: { spaceId: string; now?: Date; locale: string }): Promise<SpaceAdminWriter[]> => {
   const now = params.now ?? new Date();
   const rows = await sql<{ kind: SpaceAdminWriter["kind"]; id: string; changes: number; last_at: Date }[]>`
     SELECT

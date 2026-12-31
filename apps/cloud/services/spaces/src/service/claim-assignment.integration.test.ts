@@ -77,7 +77,7 @@ suite("Spaces user claim assignments", () => {
       expect(unassigned.items).toEqual([]);
       const mine = await listFiltered({
         spaceId: f.spaceId,
-        viewer: f.holder,
+        viewer: { ...f.holder, locale: "en" },
         filter: ItemFilterSchema.parse({ type: "task", assignedTo: "me" }),
       });
       expect(mine.items.map((item) => item.id)).toEqual([f.itemId]);

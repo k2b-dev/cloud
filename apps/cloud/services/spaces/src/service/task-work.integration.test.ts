@@ -325,8 +325,8 @@ suite("Spaces agent work", () => {
       for (let index = 0; index < 63; index++) {
         await sql`INSERT INTO spaces.comments (short_id, item_id, content, created_at) VALUES (${newShortId()}, ${task!.id}::uuid, ${`Note ${index}`}, ${new Date(1_700_000_000_000 + index * 1000)})`;
       }
-      const first = await comments.list({ itemId: task!.id, pagination: { page: 1, perPage: 50 } });
-      const second = await comments.list({ itemId: task!.id, pagination: { page: 2, perPage: 50 } });
+      const first = await comments.list({ itemId: task!.id, reader: null, pagination: { page: 1, perPage: 50 } });
+      const second = await comments.list({ itemId: task!.id, reader: null, pagination: { page: 2, perPage: 50 } });
       expect(first).toMatchObject({ total: 63, hasNext: true });
       expect(second).toMatchObject({ total: 63, hasNext: false });
       expect(new Set([...first.items, ...second.items].map((entry) => entry.content)).size).toBe(63);

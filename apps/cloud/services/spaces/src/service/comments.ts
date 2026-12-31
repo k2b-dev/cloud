@@ -83,7 +83,7 @@ const present = async (rows: readonly DbComment[], reader: SpaceReader | null, d
   if (rows.length === 0) return [];
   const authors = rows.map(authorOf);
   const [names, holders, me] = await Promise.all([
-    nameAccounts(authors, reader?.locale),
+    nameAccounts(authors, reader?.locale ?? null),
     holdersOf(authors, db),
     reader && holderOf(reader, db),
   ]);
@@ -118,7 +118,8 @@ const present = async (rows: readonly DbComment[], reader: SpaceReader | null, d
 export const list = async (params: {
   itemId: string;
   recurrenceId?: string | null;
-  reader?: SpaceReader;
+  /** Who reads the names, or null for nobody. */
+  reader: SpaceReader | null;
   pagination?: PageParams;
   query?: string;
 }): Promise<Paginated<SpaceComment>> => {
@@ -144,7 +145,7 @@ export const list = async (params: {
   `;
   const total = countRow?.count ?? 0;
   return {
-    items: await present(rows.reverse(), params.reader ?? null),
+    items: await present(rows.reverse(), params.reader),
     page,
     perPage,
     total,
@@ -155,9 +156,9 @@ export const list = async (params: {
 /**
  * Get a comment by ID
  */
-export const get = async (params: { id: string; reader?: SpaceReader }): Promise<SpaceComment | null> => {
+export const get = async (params: { id: string; reader: SpaceReader | null }): Promise<SpaceComment | null> => {
   const rows = await sql<DbComment[]>`SELECT ${COLUMNS()} FROM spaces.comments c WHERE c.id = ${params.id}`;
-  const [comment] = await present(rows, params.reader ?? null);
+  const [comment] = await present(rows, params.reader);
   return comment ?? null;
 };
 

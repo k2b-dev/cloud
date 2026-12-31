@@ -659,7 +659,7 @@ suite("every Spaces page's first view (integration)", () => {
       const context = {
         spaceId: fixture.mainId,
         currentUserId: fixture.id,
-        viewer: { kind: "user" as const, id: fixture.id },
+        viewer: { kind: "user" as const, id: fixture.id, locale: "en" },
         dateConfig: DATE_CONTEXT,
       };
       for (const filter of [defaultFilter, { ...defaultFilter, assignedTo: "me" as const }])

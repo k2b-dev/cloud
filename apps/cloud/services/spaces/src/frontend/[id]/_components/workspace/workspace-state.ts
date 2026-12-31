@@ -48,7 +48,7 @@ type HistoryReadRequest = {
 
 /** The person who opened the page, with the language of the names they read. */
 const readerIn = (params: { dateConfig?: DateContext }, userId: string): SpaceReader =>
-  readerOf({ type: "user", userId }, params.dateConfig?.locale);
+  readerOf({ type: "user", userId }, params.dateConfig?.locale ?? "en");
 
 /** The newest changes of the item, or of its series, so the history stands in the first picture. */
 const loadHistory = async (params: HistoryReadRequest & { spaceId: string; userId: string; itemId: string }) => {
@@ -456,7 +456,7 @@ const loadCalendarState = async (params: {
 const resolveRecurringDetail = async (params: {
   item: SpaceItem;
   occurrenceId: string;
-  viewer?: ReactionViewer;
+  viewer: ReactionViewer;
   spaceId: string;
   dateConfig?: DateContext;
 }): Promise<{ item: SpaceItem; context: NonNullable<SpaceItemDetail["recurringContext"]> } | null> => {
@@ -466,7 +466,7 @@ const resolveRecurringDetail = async (params: {
 
   if (params.item.recurringEventId) {
     if (params.item.recurrenceId !== recurrenceId || !params.item.startsAt || !params.item.endsAt) return null;
-    const series = await spacesService.item.get({ id: params.item.recurringEventId });
+    const series = await spacesService.item.get({ id: params.item.recurringEventId, locale: params.viewer.locale });
     if (!series || series.spaceId !== params.spaceId || !series.recurrence || !series.startsAt || !series.endsAt) return null;
     const occurrence = resolveRecurringOccurrence({
       event: {

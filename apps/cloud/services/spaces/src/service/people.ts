@@ -12,15 +12,16 @@ export type SpaceAccount = { kind: "user" | "service_account"; id: string };
  * Whose lists, comments and reactions a request reads and changes, and the language of the names in them: the person, in
  * the browser and through every program with all their rights, or an account with rights of its own.
  */
-export type SpaceReader = SpaceAccount & { locale?: string };
+export type SpaceReader = SpaceAccount & { locale: string };
 
-export const readerOf = (subject: AccessSubject, locale?: string): SpaceReader => ({
-  ...(subject.type === "user" ? { kind: "user", id: subject.userId } : { kind: "service_account", id: subject.serviceAccountId }),
-  ...(locale ? { locale } : {}),
-});
+/** The account of a subject, where nobody reads a name. */
+export const accountOf = (subject: AccessSubject): SpaceAccount =>
+  subject.type === "user" ? { kind: "user", id: subject.userId } : { kind: "service_account", id: subject.serviceAccountId };
+
+export const readerOf = (subject: AccessSubject, locale: string): SpaceReader => ({ ...accountOf(subject), locale });
 
 /** Whose access entries count for this reader. */
-export const subjectOf = (reader: SpaceReader): AccessSubject =>
+export const subjectOf = (reader: SpaceAccount): AccessSubject =>
   reader.kind === "user" ? { type: "user", userId: reader.id } : { type: "service_account", serviceAccountId: reader.id };
 
 /** The account that acts: the person in the browser, or the service account of a program. */
@@ -103,9 +104,10 @@ export type NamedAccount = {
 
 /**
  * The names of these accounts for one reader, in their order: "Anna", "Anna via Backup script" or "Invoices". A deleted
- * service account keeps its name; whoever nobody knows any more is a former user or service account.
+ * service account keeps its name; whoever nobody knows any more is a former user or service account. The language is
+ * the reader's, and `null` only where nobody reads the names.
  */
-export const nameAccounts = async (accounts: readonly (SpaceAccount | null)[], locale?: string): Promise<(NamedAccount | null)[]> => {
+export const nameAccounts = async (accounts: readonly (SpaceAccount | null)[], locale: string | null): Promise<(NamedAccount | null)[]> => {
   if (!accounts.some(Boolean)) return accounts.map(() => null);
   const former = formerAccountMessages.resolve([locale ?? "en"]).t;
   const named = await resolveHistoryActors(
@@ -118,7 +120,7 @@ export const nameAccounts = async (accounts: readonly (SpaceAccount | null)[], l
     const known = Boolean((names?.account ?? names?.person)?.name);
     return {
       known,
-      label: names && known ? historyActorLabel(names, locale) : former[account.kind],
+      label: names && known ? historyActorLabel(names, locale ?? undefined) : former[account.kind],
       avatarHash: names?.person?.avatarHash ?? null,
       gone: account.kind === "service_account" && (!known || names?.account?.deleted === true),
     };

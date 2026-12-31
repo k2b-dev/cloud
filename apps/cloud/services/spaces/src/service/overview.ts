@@ -6,7 +6,7 @@ import { SIDEBAR_SPACES, type SpacesSidebarData } from "../frontend/[id]/_compon
 import type { OverviewView, OverviewWork } from "../overview-contracts";
 import { spacesService } from "./index";
 import { countMyWork, dashboardSnapshot, listMyTasks, type WorkKinds } from "./items";
-import { type SpaceReader, subjectOf } from "./people";
+import { type SpaceAccount, type SpaceReader, subjectOf } from "./people";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
 
 /** Rows per page of each view's list; For me keeps the PWA's whole first page. */
@@ -166,7 +166,7 @@ async function readSidebarSpaces(params: { spaceIds: ReachableSpaceIds; named: s
  * out. The PWA's title switcher lists the same Spaces and finds the rest with a search.
  */
 export async function loadSpacesSidebar(params: {
-  reader: SpaceReader;
+  reader: SpaceAccount;
   cookieHeader?: string;
   dateConfig?: DateContext;
   myWorkCount?: number | Promise<number>;
