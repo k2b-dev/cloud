@@ -244,7 +244,7 @@ suiteFor(
     const mia = await person();
     const ofMia = await account("person", mia);
     const personal = await key(ofMia);
-    /** What the person reads of the own key: in the service, as the page "API keys" does, and from the API. */
+    /** What the person reads of the own key: in the service, and as the page "Service accounts" does. */
     const saysToo = async (state: string) => {
       await says(ofMia, personal, state);
       expect((await serviceAccountCredentials.listForDelegatedUser({ userId: mia })).map((listed) => listed.state)).toEqual([
@@ -256,8 +256,8 @@ suiteFor(
     // An administrator disables the account: the person sees it, sees nothing else of it and cannot lift it.
     expect((await setStatus(ofMia, "disabled")).status).toBe(200);
     await saysToo("account_disabled");
-    const answer = await (await asked(mia, "/api-keys", {}, meRoutes)).json();
-    expect(answer).toMatchObject({ items: [{ id: personal.id, status: "active", state: "account_disabled" }] });
+    const answer = await (await asked(mia, "/service-accounts", {}, meRoutes)).json();
+    expect(answer).toMatchObject({ items: [{ id: ofMia, status: "disabled", key: { id: personal.id, state: "account_disabled" } }] });
     for (const more of ["serviceAccount", "owner", "waitsForApp", "disabledBy"]) expect(answer.items[0]).not.toHaveProperty(more);
     expect(JSON.stringify(answer)).not.toContain(adminId);
     expect((await asked(mia, `/service-accounts/${ofMia}`, { method: "PATCH", body: { status: "active" } })).status).toBe(403);

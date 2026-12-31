@@ -47,16 +47,55 @@ sidebar to find a setting by name or by topic.
 - **Activity** (`/me/activity`) opens on pending approvals. Choose **History**
   to review sign-ins and account changes or notification deliveries.
   Search covers the current page. Select a row to see details.
-- **API keys** (`/me/security?view=keys`) lets you create and revoke personal
-  keys. The creation dialog defaults to 15 minutes. You can choose a
-  different lifetime before creating the key. Copy the key when it appears.
-  Cloud shows it only once. A key marked **Account disabled** was stopped by an
-  administrator, and only an administrator can start it again.
+- **Service accounts** (`/me/service-accounts`) holds the accounts of the
+  programs that work for you, each with its API key. See
+  [Let a program work for you](#let-a-program-work-for-you).
 
 Under **Profile → Screen**, choose the browser's appearance and when to hide
 your screen. Hiding the screen keeps you signed in. On a shared computer, turn
 on **Shared computer** to sign out automatically after the displayed period
 of inactivity.
+
+## Let a program work for you
+
+A form on your website, a backup or a script signs in to Cloud with a service
+account. Under **My account → Service accounts** you create one, and there you
+later see until when its key works and when it was last used.
+
+1. Choose **New service account** and enter a name. Select the picture to change
+   the robot or upload a photo.
+2. Choose what the account may do. You cannot change this later:
+   - **Only where I add it:** the account starts empty. It reaches only what you
+     add it to, and what is public.
+   - **Everything I may do:** the account sees and changes the same as you,
+     everywhere. Choose this only for a program you trust.
+3. Keep **Create an API key** checked and choose how long the key is valid. The dialog
+   starts with 90 days.
+4. Choose **Create**. If you signed in more than ten minutes ago, Cloud asks you
+   to sign in again. What you entered is still there afterwards, also when you
+   cancel.
+5. Copy the key into your program. Cloud shows it only once. If you lose it,
+   replace it.
+
+What the account does appears in histories with your name and its own, such as
+"Anna Berger via Backup".
+
+Select an account in the list to change it:
+
+- **Replace** gives the account a new key. The old one stops working at once, and
+  the account keeps its access.
+- **Delete** next to the key removes only the key. Nobody can sign in with the
+  account until you create a new one.
+- **Delete service account** removes the account with its key and all its access.
+
+In all three cases, an email that a program scheduled with the old key is not sent.
+When it is due, it goes back to your drafts. Look for scheduled emails first.
+
+If an account is marked **Disabled**, an administrator stopped it. Only an
+administrator can enable it again. You can still delete it.
+
+To connect the command line, Codex or Claude Code, you do not need a service
+account. Choose **Connect a tool** under **Sign-in and devices**.
 
 ## Before your first use
 

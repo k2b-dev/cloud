@@ -1,12 +1,9 @@
 import { expect, test } from "bun:test";
-import { AI_INFERENCE_SCOPE, apiKeyAnswer, CreateUserApiKeySchema, isLegacyLimitedApiKey, isModelsOnlyApiKey } from "../contracts/shared";
+import { AI_INFERENCE_SCOPE, apiKeyAnswer, isLegacyLimitedApiKey, isModelsOnlyApiKey } from "../contracts/shared";
 import { createApiToken, createResourceApiToken, createStandaloneApiToken } from "./service-account-credentials";
 import { buildProjectedUser } from "./session/user";
 
-test("personal key access is additive and models-only detection includes mixed scopes", () => {
-  expect(CreateUserApiKeySchema.parse({ name: "old client" })).not.toHaveProperty("access");
-  expect(CreateUserApiKeySchema.parse({ name: "models", access: "models" }).access).toBe("models");
-  expect(CreateUserApiKeySchema.safeParse({ name: "invalid", access: "other" }).success).toBe(false);
+test("models-only detection includes mixed scopes", () => {
   expect(isModelsOnlyApiKey({ scopes: [] })).toBe(false);
   expect(isModelsOnlyApiKey({ scopes: ["read", AI_INFERENCE_SCOPE] })).toBe(true);
 });

@@ -280,9 +280,11 @@ Texts, dates and times follow the language and the time zone of the person.
 ### Use the command line
 
 `cld service-accounts` manages the accounts of every type that offers service accounts. Your
-application supplies nothing for it:
+application supplies nothing for it. The command is a plugin that each person installs once
+for each profile:
 
 ```bash
+cld plugins install service-accounts
 cld service-accounts ls inventory.item 42
 cld service-accounts add inventory.item 42 --name "Website form" --level write --out ./form.key
 cld service-accounts set inventory.item 42 <account> --level read
