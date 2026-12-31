@@ -8,8 +8,11 @@ import { join } from "node:path";
 import { Hono } from "hono";
 import { SignJWT } from "jose";
 import { z } from "zod";
-import { installModules } from "../../../apps/cloud/cli/test/fixtures/first-party";
+import { firstPartyModuleSource, installModules } from "../../../apps/cloud/cli/test/fixtures/first-party";
 import { appAccessManagementPath } from "../../../packages/cloud/src/_internal/app-access-path";
+import { migrateCloudAi } from "../../../packages/cloud/src/ai/migrate";
+import { aiProjectsRoutes } from "../../../packages/cloud/src/ai/projects-routes";
+import { aiSkillsRoutes } from "../../../packages/cloud/src/ai/skills-routes";
 import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
 import { createAppAccessRoutes, createOwnedAppAccessRoutes } from "../../../packages/cloud/src/api/app-access";
 import type { AppMeta } from "../../../packages/cloud/src/contracts/app";
@@ -46,6 +49,8 @@ const meta: AppMeta = {
 const ORIGIN = "http://cloud.test";
 const app = new Hono<AuthContext>()
   .route("/api/accounts", createAccountsEntitiesRoutes())
+  .route("/api/ai/skills", aiSkillsRoutes)
+  .route("/api/ai/projects", aiProjectsRoutes)
   .route("/_cloud/app-access", createAppAccessRoutes())
   .route(appAccessManagementPath(meta), createOwnedAppAccessRoutes(meta));
 
@@ -147,6 +152,7 @@ suiteFor(
   "nats",
 )("the account of a person on the list of an app", () => {
   useRegisteredTestApp(APP, access);
+  useRegisteredTestApp("core", { kind: "signedIn" });
   let [anna, ben, reader, administrator]: Person[] = [];
   const people = () => {
     if (!anna || !ben || !reader || !administrator) throw new Error("The people are missing");
@@ -376,7 +382,10 @@ suiteFor(
     let server: ReturnType<typeof Bun.serve> | undefined;
     beforeAll(async () => {
       home = await mkdtemp(join(tmpdir(), "cld-own-account-"));
-      await installModules(home, { [APP]: new URL("../../fixtures/app-access-cli.ts", import.meta.url).pathname });
+      await installModules(home, {
+        [APP]: new URL("../../fixtures/app-access-cli.ts", import.meta.url).pathname,
+        assistant: firstPartyModuleSource("assistant"),
+      });
       server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
     });
     afterAll(async () => {
@@ -450,6 +459,65 @@ suiteFor(
       const revoked = await cld(asBen, APP, "access", "revoke", "--access-id", resting?.id ?? "", "--yes");
       expect(revoked).toMatchObject({ code: 0 });
       expect(await entryOf(anna.session, account)).toBeUndefined();
+    }, 120_000);
+
+    test("only the owner makes a paused entry of a Skill count again; a Project takes no account of a person", async () => {
+      await migrateCloudAi();
+      const [anna, ben] = [await addPerson("Anna Example"), await addPerson("Ben Example")];
+      const suffix = crypto.randomUUID().slice(0, 8);
+      const [skill, project] = [`weekly-${suffix}`, `Release ${suffix}`];
+      const account = await addAccount(anna, `Skill script ${suffix}`);
+      const group = idOf(await sql`INSERT INTO auth.groups (cn, name, provider) VALUES (${suffix}, 'Writers', 'local') RETURNING id`);
+      await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${anna.id}::uuid, ${group}::uuid)`;
+      const create = (path: string, body: unknown) =>
+        app.request(`${ORIGIN}${path}`, {
+          method: "POST",
+          headers: { ...anna.session, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      expect((await create("/api/ai/skills", { name: skill, description: "Fixture", instructions: "Use it." })).status).toBe(201);
+      expect(
+        (await create("/api/ai/projects", { name: project, description: "Fixture", icon: "ti ti-book", instructions: "Keep notes." }))
+          .status,
+      ).toBe(201);
+
+      const [asAnna, asBen] = [
+        await tokenOf(await addAllRights(anna, "cld of Anna"), ["read", "write", "admin"]),
+        await tokenOf(await addAllRights(ben, "cld of Ben"), ["read", "write", "admin"]),
+      ];
+      const access = (token: string, kind: "skills" | "projects", action: string, ...args: string[]) =>
+        cld(token, "assistant", kind, "access", action, kind === "skills" ? skill : project, ...args);
+      // Entries of a Skill have short IDs.
+      const Listed = z.array(AccessEntrySchema.extend({ id: z.string() }));
+      const entryOfAccount = async () => {
+        const { out } = await cld(asAnna, "--json", "assistant", "skills", "access", "list", skill);
+        const entries = Listed.parse(JSON.parse(out).entries);
+        return entries.find(({ principal }) => principal.type === "service_account" && principal.serviceAccountId === account);
+      };
+      const manage = ["--permission", "admin"];
+      const read = ["--permission", "read"];
+      expect(await access(asAnna, "skills", "grant", "--user", ben.id, ...manage)).toMatchObject({ code: 0 });
+      expect(await access(asAnna, "skills", "grant", "--service-account", account, ...read)).toMatchObject({ code: 0 });
+      // Anna manages the Skill through the group now.
+      expect(await access(asBen, "skills", "grant", "--group", group, ...manage)).toMatchObject({ code: 0 });
+      expect(await access(asBen, "skills", "set", "--user", anna.id, ...read)).toMatchObject({ code: 0 });
+      const paused = await entryOfAccount();
+      expect(paused).toMatchObject({ atRest: true, permission: "read" });
+
+      const setEntry = ["--access-id", paused?.id ?? "", "--permission", "write"];
+      expect(await access(asBen, "skills", "set", ...setEntry)).toMatchObject({ code: 0, out: expect.stringContaining("still paused") });
+      expect(await entryOfAccount()).toMatchObject({ atRest: true, permission: "write" });
+      const byBen = await access(asBen, "skills", "set", "--service-account", account, ...read);
+      expect(byBen.code).not.toBe(0);
+      expect(byBen.err).toContain("Only the person who owns an account can add it");
+      expect(await access(asAnna, "skills", "set", ...setEntry)).toMatchObject({ code: 0, out: expect.stringContaining("Granted write") });
+      const counts = await entryOfAccount();
+      expect(counts).toMatchObject({ id: paused?.id, permission: "write" });
+      expect(counts?.atRest).toBeUndefined();
+
+      const inProject = await access(asAnna, "projects", "set", "--service-account", account, ...read);
+      expect(inProject.code).not.toBe(0);
+      expect(inProject.err).toContain("cannot be added here");
     }, 120_000);
   });
 });

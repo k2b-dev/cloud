@@ -435,7 +435,7 @@ If objects inherit entries, call `accessAtRest({ resourceAccessIds })` with the 
 query as above, and pass `resourceAccessIds` to `getAccess()`. Without it, every
 permission with an inherited basis is shown at rest.
 
-If somebody adds the account again and it has an entry at the object, call
+If the person adds the account again and it has an entry at the object, call
 `renewAccess({ id, permission, resourceAccess, requestedBy })` instead of answering that it
 exists already. Only the owner renews it, with the same answers as `createAccess()`.
 Everybody else who manages the object can still lower the entry with `updateAccess()` or
