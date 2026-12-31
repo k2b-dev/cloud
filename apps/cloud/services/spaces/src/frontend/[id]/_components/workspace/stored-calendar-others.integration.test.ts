@@ -174,13 +174,14 @@ suite("a series that several changes meet in", () => {
       left: [...standup([0]), { title: "Standup", day: 1, hour: 11 }],
     },
     {
-      what: "moves only this one and takes that back",
+      what: "moves this and the following ones, deletes some of them and takes that back",
       act: async (tab, wait) => {
-        await moveTo(ONE)(tab, "en");
+        await moveTo(FOLLOWING)(tab, "en");
         await wait();
+        await askToDelete(tab, { title: "Standup", day: 3, hour: 13 }, FOLLOWING);
         await tab.locator(TOAST).getByRole("button", { name: "Undo" }).last().click();
       },
-      left: standup(),
+      left: [...standup([0, 1]), ...[2, 3, 4].map((day) => ({ title: "Standup", day, hour: 13 }))],
     },
   ];
   for (const { what, act, left } of PAIRS)
@@ -235,7 +236,7 @@ suite("a series that several changes meet in", () => {
     await answer(tab, DELETE, choice);
   };
   const openForm = async (tab: Page) => {
-    await tab.getByRole("button", { name: "More item actions" }).click();
+    await tab.getByRole("button", { name: words("en").editItem, exact: true }).click();
     await tab.getByRole("menuitem", { name: words("en").onlyThisEvent }).click();
     const form = tab.getByRole("dialog");
     await form.getByLabel(/^Title/).fill("Retro");

@@ -242,12 +242,12 @@ suite("events of a series that somebody else changed", () => {
         const first = await WAYS[way]!(two, seen, all[3]!, expected);
         const after = await two.numbered();
         const again = await WAYS[way]!(two, seen, all[3]!, expected);
-        expect([kind, way, first, again]).toEqual([
+        expect({ kind, way, first, again: again as object }).toEqual({
           kind,
           way,
-          { status: 200, body: { removed: true, seriesDeleted: false } },
-          { status: 200, body: { removed: false, seriesDeleted: false } },
-        ] as unknown[]);
+          first: { status: 200, body: { removed: true, seriesDeleted: false } },
+          again: { status: 200, body: { removed: false, seriesDeleted: false } },
+        });
         const left = Object.keys(before).filter((number) => Number(number) >= 4);
         expect([kind, way, changes(before, after)]).toEqual([kind, way, change ?? { gone: left, moved: [] }]);
         expect([kind, way, await two.numbered()]).toEqual([kind, way, after]);
@@ -315,7 +315,10 @@ suite("events of a series that somebody else changed", () => {
       const { gone, moved } = changes(before, await two.numbered());
       // The third event stands there by now.
       expect([way, [...gone, ...moved].sort()[0]!]).toEqual([way, "3"]);
-      expect([way, (await act(two, seen, "2027-03-04T08:30:00.000Z", {})).status]).toEqual([way, way.startsWith("moves") ? 400 : 404]);
+      expect([way, (await act(two, seen, "2027-03-04T08:30:00.000Z", {})).status]).toEqual([
+        way,
+        way === "moves only this one" ? 400 : 404,
+      ]);
     }
   });
 
