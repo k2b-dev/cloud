@@ -358,18 +358,27 @@ for (const scene of ["en", "de", "en:failed", "de:side"])
   }, 15_000);
 
 test("a card whose top edge is all that a window still shows draws no line of its first row", async () => {
-  // a sentence and a warning can be the first row too: the second card starts with its warning
+  // the second card starts with its warning, the first row of any kind
   for (const width of [1440, 1024, 390])
     await withRows("en", width, async (page) => {
       const cards = page.locator(".k2-setcat-card");
       expect(await cards.count()).toBe(2);
+      // the warning's ground reaches both sides of its card
+      const notice = await page.locator(".k2-setcat-rows > .k2-notice").evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const card = element.closest(".k2-setcat-card")!.getBoundingClientRect();
+        return [box.left - card.left, card.right - box.right];
+      });
+      expect(notice).toEqual([1, 1]);
       const tops = await cards.evaluateAll((found) => found.map((card) => Math.round(card.getBoundingClientRect().top)));
       for (const top of tops)
         for (const seen of [2, 12, 23, 38, 60]) {
           await page.setViewportSize({ width, height: top + seen });
           await settled(page);
-          const { edge } = await measureV2Layout(page, { root: "#root" });
-          expect({ width, top, seen, edge }).toEqual({ width, top, seen, edge: [] });
+          // only lines: with less than 40 px of a card in sight the measure does not know its sides, so it takes the
+          // warning's ground for a band of the whole column
+          const lines = (await measureV2Layout(page, { root: "#root" })).edge.filter((problem) => problem.startsWith("line "));
+          expect({ width, top, seen, lines }).toEqual({ width, top, seen, lines: [] });
         }
     });
 }, 30_000);
