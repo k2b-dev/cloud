@@ -192,6 +192,7 @@ describe("Service accounts in Spaces", () => {
     const counted = today.ok ? (today.data.data as { openTasks: number }).openTasks : status(today);
     if (claimed.ok) must(await act("task.release", { itemId: open.task.shortId, claimId }, caller, open));
     const doomed = await open.add(`${open.name} doomed`);
+    const made = `${open.name} made`;
     const got = {
       list: await lists("space.list", {}),
       search: await lists("space.search", { query: "", tags: [], limit: 20 }),
@@ -211,7 +212,7 @@ describe("Service accounts in Spaces", () => {
       claim: status(claimed),
       mine,
       counted,
-      create: status(await act("task.create", { title: `${open.name} made`, columnId: await columnOf(open) }, caller, open)),
+      create: status(await act("task.create", { title: made, columnId: await columnOf(open) }, caller, open)),
       comment: status(await act("comment.create", { itemId: open.task.shortId, content: "Noted" }, caller, open)),
       react: status(await act("reaction.add", { itemId: open.task.shortId, emoji: "👍" }, caller, open)),
       remove: status(await act("item.delete", { itemId: doomed.shortId }, caller, open)),
@@ -225,8 +226,8 @@ describe("Service accounts in Spaces", () => {
       ),
       wormholes: status(await wormholes.listDestinations({ sourceSpaceId: open.id, actor: { authority: caller, permissions } })),
     };
-    // Whoever may not delete it leaves it behind, and the next caller would count it.
-    await sql`DELETE FROM spaces.items WHERE id = ${doomed.id}::uuid`;
+    // What this caller leaves behind, the next one would count.
+    await sql`DELETE FROM spaces.items WHERE id = ${doomed.id}::uuid OR (space_id = ${open.id}::uuid AND title = ${made})`;
     return got;
   };
   const columnOf = async (space: Fixture) =>
@@ -352,22 +353,25 @@ describe("Service accounts in Spaces", () => {
     );
 
   accountTest(
-    "public access lets every account read and never write, and access for everyone signed in means people only",
+    "a public entry with Edit lets people and accounts of the organization write and every other account only read, and one for everyone signed in means people only",
     async () => {
       const open = await fixture("Public");
-      const entry = (await share(open, { type: "public" }, "read"))!;
+      const entry = (await share(open, { type: "public" }, "write"))!;
       const all = [...(Object.keys(sorts) as Sort[]), "program" as const];
       const callers = await Promise.all(
         all.map(async (sort) => (sort === "program" ? programOf(await program(ben), ben) : programOf(await sorts[sort](open), null))),
       );
-      for (const [index, caller] of callers.entries())
-        expect({ sort: all[index], ...(await answers(open, caller)) }).toEqual({ sort: all[index], ...reads });
+      for (const [index, caller] of callers.entries()) {
+        const sort = all[index]!;
+        const expected = sort === "program" || sort === "organization" ? writes : reads;
+        expect({ sort, ...(await answers(open, caller)) }).toEqual({ sort, ...expected });
+      }
       must(await revokeSpaceAccess({ spaceId: open.id, accessId: entry.id, caller: manager }));
       await share(open, { type: "authenticated" }, "write");
       for (const [index, caller] of callers.entries()) {
         const sort = all[index]!;
         const seen = await answers(open, caller);
-        const expected = sort === "program" ? "write" : sort === "organization" ? seen.level : "none";
+        const expected = sort === "program" ? "write" : "none";
         expect({ sort, level: seen.level, list: seen.list, comment: seen.comment }).toEqual({
           sort,
           level: expected,

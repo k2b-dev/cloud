@@ -324,10 +324,16 @@ manage it. Grant another manager before removing the last one (`LAST_MANAGER`,
 
 The access of a Space decides for every service account, also for the API key of
 another Space. With Edit, a service account claims tasks, comments, and reacts
-under its own name. Only people and their personal API keys create Spaces. If a
-Space is public, every service account can read it, and only an account with
-Edit there can change it. A service account that belongs to a person, with
-rights of its own, rests while this person does not manage the Space.
+under its own name. Only people and their personal API keys create Spaces.
+
+If a Space is public, every service account can read it. An account of the
+organization gets the level of the public entry, so it can also change a Space
+that is shared publicly with Edit. The API key of a Space, a service account that
+belongs to a person, and Code only read, and need Edit of their own to change
+something.
+
+A service account that belongs to a person, with rights of its own, rests while
+this person does not manage the Space.
 
 ### Code access to a Space
 
