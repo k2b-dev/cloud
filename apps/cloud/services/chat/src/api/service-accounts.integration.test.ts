@@ -9,6 +9,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { chatCapabilities } from "../capabilities";
 import type { ChatRequestContext } from "../request-context";
 import { conversationPermissions } from "../service/access";
+import { attachments } from "../service/attachments";
 import { badgeCount } from "../service/badge";
 import { readConversation, readMessage } from "../service/capability-reads";
 import { ConversationSchema, MemberPageSchema, MessagePageSchema, MessageViewSchema } from "../service/contracts";
@@ -20,6 +21,7 @@ import { mentions } from "../service/mentions";
 import { messages } from "../service/messages";
 import { readState } from "../service/read-state";
 import { search, searchConversations } from "../service/search";
+import { shared as sharedItems } from "../service/shared";
 import { messageFixtures, type Person } from "./messages.test-fixture";
 
 setDefaultTimeout(60_000);
@@ -211,17 +213,36 @@ suite("service accounts in Chat", () => {
       keys: await chatLiveChannels.list.keys({}, viewer),
     };
   };
+  /** Puts a file into the chat, so that every reader has one to find. */
+  const shareFile = async (by: Person, chat: Chat) => {
+    const made = await attachments.upload({
+      ...by.context,
+      conversationId: chat.shortId,
+      permissions: conversationPermissions(by.context),
+      filename: "notes.txt",
+      mimeType: "text/plain",
+      content: new TextEncoder().encode("Closed notes"),
+    });
+    if (!made.ok) throw new Error("The file was not stored");
+    await say(by, chat, "With a file", { attachments: [made.data.id] });
+  };
   /** Everything Chat would tell this reader about one chat, wherever it could come up. */
   const seen = async (chat: Chat, context: ChatRequestContext, word: string, message: string) => {
     const withPermissions = { ...context, conversationId: chat.shortId, permissions: conversationPermissions(context) };
     const items = <T>(result: { ok: true; data: { items: T[] } } | { ok: false }) => (result.ok ? result.data.items : []);
     const found = await searchConversations({ ...context, q: word, limit: 10 });
     const unread = await readState.unreadTotal(context);
+    const [file] = await sql<
+      { short_id: string }[]
+    >`SELECT short_id FROM chat.attachments WHERE conversation_id = ${chat.id}::uuid LIMIT 1`;
+    if (!file) throw new Error("The chat has no file");
     return {
       list: items(await conversations.list(context)).some((item) => item.id === chat.shortId),
       get: (await conversations.get(withPermissions)).ok,
       members: (await conversations.members.list(withPermissions)).ok,
       messages: (await messages.list(withPermissions)).ok,
+      files: items(await sharedItems.list({ ...withPermissions, query: { kind: "documents" } })).length > 0,
+      download: (await attachments.download({ ...withPermissions, attachmentId: file.short_id })).ok,
       search: items(await search({ ...context, query: { q: word } })).length > 0,
       universal: found.ok && found.data.length > 0,
       suggestions: (await mentions.candidates(withPermissions)).ok,
@@ -239,6 +260,8 @@ suite("service accounts in Chat", () => {
     get: false,
     members: false,
     messages: false,
+    files: false,
+    download: false,
     search: false,
     universal: false,
     suggestions: false,
@@ -255,6 +278,7 @@ suite("service accounts in Chat", () => {
     const word = `Closed${crypto.randomUUID().slice(0, 8)}`;
     const chat = await f.fixture(owner);
     await sql`UPDATE chat.conversations SET name = ${word} WHERE id = ${chat.id}::uuid`;
+    await shareFile(owner, chat);
     return { ...chat, word };
   };
 
@@ -447,6 +471,10 @@ suite("service accounts in Chat", () => {
       for (const answer of answers) expect([200, 409]).toContain(answer.status);
       expect((await members(anna, chat)).items).toHaveLength(3);
       expect(await memberCount(chat)).toBe(3);
+      const { accessId } = await entryOf(anna, chat, shared);
+      const removals = await Promise.all([anna, ben].map((by) => f.request(by.headers, `/${chat.shortId}/members/${accessId}`, "DELETE")));
+      expect(removals.map((answer) => answer.status).sort()).toEqual([200, 404]);
+      expect(await memberCount(chat)).toBe(2);
 
       // Anna adds her account while Ben takes Manage away from her: it never reads without her.
       const hers = await own(anna);
@@ -466,6 +494,7 @@ suite("service accounts in Chat", () => {
       const ben = await f.person("Ben");
       const chat = { ...(await f.fixture(anna, [{ person: ben, permission: "admin" }])), word: `Paused${crypto.randomUUID().slice(0, 8)}` };
       await sql`UPDATE chat.conversations SET name = ${chat.word} WHERE id = ${chat.id}::uuid`;
+      await shareFile(anna, chat);
       const hers = await own(anna);
       expect((await add(anna, chat, hers)).status).toBe(200);
       const headers = await ownToken(hers);
@@ -572,6 +601,17 @@ suite("service accounts in Chat", () => {
         const places =
           await sql`SELECT 1 FROM chat.participants WHERE conversation_id = ${chat.id}::uuid AND principal_id = ${hers.id}::uuid`;
         expect(places).toHaveLength(0);
+
+        // Back as a manager, the person adds the account again. It starts like any new member.
+        expect(
+          (await f.request(ben.headers, `/${chat.shortId}/members`, "POST", { members: [{ type: "user", userId: anna.id }] })).status,
+        ).toBe(200);
+        const back = (await members(ben, chat)).items.find((item) => item.displayName === "Anna")!;
+        const manage = await f.request(ben.headers, `/${chat.shortId}/members/${back.accessId}`, "PATCH", { permission: "admin" });
+        expect(manage.status).toBe(200);
+        expect((await f.request(headers, `/${chat.shortId}`)).status).toBe(404);
+        expect((await add(anna, chat, hers)).status).toBe(200);
+        expect(await unread(headers, chat)).toBe(0);
       }
     });
 
