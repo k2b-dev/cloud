@@ -8,7 +8,7 @@ const sources = [
   { id: "postgres", label: "Postgres" },
 ];
 
-/** Metrics from invented collectors; `worst` adds a failed collector, the longest names and no tokens. */
+/** Metrics from invented collectors; `worst` adds a failed collector, and the longest names. */
 export const MetricsScreenFixture = (props: { search?: string; worst?: boolean; locale?: string }) => {
   const locale = props.locale ?? "de";
   const state = metricsQuery(locale, sources).parse(new URLSearchParams(props.search ?? "")).state;
@@ -49,33 +49,16 @@ export const MetricsScreenFixture = (props: { search?: string; worst?: boolean; 
     <LocaleProvider locale={locale}>
       <MetricsScreen
         nav={fixtureNav}
-        timeZone="Europe/Berlin"
         sources={sources}
         state={state}
         ignored={null}
         cells={[
-          { icon: "plug", label: "Scrape-Endpunkt", value: "/api/gateway/metrics", meta: "1.207 Reihen, Token nötig" },
+          { icon: "plug", label: "Scrape-Endpunkt", value: "/metrics", meta: "1.207 Reihen, API-Schlüssel erforderlich" },
           { icon: "check", label: "Collector", value: props.worst ? "1/2" : "2/2", meta: "Gesund", tone: props.worst ? "warn" : undefined },
           { icon: "chart-dots", label: "Reihen", value: "1.207", meta: "letzte Antwort" },
-          { icon: "key", label: "Token", value: props.worst ? "0" : "1", meta: "aktiv" },
         ]}
         generatedAt="Erzeugt am 25.11.2026, 10:42"
         unhealthy={props.worst ? [{ name: "Postgres", error: "connect ECONNREFUSED 10.0.0.4:5432" }] : []}
-        tokens={
-          props.worst
-            ? []
-            : [
-                {
-                  id: "t1",
-                  name: "Monitoring",
-                  line: "metrics_7f3a · metrics:read · Läuft ab: 15.09.2027 · Zuletzt: —",
-                  stopped: null,
-                },
-                ...(new URLSearchParams(props.search).has("twoTokens")
-                  ? [{ id: "t2", name: "Second monitor", line: "metrics_second · metrics:read", stopped: null }]
-                  : []),
-              ]
-        }
         metrics={metrics}
         metricsTotal="3"
       />

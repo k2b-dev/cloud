@@ -10,6 +10,26 @@ updated: 2026-12-30
 
 # Deprecations and migrations
 
+## Metrics tokens are service accounts
+
+**Breaking:** The routes `/api/gateway/metrics/tokens` and the commands `cld admin metrics tokens`
+are gone. A monitoring system reads `/metrics` with the API key of a service account that belongs
+to the metrics.
+
+| Before | Now |
+| --- | --- |
+| `cld admin metrics tokens list` | `cld service-accounts ls gateway-ops.metrics cloud` |
+| `cld admin metrics tokens create <name>` | `cld service-accounts add gateway-ops.metrics cloud --name <name>`. The key ends after 90 days; `--expires never` creates one without an end |
+| `cld admin metrics tokens revoke <id> --yes` | `cld service-accounts rm gateway-ops.metrics cloud <account-id> --yes` |
+
+The old routes answer `410` and name the new command. In your own program, use the
+[routes for the service accounts of an object](/en/docs/identity/resource-api-keys)
+at `/api/gateway/_cloud/service-accounts/metrics/cloud`.
+
+A token with the scope `metrics:read` goes on: Gateway operations gives it an account of its own
+at the first start. Every other metrics token could not read the metrics and ends. New keys have
+no scopes. See [Scrape platform metrics](/en/docs/operations/observability#scrape-platform-metrics).
+
 ## Commands for your own service accounts
 
 **Breaking:** `cld account api-keys` is gone. `cld account service-accounts` lists the
