@@ -162,6 +162,35 @@ test("a :has() on an ancestor never targets every row lead, avatar or icon", () 
   expect(problems).toEqual([]);
 });
 
+// A row that is counted among the others (`:nth-last-child()`) makes Chromium work out the styles of all of them again
+// whenever one comes or goes, and in a window rows do so at every scroll step (#7645). The browser asks from left to right,
+// so what leaves the rows of a window out must stand before the count. `:last-child` and `:first-child` cost nothing here.
+test("no rule counts the rows of a window, so a scroll step styles only the rows that come", () => {
+  const counted: string[] = [];
+  const problems: string[] = [];
+  root.walkRules((rule) => {
+    if (!rule.selector.includes(":nth-")) return;
+    for (const selector of selectorParser().astSync(rule.selector).nodes) {
+      let compound: SelectorNode[] = [];
+      for (const node of selector.nodes) {
+        if (node.type === "combinator") compound = [];
+        else compound.push(node);
+        if (node.type !== "pseudo" || !node.value.startsWith(":nth-")) continue;
+        const before = compound.slice(0, -1).map(String);
+        if (!before.some((part) => /^\s*(tr|\.k2-virtual-item)$/.test(part))) continue;
+        counted.push(selector.toString().trim());
+        // loading rows take the place of the window's rows and do not scroll
+        const leftOut = before.some(
+          (part) => part === "[data-loading]" || (part.startsWith(":not(") && part.includes("[data-virtual-index]")),
+        );
+        if (!leftOut) problems.push(selector.toString().trim());
+      }
+    }
+  });
+  expect(counted.length).toBeGreaterThan(0);
+  expect(problems).toEqual([]);
+});
+
 /**
  * What keeps one selector out of v2's namespace: it must stand below `.k2-ui`, its classes are `k2-` classes, and a
  * tag or `*` only stands inside a primitive (`.k2-table th`, `.k2-prose :where(ul)`), never alone below the root, where
