@@ -202,7 +202,7 @@ text on n100. The arrow names the direction in the inherited locale.
 Mockups opt in with the [direction-language mark](mockups.md).
 
 Codes and names stay whole: never `EP-20…`. For a long table name, use
-free width first (`Table` column `rest`), then drop a secondary column,
+free width first (the opening `Table` column has it, `rest` names another), then drop a secondary column,
 then wrap between words. This exception takes precedence over the normal
 one-line table row. Two lines are the aim; a longer name wraps and is
 never cut. One word wider than the whole line may wrap inside.

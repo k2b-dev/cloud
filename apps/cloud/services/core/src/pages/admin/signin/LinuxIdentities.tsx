@@ -501,7 +501,7 @@ export function LinuxContent(props: { linux: Linux }) {
                   drop: true,
                   cell: (row) => `${row.identity?.uidNumber ?? "—"} / ${row.identity?.primaryGidNumber ?? "—"}`,
                 },
-                { title: t().homePreview, drop: true, cell: home },
+                { title: t().homePreview, rest: true, drop: true, cell: home },
               ]}
             />
             <Show when={linux.after() && !linux.saving() && !linux.preparing() && !linux.dirty()}>

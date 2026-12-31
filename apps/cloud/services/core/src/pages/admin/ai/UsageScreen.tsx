@@ -274,10 +274,10 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                   label(row)
                 ),
             },
-            { title: t().runs, width: { min: 80, default: 96 }, align: "end", sort: sortBy("runs"), cell: (row) => n(row.runs) },
+            { title: t().runs, width: { min: 80, default: 120 }, align: "end", sort: sortBy("runs"), cell: (row) => n(row.runs) },
             {
               title: t().tokens,
-              width: { min: 90, default: 110 },
+              width: { min: 90, default: 104 },
               align: "end",
               drop: true,
               sort: sortBy("tokens"),
@@ -285,14 +285,14 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
             },
             {
               title: `${t().cost} (${unit()})`,
-              width: { min: 100, default: 120 },
+              width: { min: 100, default: 116 },
               align: "end",
               sort: sortBy("cost"),
               cell: (row) => cost(row.cost),
             },
             {
               title: t().errors,
-              width: { min: 90, default: 110 },
+              width: { min: 90, default: 106 },
               align: "end",
               drop: true,
               sort: sortBy("errors"),
@@ -325,7 +325,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
             },
             {
               title: t().negativeShare,
-              width: { min: 100, default: 120 },
+              width: { min: 100, default: 126 },
               align: "end",
               drop: true,
               sort: sortBy("negativeRate"),
@@ -333,6 +333,8 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
             },
             {
               title: t().averageDuration,
+              // a model's speed is a whole sentence
+              rest: dimension === "models",
               drop: true,
               cell: (row) =>
                 dimension === "models"
@@ -681,7 +683,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                               drop: true,
                               cell: (row: AiUsageFeedback) => row.modelId ?? t().unknown,
                             },
-                            { title: t().comment, drop: true, cell: (row: AiUsageFeedback) => row.comment ?? "" },
+                            { title: t().comment, rest: true, drop: true, cell: (row: AiUsageFeedback) => row.comment ?? "" },
                           ]),
                     ]}
                   />
