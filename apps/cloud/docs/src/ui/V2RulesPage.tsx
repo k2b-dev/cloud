@@ -1,5 +1,5 @@
 import { DocCode } from "@k2b/ui";
-import { Button, Check, Chip, Facts, Input, List, Notice, Pane, Row, Section, typeRoles } from "@k2b/ui/v2";
+import { Bar, Button, Check, Chip, Facts, Input, List, Notice, Pane, Pending, Row, Section, Tabs, typeRoles } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import { UiArticle, uiHome } from "./showcase/UiArticle";
 
@@ -155,6 +155,57 @@ const rules: readonly Rule[] = [
         the states you want checked first.
       </>
     ),
+  },
+  {
+    id: "numbers",
+    title: "Put no large number above a list",
+    text: (
+      <>
+        <p>
+          A large number above a list, a table or the content of a tab repeats what the tab already says and pushes the list down. Put the
+          count on the tab or on the entry in the sidebar. A value that reports work or sets a filter is an item in{" "}
+          <a href={`${uiHome}/v2/lists-and-tables/pending`}>Pending</a>. Leave out any other value. No line stands between{" "}
+          <code>Pending</code>, the filter bar and the table.
+        </p>
+        <p>
+          <a href={`${uiHome}/v2/record-and-detail/figures`}>Figures</a> is for a page whose content is the number itself, such as the
+          balance of an account or a report.
+        </p>
+      </>
+    ),
+    example: {
+      label: "The count stands on the tab, the overdue invoices stand in Pending",
+      view: () => (
+        <Pane
+          label="Example"
+          head={
+            <Bar
+              start={
+                <Tabs
+                  label="Invoices"
+                  items={[
+                    { label: "Open", count: 40, current: true },
+                    { label: "Paid", href: "#paid" },
+                  ]}
+                />
+              }
+            />
+          }
+        >
+          <Pending
+            label="Work that is due"
+            items={[
+              { mark: { icon: "bell" }, label: "Send reminders", count: 3, due: { label: "2 days late", tone: "bad" }, href: "#overdue" },
+            ]}
+          />
+          <List label="Invoices">
+            <Row icon="receipt" lines={["Falk & Sons", "IN-1840 · due 12 Dec"]} time="€1,240.00" />
+            <Row icon="receipt" lines={["Galerie Spree", "IN-1839 · due 14 Dec"]} time="€389.50" />
+          </List>
+        </Pane>
+      ),
+    },
+    check: <>No check covers this.</>,
   },
   {
     id: "round",

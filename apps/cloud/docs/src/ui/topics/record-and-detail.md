@@ -107,7 +107,7 @@ A record with a [RecordHead](/en/ui/v2/record-and-detail/record-head) does not n
 
 ### Cells
 
-Use it at the top of a record for the two to four statements people open it for: what is due, what is active, until when a contract runs. For more values use a [Section](/en/ui/v2/record-and-detail/section) with [Facts](/en/ui/v2/record-and-detail/facts). If the page answers one question with one number, use [Figures](/en/ui/v2/record-and-detail/figures).
+Use it at the top of a record for the two to four statements people open it for: what is due, what is active, until when a contract runs. For more values use a [Section](/en/ui/v2/record-and-detail/section) with [Facts](/en/ui/v2/record-and-detail/facts). If one number is the content of the page, use [Figures](/en/ui/v2/record-and-detail/figures).
 
 Write each `value` so that it makes sense on its own: “2 requests”, not “2”.
 
@@ -123,14 +123,14 @@ Write each `value` so that it makes sense on its own: “2 requests”, not “2
 
 ### Figures
 
-Use it when the page exists to answer “how many?”: errors in the last 24 hours, open tickets, accounts. Put it once, at the top of the page. For the key statements of a record use [Cells](/en/ui/v2/record-and-detail/cells), and for a page without such a question start with its first [Section](/en/ui/v2/record-and-detail/section).
+Use it when the number itself is the content of the page, such as the balance of an account or the result of a report. Put it once, at the top of the page, and [never above a list](/en/ui/v2/rules#numbers). For the key statements of a record use [Cells](/en/ui/v2/record-and-detail/cells), and for a page without such a question start with its first [Section](/en/ui/v2/record-and-detail/section).
 
 #### Details
 
-- **Links:** `href` links the number to the list it counts. Leave it out when that list is already on the page.
+- **Links:** `href` links the number to the page that explains it, such as the bookings behind a balance.
 - **Side figures:** up to three. One with a `status` cannot be a link itself; give it a `link` with its own words, such as “check”. If a figure has both `href` and `link`, only `href` counts.
 - **Less important figures:** `wide` hides a figure when the pane is narrower than 1180 px, so never put something there that people need.
-- **History:** the `label` of `trend` says what one bar counts, such as “Errors per hour”. It is hidden on a phone.
+- **History:** the `label` of `trend` says what one bar counts, such as “Balance per day”. It is hidden on a phone.
 - **Loading:** pass `""` for a value or a `meta` you do not have yet, and set `loading`. When you load again, keep the old values: they reserve their room, so nothing moves. Assistive technology announces only such a repeated load.
 - **Only the side figures:** `Figures.List` draws them without the large number, for a statement you lay out yourself.
 

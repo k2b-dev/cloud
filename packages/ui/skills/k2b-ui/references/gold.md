@@ -8,6 +8,7 @@ with its brief and [design rules](rules.md#before-building-a-screen).
 - Can a person complete the main task and find established workflows?
   Check creation on both desktop and phone, open a record and return.
   Look for duplicate titles, actions, counts and unnecessary copy.
+  Look for a [number above a list](rules.md#numbers-above-a-list).
 - Check [geometry](look.md) with long labels and large values. Trace the
   left edge through the detail. Check wrapped titles and completion controls.
   Compare dialog and confirmation margins at the sides and bottom.

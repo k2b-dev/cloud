@@ -16,6 +16,8 @@ The application owns the values, their scope, and the links used to investigate 
 
 Use `StatGrid` for key figures on dashboards and operational summaries.
 
+Do not put figures above a list or a table. The [design rules](/en/ui/v2/rules#numbers) say where a count goes.
+
 Use `DataPanel` for records. Use ordinary prose for one isolated value that does not need comparison.
 
 Assistant stats views compose a read-only `StatGrid` of 1..6 `StatCell`s for

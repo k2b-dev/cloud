@@ -10,11 +10,11 @@ const invoices = [
 const euro = (amount: number) => amount.toLocaleString("en-GB", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 
 export default showcase(StatusRow, {
-  lead: "Sums up a list in one line above it, with its key figures and filters.",
+  lead: "Says one thing that is true for the whole list, in one line with its filters.",
   start: { status: "", facts: true, marks: false, filters: true, shortcuts: false, loading: false, selection: false },
   options: [
     { name: "status", values: { "": "None", ok: "Ok", warn: "Warning", bad: "Problem" } },
-    { name: "facts", label: "Key figures" },
+    { name: "facts", label: "Further facts" },
     { name: "marks", label: "Exception" },
     "filters",
     { name: "shortcuts", label: "Keyboard hints" },
@@ -22,7 +22,7 @@ export default showcase(StatusRow, {
     { name: "selection", label: "Rows selected" },
   ],
   variants: {
-    "Figures and filter": {},
+    "Fact and filter": {},
     "One statement": { facts: false, filters: false },
     Exception: { facts: false, marks: true },
     Problem: { status: "bad", facts: false },
@@ -36,17 +36,16 @@ export default showcase(StatusRow, {
     const [overdue, setOverdue] = createSignal(false);
     const [selected, setSelected] = createSignal<string[]>(p.selection ? ["IN-1840", "IN-1839"] : []);
     const rows = () => invoices.filter((invoice) => !overdue() || invoice.overdue);
-    const total = () => rows().reduce((sum, invoice) => sum + invoice.amount, 0);
     const choose = (id: string, on: boolean) => setSelected(on ? [...selected(), id] : selected().filter((other) => other !== id));
     return (
       <Pane
         label="Invoices"
         status={
           <StatusRow
-            lead={p.status === "bad" ? "2 invoices not sent" : `${rows().length} open`}
+            lead={p.status === "bad" ? "2 invoices not sent" : "Synced 09:42"}
             status={p.status || undefined}
             loading={p.loading}
-            facts={p.facts ? [{ value: euro(total()), after: "in total" }] : undefined}
+            facts={p.facts ? [{ before: "Next sync", value: "10:00" }] : undefined}
             marks={p.marks && <Chip status="bad">1 overdue</Chip>}
             shortcuts={
               p.shortcuts
