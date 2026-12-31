@@ -20381,8 +20381,8 @@
   --k2-unsaved-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px);
 }
 /* What of the room is in sight when the bar goes stays until the person scrolls away from it, so the page does not
-   jump, and the room goes on in the colour the page ends with (unsaved-room.ts). Both are the column's alone: written
-   on it, they restyle nothing inside. */
+   jump, and the room goes on in the colour the page ends with (unsaved-room.ts). The height and the colour of the room
+   inherit: WebKit does not tell a `::after` that a property has changed which does not. */
 @property --k2-unsaved-rest {
   syntax: "<length>";
   inherits: false;
@@ -20390,12 +20390,12 @@
 }
 @property --k2-unsaved-end {
   syntax: "<length>";
-  inherits: false;
+  inherits: true;
   initial-value: 0px;
 }
 @property --k2-unsaved-ground {
   syntax: "<color>";
-  inherits: false;
+  inherits: true;
   initial-value: transparent;
 }
 /* The room hangs out of the column's end and takes no place in it: a drawing that fills the pane, a foot at the bottom
@@ -20408,12 +20408,13 @@
 }
 .k2-ui .k2-scroll:is(:has(> .k2-unsaved), [data-k2-unsaved-rest]),
 .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
+  /* so it begins, also in the server's picture; the script writes both on the element */
+  --k2-unsaved-rest: 0px;
+  --k2-unsaved-ground: transparent;
   --k2-unsaved-end: max(var(--k2-unsaved-room, 0px), var(--k2-unsaved-rest));
 }
 .k2-ui .k2-scroll:is(:has(> .k2-unsaved), [data-k2-unsaved-rest])::after,
 .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll::after {
-  --k2-unsaved-end: inherit;
-  --k2-unsaved-ground: inherit;
   content: "";
   flex: none;
   box-sizing: content-box;

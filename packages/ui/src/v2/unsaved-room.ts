@@ -42,7 +42,7 @@ const letGo = (end: HTMLElement) => {
   end.style.removeProperty("--k2-unsaved-rest");
   end.removeAttribute("data-k2-unsaved-rest");
 };
-/** How far the room reaches beyond what the column holds; read from the column, as WebKit does not tell a script about its `::after`. */
+/** How far the room reaches beyond what the column holds. */
 const roomOf = (end: HTMLElement) => {
   const style = getComputedStyle(end);
   return (

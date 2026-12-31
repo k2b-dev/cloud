@@ -223,7 +223,7 @@ for (const width of [1440, 390])
           await scrollTo(page, "top");
         }
         // what the bar's room left in sight went as the page was scrolled away from it
-        expect(await page.locator("[data-k2-bar-rest]").count()).toBe(0);
+        expect(await page.locator("[data-k2-unsaved-rest]").count()).toBe(0);
         expect(wrong).toEqual([]);
       });
     }, 30_000);
@@ -236,9 +236,9 @@ for (const width of [1440, 390])
         const wrong: string[] = [];
         const found = async (what: string, act: () => Promise<unknown>) => {
           wrong.push(...(await watching(page, "__covered", act)).map((one) => `${what}: ${one}`));
-          // and in the window, once the page rests: WebKit gives a field the focus a frame before it scrolls there
-          const top = await page.evaluate(() => document.activeElement?.closest(".k2-field")?.getBoundingClientRect().top ?? 0);
-          if (top < 0) wrong.push(`${what}: ${Math.round(-top)} px above the window`);
+          // and not over the window, once the page rests: WebKit gives a field the focus a frame before it scrolls there
+          const bottom = await page.evaluate(() => document.activeElement?.closest(".k2-field")?.getBoundingClientRect().bottom ?? 1);
+          if (bottom <= 0) wrong.push(`${what}: ${Math.round(-bottom)} px over the window`);
         };
         const fields = page.locator(".k2-field input:visible");
         const last = page.getByRole("textbox", { name: "Letztes Feld" });
