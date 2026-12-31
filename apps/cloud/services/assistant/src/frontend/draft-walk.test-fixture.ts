@@ -127,6 +127,8 @@ const count = (text: string, part: string) => text.split(part).length - 1;
 export const walk = async (device: Device, steps: readonly string[]) => {
   /** Words that must still be somewhere: nobody replaced them. */
   const expected = new Set<string>();
+  /** Words of messages that the person sent. Whatever becomes of the draft, the message must keep them. */
+  const inMessages = new Set<string>();
   const done: string[] = [];
   let next = 0;
   let others = false;
@@ -135,9 +137,10 @@ export const walk = async (device: Device, steps: readonly string[]) => {
   await device.settle();
   let seen = await device.read();
   for (const word of [seen.field, ...seen.queue].flatMap(wordsIn)) expected.add(word);
+  const waiting = seen.queue.length;
   /** What the other device writes takes the place of the stored text there: the person saw it and replaced it. */
   const other = async (quote: boolean) => {
-    for (const word of wordsIn(seen.stored)) expected.delete(word);
+    for (const word of wordsIn(seen.stored)) if (!inMessages.has(word)) expected.delete(word);
     if (seen.stored.includes(SPOKEN)) spoken = false;
     others = true;
     expected.add(`O${++next}x`);
@@ -175,7 +178,9 @@ export const walk = async (device: Device, steps: readonly string[]) => {
         spoken = true;
         return device.steps.record();
       case "send":
-        return !seen.card && device.steps.send();
+        if (seen.card || !(await device.steps.send())) return false;
+        for (const word of wordsIn(seen.field)) inMessages.add(word);
+        return true;
       default: {
         const run = device.steps[step as keyof Device["steps"]];
         if (!run) throw new Error(`Unknown step ${step}`);
@@ -200,7 +205,8 @@ export const walk = async (device: Device, steps: readonly string[]) => {
       const places = drafts + [...seen.sent, ...seen.queue, ...seen.unsent].filter((text) => text.includes(word)).length;
       if (!places) problems.push(`${word} is lost`);
       if (places > 1 && !seen.notice) problems.push(`${word} is in ${places} places`);
-      if ([seen.field, seen.stored, ...seen.sent].some((text) => count(text, word) > 1)) problems.push(`${word} is doubled`);
+      if ([seen.field, seen.stored, ...seen.sent, ...seen.queue, ...seen.unsent].some((text) => count(text, word) > 1))
+        problems.push(`${word} is doubled`);
     }
     // After a lost answer the page cannot know who changed the stored text, and shows both.
     if (seen.card && !others && !fault?.startsWith("lose")) problems.push("the page blames another device that wrote nothing");
@@ -208,7 +214,8 @@ export const walk = async (device: Device, steps: readonly string[]) => {
     const inserted = Math.max(count(seen.field, SPOKEN), count(seen.stored, SPOKEN));
     if (spoken && !inserted && !seen.recording) problems.push("the recording is lost");
     if (inserted > 1) problems.push("the recording is inserted twice");
-    if (seen.sent.length > done.filter((step) => step === "send").length) problems.push("a message went out that nobody sent");
+    const went = seen.sent.length + Math.max(0, seen.queue.length - waiting);
+    if (went > done.filter((step) => step === "send").length) problems.push("a message went out that nobody sent");
     expect(problems).toEqual([]);
   } catch (error) {
     throw new Error(`Steps: ${done.join(",")} of ${steps.join(",")}\nAt the end: ${JSON.stringify(seen)}`, { cause: error });
