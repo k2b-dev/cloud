@@ -586,8 +586,8 @@ only a part of its keys. The object then works as usual. So tell people in your 
 at the object.**
 
 After a lock conflict during the deletion, also one that `objects` throws, Cloud tries again in the
-same pass, up to 20 times. If all tries fail, or after any other error, the accounts stay for a later
-pass. Your application goes on, and its log says why.
+same pass. It makes up to 20 attempts in all. If all of them fail, or after any other error, the
+accounts stay for a later pass. Your application goes on, and its log says why.
 
 **Restore an object with [`resourceRestored()`](#end-the-accounts-with-the-object)** if
 `resourceEnded()` was called for it. Otherwise Cloud goes on counting it as ended, also if
