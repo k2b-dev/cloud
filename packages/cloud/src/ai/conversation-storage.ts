@@ -17,8 +17,9 @@ const numberedAiFilePath = (path: string, number: number): string => {
 /**
  * A path for each wanted one that no file of the chat has, and none of the others here: the path itself, or with the next
  * free number. A path that a draft or a waiting message names is taken too, also after its file was deleted: otherwise
- * that message would go out with another file than the one that the person chose. The caller locked the chat, as every
- * writer does.
+ * that message would go out with another file than the one that the person chose. Half a character, where somebody cut a
+ * name, becomes the sign that the database stores for it, so that both sides compare the same. The caller locked the chat,
+ * as every writer does.
  */
 export const freeAiFilePaths = async (tx: SQL, conversationId: string, wanted: readonly string[]): Promise<string[]> => {
   const rows = await tx<{ path: string }[]>`SELECT path FROM ai.files WHERE conversation_id = ${conversationId}
@@ -27,7 +28,8 @@ export const freeAiFilePaths = async (tx: SQL, conversationId: string, wanted: r
     UNION SELECT part->>'path' FROM ai.message_drafts draft, jsonb_array_elements(draft.content) part
       WHERE draft.conversation_id = ${conversationId} AND part->>'type' = 'file'`;
   const taken = new Set(rows.map((row) => row.path.normalize("NFC")));
-  return wanted.map((path) => {
+  return wanted.map((name) => {
+    const path = name.toWellFormed();
     let number = 1;
     while (taken.has(numberedAiFilePath(path, number).normalize("NFC"))) number++;
     const free = numberedAiFilePath(path, number);

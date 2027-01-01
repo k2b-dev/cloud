@@ -67,9 +67,11 @@ export const addDraftFile = async (
     await makeRoom(tx, owner, missing);
     await assertAiConversationStorage(tx, owner.conversationId, upload.size);
   }
-  await tx`INSERT INTO ai.message_draft_files (conversation_id, user_id, id, name, media_type, size, bytes)
-    VALUES (${owner.conversationId}::uuid, ${owner.userId}::uuid, ${upload.id}::uuid, ${upload.name}, ${upload.mediaType}, ${upload.size}, ${bytes})`;
-  return upload;
+  // The page puts this answer into the draft, so it says what the database stored.
+  const [stored] = await tx<FileRow[]>`INSERT INTO ai.message_draft_files (conversation_id, user_id, id, name, media_type, size, bytes)
+    VALUES (${owner.conversationId}::uuid, ${owner.userId}::uuid, ${upload.id}::uuid, ${upload.name}, ${upload.mediaType}, ${upload.size}, ${bytes})
+    RETURNING id, name, media_type, size`;
+  return toUpload(stored!);
 };
 
 export const listDraftFiles = async (

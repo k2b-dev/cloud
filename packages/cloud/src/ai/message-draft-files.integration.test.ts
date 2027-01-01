@@ -308,6 +308,39 @@ suiteFor(
     }
   });
 
+  test("a long name is cut so that the draft can name the file, and the text beside it is saved and sent", async () => {
+    const names = {
+      // The limit falls into the middle of the emoji.
+      [`${"a".repeat(159)}\u{1F600}.pdf`]: "a".repeat(159),
+      // Each of these characters becomes three when the name is stored in its normal form.
+      ["\uFB2C".repeat(160)]: "\uFB2C".normalize("NFC").repeat(54).slice(0, 160),
+    };
+    for (const [name, stored] of Object.entries(names)) {
+      const chat = await newChat();
+      await writeDraft(chat.id, anna, [words("Old")]);
+      const path = `/${chat.shortId}/draft/files/${crypto.randomUUID()}`;
+      const uploads = [await ask("PUT", path, fileForm(name, "long")), await ask("PUT", path, fileForm(name, "long"))];
+      expect(uploads.map((answer) => answer.status)).toEqual([200, 200]);
+      expect(uploads[1]!.text).toBe(uploads[0]!.text);
+      const { file } = uploads[0]!.json();
+      expect(file.name).toBe(stored);
+      expect(await draftFiles(chat)).toEqual([stored]);
+      const content = [words("New"), { type: "upload", ...file }];
+      const { revision } = await draftOf(chat.id, anna);
+      expect((await ask("PUT", `/${chat.shortId}/draft`, { expectedRevision: revision, content })).status).toBe(200);
+      expect((await draftOf(chat.id, anna)).content).toEqual(content as AiDraftContentPart[]);
+      expect((await send(chat)).status).toBe(201);
+      expect(await chatFiles(chat)).toEqual({ [`/${stored}`]: "long" });
+    }
+  });
+
+  test("a download whose name was cut in the middle of a character gets the next number when it comes again", async () => {
+    const chat = await newChat();
+    const paths = [await inChat(chat, "/cut\ud83d", "first"), await inChat(chat, "/cut\ud83d", "second")].map((file) => file.path);
+    expect(paths).toEqual(["/cut\ufffd", "/cut\ufffd-2"]);
+    expect(await chatFiles(chat)).toEqual({ "/cut\ufffd": "first", "/cut\ufffd-2": "second" });
+  });
+
   test("a file never comes into the chat under a path that a draft or a waiting message still names", async () => {
     const chat = await newChat();
     const chosen = partOf(await inChat(chat, "/invoice.pdf", "chosen"));
