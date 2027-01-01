@@ -737,8 +737,10 @@ for (const { delay, still = false, slow = false } of [
           ["middle", "arrow"],
           ["low", "Escape"],
         ] as const) {
+          // the focus leaves the button: until then the sheet holds the place of the round before, for up to a second
+          await windows(page).focus();
           // with less motion core makes its room as the press gives the focus: there the button has it before
-          await (still ? target : windows(page)).focus();
+          if (still) await target.focus();
           await settled(page);
           const before = await putAt(target, area, place);
           await target.tap();
