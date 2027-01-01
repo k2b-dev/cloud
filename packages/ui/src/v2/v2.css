@@ -28236,31 +28236,46 @@
 .k2-ui .k2-row[data-select-row] > .k2-row-marks label {
   --k2-press-below: -2px;
 }
-.k2-ui .k2-row[data-select-row] a:has(~ :is(a, button, label, .k2-mark)),
-.k2-ui .k2-row[data-select-row] button:has(~ :is(a, button, label, .k2-mark)),
-.k2-ui .k2-row[data-select-row] label:has(~ :is(a, button, label, .k2-mark)),
-.k2-ui .k2-row[data-select-row] summary:has(~ :is(a, button, label, .k2-mark)),
-.k2-ui .k2-row[data-select-row] .k2-mark:has(~ :is(a, button, label, .k2-mark)) {
+.k2-ui .k2-row[data-select-row] a:has(~ a, ~ button, ~ label, ~ .k2-mark),
+.k2-ui .k2-row[data-select-row] button:has(~ a, ~ button, ~ label, ~ .k2-mark),
+.k2-ui .k2-row[data-select-row] label:has(~ a, ~ button, ~ label, ~ .k2-mark),
+.k2-ui .k2-row[data-select-row] summary:has(~ a, ~ button, ~ label, ~ .k2-mark),
+.k2-ui .k2-row[data-select-row] .k2-mark:has(~ a, ~ button, ~ label, ~ .k2-mark) {
   --k2-press-after: 0px;
 }
-.k2-ui .k2-row[data-select-row] :is(a, button, label, .k2-mark) ~ a,
-.k2-ui .k2-row[data-select-row] :is(a, button, label, .k2-mark) ~ button,
-.k2-ui .k2-row[data-select-row] :is(a, button, label, .k2-mark) ~ label,
-.k2-ui .k2-row[data-select-row] :is(a, button, label, .k2-mark) ~ summary,
-.k2-ui .k2-row[data-select-row] :is(a, button, label, .k2-mark) ~ .k2-mark {
+.k2-ui .k2-row[data-select-row] a ~ a,
+.k2-ui .k2-row[data-select-row] a ~ button,
+.k2-ui .k2-row[data-select-row] a ~ label,
+.k2-ui .k2-row[data-select-row] a ~ summary,
+.k2-ui .k2-row[data-select-row] a ~ .k2-mark,
+.k2-ui .k2-row[data-select-row] button ~ a,
+.k2-ui .k2-row[data-select-row] button ~ button,
+.k2-ui .k2-row[data-select-row] button ~ label,
+.k2-ui .k2-row[data-select-row] button ~ summary,
+.k2-ui .k2-row[data-select-row] button ~ .k2-mark,
+.k2-ui .k2-row[data-select-row] label ~ a,
+.k2-ui .k2-row[data-select-row] label ~ button,
+.k2-ui .k2-row[data-select-row] label ~ label,
+.k2-ui .k2-row[data-select-row] label ~ summary,
+.k2-ui .k2-row[data-select-row] label ~ .k2-mark,
+.k2-ui .k2-row[data-select-row] .k2-mark ~ a,
+.k2-ui .k2-row[data-select-row] .k2-mark ~ button,
+.k2-ui .k2-row[data-select-row] .k2-mark ~ label,
+.k2-ui .k2-row[data-select-row] .k2-mark ~ summary,
+.k2-ui .k2-row[data-select-row] .k2-mark ~ .k2-mark {
   --k2-press-before: 0px;
 }
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 :is(a, button, label, .k2-mark)) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 :is(a, button, label, .k2-mark)) > .k2-row-l3,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-time :is(a, button, label, .k2-mark)) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-time :is(a, button, label, .k2-mark)) > .k2-row-marks {
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 a, > .k2-row-l1 button, > .k2-row-l1 label, > .k2-row-l1 .k2-mark) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l3,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-marks {
   --k2-press-above: 0px;
 }
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 :is(a, button, label, .k2-mark)) > .k2-row-l1,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 :is(a, button, label, .k2-mark)) > .k2-row-time,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l3 :is(a, button, label, .k2-mark)) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-marks :is(a, button, label, .k2-mark)) > .k2-row-time,
-.k2-ui .k2-row[data-select-row]:not([data-lines="1"]):has(> .k2-row-end :is(a, button, label, .k2-mark)) > .k2-row-time {
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l1,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-time,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l3 a, > .k2-row-l3 button, > .k2-row-l3 label, > .k2-row-l3 .k2-mark) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-marks a, > .k2-row-marks button, > .k2-row-marks label, > .k2-row-marks .k2-mark) > .k2-row-time,
+.k2-ui .k2-row[data-select-row]:not([data-lines="1"]):has(> .k2-row-end a, > .k2-row-end button, > .k2-row-end label, > .k2-row-end .k2-mark) > .k2-row-time {
   --k2-press-below: 0px;
 }
 /* A button that is off is dimmed as a whole, and its area with it, so that area ends before its neighbors. It does
