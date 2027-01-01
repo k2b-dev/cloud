@@ -57,6 +57,10 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: "names the source of a grant that the shared condition already let through",
   },
+  "apps/cloud/services/venue/src/service/service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of a venue, and finds the rows to change",
+  },
   "packages/cloud/src/_internal/app-access-manager-sql.ts": {
     count: 1,
     why: "admin rows of accounts of the organization, which have no basis",

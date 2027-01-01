@@ -96,7 +96,12 @@ const idsIn = (table: "library_shelves" | "meters_sensors") => async (tx: Transa
   const today = new Map(rows.map((row) => [row.old_id, row.id]));
   return ids.map((before) => ({ before, id: today.get(before) ?? null }));
 };
-export const shelvesBefore: ServiceAccountsBefore = { type: "bookcase", objects: idsIn("library_shelves") };
+/** The library also accepted scopes with its own name in front, so it names them. */
+export const shelvesBefore: ServiceAccountsBefore = {
+  type: "bookcase",
+  objects: idsIn("library_shelves"),
+  scopes: { "library:read": "read", "library:write": "write", "library:admin": "admin", "library:*": "admin" },
+};
 export const sensorsBefore: ServiceAccountsBefore = {
   type: "meters_probe",
   objects: idsIn("meters_sensors"),
