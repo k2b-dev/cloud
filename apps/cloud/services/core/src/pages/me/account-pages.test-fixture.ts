@@ -7,6 +7,7 @@ import type {
   WebAuthnPasskey,
 } from "@k2b/cloud/contracts";
 import type { ApprovalPage, PendingApproval } from "@k2b/cloud/contracts/approvals";
+import type { BrowserSignIn } from "@k2b/cloud/services";
 
 /** Pins only `Date` in the page to `at`, flowing from there; timers and frames stay real. */
 export const pinPageClock = (at: number) => {
@@ -308,3 +309,29 @@ export const openApprovals: ApprovalPage = {
   count: 2,
   elsewhere: 0,
 };
+
+/**
+ * Where the person signed in: this browser, one new from abroad, one without the way of its sign-in, and some with parts
+ * Cloud does not know.
+ */
+export const browserSignIns: BrowserSignIn[] = (
+  [
+    ["firefox", "linux", "DE", "Cologne", "07-14T09:20", "09-30T06:02", "passkey"],
+    ["chrome", "windows", "PL", "Warsaw", "09-29T01:12", "09-29T01:12", "email_code"],
+    ["safari", "ios", "DE", null, "08-02T07:05", "09-24T17:40", null],
+    ["other", "windows", null, null, "09-01T10:00", "09-01T10:00", null],
+    ["other", "other", "ZZ", "Basel", "08-30T10:00", "08-30T10:00", null],
+    ["edge", "windows", "DE", "Bonn", "07-20T06:00", "08-12T06:00", "password"],
+    ["samsung", "android", "AT", "Vienna", "07-18T06:00", "07-18T06:00", "cloud_login"],
+  ] as const
+).map(([browser, os, country, city, first, latest, method], index) => ({
+  current: index === 0,
+  isNew: index === 1,
+  browser,
+  os,
+  country,
+  city,
+  firstSignInAt: new Date(at(first)),
+  latestSignInAt: new Date(at(latest)),
+  method,
+}));

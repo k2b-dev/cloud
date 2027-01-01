@@ -292,6 +292,7 @@ export {
   knownBrowsers,
   KNOWN_BROWSER_LIMITS,
   SIGN_IN_METHODS,
+  type BrowserSignIn,
   type SignInMethod,
   type NewBrowserSignInNotice,
   type NewBrowserSignInNotifier,

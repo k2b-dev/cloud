@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 export const migrate = async (db: SQL = sql): Promise<void> => {
@@ -36,14 +37,21 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     }
     // A failed notice's last attempt; the catch-up batch takes the least recently tried first.
     if (!columns.has("notice_attempted_at")) await tx`ALTER TABLE auth.known_browsers ADD COLUMN notice_attempted_at timestamptz`.simple();
-    await tx`CREATE INDEX IF NOT EXISTS known_browsers_last_seen ON auth.known_browsers (last_seen_at)`.simple();
-    await tx`CREATE INDEX IF NOT EXISTS known_browsers_unnotified ON auth.known_browsers (user_id) WHERE notified_at IS NULL`.simple();
     await tx`CREATE TABLE IF NOT EXISTS auth.sign_in_countries (
       user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
       country char(2) NOT NULL,
       last_seen_at timestamptz NOT NULL,
       PRIMARY KEY (user_id, country)
     )`.simple();
-    await tx`CREATE INDEX IF NOT EXISTS sign_in_countries_last_seen ON auth.sign_in_countries (last_seen_at)`.simple();
   });
+  // Each in its own short transaction, and without a lock on the table when nothing is missing, so that no sign-in queues
+  // behind a start of Core.
+  await createIndexes(db, "auth.known_browsers", [
+    { name: "known_browsers_last_seen", definition: "(last_seen_at)" },
+    { name: "known_browsers_unnotified", definition: "(user_id) WHERE notified_at IS NULL" },
+  ]);
+  await createIndexes(db, "auth.sign_in_countries", [{ name: "sign_in_countries_last_seen", definition: "(last_seen_at)" }]);
+  // The way of the sign-in that last_seen_at names. A version without these columns moves last_seen_at alone, so the two
+  // times differ then and nobody reads the earlier way as the later one. Postgres changes only its catalog for them.
+  await addColumns(db, "auth.known_browsers", { sign_in_method: "text", sign_in_method_at: "timestamptz" });
 };

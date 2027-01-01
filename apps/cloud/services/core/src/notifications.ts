@@ -258,7 +258,8 @@ const browserLine = (data: NewBrowserData, locale: string): string => {
   };
   return t.browserLine({ browser: browsers[data.browser], os: systems[data.os] });
 };
-const signInMethod = (method: SignInMethod, device: string | null, locale: string): string => {
+/** The name of a way to sign in; the account page writes the same. */
+export const signInMethod = (method: SignInMethod, device: string | null, locale: string): string => {
   const t = text(locale);
   const methods = {
     password: t.passwordMethod,

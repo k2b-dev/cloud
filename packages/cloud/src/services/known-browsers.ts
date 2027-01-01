@@ -59,6 +59,7 @@ export const KNOWN_BROWSER_LIMITS = {
   browsersPerAccount: 100,
   countriesPerAccount: 50,
   introDays: 14,
+  newDays: 7,
   noticeBatch: 100,
   cleanupBatch: 1000,
   cleanupBatchesPerRun: 10,
@@ -110,11 +111,11 @@ export const rememberSignIn = async (tx: SQL, input: SignIn): Promise<NewBrowser
   const city = input.city === null ? null : truncateUtf8(input.city, 96);
   const cutoff = cutoffAt(now);
   const [row] = await tx<{ id: string; first_seen_at: Date }[]>`
-    INSERT INTO auth.known_browsers (user_id, browser_hash, browser, os, country, city, first_seen_at, last_seen_at)
-    VALUES (${userId}::uuid, ${browserHash(userId, cookie)}, ${browser}, ${os}, ${country}, ${city}, ${now}, ${now})
+    INSERT INTO auth.known_browsers (user_id, browser_hash, browser, os, country, city, first_seen_at, last_seen_at, sign_in_method, sign_in_method_at)
+    VALUES (${userId}::uuid, ${browserHash(userId, cookie)}, ${browser}, ${os}, ${country}, ${city}, ${now}, ${now}, ${input.method}, ${now})
     ON CONFLICT (user_id, browser_hash) DO UPDATE SET
       browser = EXCLUDED.browser, os = EXCLUDED.os, country = EXCLUDED.country, city = EXCLUDED.city,
-      last_seen_at = EXCLUDED.last_seen_at,
+      last_seen_at = EXCLUDED.last_seen_at, sign_in_method = EXCLUDED.sign_in_method, sign_in_method_at = EXCLUDED.sign_in_method_at,
       first_seen_at = CASE WHEN known_browsers.last_seen_at <= ${cutoff} THEN EXCLUDED.first_seen_at ELSE known_browsers.first_seen_at END,
       notified_at = CASE WHEN known_browsers.last_seen_at <= ${cutoff} THEN NULL ELSE known_browsers.notified_at END
     RETURNING id, first_seen_at
@@ -228,6 +229,62 @@ export const findBrowser = async (
   return userId && cookie && row ? { firstSeenAt: row.first_seen_at } : null;
 };
 
+export type BrowserSignIn = {
+  current: boolean;
+  isNew: boolean;
+  browser: BrowserCode;
+  os: OsCode;
+  country: string | null;
+  city: string | null;
+  firstSignInAt: Date;
+  latestSignInAt: Date;
+  /** The way of the latest sign-in; null when an older version of Cloud stored that sign-in. */
+  method: SignInMethod | null;
+};
+
+const known = <T extends string>(values: readonly T[], value: string | null): T | null => values.find((item) => item === value) ?? null;
+
+/**
+ * Where one account signed in during the last 90 days: this browser first, then by the latest sign-in. For the person's
+ * own account page only, so neither the hash, the row's id nor the notice leaves this function.
+ */
+export const listBrowsers = async (
+  db: SQL,
+  { userId, cookie, now }: { userId: string; cookie: string | null; now: Date },
+): Promise<BrowserSignIn[]> => {
+  const [rows, { introActive }] = await Promise.all([
+    db<
+      {
+        current: boolean;
+        browser: string;
+        os: string;
+        country: string | null;
+        city: string | null;
+        first_seen_at: Date;
+        last_seen_at: Date;
+        sign_in_method: string | null;
+      }[]
+    >`
+      SELECT browser_hash = ${browserHash(userId, cookie ?? newBrowserCookie())} AS current, browser, os, country, city, first_seen_at, last_seen_at,
+        CASE WHEN sign_in_method_at = last_seen_at THEN sign_in_method END AS sign_in_method
+      FROM auth.known_browsers WHERE user_id = ${userId}::uuid AND last_seen_at > ${cutoffAt(now)}
+      ORDER BY current DESC, last_seen_at DESC, id DESC LIMIT ${KNOWN_BROWSER_LIMITS.browsersPerAccount}
+    `,
+    trustState(db, now),
+  ]);
+  return rows.map((row) => ({
+    current: row.current,
+    isNew: !row.current && !introActive && now.getTime() < row.first_seen_at.getTime() + KNOWN_BROWSER_LIMITS.newDays * DAY_MS,
+    browser: known(APP_LOGIN_CONTEXT_BROWSERS, row.browser) ?? "other",
+    os: known(APP_LOGIN_CONTEXT_OSES, row.os) ?? "other",
+    country: row.country,
+    city: row.city?.trim() || null,
+    firstSignInAt: row.first_seen_at,
+    latestSignInAt: row.last_seen_at,
+    method: known(SIGN_IN_METHODS, row.sign_in_method),
+  }));
+};
+
 export const countrySeen = async (
   db: SQL,
   { userId, country, now }: { userId?: string | null; country: string | null; now: Date },
@@ -310,4 +367,4 @@ export const cleanup = async (
 };
 
 /** Core-internal persistence and maintenance; no request surface. */
-export const knownBrowsers = { findBrowser, countrySeen, countryHistory, trustState, cleanup, maintainNotices };
+export const knownBrowsers = { findBrowser, listBrowsers, countrySeen, countryHistory, trustState, cleanup, maintainNotices };

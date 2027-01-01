@@ -67,6 +67,20 @@ export const profileProps = (): ProfileScreenProps => ({
 
 export const securityProps = (): SecurityScreenProps => ({
   userId: USER_ID,
+  browsers: {
+    rows: [
+      { name: "Firefox on Linux", details: "This browser · Approximately Cologne, Germany", phone: false, current: true, isNew: false },
+      ...Array.from({ length: 7 }, (_, index) => ({
+        name: `Chrome on Windows ${index + 1}`,
+        details: "Approximately Bonn, Germany",
+        phone: false,
+        current: false,
+        isNew: index === 0,
+      })),
+    ],
+    listed: true,
+    attribution: null,
+  },
   provider: "ipa",
   profile: "user",
   freeIpaEnabled: true,

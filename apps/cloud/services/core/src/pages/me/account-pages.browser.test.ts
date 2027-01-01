@@ -9,6 +9,7 @@ import { DEFAULT_ACCOUNT_CATEGORY_POLICY } from "@k2b/cloud/contracts";
 import { defaultRailPreferences } from "@k2b/cloud/contracts/rail-preferences";
 import { defaultScreenPreferences } from "@k2b/cloud/contracts/screen-preferences";
 import * as server from "@k2b/cloud/server";
+import * as requestContext from "@k2b/cloud/server/request-context";
 import * as services from "@k2b/cloud/services";
 import * as approvalService from "@k2b/cloud/services/approvals";
 import { railPreferences } from "@k2b/cloud/services/rail-preferences";
@@ -118,6 +119,9 @@ let approvalsPage = fixture.openApprovals;
 /** The apps that run; without the mobile app unless a test adds it. */
 let runtimeApps = fixture.runtimeApps;
 
+/** The browsers the account signed in with; null for a request without a sign-in in a browser. */
+let signIns: services.BrowserSignIn[] | null = null;
+
 /** The groups the directory read answers with, in no particular order, as the database gives them. */
 let memberships: { id: string; name: string; label?: string }[] = [];
 const named = (names: readonly string[]) => names.map((name, index) => ({ id: `group-${index}`, name }));
@@ -132,6 +136,7 @@ beforeEach(() => {
   pending = null;
   approvalsPage = fixture.openApprovals;
   runtimeApps = fixture.runtimeApps;
+  signIns = fixture.browserSignIns;
   spies.push(
     spyOn(cloudSsr, "Layout").mockImplementation(((props: { c: Parameters<typeof server.getLocale>[0]; children: JSX.Element }) => {
       return createComponent(LocaleProvider, {
@@ -197,6 +202,13 @@ beforeEach(() => {
     spyOn(services.appApproval, "listDevices").mockResolvedValue({ items: fixture.appDevices, nextCursor: null }),
     spyOn(server.auth.session, "getToken").mockReturnValue("demo-session" as never),
     spyOn(server.auth.session, "authenticateRequest").mockImplementation(async () => ({ user, data: { sid: "demo-session" } }) as never),
+    spyOn(server.auth.session, "usesBrowserCookie").mockImplementation(() => signIns !== null),
+    spyOn(server.auth, "browserSignIn").mockResolvedValue({ userId: localUser.id, sid: "demo-session", authEpoch: 1 }),
+    spyOn(requestContext, "getGeoIp").mockReturnValue({
+      ...requestContext.createGeoIp({ cityPath: "/none", asnPath: "/none" }),
+      country: () => ({ country: null, available: true, attribution: requestContext.DBIP_ATTRIBUTION }),
+    }),
+    spyOn(services.knownBrowsers, "listBrowsers").mockImplementation(async () => signIns ?? []),
     // The page shell's own reads.
     spyOn(railPreferences, "get").mockResolvedValue(defaultRailPreferences()),
     spyOn(screenPreferences, "get").mockResolvedValue(defaultScreenPreferences()),
@@ -642,6 +654,63 @@ describe("account pages on v2", () => {
     // the list keeps its count current while the person decides; a page of twenty never stands for all of them
     expect(html).toContain("21 open");
     expect(html).not.toMatch(/\b20 open/);
+  });
+
+  /** The rows of the browsers as the server sent them: title, facts, and the words at the end. */
+  const browserRows = async (locale: "en" | "de") => {
+    const tab = await open(desktop, "/me/security", locale);
+    try {
+      return await tab
+        .locator("#session .k2-row")
+        .evaluateAll((rows) => rows.map((row) => (row as HTMLElement).innerText.split(/\n+/).map((line) => line.trim())));
+    } finally {
+      await tab.close();
+    }
+  };
+
+  test("each browser says what Cloud knows about its sign-ins, in the person's language, and leaves out the rest", async () => {
+    expect(await browserRows("en")).toEqual([
+      [
+        "Firefox on Linux",
+        "This browser · Approximately Cologne, Germany · Latest sign-in on Sep 30, 2026, 06:02 · Sign-in method: Passkey · First sign-in on Jul 14, 2026, 09:20",
+        "Active",
+      ],
+      ["Chrome on Windows", "Approximately Warsaw, Poland · Signed in on Sep 29, 2026, 01:12 · Sign-in method: Email code", "New"],
+      ["Safari on iOS", "Approximately Germany · Latest sign-in on Sep 24, 2026, 17:40 · First sign-in on Aug 2, 2026, 07:05"],
+      ["Browser on Windows", "Signed in on Sep 1, 2026, 10:00"],
+      ["Unknown browser", "Approximately Basel · Signed in on Aug 30, 2026, 10:00"],
+      ["Show all 7 browsers"],
+    ]);
+    const german = await browserRows("de");
+    expect(german[0]![1]).toBe(
+      "Dieser Browser · Ungefähr Cologne, Deutschland · Letzte Anmeldung am 30. Sept. 2026, 06:02 · Anmeldeweg: Passkey · Erste Anmeldung am 14. Juli 2026, 09:20",
+    );
+    expect(german[1]).toEqual([
+      "Chrome auf Windows",
+      "Ungefähr Warsaw, Polen · Angemeldet am 29. Sept. 2026, 01:12 · Anmeldeweg: E-Mail-Code",
+      "Neu",
+    ]);
+    const html = await content("/me/security", "de");
+    expect(html).toContain("Wo du dich in den letzten 90 Tagen angemeldet hast, nicht was gerade offen ist.");
+    expect(html).toContain('href="https://db-ip.com"');
+  }, 30_000);
+
+  test("without its row this browser stands first, once; without a browser sign-in it stands there alone", async () => {
+    signIns = fixture.browserSignIns.filter((entry) => !entry.current);
+    const listed = await browserRows("en");
+    expect(listed[0]).toEqual(["This browser", "Active"]);
+    expect(listed.filter((row) => row.some((line) => line.startsWith("This browser")))).toHaveLength(1);
+    expect(listed[1]![0]).toBe("Chrome on Windows");
+    signIns = null;
+    expect(await browserRows("en")).toEqual([["This browser", "Active"]]);
+    const html = await content("/me/security", "en");
+    for (const absent of ["Sign out everywhere else", "last 90 days", "db-ip.com"]) expect(html).not.toContain(absent);
+    expect(services.knownBrowsers.listBrowsers).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
+  test("no other page of the account reads the browsers", async () => {
+    for (const screen of screens.filter((entry) => entry.name !== "security")) await content(screen.path, "en", screen.query);
+    expect(services.knownBrowsers.listBrowsers).not.toHaveBeenCalled();
   });
 
   test("the account's areas and its activity are entries of the sidebar, each with its own address", async () => {

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { trustState } from "@k2b/cloud/services/known-browsers";
+import { browserHash, listBrowsers, rememberSignIn, trustState } from "@k2b/cloud/services/known-browsers";
 import { databaseSuite, useFreshDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "./device-trust";
 
@@ -85,6 +85,90 @@ suite("Core device-trust migration", () => {
     expect(await sql`SELECT indexname FROM pg_indexes WHERE schemaname = 'auth' AND indexname = 'known_browsers_unnotified'`).toHaveLength(
       1,
     );
+    await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
+  });
+
+  test("adds the way of the sign-in beside a sign-in in progress, keeps old rows, and changes nothing the second time", async () => {
+    await migrate();
+    // Model the schema shipped before the way was stored, in this file's fresh database only.
+    await sql`ALTER TABLE auth.known_browsers DROP COLUMN sign_in_method, DROP COLUMN sign_in_method_at`.simple();
+    const id = crypto.randomUUID();
+    const signedInAt = new Date("2026-10-16T07:14:00.000Z");
+    setSystemTime(signedInAt);
+    await sql`INSERT INTO auth.users (id) VALUES (${id}::uuid)`;
+    const signInOfEarlierVersion = (db: typeof sql, cookie: string) => db`
+      INSERT INTO auth.known_browsers (user_id, browser_hash, browser, os, first_seen_at, last_seen_at)
+      VALUES (${id}::uuid, ${browserHash(id, cookie)}, 'chrome', 'macos', ${signedInAt}, ${signedInAt})`;
+    await signInOfEarlierVersion(sql, "before");
+
+    // A sign-in of an earlier version holds its row; the migration waits for it and the sign-in finishes untouched.
+    const held = Promise.withResolvers<void>();
+    const inserted = Promise.withResolvers<void>();
+    const signIn = sql.begin(async (tx) => {
+      await signInOfEarlierVersion(tx, "during");
+      inserted.resolve();
+      await held.promise;
+    });
+    await inserted.promise;
+    const migration = migrate();
+    const waiting = async () =>
+      (
+        await sql<{ waiting: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_locks
+          WHERE relation = 'auth.known_browsers'::regclass AND NOT granted) AS waiting`
+      )[0]!.waiting;
+    for (let tries = 0; !(await waiting()); tries++) {
+      if (tries > 200) throw new Error("The migration never asked for its lock");
+      await Bun.sleep(10);
+    }
+    held.resolve();
+    await Promise.all([signIn, migration]);
+
+    const columns = () => sql`SELECT attname, format_type(atttypid, atttypmod) AS type, attnotnull FROM pg_attribute
+      WHERE attrelid = 'auth.known_browsers'::regclass AND attname LIKE 'sign_in_method%' ORDER BY attname`;
+    const added = [...(await columns())];
+    expect(added).toEqual([
+      { attname: "sign_in_method", type: "text", attnotnull: false },
+      { attname: "sign_in_method_at", type: "timestamp with time zone", attnotnull: false },
+    ]);
+    const stored = () => sql`SELECT * FROM auth.known_browsers WHERE user_id = ${id}::uuid ORDER BY browser_hash`;
+    const before = [...(await stored())];
+    expect(before.map((row) => [row.sign_in_method, row.sign_in_method_at])).toEqual([
+      [null, null],
+      [null, null],
+    ]);
+
+    // The second run takes no lock on the table, so it ends while a sign-in holds its own.
+    await sql.begin(async (tx) => {
+      await tx`LOCK TABLE auth.known_browsers IN ROW EXCLUSIVE MODE`;
+      await migrate();
+    });
+    expect([...(await columns())]).toEqual(added);
+    expect([...(await stored())]).toEqual(before);
+
+    // An earlier version that still runs writes its rows, and this one reads both.
+    await signInOfEarlierVersion(sql, "after");
+    const later = new Date("2026-10-17T07:14:00.000Z");
+    await sql.begin((tx) =>
+      rememberSignIn(tx, {
+        userId: id,
+        cookie: "before",
+        firstName: null,
+        method: "passkey",
+        device: null,
+        locale: null,
+        browser: "chrome",
+        os: "macos",
+        country: null,
+        city: null,
+        now: later,
+        announce: false,
+      }),
+    );
+    expect((await listBrowsers(sql, { userId: id, cookie: "before", now: later })).map((entry) => entry.method)).toEqual([
+      "passkey",
+      null,
+      null,
+    ]);
     await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
 });

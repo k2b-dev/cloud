@@ -58,10 +58,23 @@ your account.
 
 ## Review devices and recent sign-ins
 
-Open **Security & devices** (`/me/security`) to review passkeys, paired
+Open **Sign-in and devices** (`/me/security`) to review passkeys, paired
 devices, and personal API keys. **Paired devices** lists authenticators such
 as [Cloud Login](/en/apps/cloud-login). Phones running the Cloud app have
 separate sessions. See [Pair and manage devices](/en/docs/accounts/devices).
+
+**Browsers** lists where you signed in during the last 90 days, not what is open
+right now. This browser comes first. Each entry shows the browser, the system,
+the approximate place, the first and the latest sign-in, and how you signed in.
+Cloud leaves out what it does not know. Another browser has the mark **New**
+for seven days. Only you can see this list.
+
+If you do not recognize an entry, choose **Sign out everywhere else**. It signs out your
+other browsers, the command line, and connected programs. Phones with the Cloud
+app must be paired again. This browser, your passkeys, phones with Cloud Login,
+and your API keys stay, so also remove passkeys and keys you do not
+recognize. If it did not work or the connection broke off, Cloud says so and you
+can try again. The list stays the same, because it shows past sign-ins.
 
 To add a passkey or create an API key, use a browser and sign in again if
 prompted. Before removing a sign-in method, make sure another one works.

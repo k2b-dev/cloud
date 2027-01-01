@@ -351,10 +351,12 @@ fails, so the administrator resets again.
 Retry with `POST /api/me/sign-ins/sign-out-others`, which uses the same operation
 and rotates the current browser cookie. It requires a web browser session:
 OAuth and API keys receive `403 BROWSER_SIGN_IN_REQUIRED`, and Cloud app
-sessions receive `403 FORBIDDEN`. Core's profile dialog and both sign-in page
-forms offer this retry and keep it in the address (`signOutOthers=retry`,
-without a used reset token) until it succeeds; the profile page also drops it
-when the person closes the retry. A reload asks again. When the retry answers
+sessions receive `403 FORBIDDEN`. **Sign out everywhere else** on the account
+page (`/me/security`) calls it too, without a password change. The account page
+and both sign-in page forms offer a retry after a failure or a lost answer
+and keep it in the address (`signOutOthers=retry`,
+without a used reset token) until it succeeds; the account page also drops it
+when the person closes the retry. Repeating the call is safe. A reload asks again. When the retry answers
 `401` or `403`, the page has no browser sign-in; the person signs in or confirms
 the terms, and the page asks again afterwards.
 Success returns `200 { message, signInAgain }`
