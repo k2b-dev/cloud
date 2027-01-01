@@ -1,4 +1,14 @@
-import { type AuthContext, auth, getLocale, jsonResponse, type RateLimitConfig, rateLimit, requiresAuth, v } from "@k2b/cloud/server";
+import {
+  type AuthContext,
+  auth,
+  contentDisposition,
+  getLocale,
+  jsonResponse,
+  type RateLimitConfig,
+  rateLimit,
+  requiresAuth,
+  v,
+} from "@k2b/cloud/server";
 import {
   GotenbergRenderError,
   MARKDOWN_PDF_MAX_CUSTOM_CSS_BYTES,
@@ -83,25 +93,11 @@ const safePdfFilename = (filename: string): string => {
   return cleaned.toLowerCase().endsWith(".pdf") ? cleaned.slice(0, 255) : `${cleaned.slice(0, 251)}.pdf`;
 };
 
-const contentDisposition = (filename: string): string => {
-  const safe = safePdfFilename(filename);
-  const fallback =
-    safe
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/gu, "")
-      .replace(/[^\x20-\x7e]/gu, "_")
-      .replace(/["\\]/gu, "_") || "document.pdf";
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(safe).replace(
-    /['()*]/gu,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  )}`;
-};
-
 const pdfResponse = (pdf: Uint8Array, filename: string): Response =>
   new Response(new Blob([pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer], { type: "application/pdf" }), {
     headers: {
       "Cache-Control": "private, no-store",
-      "Content-Disposition": contentDisposition(filename),
+      "Content-Disposition": contentDisposition(safePdfFilename(filename), "attachment"),
       "Content-Type": "application/pdf",
     },
   });
