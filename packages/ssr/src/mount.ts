@@ -42,8 +42,8 @@ type IslandRegistry = {
   props?: WeakMap<HTMLElement, string>;
   /** Internal navigation listeners called after each wrapper mounted, also when it renders nothing. */
   listeners?: Set<() => void>;
-  /** The scrolled areas with islands that still wait, from the first mount of a frame until `releaseLines`. */
-  scrolled?: Map<Element, Standing>;
+  /** While islands draw: where the person stands in the areas with islands, and whether one drew since the last paint. */
+  scrolled?: { areas: Map<Element, Standing>; drew: boolean };
 };
 const islandsKey = Symbol.for("@k2b/ssr/islands");
 const registry = (): IslandRegistry => {
@@ -105,6 +105,7 @@ type Standing = {
   left: number;
   /** An area around the islands is held until the next paint; one inside them is drawn anew with them. */
   held?: {
+    area: HTMLElement;
     /** What the person sees first, and how far below the upper edge of the area it stands. */
     line: Element | undefined;
     at: number;
@@ -143,73 +144,97 @@ const areasOf = (islands: Element[]): Set<Element> => {
  * Keep the line that somebody reads in its place while islands draw. The page is not whole then, and the browser may lay it
  * out at any time: a component asks for it, and WebKit does it once more in between for container queries. It would pull an
  * area back where the content is too short, and follow text that only moves for that moment. So a spacer keeps the content
- * high enough, and the browser does not follow any text. Right before the next paint, `releaseLines` puts the line back.
+ * high enough, and the browser does not follow any text. Right before the next paint, `putBack` puts the line back.
  *
  * Every question lays out the page, which takes long right after an island has drawn, and a page loads each component on its
- * own. So the first mount of a frame asks for all islands that still wait, and nothing is asked again until the release,
- * when the page is laid out anyway.
+ * own. So the first mount asks for all islands that still wait, and the answer holds until a frame without a mount.
  */
 const holdLines = (): Map<Element, Standing> => {
   const shared = registry();
-  if (shared.scrolled) return shared.scrolled;
-  const scrolled = new Map<Element, Standing>();
-  shared.scrolled = scrolled;
-  const waiting = wrappers(document).filter((island) => !shared.mounted.has(island));
-  for (const area of areasOf(waiting)) {
-    const { scrollTop: top, scrollLeft: left } = area;
-    if (!top && !left) continue;
-    if (!(area instanceof HTMLElement) || waiting.some((island) => island.contains(area))) {
-      scrolled.set(area, { top, left });
-      continue;
+  if (shared.scrolled?.drew) return shared.scrolled.areas;
+  // The person may have scrolled since the last paint. The page is laid out, so this costs nothing.
+  if ([...(shared.scrolled?.areas ?? [])].some(([area, { top, left }]) => !standsAt(area, top, left))) letGo();
+  if (!shared.scrolled) {
+    const areas = new Map<Element, Standing>();
+    const waiting = wrappers(document).filter((island) => !shared.mounted.has(island));
+    for (const area of areasOf(waiting)) {
+      const { scrollTop: top, scrollLeft: left } = area;
+      const inside = waiting.some((island) => island.contains(area));
+      if ((!top && !left) || inside || !(area instanceof HTMLElement)) {
+        areas.set(area, { top, left });
+        continue;
+      }
+      const line = lineIn(area);
+      const at = line ? line.getBoundingClientRect().top - upperEdge(area) : 0;
+      const spacer = document.createElement("div");
+      // Out of the flow where it scrolls with the area, so it moves nothing.
+      const placed = area === document.scrollingElement || getComputedStyle(area).position !== "static";
+      spacer.style.cssText = `${placed ? "position:absolute;top:0;left:0;width:1px" : "flex:none"};height:${area.scrollHeight}px;visibility:hidden`;
+      areas.set(area, { top, left, held: { area, line, at, anchor: area.style.getPropertyValue("overflow-anchor"), spacer } });
     }
-    const line = lineIn(area);
-    const at = line ? line.getBoundingClientRect().top - upperEdge(area) : 0;
-    const spacer = document.createElement("div");
-    // Out of the flow where it scrolls with the area, so it moves nothing.
-    const placed = area === document.scrollingElement || getComputedStyle(area).position !== "static";
-    spacer.style.cssText = `${placed ? "position:absolute;top:0;left:0;width:1px" : "flex:none"};height:${area.scrollHeight}px;visibility:hidden`;
-    scrolled.set(area, { top, left, held: { line, at, anchor: area.style.getPropertyValue("overflow-anchor"), spacer } });
+    for (const { held } of areas.values()) held?.area.style.setProperty("overflow-anchor", "none", "important");
+    shared.scrolled = { areas, drew: false };
+    beforePaint();
   }
-  for (const [area, { held }] of scrolled) {
-    if (!held || !(area instanceof HTMLElement)) continue;
-    area.style.setProperty("overflow-anchor", "none", "important");
-    area.append(held.spacer);
+  shared.scrolled.drew = true;
+  for (const { held } of shared.scrolled.areas.values()) {
+    if (!held) continue;
+    held.area.append(held.spacer);
     // Laid out before the first island is empty: WebKit leaves out what is new when it lays out the page in between.
-    void area.scrollHeight;
+    void held.area.scrollHeight;
   }
+  return shared.scrolled.areas;
+};
+const standsAt = (area: Element, top: number, left: number) => Math.hypot(area.scrollTop - top, area.scrollLeft - left) < 1;
+
+/** An observer reports once in the next frame after the layout, so what components draw in that frame counts too. */
+const beforePaint = (): void => {
   requestAnimationFrame(() => {
-    if (!scrolled.size) return releaseLines();
-    // It reports once in this frame, after the layout and before the paint: what components draw in the frame counts too.
+    if (![...(registry().scrolled?.areas.values() ?? [])].some(({ held }) => held)) return putBack();
     const laidOut = new ResizeObserver(() => {
       laidOut.disconnect();
-      releaseLines();
+      putBack();
     });
     laidOut.observe(document.documentElement);
   });
-  return scrolled;
 };
-const releaseLines = (): void => {
-  const shared = registry();
-  const areas = [...(shared.scrolled ?? [])];
-  shared.scrolled = undefined;
+const putBack = (): void => {
+  const { scrolled } = registry();
+  if (!scrolled) return;
   // Somewhere else, a component or the person scrolled the area, and it stays there.
-  const still = areas.filter(([area, { top }]) => Math.abs(area.scrollTop - top) < 1);
-  for (const [, { held }] of areas) held?.spacer.remove();
-  for (const [area, { held }] of still) {
-    if (!held?.line?.isConnected) continue;
+  const moved = [...scrolled.areas].filter(([area, { top, left }]) => !standsAt(area, top, left)).map(([area]) => area);
+  for (const { held } of scrolled.areas.values()) held?.spacer.remove();
+  let whole = scrolled.drew && !moved.length;
+  for (const [area, now] of scrolled.areas) {
+    const { held } = now;
+    if (!held || moved.includes(area)) continue;
     // Read before the line: WebKit takes the page back to its end only after that, and it would count twice.
     const top = area.scrollTop;
-    const moved = held.line.getBoundingClientRect().top - upperEdge(area) - held.at;
-    if (Math.abs(moved) >= 1) area.scrollTop = top + moved;
+    // Drawn anew or hidden since, it has no place.
+    const line = held.line?.getBoundingClientRect();
+    if (line?.height) {
+      const by = line.top - upperEdge(area) - held.at;
+      if (Math.abs(by) >= 1) area.scrollTop = top + by;
+    } else whole = false;
+    now.top = area.scrollTop;
   }
-  for (const [area, { held }] of areas) {
+  scrolled.drew = false;
+  if (whole) beforePaint();
+  else letGo();
+};
+/** The browser follows the text again, and the next mount asks anew. */
+const letGo = (): void => {
+  const shared = registry();
+  for (const { held } of shared.scrolled?.areas.values() ?? []) {
     // A component that set its own value meanwhile keeps it.
-    if (!held || !(area instanceof HTMLElement) || !area.style.getPropertyPriority("overflow-anchor")) continue;
+    if (!held?.area.style.getPropertyPriority("overflow-anchor")) continue;
     // Asked first: the browser takes back what is too low now, and forgets the text that it followed before.
-    void area.scrollTop;
-    area.style.setProperty("overflow-anchor", held.anchor);
-    if (!area.style.length) area.removeAttribute("style");
+    void held.area.scrollTop;
+    held.area.style.setProperty("overflow-anchor", held.anchor);
+    if (!held.area.style.length) held.area.removeAttribute("style");
+    void held.area.scrollTop;
   }
+  shared.scrolled = undefined;
 };
 
 type ScrollPlace = { area: Element; top: number; left: number; focus: boolean; back?: boolean };
@@ -222,7 +247,7 @@ const scrollPlaces = (islands: Element[]): ScrollPlace[] => {
       places.set(area, { area, top: area.scrollTop, left: area.scrollLeft, focus: true });
   if (!islands.length) return [...places.values()];
   for (const [area, { top, left }] of holdLines())
-    if (islands.some((island) => island.contains(area))) places.set(area, { area, top, left, focus: places.has(area) });
+    if ((top || left) && islands.some((island) => island.contains(area))) places.set(area, { area, top, left, focus: places.has(area) });
   return [...places.values()];
 };
 
