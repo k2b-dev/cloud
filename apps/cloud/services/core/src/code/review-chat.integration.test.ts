@@ -216,7 +216,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
       ? spyOn(managers, "currentChatManagers").mockImplementation(async () => {
           if (failure === "read") throw new Error("Fixture account read failed");
           if (failure === "timeout") deadline.abort(new DOMException("Read budget exceeded", "TimeoutError"));
-          else controller.abort(new DOMException("Turn stopped", "AbortError"));
+          else controller.abort(new DOMException("Worker stopped", "AbortError"));
           return new Promise<Awaited<ReturnType<typeof managers.currentChatManagers>>>(() => {});
         })
       : null;
@@ -257,7 +257,12 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
         }).run({ conversationId: f.chat.id, turnId: turn.id, claim, signal: controller.signal }),
       );
       const final = await aiConversations.getTurn({ conversationId: f.chat.id, turnId: turn.id });
-      expect(final?.status).toBe(failure === "abort" ? "aborted" : "completed");
+      // Nobody stopped the answer, only its worker ended, so it ends as interrupted.
+      expect(final?.status).toBe(failure === "abort" ? "failed" : "completed");
+      if (failure === "abort")
+        expect((await aiConversations.listMessages({ conversationId: f.chat.id })).at(-1)?.meta?.turnError).toEqual({
+          code: "interrupted",
+        });
       expect(statements.filter((statement) => statement.includes("AS code_id"))).toHaveLength(1);
       if (failure) {
         expect(warnings).toContainEqual([
@@ -288,7 +293,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
     const many = await executePageTurn(12);
     expect(many).toEqual(one);
   });
-  test("optional page reads fail softly on the real turn path and respect deadline and turn cancellation", async () => {
+  test("optional page reads fail softly on the real turn path and respect the deadline and the end of the worker", async () => {
     for (const failure of ["read", "timeout", "abort"] as const) await executePageTurn(0, failure);
   });
   test("page context omits revoked management even when the linked Code remains active", async () => {
