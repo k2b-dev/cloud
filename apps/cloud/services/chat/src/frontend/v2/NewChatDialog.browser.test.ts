@@ -7,7 +7,7 @@ import type { Browser, Locator, Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { chatMessages } from "../../messages";
-import { channelFormModes, holdsEveryRefusal, modeName } from "../ChannelForm.browser-fixture";
+import { channelFormModes, enterTwice, holdsEveryRefusal, modeName } from "../ChannelForm.browser-fixture";
 import { pinPageClock, startChatHarness, tobias } from "../ChatWorkspace.browser-fixture";
 import { chatShellPage } from "../ChatWorkspace.shell-fixture";
 import { newChatMessages } from "./new-chat-messages";
@@ -163,28 +163,6 @@ const pick = async (page: Page, field: Locator, names: readonly string[]) => {
   await search.waitFor({ state: "hidden" });
 };
 const pauses = [0, 200, 400, "held"] as const;
-/** Presses Enter in the focused field, waits for what it brings and, this pause later, presses it again; or holds it. */
-const enterTwice = async (page: Page, pause: number | "held", then: Locator) => {
-  await page.keyboard.down("Enter");
-  if (pause !== "held") {
-    await page.keyboard.up("Enter");
-    // without a pause the second press can come before the answer
-    if (pause === 0) await page.keyboard.press("Enter");
-    await then.waitFor();
-    await page.waitForTimeout(pause);
-    await page.keyboard.press("Enter");
-  } else {
-    // a key that is held down comes again and again, also after the answer
-    for (let each = 0; each < 5; each++) await page.keyboard.down("Enter");
-    await then.waitFor();
-    for (let each = 0; each < 20; each++) {
-      await page.waitForTimeout(30);
-      await page.keyboard.down("Enter");
-    }
-    await page.keyboard.up("Enter");
-  }
-  await settled(page);
-};
 /** The dialog itself has the focus, not something in it that a key presses, and it shows no ring. */
 const onDialog = (dialog: Locator) =>
   dialog.evaluate((element) => element === document.activeElement && getComputedStyle(element).outlineStyle === "none");
@@ -1033,7 +1011,7 @@ const guestPicks = async (page: Page, dialog: Locator, name: string) => {
 for (const view of [desktop, phone])
   test(`${view.width} px: a guest chooses among the people they know, and offers a channel only to everyone, where that is allowed`, async () => {
     harness.addChat({ members: [tobias], name: "Mit Gast", count: 1, end: harness.now() });
-    const { page, dialog, channel, audience, start, status, t, errors, close } = await open(view, { guest: true });
+    const { page, dialog, channel, audience, name, about, start, status, t, errors, close } = await open(view, { guest: true });
     try {
       let searched = 0;
       page.on("request", (request) => {
@@ -1048,15 +1026,22 @@ for (const view of [desktop, phone])
       await page.keyboard.press("Escape");
       expect(await held(audience)).toEqual([t.everyone]);
       await shoot(page, `guest-channel-${view.width}`);
+      // refused after Enter: a second one takes nothing out, also where the focus opens the choices
+      await name.fill("Umzug");
+      await about.fill("Alles zum Umzug");
+      harness.setAllowAuthenticated(false);
+      await enterTwice(page, 200, dialog.getByRole("alert").filter({ hasText: t.everyoneOff }));
+      expect(await held(audience)).toEqual([t.everyone]);
+      // the first closes the choices
+      if ((await audience.getByRole("combobox").getAttribute("aria-expanded")) === "true") await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
-      harness.setAllowAuthenticated(false);
       await start();
       await channel.check();
       await dialog.getByRole("alert").filter({ hasText: t.audienceGuest }).waitFor();
       expect(await saidBy(status)).toBe(t.askFullAccount);
       expect(searched).toBe(0);
-      expect(errors).toEqual([]);
+      expect(errors.filter((error) => !error.includes("Failed to load resource"))).toEqual([]);
     } finally {
       harness.setAllowAuthenticated(true);
       await close();
@@ -1099,7 +1084,7 @@ for (const mode of channelFormModes(shots))
               await chip(audience, entry).getByRole("button").click();
               await chip(audience, entry).waitFor({ state: "detached" });
             },
-            correct: () => adds(audience),
+            correct: adds(audience),
           };
         },
       });

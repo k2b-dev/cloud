@@ -205,7 +205,7 @@ export function ChannelDialogV2(props: EditProps & Shown<string>): JSX.Element {
   const form = createChannelForm(props);
   const t = form.t;
   let name: Element | undefined;
-  const save = () => void form.saveFrom(name?.closest('[data-k2-part="Dialog"]'), (entry) => `${t().joiningPermission}: ${entry}`);
+  const save = () => void form.saveFrom(name?.closest('[data-k2-part="Dialog"]'));
   return (
     <Dialog
       title={props.conversation ? t().discoverySettings : t().newChannel}

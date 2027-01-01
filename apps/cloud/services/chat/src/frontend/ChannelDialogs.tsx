@@ -217,23 +217,21 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
     !options.error &&
     options()?.allowAuthenticated === false &&
     entries().some((entry) => entry.principal.type === "authenticated");
-  /** The entry to take out after a refusal: everyone where the setting forbids it, otherwise a group. */
-  const refusedEntry = () =>
-    entries().find((entry) => entry.principal.type === (disabledAudience() ? "authenticated" : "group")) ?? entries()[0];
   /**
-   * Saves, and puts the focus where a refusal is corrected: on the field, or for the audience on the button of the
-   * entry to take out, which `entryLabel` names. The fields are off meanwhile, so otherwise the focus returns to where
-   * it was. The reason then scrolls into view, because the form can be longer than the window.
+   * Saves, and puts the focus where a refusal is corrected: on the field, or for the audience on the list of its entries.
+   * The list and not one of its buttons, because the server does not say which entry it refused, and a second Enter or a
+   * held one must not take out another. The fields are off meanwhile, so otherwise the focus returns to where it was. The
+   * reason then scrolls into view, because the form can be longer than the window.
    */
-  const saveFrom = async (dialog: Element | null | undefined, entryLabel: (name: string) => string) => {
+  const saveFrom = async (dialog: Element | null | undefined) => {
     const from = document.activeElement;
     await save();
     const refused = error();
     if (!refused || !dialog?.isConnected) return;
-    const entry = refused.field === "audience" ? refusedEntry() : undefined;
-    const wrong = entry
-      ? [...dialog.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === entryLabel(entry.displayName))
-      : refused.field && dialog.querySelector('[aria-invalid="true"]');
+    const audience = refused.field === "audience";
+    const wrong =
+      refused.field && dialog.querySelector(audience ? `[aria-label="${CSS.escape(t().discoverableFor)}"]` : '[aria-invalid="true"]');
+    if (wrong && audience) wrong.setAttribute("tabindex", "-1");
     const target = [wrong, from].find((element) => element?.isConnected && !element.matches(":disabled"));
     if (target instanceof HTMLElement) target.focus();
     [...dialog.querySelectorAll('[role="alert"]')]
@@ -312,7 +310,7 @@ export function ChannelDialog(
         class="chat-dialog__body"
         onSubmit={(event) => {
           event.preventDefault();
-          void saveFrom(event.currentTarget, (entry) => t().removeName({ name: entry }));
+          void saveFrom(event.currentTarget);
         }}
       >
         <TextInput

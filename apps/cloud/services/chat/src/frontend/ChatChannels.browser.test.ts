@@ -483,16 +483,15 @@ for (const mode of channelFormModes(shots))
             expect(await purpose.evaluate((input) => input === document.activeElement)).toBe(true);
             await purpose.fill(texts.purpose);
             expect(await dialog.getByText(t.channelPurposeRequired, { exact: true }).count()).toBe(0);
-            const remove = (entry: string) => dialog.getByRole("button", { name: t.removeName({ name: entry }), exact: true });
+            const list = dialog.getByRole("list", { name: t.discoverableFor, exact: true });
             return {
               dialog,
               name,
               purpose,
               send,
-              held: () =>
-                dialog.getByRole("list", { name: t.discoverableFor, exact: true }).locator("li > span:first-child").allInnerTexts(),
-              takeOut: (entry) => remove(entry).click(),
-              correct: remove,
+              held: () => list.locator("li > span:first-child").allInnerTexts(),
+              takeOut: (entry) => dialog.getByRole("button", { name: t.removeName({ name: entry }), exact: true }).click(),
+              correct: list,
             };
           },
         });

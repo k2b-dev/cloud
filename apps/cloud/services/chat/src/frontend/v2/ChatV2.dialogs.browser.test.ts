@@ -690,7 +690,7 @@ for (const mode of channelFormModes(shots))
               await page.getByRole("menuitem", { name: t.removeName({ name: of }), exact: true }).click();
               await entry(of).waitFor({ state: "detached" });
             },
-            correct: entry,
+            correct: dialog.getByRole("list", { name: t.discoverableFor, exact: true }),
           };
         },
       });
