@@ -557,6 +557,61 @@ test("the covered content is out of reach and keeps its scroll place", async () 
   });
 }, 60_000);
 
+// A sheet of core scrolls what gets the focus into sight. On the way back that is the button, which shows already.
+for (const [width, height] of [
+  [390, 844],
+  [390, 664],
+  [820, 1180],
+] as const)
+  test(`${width} x ${height}: the content of a sheet stands still on the way to a picker and back`, async () => {
+    for (const still of height === 844 ? [false, true] : [false])
+      await withPage({ width, height, still }, async (page) => {
+        for (const name of ["Middle", "Long"]) {
+          await page.evaluate(() => window.__k2Above?.(true));
+          await button(page, name).tap();
+          const panel = windows(page);
+          await panel.waitFor();
+          await settled(page);
+          const scroller = name === "Long" ? panel.locator(".k2-pop-body") : panel;
+          // where the panel opens, and with the button just above the lower edge, where core would make room for it
+          for (const [target, back] of [
+            [colour(page, "Fill"), "arrow"],
+            [icon(page, "Icon"), "arrow"],
+            [icon(page, "Icon"), "Escape"],
+          ] as const)
+            for (const low of [false, true]) {
+              await scroller.evaluate((element) => {
+                element.scrollTop = 0;
+              });
+              if (low)
+                await target.evaluate(
+                  (element, within) => {
+                    const around = element.closest<HTMLElement>(within)!;
+                    around.scrollTop += element.getBoundingClientRect().bottom - around.getBoundingClientRect().bottom + 4;
+                  },
+                  name === "Long" ? ".k2-pop-body" : ".k2-pop",
+                );
+              const stand = async () => [await scroller.evaluate((element) => element.scrollTop), (await box(target)).y];
+              const before = await stand();
+              await target.tap();
+              await stepOf(page).waitFor();
+              await settled(page);
+              expect(await stepOf(page).evaluate((element) => element.scrollTop)).toBe(0);
+              if (back === "arrow") await page.locator(".k2-pop-step .k2-panel-back").tap();
+              else await page.keyboard.press("Escape");
+              await stepOf(page).waitFor({ state: "detached" });
+              // as long as a smooth scroll takes
+              await page.waitForTimeout(400);
+              await settled(page);
+              expect(await stand()).toEqual(before);
+              expect(await focused(target)).toBe(true);
+            }
+          await page.keyboard.press("Escape");
+          await panel.waitFor({ state: "hidden" });
+        }
+      });
+  }, 110_000);
+
 test("the content keeps its scroll place when a step comes back before the panel has its height again", async () => {
   await withPage({ height: 400 }, async (page) => {
     await button(page, "Middle").click();

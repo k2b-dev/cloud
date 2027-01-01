@@ -185,9 +185,19 @@ const hold = (surface: HTMLElement) => {
   });
 };
 
-/** Gives the focus to `target`, or to the surface around it where it takes none (gone or disabled), never to the page. */
+/**
+ * Gives the focus to `target`, or to the surface around it where it takes none (gone or disabled), never to the page.
+ *
+ * Nothing scrolls for it. Core's sheet scrolls what gets the focus into sight and measures that at once, while the sheet
+ * still stands between two heights, so it moved a control that shows (#7405). It passes over what does not scroll.
+ */
 const focusIn = (surface: HTMLElement, target: HTMLElement) => {
+  const around: [HTMLElement, string][] = [];
+  for (let part = isSheet(surface) ? target : null; part && surface.contains(part); part = part.parentElement)
+    around.push([part, part.style.overflow]);
+  for (const [part] of around) part.style.overflow = "hidden";
   target.focus({ preventScroll: true });
+  for (const [part, overflow] of around) part.style.overflow = overflow;
   if (document.activeElement !== target) surface.focus({ preventScroll: true });
 };
 
@@ -284,7 +294,7 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
   hold(surface);
   step.style.display = "";
   // the focus moves before the content goes, so it is never lost
-  first.focus({ preventScroll: true });
+  focusIn(surface, first);
   surface.setAttribute("data-step", "");
   surface.scrollTop = 0;
   glide(surface, stood, [step]);
