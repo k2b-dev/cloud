@@ -227,6 +227,18 @@ describe("Liquid template rendering", () => {
     );
   });
 
+  test("a lenient template escapes a value that a failing filter passes on", () => {
+    const values = { NAME: '<img src="x" onerror="alert(1)">' };
+    const escaped = "&lt;img src&#x3D;&quot;x&quot; onerror&#x3D;&quot;alert(1)&quot;&gt;";
+    for (const filter of ["append", "base64_decode", "where_exp: 'i', '(('", "append | append"]) {
+      expect(renderLiquidTemplate(`{{ NAME | ${filter} }}`, values, { lenient: true })).toBe(escaped);
+    }
+    expect(renderLiquidTemplate("{% assign own = NAME | append %}{{ own }}", values, { lenient: true })).toBe(escaped);
+    expect(() => renderLiquidTemplate("{{ NAME | append }}", values, { lenient: true, renderMaxBytes: 10 })).toThrow(
+      expect.objectContaining({ reason: "render_too_large" }),
+    );
+  });
+
   test("preserves ordinary render errors", () => {
     try {
       renderLiquidTemplate("{{ missing }}", {});
