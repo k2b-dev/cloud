@@ -716,7 +716,8 @@ suiteFor(
       reads: [],
       route: { public: false },
     };
-    const url = await offerCodeDownload(ticket, 100);
+    // Long enough for the four redemptions below on any machine; the offer after them sets the short deadline.
+    const url = await offerCodeDownload(ticket, 60_000);
     const token = url.split("/").at(-1)!;
     expect(await takeCodeDownload(token, code.codeId, codeDownloadBinding("other-session", owner))).toBeNull();
     expect(await takeCodeDownload(token, code.codeId, codeDownloadBinding("owner-session", other))).toBeNull();
@@ -724,15 +725,14 @@ suiteFor(
     expect(await takeCodeDownload(token, code.codeId, ticket.binding)).not.toBeNull();
     expect(await takeCodeDownload(token, code.codeId, ticket.binding)).toBeNull();
     const expired = (await offerCodeDownload(ticket, 100)).split("/").at(-1)!;
-    // Wait beyond the explicit ticket TTL for the owner to cancel a never-pulled file.
-    await Bun.sleep(200);
+    // The owner cancels a file nobody pulled once the ticket time is over, and lets the producer go only after the commit.
+    expect(await part.ended).toEqual({ error: "code_download_expired", state: "cancelled" });
     expect(await takeCodeDownload(expired, code.codeId, ticket.binding)).toBeNull();
     const [run] = await sql<
       { state: string; input: unknown; console_output: unknown }[]
     >`SELECT state,input,console_output FROM code.runs WHERE id=${lease.runId}::uuid`;
     expect(run).toMatchObject({ state: "cancelled", input: null });
     expect(run?.console_output).not.toBeNull();
-    expect(await part.ended).toEqual({ error: "code_download_expired", state: "cancelled" });
   });
 
   test("SQL budget of runner job setup and heartbeat", async () => {
