@@ -542,12 +542,13 @@ export const contactsService = {
         if (!access.ok) return access;
         return ok(await authorizedDomain.notesListPage(access.data, { ...config, viewerUserId: personIdOf(config.accessSubject) }));
       },
-      get: async (config: BookAccess & { id: string; bookId: string; contactId: string }) => {
+      get: async (config: BookAccess & { id: string; bookId: string; contactId: string; locale?: string }) => {
         const allowed = await config.permissions.require(contactBook, config.bookId, "read", err.forbidden("Access denied"));
         if (!allowed.ok) return allowed;
         const note = await authorizedDomain.notesGet(allowed.data, {
           id: config.id,
           viewerUserId: personIdOf(config.accessSubject),
+          locale: config.locale,
         });
         return note && note.contactId === config.contactId ? ok(note) : fail(err.notFound("Note"));
       },

@@ -505,7 +505,14 @@ const requirePerson = (c: Context<AuthContext>) =>
 
 /** For programs that still use the old routes. Their user reads the sentence, so it names the commands to use instead. */
 const keysHaveMoved = (c: Context<AuthContext>) =>
-  c.json({ code: "API_KEYS_MOVED", message: contactsMessages(getLocale(c)).apiKeysMoved({ id: c.req.param("bookId") ?? "" }) }, 410);
+  respond(
+    c,
+    fail({
+      code: "API_KEYS_MOVED",
+      status: 410 as const,
+      message: contactsMessages(getLocale(c)).apiKeysMoved({ id: c.req.param("bookId") ?? "" }),
+    }),
+  );
 
 /** Preserve book errors when a transport step fails before the checking operation runs. */
 const failAfterBookAccess = async (

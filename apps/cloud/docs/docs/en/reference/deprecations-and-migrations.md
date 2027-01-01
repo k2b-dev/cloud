@@ -44,8 +44,11 @@ A service account gets `403`, also with **Manage**. A
 accounts, change their name and level, and create one with `--no-key`. It cannot create,
 replace or delete a key, and it cannot delete an account.
 
-If a script reads the answers, change two things:
+If a script uses the routes or reads the output of `cld`, change these things:
 
+- **`level` takes the place of `permission`,** in the request and in the list. The old content
+  `{name, permission, expiresAt}` gets `400`. `{name, level}` creates an account without a key.
+  For a key, add `"key": {"expiresAt": null}`, or a date as its end.
 - **A new key stands in `key.token`.** The old route had it in `token`. In a script,
   `add … --out <file>` is better: it writes the key to a new file that only you can read, and
   shows it nowhere else.

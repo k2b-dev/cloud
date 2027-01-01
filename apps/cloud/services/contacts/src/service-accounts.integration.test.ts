@@ -38,9 +38,11 @@ type Caller = { headers: Record<string, string> };
 type Level = "read" | "write" | "admin";
 
 setDefaultTimeout(60_000);
-useTestSettings({ "security.rate_limit_per_second": 1000 });
-// After the hooks of the fixtures, which still delete rows.
-if (database) afterAll(() => database.drop());
+if (database) {
+  useTestSettings({ "security.rate_limit_per_second": 1000 });
+  // After the hooks of the fixtures, which still delete rows.
+  afterAll(() => database.drop());
+}
 
 const LEVELS = ["read", "write", "admin"] as const;
 const isLevel = (value: string): value is Level => value === "read" || value === "write" || value === "admin";
@@ -566,13 +568,19 @@ suiteFor(
         return list.map(({ content, authorDisplayName }) => `${content}: ${authorDisplayName}`);
       };
       const german = { headers: { ...program.headers, "accept-language": "de" } };
-      const written = await api(german, "POST", notes, { content: "Called" });
-      expect(await written.json()).toMatchObject({ authorDisplayName: "Mia Muster über Backup script" });
+      const written = (await (await api(german, "POST", notes, { content: "Called" })).json()) as { id: string; authorDisplayName: string };
+      expect(written.authorDisplayName).toBe("Mia Muster über Backup script");
+      const single = async (locale: string) => {
+        const read = contactsCapabilities.queries["note.read"];
+        const found = await read.run(read.input.parse({ id: written.id }), { ...contextOf(await authorityOf(editor)), locale });
+        return found.ok && found.data.data.authorDisplayName;
+      };
       const expected = {
         en: ["Called: Mia Muster via Backup script", "Met at the fair: Mia Muster"],
         de: ["Called: Mia Muster über Backup script", "Met at the fair: Mia Muster"],
       };
       expect({ en: await names("en"), de: await names("de") }).toEqual(expected);
+      expect([await single("en"), await single("de")]).toEqual(["Mia Muster via Backup script", "Mia Muster über Backup script"]);
       expect(await sql`DELETE FROM auth.service_accounts WHERE id = ${program.id}::uuid RETURNING 1`).toHaveLength(1);
       expect({ en: await names("en"), de: await names("de") }).toEqual(expected);
     });
@@ -667,6 +675,32 @@ suiteFor(
         expect(
           await sql`SELECT 1 FROM contacts.capability_action_results WHERE actor_key = ${receiptActor({ type: "user", userId: manager.user.id })}`,
         ).toHaveLength(0);
+      }
+    });
+
+    test("at the same moment as a contact moves into it answers that the book is gone, and the contact stays where it was", async () => {
+      for (const move of [
+        async (caller: Caller, from: Book, to: Book) =>
+          api(caller, "POST", `/books/${from.shortId}/contacts/${from.contact.shortId}/move`, { targetBookId: to.shortId }),
+        async (caller: Caller, from: Book, to: Book) => {
+          const { run, input } = contactsCapabilities.actions["contact.move"];
+          const [stored] = await sql<{ at: Date }[]>`SELECT updated_at AS at FROM contacts.contacts WHERE id = ${from.contact.id}::uuid`;
+          const moved = await run(input.parse({ contactId: from.contact.shortId, expectedUpdatedAt: stored!.at.toISOString() }), {
+            ...contextOf(await authorityOf(caller)),
+            target: { type: "contacts.book", id: from.shortId },
+            refs: { targetBookId: { type: "contacts.book", id: to.shortId } },
+          });
+          return { status: moved.ok ? 200 : moved.error.status };
+        },
+      ]) {
+        const { at, manager } = await staff("Flea market");
+        const from = await book(`Allotment ${crypto.randomUUID()}`, { manager });
+        const [removed, moved] = await inLockOrder(
+          (holder) => holder`SELECT id FROM contacts.books WHERE id = ${at.id}::uuid FOR UPDATE`,
+          [async () => api(manager, "DELETE", `/books/${at.shortId}`), () => move(manager, from, at)],
+        );
+        expect([removed?.status, moved?.status]).toEqual([200, 404]);
+        expect((await api(manager, "GET", `/favorites/${from.shortId}/${from.contact.shortId}`)).status).toBe(200);
       }
     });
 

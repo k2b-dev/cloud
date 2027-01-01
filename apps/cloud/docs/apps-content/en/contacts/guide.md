@@ -73,14 +73,16 @@ cld account service-accounts list
 cld contacts access grant Workshop --service-account <account-id> --permission read
 ```
 
-This share gives the account at most `write`. It rests on the entry that makes you a manager.
-If that entry no longer allows **Manage**, the share says **Paused** under **Access** and gives
-the account nothing, also if you still manage the book in another way, for example through a
-group. The account can then still read the book if its access has the entry **Public**.
+This share gives the account at most `write`. It rests on the one entry through which you
+managed the book when it was shared: your own, otherwise that of a group, otherwise the one for
+all signed-in people. If you no longer manage the book through this entry, for example because
+its level is lower now or you left the group, the share says **Paused** under **Access** and
+gives the account nothing. The account can then still read the book if its access has the entry
+**Public**.
 
-A paused share counts again when the same entry allows **Manage** again. If you manage the book
-in another way, share it with your account once more. If somebody removes the entry on which the
-share rests, the share goes with it.
+A paused share counts again when you manage the book through the same entry again. If you manage
+it through another one, share it with your account once more. If somebody removes the entry on
+which the share rests, the share goes with it.
 
 ## Discuss an address book or contact
 

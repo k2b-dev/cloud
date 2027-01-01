@@ -1469,7 +1469,7 @@ export const move = async (config: {
   //   * own parent_contact_id → NULL (same reason)
   //   * own tag assignments → DELETE (tags are book-scoped vocabulary)
   // The user sees a warning in the UI before confirming.
-  const row = await sql.begin(async (tx) => {
+  const result = await inBookTransaction(async (tx): Promise<Result<{ id: string }>> => {
     const before = await contactEventState(tx, config.id);
     const [existing] = await tx<{ id: string; updated_at: Date }[]>`
       SELECT id, updated_at
@@ -1478,9 +1478,9 @@ export const move = async (config: {
         AND book_id = ${config.sourceBookId}::uuid
       FOR UPDATE
     `;
-    if (!existing) return null;
+    if (!existing) return fail(err.notFound("Contact"));
     if (config.expectedUpdatedAt !== undefined && existing.updated_at.toISOString() !== config.expectedUpdatedAt) {
-      return "stale" as const;
+      return fail(err.conflict("Contact changed since it was read"));
     }
 
     await tx`
@@ -1517,18 +1517,16 @@ export const move = async (config: {
         AND book_id = ${config.sourceBookId}::uuid
       RETURNING id
     `;
-    if (!moved) return null;
+    if (!moved) return fail(err.notFound("Contact"));
     // Two updates, one per book: a reader of one book does not learn the other.
     await publishContactUpdated(tx, before);
     await publishContactChange(tx, { type: "contact.deleted", bookId: config.sourceBookId, contactId: moved.id });
     await publishContactChange(tx, { type: "contact.created", bookId: config.targetBookId, contactId: moved.id });
-    return moved;
+    return ok(moved);
   });
+  if (!result.ok) return result;
 
-  if (row === "stale") return fail(err.conflict("Contact changed since it was read"));
-  if (!row) return fail(err.notFound("Contact"));
-
-  const moved = await get({ bookId: config.targetBookId, id: row.id });
+  const moved = await get({ bookId: config.targetBookId, id: result.data.id });
   if (!moved) return fail(err.internal("Failed to load moved contact"));
 
   return ok(moved);

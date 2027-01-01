@@ -21,14 +21,18 @@ await import("../../../scripts/fixtures/authorization-preload");
 const { contactsCapabilities } = await import("../../../apps/cloud/services/contacts/src/capabilities");
 const { takeOverBookAccounts } = await import("../../../apps/cloud/services/contacts/src/service/service-accounts");
 const { accountsAt, api, book, person } = await import("../../../apps/cloud/services/contacts/src/service-accounts.test-fixture");
-useTestSettings({ "security.rate_limit_per_second": 1000 });
-// After the hooks of the fixtures, which still delete rows.
-if (database) afterAll(() => database.drop());
+if (database) {
+  useTestSettings({ "security.rate_limit_per_second": 1000 });
+  // After the hooks of the fixtures, which still delete rows.
+  afterAll(() => database.drop());
+}
 
 type Level = "read" | "write" | "admin";
 type Before = { name: string; at: string; entry?: Level; entryAt?: string; keys: { name: string; scopes: string[] }[]; client?: true };
 type Made = { id: string; tokens: string[] };
 
+/** They have a test of their own. */
+const SAME_OBJECT = ["publicId", "inCapitals"];
 const RANK = { none: 0, read: 1, write: 2, admin: 3 };
 const ENTRIES = [undefined, "read", "write", "admin"] as const;
 const SCOPES = [[], ["openid"], ["read"], ["write"], ["admin"], ["read", "write"], ["write", "admin"], ["read", "write", "admin"]];
@@ -82,6 +86,15 @@ suiteFor(
     const { books } = (await response.json()) as { books: { id: string; permission: Level }[] };
     return books.find(({ id }) => id === at.shortId)?.permission ?? (await api(caller, "GET", `/books/${at.shortId}`)).status;
   };
+  /** The accounts of the address book as its settings list them. */
+  const listed = async () => {
+    const response = await api(manager, "GET", accountsAt(suppliers.shortId));
+    expect(response.status).toBe(200);
+    const { items } = (await response.json()) as {
+      items: { id: string; name: string; level: string | null; key: { id: string } | null }[];
+    };
+    return items;
+  };
   /** Every row that the takeover could write, with the transaction that wrote it. */
   const snapshot = async () => {
     const [row] = await sql<{ all: unknown }[]>`SELECT jsonb_build_object(
@@ -132,22 +145,19 @@ suiteFor(
     await Promise.all([takeOverBookAccounts(contactsCapabilities), takeOverBookAccounts(contactsCapabilities)]);
 
     const levels: Record<string, unknown> = {};
-    for (const [name, { tokens }] of Object.entries(made)) if (tokens[0]) levels[name] = await levelOf(tokens[0]);
+    for (const [name, { tokens }] of Object.entries(made))
+      if (tokens[0] && !SAME_OBJECT.includes(name)) levels[name] = await levelOf(tokens[0]);
     expect(levels).toEqual({
       same: "read",
       scopeBelowEntry: "write",
       entryBelowScope: "read",
       manages: "admin",
       withoutEntry: 403,
-      publicId: "write",
       keyAndProgram: "read",
-      inCapitals: "read",
       otherPublicId: 401,
       deletedBook: 401,
     });
-    const listed = await api(manager, "GET", accountsAt(suppliers.shortId));
-    expect(listed.status).toBe(200);
-    const { items } = (await listed.json()) as { items: { id: string; name: string; level: string | null; key: { id: string } | null }[] };
+    const items = (await listed()).filter(({ id }) => !SAME_OBJECT.some((name) => made[name]!.id === id));
     // The client keeps the account with its ID. The key has a new one, and a script finds it by the ID of the key.
     const [moved] = await sql<{ id: string }[]>`
       SELECT id FROM auth.service_account_credentials WHERE token_prefix = ${made.keyAndProgram!.tokens[0]!.split("_")[1]!}`;
@@ -163,14 +173,23 @@ suiteFor(
         { id: made.entryBelowScope!.id, name: "Newsletter", level: "read" },
         { id: made.manages!.id, name: "Backup", level: "admin" },
         { id: made.withoutEntry!.id, name: "Old form", level: null },
-        { id: made.publicId!.id, name: "Import", level: "write" },
-        { id: made.inCapitals!.id, name: "Scanner", level: "read" },
         // An OAuth client has no key whose name could stand here.
         { id: made.program!.id, name: "API key", level: "write" },
         { id: made.keyAndProgram!.id, name: "API key", level: "write" },
         { id: ofKey.id, name: "Shop", level: "read" },
       ].sort(byName),
     );
+  });
+
+  test("an internal ID in capitals and a public ID belong to the same object", async () => {
+    const items = await listed();
+    for (const [account, name, level] of [
+      [made.inCapitals!, "Scanner", "read"],
+      [made.publicId!, "Import", "write"],
+    ] as const) {
+      expect(items.find(({ id }) => id === account.id)).toMatchObject({ name, level });
+      expect(await levelOf(account.tokens[0]!)).toBe(level);
+    }
   });
 
   test("for every entry and every scope, a key never allows more than Contacts allowed before", async () => {
@@ -189,7 +208,7 @@ suiteFor(
     expect(await snapshot()).toEqual(before);
   });
 
-  test("the deletion after the start ends only the accounts without an address book, and the one with an ID in capitals works on", async () => {
+  test("the deletion after the start ends only the accounts without an address book, and not the one with the ID of its book in capitals", async () => {
     const waiting = await sql<{ id: string }[]>`SELECT id FROM auth.service_accounts WHERE awaits_app AND app_id = 'contacts'`;
     expect(waiting.map(({ id }) => id).sort()).toEqual([made.deletedBook!.id, made.otherPublicId!.id].sort());
     expect(await endMissingAccounts(accountsWithoutObject(), () => false)).toEqual([]);
