@@ -78,9 +78,12 @@ const drag = async (page: Page, places: readonly (readonly [number, number])[], 
   const [first, ...rest] = places;
   await page.mouse.move(...first!);
   await page.mouse.down();
-  for (const place of rest) await page.mouse.move(...place, { steps: 4 });
-  // the steps of a drag arrive with the next frame
+  // the steps of a drag arrive with the next frame, so a slow machine draws fewer of them: each place waits for its own
   await settled(page);
+  for (const place of rest) {
+    await page.mouse.move(...place, { steps: 4 });
+    await settled(page);
+  }
   if (lift) await page.mouse.up();
   await settled(page);
 };
