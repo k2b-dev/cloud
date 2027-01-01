@@ -19,6 +19,7 @@ import { GEO_SNAPSHOT_MAX_BYTES, GEO_SNAPSHOT_MAX_METADATA_BYTES } from "@k2b/cl
 import {
   type AuthContext,
   auth,
+  contentDisposition,
   expectUserBackedActor,
   getDateConfig,
   getLocale,
@@ -91,6 +92,7 @@ import type { Note, NotePlacement } from "../service/notes";
 import { loadEditableNoteRouteData } from "../service/route-state";
 import { resolveNotebookNoteIds } from "../service/tree-levels";
 import { annotationResourceRoutes, annotationRoutes } from "./annotations";
+import { CalloutLookSchema, calloutRoutes } from "./callouts";
 import { notebookApiMessages } from "./messages";
 import {
   ResourceShortIdSchema,
@@ -420,6 +422,7 @@ const WorkspaceStateSchema = z.object({
   tags: z.array(TagSummarySchema),
   attachmentCount: z.number().int().nonnegative(),
   pageTemplates: z.array(PageTemplateSchema),
+  calloutLooks: z.array(CalloutLookSchema).describe("Looks of the kinds of boxes that differ from their default"),
 });
 
 const CreateNoteSchema = z
@@ -772,6 +775,7 @@ const BookSnapshotSchema = z.object({
   historyIncomplete: z.boolean(),
   cursor: z.string().nullable(),
   head: NoteHeadSchema.nullable().describe("What stands under the title of the open note"),
+  calloutLooks: z.array(CalloutLookSchema).describe("Looks of the kinds of boxes that differ from their default"),
 });
 // Same request envelope budget as a collaboration sync payload. Preview never
 // persists the draft; query block/row work is further bounded by its parser.
@@ -1180,19 +1184,6 @@ const notePdfFilename = (title: string): string => {
   return `${cleaned.slice(0, 251)}.pdf`;
 };
 
-const notePdfDisposition = (filename: string): string => {
-  const fallback =
-    filename
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/gu, "")
-      .replace(/[^\x20-\x7e]/gu, "_")
-      .replace(/["\\]/gu, "_") || "note.pdf";
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(filename).replace(
-    /['()*]/gu,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  )}`;
-};
-
 const notePdfError = (error: unknown, locale?: string): { message: string; status: 413 | 422 | 502 | 503 | 504 } => {
   const { t } = notebookApiMessages.resolve(locale ? [locale] : []);
   if (error instanceof GeoMapSnapshotAssetError) return { message: t.pdfFailed, status: error.code === "too_large" ? 413 : 422 };
@@ -1298,7 +1289,7 @@ const renderNotePdfResponse = async (c: Context<AuthContext>, input: z.infer<typ
     return new Response(new Blob([buffer], { type: "application/pdf" }), {
       headers: {
         "Cache-Control": "private, no-store",
-        "Content-Disposition": notePdfDisposition(filename),
+        "Content-Disposition": contentDisposition(filename, "attachment"),
         "Content-Type": "application/pdf",
         "X-Content-Type-Options": "nosniff",
         ...(omissionsHeader ? { [NOTE_PDF_OMISSIONS_HEADER]: omissionsHeader } : {}),
@@ -1326,6 +1317,7 @@ const app = new Hono<AuthContext>()
   .route("/templates", templatesRoutes)
   .route("/annotations", annotationResourceRoutes)
   .route("/notes/:noteId/annotations", annotationRoutes)
+  .route("/:id/callouts", calloutRoutes)
 
   // ==========================
   // NOTEBOOKS
@@ -1700,13 +1692,16 @@ const app = new Hono<AuthContext>()
       const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
 
-      const [favoriteRows, tags, attachmentCount, pageTemplates] = await Promise.all([
+      const permissions = c.get("notebookPermissions");
+      const [favoriteRows, tags, attachmentCount, pageTemplates, calloutLooks] = await Promise.all([
         notebooksService.note.favorites.listIds({ notebookId: notebook!.id, userId: userResult.data.id }),
         notebooksService.tag.listForNotebook({ notebookId: notebook!.id }),
         notebooksService.attachment.count({ notebookId: notebook!.id }),
-        notebooksService.pageTemplate.list({ notebookId: notebook!.id, permissions: c.get("notebookPermissions"), locale: getLocale(c) }),
+        notebooksService.pageTemplate.list({ notebookId: notebook!.id, permissions, locale: getLocale(c) }),
+        notebooksService.calloutLook.list({ notebookId: notebook!.id, permissions, locale: getLocale(c) }),
       ]);
       if (!pageTemplates.ok) return respond(c, pageTemplates);
+      if (!calloutLooks.ok) return respond(c, calloutLooks);
       return respond(
         c,
         ok({
@@ -1715,6 +1710,7 @@ const app = new Hono<AuthContext>()
           tags,
           attachmentCount,
           pageTemplates: pageTemplates.data,
+          calloutLooks: calloutLooks.data,
         }),
       );
     },
@@ -4174,7 +4170,7 @@ const appWithAttachments = app
         (att.mimeType.startsWith("image/") && att.mimeType !== "image/svg+xml");
       // `inline` query → render-in-browser only for inert media; else download.
       const inline = isSafeInline && (c.req.query("inline") === "true" || att.kind === "image");
-      const disposition = `${inline ? "inline" : "attachment"}; filename="${encodeURIComponent(att.filename)}"`;
+      const disposition = contentDisposition(att.filename, inline ? "inline" : "attachment");
       // Wrap bytea in a fresh ArrayBuffer slice — Postgres' returned
       // Uint8Array is typed `<ArrayBufferLike>` which TS rejects for `BlobPart`.
       const buffer = att.content.buffer.slice(att.content.byteOffset, att.content.byteOffset + att.content.byteLength) as ArrayBuffer;
@@ -4299,7 +4295,7 @@ const appWithExport = appWithAttachments
       return new Response(new Blob([buffer], { type: "application/zip" }), {
         headers: {
           "Content-Type": "application/zip",
-          "Content-Disposition": `attachment; filename="${encodeURIComponent(exported.filename)}"`,
+          "Content-Disposition": contentDisposition(exported.filename, "attachment"),
           "Cache-Control": "no-store",
         },
       });

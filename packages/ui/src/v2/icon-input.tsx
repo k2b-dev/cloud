@@ -16,15 +16,15 @@ import { DEFAULT_ICON_GROUPS } from "../inputs/icon-options";
 import { searchIconOptions } from "../inputs/icon-search";
 import { localizedIconOptions } from "../inputs/icon-texts";
 import { revealInScroller } from "../internal/reveal-in-scroller";
+import { segmentedGlide } from "../internal/segmented-glide";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { usePopover } from "./behavior/popover";
 import { useSegmented } from "./behavior/segmented";
 import { Button } from "./button";
 import { FieldContext, Input, useField } from "./controls";
 import { Icon } from "./icon";
-import { alignTo } from "./menu";
 import { usePhone } from "./phone";
+import { labelWords, usePickerPanel } from "./picker-panel";
 import { safeProps } from "./safe-props";
 import { tipText } from "./tips";
 
@@ -47,6 +47,9 @@ export type IconInputProps = {
   options?: readonly { value: string; label: string; icon?: string; keywords?: readonly string[] }[];
 };
 
+/** The least width of a cell in a panel, in px: the longest name of one word, "Presentation", is 72 px wide and stays whole. */
+const CELL = 76;
+
 // Only the glyph needs a bare name. The form and the caller always get the original value.
 const iconName = (value: string) => /^(?:ti ti-)?([a-z0-9-]+)$/.exec(value)?.[1] ?? "icons";
 
@@ -67,26 +70,26 @@ export const IconInput = (incoming: IconInputProps) => {
   const label = () => selected()?.label ?? (value() || (props.placeholder ?? t().pickIcon));
   const symbol = () => iconName(selected()?.icon ?? (value() || "icons"));
   const valueId = createUniqueId();
-  const [open, setOpen] = createSignal(false);
-  const [align, setAlign] = createSignal<"start" | "end">("start");
   let trigger: HTMLElement | undefined;
   let input: HTMLInputElement | undefined;
   field?.named(() => trigger?.focus());
-  const picker = usePopover(() => ({
-    open: open(),
-    presentation: phone() ? "sheet" : "popover",
-    onOpenChange: (next) => {
-      if (next) setAlign(alignTo(trigger));
-      setOpen(next);
-    },
-  }));
+  const picker = usePickerPanel({
+    name: () => labelWords(field?.label) || props.label || t().pickIcon,
+    sheet: true,
+    class: "k2-icons",
+    content: () => (
+      <FieldContext.Provider value={undefined}>
+        <Picker />
+      </FieldContext.Provider>
+    ),
+  });
   createEffect(() => {
-    if (props.disabled) setOpen(false);
+    if (props.disabled) picker.close();
   });
   const choose = (next: string | null) => {
     if (props.disabled || trigger?.matches(":disabled")) return;
     const before = value();
-    setOpen(false);
+    picker.close();
     setOwn(next);
     props.onChange?.(next);
     // Let the form see only a choice the caller actually kept, as it does with Select.
@@ -108,9 +111,20 @@ export const IconInput = (incoming: IconInputProps) => {
   // An explicit filter survives a search and reopening. The initial recommendation is only a starting view.
   const [filter, setFilter] = createSignal<string>();
   const Picker = () => {
-    // Chosen once per opening, like the popover's presentation. Leave room for labels on a narrow sheet.
-    const columns = phone() ? 4 : 5;
-    const rowStyle = { "grid-template-columns": `repeat(${columns}, minmax(0, 1fr))` };
+    // Chosen once per opening, like the popover's presentation. Leave room for labels on a narrow sheet. In a panel, which
+    // has any width, as many as fit: found before the picker is drawn, and until then none.
+    const [columns, setColumns] = createSignal(picker.step() ? 0 : phone() ? 4 : 5);
+    const rowStyle = () => ({ "grid-template-columns": `repeat(${columns()}, minmax(0, 1fr))` });
+    const fit = (head: HTMLElement) => {
+      if (!picker.step()) return;
+      const width = new ResizeObserver(([entry]) => {
+        if (!entry?.contentRect.width) return;
+        width.disconnect();
+        setColumns(Math.max(1, Math.floor(entry.contentRect.width / CELL)));
+      });
+      width.observe(head);
+      onCleanup(() => width.disconnect());
+    };
     const [query, setQuery] = createSignal("");
     const group = () => filter() ?? (query().trim() ? "all" : "recommended");
     const groups = useSegmented(() => ({
@@ -126,7 +140,9 @@ export const IconInput = (incoming: IconInputProps) => {
     });
     const rows = createMemo(() => {
       const icons = found();
-      return Array.from({ length: Math.ceil(icons.length / columns) }, (_, index) => icons.slice(index * columns, (index + 1) * columns));
+      const across = columns();
+      if (!across) return [];
+      return Array.from({ length: Math.ceil(icons.length / across) }, (_, index) => icons.slice(index * across, (index + 1) * across));
     });
     let search: HTMLInputElement | HTMLTextAreaElement | undefined;
     let strip: HTMLElement | undefined;
@@ -147,6 +163,7 @@ export const IconInput = (incoming: IconInputProps) => {
             entries.findIndex((entry) => entry.value === value()),
           );
       setActive(index);
+      if (!columns()) return;
       if (grid) grid.scrollTop = 0;
       revealInScroller(grid, cell(index));
     });
@@ -158,7 +175,8 @@ export const IconInput = (incoming: IconInputProps) => {
     const gridKeys: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
       if (isComposingKey(event) || event.altKey || event.metaKey) return;
       const at = active();
-      const row = Math.floor(at / columns) * columns;
+      const across = columns();
+      const row = Math.floor(at / across) * across;
       const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
       let next: number;
       switch (event.key) {
@@ -169,16 +187,16 @@ export const IconInput = (incoming: IconInputProps) => {
           next = at + (rtl ? -1 : 1);
           break;
         case "ArrowDown":
-          next = at + columns;
+          next = at + across;
           break;
         case "ArrowUp":
-          next = at - columns;
+          next = at - across;
           break;
         case "Home":
           next = event.ctrlKey ? 0 : row;
           break;
         case "End":
-          next = event.ctrlKey ? found().length - 1 : row + columns - 1;
+          next = event.ctrlKey ? found().length - 1 : row + across - 1;
           break;
         default:
           if (event.key.length === 1 && event.key !== " " && !event.ctrlKey) {
@@ -193,8 +211,10 @@ export const IconInput = (incoming: IconInputProps) => {
     };
     return (
       <>
-        <picker.Title class="k2-pop-title k2-hidden-text">{t().pickIcon}</picker.Title>
-        <div class="k2-icons-head">
+        <Show when={!picker.step()}>
+          <picker.Title class="k2-pop-title k2-hidden-text">{t().pickIcon}</picker.Title>
+        </Show>
+        <div class="k2-icons-head" ref={fit}>
           <Input
             ref={(element) => {
               search = element;
@@ -219,14 +239,18 @@ export const IconInput = (incoming: IconInputProps) => {
               }
             }}
           />
-          <picker.Close class="k2-btn" data-variant="ghost" data-icon-only="" aria-label={words().close} data-k2-tip={tipText()}>
-            <Icon name="x" />
-          </picker.Close>
+          {/* in a panel the way back closes it */}
+          <Show when={!picker.step()}>
+            <picker.Close class="k2-btn" data-variant="ghost" data-icon-only="" aria-label={words().close} data-k2-tip={tipText()}>
+              <Icon name="x" />
+            </picker.Close>
+          </Show>
         </div>
         <Show when={!props.options}>
           <groups.Root
             ref={(element) => {
               strip = element;
+              segmentedGlide(element);
             }}
             class="k2-seg k2-icons-groups"
             aria-label={t().filterIcons}
@@ -270,10 +294,10 @@ export const IconInput = (incoming: IconInputProps) => {
           <div ref={grid} class="k2-icons-grid" role="grid" aria-label={words().searchResults} onKeyDown={gridKeys}>
             <For each={rows()}>
               {(row, rowIndex) => (
-                <div class="k2-icons-row" role="row" style={rowStyle}>
+                <div class="k2-icons-row" role="row" style={rowStyle()}>
                   <For each={row}>
                     {(option, columnIndex) => {
-                      const index = () => rowIndex() * columns + columnIndex();
+                      const index = () => rowIndex() * columns() + columnIndex();
                       return (
                         <button
                           class="k2-icons-cell"
@@ -365,11 +389,7 @@ export const IconInput = (incoming: IconInputProps) => {
         value={value()}
         onFocus={() => trigger?.focus()}
       />
-      <picker.Popup class="k2-pop k2-icons" data-k2-part="Popover" side="bottom" align={align()} sideOffset={4} collisionPadding={8}>
-        <FieldContext.Provider value={undefined}>
-          <Picker />
-        </FieldContext.Provider>
-      </picker.Popup>
+      <picker.Panel />
     </>
   );
 };

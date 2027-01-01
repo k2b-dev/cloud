@@ -16,7 +16,7 @@ import AccountHistory from "./AccountHistory";
 import AccountWorkspace, { sideWidth, useAccountMessages } from "./AccountWorkspace";
 import { useApiKeys } from "./ApiKeysSection";
 import { useAppDevices } from "./AppDevicesSection";
-import type { AccountUserView } from "./account-view";
+import { hasFreeIpaSignIn } from "./account-conditions";
 import type { ActivityRow } from "./activity-labels";
 import { ACCOUNT_KINDS } from "./kinds";
 import { usePasskeys } from "./PasskeysSection";
@@ -26,7 +26,6 @@ import { useSecurityMessages } from "./security-messages";
 
 export type SecurityScreenProps = {
   view?: "security" | "keys";
-  user: AccountUserView;
   browser?: CurrentBrowser;
   sshKeyCount?: number;
   disabledAppSignIn?: { noDevices: boolean };
@@ -106,7 +105,7 @@ function DisabledAppSignIn(props: { noDevices: boolean }) {
   );
 }
 
-type KeyViewProps = Pick<SecurityScreenProps, "user" | "apiKeys" | "now"> & { view: "keys" };
+type KeyViewProps = Pick<SecurityScreenProps, "apiKeys" | "now"> & { view: "keys" };
 type SignInViewProps = Omit<SecurityScreenProps, "apiKeys" | "view"> & {
   view?: "security";
   apiKeys: { keys: Pick<ServiceAccountCredential, "status" | "expiresAt">[]; timeZone: string };
@@ -127,7 +126,6 @@ export default function SecurityScreen(props: SecurityScreenProps | SignInViewPr
     const create = () => (keys.list().length ? { label: t().createKey, icon: "plus", onClick: keys.create } : undefined);
     return (
       <AccountWorkspace
-        user={props.user}
         place="keys"
         primary={create()}
         actions={
@@ -169,7 +167,6 @@ export default function SecurityScreen(props: SecurityScreenProps | SignInViewPr
   const expiring = active.some((key) => key.expiresAt && Date.parse(key.expiresAt) - now < 30 * 86_400_000);
   return (
     <AccountWorkspace
-      user={props.user}
       place="security"
       primary={{ label: t().addPasskey, icon: "plus", onClick: passkeys.add }}
       actions={
@@ -185,7 +182,7 @@ export default function SecurityScreen(props: SecurityScreenProps | SignInViewPr
           <Show when={props.disabledAppSignIn}>{(disabled) => <DisabledAppSignIn noDevices={disabled().noDevices} />}</Show>
           <Show when={props.phones}>{(phones) => <Phones userId={props.userId} phones={phones()} />}</Show>
           <FreeIpaSection
-            enabled={props.provider === "ipa" && props.freeIpaEnabled}
+            enabled={hasFreeIpaSignIn(props, props.freeIpaEnabled)}
             password={props.password}
             sshKeyCount={props.sshKeyCount ?? 0}
           />

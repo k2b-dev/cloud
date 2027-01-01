@@ -397,6 +397,36 @@ export const fixtureSettings = (): VenueSettingsContext => ({
       createdAt: "2026-09-04T08:00:00.000Z",
       displayName: "Café-Team",
     },
+    {
+      id: "00000000-0000-4000-8000-000000000005",
+      principal: { type: "service_account", serviceAccountId: "00000000-0000-4000-9000-000000000005" },
+      permission: "write",
+      createdAt: "2026-09-05T08:00:00.000Z",
+      displayName: "Schichtplan-Agent",
+      serviceAccountKind: "agent",
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000006",
+      principal: { type: "authenticated" },
+      permission: "read",
+      createdAt: "2026-09-06T08:00:00.000Z",
+    },
+    // a second, weaker entry of the same person, and the account of an API key, which has a section of its own
+    {
+      id: "00000000-0000-4000-8000-000000000007",
+      principal: { type: "user", userId: "00000000-0000-4000-9000-000000000002" },
+      permission: "read",
+      createdAt: "2026-09-07T08:00:00.000Z",
+      displayName: "Sam Beispiel",
+    },
+    {
+      id: "00000000-0000-4000-8000-000000000008",
+      principal: { type: "service_account", serviceAccountId: "00000000-0000-4000-9000-000000000008" },
+      permission: "read",
+      createdAt: "2026-09-08T08:00:00.000Z",
+      displayName: "Kassensystem",
+      serviceAccountKind: "resource_bound",
+    },
   ],
   apiKeys: [],
 });

@@ -71,8 +71,8 @@ export type AdminNotebookDetail = {
   historyVisible: boolean;
   /** Who changed it in the last 30 days, most changes first. */
   writers: (AdminNotebookPrincipal & { changes: number; lastAt: string })[];
-  /** What happened last, newest first. */
-  history: { id: string; actor: AdminNotebookPrincipal; action: string; noteTitle: string | null; at: string }[];
+  /** What happened last, newest first; `subject` is the note, or the kind of box whose look changed. */
+  history: { id: string; actor: AdminNotebookPrincipal; action: string; subject: string | null; at: string }[];
 };
 
 /** The figures over every notebook the search matches, not only the page: the counts of the views. */
@@ -507,9 +507,9 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                             text: (
                               <>
                                 {describeNoteActivityEntry(entry.action, locale())}
-                                <Show when={entry.noteTitle}>
+                                <Show when={entry.subject}>
                                   {" "}
-                                  · <strong>{entry.noteTitle}</strong>
+                                  · <strong>{entry.subject}</strong>
                                 </Show>
                               </>
                             ),

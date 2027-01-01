@@ -1,6 +1,7 @@
 import { expect } from "bun:test";
-import { createSync } from "@k2b/sync";
+import { createSync, type ProcessOptions, type Sync, type Worker } from "@k2b/sync";
 import type { NatsConnection } from "@nats-io/transport-node";
+import { atDelivery } from "../../../../scripts/fixtures/nats-delivery";
 import { connectTestNats, testFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
 import { wrapProcessSync } from "../_internal/process-sync";
 import { createQuiesceController, type QuiesceController } from "./runtime-quiesce";
@@ -143,6 +144,105 @@ integration(
   },
   40_000,
 );
+
+type Run = (name: string) => Promise<void>;
+/** One of each primitive that has workers: `submit` queues work with a name, and a worker of `process` runs it. */
+const primitives: Record<
+  string,
+  (sync: Sync, run: Run) => { submit(name: string): Promise<unknown>; process(options?: ProcessOptions): Promise<Worker> }
+> = {
+  queue: (sync, run) => {
+    const queue = sync.queue<string>({ id: "work" });
+    return { submit: (data) => queue.send({ data }), process: (options = {}) => queue.process(options, ({ data }) => run(data)) };
+  },
+  job: (sync, run) => {
+    const job = sync.job<string>({ id: "work" });
+    return {
+      submit: (input) => job.submit({ key: input, input }),
+      process: (options = {}) => job.process(options, ({ input }) => run(input)),
+    };
+  },
+  topic: (sync, run) => {
+    const topic = sync.topic<string>({ id: "work", retention: { maxAgeMs: 3_600_000, maxBytes: 1024 ** 2 } });
+    return {
+      submit: (data) => topic.publish({ data }),
+      process: (options) => topic.process({ ...options, consumer: "reader" }, ({ data }) => run(data)),
+    };
+  },
+  scheduler: (sync, run) => {
+    const scheduler = sync.scheduler({ id: "work" });
+    return {
+      submit: async (id) => {
+        // Once a year: only manual runs fire during the test.
+        await scheduler.create({ id, cron: "0 0 1 1 *", timezone: "UTC", process: () => run(id) });
+        await scheduler.runNow({ id, requestId: "once" });
+      },
+      process: (options) => scheduler.process(options),
+    };
+  },
+  pump: (sync, run) => {
+    const pump = sync.pump<string, never, { key: string }>({
+      id: "work",
+      pull: async ({ input }) => ({ items: [{ key: input }], nextCursor: null }),
+      dispatch: ({ item }) => run(item.key),
+    });
+    return { submit: (key) => pump.start({ key, input: key }), process: (options) => pump.process(options) };
+  },
+};
+
+for (const [kind, create] of Object.entries(primitives)) {
+  integration(
+    `a ${kind} worker that stops with work it has not begun finishes it before the next worker starts`,
+    async () => {
+      const connection = await connectTestNats({ ignoreClusterUpdates: true });
+      const controller = createQuiesceController();
+      const sync = processSync(connection, testSyncNamespace(`quiesce-stop-${kind}`), controller);
+      const begun: string[] = [];
+      const first = Promise.withResolvers<void>();
+      const second = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const primitive = create(sync, async (name) => {
+        begun.push(name);
+        if (begun.length > 1) return second.resolve();
+        first.resolve();
+        await release.promise;
+      });
+      const stop = new AbortController();
+      const next = Promise.withResolvers<Worker>();
+      // In one tick the worker receives its work and stops, and its owner starts the next one.
+      const unwatch = atDelivery(
+        connection,
+        ({ subject }) => !subject.startsWith("$KV."),
+        () => {
+          stop.abort();
+          next.resolve(primitive.process());
+        },
+      );
+      try {
+        await sync.ready();
+        await primitive.submit("one");
+        await primitive.submit("two");
+        const stopped = primitive.process({ signal: stop.signal });
+        expect(await within(first.promise, 10_000)).toBe(true);
+        expect(await within(next.promise, 1_000)).toBe(false);
+        expect(begun).toHaveLength(1);
+        expect(controller.inFlight()).toBe(1);
+
+        release.resolve();
+        await stopped;
+        expect(await within(next.promise, 10_000)).toBe(true);
+        expect(await within(second.promise, 10_000)).toBe(true);
+        expect(begun.toSorted()).toEqual(["one", "two"]);
+      } finally {
+        unwatch();
+        release.resolve();
+        await sync.drain({ timeoutMs: 5_000 });
+        await connection.drain();
+      }
+    },
+    40_000,
+  );
+}
 
 /** Milliseconds until `count` minute boundaries have passed, plus a margin for the broker to publish the tick. */
 const untilMinuteBoundaries = (count: number, marginMs: number) => 60_000 * count - (Date.now() % 60_000) + marginMs;

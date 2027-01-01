@@ -85,7 +85,6 @@ export default function ProfileScreen(props: ProfileScreenProps) {
   });
   return (
     <AccountWorkspace
-      user={props.user}
       place="profile"
       waiting={props.waiting}
       actions={
@@ -128,6 +127,7 @@ export default function ProfileScreen(props: ProfileScreenProps) {
             </Canvas>
           </Show>
           <Section
+            id="personal"
             title={t().profileTitle}
             actions={twoActions([
               { icon: "eye", label: t().visibility, onClick: () => setVisibility(true) },
@@ -148,6 +148,7 @@ export default function ProfileScreen(props: ProfileScreenProps) {
                     </Inline>
                   ),
                 },
+                { label: t().displayName, value: props.user.name },
                 { label: t().username, value: props.user.uid, copy: props.user.uid },
                 ...props.personal,
               ]}
@@ -155,6 +156,7 @@ export default function ProfileScreen(props: ProfileScreenProps) {
           </Section>
           <Show when={props.contacts.length}>
             <Section
+              id="contact"
               title={t().contactsTitle}
               actions={editDetails ? [{ icon: "pencil", label: t().changeDetails, onClick: editDetails }] : undefined}
             >

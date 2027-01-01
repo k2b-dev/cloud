@@ -811,11 +811,11 @@ without links keep working through capability calls. See
 ### Draw the widget kinds in capability views
 
 Capability views gain `Timeline`, `List`, `Figure`, `Ticks`, `Status` and
-`Links`. Core and applications may be updated in any order, and no
-configuration or database migration is needed. Until Core runs the release
-with these kinds, it asks for view level 1, and updated applications answer it
-with the same words as text. During a rolling update, replicas of both releases
-may answer, so a result reads as text or as a drawing.
+`Links`. Update Core first, then the applications
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)).
+No configuration or database migration is needed. Applications of the earlier
+release keep working. During a rolling update, replicas of both releases may
+answer, so a result reads as text or as a drawing.
 
 A result that Core kept for a retried Action follows the level of whoever
 retries. An open approval whose recorded view cannot be shown any more says
@@ -825,10 +825,11 @@ that it needs a new review; people decline it and ask for a new one. See
 ### Ask for dates and times in capability forms
 
 Forms in capability views gain a field for a day and one for a day with a time.
-Core and applications may be updated in any order, and no configuration or
-database migration is needed. Until Core and the page that shows the form run
-the release with these fields, such a form reads as text: its title, its labels
-and its first values. A browser tab that was open during the update shows the
+Update Core first, then the applications
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)).
+No configuration or database migration is needed. Until Core and the page that
+shows the form run the release with these fields, such a form reads as text: its
+title, its labels and its first values. A browser tab that was open during the update shows the
 text until it is reloaded. Every other form stays a form. See
 [View levels](/en/docs/platform/capability-views#view-levels).
 

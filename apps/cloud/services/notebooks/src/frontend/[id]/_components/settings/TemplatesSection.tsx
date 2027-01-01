@@ -1,6 +1,6 @@
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
-import { Button, Empty, Failed, Input, List, Loading, Menu, Row, Section, Setting, useLocale } from "@k2b/ui/v2";
+import { Empty, Failed, Input, List, Loading, Menu, Row, Section, Setting, useLocale } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "@/api/client";
@@ -106,11 +106,13 @@ export function TemplatesSection(props: { settings: import("@k2b/ui/v2").Setting
       }
     >
       <Show when={editing()}>
-        <Setting name="template-name" label={t().templateName} error={taken() ? t().templateNameTaken : undefined}>
-          <Input label={t().templateName} value={name()} onInput={setName} maxLength={PAGE_TEMPLATE_NAME_MAX_LENGTH} />
-          <Button variant="text" onClick={() => setEditing(undefined)}>
-            {t().cancel}
-          </Button>
+        <Setting
+          name="template-name"
+          label={t().templateName}
+          error={taken() ? t().templateNameTaken : undefined}
+          action={{ label: t().cancel, onClick: () => setEditing(undefined) }}
+        >
+          <Input value={name()} onInput={setName} maxLength={PAGE_TEMPLATE_NAME_MAX_LENGTH} />
         </Setting>
       </Show>
       <Section level={3} title={t().ownTemplates}>

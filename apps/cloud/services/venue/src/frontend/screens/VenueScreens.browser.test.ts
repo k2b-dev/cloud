@@ -2,10 +2,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { robotAvatarFromSeed } from "@k2b/cloud/contracts";
+import { renderAvatarSvg } from "@k2b/cloud/shared";
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { ALREADY_SIGNED_UP, FREE_SIGNUP_DISABLED, SHIFT_ENDED, SHIFT_FULL } from "../../contracts";
 import {
   emptyDashboard,
@@ -68,17 +71,11 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 // Pictures show the screen inside the real Cloud shell; the tests without pictures keep the bare page.
 let shell: Awaited<ReturnType<typeof renderVenueShell>> | undefined;
 beforeAll(async () => {
   if (shots) shell = await renderVenueShell();
   harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // A Cloud page loads the v1 sheet and then v2.css; the calendar (a rich v1 component) needs the first.
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
   const styles = [
@@ -150,12 +147,15 @@ const phone: View = { width: 390, height: 844, touch: true };
 // large screens are a target of their own: the brief plans their room, the layout rules hold there too
 const wide: View = { width: 1920, height: 1080, touch: false };
 
+// the picture of an agent, as the avatar route serves it
+const robot = renderAvatarSvg(robotAvatarFromSeed("venue-agent"));
 type Call = { method: string; path: string; body: unknown };
 const answer = async (route: Route, calls: Call[]) => {
   const request = route.request();
   const url = new URL(request.url());
   const call: Call = { method: request.method(), path: url.pathname, body: request.postData() ? JSON.parse(request.postData()!) : null };
   calls.push(call);
+  if (/^\/api\/accounts\/users\/[^/]+\/avatar$/.test(call.path)) return route.fulfill({ contentType: "image/svg+xml", body: robot });
   if (call.method === "POST" && call.path === "/api/venue/venues") return route.fulfill({ status: 201, json: { id: "New001" } });
   if (call.method === "POST" && call.path.startsWith("/api/venue/templates/"))
     return route.fulfill({ status: 201, json: { id: "New002" } });
@@ -198,8 +198,8 @@ const open = async (view: View, address: string, options: { variant?: string; pe
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     if (url.pathname === "/branding/logo") return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg") });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
     if (url.pathname.startsWith("/api/")) return answer(route, calls);
@@ -1248,7 +1248,7 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
-  test("access that nobody has yet says so once, and lists people with faces and groups with their symbol", async () => {
+  test("access that nobody has yet says so once, and lists each principal once with what it is and its level", async () => {
     const alone = await open(desktop, "/app/venue/Cafe01/settings/access", { variant: "alone" });
     try {
       await alone.tab.getByText("Noch niemand hat Zugriff.").waitFor({ state: "visible" });
@@ -1256,16 +1256,47 @@ describe("Venue on v2", () => {
     } finally {
       await alone.context.close();
     }
+    // an entry that denies access gives nobody any; the button above the list leads to it
+    const denied = await open(desktop, "/app/venue/Cafe01/settings/access", { variant: "denied" });
+    try {
+      await denied.tab.getByText("Noch niemand hat Zugriff.").waitFor({ state: "visible" });
+      await denied.tab.getByRole("button", { name: "Zugriff bearbeiten" }).click();
+      const entry = denied.tab.getByRole("dialog").locator('[data-k2-part="Row"]', { hasText: "Kim Muster" });
+      await entry.getByText("Kein Zugriff").waitFor({ state: "visible" });
+      expect(denied.errors).toEqual([]);
+    } finally {
+      await denied.context.close();
+    }
     const team = await open(desktop, "/app/venue/Cafe01/settings/access");
     try {
       expect(await team.tab.getByText("Noch niemand hat Zugriff.").count()).toBe(0);
-      expect(await team.tab.locator('[data-k2-part="Avatar"]').count()).toBeGreaterThanOrEqual(3);
-      expect(
-        await team.tab
-          .locator('[data-k2-part="Mark"]')
-          .filter({ has: team.tab.locator(".ti-users-group") })
-          .count(),
-      ).toBe(1);
+      const list = team.tab.getByRole("list", { name: "Personen und Gruppen" });
+      const rows = await list.locator('[data-k2-part="Row"]').evaluateAll((all) =>
+        all.map((row) => ({
+          face: row.querySelector('[data-k2-part="Avatar"]') ? "avatar" : row.querySelector('[data-k2-part="Mark"]') ? "mark" : null,
+          // without the initials of a face
+          words: [...row.querySelectorAll(".k2-row-title, .k2-row-l2, .k2-row-end")].map((part) => part.textContent?.trim()),
+        })),
+      );
+      expect(rows).toEqual([
+        { face: "avatar", words: ["Kim Muster", "Person", "Admin"] },
+        { face: "avatar", words: ["Sam Beispiel", "Person", "Mitarbeit"] },
+        { face: "avatar", words: ["Alex Probe", "Person", "Mitarbeit"] },
+        { face: "mark", words: ["Café-Team", "Gruppe", "Lesen"] },
+        { face: "avatar", words: ["Schichtplan-Agent", "Agent", "Mitarbeit"] },
+        { face: "mark", words: ["Alle angemeldeten Personen", "Lesen"] },
+      ]);
+      // the rows start on the text edge, under the heading
+      const left = (part: string) =>
+        team.tab
+          .locator(part)
+          .first()
+          .evaluate((node) => Math.round(node.getBoundingClientRect().left));
+      expect(await left('[data-k2-part="Section"] .k2-row-lead')).toBe(await left('[data-k2-part="Section"] h2'));
+      // the number above the list says as many, and opening the page asked for no data
+      expect(await team.tab.getByRole("region", { name: "Personen und Gruppen" }).locator(".k2-sh-count").textContent()).toBe("6");
+      expect(team.calls.filter((call) => !call.path.endsWith("/avatar"))).toEqual([]);
+      expect(team.errors).toEqual([]);
     } finally {
       await team.context.close();
     }

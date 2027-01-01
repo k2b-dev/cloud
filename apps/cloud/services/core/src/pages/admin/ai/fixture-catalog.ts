@@ -100,6 +100,7 @@ export const catalogFor = (state: string): AiFixtureCatalog => {
   }
   const cortecs = catalog.providers.find((entry) => entry.id === "cortecs")!;
   if (state === "unreachable") Object.assign(cortecs, { status: "unreachable", statusMessage: "Keine Antwort nach 10 s." });
+  if (state === "headers") Object.assign(cortecs, { requestHeaderNames: ["X-Demo"] });
   if (state === "badkey") Object.assign(cortecs, { status: "key_rejected", statusCode: "401" });
   if (state === "unassigned") catalog.assignments.maximum = null;
   return catalog;
