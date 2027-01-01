@@ -256,6 +256,9 @@ stable and never translated; clients word it in their reader's language:
 | `skill_unavailable` | The person can no longer use a Skill they selected for the message; `skills` holds its name when the message shows one | no |
 | `failed` | Any other cause | yes |
 
+When a turn fails after the person answered a waiting question, but before the
+model received the answer, the answer is saved as the result of that step.
+
 Cloud loads the Skills selected for a message again each time the turn starts or
 resumes. A Skill is gone when it is no longer shared with the person, is
 deleted or turned off, or its app refuses the person. The turn then ends at its

@@ -302,6 +302,10 @@ databaseSuite()("a selected Skill the person lost", () => {
     const kept = JSON.stringify(await turnMessages(turnId));
     expect(kept).toContain("Write the report");
     expect(kept).toContain("I read last year's report.");
+    const replies = (await turnMessages(turnId)).flatMap(({ message }) =>
+      message.role === "tool_result" && message.name === "survey" ? [message.result] : [],
+    );
+    expect(replies).toEqual([result]);
     await expectNextMessageWorks();
   });
 
