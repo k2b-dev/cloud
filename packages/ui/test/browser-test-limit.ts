@@ -1,6 +1,6 @@
 import { onTestFinished, setDefaultTimeout } from "bun:test";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { slowTestMs } from "./browser-budget";
 
 const launcher = join(import.meta.dir, "browser.ts");
@@ -16,19 +16,22 @@ const loadedBy = (file: string): Loaded => {
   if (known) return known;
   const found: Loaded = { files: [], takesLauncher: false };
   loaded.set(file, found);
-  const source = readFileSync(file, "utf8").replace(/^#!.*/, "");
+  let source: string;
   let imports: { path: string }[];
   try {
+    source = readFileSync(file, "utf8").replace(/^#!.*/, "");
     imports = new Bun.Transpiler({ loader: file.endsWith("x") ? "tsx" : "ts" }).scanImports(source);
   } catch {
-    // Not valid code: whoever loads the file gets the error.
+    // Only a plugin knows the file, or it is not valid code. This scan chooses a limit and never breaks a test file:
+    // whoever loads the file gets the error.
     return found;
   }
   for (const { path } of imports) {
     if (!path.startsWith(".") && !path.startsWith("/")) continue;
     let target: string;
     try {
-      target = Bun.resolveSync(path, dirname(file));
+      // Absolute, because a plugin that resolves too, such as the one for islands, expects the importing file and not its folder.
+      target = Bun.resolveSync(resolve(dirname(file), path), dirname(file));
     } catch {
       // A file that a build writes later.
       continue;

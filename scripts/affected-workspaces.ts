@@ -80,7 +80,7 @@ export const testShardCounts = async (
  * other and selects nothing.
  */
 export const testRunnerFiles = new Bun.Glob(
-  "packages/ui/{test/{browser,browser-budget,browser-warmup*,dom,map-dialog-fixture,ownerless-*,solid-*,ssr-test-plugin,wait-guard},src/v2/testing/settled,src/internal/pending-loads}.{ts,tsx,txt}",
+  "packages/ui/{test/{browser,browser-budget,browser-test-limit,browser-warmup*,dom,map-dialog-fixture,ownerless-*,solid-*,ssr-test-plugin,wait-guard},src/v2/testing/settled,src/internal/pending-loads}.{ts,tsx,txt}",
 );
 
 const releaseEntry = /^\.changeset\/[^/]+\.md$/;

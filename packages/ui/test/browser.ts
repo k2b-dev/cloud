@@ -764,8 +764,6 @@ const wrapContext = async (
  * a hook that launches keeps at least `launchHookMs` (#3874).
  * Opening a page/context also has the existing 20 s launch budget. A crash, an unresponsive opening, or a replacement's own
  * launch timeout/endpoint failure keeps one terminal reason for later opens. A local replacement killed by Bun stays retryable (#5233).
- * So does a browser that does not answer for the same 20 s while it has a page or context; it is closed, and every step
- * that still waits for it fails at once (#6799).
  */
 export const launchBrowser = async ({
   serveShellCatalog = false,
@@ -815,29 +813,6 @@ export const launchBrowser = async ({
     retire(started);
     return unavailable ?? error;
   };
-
-  // A step in a page waits without an end of its own. So a browser that hangs would cost every test that keeps a page its
-  // full limit, and a file the time of its whole job (#6799). Reading cookies asks the browser and not the page, which may
-  // be busy. Counting beats, not time, spares a browser whose answer waits only because this process was busy itself.
-  const beats = 4;
-  let asked: { started: StartedBrowser; unanswered: number } | undefined;
-  const heartbeat = setInterval(() => {
-    const started = current;
-    const [context] = started.browser.isConnected() && !unavailable ? started.browser.contexts() : [];
-    if (!context) {
-      asked = undefined;
-    } else if (asked?.started !== started) {
-      const question = { started, unanswered: 0 };
-      asked = question;
-      const answered = () => {
-        if (asked === question) asked = undefined;
-      };
-      context.cookies().then(answered, answered);
-    } else if (++asked.unanswered >= beats) {
-      console.error(fail(started, `the browser did not answer for ${launchBudgetMs} ms`).message);
-    }
-  }, launchBudgetMs / beats);
-  heartbeat.unref();
 
   const bounded = async <T>(
     started: StartedBrowser,
@@ -949,7 +924,6 @@ export const launchBrowser = async ({
 
   const close: Browser["close"] = async (closeOptions) => {
     closed = true;
-    clearInterval(heartbeat);
     gracefulDeadline ??= Date.now() + gracefulCloseMs;
     // A replacement still starting retires itself once it is up, with what is left of the budget.
     if (replacement) await within(replacement, gracefulDeadline - Date.now()).catch(() => false);

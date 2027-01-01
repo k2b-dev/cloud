@@ -65,11 +65,6 @@ successful recovery does not fail later tests. A local replacement killed by
 Bun while launching or opening a page also remains retryable. The browser
 helper tests guard terminal failures and both kinds of timeout recovery.
 
-A step in an open page has no such budget, so the helper also checks that the
-browser still answers. After 20 s without an answer it says so in the log and
-closes the browser. The waiting step and the rest of the file then fail at once,
-instead of each test using up its limit.
-
 `browser.close()` from `launchBrowser()` is bounded. It asks the browser to
 exit and waits up to 2 s, then kills its process group and waits up to 2 s until
 no living member remains. Zombies and dead processes awaiting reaping count

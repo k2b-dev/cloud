@@ -90,6 +90,34 @@ for (const [how, command] of starts) {
   );
 
   test(
+    `${how}, a path of a plugin without a file breaks no test file, and a browser behind a plugin still counts`,
+    async () => {
+      // Like the plugin for islands: it takes the folder of the importing file and does not look whether the file is there.
+      const plugins = `import { dirname, resolve } from "node:path";
+Bun.plugin({
+  name: "files of its own",
+  setup(build) {
+    build.onResolve({ filter: /\\.island$/ }, ({ path, importer }) => ({ path: resolve(dirname(importer), path).replace(".island", ".ts") }));
+  },
+});
+`;
+      await withRoot({ "plugins.ts": plugins }, async (root) => {
+        const { failed, passed, output } = await startTests(
+          { cwd: ui, command: [...command, "--preload", join(root, "plugins.ts")], env: {} },
+          {
+            "1.test.ts": file(`test("first", () => {});`),
+            "2.test.ts": file(`test("no file", takes);\nexport const later = () => import("./gone.island");`, ""),
+            "3.test.ts": file(`test("an island", takes);`, `import { launchBrowser } from "./helper.island";\nvoid launchBrowser;`),
+          },
+        );
+        expect({ failed, passed }, output).toEqual({ failed: ["an island"], passed: 2 });
+        expect(output).not.toContain("error between tests");
+      });
+    },
+    startsBun,
+  );
+
+  test(
     `${how}, a test that never ends turns red at the limit, with its name, and the next one runs`,
     async () => {
       const { failed, passed, output } = await startTests(
