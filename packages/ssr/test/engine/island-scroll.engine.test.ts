@@ -292,6 +292,72 @@ for (const area of [false, true])
       });
   });
 
+// Where nothing is scrolled, no frame is needed. Otherwise the next frame puts the line back, and it is the last one.
+test.each([0, 1500])("once the last island has drawn, nothing of its mount is left waiting: scrolled by %d", async (by) => {
+  const parts = [
+    { text: "before", count: 10 },
+    { name: "island", from: 40, to: 50, when: "draws" as const },
+    { text: "after", count: 100 },
+  ];
+  await withPage({ parts }, async (page) => {
+    if (by) await wheel(page, by);
+    const left = await page.evaluate(async () => {
+      const waiting = new Set<string>();
+      let asked = 0;
+      const ask = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (run) => {
+        const name = `frame ${asked++}`;
+        waiting.add(name);
+        return ask((time) => {
+          waiting.delete(name);
+          run(time);
+        });
+      };
+      const later = window.setTimeout.bind(window);
+      Object.assign(window, {
+        setTimeout: (run: () => void, after?: number) => {
+          const name = `timer ${asked++}`;
+          waiting.add(name);
+          return later(() => {
+            waiting.delete(name);
+            run();
+          }, after);
+        },
+      });
+      const { observe, disconnect } = ResizeObserver.prototype;
+      ResizeObserver.prototype.observe = function (...target) {
+        waiting.add("observer");
+        observe.apply(this, target);
+      };
+      ResizeObserver.prototype.disconnect = function () {
+        waiting.delete("observer");
+        disconnect.call(this);
+      };
+      const { addEventListener, removeEventListener } = document;
+      document.addEventListener = (...given: Parameters<typeof addEventListener>) => {
+        waiting.add(`listener ${given[0]}`);
+        addEventListener.apply(document, given);
+      };
+      document.removeEventListener = (...given: Parameters<typeof removeEventListener>) => {
+        waiting.delete(`listener ${given[0]}`);
+        removeEventListener.apply(document, given);
+      };
+      await window.mountIslands!();
+      // A message that is sent in a frame arrives after its paint.
+      await new Promise<void>((done) =>
+        ask(() => {
+          const { port1, port2 } = new MessageChannel();
+          port1.onmessage = () => done();
+          port2.postMessage(0);
+        }),
+      );
+      return { mounted: document.documentElement.dataset.mounted, waiting: [...waiting], asked };
+    });
+    expect(left).toEqual({ mounted: "1", waiting: [], asked: by ? 1 : 0 });
+    expect(await page.evaluate(() => document.documentElement.getAttribute("style"))).toBe(null);
+  });
+});
+
 // After many islands have drawn between blocks of text, WebKit takes half a second for one layout. The next frame needs it
 // in any case, but a question in between holds up all islands that wait for their turn.
 test("a scrolled page is not laid out again between the first and the last of many islands", async () => {

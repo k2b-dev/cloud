@@ -43,7 +43,7 @@ type IslandRegistry = {
   /** Internal navigation listeners called after each wrapper mounted, also when it renders nothing. */
   listeners?: Set<() => void>;
   /** While islands draw: where the person stands in the areas with islands, and whether one drew since the last paint. */
-  scrolled?: { areas: Map<Element, Standing>; drew: boolean };
+  scrolled?: { areas: Map<Element, Standing>; waiting: HTMLElement[]; drew: boolean };
 };
 const islandsKey = Symbol.for("@k2b/ssr/islands");
 const registry = (): IslandRegistry => {
@@ -96,6 +96,8 @@ const MISSING_PROPS =
   "[@k2b/ssr] Island props comment missing (<!--ssr-props:…-->): does a proxy or optimizer strip HTML comments from the page?";
 
 const notifyMount = () => {
+  const { scrolled } = registry();
+  if (scrolled && !holdsAny(scrolled.areas) && allDrawn(scrolled.waiting)) letGo();
   for (const listener of [...(registry().listeners ?? [])]) listener();
 };
 
@@ -147,7 +149,8 @@ const areasOf = (islands: Element[]): Set<Element> => {
  * high enough, and the browser does not follow any text. Right before the next paint, `putBack` puts the line back.
  *
  * Every question lays out the page, which takes long right after an island has drawn, and a page loads each component on its
- * own. So the first mount asks for all islands that still wait, and the answer holds until a frame without a mount.
+ * own. So the first mount asks for all islands that still wait. Where nothing is scrolled, the answer holds until something
+ * scrolls. Otherwise it holds until a frame without a mount. Once the last island has drawn, no frame and no listener is left.
  */
 const holdLines = (): Map<Element, Standing> => {
   const shared = registry();
@@ -173,8 +176,9 @@ const holdLines = (): Map<Element, Standing> => {
       areas.set(area, { top, left, held: { area, line, at, anchor: area.style.getPropertyValue("overflow-anchor"), spacer } });
     }
     for (const { held } of areas.values()) held?.area.style.setProperty("overflow-anchor", "none", "important");
-    shared.scrolled = { areas, drew: false };
-    beforePaint();
+    shared.scrolled = { areas, waiting, drew: false };
+    if (holdsAny(areas)) beforePaint();
+    else document.addEventListener("scroll", letGo, { capture: true, once: true, passive: true });
   }
   shared.scrolled.drew = true;
   for (const { held } of shared.scrolled.areas.values()) {
@@ -185,12 +189,13 @@ const holdLines = (): Map<Element, Standing> => {
   }
   return shared.scrolled.areas;
 };
+const holdsAny = (areas: Map<Element, Standing>) => [...areas.values()].some(({ held }) => held);
+const allDrawn = (islands: HTMLElement[]) => islands.every((island) => registry().mounted.has(island) || !island.isConnected);
 const standsAt = (area: Element, top: number, left: number) => Math.hypot(area.scrollTop - top, area.scrollLeft - left) < 1;
 
 /** An observer reports once in the next frame after the layout, so what components draw in that frame counts too. */
 const beforePaint = (): void => {
   requestAnimationFrame(() => {
-    if (![...(registry().scrolled?.areas.values() ?? [])].some(({ held }) => held)) return putBack();
     const laidOut = new ResizeObserver(() => {
       laidOut.disconnect();
       putBack();
@@ -204,7 +209,7 @@ const putBack = (): void => {
   // Somewhere else, a component or the person scrolled the area, and it stays there.
   const moved = [...scrolled.areas].filter(([area, { top, left }]) => !standsAt(area, top, left)).map(([area]) => area);
   for (const { held } of scrolled.areas.values()) held?.spacer.remove();
-  let whole = scrolled.drew && !moved.length;
+  let whole = scrolled.drew && !moved.length && !allDrawn(scrolled.waiting);
   for (const [area, now] of scrolled.areas) {
     const { held } = now;
     if (!held || moved.includes(area)) continue;
@@ -225,6 +230,7 @@ const putBack = (): void => {
 /** The browser follows the text again, and the next mount asks anew. */
 const letGo = (): void => {
   const shared = registry();
+  document.removeEventListener("scroll", letGo, true);
   for (const { held } of shared.scrolled?.areas.values() ?? []) {
     // A component that set its own value meanwhile keeps it.
     if (!held?.area.style.getPropertyPriority("overflow-anchor")) continue;
