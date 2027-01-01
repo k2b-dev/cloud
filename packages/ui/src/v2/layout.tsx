@@ -1514,7 +1514,8 @@ const SplitBody = (props: {
         `${split} > .k2-pane:has(.k2-btn[data-opens-side]) > .k2-scroll{flex:1 0 auto}`
       : "") +
     // the line across under the main column is the one line there: the last line inside the main column gives way
-    `${split} > .k2-pane:first-child > .k2-scroll > :is(.k2-sec, .k2-row):last-child, ` +
+    `${split} > .k2-pane:first-child > .k2-scroll > .k2-sec:last-child, ` +
+    `${split} > .k2-pane:first-child > .k2-scroll > .k2-row:last-child, ` +
     `${split} > .k2-pane:first-child > .k2-scroll > .k2-list:last-child > .k2-row:last-child, ` +
     `${split} > .k2-pane:first-child > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child { border-bottom: 0; } } } }`;
   // The rule stays once it is made, also while a detail stands in the place of the context (the split then drops its
@@ -1643,7 +1644,9 @@ export const Bar = (props: BarProps) => {
   };
   // the first bar of a pane's head claims its block, before its parts are made (a bar inside them finds it taken)
   const headBlock = useContext(HeadBlockContext)?.();
-  const start = resolveChildren(() => <InBarStart.Provider value={true}>{props.start}</InBarStart.Provider>);
+  // whether tabs have stood in the start
+  const [tabbed, setTabbed] = createSignal(false);
+  const start = resolveChildren(() => <InBarStart.Provider value={setTabbed}>{props.start}</InBarStart.Provider>);
   // the pane's toolbar, which this head bar stands between its start and its end (one block, one box, one Tab order)
   const toolbar = () => headBlock?.toolbar();
   // `"line"`: a quiet toolbar (no filter set) stands in the head's own row between the start and the end, on every
@@ -1674,6 +1677,9 @@ export const Bar = (props: BarProps) => {
   // a head without an end is measured as one with an empty end: the least of the toolbar in its row (quiet or a
   // selection) and the quiet toolbar's steps, its last ones into a "…" of its own (bar-fold.ts)
   const folds = createMemo(() => hasEnd() || toolbar() !== undefined);
+  // a bar with tabs is measured as well: it has nothing to fold, but until it is fitted v2.css draws its tabs as on the
+  // server's page, where the ones before the open tab narrow instead of going into "More"
+  const measured = createMemo(() => folds() || tabbed());
   // the page's script stops folding again what it folded before the first paint (fold-prepaint.ts)
   onMount(() => {
     if (!bar) return;
@@ -1688,7 +1694,7 @@ export const Bar = (props: BarProps) => {
   // a mark taken from it stays taken. A page the script never folded stays as the server sent it.
   let fresh = true;
   createEffect(() => {
-    if (!bar || !folds()) return;
+    if (!bar || !measured()) return;
     if (fresh) {
       fresh = false;
       for (const part of bar.querySelectorAll('[data-k2-folded="pre"]')) part.removeAttribute("data-k2-folded");

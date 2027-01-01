@@ -69,12 +69,15 @@ type Answer = { status?: number; json: unknown } | "abort";
 type Api = Record<string, Answer[]>;
 type Seen = { method: string; path: string; body: unknown }[];
 
-type View = { lang?: "en" | "de"; width?: number; height?: number };
-const page = (screen: string, lang: string) =>
+/** `late`: the screen is drawn after the page has loaded, when the browser is done with the anchor of the address. */
+type View = { lang?: "en" | "de"; width?: number; height?: number; late?: boolean };
+const atOnce = `<script src="/harness.js"></script>`;
+const afterLoad = `<script>addEventListener("load", () => setTimeout(() => document.body.append(Object.assign(document.createElement("script"), { src: "/harness.js" })), 50))</script>`;
+const page = (screen: string, lang: string, script = atOnce) =>
   `<!doctype html><html lang="${lang}" class="light" data-screen="${screen}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>` +
   `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div>${script}</body></html>`;
 
 /** Opens a screen at `address`; `api` answers "METHOD /path" in order, everything else is a 404. */
 const open = async (screen: string, address: string, api: Api, clock?: Date, view: View = {}) => {
@@ -98,7 +101,10 @@ const open = async (screen: string, address: string, api: Api, clock?: Date, vie
       return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>left</title>" });
     }
     if (request.isNavigationRequest())
-      return route.fulfill({ contentType: "text/html; charset=utf-8", body: page(screen, view.lang ?? "en") });
+      return route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: page(screen, view.lang ?? "en", view.late ? afterLoad : atOnce),
+      });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     const key = `${request.method()} ${url.pathname}`;
     // the requests of the API; pictures such as the logo are not
@@ -129,6 +135,26 @@ const dialog = (tab: Page) => tab.locator('[data-k2-part="Dialog"]');
 const toasts = (tab: Page) => tab.getByRole("region", { name: "Notifications" });
 
 describe("account deeds on v2", () => {
+  for (const width of [1440, 390])
+    test(`${width} px: an address with an anchor opens the profile at that section after the browser drew it`, async () => {
+      const { context, tab, errors } = await open("profile", "/me#groups", {}, undefined, { width, height: 700, late: true });
+      try {
+        const heading = tab.getByRole("heading", { name: "Groups" });
+        await heading.waitFor();
+        // near the top of the window, where only the jump brings it, and with nothing over it
+        expect((await heading.boundingBox())!.y).toBeLessThan(250);
+        expect(
+          await heading.evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            return node.contains(document.elementFromPoint(box.left + 5, box.top + box.height / 2));
+          }),
+        ).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
   test("a quiet-time boundary keeps the pause row, open menu and keyboard focus mounted", async () => {
     const { context, tab, errors } = await open("quiet-timer", "/me/notifications", {}, new Date(PINNED));
     let release = async () => {};
