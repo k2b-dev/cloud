@@ -494,11 +494,13 @@ suite("what each sort of account gets from Files", () => {
       const key = crypto.randomUUID();
       const id = await put(first!, own, `order-${index}.txt`, key);
       expect((await read<{ id: string }>(send(again!, uploads, newUpload(`order-${index}.txt`, key)))).id).toBe(id);
-      const changed = await send(again!, uploads, newUpload(`order-${index}.txt`, key, 4));
-      expect({ status: changed.status, code: ((await changed.json()) as { code: string }).code }).toEqual({
-        status: 409,
-        code: "upload_changed",
-      });
+      for (const other of [newUpload(`order-${index}.txt`, key, 4), newUpload(`other-${index}.txt`, key)]) {
+        const changed = await send(again!, uploads, other);
+        expect({ status: changed.status, code: ((await changed.json()) as { code: string }).code }).toEqual({
+          status: 409,
+          code: "upload_changed",
+        });
+      }
     }
     const key = crypto.randomUUID();
     const together = await Promise.all(
@@ -508,22 +510,44 @@ suite("what each sort of account gets from Files", () => {
 
     // The same through a capability, where Files makes the key out of the request.
     const target = { type: "filesv2.entry", id: await entryRef(own.baseId, { path: "" }) };
-    const create = async (headers: Record<string, string>, request: string, path: string, size = 3) => {
-      const result = await fileActions["content.create"].run(
-        { path, size, mediaType: "text/plain", onConflict: "error" },
-        { ...(await capabilityContext(headers, request)), target },
+    const begin = async (headers: Record<string, string>, request: string, path: string, size = 3) =>
+      must(
+        await fileActions["content.create"].run(
+          { path, size, mediaType: "text/plain", onConflict: "error" },
+          { ...(await capabilityContext(headers, request)), target },
+        ),
       );
-      return must(result).data.uploadId;
-    };
+    const create = async (...input: Parameters<typeof begin>) => (await begin(...input)).data.uploadId;
     for (const [index, [first, again]] of ([signIns, [...signIns].reverse(), [program.headers, second.headers]] as const).entries()) {
       const request = `job-${index}-${crypto.randomUUID()}`;
       const id = await create(first!, request, `capability-${index}.txt`);
       expect(await create(again!, request, `capability-${index}.txt`)).toBe(id);
-      await expect(create(again!, request, `capability-${index}.txt`, 4)).rejects.toMatchObject({ code: "upload_changed", status: 409 });
+      const changed = { code: "upload_changed", status: 409 };
+      await expect(create(again!, request, `capability-${index}.txt`, 4)).rejects.toMatchObject(changed);
+      await expect(create(again!, request, `other-${index}.txt`)).rejects.toMatchObject(changed);
       expect(await create(bens.headers, request, `of-ben-${index}.txt`)).not.toBe(id);
     }
     const atOnce = `job-${crypto.randomUUID()}`;
     expect(new Set(await Promise.all(signIns.map((headers) => create(headers, atOnce, "capability-at-once.txt")))).size).toBe(1);
+
+    // A repeated request gets the first result. Nothing compares the content, neither within one sign-in nor across two.
+    for (const [index, [first, again]] of ([[program.headers, program.headers], signIns, [...signIns].reverse()] as const).entries()) {
+      const request = `job-${crypto.randomUUID()}`;
+      const path = `content-${index}.txt`;
+      const write = async (headers: Record<string, string>, bytes: string) => {
+        const { stream } = await begin(headers, request, path);
+        return fileActions["content.create"].stream.write(stream, new Blob([bytes]).stream(), await capabilityContext(headers, request));
+      };
+      const receipt = await write(first!, "abc");
+      expect(await write(again!, "xyz")).toEqual(receipt);
+      const { url } = await read<{ url: string }>(send(anna.cookie, `/bases/${own.baseId}/download`, { path }));
+      expect(await (await follow(url)).text()).toBe("abc");
+    }
+
+    // The same key over HTTP and through a capability makes two uploads.
+    const both = crypto.randomUUID();
+    const { id: overHttp } = await read<{ id: string }>(send(anna.cookie, uploads, newUpload("both.txt", both)));
+    expect(await create(program.headers, both, "both.txt")).not.toBe(overHttp);
 
     // A program began this upload before the update, under a key of its own.
     const before = `job-${crypto.randomUUID()}`;

@@ -8,7 +8,7 @@ Resource objects in JSON/JSONL output carry `permalink`, an absolute Cloud link 
 
 Service accounts of the organization need an explicit storage path grant; ownership and token scopes alone grant nothing. Use the full returned area ID, such as `cloud:users:<machine-account-uuid>:/reports`, for machine storage. Credential scopes cap the path grant. A narrow grant does not permit listing its parent.
 
-An account of a person with rights of its own gets nothing in Files: every command ends with 403. A program with all rights of a person works like that person.
+An account of a person with rights of its own gets nothing in Files: no area, no storage and no template. A program with all rights of a person uses the areas of that person.
 
 ## Address files
 
@@ -605,8 +605,8 @@ transfer request and upload publication; already admitted streams may finish.
 folders. `identity_changed` (409) requires refreshing access or identity state.
 `key_ended` (403) means that the key behind a machine storage lease no longer
 works here: sign in with a key that works and request a new lease. A request that
-signs in with an ended key gets 401 without this reason. For an upload, send it again with
-the same idempotency key to continue it.
+signs in with an ended key gets 401 without this reason. To continue an upload that is still
+open, send the same request again with the same idempotency key.
 After expiry or a failed transfer, request a fresh lease. If access is denied,
 stop. Do not create public shares or construct storage URLs.
 

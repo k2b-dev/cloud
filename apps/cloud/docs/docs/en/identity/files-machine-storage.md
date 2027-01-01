@@ -23,7 +23,7 @@ The owner of a service account and the rights it uses decide what it gets in Fil
 
 | Account | What it can use |
 | --- | --- |
-| Uses the rights of a person, such as a personal API key | Everything the person can use: the personal folder, folders of groups, storages, templates, favorites and recent files |
+| Uses the rights of a person, such as a personal API key | The personal folder, folders of groups, storages, templates, favorites and recent files of the person. Through a capability it cannot read the file history |
 | Owned by the organization | The storages, folders and templates shared with it. It can also own a storage |
 | Managed by Core for Code | The storages and folders shared with it, with **View** or **Edit**, and the templates shared with it |
 | Owned by a person, with [rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Nothing |
@@ -31,13 +31,16 @@ The owner of a service account and the rights it uses decide what it gets in Fil
 
 An account of a person with rights of its own gets neither the folder of its person nor the folder of a group.
 It gets its access from somebody who manages the target, and nobody manages a storage as a person: the
-administration does. So the search in the Files administration does not offer such an account, and a request that
-names it gets `403` with the code `account_owner_does_not_manage`. For accounts of an object or an app the code
-is `account_not_shareable`. All their own requests get `403`.
+administration does. So the search in the Files administration does not offer such an account, and adding it to
+a storage or a template fails with the code `account_owner_does_not_manage`.
 
-A person and the programs with all rights of this person share their favorites and recent files. An upload that one of
-them sends again with the same idempotency key continues the same upload, also when the browser began it. So it
-creates one file.
+A person and the programs with all rights of this person share their favorites and recent files. They can also
+repeat each other's uploads: the same request with the same idempotency key stays one upload and creates one file.
+This holds when both requests use the HTTP API, or both use the same capability. One request over HTTP and one
+through a capability are two uploads.
+
+Files does not compare the content. If the upload is finished, a repeated request gets the first result and the
+file stays as it is. The same key with another path or size gets `409`.
 
 ## Create storage and grant access
 
@@ -110,17 +113,16 @@ In a machine storage, the same checks apply to the links of a program that uses
 the rights of a person. In every folder, they apply to a document that a program
 has open and to an archive that Cloud builds from object storage. They fail when
 the key was removed or has ended, when the account or its person is disabled, or
-when the account lost its access. Whoever holds the link then gets `403` with the code
-`key_ended`. The message says that the key no longer works here. It names neither
-the account nor the storage. Only such a link, document or archive gives this
-reason. A request that signs in with the ended key itself, such as one for a new
+when the account lost its access. The answer is then `403` with the code
+`key_ended`. For a link or an archive, a message says that the key no longer works
+here. An open document gets only the code. The answer names neither the account
+nor the storage. A request that signs in with the ended key itself, such as one for a new
 link, gets `401` without a reason. To go on, sign in with a key that works and
 request a new link. For an upload, send the same request with the same idempotency key:
-it continues the upload that is not finished yet. That works with another key of
+it continues an upload that is still open. That works with another key of
 the same account, and with every key of the same person that has all their rights.
 
-Visitors of a public link do not learn that a key ended. They get the same
-answer as for a link that was revoked.
+Visitors of a public link do not learn that a key ended.
 
 A request already admitted can finish. Transfer expiry controls admission;
 it does not interrupt a response already streaming. Filegate continues to enforce

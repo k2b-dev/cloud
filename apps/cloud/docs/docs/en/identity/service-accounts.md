@@ -505,7 +505,8 @@ covers:
   the permanent removals that one of them confirmed
 - file uploads in Grids that are not finished yet. To go on with one, send the request again with
   the same idempotency key. The stream reference of the first sign-in does not work in another one
-- favorites and recent files in Files, and uploads that are sent again with the same idempotency key
+- favorites and recent files in Files, and uploads that are sent again in the same way with the same
+  idempotency key, see [What each account can use](/en/docs/identity/files-machine-storage#what-each-account-can-use)
 - drafts and comments in Mail, the lock on a draft, sent messages that count as
   their own, and the events that concern them
 - comments on notes
