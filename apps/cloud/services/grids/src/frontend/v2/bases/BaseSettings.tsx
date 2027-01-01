@@ -59,6 +59,8 @@ export default function BaseSettings(props: BaseSettingsProps) {
   const [entries, setEntries] = createSignal(props.entries);
   // Who manages the base sees its own service accounts, its Code included, in their section, so the list leaves them out.
   const listed = () => (manages() ? entries().filter((entry) => !entry.ofBase) : entries());
+  /** As many as the list has rows: it shows each account once, whatever number of entries it has. */
+  const grants = () => new Set(listed().map(({ principal }) => JSON.stringify(principal))).size;
   /** The section reads its accounts once; a new object makes it read them again. */
   const [accounts, setAccounts] = createSignal({ id: props.base.id });
   // what the base keeps, as the server read it; a hold set or released here changes it in place
@@ -115,10 +117,17 @@ export default function BaseSettings(props: BaseSettingsProps) {
     const id = stored().id;
     const wrote = await editBaseAccess({ base: { id, name: name() }, words: words() });
     if (!wrote) return;
-    // The dialog can change what the accounts of the base may do.
-    setAccounts({ id });
-    // a failed read keeps the old summary and says so; the next opening starts from the stored list again
-    await basesApi.access(id, words()).then(setEntries, (failure: Error) => toast(failure.message, { status: "bad" }));
+    try {
+      // Somebody can lower their own level in the dialog, so the page first reads what they still may do here.
+      const [next, access] = await Promise.all([basesApi.read(id, words()), basesApi.access(id, words())]);
+      setStored(next);
+      setEntries(access);
+      // The dialog can change what the accounts of the base may do.
+      setAccounts({ id });
+    } catch (failure) {
+      // a failed read keeps the old summary and says so; the next opening starts from the stored list again
+      toast(failure instanceof Error ? failure.message : t().accessFailed, { status: "bad" });
+    }
   };
 
   return (
@@ -158,7 +167,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
               locale={locale()}
               base={{ ...base(), color: baseColor(base().color), tables: stored().tables.length }}
               tab={props.tab}
-              grants={listed().length}
+              grants={grants()}
             />
             <Show when={changedElsewhere()}>
               <Notice tone="warn" primary={{ label: t().reload, icon: "refresh", onClick: () => window.location.reload() }}>
@@ -177,6 +186,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
               now={props.now}
               timeZone={props.timeZone}
               entries={listed()}
+              grants={grants()}
               serviceAccounts={
                 <Show when={manages() && accounts()} keyed>
                   {(object) => <ServiceAccounts type="grids.base" id={object.id} />}

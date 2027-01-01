@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
 import { lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
@@ -480,8 +480,10 @@ export const restoreRecord = async (
 ): Promise<Result<V2Written, RecordRefusal>> => {
   if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
   // Restore and purge intent serialize on the same base lock, including the rsql restore.
-  return baseTransaction(async (tx) => {
-    const [directory] = await tx`SELECT generation,object FROM grids.bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+  return sql.begin(async (tx) => {
+    const [directory] = await busyOnLockConflict(
+      () => tx`SELECT generation,object FROM grids.bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`,
+    );
     if (!directory) return fail(err.notFound("Base"));
     const admitted = await requireBase(baseId, caller, "write", tx);
     if (!admitted) return fail(err.notFound("Base"));
@@ -593,7 +595,7 @@ export const purgeRecord = async (
     });
     if (!prepared.ok) return prepared;
     // Intent and audit are durable before SQLite changes. The lock prevents restore, generation switches and concurrent retries.
-    const result = await baseTransaction(async (tx): Promise<Result<void, RecordRefusal>> => {
+    const result = await sql.begin(async (tx): Promise<Result<void, RecordRefusal>> => {
       if (claim && !(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx)))
         return fail(err.forbidden("This needs Manage."));
       const [directory] = await tx`SELECT generation,object FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;

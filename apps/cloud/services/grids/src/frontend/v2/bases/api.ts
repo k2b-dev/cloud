@@ -76,10 +76,13 @@ export const basesApi = {
     const response = await client[":id"].$delete({ param: { id } });
     if (!response.ok) throw failure(response, words);
   },
-  /** Adds an empty table at the base's schema `version`; 409 means the base changed since (`stale`). */
-  addTable: async (id: string, version: number, name: string, words: FailureWords & { stale: string }) => {
+  /** Adds an empty table at the base's schema `version`; 409 means another change stopped it (`busy`) or the base changed since (`stale`). */
+  addTable: async (id: string, version: number, name: string, words: FailureWords & { stale: string; busy: string }) => {
     const response = await client[":id"].tables.$post({ param: { id }, json: { version, name } });
-    if (response.status === 409) throw new Error(words.stale);
+    if (response.status === 409) {
+      const refusal = (await response.json().catch(() => undefined)) as { retryable?: boolean } | undefined;
+      throw new Error(refusal?.retryable ? words.busy : words.stale);
+    }
     if (!response.ok) throw failure(response, words);
     return response.json();
   },

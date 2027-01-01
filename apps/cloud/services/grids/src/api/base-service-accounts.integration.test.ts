@@ -413,13 +413,41 @@ describe("The service accounts of a base", () => {
   );
 
   accountTest(
-    "a template and an import bring no accounts and no access of accounts",
+    "at a base that is only shared publicly a query runs, and the list of runs and the saved queries answer 404",
+    async () => {
+      const [anna, ben] = [await signedIn("Anna"), await signedIn("Ben")];
+      const [base, own] = [await filledBase(anna), await filledBase(anna)];
+      const account = await create(anna, own, "Scale", "read");
+      await read(await share(anna, base, { type: "public" }, "read"));
+      const answers = async (by: { headers: Headers }) => [
+        (await send(by.headers, "POST", `/bases/${base}/sql`, { sql: "SELECT 42" })).status,
+        (await send(by.headers, "POST", `/bases/${base}/sql`, { sql: "SELECT body FROM entry" })).status,
+        (await send(by.headers, "GET", `/bases/${base}/sql/runs`)).status,
+        (await send(by.headers, "GET", `/bases/${base}/sql/saved`)).status,
+      ];
+      expect([await answers(ben), await answers(account)]).toEqual([
+        [200, 200, 404, 404],
+        [200, 200, 404, 404],
+      ]);
+      // An entry that names Ben opens the list, with the runs from before.
+      await read(await share(anna, base, { type: "user", userId: ben.id }, "read"));
+      const { items } = await read<{ items: unknown[] }>(await send(ben.headers, "GET", `/bases/${base}/sql/runs`));
+      expect(items).toHaveLength(2);
+    },
+    60_000,
+  );
+
+  accountTest(
+    "a template and an import bring no account and no access of the accounts that another base has",
     async () => {
       const anna = await signedIn("Anna");
       const user = (await asCore(() => accounts.users.get({ id: anna.id })))!;
       const caller = testIdentity({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: anna.id } });
       const base = await filledBase(anna);
       const account = await create(anna, base, "Scale", "write");
+      const code = await insertCodeAccount(`grids.base:${base}`, { title: "Entry form" });
+      await read(await share(anna, base, { type: "service_account", serviceAccountId: code.id }, "write"));
+      const old = [account.id, code.id];
       const context = { signal: new AbortController().signal, heartbeat: async () => {} };
       const exported = must(await createTransfer({ kind: "export", key: crypto.randomUUID(), baseId: base }, caller));
       await runTransfer(exported.id, 1, context);
@@ -439,13 +467,64 @@ describe("The service accounts of a base", () => {
       await runTransfer(begun.id, 1, context);
       const imported = must(await getTransfer(begun.id, caller)).baseId!;
       bases.add(imported);
+      // A template with Code gets a new account for this Code, so only the accounts of the old base must be missing there.
       for (const id of [imported, await newBase(anna, "rechnungen")]) {
-        expect(await listed(anna, id)).toEqual([]);
-        expect((await accessOf(anna, id)).map(({ principal }) => principal.userId)).toEqual([anna.id]);
+        const { items } = await read<{ items: { id: string; name: string }[] }>(await send(anna.headers, "GET", accountsAt(id)));
+        expect(items.filter((item) => old.includes(item.id) || item.name === "Scale")).toEqual([]);
+        const entries = await accessOf(anna, id);
+        expect(entries.filter(({ principal }) => old.includes(principal.serviceAccountId ?? ""))).toEqual([]);
+        expect(entries.some(({ principal }) => principal.userId === anna.id)).toBe(true);
         expect(await reaches(account, id)).toBe(404);
       }
+      expect(await listed(anna, imported)).toEqual([]);
     },
     120_000,
+  );
+
+  /** Until so many requests wait for a lock. */
+  const waiting = async (count: number, change: string) => {
+    const deadline = performance.now() + 5_000;
+    for (;;) {
+      const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      if (row?.count === count) return;
+      if (performance.now() > deadline) throw new Error(`${change}: ${row?.count} of ${count} requests wait for a lock`);
+      await Bun.sleep(5);
+    }
+  };
+
+  accountTest(
+    "a table that is saved already never answers 'try again' when PostgreSQL ends the request after that",
+    async () => {
+      const anna = await signedIn("Anna");
+      const base = await filledBase(anna);
+      const add = () => send(anna.headers, "POST", `/bases/${base}/tables`, { version: 2, name: "Second" });
+      const holder = await sql.reserve();
+      let answer: Response;
+      try {
+        await holder`BEGIN`;
+        await holder`SET LOCAL deadlock_timeout = '1min'`;
+        await holder`LOCK TABLE events.outbox IN SHARE MODE`.simple();
+        // The request holds the base, has added the table, and waits to announce it. This transaction now waits for the base.
+        const asked = add();
+        await waiting(1, "add a table");
+        const circle = holder`SELECT id FROM grids.bases WHERE id = ${base}::uuid FOR UPDATE`.then(() => "got it");
+        answer = await asked;
+        expect(await circle).toBe("got it");
+        await holder`ROLLBACK`;
+      } finally {
+        holder.release();
+      }
+      expect(answer.status).toBe(500);
+      expect(await answer.text()).not.toContain("CONFLICT");
+      const stored = await read<{ schemaVersion: number; tables: { label: string }[] }>(await send(anna.headers, "GET", `/bases/${base}`));
+      expect([stored.schemaVersion, ...stored.tables.map(({ label }) => label)]).toEqual([3, "Entries", "Second"]);
+      // The same request names an old version now: it has to read the base again, and adds no second table.
+      const again = await add();
+      expect(again.status).toBe(409);
+      expect(await again.json()).toEqual({ code: "CONFLICT", message: expect.stringContaining("Reload") });
+    },
+    60_000,
   );
 
   accountTest(
@@ -502,16 +581,6 @@ describe("The service accounts of a base", () => {
         await trashed();
         const before = await state();
         const ask = (by: Person) => send(by.headers, method, path(), body?.());
-        const waiting = async (count: number) => {
-          const deadline = performance.now() + 5_000;
-          for (;;) {
-            const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
-              WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-            if (row?.count === count) return;
-            if (performance.now() > deadline) throw new Error(`${change}: ${row?.count} of ${count} requests wait for the base`);
-            await Bun.sleep(5);
-          }
-        };
         const holder = await sql.reserve();
         let answers: Response[];
         try {
@@ -523,9 +592,9 @@ describe("The service accounts of a base", () => {
           // transaction of this test waits. The first one waits longest, so PostgreSQL finds the circle there and ends it.
           // Then the test gives up its own wait, and the second one goes on.
           const first = ask(anna);
-          await waiting(1);
+          await waiting(1, change);
           const second = send(cem.headers, "POST", `/bases/${base}/access`, { principal: { type: "public" }, permission: "read" });
-          await waiting(2);
+          await waiting(2, change);
           const circle = holder`SELECT id FROM auth.users WHERE id = ${cem.id}::uuid FOR UPDATE`.then(
             () => "got it",
             () => "gave up",

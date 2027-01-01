@@ -336,11 +336,12 @@ describe("Grids v2 trash", () => {
   }, 120_000);
 
   test("conflicts are localized and unknown refusals use a neutral fallback with refresh", async () => {
-    for (const [status, code, expected] of [
+    for (const [status, code, expected, retryable] of [
       [403, "FORBIDDEN", "Dein Zugriff erlaubt diese Aktion nicht mehr."],
       [404, "NOT_FOUND", "Dieser Eintrag wurde geändert."],
       [409, "RECORD_CHANGED", "Dieser Eintrag wurde geändert."],
       [409, "CONFLICT", "Dieser Eintrag wurde geändert."],
+      [409, "CONFLICT", "Es wurde nichts geändert, weil eine andere Änderung dazwischenkam: Versuche es noch einmal.", true],
       [409, "BASE_PURGING", "Das Entfernen wurde bereits begonnen. Aktualisiere den Papierkorb, um es fortzusetzen."],
       [409, "RECORD_PURGING", "Das Entfernen wurde bereits begonnen. Aktualisiere den Papierkorb, um es fortzusetzen."],
       [409, "FUTURE_REFUSAL", "Das Ergebnis konnte nicht bestätigt werden."],
@@ -348,7 +349,7 @@ describe("Grids v2 trash", () => {
       const page = trashFixture();
       const { context, tab, errors } = await openV2(phone, RECORDS, async (tab) => {
         await serve(tab, page, (call) =>
-          call.method === "POST" ? { status, json: { code, message: "Internal English diagnostic" } } : undefined,
+          call.method === "POST" ? { status, json: { code, message: "Internal English diagnostic", retryable } } : undefined,
         );
       });
       try {
@@ -357,8 +358,8 @@ describe("Grids v2 trash", () => {
           .click();
         const toast = tab.locator(".k2-toast");
         await toast.waitFor();
-        expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
-        await toast.getByRole("button", { name: "Aktualisieren", exact: true }).waitFor();
+        expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(retryable ? 1 : 0);
+        expect(await toast.getByRole("button", { name: "Aktualisieren", exact: true }).count()).toBe(retryable ? 0 : 1);
         expect(await toast.locator(".k2-toast-text").innerText()).toBe(expected);
         expect(errors).toEqual([]);
       } finally {

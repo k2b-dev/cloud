@@ -5,7 +5,7 @@ section: Work
 order: 141
 description: Create a sample base, share tables, save records, and recover changes safely.
 tags: [grids, guide, records, tables]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Work with Grids bases
@@ -47,7 +47,7 @@ query into the editor. Run it explicitly to get fresh results.
 ## Give people access
 
 Open the base's **Settings → Access → Edit access**. Add the person, group, or
-account and save. Everyone listed can read every table; a filtered view does
+account and save. Whoever has access can read every table; a filtered view does
 not restrict that access. To show people only their own records, such as their
 bookings, use a [Code page](/en/docs/platform/code-files-and-pages).
 
@@ -75,8 +75,9 @@ keeps working when the person who created it leaves.
    works.
 3. Copy the API key and store it in the program. Grids shows the key only once.
 
-The section shows each account with its level, the end of its key, and its last use. If
-the base has Code, its account is in the same list, and you can only read it there.
+The section shows each account with its level and, if it has an API key, the end of the
+key and its last use. If the base has Code, its account is in the same list, and you can
+only read it there.
 
 The account uses views, search, queries, and records of this base as its level allows.
 It can also read and change other bases that somebody shares with it, for example to
@@ -85,11 +86,14 @@ also change the tables and the access of its own base, but not its service accou
 
 While the base is in the trash, its accounts do not reach it. They work again after
 somebody restores it. Deleting the base permanently ends its accounts and their API
-keys everywhere. A template or an imported file brings no service accounts.
+keys everywhere. An imported file or a template brings no account of another base. Code
+from a template gets a new account at the new base.
 
 On the command line, use
 [`cld service-accounts`](/en/docs/identity/resource-api-keys) with the type
-`grids.base` and the ID of the base.
+`grids.base` and the ID of the base. With your personal API key you can list and change
+the accounts and create one without a key (`add --no-key`). To create an API key or
+delete an account, sign in yourself.
 
 ## Work with tables and records
 

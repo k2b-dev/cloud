@@ -5,7 +5,7 @@ section: Reference
 order: 547
 description: Recover deleted drafts and bases, and check holds before removal from trash.
 tags: [grids, sqlite, trash, retention]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Grids v2 trash contract
@@ -88,8 +88,9 @@ this order:
 2. **The base.** If it is missing, or the caller cannot read it, the answer is 404.
 3. **The rest.** If the caller can read the base, but the access or the sign-in does
    not allow this request, the answer is 403. If something in the base is missing,
-   such as an entry or a table, it is 404. Runs and saved queries are an exception:
-   if only the public entry lets the caller read the base, they answer 404. See
+   such as an entry or a table, it is 404. There is one exception: if only the public
+   entry lets the caller read the base, they can run a query, but the list of runs and
+   the saved queries answer 404. See
    [Runs and saved queries](./grids-v2-sql.md#runs-and-saved-queries).
 
 After a 403, first check whether the sign-in may do this. After a 404, check the ID
@@ -120,8 +121,9 @@ The [service accounts of a base](/en/apps/grids/guide#give-a-program-access-to-a
 end when the base is deleted permanently: their API keys stop working, and their access
 to other bases is gone. Accounts that belong elsewhere only lose their access to this base.
 
-If changes of the same base block each other, one of them answers 409 with the code
-`CONFLICT`. Send it again.
+If changes of the same base block each other, one of them can answer 409 with the code
+`CONFLICT` and `retryable: true`. Nothing was saved then, so send it again. After a 500,
+the change may be saved: read the base again first.
 
 Deleting a finalized record returns `FINAL_RECORD` (409), replacing the
 earlier `LOCKED` (400) refusal. The client directs the person to a reversal

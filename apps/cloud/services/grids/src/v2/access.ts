@@ -59,8 +59,10 @@ const lower = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (RANK
 export const scopeCap = (actor: RequestActor): PermissionLevel => actorCredentialScopeCeiling(actor, "grids");
 
 /**
- * A transaction of a request that locks a base. Another one can hold the base and wait for what this one holds; then
- * nothing of it is saved, and the answer is "Try again".
+ * A transaction of a request that locks a base and writes to Postgres alone. Another one can hold the base and wait for
+ * what this one holds; then nothing of it is saved, and the answer is "Try again". A transaction that also changes the
+ * base's contents converts only the conflict at its lock on the base: what it wrote there stays when Postgres ends it.
+ * The steps of a confirmed destruction may use this one, because their stored intent lets the same step finish later.
  */
 export const baseTransaction = <T>(run: (tx: TransactionSQL) => Promise<T>): Promise<T> => busyOnLockConflict(() => sql.begin(run));
 

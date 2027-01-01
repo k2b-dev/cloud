@@ -104,6 +104,10 @@ const errors = {
   403: jsonResponse(ErrorResponseSchema, "Forbidden"),
   404: jsonResponse(ErrorResponseSchema, "Not found"),
 };
+const writeErrors = {
+  ...errors,
+  409: jsonResponse(ErrorResponseSchema, "Another change stopped this one, and nothing was saved (`CONFLICT`, `retryable`); send it again"),
+};
 
 const codeInstallFailed = (baseId: string, error: unknown) => {
   logger("grids:template-code").warn("Code installation failed; base kept", {
@@ -145,7 +149,7 @@ const v2BasesApi = new Hono<AuthContext>()
       responses: {
         200: jsonResponse(BaseSchema, "The new base"),
         503: jsonResponse(ErrorResponseSchema, "Installation failed; try again"),
-        ...errors,
+        ...writeErrors,
       },
     }),
     v("json", CreateSchema),
@@ -224,7 +228,7 @@ const v2BasesApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids:Base"],
       summary: "Change a base's name, icon or colour (Manage)",
-      responses: { 200: jsonResponse(BaseSchema, "The base"), ...errors },
+      responses: { 200: jsonResponse(BaseSchema, "The base"), ...writeErrors },
     }),
     v("param", Id),
     v("json", IdentitySchema),
@@ -235,7 +239,7 @@ const v2BasesApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids:Base"],
       summary: "Move a base and its records to the trash (Manage)",
-      responses: { 200: jsonResponse(z.null(), "Moved to trash"), ...errors },
+      responses: { 200: jsonResponse(z.null(), "Moved to trash"), ...writeErrors },
     }),
     v("param", Id),
     async (c) => respond(c, await deleteBase(c.req.valid("param").id, baseCaller(auth.getAuthority(c)))),
@@ -248,6 +252,10 @@ const v2BasesApi = new Hono<AuthContext>()
       responses: {
         200: jsonResponse(z.object({ schemaVersion: z.number(), groups: z.array(GroupSchema) }), "The groups"),
         ...errors,
+        409: jsonResponse(
+          ErrorResponseSchema,
+          "The schema changed meanwhile; read it again. With `retryable`, another change stopped this one and nothing was saved; send it again",
+        ),
       },
     }),
     v("param", Id),
@@ -264,7 +272,7 @@ const v2BasesApi = new Hono<AuthContext>()
         ...errors,
         409: jsonResponse(
           ErrorResponseSchema,
-          "Changed version, Hold, destruction state or BASE_STORAGE_QUOTA; resolve the reason and retry",
+          "Changed version, Hold, destruction state, BASE_STORAGE_QUOTA or another change in the way (`retryable`); resolve the reason and retry",
         ),
       },
     }),
@@ -293,7 +301,7 @@ const v2BasesApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids:Base"],
       summary: "Grant access (Manage)",
-      responses: { 200: jsonResponse(BaseAccessEntrySchema, "The grant"), ...errors },
+      responses: { 200: jsonResponse(BaseAccessEntrySchema, "The grant"), ...writeErrors },
     }),
     v("param", Id),
     v("json", z.object({ principal: PrincipalSchema, permission: Level })),
@@ -315,7 +323,7 @@ const v2BasesApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids:Base"],
       summary: "Change a grant (Manage)",
-      responses: { 200: jsonResponse(z.null(), "Changed"), ...errors },
+      responses: { 200: jsonResponse(z.null(), "Changed"), ...writeErrors },
     }),
     v("param", AccessId),
     v("json", z.object({ permission: Level })),
@@ -337,7 +345,7 @@ const v2BasesApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids:Base"],
       summary: "Revoke a grant (Manage)",
-      responses: { 200: jsonResponse(z.null(), "Revoked"), ...errors },
+      responses: { 200: jsonResponse(z.null(), "Revoked"), ...writeErrors },
     }),
     v("param", AccessId),
     async (c) => {

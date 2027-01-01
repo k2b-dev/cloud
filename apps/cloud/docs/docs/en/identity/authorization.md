@@ -5,7 +5,7 @@ section: Identity and access
 order: 320
 description: Choose resource authorization rules, request contexts, and SQL filtering for application data.
 tags: [identity, authorization, permissions, services]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Resource authorization
@@ -815,11 +815,11 @@ and lists the grants in full, one row each: the face, the name, what it is
 level. Use it where a settings page shows who has access as a list: its rows
 stand flush with the column around them, with small faces (`List flush`). An entry
 that gives no access now says so and shows no level. Like the summary, the list leaves
-out denials and service accounts of objects. Pass `objectAccounts` to list these
-accounts too, and leave out of `entries` those that your page shows in its own
-section. In the v2 dialog, summary and list, people and accounts of the organization
-show their avatar; groups, Code's accounts, API keys and the audiences show a mark in
-their kind's colour.
+out denials and service accounts of objects; the accounts of Code stay in it. Pass
+`objectAccounts` to list the accounts of objects too, and leave out of `entries` those
+that your page shows in its own section. In the v2 dialog, summary and list, people and
+accounts of the organization show their avatar; groups, Code's accounts, API keys and
+the audiences show a mark in their kind's colour.
 
 The v2 dialog lists access by kind: **People**, **Groups**, **Service accounts**,
 **Code accounts**, **API keys**, **General**, and inherited access. One add

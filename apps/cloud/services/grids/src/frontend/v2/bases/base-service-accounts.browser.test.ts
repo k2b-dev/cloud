@@ -32,6 +32,7 @@ const words = {
     section: "Dienstkonten",
     edit: "Zugriff bearbeiten",
     paused: "Ruht: Dieser Eintrag gibt gerade keinen Zugriff.",
+    lead: "Wer Zugriff hat, sieht jede Tabelle der Base.",
     tabs: "Bereiche der Einstellungen",
     access: /Zugriff/,
     read: /^Ansehen/,
@@ -47,6 +48,7 @@ const words = {
     section: "Service accounts",
     edit: "Edit access",
     paused: "Paused: this entry gives no access now.",
+    lead: "Whoever has access sees every table of the base.",
     tabs: "Areas of the settings",
     access: /Access/,
     read: /^View/,
@@ -78,8 +80,11 @@ const pinPageClock = (at: number) => {
 };
 
 type Refusal = { status: number; json: unknown };
-/** Grids and the routes that Cloud adds to it, as far as the settings can tell. `refusal` answers every change of access. */
-const serve = async (tab: Page, refusal?: Refusal) => {
+/**
+ * Grids and the routes that Cloud adds to it, as far as the settings can tell. `refusal` answers every change of access;
+ * without one the person has the level `after` once they saved.
+ */
+const serve = async (tab: Page, refusal?: Refusal, after: "admin" | "write" = "admin") => {
   const calls: string[] = [];
   await tab.addInitScript(pinPageClock, Date.parse(FIXTURE_NOW));
   await tab.route(`${origin}/api/**`, async (route) => {
@@ -105,6 +110,10 @@ const serve = async (tab: Page, refusal?: Refusal) => {
         json: { items, pagination: { page: 1, per_page: 50, total: items.length, total_pages: 1, has_next: false } },
       });
     }
+    if (pathname === `/api/grids/bases/${WERKSTATT_BASE.id}`) {
+      calls.push("GET base");
+      return route.fulfill({ json: { ...WERKSTATT_BASE, permission: after } });
+    }
     if (pathname === API && method === "GET") {
       calls.push("GET access");
       return route.fulfill({ json: WERKSTATT_ACCOUNT_ACCESS });
@@ -117,10 +126,10 @@ const serve = async (tab: Page, refusal?: Refusal) => {
   });
   return calls;
 };
-const open = async (view: typeof wide, address: string, refusal?: Refusal) => {
+const open = async (view: typeof wide, address: string, refusal?: Refusal, after?: "admin" | "write") => {
   let calls: string[] = [];
   const opened = await openV2(view, address, async (tab) => {
-    calls = await serve(tab, refusal);
+    calls = await serve(tab, refusal, after);
   });
   return { ...opened, calls };
 };
@@ -134,6 +143,13 @@ const namesIn = async (tab: Page, list: string) =>
         .find((line) => line.length > 2) ?? "",
   );
 
+/** The numbers in the tab and above the list of who has access. */
+const counts = (tab: Page, t: (typeof words)[keyof typeof words]) =>
+  Promise.all([
+    tab.getByRole("navigation", { name: t.tabs }).getByRole("link", { name: t.access }).locator("em").innerText(),
+    tab.getByRole("heading", { name: t.list }).locator("em").innerText(),
+  ]);
+
 describe("The service accounts of a base", () => {
   test("who manages the base finds them in a section of their own, the Code included, and every other entry in the list", async () => {
     for (const view of [wide, phone])
@@ -146,10 +162,10 @@ describe("The service accounts of a base", () => {
           const listed = await namesIn(tab, t.list);
           expect(listed.slice(0, 4)).toEqual(["Anna Roth", "Jonas Weber", "Mia Lindqvist", "Buchhaltung"]);
           expect(listed.slice(-2)).toEqual(["Lagerabgleich", "Nachtlauf"]);
-          // The count in the tab says what stands in the list.
+          // The counts in the tab and above the list say what stands there: an account with two entries is one row.
           expect(listed).toHaveLength(7);
-          const count = tab.getByRole("navigation", { name: t.tabs }).getByRole("link", { name: t.access });
-          expect(await count.innerText()).toContain("7");
+          expect(await counts(tab, t)).toEqual(["7", "7"]);
+          await tab.getByText(t.lead, { exact: false }).waitFor();
           const paused = tab.getByRole("listitem").filter({ hasText: "Nachtlauf" });
           expect(await paused.innerText()).toContain(t.paused);
           expect(await tab.getByRole("listitem").filter({ hasText: "Lagerabgleich" }).innerText()).not.toContain(t.paused);
@@ -176,7 +192,9 @@ describe("The service accounts of a base", () => {
         const t = words[language];
         const { context, tab, errors, calls } = await open(view, `${ACCESS}&as=write&lang=${language}`);
         try {
-          expect(await namesIn(tab, t.list)).toEqual(expect.arrayContaining(["Waage", "Wochenbericht", "Lagerabgleich", "Nachtlauf"]));
+          const listed = await namesIn(tab, t.list);
+          expect(listed).toEqual(expect.arrayContaining(["Waage", "Wochenbericht", "Lagerabgleich", "Nachtlauf"]));
+          expect(await counts(tab, t)).toEqual([String(listed.length), String(listed.length)]);
           expect(await tab.getByRole("heading", { name: t.section }).count()).toBe(0);
           expect(await tab.getByRole("button", { name: t.edit }).count()).toBe(0);
           await shoot(tab, `base-accounts-editor-${language}-${view.name}`);
@@ -238,10 +256,34 @@ describe("The service accounts of a base", () => {
       await dialog.waitFor({ state: "detached" });
       await again;
       await settled(tab);
-      expect(calls.sort()).toEqual(["GET access", "GET access", "GET accounts", "GET accounts", "PATCH access"]);
+      expect(calls.sort()).toEqual(["GET access", "GET access", "GET accounts", "GET accounts", "GET base", "PATCH access"]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
+  }, 60_000);
+
+  test("somebody who gives up Manage sees the page of an editor at once and asks for no accounts any more", async () => {
+    for (const view of [wide, phone])
+      for (const language of languages) {
+        const t = words[language];
+        const { context, tab, errors, calls } = await open(view, `${ACCESS}&lang=${language}`, undefined, "write");
+        try {
+          await tab.getByText("Wochenbericht", { exact: true }).waitFor();
+          const dialog = await change(tab, t);
+          await dialog.waitFor({ state: "detached" });
+          await tab.getByRole("button", { name: t.edit }).waitFor({ state: "detached" });
+          expect(await tab.getByRole("heading", { name: t.section }).count()).toBe(0);
+          const listed = await namesIn(tab, t.list);
+          expect(listed).toEqual(expect.arrayContaining(["Waage", "Wochenbericht", "Code von Werkstatt"]));
+          expect(await counts(tab, t)).toEqual([String(listed.length), String(listed.length)]);
+          await settled(tab);
+          expect(await tab.locator(".k2-toast").count()).toBe(0);
+          expect(calls.sort()).toEqual(["GET access", "GET access", "GET accounts", "GET base", "PATCH access"]);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
   }, 60_000);
 });

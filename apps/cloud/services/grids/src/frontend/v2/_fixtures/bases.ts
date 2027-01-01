@@ -173,7 +173,7 @@ export const WERKSTATT_ACCOUNTS = [
 
 /**
  * The five grants with the accounts of the base, one of another base that may read here, and one of a person who does not
- * manage the base any more.
+ * manage the base any more, with two entries.
  */
 export const WERKSTATT_ACCOUNT_ACCESS: BaseAccessEntry[] = [
   ...WERKSTATT_ACCESS,
@@ -195,6 +195,13 @@ export const WERKSTATT_ACCOUNT_ACCESS: BaseAccessEntry[] = [
   grant("22", {
     principal: { type: "service_account", serviceAccountId: accountId(22) },
     permission: "write",
+    displayName: "Nachtlauf",
+    serviceAccountKind: "agent",
+    atRest: true,
+  }),
+  grant("23", {
+    principal: { type: "service_account", serviceAccountId: accountId(22) },
+    permission: "read",
     displayName: "Nachtlauf",
     serviceAccountKind: "agent",
     atRest: true,

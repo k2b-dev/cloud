@@ -1,4 +1,4 @@
-import { codeOwnerTitleChanged, resourceEnded, sql } from "@k2b/cloud";
+import { busyOnLockConflict, codeOwnerTitleChanged, resourceEnded, sql } from "@k2b/cloud";
 import { CAPABILITY_RESOURCE_COLORS } from "@k2b/cloud/contracts";
 import {
   canBecomeFirstManager,
@@ -621,12 +621,12 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
   if (!UUID.test(id)) return fail(err.notFound("Base"));
   let drained: { store: BaseStore; batch: ChangeBatch } | undefined;
   try {
-    const result = await baseTransaction(async (tx): Promise<Result<void>> => {
+    const result = await sql.begin(async (tx): Promise<Result<void>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx)))
         return fail(err.forbidden("Deleting a base needs Manage."));
-      const [row] = await tx<
-        { object: string | null }[]
-      >`SELECT object FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
+      const [row] = await busyOnLockConflict(
+        () => tx<{ object: string | null }[]>`SELECT object FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`,
+      );
       const admitted = row ? await requireBase(id, caller, "admin", tx) : null;
       if (!row || !admitted) return fail(err.notFound("Base"));
       if (!admitted.id) return fail(err.forbidden("Deleting a base needs Manage."));
@@ -751,7 +751,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
   if (!prepared.ok) return prepared;
   wakeChanges();
   try {
-    const finished = await baseTransaction(async (tx): Promise<Result<void>> => {
+    const finished = await sql.begin(async (tx): Promise<Result<void>> => {
       const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.bases WHERE id = ${id}::uuid FOR UPDATE`;
       if (!row) return ok();
       if (row.deletion_id !== input.deletionId || !row.purge_started_at) throw new GridsDbError("trash entry changed", "changed");
@@ -1054,10 +1054,12 @@ export const restoreBackup = async (
   let attempt: { from: Placement; next: string } | undefined;
   let drained: { store: BaseStore; batch: ChangeBatch } | undefined;
   try {
-    const restored = await baseTransaction(async (tx): Promise<Result<{ schemaVersion: number }>> => {
+    const restored = await sql.begin(async (tx): Promise<Result<{ schemaVersion: number }>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
-      const [row] = await tx<{ generation: number; object: string | null; created_at: Date }[]>`
-        SELECT generation, object, created_at FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
+      const [row] = await busyOnLockConflict(
+        () => tx<{ generation: number; object: string | null; created_at: Date }[]>`
+          SELECT generation, object, created_at FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`,
+      );
       const admitted = row ? await requireBase(id, caller, "admin", tx) : null;
       if (!row || !admitted) return fail(err.notFound("Base"));
       if (!admitted.id) return fail(err.forbidden("This needs Manage."));

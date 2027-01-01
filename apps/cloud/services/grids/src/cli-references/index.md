@@ -50,8 +50,9 @@ cld grids access search-principals ada --kind user,group
 
 A base can have service accounts of its own, for programs. Create them and their API keys with the plugin
 `service-accounts` (`cld plugins install service-accounts`), the type `grids.base` and the ID of the base. This needs
-Manage and a person: a service account cannot do it. The accounts do not reach the base while it is in the trash, and
-end when it is deleted permanently.
+Manage and a person: a service account cannot do it. A personal API key of somebody with Manage can list and change the
+accounts and create one without a key (`add --no-key`); creating a key and deleting an account answer `403`. The
+accounts do not reach the base while it is in the trash, and end when it is deleted permanently.
 
 ## Operator settings
 
