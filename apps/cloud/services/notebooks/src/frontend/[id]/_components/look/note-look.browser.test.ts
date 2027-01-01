@@ -200,13 +200,13 @@ test("the sign picker works by keyboard: search, arrows, Enter; Escape closes an
     await dialog.waitFor();
     await shoot(page, "build-symbol-picker-1440");
     await dialog.getByText("Zeichen", { exact: true }).click();
-    const search = dialog.getByRole("combobox");
+    const search = dialog.getByRole("searchbox", { name: "Suchen" });
     await search.waitFor();
-    await search.focus();
+    // the search has the focus by itself, as in the emoji picker beside it
+    expect(await search.evaluate((element) => element === document.activeElement)).toBe(true);
+    await shoot(page, "build-sign-picker-1440");
     await page.keyboard.type("truck load");
-    await page.keyboard.press("ArrowRight");
-    const active = await search.getAttribute("aria-activedescendant");
-    expect(await page.locator(`[id="${active}"]`).getAttribute("data-name")).toBe("truck-loading");
+    await dialog.getByRole("gridcell", { name: "Truck loading" }).waitFor();
     const answered = page.waitForResponse("**/appearance");
     await page.keyboard.press("Enter");
     await dialog.waitFor({ state: "detached" });

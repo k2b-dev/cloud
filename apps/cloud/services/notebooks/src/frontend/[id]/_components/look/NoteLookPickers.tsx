@@ -1,14 +1,12 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
-import { isComposingKey } from "@k2b/stdlib/browser";
 import { EmojiPicker, Placeholder, useLocale } from "@k2b/ui";
-import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { COVER_SWATCHES, emojiIcon, type NoteCover, parseNoteIcon, signIcon } from "../../../../lib/note-appearance";
-import { searchTablerNames } from "../../../../lib/tabler-signs";
 import { buildAttachmentContentUrl } from "../../../lib/editor/attachment-url";
 import { MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadFile } from "../editor/attachments-client";
 import { noteLookMessages } from "./messages";
 import { type LookPicker, type NoteLookStore, recentSymbols } from "./note-look";
-import { PickerRemove, PickerSearch, PickerTabs } from "./picker-controls";
+import { PickerRemove, PickerTabs, SignPicker } from "./picker-controls";
 
 export type LookPickersProps = {
   store: NoteLookStore;
@@ -18,10 +16,6 @@ export type LookPickersProps = {
   onClose: () => void;
 };
 
-/** Signs per row; the arrow keys move by rows of this length. */
-const COLUMNS = 9;
-/** The full list renders in blocks the browser lays out only while in view. */
-const BLOCK = COLUMNS * 10;
 const PANEL_WIDTH = 352;
 
 type Messages = ReturnType<typeof noteLookMessages.resolve>["t"];
@@ -55,143 +49,6 @@ export const gridStep = (index: number, total: number, columns: number, key: str
   return next < 0 || next >= total ? index : next;
 };
 
-/**
- * The sign tab: a search, the person's recent signs, then every Tabler sign Cloud ships. The focus stays in the search
- * field; the arrow keys move through the grid and Enter takes the sign, as in the emoji picker beside it.
- */
-function SignGrid(props: { current: string | null; recent: readonly string[]; onPick: (name: string) => void; onClose: () => void }) {
-  const locale = useLocale();
-  const t = () => noteLookMessages.resolve([locale()]).t;
-  const id = createUniqueId();
-  const [query, setQuery] = createSignal("");
-  const [active, setActive] = createSignal(-1);
-  let input: HTMLInputElement | undefined;
-  const recent = () => (query().trim() ? [] : props.recent);
-  const all = createMemo(() => searchTablerNames(query()));
-  const items = createMemo(() => [...recent(), ...all()]);
-  const blocks = createMemo(() => {
-    const list = all();
-    return Array.from({ length: Math.ceil(list.length / BLOCK) }, (_, block) => list.slice(block * BLOCK, (block + 1) * BLOCK));
-  });
-  const optionId = (index: number) => `${id}-${index}`;
-  const moveTo = (index: number) => {
-    setActive(index);
-    input?.setAttribute("aria-activedescendant", index >= 0 ? optionId(index) : "");
-    document.getElementById(optionId(index))?.scrollIntoView({ block: "nearest" });
-  };
-  const sizes = () => [recent().length, all().length];
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (isComposingKey(event)) return;
-    if (event.key === "Enter") {
-      const name = items()[active()];
-      if (name) {
-        event.preventDefault();
-        props.onPick(name);
-      }
-      return;
-    }
-    if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(event.key)) return;
-    event.preventDefault();
-    // the recent row and the full list are grids of their own, each starting a new row
-    const [first, rest] = sizes() as [number, number];
-    const index = active();
-    if (index < 0) return moveTo(0);
-    if (index < first) {
-      const step = gridStep(index, first, COLUMNS, event.key);
-      if (step === index && event.key === "ArrowDown" && rest > 0) return moveTo(first + Math.min(index % COLUMNS, rest - 1));
-      return moveTo(step);
-    }
-    const step = gridStep(index - first, rest, COLUMNS, event.key);
-    if (step === index - first && event.key === "ArrowUp" && first > 0)
-      return moveTo(Math.min(Math.floor((first - 1) / COLUMNS) * COLUMNS + ((index - first) % COLUMNS), first - 1));
-    moveTo(first + step);
-  };
-  onMount(() => queueMicrotask(() => input?.focus({ preventScroll: true })));
-  const option = (name: string, index: () => number) => (
-    <span
-      id={optionId(index())}
-      role="option"
-      class="nb-sign-opt"
-      aria-label={name.replace(/-/g, " ")}
-      title={name}
-      data-name={name}
-      aria-selected={active() === index() ? "true" : "false"}
-      data-current={props.current === name ? "" : undefined}
-    >
-      <i class={`ti ti-${name}`} aria-hidden="true" />
-    </span>
-  );
-  return (
-    <div class="nb-signs">
-      <div class="nb-pick-search">
-        <PickerSearch
-          label={t().search}
-          value={query()}
-          listId={`${id}-list`}
-          ref={(element) => {
-            input = element;
-          }}
-          onInput={(value) => {
-            setQuery(value);
-            moveTo(-1);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && query()) {
-              event.preventDefault();
-              event.stopPropagation();
-              setQuery("");
-              return;
-            }
-            onKeyDown(event);
-          }}
-        />
-      </div>
-      <div class="nb-pick-scroll">
-        {/* biome-ignore lint/a11y/useKeyWithClickEvents: the search field takes the keys and names the active sign (aria-activedescendant), as in the emoji picker. */}
-        <div
-          id={`${id}-list`}
-          role="listbox"
-          aria-label={t().signs}
-          // the focus stays in the search field, where the keys work; a press on a sign takes it
-          onMouseDown={(event) => {
-            if ((event.target as Element).closest("[role=option]")) event.preventDefault();
-          }}
-          onClick={(event) => {
-            const name = (event.target as Element).closest<HTMLElement>("[role=option]")?.dataset.name;
-            if (name) props.onPick(name);
-          }}
-        >
-          <Show when={recent().length > 0}>
-            <div role="group" aria-label={t().recent}>
-              <h6 aria-hidden="true">{t().recent}</h6>
-              <div class="nb-egrid nb-signgrid">
-                <For each={recent()}>{(name, index) => option(name, index)}</For>
-              </div>
-            </div>
-          </Show>
-          <div role="group" aria-label={t().allSigns}>
-            <Show when={recent().length > 0}>
-              <h6 aria-hidden="true">{t().allSigns}</h6>
-            </Show>
-            <For each={blocks()}>
-              {(block, blockIndex) => (
-                <div class="nb-egrid nb-signgrid nb-signblock" style={{ "--nb-rows": String(Math.ceil(block.length / COLUMNS)) }}>
-                  <For each={block}>{(name, index) => option(name, () => recent().length + blockIndex() * BLOCK + index())}</For>
-                </div>
-              )}
-            </For>
-          </div>
-        </div>
-        <Show when={all().length === 0}>
-          <div role="status">
-            <Placeholder state="no-results" variant="inline" description={t().noSigns} />
-          </div>
-        </Show>
-      </div>
-    </div>
-  );
-}
-
 /** Swatches or image thumbnails as one grid of buttons; the arrow keys move the focus between them. */
 function ChoiceGrid(props: { class: string; columns: number; label: string; children: unknown }) {
   const onKeyDown = (event: KeyboardEvent & { currentTarget: HTMLDivElement }) => {
@@ -217,6 +74,10 @@ export default function NoteLookPickers(props: LookPickersProps) {
   const t = () => noteLookMessages.resolve([locale()]).t;
   const look = () => props.store.look();
   const symbol = () => parseNoteIcon(look().icon);
+  const sign = () => {
+    const now = symbol();
+    return now?.kind === "sign" ? now.name : null;
+  };
   const [tab, setTab] = createSignal<"emoji" | "signs" | "colors" | "images">(
     props.picker === "symbol" ? (symbol()?.kind === "sign" ? "signs" : "emoji") : look().cover?.kind === "image" ? "images" : "colors",
   );
@@ -345,12 +206,7 @@ export default function NoteLookPickers(props: LookPickersProps) {
           />
         </Show>
         <Show when={tab() === "signs"}>
-          <SignGrid
-            current={symbol()?.kind === "sign" ? (symbol() as { name: string }).name : null}
-            recent={signs.read()}
-            onPick={(name) => pickSymbol(signIcon(name))}
-            onClose={props.onClose}
-          />
+          <SignPicker current={sign()} recent={signs.read()} onPick={(name) => pickSymbol(signIcon(name))} />
         </Show>
         <Show when={tab() === "colors"}>
           <ChoiceGrid class="nb-swatches" columns={4} label={t().colors}>

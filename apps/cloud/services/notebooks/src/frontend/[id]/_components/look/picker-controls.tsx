@@ -1,8 +1,9 @@
-import { Button, Input, type Tab, Tabs } from "@k2b/ui/v2";
+import { Button, IconPicker, type Tab, Tabs } from "@k2b/ui/v2";
+import { onMount } from "solid-js";
 
 /**
  * The v2 controls of the symbol and cover pickers. The pickers themselves are drawing inside the note's Canvas (the
- * mockup's `.pick` panel, NoteLookPickers.tsx); their tabs, search and Remove stay v2 primitives with their own look.
+ * mockup's `.pick` panel, NoteLookPickers.tsx); their tabs, signs and Remove are v2 parts with their own look.
  */
 
 export const PickerTabs = (props: { items: readonly Tab[]; label: string }) => <Tabs items={props.items} label={props.label} />;
@@ -13,31 +14,17 @@ export const PickerRemove = (props: { label: string; onClick: () => void }) => (
   </Button>
 );
 
-/** The sign search: the field keeps the focus, names the active sign and takes the arrow keys and Enter. */
-export const PickerSearch = (props: {
-  label: string;
-  value: string;
-  listId: string;
-  onInput: (value: string) => void;
-  onKeyDown: (event: KeyboardEvent) => void;
-  ref: (input: HTMLInputElement) => void;
-}) => (
-  <Input
-    type="search"
-    icon="search"
-    label={props.label}
-    placeholder={props.label}
-    value={props.value}
-    spellcheck={false}
-    autocapitalize="off"
-    ref={(element) => {
-      const input = element as HTMLInputElement;
-      input.setAttribute("role", "combobox");
-      input.setAttribute("aria-controls", props.listId);
-      input.setAttribute("aria-expanded", "true");
-      props.ref(input);
-    }}
-    onInput={props.onInput}
-    onKeyDown={props.onKeyDown}
-  />
-);
+/** The shared icon picker for a note, which stores the bare name of a sign. Its search has the focus, as the emojis' has. */
+export const SignPicker = (props: { current: string | null; recent: readonly string[]; onPick: (name: string) => void }) => {
+  let root: HTMLDivElement | undefined;
+  onMount(() => queueMicrotask(() => root?.querySelector("input")?.focus({ preventScroll: true })));
+  return (
+    <div ref={root} class="nb-signs">
+      <IconPicker
+        value={props.current && `ti ti-${props.current}`}
+        recent={props.recent.map((name) => `ti ti-${name}`)}
+        onPick={(value) => props.onPick(value.replace(/^ti ti-/, ""))}
+      />
+    </div>
+  );
+};
