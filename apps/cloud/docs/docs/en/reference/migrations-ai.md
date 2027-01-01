@@ -378,7 +378,7 @@ ORDER BY person.uid, agent.name;
 alone. [Files, Skills, and personalization](/en/docs/ai/files-skills-and-personalization#to-which-agent-an-entry-belongs)
 says for which agent a chat counts. Every person keeps all memories, and they stand at their Gustav.
 
-### Change your apps and scripts
+### Change your code that uses memories
 
 | Changed | What to do |
 | --- | --- |
@@ -394,7 +394,7 @@ says for which agent a chat counts. Every person keeps all memories, and they st
 | `GET /api/ai/prefs/system-prompt` | The preview shows no memories any more |
 | `cld assistant personalization` | `list` has the column `agent`, and `status` and `configure` name the agent |
 
-### What is stored
+### How memories are stored
 
 `ai.memories`, `ai.memory_learning_runs` and `ai.memory_workflow_evidence` get the column `agent_id`. A row
 ends with its agent and with its person. From the first start of the new Core on, the database refuses a
