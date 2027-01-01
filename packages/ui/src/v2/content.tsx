@@ -59,6 +59,7 @@ import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { type MenuEntry, RowDeedsButton, RowsMenu, rowFocus } from "./menu";
 import { noMemo } from "./no-memo";
 import { PageLayer } from "./page-layer";
+import { watchRowDeed } from "./row-deed";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
@@ -1221,6 +1222,17 @@ export const Row = (incoming: RowProps) => {
     const given = props.level;
     return given !== undefined && Number.isInteger(given) && given >= 1 && given <= 6 ? given : undefined;
   };
+  // a deed beside an amount (`data-time`, `data-beside`) goes below the text where the name gets too little room
+  let element: HTMLDivElement | undefined;
+  createEffect(() => {
+    const row = element;
+    if (!row) return;
+    // the parts that come and go are watched anew
+    marks();
+    end();
+    if (props.action && lines() > 1 && (time() !== undefined || props.actionBeside)) onCleanup(watchRowDeed(row));
+    else row.removeAttribute("data-deed-below");
+  });
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-level is set only with the listitem role, which supports it (ARIA 1.2).
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys act on the row's own link and box (Space chooses, Shift+arrow extends); the row takes no focus itself
@@ -1264,6 +1276,7 @@ export const Row = (incoming: RowProps) => {
       data-menu-open={deeds?.open() ? "" : undefined}
       data-pending={deeds?.pending() ? "" : undefined}
       ref={(row) => {
+        element = row;
         chooseInRange.set(row, (range) => {
           const select = chosen();
           if (!select || select.unavailable !== undefined) return;

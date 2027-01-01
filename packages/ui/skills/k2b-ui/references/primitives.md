@@ -863,7 +863,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   grows only when they are there.
 - `action` takes one action. On the phone a two-line row without a time
   puts it under the text; `actionBeside` keeps it beside both lines at every
-  width, for a list whose every row has a deed of one short word ("Take"). For related shortcuts put controls together
+  width, for a list whose every row has a deed of one short word ("Take"). Where
+  less than 160 px would stay for the title, a deed beside an amount (`time`)
+  or `actionBeside` goes below the text, at any width. For related shortcuts put controls together
   in `end`. `titleId` lets a control reference the title with `aria-labelledby`.
   `endOnHover` reserves the space and reveals the end on hover or focus.
   It hides on touch. See [row actions](rules.md#before-building-a-screen).
@@ -2666,6 +2668,8 @@ resolved labels per field. `note` holds quiet supporting text. A field with
   find the statements at `[data-slot="statements"]` and the end at
   `[data-slot="end"]` inside `[data-k2-part="FilterBar"]`.
 - `ListOrder` shares the query and state. See [list queries](list-queries.md).
+  Its two buttons are as wide as the value they show; other menus named by a
+  value keep room for the longest one.
 
 ### Lookup
 

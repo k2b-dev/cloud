@@ -4268,7 +4268,8 @@
     min-height: 44px;
   }
 }
-.k2-ui .k2-list[data-tree-lines] > .k2-row:is([data-lines="2"], [data-lines="3"]) {
+/* an outline's elbow meets the first line; beside an arrow it meets the arrow, in the middle of the row */
+.k2-ui .k2-list[data-tree-lines]:not([role="tree"]) > .k2-row:is([data-lines="2"], [data-lines="3"]) {
   --k2-tree-mid: 18px;
 }
 .k2-ui .k2-list[data-tree-lines] > .k2-row:has(+ .k2-row[data-level="1"]) {
@@ -4692,9 +4693,6 @@
   left: calc(var(--k2-edge) + var(--k2-level-steps, 0) * var(--k2-level-step));
   z-index: 1;
 }
-.k2-ui .k2-list[role="tree"] > .k2-row:not([data-lines="1"]) > .k2-tree-chev {
-  top: 18px;
-}
 /* in a row the open element holds nothing and lies over the whole row, outside its grid */
 .k2-ui .k2-row > .k2-row-open {
   position: absolute;
@@ -5063,6 +5061,57 @@
 .k2-ui .k2-row[data-action="menu"][data-lines="2"]:is([data-time], [data-beside]):not([data-marks]) > .k2-row-l2,
 .k2-ui .k2-row[data-action][data-lines="3"]:not([data-marks]) > .k2-row-l3 {
   grid-column-end: end-start;
+}
+/* Where less than 160 px would stay for the name (row-deed.ts), the deed leaves its column and goes below the text;
+   the amount stays beside the name. A finger hits 44 px of it, as on the phone. */
+.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "lead l1 time" "lead l2 marks" "lead end end";
+}
+.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "l1 time" "l2 marks" "end end";
+}
+.k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]) {
+  grid-template-areas: "lead l1 time" "lead l2 spare" "lead l3 marks" "lead end end";
+}
+.k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
+  grid-template-areas: "l1 time" "l2 spare" "l3 marks" "end end";
+}
+.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]) > .k2-row-end {
+  grid-area: end;
+  align-self: start;
+  /* as wide as what it holds: a shorter end then changes its size, and the row is measured again */
+  justify-self: start;
+  justify-content: flex-start;
+  margin-block: 0;
+  padding: 8px 0 4px;
+}
+/* without a time the text takes the room beside it, to the row's end */
+.k2-ui .k2-row[data-action][data-deed-below][data-beside]:is([data-lines="2"], [data-lines="3"]):not([data-time]) > .k2-row-l1,
+.k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]) > .k2-row-l2,
+.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]):not([data-marks]) > .k2-row-l2,
+.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]):not([data-marks]) > .k2-row-l3 {
+  grid-column-end: -1;
+}
+.k2-ui .k2-row[data-action][data-deed-below][data-lines="2"][data-time]:not([data-marks]) > .k2-row-time {
+  grid-area: time;
+  align-self: auto;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-row[data-action][data-deed-below] > .k2-row-end > .k2-btn:first-child {
+    position: relative;
+    overflow: visible;
+  }
+  .k2-ui .k2-row[data-action][data-deed-below] > .k2-row-end > .k2-btn:first-child::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
 }
 /* ── Table: column head and group heads 36, one line between rows and between columns, numbers right ─────────── */
 .k2-ui .k2-table-scroll {
@@ -5648,6 +5697,10 @@
 }
 .k2-ui .k2-virtual[data-lines="3"] {
   --k2-virtual-row: calc(var(--k2-h-row3) + 1px);
+}
+/* a row whose deed went below its text is taller than the slot, and the list measures it (virtual-list.tsx) */
+.k2-ui .k2-virtual-item:has(> .k2-row[data-deed-below]) {
+  height: auto;
 }
 .k2-ui .k2-virtual[data-marked][data-lines="1"] {
   --k2-virtual-row: var(--k2-h-row-mark);
@@ -7122,9 +7175,6 @@
   color: var(--k2-subtle);
   font-size: 14px;
   border-radius: var(--k2-r-control);
-}
-.k2-ui .k2-table[data-lines="2"] .k2-tree-chev {
-  top: 18px;
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tree-chev[data-branch]:hover {
@@ -16746,9 +16796,20 @@
   height: 36px;
   margin: 0;
   padding: 0 var(--k2-edge);
-  background: var(--k2-surface);
+  /* the ground of the head above, also over the hairline a zoom can open between the two */
+  --k2-tabs-ground: var(--k2-app-tint);
+  background: var(--k2-tabs-ground);
   /* the head's line, inside: the open tab's mark lies on it as before */
-  box-shadow: inset 0 -1px var(--k2-line);
+  box-shadow:
+    inset 0 -1px var(--k2-line),
+    0 -1px var(--k2-tabs-ground);
+}
+.k2-ui .k2-ohead[data-compact] + .k2-ohead-tabs[data-sticks] {
+  --k2-tabs-ground: var(--k2-surface);
+}
+/* the quiet words of the tabs keep 4.5:1 on every app's tint, as in a tinted row */
+.k2-ui .k2-ohead:not([data-compact]) + .k2-ohead-tabs[data-sticks] {
+  --k2-subtle: var(--k2-subtle-tint);
 }
 .k2-ui .k2-ohead[data-sign] + .k2-ohead-tabs[data-sticks] {
   padding-left: calc(var(--k2-edge) + 54px);
@@ -23540,6 +23601,12 @@
   }
   .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-marks > .k2-chip {
     margin-block: 0;
+  }
+  .k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]):has(> .k2-row-marks > .k2-chip) {
+    grid-template-areas: "lead l1 time" "lead l2 spare" "lead l3 l3" "lead marks marks" "lead end end";
+  }
+  .k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]):has(> .k2-row-marks > .k2-chip):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
+    grid-template-areas: "l1 time" "l2 spare" "l3 l3" "marks marks" "end end";
   }
   .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time], [data-beside])) {
     grid-template-areas: "lead l1" "lead l2" "lead time";
