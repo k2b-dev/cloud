@@ -6,11 +6,15 @@ import { prefersReducedMotion } from "../motion";
  * The chosen value keeps its own background. A choice with a press or a key reads where the values stand, before
  * anything is written, and watches the marks. When the mark reaches another value, only a pseudo-element of that value
  * moves there from the old place. So nothing is read before the first choice, a value the program sets alone moves
- * nothing, and a refused choice leaves the field where the mark is.
+ * nothing, and a refused choice leaves the field where the mark is. A choice waits a second for its mark: a press on
+ * the chosen value is none, and a mark that moves later is the program's.
  */
 
 type Box = { x: number; y: number; w: number; h: number };
-type Pending = { from: HTMLElement; rect: Box; boxes: Map<Element, Box>; late: boolean; observer: MutationObserver };
+type Pending = { from: HTMLElement; rect: Box; boxes: Map<Element, Box>; at: number; late: boolean; observer: MutationObserver };
+
+/** How long an application may take to mark the chosen value and still have the field glide there. */
+const ANSWER_MS = 1000;
 
 /** How a value of a segmented control is marked as chosen; the stylesheet names the same marks. */
 const CHOSEN =
@@ -45,9 +49,20 @@ const rest = (value: Element) => {
   if (value instanceof HTMLElement) for (const name of FROM) value.style.removeProperty(name);
 };
 
+/** Drops a choice that no mark has answered. */
+const forget = (track: HTMLElement) => {
+  pending.get(track)?.observer.disconnect();
+  pending.delete(track);
+  if (!track.querySelector(`:scope > [${GLIDE}]`)) track.removeAttribute(GLIDING);
+};
+
 /** Lets the field glide if the mark has moved since the choice began. */
 const move = (track: HTMLElement): boolean => {
   const choice = pending.get(track);
+  if (choice && performance.now() - choice.at > ANSWER_MS) {
+    forget(track);
+    return false;
+  }
   const to = chosen(track);
   if (!choice || !to || to === choice.from) return false;
   choice.observer.disconnect();
@@ -68,23 +83,25 @@ const move = (track: HTMLElement): boolean => {
 
 /**
  * A person is choosing a value of `track`: call it before the mark changes. The listeners of `segmentedGlide` do that
- * for a press and a key; a script that marks the value itself in its own press handler calls it first.
+ * for a press and a key; a script that marks the value itself in its own press handler calls it first. `pressed` is
+ * what the press hit; none for a key that moves the choice on.
  */
-export const startSegmentedChoice = (track: HTMLElement, timed = true): void => {
+export const startSegmentedChoice = (track: HTMLElement, pressed?: EventTarget | null, timed = true): void => {
   // the second event of one choice, such as the radio's own click after its label's
   if (move(track)) return;
+  forget(track);
   // forced colours draw the chosen value in the system's selection, with its own text colour: it stays there
   if (prefersReducedMotion() || matchMedia("(forced-colors: active)").matches) return;
   const from = chosen(track);
-  if (!from) return;
+  // a press on the chosen value chooses nothing
+  if (!from || (pressed instanceof Node && from.contains(pressed))) return;
   // every place in one go, before anything is written, so that a choice forces no extra layout
   const boxes = new Map<Element, Box>();
   for (const child of track.children) if (child instanceof HTMLElement) boxes.set(child, boxOf(child));
   const box = boxes.get(from)!;
   if (!box.w) return;
   const rect = drawn(from, box);
-  pending.get(track)?.observer.disconnect();
-  const choice: Pending = { from, rect, boxes, late: false, observer: new MutationObserver(() => move(track)) };
+  const choice: Pending = { from, rect, boxes, at: performance.now(), late: false, observer: new MutationObserver(() => move(track)) };
   pending.set(track, choice);
   requestAnimationFrame(() => {
     // a press can last many frames before it chooses
@@ -103,13 +120,20 @@ const wired = new WeakSet<HTMLElement>();
 export const wireSegmentedGlide = (track: HTMLElement, applies?: () => boolean): void => {
   if (wired.has(track)) return;
   wired.add(track);
-  const start = (timed = true) => {
-    if (!applies || applies()) startSegmentedChoice(track, timed);
+  const start = (pressed?: EventTarget | null, timed = true) => {
+    if (!applies || applies()) startSegmentedChoice(track, pressed, timed);
   };
-  // a native radio is checked before its click is told, so its places are read at the press
-  track.addEventListener("pointerdown", () => track.querySelector(':scope > * > input[type="radio"]') && start(false), true);
-  track.addEventListener("click", () => start(), true);
-  track.addEventListener("keydown", (event) => KEYS.has(event.key) && start(), true);
+  const radios = () => track.querySelector(':scope > * > input[type="radio"]');
+  // A native radio is checked before its click is told, so its places are read as the press or the space bar is let
+  // go, just before it is checked: a glide that still runs has gone on while the button was held.
+  track.addEventListener("pointerup", (event) => radios() && start(event.target, false), true);
+  track.addEventListener("keyup", (event) => event.key === " " && radios() && start(event.target, false), true);
+  track.addEventListener("click", (event) => start(event.target), true);
+  track.addEventListener(
+    "keydown",
+    (event) => KEYS.has(event.key) && start(event.key === " " || event.key === "Enter" ? event.target : null),
+    true,
+  );
   // native radios mark no attribute
   track.addEventListener("change", () => move(track));
   const end = (event: AnimationEvent) => {

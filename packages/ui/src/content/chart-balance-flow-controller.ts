@@ -197,7 +197,7 @@ export function mountBalanceFlowController(
         // the two views are drawn as a segmented control, which this script marks itself
         if (target.parentElement) {
           wireSegmentedGlide(target.parentElement);
-          startSegmentedChoice(target.parentElement);
+          startSegmentedChoice(target.parentElement, target);
         }
         inspection?.close();
         const table = target.dataset.balanceView === "table";

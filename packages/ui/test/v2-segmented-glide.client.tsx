@@ -36,6 +36,7 @@ const Glides = () => {
   const [tool, setTool] = keep("list");
   const [size, setSize] = createSignal<BoardSize>("small");
   const [order, setOrder] = keep("new");
+  const [tile, setTile] = keep("one");
   const [asked, setAsked] = keep("day");
   window.__k2GlideShow = setAsked;
   return (
@@ -84,7 +85,8 @@ const Glides = () => {
                       label={value}
                       variant="ghost"
                       pressed={tool() === value}
-                      onClick={() => setTool(value)}
+                      // a press on the pressed button switches it off
+                      onClick={() => setTool(tool() === value ? "" : value)}
                     />
                   )}
                 </For>
@@ -102,6 +104,18 @@ const Glides = () => {
           <V2 label="Asked" options={views} value={asked()} onChange={(next) => (window.__k2GlideAsked = next)} />
         </div>
         {/* what an application draws itself from the tokens, with native radios */}
+        <div data-cell="covered">
+          <fieldset ref={segmentedGlide} class="own covered">
+            <For each={["never", "ask", "automatic"]}>
+              {(value, at) => (
+                <label>
+                  <input type="radio" name="covered" value={value} checked={at() === 0} />
+                  {value}
+                </label>
+              )}
+            </For>
+          </fieldset>
+        </div>
         <div data-cell="own">
           <fieldset ref={segmentedGlide} class="own">
             <For each={["user", "guest", "service account"]}>
@@ -118,6 +132,28 @@ const Glides = () => {
       <div class="k2b-ui">
         <div data-cell="v1">
           <V1 ariaLabel="Old" size="sm" options={views} value={old} onValueChange={setOld} />
+        </div>
+        <div data-cell="tiles">
+          <Dropdown.Root
+            label="Arrange"
+            items={[
+              {
+                sectionLabel: "Layout",
+                layout: "tiles",
+                items: ["one", "two", "three"].map((value) => ({
+                  label: value,
+                  choice: "radio" as const,
+                  closeOnSelect: false,
+                  get checked() {
+                    return tile() === value;
+                  },
+                  action: () => setTile(value),
+                })),
+              },
+            ]}
+          >
+            <Dropdown.Trigger>Arrange</Dropdown.Trigger>
+          </Dropdown.Root>
         </div>
         <div data-cell="menu">
           <Dropdown.Root

@@ -17,6 +17,7 @@ const css = `${readFileSync(resolve(ui, "dist/styles.css"), "utf8")}\n${shippedV
 const ownCss = `.own{display:inline-flex;gap:var(--k2-seg-gap);padding:var(--k2-seg-gap);border:0;background:var(--k2-seg-track);height:36px}
 .own label{position:relative;display:inline-flex;align-items:center;padding:0 12px;border-radius:var(--k2-seg-value-radius);transition:background-color var(--k2-seg-change)}
 .own input{position:absolute;inset:0;margin:0;opacity:0}
+.covered input{width:100%;height:100%}
 .own label:has(input:checked){background:var(--k2-seg-chosen);box-shadow:var(--k2-seg-shadow)}`;
 const held = "<style data-held>[data-k2-seg-glide]::before { animation-play-state: paused !important; }</style>";
 
@@ -50,10 +51,10 @@ const withPage = async (run: (page: Page) => Promise<void>, options: BrowserCont
 };
 
 type Rect = { x: number; width: number };
-const rectOf = (value: Locator): Promise<Rect> =>
+const rectOf = (value: Locator): Promise<Rect & { y: number }> =>
   value.evaluate((element) => {
     const box = element.getBoundingClientRect();
-    return { x: box.x, width: box.width };
+    return { x: box.x, y: box.y, width: box.width };
   });
 /** Where the field of a gliding value is drawn at `time`; fails when the value has no field of its own. */
 const fieldAt = (value: Locator, time: number): Promise<Rect> =>
@@ -93,6 +94,8 @@ const marked =
 
 /** A choice from `from` to `to`: at the start the field stands at the old value, on the way between, at the end at the new. */
 const glides = async (page: Page, from: Locator, to: Locator, choose: () => Promise<unknown>, label: string) => {
+  // a menu or a picker that has just opened is still being put in its place
+  await settled(page);
   const old = await rectOf(from);
   await choose();
   // an address link marks its value in a view transition, which may start after the click has returned
@@ -204,8 +207,87 @@ test("a choice in the middle of a glide starts where the field is, also back and
   });
 }, 20_000);
 
+test("native radios that cover their value: a second choice starts where the field is when the press ends", async () => {
+  await withPage(async (page) => {
+    const [never, ask, automatic] = ["never", "ask", "automatic"].map((label) =>
+      cell(page, "covered").locator("label", { hasText: label }),
+    ) as [Locator, Locator, Locator];
+    await automatic.click();
+    // settled: a value keeps its place while the field glides
+    const place = await rectOf(never);
+    await page.mouse.move(place.x + place.width / 2, place.y + 10);
+    await page.mouse.down();
+    // settled: the glide is held at its start; here it goes on while the button is held
+    const released = await fieldAt(automatic, 120);
+    await page.mouse.up();
+    // settled: the glide is held at its start, and the mark changes as the press ends
+    near(await fieldAt(never, 0), released, "mouse");
+    // the space bar chooses as it is let go, too
+    await ask.locator("input").focus();
+    await page.keyboard.down(" ");
+    // settled: the glide is held at its start, and nothing is chosen before the key is let go
+    const held = await fieldAt(never, 90);
+    await page.keyboard.up(" ");
+    // settled: the glide is held at its start, and the mark changes as the key is let go
+    near(await fieldAt(ask, 0), held, "space");
+  });
+}, 20_000);
+
+test("a press that chooses nothing leaves no glide behind for a later value of the program", async () => {
+  await withPage(async (page) => {
+    // the page's clock stands still but for the steps of this test
+    await page.evaluate(() => {
+      let now = performance.now();
+      performance.now = () => now;
+      window.addEventListener("k2-later", () => (now += 1500));
+    });
+    const later = () => page.evaluate(() => window.dispatchEvent(new Event("k2-later")));
+    const show = (value: string) => page.evaluate((value) => window.__k2GlideShow(value), value);
+    const [day, week, month] = ["Day", "Work week", "Month"].map((label) => radio(page, "asked", label)) as [Locator, Locator, Locator];
+    // the chosen value, by pointer and by the space bar
+    await day.click();
+    await show("month");
+    await settled(page);
+    expect(await gliding(page), "chosen value").toBe(0);
+    await month.press(" ");
+    await show("day");
+    await settled(page);
+    expect(await gliding(page), "chosen value, space bar").toBe(0);
+    // a refused choice
+    await week.click();
+    await later();
+    await show("month");
+    await settled(page);
+    expect(await gliding(page), "refused").toBe(0);
+    expect(await background(month)).not.toBe("rgba(0, 0, 0, 0)");
+    // a head's group whose only pressed button is switched off by a press
+    const tool = (label: string) => cell(page, "tools").getByRole("button", { name: label });
+    await tool("list").click();
+    await later();
+    await tool("grid").click();
+    expect(await tool("grid").getAttribute("aria-pressed")).toBe("true");
+    await settled(page);
+    expect(await gliding(page), "switched off").toBe(0);
+  });
+}, 20_000);
+
+test("a menu's tiles keep their own look and nothing glides", async () => {
+  await withPage(async (page) => {
+    await cell(page, "tiles").getByRole("button", { name: "Arrange" }).click();
+    const tile = (label: string) => page.getByRole("menuitemradio", { name: label });
+    await tile("three").click();
+    expect(await tile("three").getAttribute("aria-checked")).toBe("true");
+    expect(await gliding(page)).toBe(0);
+  });
+}, 20_000);
+
 test("an application that refuses, delays or answers with another value never shows a field away from its mark", async () => {
   await withPage(async (page) => {
+    // its answers come in time: the page's clock stands still
+    await page.evaluate(() => {
+      const now = performance.now();
+      performance.now = () => now;
+    });
     const [day, week, month] = ["Day", "Work week", "Month"].map((label) => radio(page, "asked", label)) as [Locator, Locator, Locator];
     // refused: the value stays, and so does the field
     await month.click();
