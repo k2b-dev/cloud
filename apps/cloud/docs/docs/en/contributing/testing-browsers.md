@@ -610,7 +610,10 @@ example. The contract checks:
 - the same layout after a swap as after a reload, at 390 and 1440 pixels;
 - focus on a visible heading and the sidebar's current item in view;
 - 50 swaps, and three rounds through the tour, without growing listeners,
-  intervals, sockets, workers, or object URLs.
+  intervals, sockets, workers, or object URLs. A red run counts listeners by
+  target and event, such as `document:keydown`. Before the first count the
+  harness opens one tip, because the tip's code loads with its first use and
+  then stays.
 
 The footprint runs keep below WebKit's history budget of 100 writes per 10
 seconds. They click links without Playwright's actionability wait, which
