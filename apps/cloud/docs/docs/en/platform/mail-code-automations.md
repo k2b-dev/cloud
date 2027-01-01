@@ -5,7 +5,7 @@ section: Platform services
 order: 971
 description: Handle incoming messages, preview one real message without effects, and catch up a pinned Code version over existing mail.
 tags: [mail, code, events, automations]
-updated: 2026-12-05
+updated: 2027-01-01
 ---
 
 # Automate incoming mail with Code
@@ -56,8 +56,11 @@ fails with `ATTACHMENTS_LOADING`, `ATTACHMENTS_LOAD_FAILED`, or
 `waitForText` returns its text.
 
 The v1 event contains a message reference, its mailbox place, and a stable
-`data.receiptId`. Content comes from capabilities. It waits for the first
-suitable copy outside All Mail. Later labels and moves do not emit it again.
+`data.receiptId`. Content comes from capabilities. The event waits for the first
+suitable copy outside All Mail and for the text of the message, so it can come
+later than the message appears in the list. It comes without a text when Mail
+cannot load one, so keep the waiting read above. Later labels and moves do not
+emit it again.
 Trash, Junk, outbound messages, self-senders, and provider import eligibility
 follow Mail’s existing receipt rules. Catch-up is an explicit, separate action.
 
@@ -70,9 +73,10 @@ linked to a conversation only through a mailing list, Code cannot change that
 conversation’s work status, assignments or snooze. This applies to individual
 and batch changes. Reply sends validate the same eligibility before queuing. Other messages in the conversation keep their ordinary behavior.
 
-Messages start in the order their receipts reach the platform, one at a time
+Messages start in the order their events reach the platform, one at a time
 for this mailbox’s registration, even if Code concurrency is raised. A retry
-keeps its position. Retries share the original deadline and call budgets and
+keeps its position. A message whose text takes longer can therefore start after a
+newer one. Retries share the original deadline and call budgets and
 stop at the configured automatic-attempt limit. After an Action or an internet
 effect starts, failures require deliberate recovery. Exhausted delivery or run
 failures stay visible and release later messages. Each message is its own

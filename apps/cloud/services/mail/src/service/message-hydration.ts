@@ -28,11 +28,18 @@ import {
   readMessageRootHeaders,
 } from "./message-protocol";
 import { parseMessageReceiptSource, recordMessageReceipt } from "./message-receipts";
+import { lockMessageSource } from "./message-source-lock";
 import { assessMessageSourceSize } from "./message-source-size";
 import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
 import { isMessageTextStored, MAX_HYDRATION_ATTEMPTS } from "./message-text-state";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
-import { oweReceivedEventTogether, publishOwedReceivedEvent } from "./received-event";
+import {
+  hasReceivedCopy,
+  mergedReceivedEvent,
+  settleReceivedEvent,
+  startReceivedEvent,
+  startWaitingReceivedEvents,
+} from "./received-event";
 import { SEARCH_CHUNK_CHARACTERS, splitSearchText } from "./search-chunks";
 import { messageLinkDomains } from "./security-evidence";
 import { attachmentsMatchPlan, type FirstTextPlan, firstAttachmentSize, isAnnouncedSize, LARGE_MESSAGE_BYTES } from "./text-first";
@@ -113,6 +120,8 @@ type VerifiedConversationProjection = {
 type VerifiedDuplicateResult = {
   canonicalMessageId: string | null;
   duplicateFound: boolean;
+  /** See `storeMessageText`. */
+  received?: boolean;
 };
 
 const incomingAllowedTags = [
@@ -416,25 +425,17 @@ const claimMessage = async (messageId: string, claimId: string): Promise<Claimed
   return current.hydration_status === "complete" ? "complete" : null;
 };
 
-/**
- * Lets one transaction at a time store a message with this source, so the second one finds the
- * first and merges. A transaction that stores several messages passes their hashes in one call.
- */
-export const lockMessageSource = async (db: typeof sql, mailboxId: string, ...sourceHashes: string[]): Promise<void> => {
-  for (const sourceHash of [...new Set(sourceHashes)].sort()) {
-    await db`SELECT pg_advisory_xact_lock(hashtextextended(${`${mailboxId}:${sourceHash}`}, 0))`;
-  }
-};
-
 const mergeVerifiedDuplicate = async (params: {
   db: typeof sql;
   messageId: string;
   sourceHash: string;
-  arrives: boolean;
 }): Promise<VerifiedDuplicateResult> => {
-  const canonicalIdentities = await params.db<{ id: string; owes_event: boolean }[]>`
-    SELECT candidate.id,
-      ${params.arrives ? oweReceivedEventTogether(sql`current_message`, sql`candidate`) : sql`candidate.receipt_pending`} AS owes_event
+  const event = mergedReceivedEvent(sql`current_message`, sql`candidate`);
+  const canonicalIdentities = await params.db<
+    { id: string; waits_in_all_mail: boolean; started: boolean; names_merged: boolean; merged_short_id: string }[]
+  >`
+    SELECT candidate.id, current_message.short_id AS merged_short_id,
+      ${event.waitsInAllMail} AS waits_in_all_mail, ${event.started} AS started, ${event.namesMerged} AS names_merged
     FROM mail.message_contents current_message
     JOIN mail.message_contents candidate
       ON candidate.mailbox_id = current_message.mailbox_id
@@ -555,19 +556,24 @@ const mergeVerifiedDuplicate = async (params: {
     SET message_id = ${canonical.id}::uuid
     WHERE message_id = ${params.messageId}::uuid
   `;
-  const owesReceivedEvent = canonicalIdentities.some((identity) => identity.id === canonical.id && identity.owes_event);
-  await params.db`
+  const remaining = canonicalIdentities.find((identity) => identity.id === canonical.id)!;
+  if (remaining.started) await settleReceivedEvent(params.db, canonical.id);
+  const [received] = await params.db<{ received: boolean }[]>`
     UPDATE mail.message_contents canonical_message
     SET
       source_blob_id = COALESCE(canonical_message.source_blob_id, current_message.source_blob_id),
       source_hash = COALESCE(canonical_message.source_hash, current_message.source_hash),
-      receipt_pending = ${owesReceivedEvent}
+      receipt_pending = ${remaining.waits_in_all_mail}
     FROM mail.message_contents current_message
     WHERE canonical_message.id = ${canonical.id}::uuid
       AND current_message.id = ${params.messageId}::uuid
+    RETURNING ${hasReceivedCopy(sql`canonical_message`)} AS received
   `;
   await params.db`DELETE FROM mail.message_contents WHERE id = ${params.messageId}::uuid`;
-  return { canonicalMessageId: canonical.id, duplicateFound: true };
+  // Agents know the message by this ID, and it goes on naming one that exists.
+  if (remaining.names_merged)
+    await params.db`UPDATE mail.message_contents SET short_id = ${remaining.merged_short_id} WHERE id = ${canonical.id}::uuid`;
+  return { canonicalMessageId: canonical.id, duplicateFound: true, received: received?.received === true };
 };
 
 /** Derives work state from a loaded message or a terminal failure's envelope. */
@@ -781,6 +787,12 @@ const applyTerminalHydrationFailureTransitions = async (db: TransactionSQL, fail
   return events;
 };
 
+/** A message that Mail gave up on no longer waits for its text. Called after the commit. */
+const startEventsOfGivenUpMessages = async (messages: { mailbox_id: string; hydration_attempt: number }[]): Promise<void> => {
+  const givenUp = messages.filter((message) => message.hydration_attempt >= MAX_HYDRATION_ATTEMPTS);
+  for (const mailboxId of new Set(givenUp.map((message) => message.mailbox_id))) await startWaitingReceivedEvents(mailboxId);
+};
+
 /**
  * Counts a fetch that the provider answered without the message source as one hydration
  * attempt. Folder reconciliation usually retires the reference of a deleted message first; a
@@ -841,9 +853,7 @@ const countHydrationAttempt = async (
     return { recorded, events };
   });
   if (events.length > 0) mailLive.wake();
-  for (const message of recorded) {
-    if (message.hydration_attempt < MAX_HYDRATION_ATTEMPTS) continue;
-  }
+  await startEventsOfGivenUpMessages(recorded);
   return recorded.map((message) => message.id);
 };
 
@@ -876,9 +886,7 @@ export const releaseExpiredHydrationClaims = async (): Promise<{ id: string; mai
     return { released, events };
   });
   if (events.length > 0) mailLive.wake();
-  for (const message of released) {
-    if (message.hydration_attempt < MAX_HYDRATION_ATTEMPTS) continue;
-  }
+  await startEventsOfGivenUpMessages(released);
   return released.map((message) => ({ id: message.id, mailbox_id: message.mailbox_id }));
 };
 
@@ -1191,8 +1199,8 @@ const replaceFirstText = async (
  * Stores the text of a message in the caller's transaction, for a message that arrives with its
  * text and for one whose text is loaded later. A message whose source Mail already holds is merged
  * into that one, and `canonicalMessageId` names it. `arrives`: the message appears with this
- * commit and starts its `message.received` event here. Otherwise it started the event as it
- * appeared, and its text changes nothing about events.
+ * commit and starts its `message.received` event here. Otherwise `received` says that the message has
+ * a received copy, and the caller starts the event after its commit with `startWaitingReceivedEvents`.
  *
  * A text without a source is that of a large message: it counts like the text of a complete message,
  * and its attachments are listed without their bytes. `tooLarge` says that Mail never loads them. The
@@ -1221,19 +1229,24 @@ export const storeMessageText = async (
     tooLarge?: boolean;
     replacesFirstText?: boolean;
   },
-): Promise<{ canonicalMessageId: string | null; hasAttachments: boolean; activity: boolean }> => {
+): Promise<{ canonicalMessageId: string | null; hasAttachments: boolean; activity: boolean; received: boolean }> => {
   const { source, pendingBlobId } = text;
   const [left] = replacesFirstText
     ? await tx<{ conversation_id: string }[]>`SELECT conversation_id FROM mail.conversation_messages WHERE message_id = ${messageId}::uuid`
     : [];
   const duplicate = source
-    ? await mergeVerifiedDuplicate({ db: tx, messageId, sourceHash: source.contentHash, arrives })
+    ? await mergeVerifiedDuplicate({ db: tx, messageId, sourceHash: source.contentHash })
     : { canonicalMessageId: null, duplicateFound: false };
   if (duplicate.canonicalMessageId) {
     // The message counted for its conversation with its text and is gone now.
     if (left) await refreshConversationTimeline(tx, left.conversation_id);
-    if (arrives) await publishOwedReceivedEvent(tx, duplicate.canonicalMessageId, { withText: true });
-    return { canonicalMessageId: duplicate.canonicalMessageId, hasAttachments: false, activity: false };
+    if (arrives) await startReceivedEvent(tx, duplicate.canonicalMessageId);
+    return {
+      canonicalMessageId: duplicate.canonicalMessageId,
+      hasAttachments: false,
+      activity: false,
+      received: duplicate.received === true,
+    };
   }
   const hasAttachments = text.parts.some((part) => part.attachment);
   const first = replacesFirstText ? await replaceFirstText(tx, messageId, text) : null;
@@ -1314,7 +1327,7 @@ export const storeMessageText = async (
   if (hasAttachments) {
     await withShortIdRetry(["attachment"], () => tx.savepoint(replaceProjection));
   } else await replaceProjection(tx);
-  await tx`
+  const [message] = await tx<{ received: boolean }[]>`
     UPDATE mail.message_contents
     SET
       -- Empty text after successful HTML conversion is a known empty body, not an unloaded one.
@@ -1331,6 +1344,7 @@ export const storeMessageText = async (
       hydration_claimed_at = NULL,
       hydrated_at = CASE WHEN ${source !== null} THEN now() ELSE hydrated_at END
     WHERE id = ${messageId}::uuid
+    RETURNING ${hasReceivedCopy(sql`message_contents`)} AS received
   `;
   // The index of files names only what can be opened.
   if (hasAttachments && source) {
@@ -1347,8 +1361,13 @@ export const storeMessageText = async (
     duplicate.duplicateFound || !text.receipt
       ? null
       : await recordMessageReceipt({ db: tx, mailboxId, reportMessageId: messageId, receipt: text.receipt });
-  if (arrives) await publishOwedReceivedEvent(tx, messageId, { withText: true });
-  return { canonicalMessageId: null, hasAttachments, activity: Boolean(workStateEvent || receiptEvent) };
+  if (arrives) await startReceivedEvent(tx, messageId);
+  return {
+    canonicalMessageId: null,
+    hasAttachments,
+    activity: Boolean(workStateEvent || receiptEvent),
+    received: message?.received === true,
+  };
 };
 
 export const hydrateMessageFromSource = async (params: {
@@ -1395,6 +1414,7 @@ export const hydrateMessageFromSource = async (params: {
       );
     });
     if (events.length > 0) mailLive.wake();
+    await startWaitingReceivedEvents(claimed.mailbox_id);
     throw Object.assign(new Error("Message source is too large to hydrate"), { code: MESSAGE_TOO_LARGE });
   }
 
@@ -1467,6 +1487,7 @@ export const hydrateMessageFromSource = async (params: {
           });
         });
         if (stored.activity) mailLive.wake();
+        if (stored.received) await startWaitingReceivedEvents(claimed.mailbox_id, stored.canonicalMessageId ?? params.messageId);
         if (stored.canonicalMessageId) return { status: "deduplicated", sourceHash, canonicalMessageId: stored.canonicalMessageId };
         if (stored.hasAttachments) {
           await enqueueAttachmentExtractionsForMessage(params.messageId).catch((error) => {
@@ -1529,8 +1550,7 @@ export const hydrateMessageFromSource = async (params: {
         })
         .catch(() => ({ failed: undefined, events: [] }));
       if (events.length > 0) mailLive.wake();
-      if (failed && failed.hydration_attempt >= MAX_HYDRATION_ATTEMPTS) {
-      }
+      if (failed) await startEventsOfGivenUpMessages([failed]);
     }
     throw error;
   } finally {

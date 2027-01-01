@@ -12,6 +12,7 @@ import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
 import { withAuthority } from "../permissions.test-fixture";
 import type { ConnectorEnvelope } from "./connectors";
+import { startWaitingReceivedEvents } from "./received-event";
 import { ingestEnvelope } from "./sync-runtime";
 
 const suite = suiteFor("database", "nats");
@@ -81,7 +82,10 @@ suite("Mail receipt events at the sync and event-service seams", () => {
   };
   const ingest = (message: ConnectorEnvelope, role = "inbox", captureWorkflowTriggers = true) =>
     sql.begin((tx) => ingestEnvelope({ db: tx, mailboxId, remoteResourceId, folderId: folderId(role), message, captureWorkflowTriggers }));
+  /** The events of a message once its text is there, which an arriving message waits for. */
   const pending = async (messageId: string): Promise<AppEventEnvelope[]> => {
+    await sql`UPDATE mail.message_contents SET hydration_status = 'complete' WHERE id = ${messageId}::uuid`;
+    await startWaitingReceivedEvents(mailboxId);
     const [message] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.message_contents WHERE id = ${messageId}::uuid`;
     if (!message) throw new Error("Message fixture missing");
     return (
@@ -212,10 +216,13 @@ suite("Mail receipt events at the sync and event-service seams", () => {
   });
 
   test("concurrent copies claim one pending receipt", async () => {
-    const message = envelope(3);
-    const id = await ingest(message, "all");
-    await Promise.all([ingest(message, "inbox"), ingest(message, "archive")]);
-    expect(await pending(id)).toHaveLength(1);
+    for (let round = 0; round < 10; round += 1) {
+      const message = envelope(800 + round);
+      const id = await ingest(message, "all");
+      // Either copy can begin first and commit last.
+      await Promise.all([ingest(message, "inbox"), ingest(message, "archive")]);
+      expect(await pending(id)).toHaveLength(1);
+    }
   });
 
   for (const role of ["trash", "junk"]) {

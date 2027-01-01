@@ -5,7 +5,7 @@ section: Platform services
 order: 556
 description: Declare versioned application facts and consume service events with retryable handlers.
 tags: [events, capabilities, subscriptions, automation]
-updated: 2026-12-08
+updated: 2027-01-01
 ---
 
 # App events
@@ -225,13 +225,18 @@ an opaque business key; the envelope's event ID remains the delivery deduplicati
 key. Use the public `subject.id` with `mail.message.read` or
 `mail.message.content.read` to read authorized content. The event contains no
 headers, addresses, subject text, body, attachment metadata, or conversation data.
-The body may still be loading when the event arrives; readers report its state.
+Mail normally publishes the event when the text of the message is stored. The
+text is still missing when Mail gave up on loading it, when the message was moved
+or deleted before, or after one hour. Attachments above 64 KB may still be
+loading. Readers report the state; see
+[When agents and automations hear of a message](/en/docs/operations/mail-body-hydration#when-agents-and-automations-hear-of-a-message).
 
-Mail publishes the event in the same transaction as its receipt decision and
-existing workflow emissions, even when no workflow is enabled. An incremental
+Mail publishes the event in the same transaction that marks it as started, even
+when no Code handles it. An incremental
 provider import can produce one receipt per message. A Gmail copy first seen
 in All Mail waits for the first copy outside All Mail. Later labels, moves,
-repeat syncs, and retries do not produce another receipt. The receipt keeps
+repeat syncs, and retries do not produce another receipt. Neither does a second
+copy of the same message, once its text shows that it is one. The receipt keeps
 its original placement identity after a move.
 
 Trash and Junk placements do not publish. If the first copy outside All Mail

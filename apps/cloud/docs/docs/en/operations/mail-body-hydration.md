@@ -5,7 +5,7 @@ section: Operations
 order: 1196
 description: Distinguish body queue wait, provider contention, and delayed message discovery.
 tags: [mail, operations, synchronization]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Diagnose delayed Mail content
@@ -148,13 +148,39 @@ More than 20 new messages at once, the first sync of a mailbox, a folder that is
 read for the first time, and JMAP accounts show senders and subjects first and
 load every text with the job.
 
-Mail tells agents and automations about a received message once, as it appears.
-A message counts as received when its first copy outside All Mail comes into a
-folder other than Trash and Junk. Where it lies later does not matter. A message
-that appears with its text and is a copy of a received one starts no event. A
-message that appears without its text starts its event at once, because nothing
-shows yet that it is a copy. The same is true for a message above 1 MB, because
-only the whole message shows that it is a copy.
+### When agents and automations hear of a message
+
+Mail tells agents and automations about a received message once. A message counts
+as received when its first copy outside All Mail comes into a folder other than
+Trash and Junk. Where it lies later does not matter.
+
+A message that appears with its text starts its event in the same moment. A
+message that appears without its text is in the list at once, but its event waits
+for the text. Only the text shows whether the message is a copy of one that Mail
+already has. If it is, Mail merges the two and starts no second event. An event
+always names the message that remains.
+
+Mail does not wait for a text that may never come. The event also starts when:
+
+- all five attempts to load the message failed, or the message is above 128 MB;
+- the message is moved or deleted before its text arrives;
+- one hour has passed, for example because the mailbox is paused or its sign-in
+  fails.
+
+If Mail cannot decide whether a message is a copy, the event starts. So one
+message can still start two events in rare cases, for example when a person loads
+a message again that Mail had given up on, and it turns out to be a copy.
+
+Above 1 MB, only the whole message shows that it is a copy. Its event still starts
+with its text, unless the mailbox has another message of the same size with the
+same Message-ID, or with the same subject if neither has a Message-ID. Then it
+waits for the whole message.
+
+The database keeps which events still wait, so a restart loses none. A Mail
+process also looks for waiting events once a minute. During an update from a
+release that does not know this mark, or after going back to one, the older
+process may leave events waiting. They start as soon as a newer process runs.
+Messages from before the update are not changed and start no event again.
 
 A sync that stops before the transaction stores nothing, and the next sync
 fetches the same messages again. A sync job that did not end twice, for example
@@ -361,6 +387,11 @@ envelopes commit. Body timings start after the envelope commit and cannot
 explain time before that commit.
 
 ## Upgrade and recovery
+
+Mail adds the nullable column `received_event_started` to
+`mail.remote_message_refs` on startup. It rewrites no stored row. Mail then builds
+the small index `remote_message_refs_waiting_event_idx` in the background. Until
+that index is valid, each look for waiting events reads the whole table.
 
 Mail adds `mail.hydration_work` on startup. It holds one scheduling and timing
 row per mailbox and is deleted with that mailbox. The additive `probe` column

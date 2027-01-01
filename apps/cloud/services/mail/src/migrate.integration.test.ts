@@ -402,6 +402,7 @@ suite("mail baseline schema", () => {
     await sql`DROP INDEX mail.sync_runs_resource_not_completed_idx`;
     await sql`ALTER TABLE mail.outbox_submissions DROP COLUMN sent_copy_pending`;
     await sql`ALTER TABLE mail.message_contents DROP COLUMN receipt_pending`;
+    await sql`ALTER TABLE mail.remote_message_refs DROP COLUMN received_event_started`;
     await sql`ALTER TABLE mail.drafts DROP COLUMN signature_template_id`;
     await migrate();
     const [shape] = await sql<
@@ -413,6 +414,7 @@ suite("mail baseline schema", () => {
         sent_copy_index_exists: boolean;
         sent_copy_pending: string | null;
         receipt_pending: string | null;
+        received_event_started: boolean;
         signature_template_id: boolean;
         signature_template_fk: boolean;
         versions: number;
@@ -436,6 +438,10 @@ suite("mail baseline schema", () => {
           JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
           WHERE a.attrelid = 'mail.message_contents'::regclass AND a.attname = 'receipt_pending' AND a.attnotnull
         ) AS receipt_pending,
+        -- Nullable and without a default, so no stored message is rewritten and old ones keep no mark.
+        EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'mail.remote_message_refs'::regclass
+          AND attname = 'received_event_started' AND NOT attisdropped AND NOT attnotnull AND NOT atthasdef
+          AND atttypid = 'boolean'::regtype) AS received_event_started,
         EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'mail.drafts'::regclass
           AND attname = 'signature_template_id' AND NOT attisdropped AND NOT attnotnull
           AND atttypid = 'uuid'::regtype) AS signature_template_id,
@@ -454,6 +460,7 @@ suite("mail baseline schema", () => {
       sent_copy_index_exists: true,
       sent_copy_pending: "false",
       receipt_pending: "false",
+      received_event_started: true,
       signature_template_id: true,
       signature_template_fk: true,
       versions: 7,

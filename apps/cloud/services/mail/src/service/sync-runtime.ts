@@ -8,6 +8,7 @@ import {
   databaseFailure,
   errorText,
   logger,
+  startRuntimeInterval,
   stopRuntimeJobs,
   stopRuntimeResources,
   trace,
@@ -114,7 +115,7 @@ import {
   wakeParkedProviderWaiter,
 } from "./provider-operation-lock";
 import { waitForMailProviderSlot } from "./provider-pacer";
-import { dropReceivedEventForCopy, oweReceivedEvent, publishOwedReceivedEvent } from "./received-event";
+import { receiveNewMessage, receiveWaitingMessage, startReceivedEvent, startWaitingReceivedEvents } from "./received-event";
 import { cleanupMailRuntimeHistory } from "./runtime-history-retention";
 import { downloadSourceInPieces } from "./source-pieces";
 import { reconcileMailStorageUsage } from "./storage-observability";
@@ -1316,15 +1317,10 @@ const finishEnvelopeProjection = async (
   // An incoming message whose first copy is in All Mail waits for its first copy in another folder:
   // automations act on that copy, as an All Mail copy carries Gmail's labels instead of keywords.
   // That copy receives the message once, so a later move or new label does not receive it again.
+  const arrivedCopy = { messageId: messageContentId, folderId: params.folderId, remoteRefId: remoteRef.id };
   const receivePendingMessage = async (): Promise<void> => {
-    await dropReceivedEventForCopy(params.db, {
-      messageId: messageContentId,
-      folderId: params.folderId,
-      remoteRefId: remoteRef.id,
-      captureWorkflowTriggers: params.captureWorkflowTriggers === true,
-    });
-    if (params.captureWorkflowTriggers && !params.textFollows)
-      await publishOwedReceivedEvent(params.db, messageContentId, { arrivedCopyId: remoteRef.id });
+    await receiveWaitingMessage(params.db, { ...arrivedCopy, arrives: params.captureWorkflowTriggers === true });
+    if (params.captureWorkflowTriggers && !params.textFollows) await startReceivedEvent(params.db, messageContentId);
   };
 
   const [existingConversation] = newlyInserted
@@ -1478,8 +1474,10 @@ const finishEnvelopeProjection = async (
     return messageContentId;
   }
   if (params.captureWorkflowTriggers && !isOutbound) {
-    await oweReceivedEvent(params.db, messageContentId, params.folderId);
-    if (!params.textFollows) await publishOwedReceivedEvent(params.db, messageContentId, { arrivedCopyId: remoteRef.id });
+    await receiveNewMessage(params.db, arrivedCopy);
+    // A new IMAP message without its text waits for it. Nothing else shows whether it is a copy.
+    if (!params.textFollows && (!newlyInserted || params.message.remoteRef.kind === "jmap"))
+      await startReceivedEvent(params.db, messageContentId);
   }
   return messageContentId;
 };
@@ -2748,6 +2746,8 @@ export const commitSyncBatch = async (params: {
     };
   });
   if (result.liveInvalidated) mailLive.wake();
+  // A message that left its folder before its text came starts its event now.
+  if (result.removed > 0 || params.uidValidityChanged) await startWaitingReceivedEvents(params.folder.mailbox_id);
   for (const messageId of result.withAttachments) {
     await enqueueAttachmentExtractionsForMessage(messageId).catch((error) => logAttachmentExtractionEnqueueFailure(messageId, error));
   }
@@ -3832,6 +3832,7 @@ const storeFirstTexts = async (params: {
             return waiting ? storeMessageText(tx, { messageId: candidate.id, mailboxId: params.mailboxId, text, tooLarge }) : null;
           });
           if (!result) continue;
+          if (result.received) await startWaitingReceivedEvents(params.mailboxId, result.canonicalMessageId ?? candidate.id);
           settled.add(candidate.id);
           if (tooLarge) texts.tooLarge.add(candidate.id);
           activity ||= result.activity;
@@ -5369,9 +5370,18 @@ export const enqueueBindingRediscovery = async (bindingId: string, allowCredenti
   await submitRediscoveryJob(bindingId, allowCredentialRevision);
 };
 
+/** How often Mail looks for events that an earlier release or a stopped process left waiting. */
+const RECEIVED_EVENT_CHECK_MS = 60_000;
+let receivedEventChecks: ReturnType<typeof startRuntimeInterval> | undefined;
+
 const mailRuntimeLifecycle = createRuntimeLifecycle({
   start: async () => {
     syncTasks.open();
+    receivedEventChecks = startRuntimeInterval({
+      run: () => startWaitingReceivedEvents(),
+      intervalMs: RECEIVED_EVENT_CHECK_MS,
+      onError: (error) => log.warn("Mail could not look for waiting events", { error }),
+    });
     folderLookStop = new AbortController();
     startFolderSyncActivityReport();
     await startSyncFolderJob();
@@ -5485,6 +5495,7 @@ const mailRuntimeLifecycle = createRuntimeLifecycle({
             mailSchedulerWorker = undefined;
           }),
         () => stopDraftProjectionRuntime(),
+        () => receivedEventChecks?.stop(),
         () =>
           stopRuntimeJobs(
             syncTasks,
