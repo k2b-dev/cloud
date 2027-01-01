@@ -1338,9 +1338,11 @@ identity-dependent features. `sticky` works independently.
 Options include `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
-=> { key, head: () => JSX, meta?, count?, action? }` (group heads of 36 px on a light ground with a line under them, as wide as the columns that show;
+=> { key, head: () => JSX, meta?, sums?, count?, action? }` (group heads of 36 px on a light ground with a line under them, as wide as the columns that show;
 `action` is one quiet text action after the head and figures, also on the phone; `groupsFold={false}` for groups that are
-only headings, such as days: no arrow, the name on the text edge, always open), `sort: { column,
+only headings, such as days: no arrow, the name on the text edge, always open;
+`sums: { receive: "€1,240.00", pay: () => <Text>…</Text> }` puts finished sums below the figures of the columns with these `id`s, where
+those columns show; `meta` shows only where no sum does, also on the phone; none below the first text column), `sort: { column,
 direction }` (the column sorted now: an arrow and darker words in its head,
 `aria-sort` on it), `phone(row) => { lines, avatar?, mark?, time?, marks?
 }` (on the phone each row becomes a two-line row instead: `time` top right,
@@ -2090,9 +2092,12 @@ For mutation outcomes follow [Changes](data.md#changes).
   Pass `options={[{ value: "book", label: "Book", icon: "ti ti-book" }]}`
   for a smaller set that keeps the application's exact values. A phone
   opens a sheet. Search, arrow keys and Enter work in either layout.
+  In a `Popover` the picker takes the place of the content, with an arrow
+  back, and no second window opens. Set nothing for it.
 - `ColorInput`: a colour as `#rrggbb`: `value`, `onChange`, `onCommit`,
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
+  In a `Popover` the picker behaves as that of `IconInput`.
   In a narrow inspector, `compact` puts a custom colour button after
   the presets and moves the code into its panel. Add `none` for an
   empty swatch that sends `""`. Use `custom={false}` to omit the button.
@@ -2211,13 +2216,17 @@ For mutation outcomes follow [Changes](data.md#changes).
   that label as a field of its own; inside a `Field` the field's label is
   its question. An option takes `meta` (a quiet line under its words, a
   string, or `{ icon?, strong, text? }` where people should notice what is
-  different) and `end` (`{ text, meta? }`: an amount people compare, at the
+  different), `end` (`{ text, meta? }`: an amount people compare, at the
   option's end, below the words in every option as soon as one has no
-  room; not with a `picture`). These hold text only, and
-  a row of `inline` chips shows none of them. An option with an `end`
-  or a stronger `meta` has the type `ChoiceDetailedOption`, which
-  `inline` refuses. Cards stand one per row
-  where two have no room for their amounts. `multiple` chooses several (boxes); `inline` shows
+  room; not with a `picture`) and `unavailable` (why this one option cannot
+  be chosen: dimmed, the reason under its words). These hold text only, and
+  a row of `inline` chips shows none of them. An option with an `end`,
+  an `unavailable` or a stronger `meta` has the type
+  `ChoiceDetailedOption`, which `inline` refuses. Cards stand one per row
+  where two have no room for their amounts. A chosen option that
+  becomes `unavailable` stays chosen: `onChange` is not called, with
+  `multiple` its arrays keep the value, and a form does not send it, so
+  read a missing entry as unchanged. `multiple` chooses several (boxes); `inline` shows
   a few short options as one row of 36 px chips to press, one or with
   `multiple` several, such as the days
   of a week, a chosen one in the accent (tint and edge): each option can give a `short` form

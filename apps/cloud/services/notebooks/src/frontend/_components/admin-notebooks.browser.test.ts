@@ -209,6 +209,8 @@ test("a notebook opens beside the list from its row, with its changes, access, w
     expect(await events.first().locator(".k2-row-l1").textContent()).toContain("Bearbeitet");
     expect(await events.first().locator(".k2-row-l2").textContent()).toContain("Ada Renz");
     expect(await events.first().locator("time[datetime]").count()).toBe(1);
+    // a change of the boxes' look names the kind of box
+    expect(await events.last().locator(".k2-row-l1").textContent()).toContain("Aussehen eines Kastens geändert · Rezept");
     expect(
       await events
         .first()

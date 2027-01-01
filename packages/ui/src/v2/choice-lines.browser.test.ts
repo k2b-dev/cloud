@@ -1,88 +1,14 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { resolve } from "node:path";
-import type { Browser, Locator, Page } from "playwright";
-import { shippedV2Sheet } from "../../scripts/v2-island-css";
-import { browserName, hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { expect, test } from "bun:test";
+import type { Locator, Page } from "playwright";
+import { browserName, hoverInPlace, settled } from "../../test/browser";
 import { paintedContrast } from "../../test/painted-contrast";
-import { bundleV2Entry } from "../../test/v2-bundle";
-import type {} from "../../test/v2-choice-lines.client";
 import type { Scene } from "../../test/v2-choice-lines.fixture";
+import { boxesOf, card, focused, kinds, type Option, option, state, useChoiceScenes, withScene } from "../../test/v2-choice-lines.harness";
 import type { ChoiceLine as Line } from "./choice-lines";
 
 // Options of a Choice with an end and a quiet line people should notice: as points, as boxes and as cards. Made on the server and hydrated, so every test starts from the picture a person sees first.
-const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
-const testCss = "html, body { margin: 0; } #root { padding: 16px; } .ti { display: inline-block; width: 1em; height: 1em; }";
-const kinds = ["points", "boxes", "cards"] as const;
-
-let browser: Browser;
-let client: string;
-let server: (scene: Scene) => { html: string; script: string };
-beforeAll(async () => {
-  const file = resolve(mkdtempSync(resolve(tmpdir(), "k2-choice-lines-")), "server.js");
-  await Bun.write(file, await bundleV2Entry("v2-choice-lines.server.tsx", "ssr"));
-  const [{ render }, bundled, launched] = await Promise.all([
-    import(file) as Promise<{ render: (scene: Scene) => { html: string; script: string } }>,
-    bundleV2Entry("v2-choice-lines.client.tsx", "dom"),
-    launchBrowser(),
-  ]);
-  [server, client, browser] = [render, bundled, launched];
-}, launchHookMs);
-afterAll(async () => {
-  await browser?.close();
-});
-
-/** `drawn`: the server sent nothing, so the browser draws the scene. */
-type Options = { width?: number; dark?: boolean; touch?: boolean; scale?: number; drawn?: boolean };
-const boxesOf = (page: Page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll('[data-k2-part="Choice"] label, [data-k2-part="Choice"] label *')].map((part) =>
-      JSON.stringify(part.getBoundingClientRect()),
-    ),
-  );
-const withScene = async (scene: Scene, run: (page: Page) => Promise<void>, options: Options = {}) => {
-  const { width = 640, dark = false, touch = false, scale = 1, drawn = false } = options;
-  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch, deviceScaleFactor: scale });
-  page.setDefaultTimeout(3000);
-  const errors = pageErrors(page);
-  try {
-    const { html, script } = server(scene);
-    await page.setContent(
-      `<!doctype html><html lang="${scene.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"${dark ? ' data-theme="dark"' : ""}><div id="root">${drawn ? "" : html}</div></body></html>`,
-    );
-    await settled(page);
-    const first = await boxesOf(page);
-    await page.evaluate((scene) => {
-      window.__k2ChoiceScene = scene;
-    }, scene);
-    await page.addScriptTag({ content: client });
-    await page.waitForFunction(() => window.__k2Live === true);
-    await settled(page);
-    // nothing jumps when the page becomes live
-    if (!drawn) expect(await boxesOf(page)).toEqual(first);
-    await run(page);
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-};
-type Option = NonNullable<Parameters<Window["__choice"]["update"]>[0]>[number];
-const option = (page: Page, value: string) => page.locator(`input[value="${value}"]`);
-const card = (page: Page, value: string) => page.locator("label", { has: option(page, value) });
-/** What the form sends now, what `onChange` was called with, and which options show as chosen. */
-const state = async (page: Page) => {
-  await settled(page);
-  return page.evaluate(() => ({
-    sent: new FormData(document.querySelector("form")!).getAll("invoice"),
-    calls: window.__choice.calls,
-    shown: [...document.querySelectorAll("label")]
-      .filter((label) => label.querySelector(".k2-mark [data-checked], .k2-chip[data-pressed]"))
-      .map((label) => label.querySelector("input")!.value),
-  }));
-};
-const focused = (page: Page) =>
-  page.evaluate(() => (document.activeElement instanceof HTMLInputElement ? document.activeElement.value : document.activeElement?.role));
+// What a locked option does to marks, focus and the form stands in choice-locked.browser.test.ts.
+useChoiceScenes();
 
 for (const kind of kinds) {
   test(`${kind}: the ends stand beside the words in every option or below them in every option, at every width`, () =>
@@ -149,17 +75,19 @@ for (const kind of kinds) {
 
   test(`${kind}: a finger has 44 px for every option and chooses with a tap anywhere on it`, () =>
     withScene(
-      { kind, lang: "de", value: [] },
+      { kind, lang: "de", value: [], locked: ["d"] },
       async (page) => {
         expect(await page.locator("label").evaluateAll((all) => all.every((one) => one.getBoundingClientRect().height >= 44))).toBe(true);
+        await card(page, "d").locator(".k2-choice-reason").tap({ force: true });
+        expect(await state(page)).toEqual({ sent: [], calls: [], shown: [] });
         await card(page, "c").locator(".k2-choice-end").tap();
         expect((await state(page)).sent).toEqual(["c"]);
       },
       { width: 390, touch: true },
     ));
 
-  test(`${kind}: a screen reader hears the words as the name, and the end, the line, the error once each`, () =>
-    withScene({ kind, lang: "en", error: "Choose an open invoice." }, async (page) => {
+  test(`${kind}: a screen reader hears the words as the name, and the end, the line, the reason, the error once each`, () =>
+    withScene({ kind, lang: "en", locked: ["d"], error: "Choose an open invoice." }, async (page) => {
       const heard = (value: string) =>
         option(page, value).evaluate((input) => ({
           name: input.getAttribute("aria-label"),
@@ -176,7 +104,13 @@ for (const kind of kinds) {
       });
       expect(await heard("d")).toEqual({
         name: "Invoice 2026-130",
-        about: ["−€44.00", "1 article", "14 Linden Road, 12345 Sampletown", "Choose an open invoice."],
+        about: [
+          "−€44.00",
+          "1 article",
+          "14 Linden Road, 12345 Sampletown",
+          "Created outside the application. Nothing can be added to it, not even by an administrator.",
+          "Choose an open invoice.",
+        ],
       });
       // what measures the room is no text of the page
       expect(await page.getByText("€1,234.50", { exact: false }).count()).toBe(1);
@@ -272,9 +206,9 @@ for (const kind of kinds) {
     ["de", "10.064,90 € → 10.084,90 €"],
     ["de", "12 €"],
   ] as const)
-    test(`${kind}: the words and the quiet line keep whole words with ${amount}, at every width`, () =>
+    test(`${kind}: the words, the quiet line and the reason keep whole words with ${amount}, at every width`, () =>
       withScene(
-        { kind, lang, options: "amounts" },
+        { kind, lang, options: "amounts", locked: ["b", "c", "d"] },
         async (page) => {
           const found = await page.evaluate((amount) => {
             const root = document.getElementById("root")!;
@@ -292,6 +226,8 @@ for (const kind of kinds) {
                 picture: undefined,
                 end: { text: amount },
                 meta: metas[index],
+                // one long word alone is a reason too
+                unavailable: one.value === "c" ? "Zahlungsverkehrsabkommen" : one.unavailable,
               })),
             );
             const range = document.createRange();
@@ -310,11 +246,16 @@ for (const kind of kinds) {
             };
             for (let width = 260; width <= 760; width += 4) {
               root.style.width = `${width}px`;
+              for (const reason of document.querySelectorAll(".k2-choice-reason")) {
+                const above = [...reason.parentElement!.children].filter((part) => part !== reason);
+                const top = reason.getBoundingClientRect().top;
+                if (above.some((part) => part.getBoundingClientRect().bottom > top + 0.1)) wrong.push(`${width} reason not below`);
+              }
               for (const line of document.querySelectorAll(".k2-choice-meta > .k2-choice-line:not([data-other])")) {
                 const sign = line.querySelector(".k2-icon") ? 18 : 0;
                 torn(line, line.closest(".k2-choice-copy, .k2-tile-button-copy")!.clientWidth - sign, width);
               }
-              for (const part of document.querySelectorAll(".k2-choice-text, .k2-tile-button-title")) {
+              for (const part of document.querySelectorAll(".k2-choice-reason, .k2-choice-text, .k2-tile-button-title")) {
                 torn(part, Number.POSITIVE_INFINITY, width);
                 range.selectNodeContents(part);
                 if (lines() > 6) wrong.push(`${width} ${lines()} lines`);
@@ -332,7 +273,7 @@ for (const kind of kinds) {
       `${kind}: Chromium hands each line to a screen reader as its words, ${drawn ? "drawn in the browser" : "from the server"}`,
       () =>
         withScene(
-          { kind, lang: "en" },
+          { kind, lang: "en", locked: ["d"] },
           async (page) => {
             const cdp = await page.context().newCDPSession(page);
             const { nodes } = await cdp.send("Accessibility.getFullAXTree");
@@ -344,7 +285,7 @@ for (const kind of kinds) {
               `€64.90 → €84.90 2 → 3 articles 14 Linden Road, 12345 Sampletown ${hint}`,
               `€1,234.50 → €1,254.50 12 → 13 articles Different address: 3 Harbour Street, 54321 Exampleton ${hint}`,
               `€12 → €32 1 → 2 articles Pickup ${hint}`,
-              `−€44.00 1 article 14 Linden Road, 12345 Sampletown ${hint}`,
+              `−€44.00 1 article 14 Linden Road, 12345 Sampletown Created outside the application. Nothing can be added to it, not even by an administrator. ${hint}`,
             ]);
           },
           { drawn },
@@ -358,92 +299,152 @@ for (const kind of [...kinds, "chips", "several"] as const)
     ["the page holds the value", {}],
     ["the choice holds the value", { own: true }],
     ["the page answers later or refuses", { late: true }],
-  ] as const)
+    // without a lock the walk uses only what a choice knew before it had one
+    ["the page holds the value and locks options", { locks: true }],
+    ["the choice holds the value and the page locks options", { locks: true, own: true }],
+    ["the page answers later, refuses or locks", { locks: true, late: true }],
+    ["the page answers later, refuses or locks in place", { locks: true, late: true, kept: true }],
+  ] as const) {
+    const {
+      locks = false,
+      own = false,
+      late = false,
+      kept = false,
+    }: { locks?: boolean; own?: boolean; late?: boolean; kept?: boolean } = how;
+    // a chip cannot be locked alone
+    if (locks && (kind === "chips" || kind === "several")) continue;
     test(`${kind}: the form sends what shows as chosen after every step of a long walk, ${holder}`, () =>
-      withScene({ kind, lang: "en", value: ["a"], required: true, ...how }, async (page) => {
+      withScene({ kind, lang: "en", options: "plain", value: ["a"], required: true, own, late, kept }, async (page) => {
         const wrong = await page.evaluate(
-          ({ several, own, late }) => {
-            let waiting = false;
+          async ({ several, locks, own, late, kept }) => {
+            /** What a person pressed since the page answered last. */
+            let pressed: string[] = [];
             let seed = 7026;
             const random = (below: number) => {
               seed = (seed * 48271) % 2147483647;
               return seed % below;
             };
             const values = ["a", "b", "c", "d", "e"];
-            const some = (from: string[]) => from.filter(() => random(4) < 2);
+            const some = (from: string[], of = 4) => from.filter(() => random(of) < 2);
             const inputs = () => [...document.querySelectorAll<HTMLInputElement>("label input")];
             const chosen = (from: string[]) => (several ? some(from) : [from[random(from.length)]!]);
             // new objects each time, as a page makes them that builds its options from its data, or some or all of them kept
             const known = new Map<string, Option>();
+            const make = (value: string, end: boolean, lock: boolean) => {
+              const option = {
+                value,
+                label: `Invoice ${value}`,
+                ...(end ? { end: { text: "12 €" } } : {}),
+                ...(lock && !kept ? { unavailable: "Closed" } : {}),
+              };
+              known.set(value, kept ? window.__choice.kept(option) : option);
+              return known.get(value)!;
+            };
             const list = () => {
               const next = some(values);
               if (!next.length) next.push(values[random(5)]!);
               if (random(3) === 0) next.reverse();
               const ends = random(2) === 0;
-              const kept = random(3);
+              const again = random(3);
               return next.map((value) => {
                 const before = known.get(value);
-                if (before && random(2) < kept) return before;
-                const option = { value, label: `Invoice ${value}`, ...(ends ? { end: { text: "12 €" } } : {}) };
-                known.set(value, option);
-                return option;
+                return before && random(2) < again ? before : make(value, ends, locks && random(4) === 0);
               });
             };
+            let shownNow: Option[] = ["a", "b", "c", "d"].map((value) => make(value, false, false));
+            const update = (next?: Option[], value?: string[], inPlace?: string[]) => {
+              if (next) shownNow = next;
+              window.__choice.update(next, value, inPlace);
+            };
+            update(shownNow);
+            /** Locks these options and opens the others: in place, or with new objects for all or for those that change. */
+            const lock = (locked: string[]) => {
+              if (kept) return update(undefined, undefined, locked);
+              const all = random(2) === 0;
+              update(
+                shownNow.map((option) => {
+                  const now = locked.includes(option.value);
+                  return all || now !== (option.unavailable !== undefined) ? make(option.value, option.end !== undefined, now) : option;
+                }),
+              );
+            };
+            const lockedNow = () => shownNow.filter((option) => option.unavailable !== undefined).map((option) => option.value);
             const steps = {
               press: () => {
-                const all = inputs();
-                const input = all[random(all.length)]!;
-                input.click();
-                waiting ||= late;
-                return input.value;
+                const open = inputs().filter((one) => !one.disabled);
+                const input = open[random(open.length || 1)];
+                input?.click();
+                if (late && input) pressed.push(input.value);
+                return input?.value;
               },
               value: () => {
                 if (own) return;
                 const next = chosen(inputs().map((one) => one.value));
-                window.__choice.update(undefined, next);
+                update(undefined, next);
                 return next;
               },
               options: () => {
                 const next = list();
-                window.__choice.update(next);
+                update(next);
                 return next.map((one) => one.value);
               },
-              // a new list and a new value in one update
+              // a new list and a new value in one update, with `kept` new locks too
               both: () => {
                 const next = list();
                 const value = own ? undefined : chosen(next.map((one) => one.value));
-                window.__choice.update(next, value);
-                return `${next.map((one) => one.value)} with ${value}`;
+                update(next, value, kept ? some(values, 6) : undefined);
+                return `${next.map((one) => one.value)} with ${value}, locked ${lockedNow()}`;
               },
+              lock: () => {
+                const checked = inputs().filter((one) => one.checked);
+                const next = random(2) ? checked.map((one) => one.value) : some(values);
+                lock(next);
+                return next;
+              },
+              unlock: () => lock([]),
               answer: () => {
-                const refuses = random(3) === 0;
-                window.__choice.answer(refuses);
-                waiting = false;
-                return refuses ? "no" : "yes";
+                // the page keeps its value and locks what was pressed: one point, or each of the boxes
+                const refused = several ? pressed : pressed.slice(-1);
+                const here = shownNow.map((option) => option.value);
+                const how = random(3);
+                const byLock = locks && how === 2 && refused.length > 0 && refused.every((value) => here.includes(value));
+                if (byLock) lock([...lockedNow(), ...refused]);
+                window.__choice.answer(byLock ? "silent" : how === 0);
+                pressed = [];
+                return byLock ? `locks ${refused}` : how === 0 ? "no" : "yes";
+              },
+              reset: async () => {
+                document.querySelector("form")!.reset();
+                // the choice puts the page's value back in a task of its own
+                await new Promise((done) => setTimeout(done));
               },
             };
-            const names = ["press", "press", "press", "value", "options", "both", "both", late ? "answer" : "both"] as const;
+            const names: (keyof typeof steps)[] = ["press", "press", "press", "value", "options", "both", "both", late ? "answer" : "both"];
+            if (locks) names.push("lock", "lock", "unlock");
+            if (late) names.push("answer");
+            names.push("reset");
             const path: string[] = [];
             for (let step = 0; step < 300; step++) {
               const name = names[random(names.length)]!;
-              path.push(`${name} ${steps[name]() ?? ""}`);
+              path.push(`${name} ${(await steps[name]()) ?? ""}`);
               // until the page has answered, the browser shows the form what the person pressed last
-              if (waiting) continue;
+              if (pressed.length) continue;
               const all = inputs();
               const form = document.querySelector("form")!;
               const list = (some: HTMLInputElement[]) => some.map((one) => one.value).join();
               const shown = all.filter((one) => one.closest("label")!.querySelector(".k2-mark [data-checked], .k2-chip[data-pressed]"));
-              // an option that shows as chosen answers a required choice
+              // an option that shows as chosen answers a required choice, and a locked one is the only one that is not sent
               const found = `holds ${list(all.filter((one) => one.checked))} sends ${new FormData(form).getAll("invoice")} ${!shown.length || form.checkValidity()}`;
-              if (found !== `holds ${list(shown)} sends ${list(shown)} true`)
+              if (found !== `holds ${list(shown)} sends ${list(shown.filter((one) => !one.disabled))} true`)
                 return `step ${step}, ${path.slice(-6).join("; ")}: shows ${list(shown)} ${found}`;
             }
             return "";
           },
-          { several: kind === "boxes" || kind === "several", own: "own" in how, late: "late" in how },
+          { several: kind === "boxes" || kind === "several", locks, own, late, kept },
         );
         expect(wrong).toBe("");
       }));
+  }
 
 for (const kind of [...kinds, "chips", "several"] as const)
   for (const options of ["plain", "invoices"] as const)
@@ -501,7 +502,7 @@ for (const lang of ["de", "en"] as const)
   ] as const)
     test(`cards keep an amount of five digits on one line at every width of a wide window, ${options} ${lang}`, () =>
       withScene(
-        { kind: "cards", lang, options },
+        { kind: "cards", lang, options, locked: ["c"] },
         async (page) => {
           const found = await page.evaluate(() => {
             const root = document.getElementById("root")!;
@@ -539,7 +540,7 @@ for (const lang of ["de", "en"] as const)
 
 test("cards in a dialog of the usual width on a wide screen keep amounts whole, and nothing moves when a person chooses", () =>
   withScene(
-    { kind: "cards", lang: "de", options: "amounts", dialog: "usual" },
+    { kind: "cards", lang: "de", options: "amounts", locked: ["c"], dialog: "usual" },
     async (page) => {
       const before = await boxesOf(page);
       const tall = await page
@@ -555,14 +556,21 @@ test("cards in a dialog of the usual width on a wide screen keep amounts whole, 
   ));
 
 for (const dark of [false, true])
-  test(`words, lines and ends keep 4.5 : 1 in ${dark ? "dark" : "light"} mode, on a chosen card too`, () =>
+  test(`words, lines, ends and reasons keep 4.5 : 1 in ${dark ? "dark" : "light"} mode, on a chosen and locked card too`, () =>
     withScene(
-      { kind: "cards", lang: "en", value: ["b"] },
+      { kind: "cards", lang: "en", value: ["b"], locked: ["b", "d"] },
       async (page) => {
-        const parts = [".k2-tile-button-title", ".k2-choice-end", ".k2-choice-end-meta", ".k2-choice-meta", ".k2-choice-strong"];
+        const parts = [
+          ".k2-tile-button-title",
+          ".k2-choice-end",
+          ".k2-choice-end-meta",
+          ".k2-choice-meta",
+          ".k2-choice-strong",
+          ".k2-choice-reason",
+        ];
         const samples = ["a", "b", "d"].flatMap((value) =>
           parts
-            .filter((part) => value === "b" || part !== ".k2-choice-strong")
+            .filter((part) => !(value === "a" && part === ".k2-choice-reason") && !(value !== "b" && part === ".k2-choice-strong"))
             .map((part) => ({
               name: `${value} ${part}`,
               selector: `label:has(input[value="${value}"]) ${part}`,
@@ -632,12 +640,14 @@ for (const scale of [1, 2]) {
       { width: 1200, scale },
     ));
 
-  test(`the frame of a chosen card is whole while it has the focus, at ${scale * 100} %`, () =>
+  test(`the frame of a chosen card is whole while it has the focus and when it is locked, at ${scale * 100} %`, () =>
     withScene(
       scene,
       async (page) => {
         await option(page, "a").focus();
         await page.keyboard.press("ArrowDown");
+        expect(await sides(page, card(page, "b"), scale)).toEqual(whole);
+        await page.evaluate(() => window.__choice.lock(["b"]));
         expect(await sides(page, card(page, "b"), scale)).toEqual(whole);
       },
       { width: 1200, scale },

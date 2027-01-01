@@ -26,10 +26,8 @@ import { useRating } from "./behavior/controls";
 import { useFilePick } from "./behavior/files";
 import { useListbox } from "./behavior/lists";
 import { colorCode, useColor, useRange } from "./behavior/pickers";
-import { usePopover } from "./behavior/popover";
 import { isModifier } from "./behavior/presses";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
-import { useTip } from "./behavior/tip";
 import { ActionButton, Button } from "./button";
 
 export type { ChoiceEnd, ChoiceLine } from "./choice-lines";
@@ -40,9 +38,9 @@ import { Ends } from "./ends";
 import type { LookupFace, LookupItem } from "./list-query";
 import type { LookupLoad, LookupResolve } from "./lookup-search";
 import { Avatar, custom, Icon, Mark, type MarkProps } from "./marks";
-import { PageLayer } from "./page-layer";
 import { type DataColor, dataColorOf } from "./palette";
 import { useDataColorNames } from "./palette-names";
+import { labelWords, usePickerPanel } from "./picker-panel";
 import { useRevealMessages } from "./reveal-messages";
 import { safeProps } from "./safe-props";
 import { SelectSearch } from "./select-search";
@@ -1890,6 +1888,8 @@ const NO_COLOUR = "none";
 const BASE_COLOUR = "#000000";
 /** A swatch of a `ColorInput`: its colour, its tone of the data palette, and its name, if it has one. */
 type Swatch = { value: string; palette: DataColor | undefined; label: string | undefined };
+/** A named swatch shows its name in the page's one tip, which never keeps an Escape from the panel around it. */
+const swatchTip = (swatch: Swatch) => (swatch.label ? tipText() : undefined);
 
 /**
  * The swatches of a colour that may be none: "no colour" first, then the colours, one row with one Tab stop; the arrows
@@ -1900,8 +1900,6 @@ const SwatchChoice = (props: {
   /** The colour now, "" for none. */
   chosen: string;
   onPick: (value: string) => void;
-  /** Shows a named swatch's name as the picker's tip. */
-  bindTip: (item: HTMLElement, swatch: Swatch) => void;
   disabled?: boolean;
   labelledby?: string;
   label?: string;
@@ -1963,7 +1961,7 @@ const SwatchChoice = (props: {
             data-k2-data={swatch.palette}
             aria-label={swatch.label ?? t().color({ value: swatch.value })}
             style={{ "--color-picker-color": swatch.value }}
-            ref={(item: HTMLElement) => props.bindTip(item, swatch)}
+            data-k2-tip={swatchTip(swatch)}
           />
         )}
       </For>
@@ -1986,7 +1984,6 @@ export const ColorInput = (incoming: ColorInputProps) => {
   field?.group();
   const t = useControlMessages();
   const colorNames = useDataColorNames();
-  const picker = usePopover(() => ({}));
   // the code beside the swatch describes it: the swatch is named for its deed and says which colour it holds
   const code = field?.control ?? createUniqueId();
   // the colour now: the caller's while it holds it, else the picker's own; with `none`, "" is no colour, a state of this
@@ -2075,10 +2072,6 @@ export const ColorInput = (incoming: ColorInputProps) => {
       return { value, palette, label: typeof swatch === "string" ? palette && colorNames(palette) : swatch.label };
     }),
   );
-  // one tip for all swatches: each says its name in its own label, so the tip only shows it
-  const [tipText, setTipText] = createSignal<string>();
-  const tip = useTip(() => ({ onPayloadChange: (payload: unknown) => typeof payload === "string" && setTipText(payload) }), "visual");
-  const bindTip = (item: HTMLElement, swatch: Swatch) => swatch.label && onCleanup(tip.bindTrigger(item, swatch.label));
   // Keep the same code field and keyboard behaviour in the row and on the compact picker's panel.
   const Code = () => (
     <span class="k2-input" data-disabled={props.disabled ? "" : undefined}>
@@ -2120,6 +2113,33 @@ export const ColorInput = (incoming: ColorInputProps) => {
       </Show>
     </span>
   );
+  const picker = usePickerPanel({
+    name: () => labelWords(field?.label) || props.label || t().customColor,
+    class: "k2-color-pop",
+    content: () => (
+      // it may stand outside the root, where nothing else gives the thumbs their colour
+      <div
+        class="k2-color-parts"
+        data-disabled={props.disabled ? "" : undefined}
+        style={{ "--color-picker-color": chosen() || BASE_COLOUR }}
+      >
+        <color.Area class="k2-color-area">
+          <color.AreaThumb class="k2-color-thumb" aria-label={t().colorArea} valueText={(attrs) => t().areaValue(areaPercents(attrs))} />
+        </color.Area>
+        <color.Slider class="k2-color-hue" channel="hue">
+          <color.SliderThumb
+            class="k2-color-thumb"
+            channel="hue"
+            aria-label={t().hue}
+            valueText={(attrs) => t().hueValue({ degrees: Math.round(Number(attrs["aria-valuenow"] ?? 0)) })}
+          />
+        </color.Slider>
+        <Show when={props.compact}>
+          <Code />
+        </Show>
+      </div>
+    ),
+  });
   return (
     <color.Root
       ref={(root: HTMLElement) => {
@@ -2161,7 +2181,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
                     value={swatch.value}
                     data-k2-data={swatch.palette}
                     aria-label={swatch.label ?? t().color({ value: swatch.value })}
-                    ref={(item: HTMLElement) => bindTip(item, swatch)}
+                    data-k2-tip={swatchTip(swatch)}
                   />
                 )}
               </For>
@@ -2172,17 +2192,11 @@ export const ColorInput = (incoming: ColorInputProps) => {
             swatches={swatches()}
             chosen={chosen()}
             onPick={pick}
-            bindTip={bindTip}
             disabled={props.disabled}
             labelledby={named() ? field?.label : undefined}
             label={named() ? undefined : (props.label ?? t().colorCode)}
           />
         </Show>
-        <PageLayer from={() => element}>
-          <tip.Popup class="k2-tip" data-k2-part="Popover" side="top" sideOffset={6} collisionPadding={8} aria-hidden="true">
-            {tipText()}
-          </tip.Popup>
-        </PageLayer>
       </Show>
       <Show when={props.custom !== false}>
         <Show when={props.compact}>
@@ -2199,22 +2213,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
             <Icon name="color-picker" />
           </picker.Trigger>
         </Show>
-        <picker.Popup class="k2-pop k2-color-pop" data-k2-part="Popover" side="bottom" align="start" sideOffset={4} collisionPadding={8}>
-          <color.Area class="k2-color-area">
-            <color.AreaThumb class="k2-color-thumb" aria-label={t().colorArea} valueText={(attrs) => t().areaValue(areaPercents(attrs))} />
-          </color.Area>
-          <color.Slider class="k2-color-hue" channel="hue">
-            <color.SliderThumb
-              class="k2-color-thumb"
-              channel="hue"
-              aria-label={t().hue}
-              valueText={(attrs) => t().hueValue({ degrees: Math.round(Number(attrs["aria-valuenow"] ?? 0)) })}
-            />
-          </color.Slider>
-          <Show when={props.compact}>
-            <Code />
-          </Show>
-        </picker.Popup>
+        <picker.Panel />
       </Show>
       <color.HiddenInput />
       <Show when={none() && formName()}>{(name) => <input type="hidden" name={name()} value="" disabled={props.disabled} />}</Show>
@@ -2476,6 +2475,7 @@ export type ChoiceOption =
       picture?: JSX.Element;
       // an option that holds more is a ChoiceDetailedOption
       end?: never;
+      unavailable?: never;
     };
 
 export type ChoiceProps = {
@@ -2485,7 +2485,7 @@ export type ChoiceProps = {
   name: string;
   /**
    * The few options, all visible: words, a value with its words (and a `person` whose face leads them), or, without
-   * `inline`, a `ChoiceDetailedOption` with an amount or stronger words.
+   * `inline`, a `ChoiceDetailedOption` with an amount, a reason or stronger words.
    */
   options: readonly ChoiceOption[];
   /**
@@ -2532,8 +2532,8 @@ export type ChoiceProps = {
 );
 
 /**
- * An option that shows more than its words and one quiet line: what people compare, or what they should notice. As
- * points, as boxes and as `cards`; a row of `inline` chips has no room for it.
+ * An option that shows more than its words and one quiet line: what people compare, what they should notice, or why they
+ * cannot choose it. As points, as boxes and as `cards`; a row of `inline` chips has no room for it.
  */
 export type ChoiceDetailedOption = {
   /** What the form sends and `onChange` gets. */
@@ -2551,6 +2551,12 @@ export type ChoiceDetailedOption = {
   meta?: ChoiceLine;
   /** The other line `meta` can show: the option keeps the height of the longer one. Only the line shown is heard. */
   reserve?: ChoiceLine;
+  /**
+   * It cannot be chosen, and this says why, such as "Created outside this app": it stays in the list, dimmed, with the
+   * reason under its words. No form sends it, also while it is the chosen one, which it stays until a person chooses
+   * another one or the page changes `value`.
+   */
+  unavailable?: string;
 } & (
   | {
       /**
@@ -2613,6 +2619,7 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
   const ends = createMemo(() => !inline() && options().some((option) => option.end !== undefined));
   /** The options hold more than their words, so each needs its own room. */
   const lines = () => !inline() && options().some((option) => detailed(option) || (!cards() && !!option.meta));
+  const locked = (option: ChoiceDetailedOption) => option.unavailable !== undefined;
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
   const initial = untrack(given);
@@ -2646,6 +2653,21 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
       { defer: true },
     ),
   );
+  /** The chosen option is locked. It answers a required choice, as a chosen point that is disabled does in a browser. */
+  const answered = () => options().some((option) => locked(option) && chosen().includes(option.value));
+  /** The box that says "choose at least one": the first one a person can choose. */
+  const asks = () => options().findIndex((option) => !locked(option));
+  /** Each point says its place among all options, because the browser counts only the points of its group. */
+  const counted = () => !props.multiple && options().some(locked);
+  /**
+   * Runs when a point comes in locked. It is no part of the browser's group, which therefore does not follow its mark:
+   * if it is the chosen one, no other point keeps a mark, and if it was the one just pressed, the chosen one gets the
+   * mark back. Otherwise the marks stay: a person may have pressed one, and the page has not answered yet.
+   */
+  const settleMarks = () => {
+    const open = [...(group?.querySelectorAll<HTMLInputElement>("input.k2-mark-input[name]") ?? [])];
+    if (answered() || !open.some((input) => input.checked)) for (const input of open) input.checked = chosen().includes(input.value);
+  };
   const onReset = (event: Event) => {
     if (!(event.target instanceof HTMLFormElement) || !group || !event.target.contains(group)) return;
     setOwn(initial);
@@ -2672,11 +2694,14 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
         const lineId = createUniqueId();
         /** Its name is its words alone: what stands with them describes it. */
         const described = () => cards() || detailed(option) || (!inline() && !!option.meta);
-        const box = (id: string) => (
+        // A locked option has no `name`, which decides once, when its input is drawn, that it stands outside the browser's
+        // group of points: the Tab key enters a group only at its chosen point, and a locked one takes no focus.
+        const box = (id: string, shut = false) => (
+          // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the place and the number go to radio points only
           <input
             class="k2-mark-input"
             type={props.multiple ? "checkbox" : "radio"}
-            name={props.name}
+            name={shut ? undefined : props.name}
             value={option.value}
             checked={on()}
             aria-invalid={field?.invalid ? "true" : undefined}
@@ -2684,18 +2709,27 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
             aria-describedby={[...(described() ? lineIds(option, id) : []), field?.described].filter(Boolean).join(" ") || undefined}
             // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
             // so the form asks for one, and no box sounds mandatory on its own
-            required={(field?.required && !props.multiple) || undefined}
+            required={(field?.required && !props.multiple && !answered()) || undefined}
+            aria-posinset={counted() ? index() + 1 : undefined}
+            aria-setsize={counted() ? options().length : undefined}
             ref={(input: HTMLInputElement) => {
               input.defaultChecked = initial.includes(option.value);
+              if (shut && !props.multiple) onMount(settleMarks);
               // the box that is first now: options that change their order hand the sentence on
               if (props.multiple)
                 createRenderEffect(() =>
-                  input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
+                  input.setCustomValidity(index() === asks() && field?.required && chosen().length === 0 ? t().chooseOne : ""),
                 );
             }}
-            disabled={props.disabled}
+            disabled={shut || props.disabled}
             onChange={(event) => choose(option.value, event.currentTarget.checked)}
           />
+        );
+        /** A new input when the lock changes, as a new option object brings one: it starts as the page holds it. */
+        const input = (id: string) => (
+          <Show when={locked(option)} fallback={box(id)}>
+            {box(id, true)}
+          </Show>
         );
         if (cards()) {
           const { mark, picture } = option;
@@ -2708,19 +2742,20 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
             },
             reserve: typeof option.reserve === "string" ? option.reserve : undefined,
             get disabled() {
-              return props.disabled;
+              return locked(option) || props.disabled;
             },
           };
           return (
             <TileOption
               checked={on()}
               content={content}
+              unavailable={locked(option)}
               lines={(id) => (
                 <Show when={detailed(option)}>
                   <ChoiceLines option={option} id={id} />
                 </Show>
               )}
-              input={box}
+              input={input}
             />
           );
         }
@@ -2729,9 +2764,13 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
             when={inline()}
             fallback={
               // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
-              <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
+              <label
+                class="k2-choice"
+                data-disabled={locked(option) || props.disabled ? "" : undefined}
+                data-unavailable={locked(option) ? "" : undefined}
+              >
                 <ChoiceMark checked={on()} checkbox={props.multiple}>
-                  {box(lineId)}
+                  {input(lineId)}
                 </ChoiceMark>
                 <Show when={option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
                 <Show when={described()} fallback={<span class="k2-choice-text">{option.label}</span>}>

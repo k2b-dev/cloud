@@ -76,7 +76,8 @@ const loadDetail = async (
         avatarHash: event.actor.avatarHash,
       } satisfies AdminNotebookPrincipal,
       action: event.action,
-      noteTitle: event.note?.title ?? null,
+      // A change of a box names its kind, as another one names its note.
+      subject: event.note?.title ?? (typeof event.metadata.word === "string" ? event.metadata.word : null),
       at: event.lastOccurredAt,
     })),
   };

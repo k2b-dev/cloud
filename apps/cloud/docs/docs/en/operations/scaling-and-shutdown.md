@@ -127,11 +127,12 @@ bun --no-env-file scripts/scale-acceptance.ts
 
 ## Upgrade Skill publication
 
-Core 0.68 introduces registry-based catalog retention. Upgrade Core first to
-reduce catalog writes immediately. Third-party applications may also update
-`@k2b/cloud` before the operator upgrades Core: their publishers automatically
-keep the legacy once-per-minute timestamp renewals while the retention column
-is absent. This prevents old Core from deleting healthy catalogs after six
+Core 0.68 introduces registry-based catalog retention. Update Core first, as
+for every release
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release));
+this also reduces catalog writes immediately. A publisher that meets a Core
+without the retention column keeps the legacy once-per-minute timestamp
+renewals. This prevents old Core from deleting healthy catalogs after six
 minutes.
 
 Each renewal checks for the new column. Once Core's schema upgrade adds it,
