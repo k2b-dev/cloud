@@ -28729,3 +28729,26 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The bars of an application that still uses the release 0.102.0: its markup and its script, which measures
+   `--k2-selbar-button`, meet this sheet of Core until the application is updated, so this block can go once none does. */
+.k2-ui .k2-unsaved-text:has(> b) {
+  display: block;
+}
+.k2-ui .k2-unsaved[data-failed] > .k2-unsaved-text:has(> .k2-unsaved-why) {
+  flex: 1 0 calc(100% - 36px);
+}
+.k2-ui .k2-unsaved-text:has(> .k2-unsaved-why) > :is(b, .k2-unsaved-more) {
+  display: none;
+}
+.k2-ui .k2-unsaved-text > .k2-unsaved-why {
+  display: block;
+  contain: none;
+  white-space: normal;
+}
+.k2-ui .k2-selbar:has(> .k2-selbar-clear) {
+  --k2-selbar-button: var(--k2-bars-control);
+}
+.k2-ui .k2-selbar-clear .k2-btn > .k2-btn-label {
+  display: none;
+}

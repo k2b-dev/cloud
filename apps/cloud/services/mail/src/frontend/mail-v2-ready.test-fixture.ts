@@ -4,7 +4,7 @@ import type { Browser, Page } from "playwright";
 import { pageErrors, waitInPage } from "../../../../../../packages/ui/test/browser";
 import type { MailV2Server } from "./mail-v2.browser-server";
 
-export const mailV2Page = async (browser: Browser, server: MailV2Server, options?: Parameters<Browser["newPage"]>[0]) => {
+export const mailV2Page = async (browser: Pick<Browser, "newPage">, server: MailV2Server, options?: Parameters<Browser["newPage"]>[0]) => {
   const page = await browser.newPage(options);
   const origin = new URL(server.url).origin;
   // Chromium cancels in-flight module requests on network changes (the captured failure was ERR_NETWORK_CHANGED).

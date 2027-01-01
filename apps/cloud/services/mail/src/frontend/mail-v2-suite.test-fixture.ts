@@ -28,8 +28,14 @@ export const mailV2Suite = () => {
     width = 1440,
     height = width < 1024 ? 844 : 900,
     setup?: (page: Page) => Promise<void>,
+    /** Opens a second tab of the same browser instead, which shares what this one keeps on the device. */
+    beside?: Page,
   ): Promise<Page> => {
-    const page = await mailV2Page(browser, server, { viewport: { width, height } });
+    const tab = async () => {
+      const [opened] = await Promise.all([beside!.waitForEvent("popup"), beside!.evaluate(() => void window.open("about:blank"))]);
+      return opened;
+    };
+    const page = await mailV2Page(beside ? { newPage: tab } : browser, server, { viewport: { width, height } });
     errorsOf.set(page, pageErrors(page));
     await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
     await setup?.(page);

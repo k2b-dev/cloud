@@ -598,14 +598,7 @@ an array of `{ principal, permission }` entries. A principal is
 `{ type: "group", groupId }` or `{ type: "authenticated" }`; permission is
 `read` or `write`. The audience supports up to 100 distinct entries.
 `GET /api/chat/channels/options` returns `allowAuthenticated`.
-`POST /api/chat/channels/preview` accepts the audience array and returns
-`audienceCount` and `includesAuthenticated`. Pass `?conversation=<ID>` to
-preview an existing channel as its manager.
-Without a conversation ID, preview requires a user-backed account, as does
-creation. Guests cannot preview group audiences. Audience counts include each
-eligible account once, even when groups overlap or contain cycles. Counting
-has a five-second budget; on timeout, preview and discovery settings return
-`AUDIENCE_UNAVAILABLE` (HTTP 503) without a partial count. Retry the request.
+Creation requires a user-backed account, and guests cannot name groups.
 
 `GET /api/chat/channels` accepts a search term `q` and an opaque `cursor`.
 It returns up to 50 channels in name order as `{ items, nextCursor }`.
@@ -809,6 +802,13 @@ strings out of proxy logs and error reports. See the
 [panel context contract](/en/docs/platform/panels#page-context).
 
 ## Roll out a release
+
+Update Core first, then the applications. An application uses `@k2b/cloud` and
+`@k2b/ui` of the release that Core runs, or of an earlier one, never of a later
+one. With a later one, tables and dialogs can lose their shape, and buttons
+cannot be pressed. The file `release.json` of each
+[Cloud release](https://github.com/k2b-dev/cloud/releases) names the package
+versions of that release under `npm`.
 
 Before starting the production runner service, install the matching release's
 AppArmor policy on every runner host and place its seccomp file at the path
