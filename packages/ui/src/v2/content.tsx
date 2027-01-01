@@ -69,6 +69,7 @@ import { hasEditor } from "./table-edit-field";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
 import type { AnyLayoutColumn, TableLayout } from "./table-layout";
 import { watchTableRoom } from "./table-room";
+import { createCellSign } from "./table-sign";
 import { tipText } from "./tips";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
@@ -1609,17 +1610,6 @@ export type Column<T> = {
   /** Numbers and amounts stand at the end, in tabular figures that line up; other columns keep proportional ones. */
   align?: "start" | "end";
   /**
-   * The cell leads with the thing's mark: a base's symbol in 24 px, a file's thumbnail or type in 32 (with them every
-   * mark of the table), rule: each thing its mark.
-   */
-  mark?: (row: T) => MarkProps;
-  /**
-   * The cell leads with a person, such as the owner. Where the cell's words hold the name, the avatar is decoration;
-   * where they do not (only a time, such as who changed a file and when), the avatar carries the name for assistive
-   * technology. A row without one leads with nothing.
-   */
-  avatar?: (row: T) => Person | undefined;
-  /**
    * A column that people can make wider or narrower: its minimum and default in px; `{ fixed }`: one width, no line to
    * drag. The column is exactly that wide; cut text never widens it. While two texts of a cell stand beside each other,
    * their column gets up to 160 px more, unless its width is `{ fixed }`. Without a width it is 200 px wide, and narrower
@@ -1656,17 +1646,47 @@ export type Column<T> = {
   actions?: undefined;
 } & (
   | {
-      /** One field of a keyed row. Give this column a stable id. */
-      id: string;
-      editor: TableEditor<T>;
-      readOnlyReason?: never;
+      /**
+       * The cell leads with the thing's mark: a base's symbol in 24 px, a file's thumbnail or type in 32 (with them
+       * every mark of the table), rule: each thing its mark.
+       */
+      mark?: (row: T) => MarkProps;
+      /**
+       * The cell leads with a person, such as the owner. Where the cell's words hold the name, the avatar is
+       * decoration; where they do not (only a time, such as who changed a file and when), the avatar carries the name
+       * for assistive technology. A row without one leads with nothing.
+       */
+      avatar?: (row: T) => Person | undefined;
+      icon?: never;
     }
-  // Keep the named read branch free of an editor key for contextual typing of number callbacks.
-  | (({ id: string } | { id?: never; editor?: never }) & {
-      /** Why this entire column is read only, for example a computed value. The explanation appears once in its head. */
-      readOnlyReason?: string;
-    })
-);
+  | {
+      /**
+       * A small sign before the cell's word, such as the way of a payment: a Tabler icon name without the `ti-`
+       * prefix, or `undefined` for a row without one. The sign is quiet and takes the tone of the cell's first word
+       * (a toned `Text`, a `Chip` with coloured words, a danger `Button`; of the quiet chips only `warn` and `bad`
+       * colour their words). It is decoration, so the word says the same; a cell without words shows none. Every row of the column keeps the sign's place, 22 px of its width, so
+       * all words start on one line: declare a `width` that includes them. The head starts where the signs stand. Not
+       * together with `mark` or `avatar`. The phone form draws the app's own lines: give the sign there with
+       * `Text icon`, where a row without one leaves no gap.
+       */
+      icon?: (row: T) => string | undefined;
+      mark?: never;
+      avatar?: never;
+    }
+) &
+  (
+    | {
+        /** One field of a keyed row. Give this column a stable id. */
+        id: string;
+        editor: TableEditor<T>;
+        readOnlyReason?: never;
+      }
+    // Keep the named read branch free of an editor key for contextual typing of number callbacks.
+    | (({ id: string } | { id?: never; editor?: never }) & {
+        /** Why this entire column is read only, for example a computed value. The explanation appears once in its head. */
+        readOnlyReason?: string;
+      })
+  );
 
 /** Where pressing a column head leads: the address of the rows sorted by it, or a deed that sorts them in place. */
 export type SortTarget = {
@@ -3404,7 +3424,26 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     inTree = false,
     nameId?: () => string | undefined,
   ) => {
-    const { first, second } = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
+    // the sign before the word; its column keeps its place also where a row has none
+    const sign =
+      column.icon &&
+      createCellSign(
+        () => {
+          const current = value();
+          return isPair(current) ? current.lines[0] : current;
+        },
+        () => column.icon?.(row()),
+      );
+    const { first, second } = cellLines(
+      column,
+      value,
+      target,
+      row,
+      inTree,
+      nameId,
+      props.menu && !inTree ? t().deedsHint : undefined,
+      sign,
+    );
     // two texts stand in one place of their own, which decides how they stand to each other, as beside a lead
     const pair = () => isPair(value());
     // one question for the place and the second text: a table asks it in every cell that scrolls into view
@@ -3450,21 +3489,46 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     inTree = false,
     nameId?: () => string | undefined,
     deeds?: string,
+    sign?: ReturnType<typeof createCellSign>,
   ) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
     const line = (content: () => JSX.Element, second = false) => {
-      const shown = (
-        <span
-          class="k2-cell-line"
-          id={second ? undefined : nameId?.()}
-          data-wrap={!second && column.wrap ? "" : undefined}
-          data-second={second ? "" : undefined}
-          // the first column names the row, in every table and whatever its rows do
-          data-name={!second && column === columns()[lead()] ? "" : undefined}
-        >
-          {content()}
-        </span>
-      );
+      // two elements: without a sign the content is the line's only child, and Solid can move a drawn text into the row's
+      // link (#7658); beside a sign it cannot, so the text moves one step later there (`linked` below)
+      const shown =
+        sign && !second ? (
+          <span
+            class="k2-cell-line"
+            id={nameId?.()}
+            data-wrap={column.wrap ? "" : undefined}
+            data-name={column === columns()[lead()] ? "" : undefined}
+            data-cell-sign=""
+            data-cell-lead={sign.leads() ? "" : undefined}
+            data-cell-control={sign.alone() ? "" : undefined}
+            ref={(element) => sign.watch(element)}
+          >
+            <Show when={sign.icon()}>
+              {(name) => (
+                <span class="k2-cell-sign" data-tone={sign.tone()}>
+                  <Icon name={name()} />
+                </span>
+              )}
+            </Show>
+            {content()}
+          </span>
+        ) : (
+          <span
+            class="k2-cell-line"
+            id={second ? undefined : nameId?.()}
+            data-wrap={!second && column.wrap ? "" : undefined}
+            data-second={second ? "" : undefined}
+            // the first column names the row, in every table and whatever its rows do
+            data-name={!second && column === columns()[lead()] ? "" : undefined}
+            data-cell-sign={column.icon ? "" : undefined}
+          >
+            {content()}
+          </span>
+        );
       if (process.env.NODE_ENV !== "production" && DEV)
         untrack(() =>
           holdsCell(shown, {
@@ -3486,11 +3550,18 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       const current = value();
       return isPair(current) ? current.lines[1] : undefined;
     };
+    const firstElement = (): JSX.Element => {
+      const current = value();
+      return isPair(current) ? current.lines[0] : current;
+    };
+    // beside a sign the content is not the line's only child, so Solid cannot move a drawn element into the row's link
+    // while it still counts it as the line's (#7658): there it moves one step later, as the line itself does
+    const linked = (): JSX.Element => (sign ? resolveChildren(firstElement).toArray().map(moved) : firstElement());
     return {
       first: line(() => (
         <Show when={target() !== undefined} fallback={firstValue()}>
           <RowOpen href={target()?.href} onNavigate={target()?.onNavigate} onOpen={target()?.onOpen} rowFocus={inTree} deeds={deeds}>
-            {firstValue()}
+            {linked()}
           </RowOpen>
         </Show>
       )),
@@ -3519,11 +3590,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
           >
             <Show when={!holdsActions(column)}>
-              <span class="k2-cell-line">
+              <span class="k2-cell-line" data-cell-sign={column.icon ? "" : undefined}>
                 <span class="k2-skel" />
               </span>
               <Show when={lines() === "2"}>
-                <span class="k2-cell-line" data-second="" data-under="">
+                <span class="k2-cell-line" data-second="" data-under="" data-cell-sign={column.icon ? "" : undefined}>
                   <span class="k2-skel" />
                 </span>
               </Show>

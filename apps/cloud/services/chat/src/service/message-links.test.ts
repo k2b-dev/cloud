@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { Lexer } from "marked";
 import { extractMessageLinks } from "./message-links";
 
 test("extracts rendered web destinations in Markdown order without counting code, images or unsafe links", () => {
@@ -21,4 +22,16 @@ test("limits unique links and excludes oversized destinations without truncating
   const boundary = `https://example.test/${"x".repeat(2048 - "https://example.test/".length)}`;
   expect(extractMessageLinks(`[too long](${boundary}x) [boundary](${boundary})`)).toEqual([boundary]);
   expect(extractMessageLinks([urls[0], ...urls].join(" "))).toEqual(urls.slice(0, 20));
+});
+
+test("finds no links in a text that cannot be read as Markdown", () => {
+  const reader = spyOn(Lexer.prototype, "blockTokens").mockImplementation(() => {
+    throw new Error("Not readable");
+  });
+  try {
+    expect(extractMessageLinks("https://example.test/a")).toEqual([]);
+  } finally {
+    reader.mockRestore();
+  }
+  expect(extractMessageLinks("https://example.test/a")).toEqual(["https://example.test/a"]);
 });
