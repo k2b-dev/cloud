@@ -70,7 +70,13 @@ describe("toPublicWorkspaceEvent", () => {
   });
 
   test("a changed look of the boxes reaches every reader and takes nobody's access", () => {
-    const event: NotebookWorkspaceEvent = { ...invalidated(["callouts"]), reason: "bulk" };
+    const event: NotebookWorkspaceEvent = {
+      v: 1,
+      type: "workspace.invalidated",
+      notebookId: "nb-1",
+      reason: "bulk",
+      scopes: ["callouts"],
+    };
     expect(toPublicWorkspaceEvent(event, { ...reader, userId: null })).toEqual({ ...event, notebookId: "book01" });
     expect(isPermissionInvalidation(event)).toBe(false);
   });

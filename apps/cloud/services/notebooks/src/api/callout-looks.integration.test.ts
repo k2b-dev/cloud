@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { coreSettings, serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { dataColors } from "@k2b/ui/v2";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
@@ -95,24 +95,31 @@ suite("the look of a notebook's boxes", () => {
   let writer: Awaited<ReturnType<typeof person>>;
   let second: Awaited<ReturnType<typeof person>>;
   let reader: Awaited<ReturnType<typeof person>>;
+  /** Twenty more people who can edit, for changes at the same moment. */
+  let crowd: Awaited<ReturnType<typeof person>>[];
 
   // Live messages stay in the outbox, where the tests read them.
+  let previousRate: number | undefined;
   let delivery: { mockRestore: () => void } | undefined;
 
   beforeAll(async () => {
     delivery = spyOn(workspaceOutbox, "notify").mockResolvedValue(undefined);
     await migrate();
+    // One person sends more requests here than the API takes from one in a second.
+    previousRate = await coreSettings.get<number>("security.rate_limit_per_second");
+    await coreSettings.set("security.rate_limit_per_second", 1000);
     await sql`INSERT INTO notebooks.notebooks (id, short_id, name)
       VALUES (${notebook.id}::uuid, ${notebook.shortId}, 'Kitchen'), (${open.id}::uuid, ${open.shortId}, 'Notice board')`;
     [writer, second, reader] = await Promise.all([person("Ada Renz"), person("Ben Falk"), person("Cleo Marsh")]);
-    await grant(notebook.id, { user: writer.id }, "write");
-    await grant(notebook.id, { user: second.id }, "write");
+    crowd = await Promise.all(Array.from({ length: 20 }, (_, index) => person(`Writer ${index + 1}`)));
+    for (const { id } of [writer, second, ...crowd]) await grant(notebook.id, { user: id }, "write");
     await grant(notebook.id, { user: reader.id }, "read");
     await grant(open.id, { everyone: "public" }, "read");
   });
 
   afterAll(async () => {
     delivery?.mockRestore();
+    if (previousRate !== undefined) await coreSettings.set("security.rate_limit_per_second", previousRate);
     await sql`DELETE FROM notebooks.workspace_outbox WHERE notebook_id IN (${notebook.id}::uuid, ${open.id}::uuid)`;
     await sql`DELETE FROM notebooks.notebooks WHERE id IN (${notebook.id}::uuid, ${open.id}::uuid)`;
     for (const id of grants.values()) await sql`DELETE FROM auth.access WHERE id = ${id}::uuid`;
@@ -328,8 +335,8 @@ suite("the look of a notebook's boxes", () => {
     await clear();
     await sql`INSERT INTO notebooks.callout_looks (notebook_id, kind, word, icon, color, show_name)
       SELECT ${notebook.id}::uuid, 'kind ' || place, 'kind ' || place, 'chef-hat', 'amber', true FROM generate_series(1, 99) AS place`;
-    const answers = await Promise.all(Array.from({ length: 12 }, (_, index) => change(writer.call, `new ${index}`, { icon: "bulb" })));
-    expect(answers.map((answer) => answer.status).sort()).toEqual([200, ...Array.from({ length: 11 }, () => 409)]);
+    const answers = await Promise.all(crowd.map(({ call }, index) => change(call, `new ${index}`, { icon: "bulb" })));
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, ...Array.from({ length: 19 }, () => 409)]);
     const refused = answers.find((answer) => answer.status === 409)!;
     expect(((await refused.json()) as { message: string }).message).toContain("at most 100 kinds");
     expect(await looks(writer.call)).toHaveLength(100);
@@ -342,14 +349,14 @@ suite("the look of a notebook's boxes", () => {
 
   test("when people change one kind at the same time, the last change counts and no half of one stays", async () => {
     await clear();
-    const sent = Array.from({ length: 20 }, (_, index) => ({
+    const sent = crowd.map((_, index) => ({
       icon: ["bulb", "chef-hat", "bookmark", "note"][index % 4]!,
       color: dataColors[index % 9]!,
       colorTo: `#0000${String(index).padStart(2, "0")}`,
       angle: index,
       showName: index % 2 === 0,
     }));
-    const answers = await Promise.all(sent.map((body, index) => change((index % 2 ? writer : second).call, "recipe", body)));
+    const answers = await Promise.all(sent.map((body, index) => change(crowd[index]!.call, "recipe", body)));
     expect(answers.map((answer) => answer.status)).toEqual(sent.map(() => 200));
     const [look] = await looks(reader.call);
     const { kind, word, ...shown } = look!;
