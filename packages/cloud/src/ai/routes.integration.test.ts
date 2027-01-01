@@ -1545,6 +1545,22 @@ suite("global AI conversation boundaries", () => {
           expect(await refused.json()).toMatchObject({ code: "chat_changed", message });
           expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(4);
         }
+        // The submit above is replaced: the real preparation hands the newest message on to the store, too.
+        const settings = spyOn(aiSettings, "readAiSettingsState").mockResolvedValue(aiSettingsFixture());
+        try {
+          const prepared = await aiRuntime.prepareAiChatTurn({
+            conversationId: chat.id,
+            input: "First",
+            userMessage: { role: "user", content: [{ type: "text", text: "First" }] },
+            model: { id: "chat" },
+            truncateFromSeq: first.question.seq,
+            newestSeenMessageId: first.answer.id,
+          });
+          await expect(aiConversations.submitChatTurn(prepared)).rejects.toMatchObject({ code: "chat_changed" });
+        } finally {
+          settings.mockRestore();
+        }
+        expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(4);
         // A window that missed only the rest of the same answer, or a note that another chat is done, goes on.
         const messages = await aiConversations.listMessages({ conversationId: chat.id });
         const second = messages[2]!;
