@@ -299,7 +299,7 @@ const withPlaces = (page: CodeOverviewPage, managed: ManagedCodePage | null = PL
 });
 
 /**
- * Props for the Code list (`v2/AssistantAppsV2`) in one state; `initial` undefined renders "loading" until the browser
+ * Props for the Code list (`v2/AssistantAppsV2.port`) in one state; `initial` undefined renders "loading" until the browser
  * read answers. `ohne-orte`: the person manages no place; `orte-fehlen`: some places did not answer.
  */
 export const myAppsFixture = (state: AppsState): AppsFixture => {

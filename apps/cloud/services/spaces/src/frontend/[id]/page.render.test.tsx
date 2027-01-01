@@ -275,17 +275,17 @@ for (const view of ["list", "kanban"] as const) {
 test("the Space is named once: by its entry in the sidebar and the phone bar, not again in the head", async () => {
   spies.push(spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue(state));
   const html = await (await request()).text();
-  // The views keep the head. Search and filters follow the tabs in a separate row at every width.
+  // The views keep the head. Search and filters stand first in the list's own scroll at every width.
   const tabs = html.indexOf('data-k2-part="Tabs"');
   const start = html.lastIndexOf('data-slot="head"', tabs);
-  const status = html.indexOf('data-slot="status"', tabs);
-  const body = html.indexOf("data-scroll-preserve=", tabs);
+  const list = html.indexOf("data-scroll-preserve=", tabs);
+  const filters = html.indexOf('class="k2-filters"', list);
   expect(start).toBeGreaterThan(-1);
   expect(tabs).toBeGreaterThan(start);
-  expect(status).toBeGreaterThan(tabs);
-  expect(body).toBeGreaterThan(status);
-  expect(html.slice(status, body)).toContain('data-statements="below"');
-  const head = html.slice(start, status);
+  expect(list).toBeGreaterThan(tabs);
+  expect(filters).toBeGreaterThan(list);
+  expect(html.indexOf('data-statements="below"', list)).toBeGreaterThan(filters);
+  const head = html.slice(start, list);
   // Seen, the head never names it again; for assistive technology the page's one h1 says it, visually hidden (axe
   // page-has-heading-one), and that h1 is the only place in the head with its name.
   expect(head.match(/>Launch</g)).toHaveLength(1);

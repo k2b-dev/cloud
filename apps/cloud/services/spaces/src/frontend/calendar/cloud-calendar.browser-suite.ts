@@ -17,7 +17,6 @@ import {
   defaultSelection,
   drawnSource,
   itemInRange,
-  nextTodayItem,
   parseCloudCalendarRoute,
   type SourcedCalendarItem,
   viewWindow,
@@ -71,17 +70,17 @@ let browser: Browser;
 
 const dateConfigFor = (locale: "en" | "de") => ({ locale, timeZone: TIME_ZONE, weekStartsOn: 1 as const });
 
-/** The status row under the head: the count, what still loads, and which calendars show busy times only. */
-const STATUS = '[data-k2-part="StatusRow"]';
 /** The warning above the calendar when a source does not answer, with Try again. */
 const NOTICE = '[data-k2-part="Notice"]';
-/** The page head: the views, search, and the calendar choice. */
-const HEAD = '[data-k2-workspace] > div[data-k2-column] > [data-slot="head"]';
-/**
- * The calendar choice in the head: "Kalender 9" (the head's "Mehr" and own "…" stand hidden before it until they hold
- * something).
- */
-const CHOOSER = `${HEAD} button[aria-haspopup="menu"]:not([hidden], [hidden] *)`;
+/** The head of the calendar. */
+const HEAD = ".k2-tcal-head";
+/** The calendar choice in it: a filter icon before "Today". */
+const CHOOSER = '.k2-tcal-head button[aria-haspopup="menu"]';
+/** The name of the choice while it is one of so many calendars. */
+const chooserName = (locale: "en" | "de", count: number) =>
+  locale === "en"
+    ? `Choose calendars: ${count === 1 ? "1 calendar" : `${count || "no"} calendar${count ? "s" : ""}`} chosen`
+    : `Kalender wählen: ${count || "kein"} Kalender gewählt`;
 
 /** The small card of an entry. */
 const CARD = '.k2-tcal-window[data-kind="card"]';
@@ -108,9 +107,7 @@ const serverBody = (data: Case, href: string) => {
       ? answer.sources.map((read) => (pending.has(read.appId) ? { appId: read.appId, state: "pending", error: null } : read))
       : [];
     const items = sources ? answer.items.filter((item) => !pending.has(item.appId) && itemInRange(item, range, dateConfig)) : [];
-    const next = nextTodayItem(items, NOW.toISOString(), TODAY, dateConfig);
-    const keep = [...unplannedItems(items, data.reads ?? reads), ...(next ? [next.item] : [])];
-    const picture = planCloudFirstPicture(items, route, range, dateConfig, keep);
+    const picture = planCloudFirstPicture(items, route, range, dateConfig, unplannedItems(items, data.reads ?? reads));
     return renderToString(() =>
       createComponent(CloudCalendarFixture, {
         locale: data.locale,
@@ -121,7 +118,6 @@ const serverBody = (data: Case, href: string) => {
         snapshot: picture.items.map(snapshotItem),
         omittedByDay: picture.omittedByDay,
         reads: data.reads ?? reads,
-        today: TODAY,
         now: NOW.toISOString(),
         canCreateSpace: true,
         dateConfig,
@@ -140,7 +136,7 @@ const pageHtml = (data: Case, url: URL) => {
     "<style>solid-client,solid-island{display:contents}</style></head>" +
     // The page as Spaces draws it on v2: the workspace fills the window.
     `<body class="k2b-ui" data-theme="${theme}" style="margin:0"><div data-nav-shell="calendar" data-nav-scope="/app/spaces" data-nav-transition="none"><main data-nav-root class="k2-ui" data-k2-host-navigation style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(data, `${url.pathname}${url.search}`)}</main></div>` +
-    `<script>${controller}</script><script type="module" data-ssr-assets="/_ssr">await document.fonts.ready;document.documentElement.dataset.serverStatus=document.querySelector('${STATUS}')?.textContent??'';` +
+    `<script>${controller}</script><script type="module" data-ssr-assets="/_ssr">await document.fonts.ready;` +
     (data.holdMount ? "await new Promise(resolve=>{window.mountCalendar=resolve});" : "") +
     "await Promise.all(Array.from(document.querySelectorAll('solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js')));document.documentElement.dataset.ready='true';</script></body></html>"
   );
@@ -228,6 +224,18 @@ const pinPageClock = (at: number) => {
   globalThis.Date = PinnedDate as DateConstructor;
 };
 
+/** Keeps every line that a screen reader hears. */
+const noteNews = () => {
+  const heard: string[] = [];
+  Reflect.set(window, "heard", heard);
+  new MutationObserver((changes) => {
+    for (const { target, addedNodes } of changes)
+      if (target instanceof Element && target.hasAttribute("data-k2-news"))
+        heard.push(...[...addedNodes].map((line) => line.textContent ?? ""));
+  }).observe(document, { subtree: true, childList: true });
+};
+const heardBy = (page: Page): Promise<string[]> => page.evaluate(() => Reflect.get(window, "heard"));
+
 type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
 const phone: View = { width: 390, height: 844, touch: true };
@@ -248,6 +256,7 @@ const open = async (view: View, path: string, data: Case) => {
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   await page.addInitScript(pinPageClock, NOW.getTime());
+  await page.addInitScript(noteNews);
   const errors = pageErrors(page);
   await page.goto(new URL(path, server.url).href);
   await page.waitForFunction(
@@ -277,7 +286,8 @@ const illustration = (page: Page) =>
     return {
       motif: ill?.dataset.name ?? null,
       size: box ? [Math.round(box.width), Math.round(box.height)] : null,
-      days: document.querySelectorAll(".k2-tcal").length,
+      days: [...document.querySelectorAll(".k2-tcal-head + div")].filter((days) => days.checkVisibility({ visibilityProperty: true }))
+        .length,
     };
   });
 /** Where the calendar itself starts, below everything the pane says about it. */
@@ -291,19 +301,30 @@ const readAround = async (page: Page) => {
     quiet = requests.length > 0 && waiting === 0 ? quiet + 1 : 0;
   }
 };
-/** An entry of the picture, not of the days beside it that stand ready. */
+/**
+ * An entry of the picture, not of the days beside it that stand ready. It is named by its id and its day and never by its
+ * number among the matches: the days beside the picture are read in and drawn at any time, and the same number then means
+ * the meeting of another week, to which a click scrolls the calendar.
+ */
 const onScreen = async (page: Page, name: RegExp) => {
   await settled(page);
-  const matches = page.locator(`${AREA} [data-entry]`).filter({ hasText: name });
   const area = await page.locator(AREA).boundingBox();
   if (!area) throw new Error("No calendar on screen");
-  for (let index = 0; index < (await matches.count()); index++) {
-    const rect = await matches.nth(index).boundingBox();
-    const middle = rect && { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-    if (middle && middle.x > area.x && middle.x < area.x + area.width && middle.y > area.y && middle.y < area.y + area.height)
-      return matches.nth(index);
-  }
-  throw new Error(`No ${name} on screen`);
+  const found = await page
+    .locator(`${AREA} [data-entry]`)
+    .filter({ hasText: name })
+    .evaluateAll((entries, area) => {
+      const shown = entries.find((entry) => {
+        const { x, y, width, height } = entry.getBoundingClientRect();
+        const [across, down] = [x + width / 2, y + height / 2];
+        return across > area.x && across < area.x + area.width && down > area.y && down < area.y + area.height;
+      });
+      return shown && { id: shown.getAttribute("data-entry"), day: shown.closest("[data-day]")?.getAttribute("data-day") };
+    }, area);
+  if (!found) throw new Error(`No ${name} on screen`);
+  // The list has no element for a day around its entries.
+  const day = found.day ? `[data-day="${found.day}"] ` : "";
+  return page.locator(`${AREA} ${day}[data-entry=${JSON.stringify(found.id)}]`).filter({ visible: true });
 };
 /** The details of an entry: a click opens its small card, and "Open" there the dialog. */
 const openEntry = async (page: Page, name: RegExp) => {
@@ -470,7 +491,7 @@ describe("calendar of all Spaces and apps", () => {
         // The address has just taken over the place, and the next step follows at once.
         await page.waitForURL((url) => url.href !== before);
         if (week !== 2) continue;
-        await page.getByRole("button", { name: /Calendars 9/ }).click();
+        await page.getByRole("button", { name: chooserName("en", 9) }).click();
         await page.getByRole("menuitemcheckbox", { name: /^My shifts/ }).click();
         await page.keyboard.press("Escape");
       }
@@ -501,7 +522,8 @@ describe("calendar of all Spaces and apps", () => {
       await page.getByRole("heading", { name: "November 2026" }).waitFor();
       await page.locator(".k2-tcal-head", { hasText: "loading" }).waitFor();
       // Days that nobody read never count as free.
-      expect(await page.locator(STATUS).textContent()).not.toContain("No events");
+      await page.waitForTimeout(1_500); // real clock: the news about free days comes a second after the picture rests
+      expect((await heardBy(page)).join()).not.toContain("No events");
       for (const { appId } of SOURCES) failing.add(appId);
       held.release();
       await page.locator(".k2-tcal-head", { hasText: "Not loaded" }).waitFor();
@@ -683,9 +705,6 @@ describe("calendar of all Spaces and apps", () => {
       const first = await overflow(page, TODAY);
       expect(first).toBeGreaterThan(0);
       const shape = await rows();
-      // the status row names the same next entry as the whole day does
-      const status = await page.locator(STATUS).textContent();
-      expect(status).toContain("10:45");
       await shoot(page, "16-month-first-picture");
       // the browser asks for the cut days at once, before anyone opens a day: today is among them
       const read = await held.firstRead;
@@ -701,7 +720,6 @@ describe("calendar of all Spaces and apps", () => {
       // the read-in day draws and counts what the first picture did: no cell, no count and no row moved
       expect(await overflow(page, TODAY)).toEqual(first);
       expect(await rows()).toEqual(shape);
-      expect(await page.locator(STATUS).textContent()).toBe(status);
       await shoot(page, "17-month-whole");
       expect(errors).toEqual([]);
     } finally {
@@ -764,6 +782,9 @@ describe("calendar of all Spaces and apps", () => {
       await settled(page);
       const notice = page.locator(NOTICE);
       expect(await notice.textContent()).toContain("Not everything fits at once");
+      await page.locator(CHOOSER).click();
+      expect(await page.getByRole("menuitemcheckbox", { name: /not complete/ }).allTextContents()).toEqual(["My meetingsnot complete"]);
+      await page.keyboard.press("Escape");
       await held.firstRead;
       const answered = page.waitForResponse((response) => response.url().includes("/api/spaces/calendar/events"));
       held.release();
@@ -789,18 +810,15 @@ describe("calendar of all Spaces and apps", () => {
       expect(await page.locator('[data-k2-workspace] > aside[data-k2-column] [aria-current="page"]').textContent()).toContain("Kalender");
       expect(await page.locator(STEP).textContent()).toContain("Woche");
       // Nine suggested calendars; the busy-only and the shift calendar wait for a choice.
-      expect(await page.getByRole("button", { name: /Kalender 9/ }).count()).toBe(1);
-      // The choice keeps its name in the head.
-      expect(await page.locator(`${CHOOSER} .k2-btn-label`).isVisible()).toBe(true);
+      expect(await page.getByRole("button", { name: chooserName("de", 9), exact: true }).count()).toBe(1);
       for (const title of ["Forklift inspection", "All-Hands Q4", "Sam Example · away", "First aid refresher"])
         expect(await page.getByText(title, { exact: false }).count()).toBeGreaterThan(0);
       expect(await page.getByText("Early shift").count()).toBe(0);
-      // The days in the picture were not read again, only those around them, and the status row stayed what the server rendered.
+      // The days in the picture were not read again, only those around them.
       await readAround(page);
       const around = requests.slice(before);
       const read = around.map((url) => ({ from: dayOf(url, "from"), to: dayOf(url, "to") }));
       expect(read.filter(({ from, to }) => from < "2026-11-02" && to > "2026-10-26")).toEqual([]);
-      expect(await page.locator(STATUS).textContent()).toBe((await page.locator("html").getAttribute("data-server-status")) ?? "");
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -818,7 +836,7 @@ describe("calendar of all Spaces and apps", () => {
     });
     try {
       await readAround(page);
-      const chip = page.getByRole("button", { name: /Kalender 9/ });
+      const chip = page.getByRole("button", { name: chooserName("de", 9) });
       const chipBefore = await chip.boundingBox();
       await chip.click();
       const menu = page.getByRole("menu");
@@ -833,7 +851,7 @@ describe("calendar of all Spaces and apps", () => {
       expect(await pending.count()).toBe(1);
       const loading = requests.length;
       // The response for a removed source can still arrive. Reuse it if chosen again while it is in flight.
-      if (!(await menu.isVisible())) await page.getByRole("button", { name: /Kalender 10/ }).click();
+      if (!(await menu.isVisible())) await page.getByRole("button", { name: chooserName("de", 10) }).click();
       await shifts.click();
       expect(await pending.count()).toBe(0);
       if (!(await menu.isVisible())) await chip.click();
@@ -848,12 +866,12 @@ describe("calendar of all Spaces and apps", () => {
       expect(added.length).toBeGreaterThan(0);
       for (const request of added) expect(request.searchParams.getAll("cal")).toEqual(["shifts:meine"]);
       expect(new URL(page.url()).searchParams.getAll("cal")).toContain("shifts:meine");
-      expect(await page.getByRole("button", { name: /Kalender 10/ }).count()).toBe(1);
+      expect(await page.getByRole("button", { name: chooserName("de", 10) }).count()).toBe(1);
       // Unticking a calendar takes it out at once and loads nothing.
-      if (!(await menu.isVisible())) await page.getByRole("button", { name: /Kalender 10/ }).click();
+      if (!(await menu.isVisible())) await page.getByRole("button", { name: chooserName("de", 10) }).click();
       const beforeRemoval = requests.length;
       await menu.getByRole("menuitemcheckbox", { name: /^Company events/ }).click();
-      await page.getByRole("button", { name: /Kalender 9/ }).waitFor();
+      await page.getByRole("button", { name: chooserName("de", 9) }).waitFor();
       expect(requests.length).toBe(beforeRemoval);
       expect(new URL(page.url()).searchParams.getAll("cal")).not.toContain("intranet:firmenevents");
       await page.keyboard.press("Escape");
@@ -861,13 +879,34 @@ describe("calendar of all Spaces and apps", () => {
       // k2b-ui gap: a menu entry has no "only this one" (see CloudCalendar), so choosing one calendar alone is unticking.
       await page.reload();
       await page.waitForFunction(() => document.documentElement.dataset.ready === "true");
-      expect(await page.getByRole("button", { name: /Kalender 9/ }).count()).toBe(1);
+      expect(await page.getByRole("button", { name: chooserName("de", 9) }).count()).toBe(1);
       expect(await page.getByText("Early shift").count()).toBeGreaterThan(0);
       expect(await page.getByText("All-Hands Q4").count()).toBe(0);
-      const chipAfter = await page.getByRole("button", { name: /Kalender 9/ }).boundingBox();
-      expect(chipAfter?.y).toBe(chipBefore?.y);
+      const chipAfter = await page.getByRole("button", { name: chooserName("de", 9) }).boundingBox();
+      expect(chipAfter).toEqual(chipBefore);
     } finally {
       held.release();
+      await close();
+    }
+  }, 60_000);
+
+  test("an entry of the picture stays the one that was found when the weeks beside it are read in", async () => {
+    const { gate, release } = heldReads();
+    const { page, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "de", gate });
+    try {
+      const title = await page.locator(`${HEAD} h2`).innerText();
+      const meetings = page.locator(`${AREA} [data-entry]`).filter({ hasText: "Team meeting" });
+      const meeting = await onScreen(page, /Team meeting/);
+      expect(await meetings.count()).toBe(1);
+      release();
+      // The same meeting a week before stands before this one in the page, outside of the picture.
+      await page.locator(`${AREA} [data-day="2026-10-20"] [data-entry]`).filter({ hasText: "Team meeting" }).waitFor({ state: "attached" });
+      await meeting.click();
+      expect(await page.locator(CARD).textContent()).toContain("27. Oktober");
+      expect(await page.locator(`${HEAD} h2`).innerText()).toBe(title);
+      await onScreen(page, /Forklift inspection/);
+    } finally {
+      release();
       await close();
     }
   }, 60_000);
@@ -880,7 +919,7 @@ describe("calendar of all Spaces and apps", () => {
       expect(await dialog.locator("h2").textContent()).toContain("Team meeting");
       expect(await dialog.textContent()).toContain("Meetings");
       expect(await dialog.textContent()).toContain("Room Elbe");
-      expect(await dialog.textContent()).toMatch(/Dienstag/);
+      expect(await dialog.textContent()).toContain("Dienstag, 27. Oktober");
       await shoot(page, "03-detail-de");
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
@@ -931,7 +970,7 @@ describe("calendar of all Spaces and apps", () => {
     }
   }, 60_000);
 
-  test("a slow source loads in the browser while the rest shows, and the status line moves nothing", async () => {
+  test("a slow source loads in the browser while the rest shows, the head and the menu say so, and nothing moves", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -942,20 +981,22 @@ describe("calendar of all Spaces and apps", () => {
       gate,
     });
     try {
-      const status = page.locator(STATUS);
-      expect(await status.textContent()).toContain("Lädt 3 von 9 Kalendern");
+      const loading = page.locator(`${HEAD} small`, { hasText: "lädt" });
+      await loading.waitFor();
       expect(await page.locator("html[data-nav-pending]").count()).toBe(0);
       const chip = await box(page, CHOOSER);
-      const statusBox = await box(page, STATUS);
+      const days = await box(page, AREA);
       expect(await page.getByText("Forklift inspection").count()).toBeGreaterThan(0);
       expect(await page.getByText("First aid refresher").count()).toBe(0);
       await shoot(page, "06-loading-de");
+      await page.locator(CHOOSER).click();
+      expect(await page.getByRole("menuitemcheckbox", { name: /lädt/ }).count()).toBe(3);
+      await page.keyboard.press("Escape");
       release();
       await page.getByText("First aid refresher").first().waitFor();
-      await page.waitForFunction((selector) => !document.querySelector(selector)?.textContent?.includes("Lädt"), STATUS);
+      await loading.waitFor({ state: "detached" });
       expect(await box(page, CHOOSER)).toEqual(chip);
-      const after = await box(page, STATUS);
-      expect({ y: after.y, height: after.height }).toEqual({ y: statusBox.y, height: statusBox.height });
+      expect(await box(page, AREA)).toEqual(days);
     } finally {
       await close();
     }
@@ -976,7 +1017,7 @@ describe("calendar of all Spaces and apps", () => {
         items,
       });
       try {
-        await page.getByText("Lädt 2 von 9 Kalendern", { exact: false }).waitFor();
+        await page.locator(`${HEAD} small`, { hasText: "lädt" }).waitFor();
         expect(await page.getByText("Sam Example · away").count()).toBe(0);
         const before = await box(page, '[data-entry]:has-text("Forklift inspection")');
         release();
@@ -1000,7 +1041,7 @@ describe("calendar of all Spaces and apps", () => {
       expect(await page.getByText("Forklift inspection").count()).toBeGreaterThan(0);
       await shoot(page, "07-failed-de");
       // The choice marks its calendars as not reachable beside their names.
-      await page.getByRole("button", { name: /Kalender 9/ }).click();
+      await page.getByRole("button", { name: chooserName("de", 9) }).click();
       expect(await page.getByRole("menu").getByText("nicht erreichbar").count()).toBeGreaterThan(0);
       await page.keyboard.press("Escape");
       await recover(notice.getByRole("button", { name: "Erneut versuchen" }));
@@ -1055,7 +1096,9 @@ describe("calendar of all Spaces and apps", () => {
       { locale: "de" },
     );
     try {
-      expect(await page.locator(STATUS).textContent()).toContain("Meetings · Management: nur frei/belegt sichtbar");
+      await page.locator(CHOOSER).click();
+      expect(await page.getByRole("menuitemcheckbox", { name: /^Management/ }).textContent()).toContain("nur belegt");
+      await page.keyboard.press("Escape");
       await (await onScreen(page, /^Belegt/)).click();
       const card = page.locator(CARD);
       expect(await card.textContent()).toContain("nur die Zeit ist sichtbar");
@@ -1083,8 +1126,7 @@ describe("calendar of all Spaces and apps", () => {
     }
     const empty = await open(desktop, "/app/spaces/calendar?view=week&date=2026-11-16", { locale: "de", items: [] });
     try {
-      await empty.page.locator(STATUS, { hasText: "Keine Termine in dieser Woche" }).waitFor();
-      // a free week keeps its days, which page on: the row above them says it, and they stand where a full week has them
+      // a free week keeps its days, which page on, and they stand where a full week has them; only a screen reader is told
       expect((await illustration(empty.page)).motif).toBeNull();
       expect(await daysTop(empty.page)).toBe(filledTop);
       await shoot(empty.page, "10-empty-week-de");
@@ -1094,7 +1136,6 @@ describe("calendar of all Spaces and apps", () => {
     // A phone shows the same week, as one row of days above the chosen one.
     const narrow = await open(phone, "/app/spaces/calendar?view=week&date=2026-11-16", { locale: "de", items: [] });
     try {
-      await narrow.page.locator(STATUS, { hasText: "Keine Termine in dieser Woche" }).waitFor();
       await shoot(narrow.page, "10c-empty-week-phone-de");
     } finally {
       await narrow.close();
@@ -1110,6 +1151,9 @@ describe("calendar of all Spaces and apps", () => {
     const failed = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "de", catalogFails: true });
     try {
       await failed.page.getByText("Kalender konnten nicht geladen werden").waitFor();
+      const button = failed.page.locator(CHOOSER);
+      const place = await box(failed.page, CHOOSER);
+      expect([await button.isDisabled(), await button.getAttribute("aria-label")]).toEqual([true, "Kalender wählen"]);
       expect(await failed.page.getByText("Keine Termine").count()).toBe(0);
       expect(await illustration(failed.page)).toEqual({ motif: "error", size: [160, 120], days: 0 });
       await shoot(failed.page, "11-catalog-failed-de");
@@ -1131,6 +1175,8 @@ describe("calendar of all Spaces and apps", () => {
       await pane.locator('[data-k2-part="Failed"]').waitFor();
       await failed.page.getByRole("button", { name: "Erneut versuchen" }).click();
       await failed.page.getByText("Forklift inspection").first().waitFor();
+      expect([await button.isDisabled(), await button.getAttribute("aria-label")]).toEqual([false, chooserName("de", 9)]);
+      expect(await box(failed.page, CHOOSER)).toEqual(place);
     } finally {
       await failed.close();
     }
@@ -1164,6 +1210,177 @@ describe("calendar of all Spaces and apps", () => {
     }
   }, 60_000);
 
+  for (const view of [desktop, phone])
+    test(`${view.width}: the calendar begins at the top of the page and ends at its bottom, and its head never moves`, async () => {
+      const { page, errors, close } = await open(view, "/app/spaces/calendar?view=month&date=2026-10-27", {
+        locale: "de",
+        holdMount: true,
+      });
+      try {
+        const places = () =>
+          page.evaluate(() => {
+            const rect = (element: Element | null | undefined) => {
+              const { left, top, width, height } = element?.getBoundingClientRect() ?? new DOMRect();
+              return [left, top, width, height];
+            };
+            const controls = [...document.querySelectorAll(".k2-tcal-head button:not([role=menu] *)")].filter((button) =>
+              button.checkVisibility(),
+            );
+            return { days: rect(document.querySelector(".k2-tcal-head + div")), controls: controls.map(rect) };
+          });
+        const first = await places();
+        const calendar = await box(page, ".k2-tcal");
+        // Nothing of the page stands above it: only the thin edge of the page on a wide one. The bar of a phone is Cloud's own.
+        expect(calendar.y).toBe(view.touch ? 0 : 1);
+        expect(view.height - calendar.y - calendar.height).toBe(view.touch ? 0 : 1);
+        await page.evaluate(() => (Reflect.get(window, "mountCalendar") as () => void)());
+        await page.waitForFunction(() => document.documentElement.dataset.ready === "true");
+        await settled(page);
+        expect(await places()).toEqual(first);
+        await readAround(page);
+        expect(await places()).toEqual(first);
+        // One calendar more makes the count longer, and the mark appears.
+        const press = (target: Locator) => (view.touch ? target.tap() : target.click());
+        expect(await page.locator(`${CHOOSER}[data-marked]`).count()).toBe(0);
+        await press(page.getByRole("button", { name: chooserName("de", 9) }));
+        await press(page.getByRole("menuitemcheckbox", { name: /^My shifts/ }));
+        await page.locator(`${CHOOSER}[data-marked]`).waitFor();
+        await settled(page);
+        expect(await places()).toEqual(first);
+        // The same calendars by hand again are the default.
+        await press(page.getByRole("menuitemcheckbox", { name: /^My shifts/ }));
+        await page.locator(`${CHOOSER}[data-marked]`).waitFor({ state: "detached" });
+        await press(page.getByRole("menuitemcheckbox", { name: /^Public holidays/ }));
+        await page.locator(`${CHOOSER}[data-marked]`).waitFor();
+        await press(page.getByRole("menuitem", { name: "Standard-Kalender laden" }));
+        await page.locator(`${CHOOSER}[data-marked]`).waitFor({ state: "detached" });
+        expect(await page.locator(CHOOSER).getAttribute("aria-label")).toBe(chooserName("de", 9));
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    }, 60_000);
+
+  for (const [way, view] of [
+    ["mouse", desktop],
+    ["keys", desktop],
+    ["finger", phone],
+  ] as const)
+    test(`${way}: the last calendar goes and another comes in the same open menu`, async () => {
+      const { page, errors, close } = await open(view, "/app/spaces/calendar?view=month&date=2026-10-27&cal=spaces:Werks1", {
+        locale: "en",
+      });
+      try {
+        await readAround(page);
+        const menu = page.getByRole("menu");
+        const entry = (name: RegExp) => page.getByRole("menuitemcheckbox", { name });
+        const press = async (target: Locator) => {
+          if (way === "mouse") return target.click();
+          if (way === "finger") return target.tap();
+          for (let tries = 0; tries < 30 && !(await target.evaluate((element) => element === document.activeElement)); tries++)
+            await page.keyboard.press("ArrowDown");
+          await page.keyboard.press("Enter");
+        };
+        const button = page.locator(CHOOSER);
+        if (way === "keys") {
+          await button.focus();
+          await page.keyboard.press("Enter");
+        } else await press(button);
+        const before = await box(page, CHOOSER);
+        await press(entry(/^Warehouse/));
+        await page.getByText("No calendar chosen").waitFor();
+        await settled(page);
+        const focused = () => menu.evaluate((element) => element.contains(document.activeElement));
+        expect([await menu.isVisible(), await focused(), await button.getAttribute("aria-label")]).toEqual([
+          true,
+          true,
+          chooserName("en", 0),
+        ]);
+        expect(await box(page, CHOOSER)).toEqual(before);
+        await press(entry(/^Planning(?! team)/));
+        await page.getByText("No calendar chosen").waitFor({ state: "detached" });
+        await settled(page);
+        expect([await menu.isVisible(), await focused(), await button.getAttribute("aria-label")]).toEqual([
+          true,
+          true,
+          chooserName("en", 1),
+        ]);
+        expect((await illustration(page)).days).toBe(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    }, 60_000);
+
+  test("an app that fails while the choice is open moves neither the menu nor its entries", async () => {
+    const failing = new Set(["shifts"]);
+    // High enough for the whole menu: one that scrolls moves its entries when "Restore default" leaves its end.
+    const { page, errors, close } = await open({ ...desktop, height: 1_100 }, "/app/spaces/calendar?view=week&date=2026-10-27", {
+      locale: "en",
+      failing,
+    });
+    try {
+      await readAround(page);
+      await page.locator(CHOOSER).click();
+      const shifts = page.getByRole("menuitemcheckbox", { name: /^My shifts/ });
+      await settled(page);
+      // The menu ends where its button ends. A longer note makes it wider to the left.
+      const place = async () => {
+        const { x, y, width } = (await shifts.boundingBox())!;
+        return { y, right: x + width };
+      };
+      const before = await place();
+      // A width in WebKit has fractions of a pixel.
+      const movedBy = async (from: typeof before) => {
+        const now = await place();
+        return Math.max(Math.abs(now.y - from.y), Math.abs(now.right - from.right));
+      };
+      const note = page.getByRole("menuitemcheckbox", { name: /not reachable/ });
+      const warning = page.locator(NOTICE, { hasText: "Shift plan is not responding" });
+      await shifts.click();
+      await note.waitFor();
+      await settled(page);
+      expect(await movedBy(before)).toBeLessThan(0.5);
+      expect(await warning.count()).toBe(0);
+      // The warning comes once the choice is closed, and goes the same way.
+      await page.keyboard.press("Escape");
+      await warning.waitFor();
+      await page.locator(CHOOSER).click();
+      await settled(page);
+      const below = await place();
+      await shifts.click();
+      await note.waitFor({ state: "detached" });
+      await settled(page);
+      expect(await movedBy(below)).toBeLessThan(0.5);
+      expect(await warning.count()).toBe(1);
+      await page.keyboard.press("Escape");
+      await warning.waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  test("a screen reader hears once that the days in view hold no events, not for every week that rolls past", async () => {
+    const { page, errors, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-11-16", { locale: "de", items: [] });
+    try {
+      const news = "Keine Termine an den gezeigten Tagen";
+      const heard = async () => (await heardBy(page)).filter((line) => line === news).length;
+      const later = () => page.waitForTimeout(2_000); // real clock: the news comes a second after the picture rests
+      await page.locator("[data-k2-news] > *", { hasText: news }).waitFor({ state: "attached" });
+      await later();
+      expect(await heard()).toBe(1);
+      for (let week = 0; week < 4; week++) await page.getByRole("button", { name: "Nächste Woche" }).click();
+      await later();
+      expect(await heard()).toBe(2);
+      // The new title is heard before it.
+      expect((await heardBy(page)).at(-2)).toContain("Dezember");
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
   test("on a phone the month fits, and an entry opens in a sheet", async () => {
     const { page, errors, close } = await open(phone, "/app/spaces/calendar?view=month&date=2026-10-27", { locale: "de" });
     try {
@@ -1178,7 +1395,7 @@ describe("calendar of all Spaces and apps", () => {
   test("English and the dark theme read the same calendars", async () => {
     const { page, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27&theme=dark", { locale: "en" });
     try {
-      expect(await page.getByRole("button", { name: /Calendars 9/ }).count()).toBe(1);
+      expect(await page.getByRole("button", { name: chooserName("en", 9) }).count()).toBe(1);
       expect(await page.locator(STEP).textContent()).toContain("Week");
       await shoot(page, "15-week-dark-en");
     } finally {

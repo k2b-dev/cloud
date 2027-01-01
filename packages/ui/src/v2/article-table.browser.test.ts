@@ -173,16 +173,25 @@ const close = (page: Page, name: string) => detail(page, name).getByRole("link",
 const back = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
 const chest = "Inlaid chest of drawers";
 
-for (const scene of ["grouped", "readOnly"] as const) {
-  test(`two-line articles keep the virtual row height with and without selection: ${scene}`, () =>
-    example(scene, async (page) => {
-      const rows = page.locator("tbody > tr[data-virtual-index]").filter({ has: page.locator('a[href*="/items/"]') });
-      await rows.first().waitFor();
-      expect((await rows.getByRole("checkbox").count()) > 0).toBe(scene === "grouped");
-      const heights = await rows.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
-      expect([...new Set(heights)]).toEqual([52]);
-    }));
-}
+// The two texts stand beside each other in the wide table, and under each other in the narrower one.
+for (const [width, height] of [
+  [1440, 44],
+  [1200, 52],
+] as const)
+  for (const scene of ["grouped", "readOnly"] as const) {
+    test(`articles with two texts keep the virtual row height at ${width} px with and without selection: ${scene}`, () =>
+      example(
+        scene,
+        async (page) => {
+          const rows = page.locator("tbody > tr[data-virtual-index]").filter({ has: page.locator('a[href*="/items/"]') });
+          await rows.first().waitFor();
+          expect((await rows.getByRole("checkbox").count()) > 0).toBe(scene === "grouped");
+          const heights = await rows.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height));
+          expect([...new Set(heights)]).toEqual([height]);
+        },
+        width,
+      ));
+  }
 
 test("the article table keeps its focus, rows and address until the latest sort has arrived", () =>
   example("", async (page) => {
@@ -193,8 +202,10 @@ test("the article table keeps its focus, rows and address until the latest sort 
     expect(before.length).toBeGreaterThan(1);
     const url = page.url();
     const original = await table.locator("th[aria-sort]").textContent();
-    const scroll = page.locator(".k2-table-scroll");
+    const scroll = page.locator(".k2-pane > .k2-scroll:has(.k2-table-scroll)");
     await scroll.evaluate((node) => node.scrollTo(0, 120));
+    // the scroll brings further rows into the window, a frame later
+    await table.locator('tbody a[href^="#/items/"]').nth(before.length).waitFor({ state: "attached" });
     await settled(page);
     const visible = await rows();
     const held = await table.locator("tbody tr[data-virtual-index]").first().elementHandle();
@@ -228,7 +239,7 @@ test("the article table keeps its focus, rows and address until the latest sort 
 
 test("a sort that interrupts paging holds the visible end of the last loaded page", () =>
   example("", async (page) => {
-    const scroll = page.locator(".k2-table-scroll");
+    const scroll = page.locator(".k2-pane > .k2-scroll:has(.k2-table-scroll)");
     await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });
     await page.clock.pauseAt(new Date("2026-03-02T09:01:00Z"));
     await scroll.evaluate((node) => node.scrollTo(0, node.scrollHeight));

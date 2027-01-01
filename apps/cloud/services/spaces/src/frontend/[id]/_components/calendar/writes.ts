@@ -3,8 +3,9 @@ import type { ShowToast, TimeCalendarTimes } from "@k2b/ui/v2";
 import { apiClient } from "@/api/client";
 import type { CalendarItem, SpaceItem } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
+import { type Repetition, repetitionOf, sameSeries, seenSeries } from "@/presentation/recurrence";
 import type { RetryToast } from "../../../lib/feedback";
-import { readSaveError } from "../../../lib/response";
+import { ChangedMeanwhileError, readSaveError } from "../../../lib/response";
 import type { useSpaceMessages } from "../../messages";
 import { resolveCompletionClaim } from "../shared/claim/claim";
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
@@ -14,18 +15,7 @@ import type { ItemFormData } from "../shared/item-form/types";
 import type { Answers } from "./answers";
 import { isCalendarTask } from "./colors";
 import { isOccurrence, openedItem } from "./events";
-import {
-  type Current,
-  type Held,
-  type HeldEntries,
-  isEarlierPart,
-  movedAlong,
-  movedWith,
-  type Repetition,
-  repetitionOf,
-  rootOf,
-  sameRepetition,
-} from "./held";
+import { type Current, type Held, type HeldEntries, isEarlierPart, movedAlong, movedWith, rootOf } from "./held";
 import type { RecurringScope } from "./RecurringScope";
 
 /** What another item takes over from one it is a copy of. */
@@ -44,7 +34,7 @@ const dataOf = (item: SpaceItem) => ({
   tagIds: item.tags?.map((tag) => tag.id),
 });
 
-/** What a change says about the repetition that the person saw. The server does not compare the excluded dates. */
+/** What a change of a whole item says about the repetition that the person saw. The server does not compare the excluded dates. */
 const expected = (repeats: Repetition | undefined) => repeats && { rrule: repeats.rrule, dtstart: repeats.dtstart };
 
 const spanOf = (next: TimeCalendarTimes) => ({
@@ -61,8 +51,9 @@ export const deadlineAt = (next: TimeCalendarTimes, dateConfig?: DateContext) =>
  * The changes the calendar of a Space sends. Each resolves once the server has taken it, `false` when the person thought
  * better of it, and rejects with the reason when it was refused. The calendar shows the change in the meantime.
  *
- * A change of times names the repetition the person saw (`held.ts`), so the server refuses it when someone else changed
- * that in between. Changes of one series run one after another, because each of them starts from what the last one left.
+ * Whatever names an event of a series, or the times of an item, also says which repetition the person saw (`held.ts`), so
+ * the server refuses it when someone else changed that in between. Changes of one series run one after another, because
+ * each of them starts from what the last one left.
  */
 export const createCalendarWrites = (params: {
   spaceId: string;
@@ -95,6 +86,7 @@ export const createCalendarWrites = (params: {
     unknown.includes(response.status)
       ? new Error(t.entryNotFound)
       : readSaveError(response, { changed: { RECURRENCE_CONFLICT: t.repetitionChangedNotMoved }, failed });
+  const changedMeanwhile = () => new ChangedMeanwhileError(t.repetitionChangedNotMoved, "RECURRENCE_CONFLICT");
   const readItem = async (itemId: string, failure: string): Promise<SpaceItem> => {
     const response = await apiClient[":id"].items[":itemId"].$get({ param: { id: spaceId, itemId } });
     if (!response.ok) throw await refusalOf(response, failure);
@@ -154,7 +146,7 @@ export const createCalendarWrites = (params: {
     const own = now.follows ? undefined : await readItem(now.itemId, t.eventLoadFailed);
     // The date that an event of its own stands for goes along with its series.
     const left = own && (own.recurringEventId !== seriesId || Date.parse(own.recurrenceId ?? "") !== Date.parse(now.recurrenceId ?? ""));
-    if (left || !repeats || !sameRepetition(repeats, repetitionOf(series), dateConfig)) throw new Error(t.repetitionChangedNotMoved);
+    if (left || !repeats || !sameSeries(repeats, repetitionOf(series), dateConfig)) throw changedMeanwhile();
     return series;
   };
 
@@ -185,12 +177,12 @@ export const createCalendarWrites = (params: {
     const series = await seriesAsSeen(now, seriesId, repeats);
     const response = await apiClient[":id"].items.$post({
       param: { id: spaceId },
-      json: { ...dataOf(series), ...span, recurringEventId: seriesId, recurrenceId },
+      json: { ...dataOf(series), ...span, recurringEventId: seriesId, recurrenceId, expectedRecurrence: seenSeries(repeats) },
     });
     // The server answers 400 when the series has no such event any more, or is none.
     if (!response.ok) throw await refusalOf(response, t.eventCreateFailed, [400, 404]);
     const own = await response.json();
-    if (isLate()) return held.doubted();
+    if (isLate()) return;
     held.alone(own.id, id);
     held.saved(new Map(), (entry) =>
       entry.follows && entry.seriesId === seriesId && entry.recurrenceId === now.recurrenceId
@@ -224,23 +216,21 @@ export const createCalendarWrites = (params: {
     }
     const response = await apiClient[":id"].items[":itemId"].recurrence.split.$post({
       param: { id: spaceId, itemId: seriesId },
-      json: { recurrenceId: from, ...span },
+      json: { recurrenceId: from, ...span, expectedRecurrence: seenSeries(seen) },
     });
     // 400: it is no series any more.
     if (!response.ok) throw await refusalOf(response, t.recurringEventUpdateFailed, [400, 404]);
     const later = await response.json();
-    const repeats = new Map([[later.id, repetitionOf(later)]]);
-    let isKnown = true;
+    const repeats = new Map<string, Repetition>([[later.id, repetitionOf(later)]]);
     if (later.id !== seriesId) {
       cutFrom.set(later.id, seriesId);
       // The cut gave the events before it an end.
       const earlier = await earlierPart(seriesId, repetitionOf(series));
       if (earlier) repeats.set(seriesId, earlier);
-      else isKnown = false;
     }
     // A read that began before the server had it brings the old times.
     params.outdated();
-    if (isLate()) return held.doubted();
+    if (isLate()) return;
     held.moved(series, from, later);
     const { rrule } = later.recurrence ?? series.recurrence ?? { rrule: "" };
     held.saved(repeats, (entry) =>
@@ -248,7 +238,6 @@ export const createCalendarWrites = (params: {
         ? { ...movedWith(entry, from, new Date(span.startsAt), rrule, dateConfig), seriesId: later.id }
         : entry,
     );
-    if (!isKnown) held.doubted();
     if (now.follows) show(id, spanOf(next));
   };
 
@@ -280,7 +269,7 @@ export const createCalendarWrites = (params: {
       t.eventUpdateFailed,
     );
     params.outdated();
-    if (isLate()) return held.doubted();
+    if (isLate()) return;
     held.moved(series, startsAt, saved);
     const { rrule } = saved.recurrence ?? series.recurrence ?? { rrule: "" };
     held.saved(new Map([[seriesId, repetitionOf(saved)]]), (entry) =>
@@ -289,22 +278,47 @@ export const createCalendarWrites = (params: {
     if (now.follows) show(id, spanOf(next));
   };
 
+  /**
+   * How the series of an event repeats when only events that were changed on their own are in view, so the calendar does
+   * not know it. The read starts here, when the person takes the event, and the question opens meanwhile. After a failure
+   * the next call reads again. Nothing when the calendar knows it.
+   */
+  const unseenRepetition = (entry: Held): (() => Promise<Repetition | undefined>) => {
+    const seriesId = rootOf(entry.item);
+    const load = async (): Promise<Repetition | undefined> => {
+      if (held.repeats(entry, seriesId) !== undefined) return undefined;
+      const read = repetitionOf(await readItem(seriesId, t.eventLoadFailed));
+      const { itemId, recurrenceId } = held.current(entry);
+      const own = await readItem(itemId, t.eventLoadFailed);
+      // The date that the event stands for goes along with its series, so another one says that the series was moved.
+      if (!read || Date.parse(own.recurrenceId ?? "") !== Date.parse(recurrenceId ?? "")) throw changedMeanwhile();
+      return read;
+    };
+    let reading: Promise<Repetition | undefined> | undefined;
+    const read = () => {
+      reading ??= load().catch((error: unknown) => {
+        reading = undefined;
+        throw error;
+      });
+      return reading;
+    };
+    // Who asks for it says what became of it.
+    void read().catch(() => {});
+    return read;
+  };
+
   const changeSeries = async (id: string, entry: Held, next: TimeCalendarTimes): Promise<boolean> => {
     const { item } = entry;
     const shownId = rootOf(item);
-    let read: Repetition | undefined;
-    if (held.repeats(entry, shownId) === undefined) {
-      // Only an event that was changed on its own is in view. How its series repeats is read before the question opens.
-      read = repetitionOf(await readItem(shownId, t.eventLoadFailed).catch(refused));
-      if (!read) return refused(new Error(t.repetitionChangedNotMoved));
-    }
+    const unseen = unseenRepetition(entry);
     const scope = await params.askScope();
     if (!scope) return false;
     if (scope !== "occurrence") params.settleRemovals(shownId);
     const send = async (isLate: () => boolean) => {
       const now = held.current(entry);
       const seriesId = now.seriesId ?? shownId;
-      const repeats = held.repeats(entry, seriesId) ?? read;
+      // Only this one: an event that the calendar has without its series has an item of its own.
+      const repeats = held.repeats(entry, seriesId) ?? (scope === "occurrence" ? undefined : await unseen());
       if (scope === "occurrence") await changeOccurrence(id, now, seriesId, next, isLate, repeats);
       else {
         if (scope === "future") await changeFollowing(id, now, seriesId, next, repeats, isLate);
@@ -314,12 +328,7 @@ export const createCalendarWrites = (params: {
       }
       params.outdated();
     };
-    const sent = () =>
-      params.answers.send(send).catch((error: unknown) => {
-        held.doubted();
-        throw error;
-      });
-    await inTurn(shownId, sent, "move").catch(refused);
+    await inTurn(shownId, () => params.answers.send(send), "move").catch(refused);
     // Where the other events of the series are now, only the server knows. This one stands at its new times already.
     void params.refresh();
     return true;
@@ -397,29 +406,36 @@ export const createCalendarWrites = (params: {
     return true;
   };
 
-  /** Deletes an entry, of a series only what the person chose. The page may be closing, so the request outlives it. */
-  const remove = (entry: Held, scope: RecurringScope | null): Promise<void> =>
+  /** What was sent to be deleted before. Its answer can be lost, and then it is gone at the next try. */
+  const tried = new WeakSet<Held>();
+  /**
+   * Deletes an entry, of a series only what the person chose. The page may be closing, so the request outlives it.
+   * `unseen` says how the series repeats when the calendar does not know it.
+   */
+  const remove = (entry: Held, scope: RecurringScope | null, unseen?: () => Promise<Repetition | undefined>): Promise<void> =>
     inTurn(rootOf(entry.item), async () => {
       const now = held.current(entry);
-      const seriesId = scope && now.seriesId;
-      if (scope !== "series" && held.isMoved(entry)) throw new Error(t.repetitionChangedNotMoved);
-      // A date can be the one of another event after a change that nobody knows the outcome of.
-      if (seriesId && scope !== "series" && held.isDoubtful(entry)) await seriesAsSeen(now, seriesId, held.repeats(entry, seriesId));
+      if (scope !== "series" && held.isMoved(entry)) throw changedMeanwhile();
+      // An event with an item of its own goes by that, whatever became of its date.
+      const seriesId = scope === "occurrence" && !now.follows ? null : scope && now.seriesId;
+      const seen = seriesId && scope !== "series" ? (held.repeats(entry, seriesId) ?? (await unseen?.())) : undefined;
+      if (seriesId && scope !== "series" && !seen) throw changedMeanwhile();
+      const isRetry = tried.has(entry);
+      tried.add(entry);
       const removed = await deleteEvents(
         spaceId,
-        seriesId ? { seriesId, recurrenceId: now.recurrenceId, scope } : { itemId: now.itemId },
-        t.deleteItemFailed,
+        seriesId && scope ? { seriesId, recurrenceId: now.recurrenceId, scope, seen } : { itemId: now.itemId },
+        { failed: t.deleteItemFailed, changed: t.repetitionChangedNotMoved },
         { keepalive: true },
       );
       // An event or a series that is gone already is what the person wanted. A date the series does not have is not.
-      if (removed === "unknown" && seriesId && scope !== "series") throw new Error(t.entryNotFound);
+      if (removed === "unknown" && seriesId && scope !== "series" && !isRetry) throw new Error(t.entryNotFound);
       if (seriesId && scope === "future" && removed !== "all") {
-        const earlier = await earlierPart(seriesId, held.repeats(entry, seriesId) ?? null);
+        const earlier = await earlierPart(seriesId, seen ?? null);
         if (earlier) held.saved(new Map([[seriesId, earlier]]));
-        else held.doubted();
       }
       params.outdated();
     });
 
-  return { change, copy, check, remove, readItem, patchItem };
+  return { change, copy, check, remove, unseenRepetition, readItem, patchItem };
 };

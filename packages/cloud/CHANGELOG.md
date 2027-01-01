@@ -1,5 +1,128 @@
 # Changelog
 
+## 0.92.0
+
+### Minor Changes
+
+- 9b4a41f: A script can write a large text or CSV file piece by piece, for example 20,000 rows for Files, and hand it to any
+  application that accepts files. `core.file.sheet.rowsToCsv.v1` takes rows and `core.file.text.fromPieces.v1` takes text
+  from a generator. A file holds up to 50 MiB. Deploy Core, the Assistant and the runner together.
+- 387511f: New for app developers: `isManagerEntry` and `ManagerCandidate` can also be imported from `@k2b/cloud/server`, so a server can tell which access entries manage a resource without loading browser code.
+- a6a4be6: Notebooks: formulas in tables have the functions SUMIFS, COUNTIFS, LOOKUP, JOIN and RANK, and `&` joins text. `&` and JOIN write a value as its cell shows it, such as "98,34 EUR" for `=C2 & " EUR"` or the words of a link. A condition such as `">" & C2` compares with the value of the cell, as `=B2 > C2` does. Existing formulas calculate as before.
+- 9a9cca3: A form in an app's view can ask for a date and for a date with a time, in the chat, in a search preview and on the dashboard. The new field kinds `date` and `datetime` take a first value and an earliest and latest value. People pick or type them in their own time zone. The app receives a day as `YYYY-MM-DD` and a time as one moment in UTC. A Core or a page of an older release shows such a form as text, and so does a browser tab that stayed open during the update until it is reloaded.
+- b72efbc: `> [!recipe] Pancakes` is a box now, whatever the word is, as on GitHub and in Obsidian. This also means that a quote that starts with `> [!NOTE]` shows as a box in every application that shows Markdown: Notebooks, Spaces, Chat, Mail, the Assistant, announcements, and your own applications. `note`, `info`, `success`, `warning`, and `danger` look as they do today, `tip`, `important`, and `caution` have an icon and a color of their own, and every other word is gray with a bookmark and shows its name. The older form `:::note` stays readable and looks the same, and no stored text changes. Words that you quote or forward in Mail stay a quotation, also when they start with `[!word]`. For applications, `scanMarkdownInfoBlock()` returns the `word` of such a quote, `renderMarkdownInfoBlock()` takes it, and `findMarkdownInfoBlocks()` finds every box of a document.
+
+### Patch Changes
+
+- 754ba83: Scripts read large Grids tables with fewer calls. `records.list` returns up to 200 records per call instead of 50; the default stays 20. To read a whole table, pass `page.nextCursor` of one page as `cursor` of the next until `page.hasMore` is false: records that are added, changed, or deleted meanwhile make no other record repeat or go missing. A page that would be too large ends early and says where to go on, and `tooLarge` names a record that is too large on its own. `offset` works as before with up to 50 records per call. Record lists and table views with reference fields also load faster. For applications, `assertCapabilityManifestEvolution` accepts a higher `maximum` of an input number.
+- 2f3f65a: A note in Notebooks opens with its whole first screen. Lists, tasks, tables with their results, callouts, links, tags,
+  images, formulas, queries, charts and the table of contents stand in the first response, in the same places as in the
+  editor. Links work before the editor has loaded, and a task pressed early is done once the person can write. A press on a
+  comment opens it. If someone else has changed the pressed place in the meantime, a message asks to press again.
+  
+  After an edit, the contents and the results of queries stay as they are until the server has drawn them again, so the text
+  below them no longer jumps.
+  
+  Text that someone else writes above a map, a query, a chart, the contents or a diagram no longer closes a menu that is
+  open there, and a button that is held down there still works.
+  
+  A note stored with Windows line ends reads as in Book: each line end is one line break, its tables stay whole, and it no longer
+  says that the saved note changed.
+  
+  `renderStaticRows()` from `@k2b/editor/markdown` draws an editor state as HTML without a browser, and widgets that extend
+  `HtmlWidget` draw the same markup in both places. `tableGridHtml()` from `@k2b/ui/text-editor` does this for the shared
+  table grid, `tableCheck()` says what the editor's bar shows about a note's tables, and a `TableHost` accepts `settling` for a document that is still opening.
+  
+  A Cloud page whose first HTML holds code (`code` or `pre`) also preloads Geist Mono, so the code does not change its
+  width after the page has opened.
+- 89fc999: Cleaning up old traces costs far less. Core still removes traces and minute counts that are older than `logs.trace_retention_days` every five minutes, but it checks the size limit `logs.trace_max_bytes` only once an hour, in the new job "Trace size check". The tables can therefore be larger than the limit in between. The check no longer loads large values to measure them. Both jobs report to NATS every 24 seconds instead of after every few pages, so large trace tables no longer cause thousands of writes there, and a slow step no longer lets a second worker start the same run. The limit now counts each row a little smaller than before, so slightly more history fits into it.
+- 5912883: The hourly size limit for stored traces no longer takes minutes when nearly all trace events belong to a few long runs.
+- 9022e4b: On a phone, the window that saves a file into Files shows folder and file names across the whole row instead of cutting them after a few letters.
+- 9a9cca3: Pages that use capabilities, such as the Assistant and the phone page of Spaces, no longer load the definitions for outgoing mail with their first script. It is about 6 KB smaller.
+- e80c4c8: The Assistant loads less code before a chat works: about 196 KB less on its page, 122 KB less on the phone and 93 KB less in the panel. Maps and the files of Skills load when somebody needs them. The list of Skills shows while an import is under way, and an import ends when you leave the list, so it never replaces what you do next.
+- acf3f93: A double click or double tap in a `Lookup` now counts as one press, as in the other fields that search while you type. In "Add people" of a chat and in other lists of people and groups, it adds only the person you pressed. Before, the chosen person moved to the top of the list, and the second press could add the next one. Now a choice moves no row: it gets its tick where it stands, and the chosen ones stand first after the next search, except with several values in a touch workspace. The arrow keys go on from the pressed row and never stop at a row that nobody can choose.
+- 8cef303: A small change on a page no longer makes the browser compute the styles of the whole page again. Rules for divided lists, dialog sections, the month of the calendar, the Markdown preview, forms in answers and the phone shell (`MobileShell`) made every element that came or went do that, and the typography classes did it for every class that changed, in every application. These rules now look only at their own place. One limit is left: in a list whose rows have a `+` rule of their own, such as `.row + .row`, a row that comes or goes still styles that list again, because the typography rules for what follows a heading or an `<hr>` count there. `k2b-divided`, `k2b-divided-inline`, `k2b-panel-dialog__section` and `not-prose` keep their names, their markup and their look. One case looks different: inside `.prose`, a custom element of your own that comes directly after a heading or an `<hr>` and has a top margin now keeps that margin, because the rule names only the standard tags, `solid-island` and `solid-client`. If you want no gap there, set `margin-top: 0` on that element.
+- Updated dependencies [2f3f65a]
+- Updated dependencies [57cdeed]
+- Updated dependencies [d838fcb]
+- Updated dependencies [8e33e09]
+- Updated dependencies [2f3f65a]
+- Updated dependencies [5108618]
+- Updated dependencies [7cb728b]
+- Updated dependencies [c89b3a3]
+- Updated dependencies [e153c58]
+- Updated dependencies [abf645b]
+- Updated dependencies [91c0596]
+- Updated dependencies [2d22d0e]
+- Updated dependencies [e153c58]
+- Updated dependencies [cadaa36]
+- Updated dependencies [ba1d42c]
+- Updated dependencies [06a58e4]
+- Updated dependencies [e25b178]
+- Updated dependencies [a96db0e]
+- Updated dependencies [58bd4a4]
+- Updated dependencies [1196de9]
+- Updated dependencies [91c0596]
+- Updated dependencies [ca26c2b]
+- Updated dependencies [2d22d0e]
+- Updated dependencies [2b95837]
+- Updated dependencies [b70d23e]
+- Updated dependencies [87b0e40]
+- Updated dependencies [6bfb981]
+- Updated dependencies [3852624]
+- Updated dependencies [e24b526]
+- Updated dependencies [eb38b2f]
+- Updated dependencies [de902f4]
+- Updated dependencies [2779264]
+- Updated dependencies [6414be8]
+- Updated dependencies [6efb636]
+- Updated dependencies [9086a47]
+- Updated dependencies [aba1de6]
+- Updated dependencies [a3647c2]
+- Updated dependencies [a6fdf75]
+- Updated dependencies [1839ef5]
+- Updated dependencies [e4a38d9]
+- Updated dependencies [241677b]
+- Updated dependencies [627bc11]
+- Updated dependencies [2cc8020]
+- Updated dependencies [447a4de]
+- Updated dependencies [1583b75]
+- Updated dependencies [7d43b33]
+- Updated dependencies [43bcdbb]
+- Updated dependencies [7b24989]
+- Updated dependencies [104673b]
+- Updated dependencies [f3aa920]
+- Updated dependencies [e5d4031]
+- Updated dependencies [bf4cfde]
+- Updated dependencies [acf3f93]
+- Updated dependencies [c87060b]
+- Updated dependencies [9113a8e]
+- Updated dependencies [3acef13]
+- Updated dependencies [350a7c9]
+- Updated dependencies [8df6be8]
+- Updated dependencies [682dbfc]
+- Updated dependencies [3c0be2c]
+- Updated dependencies [a6a4be6]
+- Updated dependencies [bd53784]
+- Updated dependencies [b72efbc]
+- Updated dependencies [9a9cca3]
+- Updated dependencies [fa2a269]
+- Updated dependencies [8ce9bca]
+- Updated dependencies [a43fe5f]
+- Updated dependencies [1f01fe1]
+- Updated dependencies [8cef303]
+- Updated dependencies [6595be3]
+- Updated dependencies [c1fe3d3]
+- Updated dependencies [937b2d7]
+- Updated dependencies [907c782]
+- Updated dependencies [1cdedc4]
+- Updated dependencies [5dda8f8]
+- Updated dependencies [167a033]
+  - @k2b/editor@0.24.0
+  - @k2b/ui@0.84.0
+  - @k2b/ssr@0.26.4
+  - @k2b/stdlib@0.45.0
+
 ## 0.91.0
 
 ### Minor Changes

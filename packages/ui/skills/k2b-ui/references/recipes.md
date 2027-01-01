@@ -439,7 +439,7 @@ with the head's deeds at its end. The contract's fact also stands under
 
 Use one `Section` for the area and one `Group` per service request.
 Put the state and actions in the group head. Show progress once in `Steps`.
-The billing table uses two lines per cell and `Progress`. Put related
+The billing table uses two texts per cell and `Progress`. Put related
 documents and Print in `Facts inline`. Fold completed requests.
 
 - Never a `Group` inside a `Group`, never a line inside one.
@@ -577,6 +577,23 @@ open row in the app's hands, so it can stand in the address.
   places, positions, a short history. A whole record opens as its own page.
 - Rows without details leave out their chevron with `when(row)`.
 
+## table-signs.tsx: signs before the words of a column
+
+![payments with signs at 1440 px](../images/table-signs-1440.png)
+![payments with signs at 390 px](../images/table-signs-390.png)
+
+A column with `icon` leads its words with a sign of 16 px, then 6 px, then the word.
+Each way of payment has one. Among the states only "Paid" and "Overdue" have one.
+
+- Not every state needs a sign, only one that helps to find the row.
+- All words of a column start on one line: a row without a sign keeps the
+  place. A sign never replaces the word, and a cell without words shows none.
+- The place takes 22 px of the column: include them in its `width`.
+- The sign takes the tone of the cell's first word (`Text tone`, a `Chip`
+  with coloured words, a danger `Button`). Of the quiet chips only `warn` and
+  `bad` colour their words.
+- On the phone the app gives the sign with `Text icon` in its own lines.
+
 ## table-without-head.tsx: a short table without its head
 
 ![positions without column heads at 1440 px](../images/table-without-head-1440.png)
@@ -608,9 +625,9 @@ the headers, the filter sheet and the grouping menu.
 - Try the sortable headings with the keyboard. Use `tableOrder` for the
   direction and target. Place `ListOrder sort={false}` in `FilterBar quick`
   to keep the grouping button beside the filter on phones.
-- The pending example puts `Pending` above the table in the pane's
-  scrolling content. Each tile sets the status filter and takes it away
-  again. An empty array leaves just the table.
+- The pending example puts `Pending` in `Pane above`, between the tabs and the
+  search. See the [order above a table](list-queries.md#search-above-a-list-or-table). Each tile sets the
+  status filter and takes it away again. An empty array leaves no gap.
 - The address opens the order in a `Pane detail`. Close and Back keep the list mounted.
 
 ## article-table.tsx
@@ -768,7 +785,8 @@ there is nothing to show), its `Mark` in the app's colour, its name and
 ![states at 1440 px](../images/states-1440.png)
 ![states at 390 px](../images/states-390.png)
 
-The active tab shows the result count. Keep `FilterBar` above the list.
+The active tab shows the result count. The problem and the notice stand in
+`Pane above`, before the search. See the [order above a table](list-queries.md#search-above-a-list-or-table).
 Use `welcome` before the first delivery. With no matches, `Empty` shows
 `search` or `filter`. Its `inlineAction` clears the search or filters.
 `Failed` shows `error` with an underlined retry. `Done` announces the
@@ -861,8 +879,8 @@ keeps the room at 1024), its host as `Avatar` (every event has one, so every
 phone row leads with a mark and the text edge never jumps), the seats taken
 as `Progress` (a value with a limit gets a meter), and the seats: a `Chip`
 with colour, sign and word only for the exceptions (booked out, almost full),
-quiet words for the rest. A page to read has no grips: its columns and its
-side column keep a width `{ fixed }`. On the phone each event is a row of two
+quiet words for the rest. A page to read has nothing to drag: the columns after the event
+and the side column keep a width `{ fixed }`. On the phone each event is a row of two
 lines with its seats. A `Pane side` holds the visit and only what the table
 does not say: free places today as one meter, the way in as `Facts`, and
 access as a `Section` of its own (good news is no notice). Seats read one way everywhere: free seats in words beside the meter of

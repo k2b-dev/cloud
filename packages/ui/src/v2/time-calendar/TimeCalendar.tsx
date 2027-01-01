@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, on, onCleanup, onMount, Show } from "solid-js";
+import { children, createEffect, createMemo, For, on, onCleanup, onMount, Show } from "solid-js";
 import { accentStyle } from "../accent";
 import { safeProps } from "../safe-props";
 import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from "./calendar";
@@ -217,6 +217,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
     });
   };
   const pictures = createMemo(() => firstPictures(calendar));
+  const instead = children(() => props.instead);
   const today = createMemo(() => {
     const colors = accentStyle(props.accent);
     return colors && { "--k2-tcal-today": colors["--k2-primary"], "--k2-tcal-today-ink": colors["--k2-primary-ink"] };
@@ -231,6 +232,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
         data-step={calendar.step()}
         data-phone={calendar.phone() ? "" : undefined}
         data-measured={calendar.measured() ? "" : undefined}
+        data-instead={instead() ? "" : undefined}
       >
         <Head ref={(element) => (head = element)} slider={(handle) => (slider = handle)} />
         <div ref={area} class="k2-tcal-area">
@@ -253,6 +255,9 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
             )}
           </For>
         </div>
+        <Show when={instead()}>
+          <div class="k2-tcal-instead">{instead()}</div>
+        </Show>
         <SmallWindows />
         <EditingLayer editing={editing} />
         <CommandDialogs commands={commands} />

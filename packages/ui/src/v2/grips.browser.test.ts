@@ -310,31 +310,31 @@ test("a pane on the right (the info column) grows to the left, with its line in 
   });
 });
 
-test("a table grip grows only into the flexible column and preserves the fixed neighbour", async () => {
+test("a line between two column heads gives one column what the next one loses, down to its minimum", async () => {
   await withPage(async (page) => {
     await widths(page, { subject: 200, from: 140 });
-    await values(page, grips.subject, ["120", "200", "348", "200 px"]);
+    await values(page, grips.subject, ["120", "200", "260", "200 px"]);
     await page.locator(grips.subject).focus();
     await page.keyboard.press("ArrowRight");
-    await widths(page, { subject: 208, from: 140 });
+    await widths(page, { subject: 208, from: 132 });
     await page.keyboard.press("Shift+ArrowLeft");
-    await widths(page, { subject: 144 });
+    await widths(page, { subject: 144, from: 196 });
     await page.keyboard.press("Home");
-    await widths(page, { subject: 120 });
+    await widths(page, { subject: 120, from: 220 });
     await page.keyboard.press("End");
-    await widths(page, { subject: 348, from: 140 });
+    await widths(page, { subject: 260, from: 80 });
     await page.keyboard.press("Shift+ArrowRight");
-    await widths(page, { subject: 348, from: 140 });
+    await widths(page, { subject: 260, from: 80 });
     await page.keyboard.press("Enter");
-    await widths(page, { subject: 200 });
+    await widths(page, { subject: 200, from: 140 });
     await drag(page, grips.subject, 30);
     await page.mouse.up();
-    await widths(page, { subject: 230, from: 140 });
-    await values(page, grips.subject, ["120", "230", "348", "230 px"]);
+    await widths(page, { subject: 230, from: 110 });
+    await values(page, grips.subject, ["120", "230", "260", "230 px"]);
   });
 });
 
-// The browser takes a touch gesture that starts on an element without touch-action: none (a pan of the table's
+// The browser takes a sideways touch gesture that starts on an element whose touch-action allows it (a pan of the table's
 // scroller), and cancels the pointer: the drag ended back at the start. Chromium only: Playwright's WebKit has no way
 // to send a touch drag (no CDP, and touchscreen only taps).
 test.skipIf(webkit)("a touch drag moves a table column [skipped in WebKit: no touch drag]", async () => {
@@ -351,7 +351,8 @@ test.skipIf(webkit)("a touch drag moves a table column [skipped in WebKit: no to
         await page.evaluate(() => new Promise(requestAnimationFrame));
       }
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await widths(page, { subject: 264, from: 140 });
+      // 64 px to the right, but the next column keeps its least
+      await widths(page, { subject: 260, from: 80 });
     },
     { touch: true },
   );
@@ -443,12 +444,19 @@ test("a drag ends when the grip loses the pointer capture", async () => {
   });
 });
 
-// Grips show only on demand (design review 26.11.: grips at rest made every table head and divider busy). Only their
-// opacity changes, so nothing moves; a hidden grip still takes the pointer.
+// Grips show only on demand (design review 26.11.: grips at rest made every table head and divider busy). Only the
+// opacity of a pane's grip and the colour of a line in a head change, so nothing moves; a hidden grip still takes the
+// pointer.
 const shown = (page: Page) =>
   page.evaluate(
     (selectors) =>
-      Object.fromEntries(Object.entries(selectors).map(([name, s]) => [name, getComputedStyle(document.querySelector(s)!).opacity])),
+      Object.fromEntries(
+        Object.entries(selectors).map(([name, s]) => {
+          const grip = document.querySelector(s)!;
+          if (!grip.matches(".k2-cgrip")) return [name, getComputedStyle(grip).opacity];
+          return [name, getComputedStyle(grip, "::before").backgroundColor === "rgba(0, 0, 0, 0)" ? "0" : "1"];
+        }),
+      ),
     grips,
   );
 const boxes = (page: Page) =>
@@ -461,7 +469,7 @@ const boxes = (page: Page) =>
     grips,
   );
 
-test("1440: grips rest hidden and show under the pointer along their line and in the head, on keyboard focus and while dragged, without moving anything", async () => {
+test("1440: grips rest hidden and show under the pointer along their line, on keyboard focus and while dragged, without moving anything", async () => {
   await withPage(async (page) => {
     const rest = await boxes(page);
     expect(await shown(page)).toEqual({ side: "0", list: "0", info: "0", subject: "0" });
@@ -471,10 +479,13 @@ test("1440: grips rest hidden and show under the pointer along their line and in
     await page.mouse.move(side.x + side.width / 2, side.y + 200);
     await settled(page);
     expect(await shown(page)).toEqual({ side: "1", list: "0", info: "0", subject: "0" });
-    // the head of the table, on a column's words
-    const head = await page.locator(".k2-table th:nth-child(3)").boundingBox();
+    // the head of the table: nothing on a column's words, its line on the line
+    const head = await page.locator(".k2-table th:nth-child(2)").boundingBox();
     if (!head) throw new Error("no head");
     await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2);
+    await settled(page);
+    expect(await shown(page)).toEqual({ side: "0", list: "0", info: "0", subject: "0" });
+    await page.mouse.move(head.x, head.y + head.height / 2);
     await settled(page);
     expect(await shown(page)).toEqual({ side: "0", list: "0", info: "0", subject: "1" });
     expect(await boxes(page)).toEqual(rest);

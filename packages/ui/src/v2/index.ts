@@ -44,6 +44,7 @@ export { Button, type ButtonMutation, type ButtonProps } from "./button";
 export { Calendar, type CalendarEvent, type CalendarProps } from "./calendar";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
+export type { ActionsColumn, CellAction, CellStatus, TableColumn } from "./cell-actions";
 export { closeSide } from "./close-side";
 export { Code, type CodeProps } from "./code";
 export {
@@ -195,7 +196,16 @@ export { type Figure, type FigureListProps, Figures, type FiguresProps } from ".
 // A place to drop or pick files, and the whole page as one: a module of its own
 export { type DroppedFolders, FileDrop, type FileDropProps, FileDropTarget, type FileDropTargetProps } from "./file-drop";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
-export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, tableFilters, viewIcon } from "./filter-bar";
+export {
+  choiceWords,
+  FilterBar,
+  type FilterBarProps,
+  type FilterBarViews,
+  ListOrder,
+  type ListOrderProps,
+  tableFilters,
+  viewIcon,
+} from "./filter-bar";
 // The page head's script that folds every head before the first paint (each `Workspace` calls it).
 export { foldScript } from "./fold-prepaint";
 export { HeadSearch } from "./head-search";

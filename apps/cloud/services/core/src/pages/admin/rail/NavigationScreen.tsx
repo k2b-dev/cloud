@@ -221,7 +221,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
                 drop: true,
                 cell: (row) => (row.shortcut.kind === "app" ? t().app : t().link),
               },
-              { title: t().audience, cell: audience },
+              { title: t().audience, rest: true, cell: audience },
             ]}
           />
         </Pane>

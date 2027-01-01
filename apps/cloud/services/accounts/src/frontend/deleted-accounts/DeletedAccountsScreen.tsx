@@ -181,14 +181,16 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
               <StatusRow lead={historyList.rows() ? t().deletedAccountCount({ count: historyList.total() }) : d().loadFailed} />
             </>
           }
+          above={
+            <Show when={ignored()}>
+              {(text) => (
+                <Notice tone="warn" title={words().ignoredParts} actions={[{ label: words().hide, onClick: () => setIgnored(null) }]}>
+                  {text()}
+                </Notice>
+              )}
+            </Show>
+          }
         >
-          <Show when={ignored()}>
-            {(text) => (
-              <Notice tone="warn" title={words().ignoredParts} actions={[{ label: words().hide, onClick: () => setIgnored(null) }]}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
           <Show when={props.page > 1}>
             <Bar
               start={
@@ -236,7 +238,7 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
                   [
                     {
                       title: t().account,
-                      width: { min: 160, default: 220 },
+                      width: { min: 160, default: props.entry ? 248 : 220 },
                       cell: (row) => ({
                         lines: [
                           <Inline>
@@ -249,7 +251,9 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
                     },
                     {
                       title: t().reason,
+                      // beside the open entry the longest reason needs the free room, and a name does not
                       width: { min: 220, default: 320 },
+                      rest: Boolean(props.entry),
                       cell: (row) => ({ lines: [reasonChip(t(), d().demoted, row.reason), reasonLabel(t(), row.reason)] }),
                     },
                     { title: t().deleted, width: { min: 160, default: 170 }, cell: (row) => row.deleted, drop: true },

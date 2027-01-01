@@ -105,3 +105,60 @@ test("the editor, Book, every other Markdown view and the PDF draw the same noti
   }
   expect(drawn).toBeGreaterThan(150);
 });
+
+/** What a person reads, without the signs of quotes and code: the editor shows those inside a notice as they are written. */
+const words = (html: string) =>
+  html
+    .replace(/<style[\s\S]*?<\/style>/g, "")
+    .replace(/<[^>]*>|&gt;|```/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Everything that draws a whole note. */
+const NOTE_VIEWS: Record<string, (text: string) => string> = {
+  editor: (text) => earlyViewHtml(earlyViewOf(text), undefined),
+  Book: (text) => renderNotebookBook({ markdown: text, notebookId: "book01", locale: "en" }).html,
+  Markdown: (text) => markdown.renderSync(text),
+  MarkdownView: (text) => renderSafeMarkdown(text),
+  PDF: (text) => buildMarkdownPdfHtml({ markdown: text }),
+};
+
+test("a quote inside a notice or a quote shows every word once when a line without a sign goes on with it", () => {
+  let texts = 0;
+  for (const opener of ["> [!note] Call", "> Call\n>"])
+    for (const depth of [2, 3, 4])
+      for (const signed of [2, 3, 4])
+        for (const [unsigned, deeper] of [
+          [1, 0],
+          [2, 0],
+          [1, 1],
+        ] as const) {
+          const said = Array.from({ length: signed + unsigned }, (_, index) => `word${index} of a line`);
+          const lines = said.map((line, index) => `${index < signed ? "> ".repeat(index ? depth + deeper : depth) : ""}${line}`);
+          const text = [opener, ...lines, "", "End"].join("\n");
+          for (const [view, render] of Object.entries(NOTE_VIEWS)) {
+            const shown = words(render(text));
+            expect(shown.slice(shown.indexOf("Call")), `${view}: ${text}`).toStartWith(`Call ${said.join(" ")} End`);
+          }
+          texts++;
+        }
+  expect(texts).toBe(54);
+});
+
+test.each([
+  ["an empty line", ["", "Below"], "Below"],
+  ["a list", ["- item", "- second"], "item second"],
+  ["a table", ["", "| A | B |", "| --- | --- |", "| 1 | 2 |"], "A B 1 2"],
+  ["a code block", ["```", "code", "```"], "code"],
+  ["a line of equals signs", ["==="], "==="],
+  ["a line of dashes", ["---", "Below"], "Below"],
+])("a quote inside a notice shows every word once above %s", (_name, below, said) => {
+  for (const depth of [2, 3]) {
+    const sign = "> ".repeat(depth);
+    const text = ["> [!note] Call", `${sign}First words`, `${sign}second line`, "last line", ...below].join("\n");
+    for (const [view, render] of Object.entries(NOTE_VIEWS)) {
+      const shown = words(render(text));
+      expect(shown.slice(shown.indexOf("Call")), `${view}: ${text}`).toStartWith(`Call First words second line last line ${said}`);
+    }
+  }
+});

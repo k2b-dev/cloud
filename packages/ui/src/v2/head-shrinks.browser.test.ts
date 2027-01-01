@@ -144,7 +144,7 @@ for (const table of ["virtual", "grid"] as const) {
           const color = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
           return { tabs: color(".k2-ohead-tabs"), head: color(".k2-table thead"), name: color(".k2-table thead th") };
         }),
-      ).toEqual({ tabs: "rgb(255, 255, 255)", head: "rgb(248, 249, 250)", name: "rgb(248, 249, 250)" });
+      ).toEqual({ tabs: "rgb(255, 255, 255)", head: "rgb(242, 243, 245)", name: "rgb(242, 243, 245)" });
       const far = await page.evaluate(() => {
         const th = document.querySelector(".k2-table th")!.getBoundingClientRect();
         const row = (y: number) => document.elementFromPoint(300, y)?.closest(".k2-table tbody tr") != null;
