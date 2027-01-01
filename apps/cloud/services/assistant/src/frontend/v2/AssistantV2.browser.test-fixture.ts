@@ -299,7 +299,7 @@ export const contextOf = (chatId: string, results = false, alarms = false) => ({
 /** The context of a chat with the recordings of the scene. */
 const contextIn = (scene: Scene, chatId: string) => {
   const context = contextOf(chatId, scene.results, scene.alarms);
-  const { recordings, files } = scene.voiceInputs ?? { recordings: [], files: [] };
+  const { recordings, files } = scene.voiceRecordings ?? { recordings: [], files: [] };
   return { ...context, recordings, files: [...context.files, ...files], fileCount: context.fileCount + files.length };
 };
 
@@ -343,7 +343,7 @@ type Scene = {
   draft?: StoredDraft;
   recording?: boolean;
   /** What the person recorded in the open chat, and recordings from before that are files of the chat. The test changes both. */
-  voiceInputs?: { recordings: AiRecording[]; files: AiFileStat[] };
+  voiceRecordings?: { recordings: AiRecording[]; files: AiFileStat[] };
   /** The test moves the page's time with `page.clock`. */
   clock?: boolean;
   /** How many questions the open chat has. */

@@ -47,7 +47,7 @@ chat, the agent, and a copy of the chat leave it out. It counts toward the
 after the message was sent and after the person discarded the text, until the person deletes it. It
 also ends with the chat and with the person.
 
-On the computer, the person finds their recordings in the files of the chat under **Voice inputs**,
+On the computer, the person finds their recordings in the files of the chat under **Voice recordings**,
 where they can listen to them, save them, and delete them. To show them in an application of your
 own, read them on the server with `readRecordings()` from `@k2b/cloud/ai/server`. `aiRecordingPath()`
 from `@k2b/cloud/ai/solid` gives a recording a path that `conversationFileSource()` can read,
@@ -102,7 +102,7 @@ Dictation clients can discard an upload before receiving its job ID with
 `{ operationId }`. Core serializes this with start and apply, retaining a
 conversation-owned cancellation marker so a delayed upload cannot recreate
 the job. Repeated discard is safe. An already applied draft is preserved;
-the response reports `applied` or `discarded`. The sound stays in **Voice inputs**.
+the response reports `applied` or `discarded`. The sound stays in **Voice recordings**.
 
 Transcription attempts use AI traces and the structured-run ledger. Failed attempts
 record a safe error message, a stable error code, and the trace ID. Provider HTTP

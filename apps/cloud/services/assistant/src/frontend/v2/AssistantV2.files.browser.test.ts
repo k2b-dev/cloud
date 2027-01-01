@@ -207,7 +207,7 @@ const NOW_SPOKEN = "26.11.26, 10:25:00";
 const SPOKEN_BEFORE = "25.11.26, 09:15:00";
 
 /** The server of a person who records once. A recording from before the change is a file of the chat. */
-const voiceServer = async (page: Page, draft: StoredDraft, voiceInputs: { recordings: AiRecording[]; files: AiFileStat[] }) => {
+const voiceServer = async (page: Page, draft: StoredDraft, voiceRecordings: { recordings: AiRecording[]; files: AiFileStat[] }) => {
   const asked: string[] = [];
   const dictation = { id: RECORDING.id, operationId: "", status: "succeeded", disposition: "pending", text: "Danke dir." };
   const hear = () =>
@@ -216,7 +216,7 @@ const voiceServer = async (page: Page, draft: StoredDraft, voiceInputs: { record
     if (route.request().method() !== "POST")
       return route.fulfill({ json: { items: dictation.operationId ? [dictation] : [], nextCursor: null } });
     dictation.operationId = /name="operationId"\r\n\r\n([^\r]+)/.exec(route.request().postDataBuffer()!.toString("latin1"))![1]!;
-    voiceInputs.recordings.push({ ...RECORDING, recordedAt: "2026-11-26T09:25:00.000Z" });
+    voiceRecordings.recordings.push({ ...RECORDING, recordedAt: "2026-11-26T09:25:00.000Z" });
     return route.fulfill({ json: dictation });
   });
   await page.route(`**/dictations/${RECORDING.id}/apply`, (route) => {
@@ -239,7 +239,7 @@ const voiceServer = async (page: Page, draft: StoredDraft, voiceInputs: { record
   });
   await page.route(`**/recordings/${RECORDING.id}`, (route) => {
     at(route);
-    voiceInputs.recordings.length = 0;
+    voiceRecordings.recordings.length = 0;
     return route.fulfill({ json: { deleted: true } });
   });
   await page.route("**/files/content?**", (route) => {
@@ -248,7 +248,7 @@ const voiceServer = async (page: Page, draft: StoredDraft, voiceInputs: { record
   });
   await page.route("**/files?**", (route) => {
     at(route);
-    voiceInputs.files.length = 0;
+    voiceRecordings.files.length = 0;
     return route.fulfill({ json: { deleted: true } });
   });
   return { asked, hear };
@@ -256,9 +256,9 @@ const voiceServer = async (page: Page, draft: StoredDraft, voiceInputs: { record
 
 describe("What a person recorded in a chat", () => {
   for (const view of [wide, phone])
-    test(`${view.name}: "Voice inputs" has it before and after the message, to listen to, save and delete`, async () => {
+    test(`${view.name}: "Voice recordings" has it before and after the message, to listen to, save and delete`, async () => {
       const draft: StoredDraft = { content: [], revision: 0 };
-      const voiceInputs: { recordings: AiRecording[]; files: AiFileStat[] } = {
+      const voiceRecordings: { recordings: AiRecording[]; files: AiFileStat[] } = {
         recordings: [],
         files: [
           {
@@ -274,15 +274,21 @@ describe("What a person recorded in a chat", () => {
       };
       // Beside the chat on the computer; on the phone the list takes the place of the chat.
       const beside = view === wide;
-      const { context, page, errors } = await open(view, beside ? LIST : CHAT, { draft, recording: true, voiceInputs });
-      const server = await voiceServer(page, draft, voiceInputs);
-      const row = (name: string) => page.locator(".k2b-detail-panel__action-row", { hasText: name });
-      const names = () =>
-        page
-          .locator(".k2b-detail-panel__action-row")
-          .allTextContents()
-          .then((rows) => rows.map((text) => text.trim()));
-      const showList = () => (beside ? Promise.resolve() : page.goto(`${ORIGIN}${LIST}`).then(() => undefined));
+      const { context, page, errors } = await open(view, beside ? LIST : CHAT, { draft, recording: true, voiceRecordings });
+      const server = await voiceServer(page, draft, voiceRecordings);
+      const toggle = page.getByRole("button", { name: /^Sprachaufnahmen/ });
+      const group = page.locator(".assistant-sidebar-group", { has: toggle });
+      const row = (name: string) => group.locator(".k2b-detail-panel__action-row", { hasText: name });
+      const names = () => group.locator(".k2b-detail-panel__action-title").allTextContents();
+      const unfold = async () => {
+        await toggle.waitFor();
+        if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+      };
+      const reopenList = async () => {
+        await page.goto(`${ORIGIN}${LIST}`);
+        await unfold();
+      };
+      const showList = () => (beside ? unfold() : reopenList());
       const showChat = () => (beside ? Promise.resolve() : page.goto(`${ORIGIN}${CHAT}`).then(() => undefined));
       try {
         await page.getByRole("button", { name: "Diktieren" }).click();
@@ -291,10 +297,9 @@ describe("What a person recorded in a chat", () => {
         await until(() => draft.revision === 1);
         await server.hear();
         await showList();
-        await page.getByRole("heading", { name: "Spracheingaben" }).waitFor();
         await row(NOW_SPOKEN).waitFor();
         expect(await names()).toEqual([NOW_SPOKEN, SPOKEN_BEFORE]);
-        await shoot(page, `${view.name}-voice-inputs-before-sending`);
+        await shoot(page, `${view.name}-voice-recordings-before-sending`);
 
         await showChat();
         await page.waitForFunction(
@@ -307,7 +312,7 @@ describe("What a person recorded in a chat", () => {
         expect(await names()).toEqual([NOW_SPOKEN, SPOKEN_BEFORE]);
         expect(await layoutProblems(page)).toEqual([]);
         await settled(page);
-        await shoot(page, `${view.name}-voice-inputs-after-sending`);
+        await shoot(page, `${view.name}-voice-recordings-after-sending`);
 
         // Both kinds can be listened to and saved.
         for (const [name, address] of [
@@ -322,8 +327,8 @@ describe("What a person recorded in a chat", () => {
           const save = page.locator("a[download]", { has: page.locator(".ti-download") }).first();
           expect(decodeURIComponent((await save.getAttribute("href"))!)).toBe(`/api/ai/conversations/${FIXTURE_OPEN_ID}/${address}`);
           expect(await save.getAttribute("download")).toBe("Aufnahme.wav");
-          if (name === NOW_SPOKEN) await shoot(page, `${view.name}-voice-input-player`);
-          await page.goto(`${ORIGIN}${LIST}`);
+          if (name === NOW_SPOKEN) await shoot(page, `${view.name}-voice-recording-player`);
+          await reopenList();
           await row(name).waitFor();
         }
 

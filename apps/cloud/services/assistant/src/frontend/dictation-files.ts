@@ -6,7 +6,7 @@ export const formatDictationTimestamp = (timestamp: string, locale: string): str
   new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(new Date(timestamp));
 
 /**
- * The chat with the person's recordings among its files, where "Voice inputs" shows them beside those from before, which
+ * The chat with the person's recordings among its files, where "Voice recordings" shows them beside those from before, which
  * are files of the chat. Newest first, as the server lists the files. `conversationFileSource()` reads and deletes both.
  */
 export const withRecordings = (snapshot: AssistantChatContextSnapshot): AssistantChatContextSnapshot => {

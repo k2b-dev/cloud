@@ -214,7 +214,7 @@ reload.
 
 Core adds the column `keeps_sound` to `ai.dictations` when it starts. Nothing is converted:
 recordings from before the update stay files of the chat, and the person still finds them under
-**Voice inputs**. A recording that is open during the update can still be inserted.
+**Voice recordings**. A recording that is open during the update can still be inserted.
 
 ## Tables for agents
 

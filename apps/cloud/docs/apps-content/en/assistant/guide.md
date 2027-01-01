@@ -5,7 +5,7 @@ section: Work
 order: 101
 description: Draft a reply in a private chat, check sources, and reuse a workflow as a Skill.
 tags: [assistant, gustav, guide, chats, files, skills]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Work with Gustav
@@ -71,9 +71,14 @@ Check the destination and who can read it before approving the upload.
 
 ### Find dictation recordings
 
-The microphone saves a recording with the chat. Look under **Voice inputs**
-in the file picker by date and time. Gustav can transcribe the recording again.
-Audio you attach yourself stays with the other chat files.
+What you record with the microphone belongs to you. Nobody else who can read the
+chat gets the recording, and Gustav does not get it either. On the computer, open
+**Files** and look under **Voice recordings** by date and time, also after you sent
+the message. You can listen to a recording, download it, or delete it. A copy of the
+chat leaves your recordings behind.
+
+Audio you attach yourself is a file of the chat, like any other. So is a recording
+from before this rule.
 
 If the upload fails, the recording stays in the current window. Open the
 retry menu by the message field to try again or discard the recording.
