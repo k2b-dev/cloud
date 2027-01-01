@@ -199,6 +199,7 @@ const pages = [
   "fill",
   "map",
   "table",
+  "search",
   "short",
   "foot",
   "fab",
@@ -402,6 +403,26 @@ for (const width of [1440, 390])
         expect(wrong).toEqual([]);
       });
     }, 60_000);
+
+// A long table scrolls by itself, or with the page: under a search, and as rows on the phone. Whichever it is, its end keeps the
+// room, also when the window gets narrower or wider while the bar stands there.
+for (const width of [1440, 390])
+  for (const name of ["table", "search"] as const)
+    test(`${width} px, ${name}: scrolled to the end, the last row stands above the bar, also at the other width`, async () => {
+      await open({ width, page: name }, async (page) => {
+        await count(page, 1);
+        for (const now of [width, width === 1440 ? 390 : 1440]) {
+          await page.setViewportSize({ width: now, height: 780 });
+          await settled(page);
+          // (a windowed list learns the height of its rows on the way, so its end can move once)
+          await scrollTo(page, "end");
+          await scrollTo(page, "end");
+          const last = (await page.getByText("Artikel 200", { exact: true }).filter({ visible: true }).boundingBox())!;
+          const bar = (await page.locator(".k2-unsaved").boundingBox())!;
+          expect({ now, above: last.y + last.height <= bar.y, near: bar.y - last.y < 120 }).toEqual({ now, above: true, near: true });
+        }
+      });
+    }, 30_000);
 
 for (const width of [1440, 390])
   test(`${width} px: a list and a calendar open at a field above the bar`, async () => {

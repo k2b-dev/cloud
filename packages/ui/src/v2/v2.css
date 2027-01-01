@@ -21151,15 +21151,19 @@
   background: var(--k2-unsaved-ground);
 }
 /* a table that scrolls in itself keeps the room at its own end, as with a SelectionBar, and so do the columns of a
-   split that is all the pane holds (above) */
-.k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) > .k2-scroll > .k2-table-scroll:is([data-virtual], [data-grid]) {
+   split that is all the pane holds (above). The script says so (`data-k2-unsaved-table`): under a search, beside other
+   content and in its phone form the same table scrolls with the page, whose end keeps the room. */
+.k2-ui .k2-pane > .k2-scroll[data-k2-unsaved-table]:has(> .k2-unsaved) > .k2-table-scroll:is([data-virtual], [data-grid]) {
   padding-bottom: max(var(--k2-unsaved-room), var(--k2-unsaved-rest));
   scroll-padding-bottom: var(--k2-unsaved-room);
 }
 .k2-ui .k2-scroll > .k2-table-scroll[data-k2-unsaved-rest] {
   padding-bottom: max(var(--k2-selbar-room, 0px), var(--k2-unsaved-rest));
 }
-.k2-ui .k2-scroll:has(> .k2-unsaved):is([data-split-only], :has(> .k2-table-scroll:is([data-virtual], [data-grid])))::after {
+.k2-ui .k2-scroll:not([data-k2-unsaved-table]):has(> .k2-unsaved) > .k2-table-scroll {
+  --k2-unsaved-room: 0px;
+}
+.k2-ui .k2-scroll:is([data-split-only], [data-k2-unsaved-table]):has(> .k2-unsaved)::after {
   content: none;
 }
 /* In a drawing that fills the pane an app's own part scrolls, not the pane: the script finds and marks it
@@ -21169,13 +21173,14 @@
   content: none;
 }
 /* What stands below such a drawing (the list of changes of a `SettingsBar`) would shorten it. It hangs out of the
-   column instead, and at the end it slides over the drawing, which stays, to its place above the bar. */
+   column instead, and at the end it slides over the drawing, which stays, to its place above the bar. The script marks
+   it: a rule for whatever follows the drawing would be tried on everything that follows anything on the page. */
 .k2-ui .k2-scroll[data-k2-unsaved-more] > .k2-canvas[data-fill] {
   position: sticky;
   top: 0;
   flex: 1 0 100%;
 }
-.k2-ui .k2-scroll[data-k2-unsaved-more] > .k2-canvas[data-fill] ~ :not(.k2-canvas, .k2-unsaved) {
+.k2-ui .k2-scroll[data-k2-unsaved-more] > [data-k2-unsaved-below] {
   position: relative;
   z-index: 1;
   flex: none;
@@ -21319,8 +21324,8 @@
   .k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
     --k2-unsaved-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + 12px + env(safe-area-inset-bottom, 0px));
   }
-  /* the columns of a split and a grid's rows stand in the pane's own scroll here */
-  .k2-ui .k2-scroll:has(> .k2-unsaved):is([data-split-only], :has(> .k2-table-scroll[data-grid])):not(:has(> .k2-table-scroll[data-virtual]))::after {
+  /* the columns of a split stand in the pane's own scroll here */
+  .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved)::after {
     content: "";
   }
   .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {

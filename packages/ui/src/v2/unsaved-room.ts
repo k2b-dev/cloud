@@ -224,6 +224,10 @@ export const watchRoom = (bar: HTMLElement): (() => void) => {
     const inside = ends.some((end) => end.closest(".k2-canvas"));
     if (inside) ends.forEach(mark);
     column.toggleAttribute("data-k2-unsaved-inside", inside);
+    column.toggleAttribute(
+      "data-k2-unsaved-table",
+      ends.some((end) => end.parentElement === column && end.classList.contains("k2-table-scroll")),
+    );
     // it slides over the drawing at the end, above the bar, so the drawing leaves room for it too and stays where it is
     more = 0;
     for (let part = inside ? drawingIn(column)?.nextElementSibling : undefined; part; part = part.nextElementSibling) {
@@ -232,6 +236,7 @@ export const watchRoom = (bar: HTMLElement): (() => void) => {
       more += part.getBoundingClientRect().height + Number.parseFloat(marginTop) + Number.parseFloat(marginBottom);
       if (below.has(part)) continue;
       below.add(part);
+      if (!part.matches(".k2-canvas")) part.setAttribute("data-k2-unsaved-below", "");
       sizes.observe(part);
     }
     column.toggleAttribute("data-k2-unsaved-more", more > 0);
@@ -375,7 +380,12 @@ export const watchRoom = (bar: HTMLElement): (() => void) => {
   };
 
   const sizes = new ResizeObserver((entries) => {
-    if (entries.some(({ target }) => target === bar || below.has(target))) fit();
+    // (at another width a table turns into rows that scroll with the page, and back)
+    const other = () => {
+      const now = endsOf(column);
+      return now.length !== ends.length || now.some((end) => !ends.includes(end));
+    };
+    if (entries.some(({ target }) => target === bar || below.has(target) || (target === column && other()))) fit();
     else reveal();
   });
   fit();
@@ -419,8 +429,10 @@ export const watchRoom = (bar: HTMLElement): (() => void) => {
     for (const type of ["pointerup", "pointercancel", "mouseup"]) document.removeEventListener(type, up, true);
     document.removeEventListener("scroll", scrolled, true);
     column.removeAttribute("data-k2-unsaved-inside");
+    column.removeAttribute("data-k2-unsaved-table");
     column.removeAttribute("data-k2-unsaved-more");
     column.style.removeProperty("--k2-unsaved-more");
+    for (const part of column.querySelectorAll(":scope > [data-k2-unsaved-below]")) part.removeAttribute("data-k2-unsaved-below");
     for (const end of ends) {
       end.removeAttribute("data-k2-unsaved-end");
       const gone = () => {

@@ -9,8 +9,10 @@ import {
   createSettings,
   DateInput,
   Field,
+  FilterBar,
   Input,
   Pane,
+  Pending,
   Row,
   Section,
   Select,
@@ -20,6 +22,7 @@ import {
   UnsavedBar,
   Workspace,
 } from "../src/v2";
+import { defineListQuery } from "../src/v2/list-query";
 
 // Every kind of page that shows the bar of unsaved changes (src/v2/unsaved-bar-room.browser.test.ts). Each control brings
 // the bar with its first change. `__unsavedRoom` names the page:
@@ -28,8 +31,8 @@ import {
 // split, on the phone in the page's own scroll; `nested` a form in a column that another pane scrolls; `drawn` a form
 // that scrolls in a drawing of the whole pane, as in the settings of Files; `settings` the same with a `SettingsBar`, whose
 // list of changes stands below the drawing, as in the Assistant's settings; `fill` a text that fills the pane and
-// scrolls by itself; `map` a drawing that fills the pane; `table` a virtual table; `short` a short form with a
-// line at the bottom; `foot` a form with a fixed foot on the phone; `fab` a floating main action; `touch` a workspace for touch with its dock; `plain`, `grows`,
+// scrolls by itself; `map` a drawing that fills the pane; `table` a virtual table; `search` the same under its search,
+// where it scrolls with the page; `short` a short form with a line at the bottom; `foot` a form with a fixed foot on the phone; `fab` a floating main action; `touch` a workspace for touch with its dock; `plain`, `grows`,
 // `code`, `editor` and `pad` a text longer than the window: a plain field, one that grows, a CodeField, the TextEditor,
 // and the TextEditor in a drawing of the whole pane that scrolls by itself.
 
@@ -45,6 +48,7 @@ export type UnsavedRoomPage =
   | "fill"
   | "map"
   | "table"
+  | "search"
   | "short"
   | "foot"
   | "fab"
@@ -182,6 +186,26 @@ const Places = () => (
   </Pane>
 );
 
+const Articles = () => (
+  <Table
+    label="Artikel"
+    columns={[
+      { title: "Name", cell: (row) => row },
+      { title: "Bestand", cell: () => "12" },
+    ]}
+    rows={Array.from({ length: 200 }, (_, index) => `Artikel ${index + 1}`)}
+    rowKey={(row) => row}
+    phone={(row) => ({ lines: [row, "12"] })}
+    virtual={{}}
+  />
+);
+const articles = defineListQuery({
+  key: "articles",
+  sort: { fixed: { field: "name", direction: "asc", label: "Name" } },
+  search: { label: "Artikel suchen" },
+  fields: {},
+});
+
 const pages: Record<UnsavedRoomPage, () => JSX.Element> = {
   sections: () => (
     <Pane label="Einstellungen">
@@ -313,17 +337,24 @@ const pages: Record<UnsavedRoomPage, () => JSX.Element> = {
   ),
   table: () => (
     <Pane label="Artikel">
-      <Table
-        label="Artikel"
-        columns={[
-          { title: "Name", cell: (row) => row },
-          { title: "Bestand", cell: () => "12" },
-        ]}
-        rows={Array.from({ length: 200 }, (_, index) => `Artikel ${index + 1}`)}
-        rowKey={(row) => row}
-        phone={(row) => ({ lines: [row, "12"] })}
-        virtual={{}}
-      />
+      <Articles />
+      {bar()}
+    </Pane>
+  ),
+  search: () => (
+    <Pane
+      label="Artikel"
+      above={<Pending label="Anstehend" items={[{ mark: { icon: "tool" }, label: "Nachbestellen", count: 2, detail: "Im Lager" }]} />}
+      status={
+        <FilterBar
+          query={articles}
+          state={articles.reset()}
+          onChange={() => {}}
+          search={<Input type="search" label="Artikel suchen" value="" onInput={() => {}} />}
+        />
+      }
+    >
+      <Articles />
       {bar()}
     </Pane>
   ),
