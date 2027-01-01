@@ -1,4 +1,5 @@
 import * as bunTest from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describeDatabaseActivity } from "./database-activity";
 import { readTestTarget } from "./test-infra-env";
@@ -72,11 +73,12 @@ type HookName = "beforeAll" | "beforeEach" | "afterEach" | "afterAll";
 type Hook = typeof native.afterAll;
 
 const workspaceRoot = join(import.meta.dir, "../..");
-// A test may replace the global timer with a fake one while a hook runs.
-const { setTimeout, clearTimeout } = globalThis;
 
 /** Bun's own rule: `setDefaultTimeout()`, else `--timeout`, else 5 s. */
-const defaultTimeout = (argv: readonly string[] = process.execArgv): number => {
+const defaultTimeout = (): number => {
+  // `bun test` leaves its own options out of process.argv and process.execArgv. Only Linux tells them.
+  const commandLine = "/proc/self/cmdline";
+  const argv = existsSync(commandLine) ? readFileSync(commandLine, "utf8").split("\0") : [];
   const index = argv.findLastIndex((arg) => arg === "--timeout" || arg.startsWith("--timeout="));
   const value = index < 0 ? undefined : (argv[index]?.split("=")[1] ?? argv[index + 1]);
   return Number(value) || 5_000;

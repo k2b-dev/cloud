@@ -1146,8 +1146,11 @@ lock, and its line shows its last statement. Values are left out: `?` stands for
 a value that was written into the statement, `$1` for a parameter. The shared
 fixture (`scripts/fixtures/test-work.ts`) does this for every integration test.
 
-After an integration suite fails, the runner prints `Database activity:` once
-more, next to the suite's output. A statement listed there outlived its test.
+### Read what a failed suite left running
+
+After an integration suite fails, the runner prints the same lines under
+`Database activity:` once more, next to the suite's output. A statement listed
+there outlived its test.
 
 Such a statement cannot stall the suites after it in the `integration` and
 `packed` jobs: their PostgreSQL sets `client_connection_check_interval`, so it

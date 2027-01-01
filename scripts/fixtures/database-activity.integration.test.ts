@@ -57,22 +57,31 @@ postgresTest(
         join(directory, "held.test.ts"),
         `import { afterAll, beforeAll, test } from "bun:test";
 import { SQL } from "bun";
-const client = new SQL(process.env.CLOUD_TEST_DATABASE_URL, { max: 2 });
+const client = new SQL(process.env.CLOUD_TEST_DATABASE_URL, { max: 1 });
+const open = new SQL(process.env.CLOUD_TEST_DATABASE_URL, { max: 1 });
 beforeAll(async () => {
   await client\`CREATE TABLE people (name text)\`;
   await client\`INSERT INTO people VALUES ('private-row')\`;
-  const open = await client.reserve();
   await open\`BEGIN\`;
   await open.unsafe("UPDATE people SET name = 'private-new' WHERE name = 'private-row'");
 });
 test("passes", () => {});
 afterAll(async () => {
   await client.unsafe("DELETE FROM people WHERE name = 'private-row'");
-}, 4_000);
+});
 `,
       );
       const child = Bun.spawn(
-        [process.execPath, "--no-env-file", "test", "--preload", join(import.meta.dir, "test-infra.ts"), "held.test.ts"],
+        [
+          process.execPath,
+          "--no-env-file",
+          "test",
+          "--timeout",
+          "4000",
+          "--preload",
+          join(import.meta.dir, "test-infra.ts"),
+          "held.test.ts",
+        ],
         {
           cwd: directory,
           env: { PATH: process.env.PATH, BUN_OPTIONS: "--no-env-file", CLOUD_TEST_DATABASE_URL: database.url },
