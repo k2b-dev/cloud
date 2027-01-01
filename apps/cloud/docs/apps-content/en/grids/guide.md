@@ -57,7 +57,7 @@ bookings, use a [Code page](/en/docs/platform/code-files-and-pages).
 | **Edit** (`write`) | Also create, change, finalize, and reverse records, and manage personal views |
 | **Manage** (`admin`) | Also configure tables and fields, manage access, and delete the base |
 
-Everyone with access to the base can read this list. If a service account
+Everyone with access of their own can read this list. If a service account
 belongs to a person, the list shows that person's name. Only managers change
 access. Grant another manager before removing the last one. Base-owned Code gets
 no access automatically; see
