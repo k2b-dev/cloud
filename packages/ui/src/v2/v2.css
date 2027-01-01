@@ -13597,7 +13597,7 @@
   font: var(--k2-t-meta);
   color: var(--k2-muted);
 }
-.k2-ui [role="rowgroup"] + [role="rowgroup"] > .k2-icons-title {
+.k2-ui .k2-icons-grid [role="rowgroup"]:not(:first-child) > .k2-icons-title {
   padding-top: 12px;
 }
 .k2-ui .k2-icons-note {
