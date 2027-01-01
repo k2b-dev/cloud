@@ -38,7 +38,7 @@ import { itemEventState, publishItemEvent, publishItemUpdated } from "../app-eve
 import { newShortId, withShortId, withShortIdRetry } from "../lib/short-id";
 import { spaceRule } from "../permissions";
 import { descriptionPreview } from "../presentation/description-preview";
-import { sameRecurrence } from "../presentation/recurrence";
+import { repetitionOf, sameRecurrence, sameSeries } from "../presentation/recurrence";
 import type { RecurrenceRemoval, RemoveRecurrence } from "../recurrence-contracts";
 import { CompletionInputSchema, type TaskWork } from "../work-contracts";
 import { buildSpacePrincipalCondition, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
@@ -181,6 +181,17 @@ const mapRecurrence = (row: Pick<DbItem, "recurrence_rrule" | "recurrence_dtstar
     exdate: (row.recurrence_exdate ?? []).map((date) => date.toISOString()),
   };
 };
+
+/** How a stored item repeats, always with the start of its series. */
+const storedRepetition = (row: Pick<DbItem, "recurrence_rrule" | "recurrence_dtstart" | "recurrence_exdate" | "starts_at">) =>
+  repetitionOf({ recurrence: mapRecurrence(row), startsAt: row.starts_at?.toISOString() ?? null });
+
+const repetitionChanged = {
+  ok: false,
+  error: "Repetition changed; reload and review the current repetition",
+  status: 409,
+  code: "RECURRENCE_CONFLICT",
+} as const;
 
 const toPgTimestampArray = (values: string[]): string => `{${values.map((value) => `"${new Date(value).toISOString()}"`).join(",")}}`;
 
@@ -792,7 +803,7 @@ const mapToItem = (row: DbItem): SpaceItem => ({
   estimatedDurationMinutes: row.estimated_duration_minutes,
   activeBlockerCount: 0,
   priority: (row.priority as Priority) ?? null,
-  recurrence: mapRecurrence(row),
+  recurrence: storedRepetition(row),
   recurringEventId: row.recurring_event_id,
   recurrenceId: row.recurrence_id?.toISOString() ?? null,
   rank: row.rank,
@@ -1744,7 +1755,7 @@ const mapCalendarRow = (r: DbCalendarItem, tags: SpaceTag[], assignees: SpaceIte
   deadline: r.deadline_date ?? r.deadline?.toISOString() ?? null,
   deadlineAllDay: r.deadline_date != null,
   priority: (r.priority as Priority) ?? null,
-  recurrence: mapRecurrence(r),
+  recurrence: storedRepetition(r),
   recurringEventId: r.recurring_event_id,
   recurrenceId: r.recurrence_id?.toISOString() ?? null,
   // only a completed item carries the key (the page props keep an undefined one), so open ones add no bytes
@@ -2015,6 +2026,19 @@ export const get = async (params: { id: string; viewer?: ReactionViewer }, db: S
   return item;
 };
 
+/**
+ * How the series of an event repeats that was changed on its own. Read together with the date that the event stands for,
+ * because the date goes along with its series; nothing when it is another one by now.
+ */
+export const seriesOfOverride = async (params: { id: string; recurrenceId: string }): Promise<Recurrence | null> => {
+  const [series] = await sql<Pick<DbItem, "starts_at" | "recurrence_rrule" | "recurrence_dtstart" | "recurrence_exdate">[]>`
+    SELECT series.starts_at, series.recurrence_rrule, series.recurrence_dtstart, series.recurrence_exdate
+    FROM spaces.items own JOIN spaces.items series ON series.id = own.recurring_event_id
+    WHERE own.id = ${params.id}::uuid AND own.recurrence_id = ${params.recurrenceId}::timestamptz
+  `;
+  return series ? storedRepetition(series) : null;
+};
+
 export const getRecurringOverride = async (params: {
   recurringEventId: string;
   recurrenceId: string;
@@ -2091,6 +2115,8 @@ export const create = async (params: {
   publicRequest?: CreateItem;
 }): Promise<MutationResult<SpaceItem>> => {
   const { data, createdBy, spaceId: requestedId, access } = params;
+  // Before the transaction: on a cold cache the setting would take a second connection.
+  const zone = data.expectedRecurrence && !params.dateConfig ? await seriesDateConfig() : undefined;
   const result = await withShortIdRetry(["item", "checklist"], () =>
     sql.begin(async (tx): Promise<MutationResult<SpaceItem>> => {
       const requestKey = data.requestKey?.trim();
@@ -2129,7 +2155,15 @@ export const create = async (params: {
       }
 
       // An override of an event that is being removed waits here and then finds it gone.
-      if (data.recurringEventId) await tx`SELECT 1 FROM spaces.items WHERE id = ${data.recurringEventId}::uuid FOR SHARE`;
+      if (data.recurringEventId) {
+        const [series] = await tx<DbItem[]>`
+          SELECT starts_at, recurrence_rrule, recurrence_dtstart, recurrence_exdate FROM spaces.items
+          WHERE id = ${data.recurringEventId}::uuid AND space_id = ${spaceId}::uuid FOR SHARE
+        `;
+        // The lock keeps the series as compared here until the event is saved.
+        if (series && data.expectedRecurrence && !sameSeries(data.expectedRecurrence, storedRepetition(series), params.dateConfig ?? zone))
+          return repetitionChanged;
+      }
       const recurrenceCheck = await validateRecurrenceInput(
         {
           spaceId,
@@ -2323,16 +2357,11 @@ export const update = async (params: {
     if (data.expectedDescription !== undefined && locked.description !== data.expectedDescription)
       return { ok: false, error: "Description changed. Review the current description.", status: 409, code: "DESCRIPTION_CONFLICT" };
     // The row lock above keeps the repetition as compared here until this update is saved.
-    const repeats = mapRecurrence(locked);
     if (
       data.expectedRecurrence !== undefined &&
-      !sameRecurrence(
-        data.expectedRecurrence,
-        repeats && { ...repeats, dtstart: repeats.dtstart ?? locked.starts_at?.toISOString() },
-        params.dateConfig ?? zones[0],
-      )
+      !sameRecurrence(data.expectedRecurrence, storedRepetition(locked), params.dateConfig ?? zones[0])
     )
-      return { ok: false, error: "Repetition changed; reload and review the current repetition", status: 409, code: "RECURRENCE_CONFLICT" };
+      return repetitionChanged;
     const eventBefore = await itemEventState(tx, id);
     const changingAssignees = data.assigneeIds !== undefined || data.addAssigneeIds !== undefined || data.removeAssigneeIds !== undefined;
     const currentAssignees = changingAssignees ? await readAssigneePrincipals(id, tx) : [];
@@ -2668,6 +2697,9 @@ export const splitRecurring = async (params: {
       FOR UPDATE
     `;
       if (!source) return { ok: false, error: "Item not found", status: 404 };
+      const { expectedRecurrence } = params.data;
+      if (expectedRecurrence && !sameSeries(expectedRecurrence, storedRepetition(source), params.dateConfig ?? zones[0]))
+        return repetitionChanged;
       if (!source.starts_at || !source.ends_at || !source.recurrence_rrule || source.recurring_event_id) {
         return { ok: false, error: "Item is not a recurring series", status: 400 };
       }
@@ -2823,20 +2855,22 @@ export const splitRecurring = async (params: {
   return result;
 };
 
-/** The series an event belongs to, locked for a change of its events. */
+/** The series an event belongs to. */
 type SeriesRow = DbItem & { starts_at: Date; ends_at: Date; recurrence_rrule: string };
 
-const lockSeries = async (tx: SqlExecutor, id: string): Promise<SeriesRow | null> => {
+const readSeries = async (tx: SqlExecutor, id: string, lock = sql``): Promise<SeriesRow | null> => {
   const [row] = await tx<DbItem[]>`
     SELECT id, space_id, column_id, title, description, location, url, starts_at, ends_at, all_day, deadline, deadline_date::text AS deadline_date,
       estimated_duration_minutes, priority, recurrence_rrule, recurrence_dtstart, recurrence_exdate,
       recurring_event_id, recurrence_id, rank::text AS rank, completed_at, created_by, created_at, updated_at
     FROM spaces.items
     WHERE id = ${id}::uuid
-    FOR UPDATE
+    ${lock}
   `;
   return row?.starts_at && row.ends_at && row.recurrence_rrule && !row.recurring_event_id ? (row as SeriesRow) : null;
 };
+/** The same, locked for a change of its events. */
+const lockSeries = (tx: SqlExecutor, id: string) => readSeries(tx, id, sql`FOR UPDATE`);
 
 /**
  * A series stores no time zone. Which events it has follows the zone of the installation, as reminders do, and never
@@ -2996,7 +3030,9 @@ const removeFromSeries = async (
 
   // One event goes by its own title, which a changed event may have; the later ones go as part of the series.
   const metadata =
-    scope === "this" ? { itemTitle: own?.title ?? series.title } : { itemTitle: series.title, removed: "following" as const };
+    scope === "this"
+      ? { itemTitle: own?.title ?? series.title }
+      : { itemTitle: series.title, removed: "following" as const, ...(await removedFrom(tx, series.id, recurrenceId)) };
   await activity.record({ spaceId: series.space_id, actor: params.actor ?? systemActor, action: "event.deleted", metadata }, tx);
   for (const itemId of removedOverrides) {
     await publishSpaceChange(tx, { type: "item.deleted", spaceId: series.space_id, itemId });
@@ -3012,6 +3048,47 @@ const removeFromSeries = async (
   await writeExclusions(tx, series.id, nextExdates, rrule);
   await publishSpaceChange(tx, { type: "item.updated", spaceId: series.space_id, itemId: series.id });
   return { ok: true, data: { removed: true, seriesDeleted: false } };
+};
+
+/** What the history keeps of deleting an event of a series with the following ones: which series, and from where on. */
+const removedFrom = async (tx: SqlExecutor, seriesId: string, recurrenceId: string) => {
+  const [series] = await tx<{ short_id: string }[]>`SELECT short_id FROM spaces.items WHERE id = ${seriesId}::uuid`;
+  return { series: series!.short_id, from: recurrenceId };
+};
+
+/**
+ * Whether an event was deleted with the following ones before, and none came back there: the same request again, because
+ * its answer was lost. That deletion ended the series, so the series is not the one the request names any more. A series
+ * that was cut because the events went elsewhere ends the same way, so only the history tells the two apart.
+ */
+const isRemovedAlready = async (tx: SqlExecutor, series: SeriesRow, data: RemoveRecurrence, dateConfig: DateContext): Promise<boolean> => {
+  const recurrenceId = new Date(data.recurrenceId).toISOString();
+  if (data.scope !== "following" || !endedBeforeDate(seriesEvent(series), recurrenceId, dateConfig)) return false;
+  const [entry] = await tx<{ found: number }[]>`
+    SELECT 1 AS found FROM spaces.activity_events
+    WHERE space_id = ${series.space_id}::uuid AND action = 'event.deleted'
+      AND metadata @> ${await removedFrom(tx, series.id, recurrenceId)}::jsonb
+    LIMIT 1
+  `;
+  return entry !== undefined;
+};
+
+/** Whether a deletion names an event of the series that its sender saw. The same deletion once more does as well. */
+const namesSeenSeries = async (
+  tx: SqlExecutor,
+  series: SeriesRow,
+  data: RemoveRecurrence,
+  zones: { person?: DateContext; installation: DateContext },
+): Promise<boolean> =>
+  !data.expectedRecurrence ||
+  sameSeries(data.expectedRecurrence, storedRepetition(series), zones.person ?? zones.installation) ||
+  (await isRemovedAlready(tx, series, data, zones.installation));
+
+/** Whether `removeRecurrence` would refuse this because the series is another one by now. It changes nothing. */
+export const isRemovalOutdated = async (params: { id: string; data: RemoveRecurrence }): Promise<boolean> => {
+  if (!params.data.expectedRecurrence) return false;
+  const series = await readSeries(sql, params.id);
+  return !series || !(await namesSeenSeries(sql, series, params.data, { installation: await seriesDateConfig() }));
 };
 
 /** Whether the rule of a series still produces an event. A series without an end always does. */
@@ -3048,7 +3125,9 @@ export const removeRecurrence = async (params: {
     const [existing] = await tx<{ space_id: string }[]>`SELECT space_id FROM spaces.items WHERE id = ${params.id}::uuid`;
     if (!existing || existing.space_id !== params.expectedSpaceId) return { ok: false, error: "Item not found", status: 404 };
     if (!(await writableSpaceId(tx, existing.space_id, params.access))) return { ok: false, error: "Access denied", status: 403 };
-    if (!series) return { ok: false, error: "Item is not a recurring series", status: 400 };
+    if (!series)
+      return params.data.expectedRecurrence ? repetitionChanged : { ok: false, error: "Item is not a recurring series", status: 400 };
+    if (!(await namesSeenSeries(tx, series, params.data, { person: params.dateConfig, installation: zones[0] }))) return repetitionChanged;
     return removeFromSeries(tx, { series, data: params.data, actor: params.actor, zones });
   });
   if (result.ok && result.data.removed) spacesLive.wake();

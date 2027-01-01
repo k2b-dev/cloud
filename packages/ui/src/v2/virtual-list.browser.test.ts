@@ -390,11 +390,11 @@ test("a short final page keeps the bottom visible when a focused row stays above
     // updates the window again while it is still replacing the loading row.
     await page.addStyleTag({
       content: `
-        .k2-table tr[data-virtual-index]:not([data-more]) > td { height: 56px }
-        .k2-table tr:is([data-virtual-index="100"], [data-virtual-index="101"], [data-virtual-index="102"]):not([data-more]) > td { height: 55px }
+        .k2-table tr[data-virtual-index]:not([data-more]) > td { height: 44px !important }
+        .k2-table tr:is([data-virtual-index="100"], [data-virtual-index="101"], [data-virtual-index="102"]):not([data-more]) > td { height: 43px !important }
       `,
     });
-    await scroll(page, 2600, true);
+    await scroll(page, 2050, true);
     const link = page.locator('tr[data-virtual-index="50"] .k2-row-open');
     await link.focus();
     await settled(page);
@@ -409,6 +409,21 @@ test("a short final page keeps the bottom visible when a focused row stays above
     expect(await position()).toBeGreaterThanOrEqual(before - 5);
     expect(await page.locator('tr[data-virtual-index="102"]').count()).toBe(1);
     expect(await link.evaluate((el) => document.activeElement === el)).toBe(true);
+  });
+});
+
+// All rows fit as estimated and no longer as drawn: the view was at the start and at the end in one.
+test("a table at its start stays there when its rows stand taller than estimated", async () => {
+  await withPage({ mode: "table", lines: 2, initial: 10, total: 10 }, async (page) => {
+    const viewport = scroller(page, true);
+    expect(await viewport.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+    await page.addStyleTag({ content: ".k2-table tr[data-virtual-index] > td { height: 160px !important }" });
+    // another height of the window measures the rows again
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: size.width, height: size.height - 20 });
+    await settled(page);
+    expect(await viewport.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    expect(await viewport.evaluate((el) => el.scrollTop)).toBe(0);
   });
 });
 
@@ -2753,10 +2768,13 @@ for (const mode of ["list", "table", "tree"] as const)
     });
   });
 
-test("a small overhang in a full-height table keeps the window on the surrounding pane", async () => {
+test.each([
+  ["wider than its frame", "auto"],
+  ["that fits its frame", "clip"],
+])("a small overhang in a full-height table %s keeps the window on the surrounding pane", async (_, overflow) => {
   await withPage({ mode: "table", initial: 100, total: 100 }, async (page) => {
     const frame = scroller(page, true);
-    // As in the Files admin screen, a section wraps the table and the frame can scroll sideways.
+    // As in the Files admin screen, a section wraps the table; the frame of a wide one can scroll sideways.
     await frame.evaluate((element) => {
       const section = document.createElement("section");
       element.before(section);
@@ -2765,11 +2783,12 @@ test("a small overhang in a full-height table keeps the window on the surroundin
     await page.addStyleTag({
       content: `
       .k2-table-scroll { position: relative }
+      ${overflow === "auto" ? ".k2-table { min-width: calc(100% + 40px) !important }" : ""}
       .k2-table-scroll::after { content: ""; position: absolute; bottom: -3px; height: 3px; width: 1px }
     `,
     });
     await settled(page);
-    expect(await frame.evaluate((element) => getComputedStyle(element).overflowY)).toBe("auto");
+    expect(await frame.evaluate((element) => getComputedStyle(element).overflowY)).toBe(overflow);
     expect(await frame.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(3);
     await scroll(page, 100000);
     const rows = page.locator("tbody tr[data-virtual-index]");

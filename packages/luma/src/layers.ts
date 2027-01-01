@@ -197,10 +197,119 @@ export const fitText = (state: EditState, mark: TextMark, photo: Size, least = 0
   return { ...mark, points: [{ x: next.x / photo.width, y: next.y / photo.height }] };
 };
 
+/** The width or height of a text, and the length of the picture along it. */
+type Axis = { length: number; room: number };
+/** The largest share of its length that the picture can show. */
+const mostOf = ({ length, room }: Axis) => Math.min(1, room / length);
 /**
- * What an edit does to the texts besides what it is for: a text that is new, has other words, another size or another font, or
- * whose photo was turned or mirrored, stays in the picture as a whole. Moving a text and cutting the picture leave it alone, and a
- * turn does not bring back what a person has cut off.
+ * The share of its length that is seen, for a text of which `share` is to be seen, `times` as much to make up for its other
+ * length. The picture shows at most `mostOf` the axis. What is more than that draws together within the last half pixel, so
+ * that no two shares look alike and the way back is known.
+ */
+const bend = (share: number, axis: Axis, times: number): number => {
+  const most = mostOf(axis);
+  const from = most - 0.5 / axis.length;
+  return share * times <= from ? share * times : from + ((share - from / times) * (most - from)) / (1 - from / times);
+};
+const unbend = (seen: number, axis: Axis, times: number): number => {
+  const most = mostOf(axis);
+  const from = most - 0.5 / axis.length;
+  return seen <= from ? seen / times : from / times + ((seen - from) * (1 - from / times)) / (most - from);
+};
+/**
+ * How many times as much of a length is to be seen, because the picture is too short for `share` of the other one. So the
+ * same area of the text stays in the picture, as far as there is room.
+ */
+const madeUp = (axis: Axis, share: number, other: Axis): number => {
+  const seen = bend(share, other, 1);
+  return mostOf(axis) === 1 && seen < share ? share / seen : 1;
+};
+
+/**
+ * Where a text stands on one axis: `side` from -1 to 1 in the free room, from the start to the end, and `seen`, the share of
+ * its length that is in the picture. Over an edge, it is the edge on that side.
+ */
+type Spot = { side: number; seen: number };
+/** `offset` is from the middle of the picture to the middle of the text. */
+const spotOf = (offset: number, { length, room }: Axis): Spot => {
+  const free = Math.abs(room - length) / 2;
+  return {
+    side: free ? Math.max(-1, Math.min(1, offset / free)) : Math.sign(offset),
+    seen: (Math.min(length, room) - Math.max(0, Math.abs(offset) - free)) / length,
+  };
+};
+const offsetOf = ({ side, seen }: Spot, { length, room }: Axis): number =>
+  (side * Math.abs(room - length)) / 2 + Math.sign(side) * (Math.min(length, room) - seen * length);
+
+/**
+ * A text after the photo was turned or mirrored. A text that is wholly in the picture and no longer than its sides keeps its
+ * corner in the photo and is moved in from there. Any other text is turned as the box that the person saw: it hangs over the
+ * edge that now lies where the old edge was, with as much of its area in the picture as before, and the same turns back lead
+ * to the same place. What the edit cuts off or brings back besides the turn moves nothing.
+ */
+const turnText = (before: EditState, after: EditState, mark: TextMark, photo: Size): TextMark => {
+  const { left, top, width, height, right, down } = boxOf(before, mark, photo);
+  const turned = turnedSize(photo, before);
+  const size = { width: turned.width * before.crop.width, height: turned.height * before.crop.height };
+  const matrix = pictureMatrix(photo, before, size);
+  // A straightened photo is enlarged. From here on, all lengths are in pixels of the photo.
+  const zoom = Math.hypot(matrix.a, matrix.b);
+  const picture = { width: size.width / zoom, height: size.height / zoom };
+  const middle = toPhoto(matrix, { x: size.width / 2, y: size.height / 2 });
+  const offset = { x: left + width / 2 - along(middle, right), y: top + height / 2 - along(middle, down) };
+
+  // A text that is longer than a side of the picture goes this way also where it has room, so that it finds its way back.
+  const short = Math.min(picture.width, picture.height);
+  // Only the noise of the numbers counts as inside: a turn may make what hangs over a small part of a pixel.
+  const isInside = (length: number, offset: number, room: number) => length <= short && length / 2 + Math.abs(offset) - room / 2 < 1e-6;
+  if (isInside(width, offset.x, picture.width) && isInside(height, offset.y, picture.height)) return fitText(after, mark, photo);
+
+  const old = waysOf(before, photo, 0);
+  const now = waysOf(after, photo, 0);
+  const isSideways = Math.abs(along(old.right, now.right)) < 0.5;
+  const room = isSideways ? { width: picture.height, height: picture.width } : picture;
+  // An empty text has no width, and nothing of it could be seen.
+  const long = width || 1;
+  const wide: Axis = { length: long, room: picture.width };
+  const high: Axis = { length: height, room: picture.height };
+  const across = spotOf(offset.x, wide);
+  const upright = spotOf(offset.y, high);
+  // The shares of the text itself, before a picture that is too short took from them.
+  const share = {
+    across: unbend(across.seen, wide, madeUp(wide, unbend(upright.seen, high, 1), high)),
+    upright: unbend(upright.seen, high, madeUp(high, unbend(across.seen, wide, 1), wide)),
+  };
+  /** The side and share that now lie along `way`, the side counted in its direction. */
+  const nowAlong = (way: Point) => {
+    const isAcross = Math.abs(along(old.right, way)) > 0.5;
+    const [{ side }, direction] = isAcross ? [across, old.right] : [upright, old.down];
+    return { side: side * Math.sign(along(direction, way)), share: isAcross ? share.across : share.upright };
+  };
+  const [toX, toY] = [nowAlong(now.right), nowAlong(now.down)];
+  const nextWide: Axis = { length: long, room: room.width };
+  const nextHigh: Axis = { length: height, room: room.height };
+  const seenX = bend(toX.share, nextWide, madeUp(nextWide, toY.share, nextHigh));
+  const seenY = bend(toY.share, nextHigh, madeUp(nextHigh, toX.share, nextWide));
+  const x = offsetOf({ side: toX.side, seen: seenX }, nextWide) - width / 2;
+  const y = offsetOf({ side: toY.side, seen: seenY }, nextHigh) - height / 2;
+  // A mirrored photo leans the other way when it is straightened.
+  const isMirrored = (before.flipX !== after.flipX) !== (before.flipY !== after.flipY);
+  const level = waysOf(after, photo, isMirrored ? -before.straighten : before.straighten);
+  return {
+    ...mark,
+    points: [
+      {
+        x: (middle.x + x * level.right.x + y * level.down.x) / photo.width,
+        y: (middle.y + x * level.right.y + y * level.down.y) / photo.height,
+      },
+    ],
+  };
+};
+
+/**
+ * What an edit does to the texts besides what it is for: a text that is new, has other words, another size or another font,
+ * stays in the picture as a whole. When the photo is turned or mirrored, `turnText` says where a text goes. Moving a text and
+ * cutting the picture leave it alone, and a turn does not bring back what a person has cut off.
  */
 export const keepTexts = (before: EditState, after: EditState, photo: Size): EditState => {
   const isTurned = before.rotation !== after.rotation || before.flipX !== after.flipX || before.flipY !== after.flipY;
@@ -209,7 +318,7 @@ export const keepTexts = (before: EditState, after: EditState, photo: Size): Edi
     const old = before.marks.find(({ id }) => id === mark.id);
     const isSame = old?.tool === "text" && old.text === mark.text && old.width === mark.width && old.font === mark.font;
     if (!isSame) return fitText(after, mark, photo);
-    return isTurned && fitText(before, old, photo) === old ? fitText(after, mark, photo) : mark;
+    return isTurned ? turnText(before, after, mark, photo) : mark;
   };
   const marks = after.marks.map(keep);
   return marks.some((mark, index) => mark !== after.marks[index]) ? { ...after, marks } : after;

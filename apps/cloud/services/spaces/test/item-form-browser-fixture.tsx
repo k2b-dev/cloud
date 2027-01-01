@@ -9,7 +9,8 @@ import { columns, people, SPACE, scenes, TIME_ZONE, tags } from "./item-form-dat
 
 // The contracts are read before the dialog that builds on them, as in the harness for read recovery.
 const space = { ...SPACE, id: ResourceShortIdSchema.parse(SPACE.id) };
-const { createSpaceItem, openEditItemDialog } = await import("../src/frontend/[id]/_components/shared/editItem");
+const { createSpaceItem } = await import("../src/frontend/[id]/_components/shared/create-once");
+const { openEditItemDialog } = await import("../src/frontend/[id]/_components/shared/editItem");
 const { default: ItemForm } = await import("../src/frontend/[id]/_components/shared/ItemForm");
 
 const locale = document.documentElement.lang;

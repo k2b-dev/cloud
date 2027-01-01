@@ -403,7 +403,7 @@ test("table tree: the treegrid itself takes the focus and hands it to its stop r
       grid(page).evaluate((table) => ({ top: table.parentElement!.scrollTop, row: document.activeElement?.matches("tr") ?? false }));
     // a press on a column head hands the focus to the stop, and the keys go on from there
     await away.focus();
-    await grid(page).locator("thead th").first().click();
+    await grid(page).locator("thead th").nth(1).click();
     await settled(page);
     expect(await focusedText(page)).toBe("Archiv");
     await page.keyboard.press("ArrowUp");
@@ -424,7 +424,7 @@ test("table tree: the treegrid itself takes the focus and hands it to its stop r
     });
     await settled(page);
     // a press on a column head scrolls nothing: the stop out of the window keeps out of it
-    await grid(page).locator("thead th").first().click();
+    await grid(page).locator("thead th").nth(1).click();
     await settled(page);
     expect(await where()).toEqual({ top: 0, row: false });
     // a script's focus on the table reaches the stop, mounted again where it stands

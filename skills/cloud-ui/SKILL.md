@@ -104,7 +104,7 @@ Use the closest recipe for a draft. Replace sample transport with the typed clie
 - A long v1 feed that loads at either end MUST use `VirtualFeed` with its load callbacks.
 - A list without paging and windowing MAY exist only when configuration bounds its size.
 - Follow `k2b-ui/references/list-queries.md` for `defineListQuery`, counts, grouping, layout and sorting. The service applies them (`cloud-dev`, section 6).
-- Put `Pending` before the list in the scrolling pane. Pass one item per kind and omit unknown counts. An empty array removes the section.
+- Put `Pending` and notices in `Pane above`, before the search of the list. The skill `k2b-ui` holds the order in `references/list-queries.md`, under "Search above a list or table". Pass one `Pending` item per kind and omit unknown counts. An empty array removes the section.
 - Follow `k2b-ui/references/rules.md` for state presentation and `k2b-ui/references/data.md` for state transitions.
 
 ### Mutations

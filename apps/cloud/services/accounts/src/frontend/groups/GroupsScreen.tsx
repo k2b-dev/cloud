@@ -192,14 +192,16 @@ export default function GroupsScreen(props: GroupsScreenProps) {
             />
           </>
         }
+        above={
+          <Show when={ignored()}>
+            {(text) => (
+              <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
+                {text()}
+              </Notice>
+            )}
+          </Show>
+        }
       >
-        <Show when={ignored()}>
-          {(text) => (
-            <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
-              {text()}
-            </Notice>
-          )}
-        </Show>
         <Show when={props.page > 1}>
           <Bar
             start={
@@ -261,7 +263,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                 },
                 {
                   title: t().flags,
-                  width: { min: 180, default: 200 },
+                  width: { min: 180, default: 208 },
                   // at most two chips: yours, then what the group is (personal, else POSIX)
                   cell: (group) => (
                     <Inline>

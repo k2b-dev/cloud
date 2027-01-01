@@ -223,7 +223,7 @@ export default function BudgetsScreen(props: { nav: NavProps; data: AiBudgetsDat
                       ""
                     ),
                 },
-                { title: t().ruleGrants, cell: (rule) => grantLine(t(), rule, grantName, money) },
+                { title: t().ruleGrants, rest: true, cell: (rule) => grantLine(t(), rule, grantName, money) },
               ]}
             />
           </Section>
