@@ -162,7 +162,7 @@ place whose events the Code's account cannot read.
 | State | What to show or do |
 | --- | --- |
 | `pending`, `preflight`, `applying` | Activation is in progress. Read its status again. |
-| `waiting` | An owner or another dependency is unavailable. Core retries; cancellation remains available. |
+| `waiting` | Switching on takes longer than usual, for example because an owner or another dependency is unavailable. Core retries; cancellation remains available. |
 | `rolling_back` | Core is recording a failed or cancelled attempt. No target shares need compensation. |
 | `failed` | Resolve the reported cause and start a new process. |
 | `cancelled` | The attempt ended without switching versions. |

@@ -22,6 +22,7 @@ import { describeCodeAutomations } from "./automation-view";
 import type { Code } from "./contracts";
 import { CodeEventPlaceError, CodeEventPlaceUnavailableError, requireCodeEventAccess } from "./event-access";
 import { syncCodeEventSubscriptions } from "./event-subscriptions";
+import { wasAppRemoved } from "./owner-check";
 import { describeCodePages } from "./page-links";
 import {
   activationPresentation,
@@ -434,25 +435,25 @@ function refuse(target: CodeActivationFailure["target"], code: string): never {
   throw new ActivationRefused({ target, code, reason: activationReason({ target, code, reason: code }, "en") });
 }
 /** An application that restarts leaves the registry for a moment. That says nothing about rights, unlike its removal. */
-async function appPresence(appId: string, needsCapabilities: boolean): Promise<"present" | "away" | "removed"> {
-  if ((await getApp(appId)) && (!needsCapabilities || (await getCapabilityCodeReadFacts(appId)))) return "present";
-  const known = await sql`SELECT id FROM core.known_apps WHERE id=${appId} AND hidden_at IS NULL`;
-  return known.length ? "away" : "removed";
-}
 async function requireOwnerAppPresent(code: Code) {
   if (code.owner.kind === "person") return;
   const appId = code.owner.kind === "app" ? code.owner.appId : cloudResourceRefAppId(code.owner.ref);
-  if ((await appPresence(appId, code.owner.kind !== "app")) === "away")
-    throw new CodeOwnerUnavailableError("Code owner provider unavailable");
+  if ((await getApp(appId)) && (code.owner.kind === "app" || (await getCapabilityCodeReadFacts(appId)))) return;
+  const returns =
+    code.owner.kind === "app"
+      ? (await sql`SELECT id FROM core.known_apps WHERE id=${appId} AND hidden_at IS NULL`).length > 0
+      : !(await wasAppRemoved(appId));
+  if (returns) throw new CodeOwnerUnavailableError("Code owner provider unavailable");
 }
-/** Why an event place could not be confirmed: only an answer of its application, or its removal, stops the activation. */
-async function eventPlaceFailure(error: unknown): Promise<never> {
-  if (error instanceof CodeEventPlaceError || error instanceof CodeEventPlaceUnavailableError) {
-    const presence = await appPresence(cloudResourceRefAppId(error.place), true);
-    if (presence === "removed") refuse(null, "event_app_removed");
-    if (presence === "away") throw new CodeEventPlaceUnavailableError(error.place, { cause: error });
+/** The first answer counts. Only a no of the application, or its removal, stops the activation; without an answer it waits. */
+async function requireEventPlaces(code: Code, versionId: string): Promise<void> {
+  try {
+    await requireCodeEventAccess(code, versionId);
+  } catch (error) {
+    if (error instanceof CodeEventPlaceUnavailableError && (await wasAppRemoved(cloudResourceRefAppId(error.place))))
+      refuse(null, "event_app_removed");
+    throw error;
   }
-  throw error;
 }
 /** Whether this person may switch this Code on now. Outside a transaction the application of the owner is asked. */
 async function requireActivator(row: ActivationRow, context: CodeResourceContext, db: SQL = sql): Promise<Code> {
@@ -550,9 +551,9 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
       const subscriber = await findCode(row.code_id);
       // Other applications answer here and may take long. Who activates is asked after that, right before the switch, and
       // their answer counts first: a person who may no longer activate does not wait for a missing application.
-      const [places] = await Promise.allSettled([subscriber && requireCodeEventAccess(subscriber, row.version_id)]);
+      const [places] = await Promise.allSettled([subscriber && requireEventPlaces(subscriber, row.version_id)]);
       const { code, context, ownerAnsweredAt } = await checkpoint(current, deps);
-      if (places.status === "rejected") await eventPlaceFailure(places.reason);
+      if (places.status === "rejected") throw places.reason;
       await sql.begin(async (tx) => {
         // Deleting a person locks them before their Code, so the switch does too.
         await tx`SELECT id FROM auth.users WHERE id=${current.activating_person}::uuid FOR SHARE`;
@@ -638,6 +639,8 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
           },
           tx,
         );
+        // Runs the checks that are kept for the end of the transaction.
+        await tx`SET CONSTRAINTS ALL IMMEDIATE`;
         // Stays the last step: every statement above may wait for a lock. The rollback takes all of them back, and the
         // activation waits for its next attempt, which asks everything again.
         if (ownerAnsweredAt !== null && Date.now() - ownerAnsweredAt > OWNER_ANSWER_MAX_AGE_MS)

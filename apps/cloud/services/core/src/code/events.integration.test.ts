@@ -20,6 +20,7 @@ import { z } from "zod";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { mailCapabilities } from "../../../mail/src/capabilities";
+import { codeAuthoringFailure } from "../api/code-authoring";
 import { aiCapabilities } from "../capabilities";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAppEvents } from "../migrate/core/app-events";
@@ -456,6 +457,13 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       const duringPause = await publish(91);
       await broker.work();
       expect(await runs()).toHaveLength(0);
+      resource.mockRejectedValueOnce(new Error("Resource reader check unavailable: APP_UNAVAILABLE"));
+      const refused = await setCodePaused(codeId, false, createCodeResourceContext(editor)).catch((error: unknown) => error);
+      expect(codeAuthoringFailure(refused)).toMatchObject({
+        status: 409,
+        body: { error: { code: "CONFLICT", message: expect.stringContaining("Try again when its app is available.") } },
+      });
+      expect((await findCode(codeId))?.state).toBe("paused");
       await setCodePaused(codeId, false, createCodeResourceContext(editor));
       const [subscription] = await sql<{ resource_binding: ResourceEventBinding }[]>`SELECT resource_binding FROM events.app_subscriptions
       WHERE state='active' AND resource_binding->>'key'=${codeId}`;

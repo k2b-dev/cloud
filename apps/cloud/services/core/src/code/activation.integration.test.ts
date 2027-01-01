@@ -14,10 +14,8 @@ import {
 import { codeVersionCardsContract } from "@k2b/cloud/contracts/code-version-cards";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { auth } from "@k2b/cloud/server";
-import { AppAccessDeniedError } from "@k2b/cloud/server/middleware/app-access";
 import { coreSettings } from "@k2b/cloud/services";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
-import * as issuance from "@k2b/cloud/services/identity/issue-invocation";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { z } from "zod";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
@@ -26,6 +24,7 @@ import { suiteFor, useFreshDatabase } from "../../../../../../scripts/fixtures/t
 import { codeVersionCardTransport } from "../../test/code-version-cards.transport.test-fixture";
 import { createCodeActivationRoutes } from "../api/code-activation";
 import { aiCapabilities } from "../capabilities";
+import { hideKnownApp } from "../known-apps";
 import { migrate as migrateAppApproval } from "../migrate/core/app-approval";
 import { migrate as migrateAppEvents } from "../migrate/core/app-events";
 import { migrate as migrateAudit } from "../migrate/core/audit";
@@ -62,7 +61,7 @@ import * as explanations from "./read-model/explanation";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { codeBundleHash, codeSourceHash, findCode, insertCodeRun, readCode } from "./store";
 import { readCodeVersionCards } from "./version-cards";
-import { listCodeVersions, setCodePaused, startCodeVersionApprovals, submitCodeVersion } from "./versions";
+import { listCodeVersions, recordCodeVersionBaseline, setCodePaused, startCodeVersionApprovals, submitCodeVersion } from "./versions";
 
 const fixed = new Date("2026-10-31T12:00:00.000Z");
 const ownerId = "11111111-1111-4111-8111-111111111111",
@@ -141,7 +140,21 @@ suiteFor("database", "nats")("durable Code activation", () => {
   let explanation: ReturnType<typeof spyOn<typeof explanations, "storeCodeVersionExplanation">>;
   let settingsSpy: ReturnType<typeof spyOn<typeof codeSettings, "get">>,
     readersSpy: ReturnType<typeof spyOn<typeof provider, "readResourcePrincipals">>,
-    catalogSpy: ReturnType<typeof spyOn<typeof provider, "getCapabilityCatalogApp">>;
+    catalogSpy: ReturnType<typeof spyOn<typeof provider, "getCapabilityCatalogApp">>,
+    registrySpy: ReturnType<typeof spyOn<typeof cloudRuntime, "getApp">>,
+    factsSpy: ReturnType<typeof spyOn<typeof provider, "getCapabilityCodeReadFacts">>;
+  type RegisteredApp = NonNullable<Awaited<ReturnType<typeof cloudRuntime.getApp>>>;
+  const exampleApp: RegisteredApp = {
+    id: "example",
+    name: "Example",
+    icon: "ti ti-code",
+    description: "Fixture",
+    routes: ["/example"],
+    baseUrl: "http://example.test",
+    access: { kind: "signedIn" },
+  };
+  /** What the registry holds. Every test starts with the application behind the objects and event places of this file. */
+  const registeredApps = new Map<string, RegisteredApp>();
   let ordinal = 0;
   let ownerAdministrator = ownerId,
     revoked = false;
@@ -521,20 +534,15 @@ suiteFor("database", "nats")("durable Code activation", () => {
   });
   test("HTTP app-owner cards use current app administration without per-Code grant reads", async () => {
     const appId = "card-projection";
-    const original = cloudRuntime.getApp;
-    const registry = spyOn(cloudRuntime, "getApp").mockImplementation(async (id) =>
-      id === appId
-        ? {
-            id,
-            name: "Projection",
-            icon: "ti ti-code",
-            description: "Fixture",
-            routes: ["/projection"],
-            baseUrl: "http://projection.test",
-            access: { kind: "grants" },
-          }
-        : original(id),
-    );
+    registeredApps.set(appId, {
+      id: appId,
+      name: "Projection",
+      icon: "ti ti-code",
+      description: "Fixture",
+      routes: ["/projection"],
+      baseUrl: "http://projection.test",
+      access: { kind: "grants" },
+    });
     const [account] = await sql<
       { id: string }[]
     >`INSERT INTO auth.service_accounts(name,kind) VALUES(${`code:app:${appId}`},'code') RETURNING id`;
@@ -575,7 +583,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
         }
       }
     } finally {
-      registry.mockRestore();
+      registeredApps.delete(appId);
     }
   });
   test("version-card pages require membership for direct and delegated reads, including owners and existing grants", async () => {
@@ -726,7 +734,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
         }),
       );
       // The switch asks once more for the sign-in and the grants after it took its locks. Only the application is asked once.
-      expect(statements).toHaveLength(55);
+      expect(statements).toHaveLength(56);
       expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(2);
       expect(ownerReads).toBe(1);
       expect(restorations).toBe(2);
@@ -778,6 +786,10 @@ suiteFor("database", "nats")("durable Code activation", () => {
     await migrateEvents();
     await migrateAppEvents();
     readersSpy = spyOn(provider, "readResourcePrincipals").mockImplementation(everybodyReads);
+    registrySpy = spyOn(cloudRuntime, "getApp").mockImplementation(async (id) => registeredApps.get(id) ?? null);
+    factsSpy = spyOn(provider, "getCapabilityCodeReadFacts").mockImplementation(async (id) =>
+      registeredApps.has(id) ? { inputRefs: {}, typeReaders: {}, publicRoutes: true } : null,
+    );
     // These schemas depend only on auth. Keep session-family alterations in
     // order, while independent schemas avoid serial migration round trips.
     await Promise.all([
@@ -823,6 +835,8 @@ suiteFor("database", "nats")("durable Code activation", () => {
   });
   beforeEach(() => {
     setSystemTime(fixed);
+    registeredApps.clear();
+    registeredApps.set(exampleApp.id, exampleApp);
     ownerAdministrator = ownerId;
     revoked = false;
     ownerChecks.length = 0;
@@ -833,6 +847,8 @@ suiteFor("database", "nats")("durable Code activation", () => {
     settingsSpy?.mockRestore();
     catalogSpy?.mockRestore();
     readersSpy?.mockRestore();
+    registrySpy?.mockRestore();
+    factsSpy?.mockRestore();
     setSystemTime();
     await runtime?.stop();
   });
@@ -1666,6 +1682,27 @@ suiteFor("database", "nats")("durable Code activation", () => {
         expect((await findCode(code.id))?.activeVersionId).toBe(first.version.id);
       }
     });
+  test("a switch that waited too long for its approved version takes everything back and asks again", async () => {
+    const code = await newCode(),
+      submitted = await version(code),
+      versionId = submitted.version.id;
+    // As an approval stores it: the decision, and this version as the one that the next is compared with.
+    await sql`INSERT INTO code.version_decisions(version_id,binding,approved,sole_admin,decided_by,decided_via,auth_epoch,outcome)
+      VALUES(${versionId}::uuid,${JSON.stringify(submitted.binding)}::text::jsonb,true,false,${adminId}::uuid,'web',0,'approved')`;
+    await recordCodeVersionBaseline(code.id, versionId, sql);
+    const waiting = await start(code, versionId);
+    const outcome = await waitTooLong(
+      (holder) => holder`SELECT id FROM code.versions WHERE id=${versionId}::uuid FOR UPDATE`,
+      () => run(waiting.id),
+    );
+    expect(outcome).toBeInstanceOf(Error);
+    expect(await status(code, waiting.id)).toMatchObject({ state: "waiting", failure: { code: "activation_retry" } });
+    await nothingChanged(code, versionId);
+    expect(await sql`SELECT id FROM audit.events WHERE request_id=${waiting.id} AND action='core.code.activated'`).toHaveLength(0);
+    await run(waiting.id);
+    expect(ownerChecks).toEqual([ownerId, ownerId]);
+    expect(await status(code, waiting.id)).toMatchObject({ state: "active", failure: null });
+  });
   test("a person who is locked while the switch waits too long is refused, not asked again", async () => {
     const code = await newCode(),
       submitted = await version(code),
@@ -1730,24 +1767,28 @@ suiteFor("database", "nats")("durable Code activation", () => {
     expect((await findCode(code.id))?.activeVersionId).toBe(submitted.version.id);
     expect(await sql`SELECT id FROM auth.mandates WHERE workload_id=${submitted.version.id} AND state='active'`).toHaveLength(1);
   });
-  test("an application that restarts makes the activation wait; one that was removed stops it", async () => {
+  test.each([
+    { listed: true, where: "in the application list" },
+    { listed: false, where: "that was never stored in the application list" },
+  ])("an application that restarts makes the activation wait; one that was removed stops it ($where)", async ({ listed }) => {
     const code = await newCode(),
       submitted = await version(code),
       { id, signed } = await signedIn("Activator");
     await share(code.id, id);
     const waiting = await start(code, submitted.version.id, signed);
     // The registry does not have the application right now, so nobody can say who manages the object.
-    await sql`INSERT INTO core.known_apps(id,name) VALUES('example','Example') ON CONFLICT(id) DO UPDATE SET hidden_at=NULL`;
+    registeredApps.clear();
+    if (listed) await sql`INSERT INTO core.known_apps(id,name) VALUES('example','Example')`;
     try {
       await expect(work(waiting.id)).rejects.toBeInstanceOf(CodeOwnerUnavailableError);
       expect(await status(code, waiting.id)).toMatchObject({ state: "waiting", failure: { code: "activation_retry" } });
-      expect((await reasons(code, waiting.id)).de).toContain("macht von selbst weiter");
+      expect((await reasons(code, waiting.id)).de).toContain("versucht es von selbst weiter");
       ownerAdministrator = id;
       await work(waiting.id);
       expect((await status(code, waiting.id)).state).toBe("active");
       ownerAdministrator = ownerId;
       const next = await start(code, submitted.version.id, signed);
-      await sql`UPDATE core.known_apps SET hidden_at=now() WHERE id='example'`;
+      await hideKnownApp("example");
       await work(next.id);
       expect(await status(code, next.id)).toMatchObject({ state: "failed", failure: { code: "not_owner_manager" } });
     } finally {
@@ -1755,33 +1796,18 @@ suiteFor("database", "nats")("durable Code activation", () => {
     }
   });
   /** Whether the application of an event place is there, and what it says about the account of the Code. */
-  async function withEventApp<T>(use: (app: { set: (present: boolean, read: typeof everybodyReads) => void }) => Promise<T>): Promise<T> {
-    const registry = spyOn(cloudRuntime, "getApp"),
-      facts = spyOn(provider, "getCapabilityCodeReadFacts"),
-      gate = spyOn(issuance, "requireRegisteredAppAccess");
-    const example = {
-      id: "example",
-      name: "Example",
-      icon: "ti ti-code",
-      description: "Fixture",
-      routes: ["/example"],
-      baseUrl: "http://example.test",
-      access: { kind: "signedIn" as const },
-    };
-    await sql`INSERT INTO core.known_apps(id,name) VALUES('example','Example') ON CONFLICT(id) DO UPDATE SET hidden_at=NULL`;
+  async function withEventApp<T>(
+    use: (app: { set: (registered: boolean, read: typeof everybodyReads) => void }) => Promise<T>,
+  ): Promise<T> {
     try {
       return await use({
-        set: (present, read) => {
-          registry.mockResolvedValue(present ? example : null);
-          facts.mockResolvedValue(present ? { inputRefs: {}, typeReaders: {}, publicRoutes: true } : null);
-          gate.mockImplementation(async (_authority, id) => {
-            if (!present) throw new AppAccessDeniedError({ id });
-          });
+        set: (registered, read) => {
+          if (registered) registeredApps.set(exampleApp.id, exampleApp);
+          else registeredApps.clear();
           readersSpy.mockImplementation(read);
         },
       });
     } finally {
-      for (const spy of [registry, facts, gate]) spy.mockRestore();
       readersSpy.mockImplementation(everybodyReads);
       await sql`DELETE FROM core.known_apps WHERE id='example'`;
     }
@@ -1792,7 +1818,8 @@ suiteFor("database", "nats")("durable Code activation", () => {
       throw new Error(message);
     };
   const eventPlace = { type: "example.item", id: "place" };
-  const away: { why: string; kind: "resource" | "person"; present: boolean; read: typeof everybodyReads }[] = [
+  const nobodyReads: typeof everybodyReads = async () => ({ state: "checked", readable: [] });
+  const away: { why: string; kind: "resource" | "person"; present: boolean; listed?: false; read: typeof everybodyReads }[] = [
     {
       why: "Core has no sign-in for it yet",
       kind: "resource",
@@ -1802,12 +1829,20 @@ suiteFor("database", "nats")("durable Code activation", () => {
     { why: "its application does not answer", kind: "resource", present: true, read: fails("APP_UNAVAILABLE") },
     { why: "its application restarts", kind: "resource", present: false, read: fails("registry entry unavailable") },
     { why: "its application restarts, for personal Code", kind: "person", present: false, read: everybodyReads },
+    {
+      why: "its application is not running and was never stored in the application list",
+      kind: "resource",
+      present: false,
+      listed: false,
+      read: fails("registry entry unavailable"),
+    },
   ];
   test.each(away)("an event place that cannot be checked because $why makes the activation wait until it can", async (from) => {
     const code = await newCode(from.kind),
       submitted = await version(code, [], null, undefined, eventPlace),
       waiting = await start(code, submitted.version.id);
     await withEventApp(async (app) => {
+      if (from.listed !== false) await sql`INSERT INTO core.known_apps(id,name) VALUES('example','Example')`;
       app.set(from.present, from.read);
       await expect(run(waiting.id)).rejects.toBeInstanceOf(CodeEventPlaceUnavailableError);
       expect(await status(code, waiting.id)).toMatchObject({ state: "waiting", failure: { code: "activation_retry", target: null } });
@@ -1818,6 +1853,70 @@ suiteFor("database", "nats")("durable Code activation", () => {
       expect(await sql`SELECT id FROM events.app_subscriptions WHERE resource_binding->>'key'=${code.id} AND state='active'`).toHaveLength(
         1,
       );
+    });
+  });
+  // The application changes between its answer and the switch. What it said, or that nobody was there to ask, still counts.
+  const changing: {
+    how: string;
+    kind: "resource" | "person";
+    refused: boolean;
+    admins?: true;
+    before: boolean;
+    read: typeof everybodyReads;
+  }[] = [
+    {
+      how: "the application said no and then restarts",
+      kind: "resource",
+      refused: true,
+      before: true,
+      read: nobodyReads,
+    },
+    {
+      how: "the application is not for the owner of personal Code and then restarts",
+      kind: "person",
+      refused: true,
+      admins: true,
+      before: true,
+      read: everybodyReads,
+    },
+    {
+      how: "the application was away and is back a moment later",
+      kind: "resource",
+      refused: false,
+      before: false,
+      read: fails("registry entry unavailable"),
+    },
+    {
+      how: "the application was away and is back a moment later, for personal Code",
+      kind: "person",
+      refused: false,
+      before: false,
+      read: everybodyReads,
+    },
+  ];
+  test.each(changing)("the first answer about an event place decides: $how", async ({ kind, refused, admins, before, read }) => {
+    const code = await newCode(kind),
+      submitted = await version(code, [], null, undefined, eventPlace),
+      waiting = await start(code, submitted.version.id);
+    await withEventApp(async (app) => {
+      await sql`INSERT INTO core.known_apps(id,name) VALUES('example','Example')`;
+      app.set(before, read);
+      if (admins) registeredApps.set(exampleApp.id, { ...exampleApp, access: { kind: "roles", roles: ["admin"] } });
+      const attempt = processCodeActivation(waiting.id, {
+        ...deps,
+        restoreAuthority: async (row) => {
+          app.set(!before, read);
+          return deps.restoreAuthority(row);
+        },
+      });
+      if (refused) {
+        await attempt;
+        expect(await status(code, waiting.id)).toMatchObject({ state: "failed", failure: { code: "FORBIDDEN", target: eventPlace } });
+      } else {
+        await expect(attempt).rejects.toBeInstanceOf(CodeEventPlaceUnavailableError);
+        expect(await status(code, waiting.id)).toMatchObject({ state: "waiting", failure: { code: "activation_retry", target: null } });
+      }
+      await nothingChanged(code, submitted.version.id);
     });
   });
   test("an event place that can never start the Code stops the activation and says why", async () => {
@@ -1832,11 +1931,11 @@ suiteFor("database", "nats")("durable Code activation", () => {
         expect(read.state).toBe("failed");
         return { failure: read.failure, told: await reasons(code, activation.id) };
       };
-      app.set(true, async () => ({ state: "checked", readable: [] }));
+      app.set(true, nobodyReads);
       expect((await stopped()).failure).toMatchObject({ code: "FORBIDDEN", target: eventPlace });
       app.set(true, async () => ({ state: "not_configured", reason: "no_readable" }));
       expect((await stopped()).failure).toMatchObject({ code: "BAD_INPUT", target: null });
-      await sql`UPDATE core.known_apps SET hidden_at=now() WHERE id='example'`;
+      await hideKnownApp("example");
       app.set(false, fails("registry entry unavailable"));
       for (const kind of ["resource", "person"] as const) {
         const removed = await stopped(kind);

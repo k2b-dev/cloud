@@ -28,7 +28,7 @@ const activationMessages = i18n.define({
       code_approval_required: "A Cloud administrator has to approve this version first.",
       code_approval_revoked: "The approval of this version no longer applies. Submit a new version.",
       code_policy_never: "The rules for Code in this Cloud do not allow this version.",
-      activation_retry: "Something that is needed cannot be reached right now. Cloud goes on by itself; the running version stays on.",
+      activation_retry: "Switching on takes longer than usual. Cloud keeps trying by itself; the running version stays on.",
     },
     de: {
       cancelled: "Es wurde abgebrochen, oder die Freigabe dieser Version wurde zurückgezogen.",
@@ -52,7 +52,7 @@ const activationMessages = i18n.define({
       code_approval_required: "Zuerst muss ein Cloud-Admin diese Version freigeben.",
       code_approval_revoked: "Die Freigabe dieser Version gilt nicht mehr. Dafür braucht es eine neue Version.",
       code_policy_never: "Die Regeln für Code in dieser Cloud erlauben diese Version nicht.",
-      activation_retry: "Etwas Nötiges ist gerade nicht erreichbar. Cloud macht von selbst weiter; die laufende Version bleibt an.",
+      activation_retry: "Das Einschalten dauert länger als sonst. Cloud versucht es von selbst weiter; die laufende Version bleibt an.",
     },
   },
 });

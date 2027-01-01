@@ -733,10 +733,10 @@ loses access, the account and its mandate stay as they are. Deleting that person
 the account's `createdBy` and the mandate's `createdByUserId`; it does not delete either
 record.
 
-The account ends when the resource that owns the Code is deleted. Removing an
-application from the application list does not end it: the Code of this application
-and of its resources pauses at its next run, and the account stays active and keeps its
-shares. Remove those shares yourself if they are no longer needed. See
+The account ends when the Code or the resource that owns it is deleted. Removing an
+application from the application list does not end it. If the application is still missing
+at the next run, its Code and the Code of its resources pause, and the account stays
+active and keeps its shares. Remove those shares yourself if they are no longer needed. See
 [Code owner lifecycle](/en/docs/platform/code-lifecycle).
 
 ## Show who acted in a history

@@ -506,9 +506,13 @@ suite("Code version target mandates", () => {
   test.each([
     ["is locked", (id: string) => sql`UPDATE auth.users SET status = 'locked' WHERE id = ${id}::uuid`],
     ["reaches the end date", (id: string) => sql`UPDATE auth.users SET account_expires = now() - interval '1 day' WHERE id = ${id}::uuid`],
-    ["loses Manage at the object", (id: string) => sql`DELETE FROM auth.access WHERE user_id = ${id}::uuid`],
+    [
+      "loses Manage at the object",
+      (id: string) =>
+        sql`DELETE FROM auth.access WHERE user_id = ${id}::uuid AND id = ANY(${sql.array(accessByTarget.get("c2") ?? [], "uuid")})`,
+    ],
     ["is deleted", (id: string) => sql`DELETE FROM auth.users WHERE id = ${id}::uuid`],
-  ])("the mandate keeps its account and its limits when the person who switched the Code on %s", async (_how, leave) => {
+  ])("the mandate keeps its account and its limits when the person who switched the Code on %s", async (how, leave) => {
     const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid, provider, profile, display_name)
       VALUES (${`code-author-${crypto.randomUUID()}`}, 'local', 'user', 'Author') RETURNING id`;
     const created = await mandates.create({
@@ -522,16 +526,23 @@ suite("Code version target mandates", () => {
     if (!created.ok) throw new Error(created.error.message);
     const [manage] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id, permission)
       VALUES (${person!.id}::uuid, 'admin') RETURNING id`;
-    accessByTarget.set("a", [writeAccessId, manage!.id]);
+    // The object that owns the Code. The folders are only what its mandate covers.
+    accessByTarget.set("c2", [manage!.id]);
+    const levelAtOwner = () =>
+      getEffectivePermission({ accessIds: accessByTarget.get("c2") ?? [], subject: { type: "user", userId: person!.id } });
     try {
+      const [account] = await sql`SELECT owned_by_type, owned_by_id FROM auth.service_accounts WHERE id = ${codeId}::uuid`;
+      expect(account).toEqual({ owned_by_type: "demo.item", owned_by_id: "c2" });
+      expect(await levelAtOwner()).toBe("admin");
       await leave(person!.id);
+      if (how === "loses Manage at the object") expect(await levelAtOwner()).toBe("none");
       expect((await invoke(created.data, "a")).status).toBe(200);
       expect(lastPermission).toBe("write");
       expect(lastClaims).toMatchObject({ sub: codeId, mandate_id: created.data.id, mandate_revision: created.data.revision });
       // The limits are the same too: this mandate never covered the second folder.
       expect((await invoke(created.data, "b")).status).toBe(403);
     } finally {
-      accessByTarget.set("a", [writeAccessId]);
+      accessByTarget.delete("c2");
     }
   });
 });

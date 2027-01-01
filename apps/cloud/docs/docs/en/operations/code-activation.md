@@ -141,20 +141,20 @@ forward. Never replay old activation plans to reconstruct rights.
 ## Recover an unfinished activation
 
 Use the [activation status routes](/en/docs/platform/code-activation) with the
-original process ID. `waiting` means Core will retry an unavailable owner or
-dependency. Restore that dependency or cancel the attempt.
+original process ID. `waiting` means that switching on takes longer than usual
+and Core tries again by itself. If an owner or another dependency is
+unavailable, restore it or cancel the attempt.
 
-Core asks the application behind the owner whether the person who started the
-activation manages that owner. If Cloud knows the application but it is not
-running, the activation waits. Once its entry is removed from the application
-list, the activation stops instead. Core does not ask this when a Cloud
-administrator started the activation, so neither applies to them.
+If a resource owns the Code, Core asks its application whether the person who
+started the activation manages it. While the application is not running, the
+activation waits. If it was removed from the application list, the activation
+stops instead. Core does not ask when a Cloud administrator started the
+activation.
 
-The same holds for the application of an event place, whoever started the
-activation: while nobody can say whether the executing account may read the
-place, the activation waits. It stops if the application answers that the
-account may not read the place or has no check for it, or if the application was
-removed from the list.
+Whoever started it, an activation also waits while nobody can say whether the
+executing account may read a place whose events start the Code. It stops if the
+application answers that the account may not read the place, if it has no check
+for it, or if it was removed from the application list.
 
 `failed` means that Core switched nothing on. The Code page and the CLI show the
 reason. If the person who started it was locked, reached their end date or lost
