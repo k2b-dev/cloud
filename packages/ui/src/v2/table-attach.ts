@@ -28,6 +28,7 @@ function column(element: HTMLTableColElement): SizedColumn {
     exact: data.exact !== undefined,
     pair: data.pair !== undefined,
     from: breakpoint({ from: Number(data.from) || undefined, drop: data.drop !== undefined }) || undefined,
+    below: Number(data.below) || undefined,
   };
 }
 

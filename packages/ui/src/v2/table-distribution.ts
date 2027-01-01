@@ -10,6 +10,8 @@ export type SizedColumn = {
   exact?: boolean;
   /** The column leaves below this width: of the table in a personal layout, else of its pane. */
   from?: number;
+  /** The column leaves at this width and above, of the same place as `from`. */
+  below?: number;
   /** Its cells hold two texts, so it gets more room while they stand beside each other (cell-pairs.ts). */
   pair?: boolean;
 };
@@ -132,7 +134,7 @@ function distribution(visible: readonly Size[], reserved: number, personal: bool
 }
 
 const sizes = (columns: readonly SizedColumn[], widths: Widths, personal: boolean) =>
-  columns.map(({ id, width, rest, exact, from, pair }, index) => {
+  columns.map(({ id, width, rest, exact, from, below, pair }, index) => {
     const saved = Object.hasOwn(widths, id) ? widths[id] : undefined;
     const declared = width && columnPx(width);
     const want = saved ?? declared;
@@ -150,6 +152,7 @@ const sizes = (columns: readonly SizedColumn[], widths: Widths, personal: boolea
       // a width without a line to move is exact
       pair: pair && movable(width, false) !== undefined,
       from: from ?? 0,
+      below,
     };
   });
 
@@ -164,7 +167,23 @@ export const sharesRoom = (columns: readonly SizedColumn[]) => {
 };
 
 /** Whether columns leave with the width, so that the table needs rules of its own. */
-export const hasSteps = (columns: readonly SizedColumn[]) => columns.some((column) => column.from);
+export const hasSteps = (columns: readonly SizedColumn[]) => columns.some((column) => column.from || column.below !== undefined);
+
+/** The columns that show just under `px`, or where no number is left above (`Infinity`). */
+export const shownBelow = <C extends { from?: number; below?: number }>(columns: readonly C[], px: number) =>
+  columns.filter((column) => (column.from ?? 0) < px && (column.below ?? Infinity) >= px);
+
+/** The numbers at which columns come or go, the largest first. */
+export const stepsOf = (columns: readonly { from?: number; below?: number }[]) =>
+  [...new Set(columns.flatMap((column) => [column.from ?? 0, column.below ?? 0]).filter((px) => px > 0))].sort((a, b) => b - a);
+
+/** The widths of the columns that show together, at the width that shows the most of them. */
+export const widestWidth = (columns: readonly SizedColumn[]) =>
+  Math.max(
+    ...[Infinity, ...stepsOf(columns)].map((px) =>
+      shownBelow(columns, px).reduce((sum, { width }) => sum + columnPx(width ?? OPEN_WIDTH), 0),
+    ),
+  );
 
 /** The rules of a table with a personal layout, or of one whose columns leave with the width. */
 export function tableRules(id: string, columns: readonly SizedColumn[], widths: Widths, reserved: number, personal: boolean) {
@@ -174,12 +193,21 @@ export function tableRules(id: string, columns: readonly SizedColumn[], widths: 
     `${scope}{${Object.entries(distribution(visible, reserved, personal))
       .map(([name, value]) => `${name}:${value}`)
       .join(";")}}`;
-  const steps = [...new Set(values.map((c) => c.from).filter((px) => px > 0))].sort((a, b) => b - a);
-  let css = rule(values);
-  for (const px of steps) {
-    const cell = `[data-from="${px}"]`;
-    css += `@container ${personal ? "k2-columns" : "k2-pane"} (width < ${px}px){${scope}>colgroup>${cell},${scope}>:is(thead,tbody)>tr>${cell}{display:none}${scope}>colgroup>[data-spare="${px}"]{display:table-column}`;
-    css += `${rule(values.filter((c) => c.from < px))}}`;
+  const container = personal ? "k2-columns" : "k2-pane";
+  const columnsAndCells = (selector: string) => `${scope}>colgroup>${selector},${scope}>:is(thead,tbody)>tr>${selector}`;
+  const spare = (name: string) => `${scope}>colgroup>[data-spare="${name}"]`;
+  const limits = new Set(values.map((column) => column.below));
+  let css = rule(shownBelow(values, Infinity));
+  // A column with `below` is gone unless its query says otherwise: a table that no pane holds counts as wide, as its
+  // `from` columns do, so of the two forms still one shows.
+  for (const px of limits)
+    if (px !== undefined) css += `${columnsAndCells(`[data-below="${px}"]`)}{display:none}${spare(`below-${px}`)}{display:table-column}`;
+  for (const px of stepsOf(values)) {
+    css += `@container ${container} (width < ${px}px){`;
+    if (limits.has(px)) css += `${columnsAndCells(`[data-below="${px}"]`)}{display:revert}${spare(`below-${px}`)}{display:none}`;
+    if (values.some((column) => column.from === px))
+      css += `${columnsAndCells(`[data-from="${px}"]`)}{display:none}${spare(`${px}`)}{display:table-column}`;
+    css += `${rule(shownBelow(values, px))}}`;
   }
   return css;
 }

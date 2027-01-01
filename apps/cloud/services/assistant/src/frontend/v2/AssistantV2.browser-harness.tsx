@@ -1,3 +1,4 @@
+import { codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import LayoutHeader from "@k2b/cloud/ssr/LayoutHeader";
 import LayoutRail from "@k2b/cloud/ssr/LayoutRail";
 import PageTrailRow from "@k2b/cloud/ssr/PageTrailRow";
@@ -90,5 +91,9 @@ const Page = () => (
     </ShellDataProvider>
   </LocaleProvider>
 );
+// The server says what the pane of an open Code shows; the page itself does not bring the words for it.
+const { code } = window.assistantV2Harness.props;
+if (code?.detail)
+  code.detailPane = codeProjectPane(code.detail, { label: "Code", href: "/app/assistant?code=1" }, window.assistantV2Harness.locale);
 render(() => (location.pathname === "/app/assistant/panel" ? <Panel /> : <Page />), document.getElementById("root")!);
 document.body.dataset.ready = "true";

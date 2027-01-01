@@ -16,7 +16,6 @@ import {
   Input,
   Loading,
   Menu,
-  Pane,
   Select,
   SettingsBar,
   useToast,
@@ -26,7 +25,6 @@ import { createEffect, createMemo, createResource, createSignal, For, Match, on,
 import { assistantApi } from "../../api/client";
 import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
 import type { AiSkillImport } from "../assistant-skill-files";
-import { assistantMessages } from "../messages";
 import { openLearningActivity } from "../rare-dialogs";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
 import {
@@ -286,7 +284,7 @@ export default function AssistantPrefsV2(props: {
   ];
 
   return (
-    <Pane label={assistantMessages.resolve([locale()]).t.personalize}>
+    <>
       <Show when={!read.loading} fallback={<Loading rows={4} lines={2} />}>
         <Show when={data()} fallback={<Failed text={text("Could not load the settings.")} onRetry={() => void refetch()} />}>
           {(loaded) => (
@@ -557,6 +555,6 @@ export default function AssistantPrefsV2(props: {
         </Show>
       </Show>
       <SettingsBar settings={settings} />
-    </Pane>
+    </>
   );
 }
