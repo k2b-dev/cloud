@@ -9,6 +9,7 @@ import {
 import type { CodeCheckedVersionManifest } from "@k2b/cloud/contracts";
 import {
   auth,
+  contentDisposition,
   getEffectiveGroups,
   getLocale,
   getTimeZone,
@@ -187,7 +188,7 @@ export function createCodeHostingRoutes(
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "Content-Type": codeFileType(answer.type),
-      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(answer.name)}`,
+      "Content-Disposition": contentDisposition(answer.name, "attachment"),
       "Content-Security-Policy": "sandbox; default-src 'none'",
     });
   };

@@ -61,6 +61,23 @@ export default function PwaRuntime(props: PwaRuntimeProps) {
     // Registration fails in private windows and insecure contexts; the app then simply works online only.
     void navigator.serviceWorker?.register(PWA_SERVICE_WORKER_PATH, { scope: PWA_SCOPE, updateViaCache: "none" }).catch(() => undefined);
 
+    // The page loads only the parts of the icon font that it shows. The worker keeps the others, so an icon that a person
+    // first meets without a network still appears. It starts after everything the page itself needs.
+    // A page that did not come through the worker, such as the first one of all, loads the parts itself: WebKit does not
+    // ask a worker for the fonts of a page that is older than the worker.
+    const throughWorker = Boolean(navigator.serviceWorker?.controller);
+    const keepIconFont = async () => {
+      if (!throughWorker)
+        for (const face of [...document.fonts]) if (face.family.includes("tabler-icons")) await face.load().catch(() => undefined);
+      const registration = await navigator.serviceWorker?.ready;
+      registration?.active?.postMessage("keep-icon-font");
+    };
+    if (document.readyState === "complete") keepIconFont();
+    else {
+      window.addEventListener("load", keepIconFont, { once: true });
+      cleanups.push(() => window.removeEventListener("load", keepIconFont));
+    }
+
     let offlineToast: ToastHandle | undefined;
     const offline = () => {
       offlineToast ??= toast(t().offline, { duration: 0, iconClass: "ti ti-wifi-off" });

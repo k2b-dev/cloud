@@ -1577,7 +1577,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
       "default-src 'self'; font-src 'self' data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'";
     const { page, errors, requests } = await host.open(browser, {}, { policy });
     const fonts = () =>
-      requests.filter((name) => name.endsWith(".woff2") && !name.startsWith("icons/")).map((name) => name.replace(/-latin.*/, ""));
+      requests.filter((name) => name.endsWith(".woff2") && !name.startsWith("icon-font/")).map((name) => name.replace(/-latin.*/, ""));
     await button(page, "Edit the photo").click();
     await page.locator(".luma-picture canvas").first().waitFor();
     await page.keyboard.press("3");

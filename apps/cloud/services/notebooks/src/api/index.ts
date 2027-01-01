@@ -19,6 +19,7 @@ import { GEO_SNAPSHOT_MAX_BYTES, GEO_SNAPSHOT_MAX_METADATA_BYTES } from "@k2b/cl
 import {
   type AuthContext,
   auth,
+  contentDisposition,
   expectUserBackedActor,
   getDateConfig,
   getLocale,
@@ -1180,19 +1181,6 @@ const notePdfFilename = (title: string): string => {
   return `${cleaned.slice(0, 251)}.pdf`;
 };
 
-const notePdfDisposition = (filename: string): string => {
-  const fallback =
-    filename
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/gu, "")
-      .replace(/[^\x20-\x7e]/gu, "_")
-      .replace(/["\\]/gu, "_") || "note.pdf";
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(filename).replace(
-    /['()*]/gu,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
-  )}`;
-};
-
 const notePdfError = (error: unknown, locale?: string): { message: string; status: 413 | 422 | 502 | 503 | 504 } => {
   const { t } = notebookApiMessages.resolve(locale ? [locale] : []);
   if (error instanceof GeoMapSnapshotAssetError) return { message: t.pdfFailed, status: error.code === "too_large" ? 413 : 422 };
@@ -1298,7 +1286,7 @@ const renderNotePdfResponse = async (c: Context<AuthContext>, input: z.infer<typ
     return new Response(new Blob([buffer], { type: "application/pdf" }), {
       headers: {
         "Cache-Control": "private, no-store",
-        "Content-Disposition": notePdfDisposition(filename),
+        "Content-Disposition": contentDisposition(filename, "attachment"),
         "Content-Type": "application/pdf",
         "X-Content-Type-Options": "nosniff",
         ...(omissionsHeader ? { [NOTE_PDF_OMISSIONS_HEADER]: omissionsHeader } : {}),
@@ -4174,7 +4162,7 @@ const appWithAttachments = app
         (att.mimeType.startsWith("image/") && att.mimeType !== "image/svg+xml");
       // `inline` query → render-in-browser only for inert media; else download.
       const inline = isSafeInline && (c.req.query("inline") === "true" || att.kind === "image");
-      const disposition = `${inline ? "inline" : "attachment"}; filename="${encodeURIComponent(att.filename)}"`;
+      const disposition = contentDisposition(att.filename, inline ? "inline" : "attachment");
       // Wrap bytea in a fresh ArrayBuffer slice — Postgres' returned
       // Uint8Array is typed `<ArrayBufferLike>` which TS rejects for `BlobPart`.
       const buffer = att.content.buffer.slice(att.content.byteOffset, att.content.byteOffset + att.content.byteLength) as ArrayBuffer;
@@ -4299,7 +4287,7 @@ const appWithExport = appWithAttachments
       return new Response(new Blob([buffer], { type: "application/zip" }), {
         headers: {
           "Content-Type": "application/zip",
-          "Content-Disposition": `attachment; filename="${encodeURIComponent(exported.filename)}"`,
+          "Content-Disposition": contentDisposition(exported.filename, "attachment"),
           "Cache-Control": "no-store",
         },
       });

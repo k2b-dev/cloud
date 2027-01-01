@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { hoverInPlace, launchBrowser, settled, waitInPageAsync } from "../../ui/test/browser";
+import { inlineIconSheet } from "../../ui/test/icon-font";
 import { solidTestPlugin } from "../../ui/test/solid-test-plugin";
 
 // The compact MarkdownEditor and the CodeMirror editor inside a v2 screen of Cloud (Cloud's stylesheet, v1 and v2).
@@ -36,13 +37,7 @@ beforeAll(async () => {
     )
     .join("");
   // the icon font's own stylesheet, as Cloud's page links it, with its font as data
-  const tabler = resolve(ui, "@tabler/icons-webfont/dist");
-  const icons = existsSync(resolve(tabler, "tabler-icons.min.css"))
-    ? readFileSync(resolve(tabler, "tabler-icons.min.css"), "utf8").replace(
-        /@font-face\{[^}]*\}/,
-        `@font-face{font-family:"tabler-icons";font-display:block;src:url(data:font/woff2;base64,${readFileSync(resolve(tabler, "fonts/tabler-icons.woff2")).toString("base64")}) format("woff2")}`,
-      )
-    : "";
+  const icons = inlineIconSheet();
   // the editor's own stylesheet, as an app that uses it imports it
   const editorCss = readFileSync(resolve(import.meta.dir, "styles.css"), "utf8");
   const css = `${await styles.outputs[0]!.text()}

@@ -9,6 +9,7 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { auditPage, denseAuditEvents } from "../audit/render-fixture";
@@ -66,7 +67,6 @@ app.get("/app/accounts/activity/notifications/:id", ...recordPage);
 
 let browser: Browser;
 const styles: Record<string, string> = {};
-let iconFont = "";
 beforeAll(async () => {
   const sources = {
     "/public/global.css": resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"),
@@ -77,12 +77,7 @@ beforeAll(async () => {
     if (!build.success) throw new AggregateError(build.logs, `Could not compile ${path}`);
     styles[path] = await build.outputs[0]!.text();
   }
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  styles["/public/tabler-icons.css"] = iconCss.replace(fontAsset, "/tabler-icons.woff2");
-  iconFont = fileURLToPath(new URL(fontAsset, iconCssUrl));
+  styles["/public/tabler-icons.css"] = iconSheet();
   // v2 styles are loaded by the layout as their own sheet; serve the package's file under whatever name it asks for
   styles.v2 = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
   if (shots) mkdirSync(shots, { recursive: true });
@@ -124,7 +119,7 @@ describe("the activity page in the Cloud shell", () => {
           const url = new URL(route.request().url());
           if (url.pathname.startsWith("/app/accounts/activity"))
             return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
-          if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: iconFont });
+          if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
           if (styles[url.pathname]) return route.fulfill({ contentType: "text/css", body: styles[url.pathname] });
           if (url.pathname.endsWith(".css") && url.pathname.includes("v2"))
             return route.fulfill({ contentType: "text/css", body: styles.v2 });

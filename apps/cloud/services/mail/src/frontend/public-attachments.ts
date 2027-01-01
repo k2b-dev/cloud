@@ -1,5 +1,5 @@
 import { env } from "@k2b/cloud/config";
-import { type AuthContext, auth, getLocale, rateLimit, ratelimit } from "@k2b/cloud/server";
+import { type AuthContext, auth, contentDisposition, getLocale, rateLimit, ratelimit } from "@k2b/cloud/server";
 import { oauthScopeByOperation } from "@k2b/cloud/server/middleware/auth";
 import type { MinimalLayoutProps } from "@k2b/cloud/ssr";
 import { type Context, Hono } from "hono";
@@ -25,16 +25,6 @@ const safeFilename = (value: string | null): string => {
   return normalized || "attachment";
 };
 
-const contentDisposition = (filename: string | null): string => {
-  const normalized = safeFilename(filename);
-  const fallback = normalized.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  const encoded = encodeURIComponent(normalized).replace(
-    /['()*]/g,
-    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
-};
-
 const download = async (c: { req: Context<AuthContext>["req"] }, token: string, grantToken: string) => {
   const inspected = await attachmentLinks.inspectPublicAttachmentDownload({ publicToken: token, grantToken });
   if (!inspected.ok) return null;
@@ -57,7 +47,7 @@ const download = async (c: { req: Context<AuthContext>["req"] }, token: string, 
     "Accept-Ranges": "bytes",
     "Content-Length": String(selected.endExclusive - selected.start),
     "Content-Type": "application/octet-stream",
-    "Content-Disposition": contentDisposition(claimed.data.filename),
+    "Content-Disposition": contentDisposition(safeFilename(claimed.data.filename), "attachment"),
     "Cache-Control": "private, no-store",
     "Cross-Origin-Resource-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",

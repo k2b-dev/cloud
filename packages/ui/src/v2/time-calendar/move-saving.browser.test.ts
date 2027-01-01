@@ -15,8 +15,8 @@ import {
   nextFrames,
   pull,
   soon,
-  standingToast,
   toast,
+  toastOrLeaving,
 } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -79,7 +79,7 @@ test("a refused change glides back with its reason, and one that was given up sa
     await page.waitForFunction(() => document.querySelector(".k2-toast[data-type='error']"));
     expect(await dayOf(page, "tour")).toBe("2027-03-13");
     // the offer to take it back goes with the change
-    await toast(page).filter({ hasText: "verschoben" }).waitFor({ state: "detached" });
+    await toastOrLeaving(page).filter({ hasText: "verschoben" }).waitFor({ state: "detached" });
     expect(await toast(page).innerText()).toContain("Der Raum ist schon belegt.");
     await atRest(page);
     await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-17"));
@@ -87,7 +87,9 @@ test("a refused change glides back with its reason, and one that was given up sa
     expect(await sliding(page, "tour")).toEqual([150]);
     await page.waitForFunction(() => !document.querySelector('.k2-tcal-area [data-entry="tour"]')!.getAnimations().length);
     expect(await dayOf(page, "tour")).toBe("2027-03-13");
+    // Its message may still be leaving, but it stands no more, and then it is gone.
     expect(await toast(page).filter({ hasText: "verschoben" }).count()).toBe(0);
+    await toastOrLeaving(page).filter({ hasText: "verschoben" }).waitFor({ state: "detached" });
     // Undo before the answer waits for it: the application hears one after the other
     await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-16"));
     await page.keyboard.press("Control+z");
@@ -105,7 +107,7 @@ test("Undo after two quick changes of which the first was refused asks for the p
   const [first, back] = ["move tour 2027-03-13T08:30 2027-03-13T09:15", "Rückgängig"];
   for (const early of [false, true]) {
     await pages.open(scene({ edits: "wait" }), WIDE, async (page) => {
-      const undo = () => standingToast(page).filter({ hasText: "verschoben" }).getByRole("button", { name: back }).click();
+      const undo = () => toast(page).filter({ hasText: "verschoben" }).getByRole("button", { name: back }).click();
       await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-18"));
       await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-16"));
       if (early) await undo();
@@ -123,7 +125,7 @@ test("Undo after two quick changes of which the first was refused asks for the p
   }
   // A move after Undo counts more than that, and taking it back asks for no refused place either.
   await pages.open(scene({ edits: "wait" }), WIDE, async (page) => {
-    const undo = () => standingToast(page).filter({ hasText: "verschoben" }).getByRole("button", { name: back }).click();
+    const undo = () => toast(page).filter({ hasText: "verschoben" }).getByRole("button", { name: back }).click();
     for (const to of ["2027-03-18", "2027-03-16"]) await drag(page, await inside(page, "tour"), await inDay(page, to));
     await undo();
     await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-25"));
@@ -154,7 +156,7 @@ test("Undo after two quick changes of which the first was refused asks for the p
 test("a series stays where it was put while the application asks, and offers no Undo", async () => {
   await pages.open(scene({ edits: "wait", events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {
     await drag(page, await inside(page, "series"), await inDay(page, "2027-03-18"));
-    expect([await dayOf(page, "series"), await toast(page).count()]).toEqual(["2027-03-18", 0]);
+    expect([await dayOf(page, "series"), await toastOrLeaving(page).count()]).toEqual(["2027-03-18", 0]);
     await answer(page, 0);
     await toast(page).waitFor();
     expect(await toast(page).getByRole("button", { name: "Rückgängig" }).count()).toBe(0);

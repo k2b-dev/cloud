@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { measureV2Layout } from "../../../ui/src/v2/testing";
 import { launchBrowser, settled } from "../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import {
   type BlockScene,
@@ -84,7 +84,6 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 /** Serves the compiled stylesheet and harness over HTTP: several megabytes through Playwright's route channel cost each page about a second in WebKit (#4082). */
 let assets: ReturnType<typeof Bun.serve>;
 const ASSETS = ["/styles.css", "/harness.js"];
@@ -100,11 +99,6 @@ beforeAll(async () => {
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");
   css = await styles.outputs[0]!.text();
   harness = bundle;
-  const iconCss = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));
-  const source = await Bun.file(iconCss).text();
-  const font = source.match(/url\((\.\/[^)"']+\.woff2)[^)]*\)/)?.[1];
-  if (!font) throw new Error("The Tabler preset references no WOFF2 file.");
-  icons = { css: source.replace(font, "/tabler.woff2"), font: resolve(dirname(iconCss), font) };
   assets = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -146,8 +140,8 @@ const open = async (
   await tab.route(fixtureRequest, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith(".svg")) imageRequests.push(`${url.pathname}${url.search}`);
-    if (url.pathname === "/tabler.woff2")
-      return route.fulfill({ body: Buffer.from(await Bun.file(icons.font).arrayBuffer()), contentType: "font/woff2" });
+    if (url.pathname.startsWith("/icon-font/"))
+      return route.fulfill({ body: Buffer.from(await Bun.file(iconFontFile(url.pathname)).arrayBuffer()), contentType: "font/woff2" });
     // A picture still being drawn never answers while the test looks; a refused one answers like a missing one.
     if (url.pathname.endsWith("/waiting.svg")) return;
     if (url.pathname.endsWith("/missing.svg"))
@@ -161,7 +155,7 @@ const open = async (
     return route.fulfill({
       contentType: "text/html",
       body:
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles.css"><style>${icons.css}</style></head>` +
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/styles.css"><style>${iconSheet()}</style></head>` +
         `<body class="k2b-ui">${column ? PREVIEW(column) : MAIN}${drawn === "server" ? render(scene) : ""}</main>` +
         `${drawn === "browser" ? '<script type="module" src="/harness.js"></script>' : ""}</body></html>`,
     });

@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-record-head-steps.client";
 import type { RecordHeadStepsProps } from "../../test/v2-record-head-steps.fixture";
@@ -18,11 +19,7 @@ import { measureV2Layout } from "./testing";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 // the symbols' font, so the ticks stand as in an app
-const fonts = dirname(Bun.resolveSync("@tabler/icons-webfont/dist/tabler-icons.min.css", import.meta.dir));
-const iconCss = readFileSync(join(fonts, "tabler-icons.min.css"), "utf8").replace(
-  /src:url\("\.\/fonts\/tabler-icons\.woff2[^)]*\)/,
-  `src:url(data:font/woff2;base64,${readFileSync(join(fonts, "fonts/tabler-icons.woff2")).toString("base64")})`,
-);
+const iconCss = inlineIconSheet();
 
 let browser: Browser;
 let client: string;
