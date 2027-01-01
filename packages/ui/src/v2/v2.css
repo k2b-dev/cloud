@@ -12325,6 +12325,8 @@
 }
 .k2-ui .k2-field-message[data-error] > :not(.k2-icon) {
   grid-area: 1 / 2;
+  /* an error may name what was entered, such as an address longer than a narrow field */
+  overflow-wrap: anywhere;
 }
 /* The hint the error replaced holds its room under the error's words: the field keeps its height. */
 .k2-ui .k2-field-message[data-error][data-hint]::before {

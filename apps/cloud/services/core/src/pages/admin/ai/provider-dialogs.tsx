@@ -252,8 +252,6 @@ export function AddProviderDialog(props: {
   const t = useT();
   let nameField: HTMLInputElement | HTMLTextAreaElement | undefined;
   const [created, setCreated] = createSignal<AiProvider | null>(null);
-  /** The server answered that the created provider is another one now: the key and the headers wait for its own page. */
-  const [moved, setMoved] = createSignal(false);
   const [type, setType] = createSignal<AiProviderType | null>(null);
   const [name, setName] = createSignal("");
   const [url, setUrl] = createSignal("");
@@ -266,7 +264,8 @@ export function AddProviderDialog(props: {
   const saving = () => saveMutation.loading();
   const [failure, setFailure] = createSignal<{
     words: string;
-    field?: "name" | "address";
+    /** `stored`: the address is the one someone else has saved meanwhile. */
+    field?: "name" | "address" | "stored";
     headers?: readonly RefusedHeader[];
   }>();
   /** Something at a field: the foot says what to do, and the field comes into view. */
@@ -383,7 +382,7 @@ export function AddProviderDialog(props: {
             t().saveFailed,
           ));
         setCreated(provider);
-        if (intent.key.trim()) {
+        if (intent.key.trim() && intent.info?.key !== "none") {
           provider = await readAiAdmin<AiProvider>(
             await aiAdminApi.providers[":id"].credential.$put(
               {
@@ -416,17 +415,23 @@ export function AddProviderDialog(props: {
         if (abortSignal.aborted) throw failure;
         const said = failure instanceof AiAdminError ? failure.message : "";
         const reason = failureReason(t(), failure);
-        // the server says the new provider has another revision: the next try goes on with it, but no key and no header
-        // follows once the address, the type or the creation time is another one. A provider that was deleted and created
-        // again with the same revision gets no such answer (#7143).
+        // the server says the new provider has another revision: the next try goes on with it. Once the address, the type
+        // or the creation time is another one, the form shows what is stored now, and the key and the headers stay typed
+        // until the person saves again.
         const before = created();
         const current = asAiConflict(failure, AiProviderDetailSchema)?.current;
         if (before && current) {
+          setCreated(current);
           if (providerMoved(before, current)) {
-            setMoved(true);
+            setId(current.id);
+            setType(current.type);
+            setName(current.label);
+            setUrl(current.baseUrl ?? "");
+            setBoundary(current.dataBoundary);
+            setTest(null);
+            refuse({ words: t().providerMoved, field: "stored" });
             throw failure;
           }
-          setCreated(current);
         }
         // and one that is gone is created anew
         if (failure instanceof AiAdminError && failure.code === "model_not_found") setCreated(null);
@@ -444,12 +449,13 @@ export function AddProviderDialog(props: {
   const save = async () => saveMutation.mutate();
 
   const line = () => {
-    if (moved()) return { tone: "bad" as const, text: t().providerMoved };
     const failed = failure();
     return failed ? { tone: "bad" as const, text: failed.words } : testLine(t(), test(), testing());
   };
   const addressError = () => {
     const result = test();
+    // in full, because the field is too narrow for most addresses on a phone
+    if (failure()?.field === "stored") return t().addressCheck({ url: url() });
     if (failure()?.field === "address" || (result?.status === "error" && aboutAddress(result.message))) return t().addressInvalid;
     return result?.status === "unreachable" ? t().addressSilent : undefined;
   };
@@ -482,13 +488,12 @@ export function AddProviderDialog(props: {
           <Button
             variant="primary"
             icon="arrow-right"
-            disabled={!moved() && !canSave()}
+            disabled={!canSave()}
             mutation={saveMutation}
             failed={false}
-            reserve={[t().saveAndPick]}
-            action={() => void (moved() ? reloadAiArea(aiAreaHref({ sec: "providers", p: created()?.id, pane: "conn" })) : save())}
+            action={() => void save()}
           >
-            {moved() ? t().openProvider : t().saveAndPick}
+            {t().saveAndPick}
           </Button>
         </>
       }

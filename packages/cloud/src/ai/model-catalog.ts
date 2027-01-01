@@ -49,6 +49,10 @@ export class AiConfigError extends Error {
     super(message);
   }
 }
+/**
+ * Every provider, model and variant takes each of its revisions from `ai.catalog_revision`, so no two of them ever had the
+ * same one. One that was deleted and created again under the same ID therefore refuses what was typed for the former one.
+ */
 export const assertAiRevision = async (
   current: { revision: number; updatedBy: string | null; updatedAt: string },
   revision: number,
@@ -96,8 +100,10 @@ const write = async (table: Table, value: Record<string, unknown>, actorId: stri
       throw error;
     }
   } else {
+    // a slot is never deleted, so its own count is enough
+    const revision = table === "model_assignments" ? "revision+1" : "nextval('ai.catalog_revision')";
     await db.unsafe(
-      `UPDATE ai.${table} SET ${columns.map((key, index) => `${key}=${values[index]}`).join(",")}, revision=revision+1,updated_at=clock_timestamp(),updated_by=$${params.length + 1}::uuid WHERE ${table === "model_assignments" ? "slot" : "id"}=$${params.length + 2}`,
+      `UPDATE ai.${table} SET ${columns.map((key, index) => `${key}=${values[index]}`).join(",")}, revision=${revision},updated_at=clock_timestamp(),updated_by=$${params.length + 1}::uuid WHERE ${table === "model_assignments" ? "slot" : "id"}=$${params.length + 2}`,
       [...params, actorId, id],
     );
   }
