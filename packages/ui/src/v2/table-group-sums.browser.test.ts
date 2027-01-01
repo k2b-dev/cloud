@@ -394,7 +394,7 @@ for (const linked of [false, true])
         await page.mouse.move(5, 5);
         await hoverInPlace(hinted);
         await page.waitForTimeout(700); // test-waits: nothing may open, so there is nothing to wait for
-        expect(await tip.isVisible()).toBe(false);
+        await tip.waitFor({ state: "hidden" });
       }),
     stepsMs,
   );

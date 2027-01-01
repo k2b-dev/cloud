@@ -52,24 +52,6 @@ const invoices: Invoice[] = [
 ];
 const tones = { Open: "warn", "Part paid": "app", Paid: "new" } as const;
 const euro = (amount: number) => amount.toLocaleString("en-GB", { style: "currency", currency: "EUR" });
-const english = {
-  label: "Invoices",
-  customer: "Customer",
-  id: "Invoice",
-  due: "Due",
-  amount: "Amount",
-  receive: "We receive",
-  pay: "We pay",
-};
-const german: typeof english = {
-  label: "Rechnungen",
-  customer: "Kunde",
-  id: "Rechnung",
-  due: "Fällig",
-  amount: "Betrag",
-  receive: "Wir bekommen",
-  pay: "Wir zahlen",
-};
 const states = { Open: "Offen", "Part paid": "Teilweise bezahlt", Paid: "Bezahlt" } as const;
 /** The sums of a group come from the application, as finished text: what we receive, what we pay, and both together. */
 const sums = (status: Invoice["status"]) => {
@@ -78,6 +60,8 @@ const sums = (status: Invoice["status"]) => {
   const [receive, pay] = [total(false), total(true)];
   return { amount: euro(receive - pay), receive: receive ? euro(receive) : "", pay: pay ? euro(pay) : "" };
 };
+/** One amount for both directions: what we pay counts as less than nothing. */
+const signed = ({ pay, amount }: Invoice) => (pay ? -amount : amount);
 const person = (invoice: Invoice) => ({ name: invoice.customer });
 
 export default showcase(Table<Invoice>, {
@@ -151,18 +135,22 @@ export default showcase(Table<Invoice>, {
         </span>
       );
     };
-    const words = () => (p.german ? german : english);
     const turn = () => setOrder(order() === "ascending" ? "descending" : "ascending");
     const sorted = () => (order() === "ascending" ? invoices : invoices.toReversed());
     const byStatus = () => invoices.toSorted((a, b) => a.status.localeCompare(b.status));
     return (
       <Table
-        label={words().label}
+        label={p.german ? "Rechnungen" : "Invoices"}
         columns={[
-          { title: words().customer, cell: (invoice) => invoice.customer, avatar: p.avatar ? person : undefined, rest: true },
-          { title: words().id, cell: (invoice) => invoice.id },
           {
-            title: words().due,
+            title: p.german ? "Kunde" : "Customer",
+            cell: (invoice) => invoice.customer,
+            avatar: p.avatar ? person : undefined,
+            rest: true,
+          },
+          { title: p.german ? "Rechnung" : "Invoice", cell: (invoice) => invoice.id },
+          {
+            title: p.german ? "Fällig" : "Due",
             cell: (invoice) => invoice.due,
             sort: p.sort ? { direction: order(), onSort: turn } : undefined,
           },
@@ -183,21 +171,21 @@ export default showcase(Table<Invoice>, {
             ? [
                 {
                   id: "amount",
-                  title: words().amount,
+                  title: p.german ? "Betrag" : "Amount",
                   align: "end" as const,
                   below: 720,
-                  cell: (invoice: Invoice) => euro(p.sums && invoice.pay ? -invoice.amount : invoice.amount),
+                  cell: (invoice: Invoice) => euro(p.sums ? signed(invoice) : invoice.amount),
                 },
                 {
                   id: "receive",
-                  title: words().receive,
+                  title: p.german ? "Wir bekommen" : "We receive",
                   align: "end" as const,
                   from: 720,
                   cell: (invoice: Invoice) => (invoice.pay ? "" : euro(invoice.amount)),
                 },
                 {
                   id: "pay",
-                  title: words().pay,
+                  title: p.german ? "Wir zahlen" : "We pay",
                   align: "end" as const,
                   from: 720,
                   cell: (invoice: Invoice) => (invoice.pay ? euro(invoice.amount) : ""),
@@ -265,7 +253,7 @@ export default showcase(Table<Invoice>, {
         phone={(invoice) => ({
           avatar: p.avatar ? person(invoice) : undefined,
           lines: [invoice.customer, p.notes ? invoice.note : `${invoice.id} · ${invoice.due}`],
-          time: euro(p.edit ? (amounts().get(invoice.id) ?? 0) : p.sums && invoice.pay ? -invoice.amount : invoice.amount),
+          time: euro(p.edit ? (amounts().get(invoice.id) ?? 0) : p.sums ? signed(invoice) : invoice.amount),
           marks: p.status ? <Dot status={tones[invoice.status]} /> : undefined,
         })}
       />
