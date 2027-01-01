@@ -360,7 +360,7 @@ that runs the Action, named from the Cloud's registry, **Requested by**, the
 requesting app and its chat, and the app's details. The sentence, reason, chat
 title and details are the application's text; they are displayed as text, without HTML
 or links. Read them before choosing **Approve** or **Deny**. Shortened requests
-carry a note to see everything under **My account → Activity → Open approvals** in Cloud.
+carry a note to see everything under **My account → Activity → Approvals** in Cloud.
 **Asks every time** marks an Action that always needs confirmation. The sheet
 shows its remaining lifetime. Both buttons become available half a second
 after the sheet opens.

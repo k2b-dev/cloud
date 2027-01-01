@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { Lexer } from "marked";
 import { type Accessor, createComponent, createRoot, createSignal, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
@@ -153,6 +154,24 @@ describe("Gustav's own charts", () => {
     expect(html).not.toContain("cloud-capability-view");
     expect(html).toContain("Revenue per month");
   });
+});
+
+test("an answer that cannot be read as Markdown shows as it was written, alone and in its turn", () => {
+  const reader = spyOn(Lexer.prototype, "blockTokens").mockImplementation(() => {
+    throw new Error("Not readable");
+  });
+  try {
+    const answer: AiTurnBlock = {
+      id: "answer",
+      kind: "text",
+      text: "**Two** [sources](https://example.test/a)\n\n<img src=x onerror=alert(1)>",
+    };
+    const html = "<p>**Two** [sources](https://example.test/a)<br /><br />&lt;img src=x onerror=alert(1)&gt;</p>";
+    expect(renderToString(() => createComponent(AiTurnBlockView, { block: answer, turnId: "turn-1" }))).toContain(html);
+    expect(renderSegment([answer])).toContain(html);
+  } finally {
+    reader.mockRestore();
+  }
 });
 
 describe("capability tool presentation", () => {
