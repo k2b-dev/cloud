@@ -92,6 +92,7 @@ const renderEmptyNotebook = async (mode: "write" | "book" | "graph" | "graph&fro
   spies.push(...mockNoteTree([]));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   spies.push(spyOn(notebooksService.notebook, "graphView").mockResolvedValue({ nodes: [], edges: [] }));
@@ -245,6 +246,7 @@ const renderBookPage = async (
   spies.push(spyOn(noteStore, "getWithContentByShortId").mockResolvedValue(home));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([{ tag: "garden", count: 2 }]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
@@ -368,6 +370,7 @@ test.each([
     ]),
   );
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.pages, "list").mockResolvedValue({ items: [], total: 0 }));
   const quietDays = Array.from({ length: 30 }, () => 0);
   spies.push(spyOn(notebooksService.figures, "attachments").mockResolvedValue({ days: quietDays, count: 0, bytes: 0, added: 0 }));
@@ -469,6 +472,7 @@ const renderNotebookWithNotes = async (
   spies.push(spyOn(routeState, "loadSelectedNoteRouteState").mockResolvedValue(null));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
@@ -588,6 +592,7 @@ const renderEditorPage = async (
   spies.push(spyOn(notebooksService.note, "getByShortId").mockResolvedValue(note));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   spies.push(spyOn(notebooksService.notebook, "graphView").mockResolvedValue({ nodes: [], edges: [] }));
@@ -884,6 +889,7 @@ const renderLinkedNotebook = async (
   spies.push(spyOn(noteStore, "getWithContentByShortId").mockResolvedValue({ ...note, yjsSnapshot: null, yjsRestoreRevision: "0" }));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
+  spies.push(spyOn(notebooksService.calloutLook, "list").mockResolvedValue({ ok: true, data: [] }));
   spies.push(spyOn(notebooksService.note.favorites, "listIds").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.attachment, "count").mockResolvedValue(0));
   spies.push(

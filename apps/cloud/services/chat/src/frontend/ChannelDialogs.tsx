@@ -1,13 +1,16 @@
 import { Button, Combobox, IconButton, InlineGuidance, Select, TextInput } from "@k2b/ui";
-import { createEffect, createMemo, createResource, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createResource, createSignal, For, type JSX, Show } from "solid-js";
 import { z } from "zod";
 import { type DiscoveryEntrySchema, MEMBER_PAGE_SIZE } from "../service/contracts";
-import { type ChannelApi, createChannelApi } from "./channel-api";
+import { type ChannelApi, type ChannelSettings, createChannelApi } from "./channel-api";
+import { type ChannelField, refusedField, says } from "./channel-refusal";
 import { type ChatDialogStore, type Conversation, DialogActions, DialogError, errorMessage, useChatMessages } from "./chat-dialog";
 import { ChatRequestError } from "./chat-store";
 import { createIntent } from "./create-intent";
 
 type Entry = z.infer<typeof DiscoveryEntrySchema> & { displayName: string };
+/** Who an entry names. */
+const keyOf = ({ principal }: Pick<Entry, "principal">) => (principal.type === "group" ? principal.groupId : principal.type);
 export type EditProps = {
   store: ChatDialogStore;
   viewerId: string;
@@ -45,13 +48,12 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
   const [permission, setPermission] = createSignal<"read" | "write">(props.conversation ? "write" : "read");
   const [busy, setBusy] = createSignal(false);
   createEffect(() => props.onBusyChange?.(busy()));
-  const [error, setError] = createSignal("");
-  /** What the last save and the last count failed with, for a dialog that says it at the field it is about. */
+  /** Why the last save failed, and the field it is about. */
+  const [error, setError] = createSignal<{ message: string; field?: ChannelField }>();
+  /** The words for one field, or without one those that are about none. */
+  const errorAt = (field?: ChannelField) => (error()?.field === field ? error()?.message : undefined);
+  /** What the last save failed with, for a dialog with words of its own. */
   const [failure, setFailure] = createSignal<unknown>();
-  const [previewFailure, setPreviewFailure] = createSignal<unknown>();
-  const [previewError, setPreviewError] = createSignal(false);
-  const [count, setCount] = createSignal<number>();
-  const [countLoading, setCountLoading] = createSignal(false);
   const [recovering, setRecovering] = createSignal(false);
   const intent = props.conversation
     ? undefined
@@ -80,97 +82,62 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
     intent?.clear();
     props.close();
   };
-  let previewGeneration = 0;
-  // The audience this dialog shows; a save starts from it.
-  let revision: string | undefined;
-  const [options, { refetch }] = createResource(async () => {
+  /** The settings this dialog started from; a save changes those and no newer ones. */
+  let stored: ChannelSettings | undefined;
+  const [options, { mutate, refetch }] = createResource(async () => {
     if (!props.conversation) return api.options();
-    const settings = await api.get(props.conversation.id);
-    revision = settings.revision;
-    setEntries(settings.entries);
-    return settings;
+    stored = await api.get(props.conversation.id);
+    setEntries(stored.entries);
+    return stored;
   });
-  const preview = async () => {
-    const mine = ++previewGeneration;
-    setCountLoading(true);
-    setPreviewError(false);
-    setPreviewFailure(undefined);
-    if (
-      // a new channel without an audience has nobody to count
-      (!props.conversation && !entries().length) ||
-      intent?.pending() ||
-      options.loading ||
-      options.error ||
-      (!options()?.allowAuthenticated && entries().some((entry) => entry.principal.type === "authenticated"))
-    ) {
-      setCountLoading(false);
-      return;
-    }
-    try {
-      const result = await api.preview(
-        entries().map(({ principal, permission }) => ({ principal, permission })),
-        props.conversation?.id,
-      );
-      if (mine === previewGeneration) setCount(result.audienceCount);
-    } catch (failure) {
-      if (mine === previewGeneration) {
-        setPreviewError(true);
-        setPreviewFailure(failure);
-      }
-    } finally {
-      if (mine === previewGeneration) setCountLoading(false);
-    }
+  /**
+   * Whether the stored audience only lost entries that this dialog no longer has either, as after a group was deleted
+   * and then taken out here. A save then undoes nothing that someone else did, and goes on from what is stored now.
+   */
+  const followsStored = async (id: string) => {
+    const now = await api.get(id).catch(() => undefined);
+    const before = new Map(stored?.entries.map((entry) => [keyOf(entry), entry.permission]));
+    if (!now || now.entries.some((entry) => before.get(keyOf(entry)) !== entry.permission)) return false;
+    const kept = new Set(now.entries.map(keyOf));
+    if (entries().some((entry) => before.has(keyOf(entry)) && !kept.has(keyOf(entry)))) return false;
+    stored = now;
+    return true;
   };
-  // Who finds the channel decides the count, not what they may do in it.
-  const audience = createMemo(() =>
-    entries()
-      .map(({ principal }) => (principal.type === "group" ? principal.groupId : principal.type))
-      .join(),
-  );
-  createEffect(
-    on(
-      () => [audience(), options.loading, options.error ? undefined : options()?.allowAuthenticated],
-      () => {
-        previewGeneration++;
-        setCount(undefined);
-        const timer = setTimeout(() => void preview(), 250);
-        onCleanup(() => clearTimeout(timer));
-      },
-    ),
-  );
-  onCleanup(() => {
-    previewGeneration++;
-  });
+  const discoveryChanged = (failure: unknown) => failure instanceof ChatRequestError && failure.code === "DISCOVERY_CHANGED";
   const save = async () => {
-    if (busy()) return;
+    if (busy() || !canSave()) return;
     if (!intent?.pending()) {
-      if (options.loading || options.error || previewError() || countLoading() || count() === undefined) return;
       if (entries().length && !name().trim()) {
-        setError(t().channelNameRequired);
+        setError({ field: "name", message: t().channelNameRequired });
         return;
       }
       if ((entries().length || !props.conversation) && !purpose().trim()) {
-        setError(t().channelPurposeRequired);
+        setError({ field: "purpose", message: t().channelPurposeRequired });
         return;
       }
     }
     setBusy(true);
-    setError("");
-    setFailure(undefined);
+    forgive();
     try {
       const discovery = entries().map(({ principal, permission }) => ({ principal, permission }));
-      if (props.conversation) {
+      const conversation = props.conversation;
+      if (conversation) {
         // Only what this dialog changed is sent, and only on top of the audience it showed.
         const nextName = name().trim();
         const nextPurpose = purpose().trim();
-        await api.update(props.conversation.id, {
-          entries: discovery,
-          ...(nextName !== (props.conversation.name ?? "") ? { name: nextName } : {}),
-          ...(nextPurpose !== (props.conversation.purpose ?? "") ? { purpose: nextPurpose } : {}),
-          ...(revision ? { revision } : {}),
+        const update = () =>
+          api.update(conversation.id, {
+            entries: discovery,
+            ...(nextName !== (conversation.name ?? "") ? { name: nextName } : {}),
+            ...(nextPurpose !== (conversation.purpose ?? "") ? { purpose: nextPurpose } : {}),
+            ...(stored ? { revision: stored.revision } : {}),
+          });
+        await update().catch(async (failure) => {
+          if (!discoveryChanged(failure) || !(await followsStored(conversation.id))) throw failure;
+          await update();
         });
         await props.onSaved?.();
-        props.close(props.conversation.id);
+        props.close(conversation.id);
       } else if (intent) {
         const input = intent.begin(
           { members: [], name: name().trim(), purpose: purpose().trim(), discovery },
@@ -187,27 +154,37 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
       intent?.failed(failure);
       setFailure(failure);
       setRecovering(!!intent?.pending());
-      // Someone else changed the audience: show the stored one, so a second save cannot bring back what they removed.
-      const changed = failure instanceof ChatRequestError && failure.code === "DISCOVERY_CHANGED";
-      setError(changed ? t().discoveryChanged : errorMessage(failure, t().requestFailed));
-      if (changed) void refetch();
+      let message = errorMessage(failure, t().requestFailed);
+      if (failure instanceof ChatRequestError && failure.status === 401) message = t().signedOut;
+      if (discoveryChanged(failure)) {
+        // Someone else changed the audience: show the stored one, so a second save cannot bring back what they removed.
+        message = t().discoveryChanged;
+        await refetch();
+      } else if (says(failure, "authenticatedDiscoveryDisabled")) {
+        // The setting changed since this dialog loaded it. Everything that was entered stays.
+        mutate((known) => known && { ...known, allowAuthenticated: false });
+        message = `${t().authenticatedDiscoveryDisabled} ${t().removeDisabledAudience}`;
+      }
+      setError({ field: refusedField(failure), message });
     } finally {
       setBusy(false);
     }
   };
   const choose = (principal: Entry["principal"], displayName: string) => {
     if (locked() || entries().length >= MEMBER_PAGE_SIZE) return;
-    const key = principal.type === "group" ? principal.groupId : "authenticated";
-    if (entries().some((entry) => (entry.principal.type === "group" ? entry.principal.groupId : "authenticated") === key)) return;
+    if (entries().some((entry) => keyOf(entry) === keyOf({ principal }))) return;
     setEntries([...entries(), { principal, displayName, permission: permission() }]);
+    forgive();
   };
   /** Groups not yet in the audience. */
   const findGroups = async (search: string, signal: AbortSignal) =>
     (await searchGroups(search, signal, t().requestFailed)).filter(
       (group) => !entries().some((entry) => entry.principal.type === "group" && entry.principal.groupId === group.id),
     );
-  const setEntryPermission = (entry: Entry, next: "read" | "write") =>
+  const setEntryPermission = (entry: Entry, next: "read" | "write") => {
     setEntries(entries().map((known) => (known === entry ? { ...known, permission: next } : known)));
+    forgive();
+  };
   /** A new channel has one right for everybody who joins, whoever finds it. */
   const setAudience = (audience: Omit<Entry, "permission">[]) =>
     setEntries(audience.slice(0, MEMBER_PAGE_SIZE).map((entry) => ({ ...entry, permission: permission() })));
@@ -217,24 +194,54 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
   };
   /** An edited field takes back what the last save was refused for. */
   const forgive = () => {
-    setError("");
+    setError(undefined);
     setFailure(undefined);
   };
-  const removeEntry = (entry: Entry) => setEntries(entries().filter((known) => known !== entry));
-  /** Whether the audience is known well enough to save, or an unknown answer waits for its retry. */
+  const edit = (change: (text: string) => void) => (text: string) => {
+    change(text);
+    forgive();
+  };
+  const removeEntry = (entry: Entry) => {
+    setEntries(entries().filter((known) => known !== entry));
+    forgive();
+  };
+  /**
+   * Whether there is something to save, or an unknown answer waits for its retry. A change starts from the stored
+   * audience, so it has to be there; a new channel needs one.
+   */
   const canSave = () =>
-    !!intent?.pending() ||
-    !(
-      options.loading ||
-      !!options.error ||
-      countLoading() ||
-      previewError() ||
-      count() === undefined ||
-      (!props.conversation && !entries().length)
-    );
+    !!intent?.pending() || (!options.error && (props.conversation ? !options.loading : entries().length > 0) && !disabledAudience());
   /** The setting forbids "everyone signed in", but the audience still names it. */
   const disabledAudience = () =>
-    !intent?.pending() && !options()?.allowAuthenticated && entries().some((entry) => entry.principal.type === "authenticated");
+    !intent?.pending() &&
+    !options.error &&
+    options()?.allowAuthenticated === false &&
+    entries().some((entry) => entry.principal.type === "authenticated");
+  /**
+   * Saves, and puts the focus where a refusal is corrected: on the field, or for the audience on the list of its entries.
+   * The list and not one of its buttons, because the server does not say which entry it refused, and a second Enter or a
+   * held one must not take out another. The fields are off meanwhile, so otherwise the focus returns to where it was. The
+   * reason then scrolls into view, because the form can be longer than the window.
+   */
+  const saveFrom = async (dialog: Element | null | undefined) => {
+    const from = document.activeElement;
+    await save();
+    const refused = error();
+    if (!refused || !dialog?.isConnected) return;
+    const audience = refused.field === "audience";
+    const wrong =
+      refused.field && dialog.querySelector(audience ? `[aria-label="${CSS.escape(t().discoverableFor)}"]` : '[aria-invalid="true"]');
+    if (audience && wrong instanceof HTMLElement) {
+      wrong.tabIndex = -1;
+      // no ring, as on the list of members: there is nothing to press
+      wrong.style.outline = "none";
+    }
+    const target = [wrong, from].find((element) => element?.isConnected && !element.matches(":disabled"));
+    if (target instanceof HTMLElement) target.focus();
+    [...dialog.querySelectorAll('[role="alert"]')]
+      .find((alert) => alert.textContent?.includes(refused.message))
+      ?.scrollIntoView({ block: "nearest" });
+  };
   return {
     t,
     name,
@@ -245,21 +252,18 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
     permission,
     setPermission,
     busy,
-    error,
+    errorAt,
     failure,
     forgive,
-    previewError,
-    previewFailure,
-    count,
-    countLoading,
+    edit,
     recovering,
     intent,
     locked,
     cancel,
     options,
     refetch,
-    preview,
     save,
+    saveFrom,
     choose,
     findGroups,
     setEntryPermission,
@@ -284,18 +288,15 @@ export function ChannelDialog(
     permission,
     setPermission,
     busy,
-    error,
-    previewError,
-    count,
-    countLoading,
+    errorAt,
+    edit,
     recovering,
     intent,
     locked,
     cancel,
     options,
     refetch,
-    preview,
-    save,
+    saveFrom,
     choose,
     findGroups,
     setEntryPermission,
@@ -313,17 +314,26 @@ export function ChannelDialog(
         class="chat-dialog__body"
         onSubmit={(event) => {
           event.preventDefault();
-          void save();
+          void saveFrom(event.currentTarget);
         }}
       >
-        <TextInput label={t().name} required value={name} onValueChange={setName} maxLength={80} disabled={locked()} />
+        <TextInput
+          label={t().name}
+          required
+          value={name}
+          onValueChange={edit(setName)}
+          maxLength={80}
+          disabled={locked()}
+          error={errorAt("name")}
+        />
         <TextInput
           label={t().purpose}
           required={!props.conversation || entries().length > 0}
           value={purpose}
-          onValueChange={setPurpose}
+          onValueChange={edit(setPurpose)}
           maxLength={300}
           disabled={locked()}
+          error={errorAt("purpose")}
         />
         <InlineGuidance icon="ti ti-history">{t().discoveryHistory}</InlineGuidance>
         <Show when={!intent?.pending() && options.loading}>
@@ -336,7 +346,7 @@ export function ChannelDialog(
           </Button>
         </Show>
         <Show when={intent?.pending() || (!options.loading && !options.error)}>
-          <Show when={disabledAudience()}>
+          <Show when={disabledAudience() && !errorAt("audience")}>
             <InlineGuidance tone="warning">
               {t().authenticatedDiscoveryDisabled} {t().removeDisabledAudience}
             </InlineGuidance>
@@ -407,31 +417,11 @@ export function ChannelDialog(
                 )}
               </For>
             </ul>
+            <Show when={errorAt("audience")}>{(message) => <DialogError message={message()} />}</Show>
           </fieldset>
           <Show when={entries().some((entry) => entry.principal.type === "authenticated")}>
             <p class="text-sm text-dimmed">{t().authenticatedExplanation}</p>
           </Show>
-          {/* Counting, its result, and a failure share one line of fixed height, so nothing below moves. */}
-          <div class="chat-channel-audience">
-            <Switch>
-              <Match when={!intent?.pending() && previewError()}>
-                <InlineGuidance tone="danger" icon="ti ti-alert-circle" role="alert">
-                  {t().audienceCountFailed}{" "}
-                  <Button variant="text" size="xs" onClick={() => void preview()}>
-                    {t().retry}
-                  </Button>
-                </InlineGuidance>
-              </Match>
-              <Match when={!intent?.pending() && countLoading()}>
-                <InlineGuidance loading>{t().countingAudience}</InlineGuidance>
-              </Match>
-              <Match when={!recovering() && count() !== undefined}>
-                <p role="status" class="text-sm text-secondary">
-                  {t().discoveryAudience({ count: count()! })}
-                </p>
-              </Match>
-            </Switch>
-          </div>
         </Show>
       </form>
       <Show when={intent?.pending() && !busy()}>
@@ -439,9 +429,7 @@ export function ChannelDialog(
           {t().createRecovery}
         </p>
       </Show>
-      <Show when={error()}>
-        <DialogError message={error()} />
-      </Show>
+      <Show when={errorAt()}>{(message) => <DialogError message={message()} />}</Show>
       <DialogActions>
         <Button variant="secondary" disabled={busy()} onClick={cancel}>
           {t().cancel}
