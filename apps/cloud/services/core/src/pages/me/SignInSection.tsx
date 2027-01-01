@@ -70,14 +70,14 @@ export function BrowsersSection(props: { userId: string; browsers: BrowsersProps
             {words().signOutOthers}
           </Button>
         </Show>
+        <Show when={props.browsers.attribution}>
+          {(source) => (
+            <Text type="meta" muted href={source().url}>
+              {source().text}
+            </Text>
+          )}
+        </Show>
       </Inline>
-      <Show when={props.browsers.attribution}>
-        {(source) => (
-          <Text type="meta" muted href={source().url}>
-            {source().text}
-          </Text>
-        )}
-      </Show>
     </Section>
   );
 }

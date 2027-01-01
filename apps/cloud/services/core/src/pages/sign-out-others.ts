@@ -4,7 +4,7 @@ import { apiClient } from "@k2b/cloud/clients/core";
  * How ending the person's other sign-ins went:
  * - `signed-out`: they ended, and this browser stays signed in.
  * - `signed-out-here-too`: they ended, and this browser has to sign in again.
- * - `sign-in-to-finish`: nothing ended, because this browser has no usable sign-in (any more).
+ * - `sign-in-to-finish`: this try ended nothing, because this browser has no usable sign-in (any more).
  * - `failed`: Cloud answered that it did not work.
  * - `no-answer`: nobody knows whether it worked.
  */
