@@ -512,18 +512,20 @@ test.each([0, 1, 2, 3])(
 
 /** The rules that ask for a place in a `:has()`, which is what a change at an end can leave outdated. */
 const placed = chainsOf.map((chains) => chains.filter((each) => /:has\(.*-child/s.test(String(each)))).filter((chains) => chains.length);
-/** The first random page that shows another look than a fresh copy after one of its changes, with a shipped sheet. */
-const outdatedPage = async (sheet?: string) => {
-  state = SEED;
+const drawPages = () => {
   const tree = () => plantOf(pick(placed));
-  const pages = Array.from({ length: PAGES }, () => ({
+  return Array.from({ length: PAGES }, () => ({
     start: tree(),
     changes: Array.from({ length: 2 }, () => ({ at: random(), first: random() < 0.5, goes: random() < 0.4, tree: tree() })),
   }));
+};
+/** The first random page that shows another look than a fresh copy after one of its changes, with a shipped sheet. */
+const outdatedPage = async (sheet?: string, rounds = 1) => {
+  state = SEED;
   const page = await live(undefined, sheet);
-  try {
-    // settled: as above
-    const found = await page.evaluate((pages) => {
+  // settled: as above
+  const search = (pages: ReturnType<typeof drawPages>) =>
+    page.evaluate((pages) => {
       const { build, look, outdated } = window as unknown as Live;
       for (const [index, { start, changes }] of pages.entries()) {
         document.body.replaceChildren(build(start));
@@ -539,7 +541,11 @@ const outdatedPage = async (sheet?: string) => {
         }
       }
     }, pages);
-    return found && { page: found.page, rules: named(found.rules) };
+  try {
+    for (let round = 0; round < rounds; round++) {
+      const found = await search(drawPages());
+      if (found) return { page: round * PAGES + found.page, rules: named(found.rules) };
+    }
   } finally {
     await page.close();
   }
@@ -551,7 +557,8 @@ test("random pages stay up to date through random changes at an end", async () =
 
 // The pages are drawn from the rules, so a new rule draws others. This shows that they still find what they are for:
 // without the part of the last rule for elements, or without the one for wrappers, WebKit keeps an old look on one of
-// them. When this fails after an update of WebKit, it no longer needs that part.
+// them. When this fails after an update of WebKit, it no longer needs that part. Without the part for wrappers only
+// about 3 of `PAGES` do, and another start number or a new rule can leave none. So it draws more until it finds one.
 test.skipIf(browserName !== "webkit").each(["elements", "wrappers"])(
   "without the marks for %s, one of the same random pages shows an old look in WebKit",
   async (part) => {
@@ -564,7 +571,7 @@ test.skipIf(browserName !== "webkit").each(["elements", "wrappers"])(
     expect(left.length).toBeGreaterThan(0);
     expect(left.length).toBeLessThan(all.length);
     last.selector = left.join(",");
-    expect(await outdatedPage(String(sheet))).toBeDefined();
+    expect(await outdatedPage(String(sheet), 4)).toBeDefined();
   },
   120_000,
 );
