@@ -639,6 +639,42 @@ test("a press beside the panel closes it whole, and so does the application", as
   });
 }, 60_000);
 
+// The height of the sheet still glides to that of the picker as it closes, and ends on its way down.
+test("a sheet that closes while its picker comes slides out to the end", async () => {
+  await withPage(
+    {
+      width: 390,
+      height: 844,
+      before: () => {
+        window.__k2Cut = 0;
+        const finish = Animation.prototype.finish;
+        Animation.prototype.finish = function () {
+          if (this.effect instanceof KeyframeEffect && this.effect.target?.matches(".k2-pop[data-closed]")) window.__k2Cut! += 1;
+          finish.call(this);
+        };
+      },
+    },
+    async (page) => {
+      const panel = page.locator(".k2-pop:visible");
+      await button(page, "New label").tap();
+      await page.locator(".k2-dialog:visible").waitFor();
+      await settled(page);
+      for (const wait of [0, 60, 120]) {
+        await button(page, "More").tap();
+        await panel.waitFor();
+        await settled(page);
+        await colour(page, "Fill").locator("visible=true").tap();
+        await stepOf(page).waitFor();
+        await page.waitForTimeout(wait);
+        await page.touchscreen.tap(190, 20);
+        await panel.waitFor({ state: "hidden" });
+        await settled(page);
+      }
+      expect(await page.evaluate(() => window.__k2Cut)).toBe(0);
+    },
+  );
+}, 60_000);
+
 test("the focus stays in the panel when the button is gone or takes none", async () => {
   await withPage({}, async (page) => {
     const panel = page.locator(".k2-pop:visible");

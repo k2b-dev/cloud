@@ -12,6 +12,8 @@ declare global {
     __k2Hide?: (gone: boolean) => void;
     __k2Busy?: (busy: boolean) => void;
     __k2Close?: () => void;
+    /** How often the slide of a sheet that closes was ended early. */
+    __k2Cut?: number;
     __k2Built?: number;
     /** Fields that come or go above the pickers, in a panel and in the dialog. */
     __k2Above?: (more: boolean) => void;
