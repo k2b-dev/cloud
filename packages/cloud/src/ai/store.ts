@@ -3770,9 +3770,8 @@ export const aiConversations: AiConversationService = {
   completeTurn: async (input) => {
     return sql.begin(async (tx) => {
       await tx`SELECT id FROM ai.conversations WHERE id=${input.conversationId}::uuid FOR NO KEY UPDATE`;
-      const turnRows = await tx<{ id: string; cancellation_reason: string | null; delegated: boolean; client_replied: boolean }[]>`
-        SELECT id,cancellation_reason,run_config#>>'{writerOrigin,kind}'='chat' AND run_config#>>'{send,id}' IS NOT NULL AS delegated,
-          EXISTS (SELECT 1 FROM ai.pending_actions WHERE turn_id=turns.id AND kind='client_tool' AND status='resolved') AS client_replied
+      const turnRows = await tx<{ id: string; cancellation_reason: string | null; delegated: boolean }[]>`
+        SELECT id,cancellation_reason,run_config#>>'{writerOrigin,kind}'='chat' AND run_config#>>'{send,id}' IS NOT NULL AS delegated
         FROM ai.turns
         WHERE id = ${input.turnId}
           AND conversation_id = ${input.conversationId}
@@ -3814,8 +3813,9 @@ export const aiConversations: AiConversationService = {
         await saveClientReceipts(tx, input);
         input = { ...input, status: "aborted", error: null, turnError: null };
       }
-      // The person's reply stays in the chat when the turn ends before the loop could take it up.
-      if (input.status === "failed" && turnRows[0].client_replied) await saveClientReceipts(tx, input);
+      // The person's reply stays in the chat when the turn ends before the loop could take it up. Read it only now: a reply
+      // that held the turn's lock until a moment ago is not visible to the statement above.
+      if (input.status === "failed") await saveClientReceipts(tx, input);
 
       if (input.status === "completed") {
         const pending = await tx<{ id: string }[]>`

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { SQL } from "bun";
 import { databaseSuite, testInfra } from "../../../../scripts/fixtures/test-infra";
 import * as registry from "../_internal/registry";
-import { APP_REGISTRY_TTL_MS } from "../_internal/registry";
 import type { User } from "../contracts";
 import type { AppRegistryEntry } from "../contracts/registry";
 import { sql } from "../runtime/clients";
@@ -393,7 +392,41 @@ databaseSuite()("a selected Skill the person lost", () => {
     }
   });
 
-  test("a Skill of an app is only gone when the app refuses the person or stays away", async () => {
+  test("a reply that Cloud accepts while the turn is ending stays in the chat", async () => {
+    answers = [call("load", "load_tools", { names: ["survey"] }), call("ask", "survey", question)];
+    const turnId = await submit("Write the report");
+    await run(turnId);
+    const asked = (await aiConversations.listPendingActionRecords({ conversationId, turnId })).find(({ status }) => status === "pending");
+    if (!asked) throw new Error("Missing question");
+    const result = { submitted: true, answers: { choice: "A" } };
+    const event = { type: "tool_result", callId: asked.callId, result };
+    const writer = new SQL(process.env.DATABASE_URL ?? "", { max: 1 });
+    try {
+      // The reply holds the turn first, as in resolvePendingTurnAction; the end waits for it and then finds the reply.
+      const ending = await writer.begin(async (tx) => {
+        await tx`SELECT id FROM ai.turns WHERE id = ${turnId}::uuid FOR UPDATE`;
+        const [own] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        const end = aiConversations.completeTurn({ conversationId, turnId, status: "failed", error: "x", turnError: { code: "failed" } });
+        for (let waits = false; !waits; ) {
+          const [waiting] = await sql`SELECT 1 FROM pg_stat_activity WHERE ${own?.pid ?? 0} = ANY(pg_blocking_pids(pid))`;
+          waits = waiting !== undefined;
+        }
+        await tx`UPDATE ai.pending_actions SET status = 'resolved', resolved_event = ${JSON.stringify(event)}::text::jsonb, resolved_at = now()
+          WHERE turn_id = ${turnId}::uuid AND call_id = ${asked.callId} AND status = 'pending'`;
+        return { end };
+      });
+      expect(await ending.end).toBe("completed");
+    } finally {
+      await writer.close();
+    }
+    const replies = (await turnMessages(turnId)).flatMap(({ message }) =>
+      message.role === "tool_result" && message.name === "survey" ? [message.result] : [],
+    );
+    expect(replies).toEqual([result]);
+    expect(await errorOf(turnId)).toEqual({ code: "failed" });
+  });
+
+  test("a Skill of an app is only gone when the app is there and refuses the person", async () => {
     const definition = appSkill({
       markdown: `---\nname: stock-${crypto.randomUUID()}\ndescription: Count stock.\n---\n\nCount.\n`,
       references: {},
@@ -429,24 +462,36 @@ databaseSuite()("a selected Skill the person lost", () => {
       await expect(load()).rejects.toThrow(AiSkillAccessUnknownError);
       live = [];
       await expect(load()).rejects.toThrow(AiSkillAccessUnknownError);
-      // An app takes its entry with it on every restart, so Cloud waits for as long as such an entry would live.
+      // The app is away, also for longer than its entry in the registry lives: the worker can start before the app.
       await reconcileAppSkills([]);
-      await expect(load()).rejects.toThrow(AiSkillAccessUnknownError);
-      await expect(run(turnId)).rejects.toThrow(AiSkillAccessUnknownError);
-      expect((await stored(turnId)).status).toBe("running");
-
-      await sql`UPDATE ai.app_skills SET updated_at = now() - ${APP_REGISTRY_TTL_MS + 1_000} * interval '1 millisecond' WHERE app_id = ${entry.id}`;
-      expect(await load()).toBeNull();
-      await sql`UPDATE ai.turns SET lease_expires_at = now() - interval '1 second' WHERE id = ${turnId}::uuid`;
+      await sql`UPDATE ai.app_skills SET updated_at = now() - interval '5 minutes' WHERE app_id = ${entry.id}`;
+      const tryAgain = async () => {
+        await expect(run(turnId)).rejects.toThrow(AiSkillAccessUnknownError);
+        expect((await stored(turnId)).status).toBe("running");
+        await sql`UPDATE ai.turns SET lease_expires_at = now() - interval '1 second' WHERE id = ${turnId}::uuid`;
+      };
+      await tryAgain();
+      live = new Error("registry unavailable");
+      await tryAgain();
+      // The app is back, but Core has not stored that yet.
+      live = [entry];
+      await tryAgain();
+      expect(requests).toHaveLength(0);
+      await reconcileAppSkills([entry]);
+      answers = [say("Counted.")];
       await run(turnId);
-      await expectEnded(turnId, ["Stock"]);
+      expect(await stored(turnId)).toMatchObject({ status: "completed", attempt: 4 });
+      expect(requests).toHaveLength(1);
 
-      // The app is there and refuses this person: a clear answer.
+      // The app is there and refuses this person: a clear answer, at the first attempt.
       const closed: AppRegistryEntry = { ...entry, access: { kind: "roles", roles: ["admin"] } };
       live = [closed];
       await reconcileAppSkills([closed]);
-      expect(await load()).toBeNull();
-      expect(requests).toHaveLength(0);
+      const refused = await submit("Count", [{ skill, title: "Stock" }]);
+      const claim = await run(refused);
+      expect(claim.turn.attempt).toBe(1);
+      await expectEnded(refused, ["Stock"]);
+      expect(requests).toHaveLength(1);
     } finally {
       apps.mockRestore();
       await sql`DELETE FROM ai.app_skills WHERE app_id = ${entry.id}`;

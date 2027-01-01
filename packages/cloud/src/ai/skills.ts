@@ -1,5 +1,5 @@
 import type { SQL, SQLQuery } from "bun";
-import { APP_REGISTRY_TTL_MS, listApps } from "../_internal/registry";
+import { listApps } from "../_internal/registry";
 import { AuthenticatedPrincipalSchema, type ServiceAccountKind } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
@@ -311,16 +311,11 @@ const subjectRoles = async (subject: AiResourceContext | null, authority: Reques
   };
 };
 
-/**
- * Whether a refused Skill may only look refused: its app gave no answer, or it left the registry so recently that it can
- * be restarting. An app that stays away longer than its registry lease is gone.
- */
+/** Whether a refused Skill may only look refused: only an app that is there and answered can say no, however long it is away. */
 const skillAccessUnknown = async (skillId: string, roles: SkillAudience, db: SQL): Promise<boolean> => {
-  const [app] = await db<{ app_id: string; available: boolean; just_left: boolean }[]>`
-    SELECT app_id, available, updated_at > now() - ${APP_REGISTRY_TTL_MS} * interval '1 millisecond' AS just_left
-    FROM ai.app_skills WHERE skill_id = ${skillId}::uuid`;
-  if (!app) return false;
-  return app.available ? !roles.answeredAppIds.includes(app.app_id) : app.just_left;
+  const [app] = await db<{ app_id: string; available: boolean }[]>`
+    SELECT app_id, available FROM ai.app_skills WHERE skill_id = ${skillId}::uuid`;
+  return app !== undefined && !(app.available && roles.answeredAppIds.includes(app.app_id));
 };
 
 // App access applies to every grant; the older navigation audience keeps its legacy grant behavior.
@@ -1307,8 +1302,12 @@ export const aiSkills = {
         SELECT * FROM ai.skills WHERE name = ${name} OR short_id = ${shortId} FOR SHARE
       `;
       if (roles.guest && row?.name === "code-authoring") return null;
-      const skill = await requireSkill(row ?? null, subject, "read", tx, roles);
-      if (row && !skill && (await skillAccessUnknown(row.id, roles, tx))) throw new AiSkillAccessUnknownError();
+      let skill = await requireSkill(row ?? null, subject, "read", tx, roles);
+      if (row && !skill) {
+        if (await skillAccessUnknown(row.id, roles, tx)) throw new AiSkillAccessUnknownError();
+        // The app can have come back after the first decision: only a no that is given while it is there counts.
+        skill = await requireSkill(row, subject, "read", tx, roles);
+      }
       if (!skill?.enabled) return null;
       if (name !== null && skill.manualOnly)
         throw new AiSkillInputError(
