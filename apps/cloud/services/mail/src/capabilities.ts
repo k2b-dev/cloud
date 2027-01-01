@@ -109,6 +109,7 @@ import {
   triage,
 } from "./service";
 import { listAttachmentFiles } from "./service/attachment-files";
+import { personalPrincipal } from "./service/auth";
 import * as reviewReaders from "./service/capability-review-readers";
 import { previewMailCodeMessage, resolveMailCodeEvent, selectMailCodeMessages } from "./service/code-messages";
 import { keepError } from "./service/conversation-keep-rules";
@@ -630,10 +631,9 @@ const pendingAttachmentExtraction = (): z.output<typeof c.AttachmentExtractionMe
 
 const requireIdempotencyKey = (context: CapabilityExecutionContext, actionId: string): Result<string> => {
   if (!context.idempotencyKey) return fail(err.badInput("An idempotency key is required"));
-  const subject =
-    context.accessSubject.type === "user"
-      ? `user:${context.accessSubject.userId}:${context.accessSubject.delegatedByServiceAccountId ?? "direct"}`
-      : `service_account:${context.accessSubject.serviceAccountId}`;
+  // One request counts once for a person, whether the browser or a program with all their rights repeats it.
+  const { kind, id } = personalPrincipal(context);
+  const subject = kind === "user" ? `user:${id}:direct` : `service_account:${id}`;
   return ok(createHash("sha256").update(`mail:${actionId}:${subject}:${context.idempotencyKey}`).digest("hex"));
 };
 
@@ -3169,8 +3169,7 @@ const draftAudienceOptions = async (
   context: CapabilityExecutionContext,
 ): Promise<MailReviewOptions> => {
   const audience = await mailboxAccess.draftReviewAudience(mailboxInternalId, context.accessSubject);
-  const shared = context.actor.kind !== "user" || audience.shared;
-  return shared
+  return audience.shared
     ? {
         scope: `mailbox:${mailboxId}`,
         consequences: [
@@ -3929,15 +3928,12 @@ const actionDefinitions = {
       if (!result.ok) return result;
       // Attachment uploads return the draft again, without the warnings about its body.
       const { formattingWarnings } = result.data;
-      const original =
-        context.actor.kind === "service_account"
-          ? await drafts.isOriginalDraftMaterialization({
-              context: requestContext(context),
-              mailboxId: scope.data.id,
-              draftId: result.data.id,
-              idempotencyKey: stableUuid(key.data),
-            })
-          : ok(true);
+      const original = await drafts.isOriginalDraftMaterialization({
+        context: requestContext(context),
+        mailboxId: scope.data.id,
+        draftId: result.data.id,
+        idempotencyKey: stableUuid(key.data),
+      });
       if (!original.ok) return original;
       for (const attachment of original.data &&
       result.data.creationOutcome !== "existing" &&
@@ -4273,15 +4269,7 @@ const actionDefinitions = {
       const draft = await drafts.getDraft(requestContext(context), scope.data.mailbox.id, scope.data.draftId);
       if (!draft.ok) return draft;
       const hex = createHash("sha256")
-        .update(
-          JSON.stringify([
-            "mail.draft.attachment.import.v1",
-            context.actor.kind === "user" ? context.actor.user.id : context.actor.serviceAccount.id,
-            context.accessSubject,
-            context.target,
-            context.idempotencyKey,
-          ]),
-        )
+        .update(JSON.stringify(["mail.draft.attachment.import.v1", personalPrincipal(context), context.target, context.idempotencyKey]))
         .digest("hex");
       const uploadId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
       const created = await draftUploads.createDraftAttachmentUpload({

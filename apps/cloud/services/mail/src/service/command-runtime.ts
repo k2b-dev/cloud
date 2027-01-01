@@ -15,7 +15,7 @@ import type { CommandState, MailCommand, RemoteMessagePrecondition, RemoteMessag
 import { remoteMessagePreconditionSchema } from "../contracts";
 import { MAIL_SENT_ACTIVITY_ACTION, mailSentActivityResult } from "./activity-feed";
 import { recordRefusedProviderLogin, rediscoverProviderBinding } from "./bindings";
-import { commandStillAuthorized, commandsStillAuthorized } from "./command-authorization";
+import { commandRefusal, commandRefusals, commandRefusedError } from "./command-authorization";
 import { messageStatePayloadSchema, normalizeMailKeywords } from "./command-message-state";
 import { resolveUndoRequests } from "./command-undo";
 import { imapSmtpConnector, type RemoteMessageSet, type RemoteMessageState, type RemoteMutationTarget } from "./connectors";
@@ -684,7 +684,7 @@ const beginMoveSetEffects = async (
           started: [],
           failures: commands.map((command) => ({
             command,
-            error: commandError("Mailbox access was revoked before the provider effect", "ACCESS_REVOKED"),
+            error: commandRefusedError("ACCESS_REVOKED"),
           })),
         };
       const unwanted = new Set<string>();
@@ -704,10 +704,11 @@ const beginMoveSetEffects = async (
         reject(command, effectLeaseLost());
         return false;
       });
-      const authorized = await commandsStillAuthorized(eligible, "write", tx);
+      const refused = await commandRefusals(eligible, "write", tx);
       eligible = eligible.filter((command) => {
-        if (authorized.has(command.id)) return true;
-        reject(command, commandError("Mailbox write access was revoked before the provider effect", "ACCESS_REVOKED"));
+        const refusal = refused.get(command.id);
+        if (!refusal) return true;
+        reject(command, commandRefusedError(refusal));
         return false;
       });
       if (!eligible.length) return { started: [], failures };
@@ -757,7 +758,7 @@ const beginProviderEffect = async (
       FOR UPDATE
     `;
     if (!mailbox) {
-      throw Object.assign(new Error("Mailbox access was revoked before the provider effect"), { code: "ACCESS_REVOKED" });
+      throw commandRefusedError("ACCESS_REVOKED");
     }
     if (command.actor_kind === "workflow") {
       throw Object.assign(new Error("Mail rules are retired; the legacy command cannot execute"), {
@@ -809,11 +810,8 @@ const beginProviderEffect = async (
       }
     }
     const requiredPermission = providerEffectPermission(command.kind);
-    if (!(await commandStillAuthorized(command, requiredPermission, tx))) {
-      throw Object.assign(new Error(`Mailbox ${requiredPermission} access was revoked before the provider effect`), {
-        code: "ACCESS_REVOKED",
-      });
-    }
+    const refusal = await commandRefusal(command, requiredPermission, tx);
+    if (refusal) throw commandRefusedError(refusal, requiredPermission);
     const protection = await checkCommandKeepProtection(tx, {
       kind: command.kind,
       target: parseJsonRecord(command.target),
@@ -1121,8 +1119,8 @@ const assertCommandKeepProtection = async (command: DbCommandExecution): Promise
 
 /** Checks a fresh move's access and keep protection and loads its message, before it joins a set. */
 const prepareFreshMove = async (command: DbCommandExecution): Promise<FreshMove> => {
-  if (!(await commandStillAuthorized(command, "write")))
-    throw commandError("Mailbox write access was revoked before execution", "ACCESS_REVOKED");
+  const refusal = await commandRefusal(command, "write");
+  if (refusal) throw commandRefusedError(refusal);
   await assertCommandKeepProtection(command);
   const target = sourceTargetSchema.parse(parseJsonRecord(command.target));
   const source = await loadRemoteMessage(command, target);
@@ -1352,12 +1350,9 @@ const executeFreshMutation = async (command: DbCommandExecution, assertLeaseActi
       throw error;
     });
   }
-  if (!(await commandStillAuthorized(command, "write"))) {
-    await commandState(
-      command,
-      "failed",
-      Object.assign(new Error("Mailbox write access was revoked before execution"), { code: "ACCESS_REVOKED" }),
-    );
+  const refusal = await commandRefusal(command, "write");
+  if (refusal) {
+    await commandState(command, "failed", commandRefusedError(refusal));
     return;
   }
   await assertCommandKeepProtection(command);
@@ -1381,17 +1376,16 @@ const executeMutationSteps = async (params: {
   assertLeaseActive: LeaseAssertion;
 }): Promise<void> => {
   const { command, runtime, target, source, remote, assertLeaseActive } = params;
-  const assertAuthorized = async (): Promise<void> => {
+  const assertNotRefused = async (): Promise<void> => {
     await assertLeaseActive();
-    if (!(await commandStillAuthorized(command, "write"))) {
-      throw Object.assign(new Error("Mailbox write access was revoked before provider execution"), { code: "ACCESS_REVOKED" });
-    }
+    const refusal = await commandRefusal(command, "write");
+    if (refusal) throw commandRefusedError(refusal);
+  };
+  const assertAuthorized = async (): Promise<void> => {
+    await assertNotRefused();
     const current = await assertRemoteMessageIdentity(runtime, source, remote);
     assertRemoteMessagePrecondition(current, target.expectedRemoteState);
-    await assertLeaseActive();
-    if (!(await commandStillAuthorized(command, "write"))) {
-      throw Object.assign(new Error("Mailbox write access was revoked before provider execution"), { code: "ACCESS_REVOKED" });
-    }
+    await assertNotRefused();
   };
   const steps = {
     command,
@@ -1534,12 +1528,9 @@ const reconcileTransferMutation = async (params: {
 };
 
 const reconcileMutation = async (command: DbCommandExecution): Promise<void> => {
-  if (!(await commandStillAuthorized(command, "write"))) {
-    await commandState(
-      command,
-      "needs_attention",
-      Object.assign(new Error("Access was revoked before ambiguous command reconciliation"), { code: "ACCESS_REVOKED" }),
-    );
+  const refusal = await commandRefusal(command, "write");
+  if (refusal) {
+    await commandState(command, "needs_attention", commandRefusedError(refusal));
     return;
   }
   // Reconciliation only reads the provider, so a keep added after the effect started cannot hide what it did.
@@ -1958,11 +1949,12 @@ const RAN: LeaseOutcome = { busyRetryAfterMs: null };
 
 const runFolderOperation = async (claimed: ClaimedCommand, assertJobLeaseActive: LeaseAssertion): Promise<LeaseOutcome> => {
   const { command } = claimed;
-  if (!(await commandStillAuthorized(command, "admin"))) {
+  const refusal = await commandRefusal(command, "admin");
+  if (refusal) {
     await commandState(
       command,
       claimed.previousState === "ambiguous" ? "needs_attention" : "failed",
-      Object.assign(new Error("Mailbox administration access was revoked before folder execution"), { code: "ACCESS_REVOKED" }),
+      commandRefusedError(refusal, "admin"),
     );
     return RAN;
   }
@@ -1997,11 +1989,8 @@ const runFolderOperation = async (claimed: ClaimedCommand, assertJobLeaseActive:
         };
         const assertAuthorized = async (): Promise<void> => {
           await assertLeaseActive();
-          if (!(await commandStillAuthorized(command, "admin"))) {
-            throw Object.assign(new Error("Mailbox administration access was revoked before provider execution"), {
-              code: "ACCESS_REVOKED",
-            });
-          }
+          const refusal = await commandRefusal(command, "admin");
+          if (refusal) throw commandRefusedError(refusal, "admin");
         };
         await waitForMailProviderSlot(operation.binding.remote_resource_id, signal);
         await assertLeaseActive();
@@ -3640,6 +3629,21 @@ const persistSmtpFailure = async (params: {
   await finishOutbox({ outbox, command, outboxState: "unknown", commandState: "ambiguous", draftState: "sent", error });
 };
 
+/** A send whose order no longer counts goes back to the drafts, with everything that was written and attached. */
+const returnRefusedSend = async (outbox: DbOutboxExecution, command: DbCommandExecution): Promise<boolean> => {
+  const refusal = await commandRefusal(command, "write");
+  if (!refusal) return false;
+  await finishOutbox({
+    outbox,
+    command,
+    outboxState: "failed",
+    commandState: "failed",
+    draftState: "draft",
+    error: commandRefusedError(refusal),
+  });
+  return true;
+};
+
 const executeFreshOutbox = async (
   outbox: DbOutboxExecution,
   command: DbCommandExecution,
@@ -3650,17 +3654,7 @@ const executeFreshOutbox = async (
   needsPreSendLookup: boolean,
   timings: OutboxAttemptTimings,
 ): Promise<void> => {
-  if (!(await commandStillAuthorized(command, "write"))) {
-    await finishOutbox({
-      outbox,
-      command,
-      outboxState: "failed",
-      commandState: "failed",
-      draftState: "draft",
-      error: Object.assign(new Error("Mailbox write access was revoked before sending"), { code: "ACCESS_REVOKED" }),
-    });
-    return;
-  }
+  if (await returnRefusedSend(outbox, command)) return;
   // The wait stays bounded when the login came only after its end, such as while Mail's workers were stopped.
   if (waitedForLogin && (await loginWaitExpired(outbox.id))) {
     await returnSendAfterLoginWait(outbox, command);
@@ -3674,17 +3668,7 @@ const executeFreshOutbox = async (
     return;
   }
   await assertLeaseActive();
-  if (!(await commandStillAuthorized(command, "write"))) {
-    await finishOutbox({
-      outbox,
-      command,
-      outboxState: "failed",
-      commandState: "failed",
-      draftState: "draft",
-      error: Object.assign(new Error("Mailbox write access was revoked before sending"), { code: "ACCESS_REVOKED" }),
-    });
-    return;
-  }
+  if (await returnRefusedSend(outbox, command)) return;
 
   await assertLeaseActive();
   try {

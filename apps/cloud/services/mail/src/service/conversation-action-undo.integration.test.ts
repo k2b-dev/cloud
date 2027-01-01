@@ -459,7 +459,7 @@ suite("mail conversation action undo", () => {
     ]);
   });
 
-  test("the API keys of one person repeat and undo each other's moves, the browser repeats them, another person's key does neither", async () => {
+  test("the browser and the API keys of one person repeat and undo each other's moves, another person's key does neither", async () => {
     const [first, second, stranger] = [await signInWithKey(userId), await signInWithKey(userId), await signInWithKey(readerId)];
     await sql`UPDATE auth.access SET permission = 'write' WHERE user_id = ${readerId}::uuid
       AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
@@ -492,10 +492,11 @@ suite("mail conversation action undo", () => {
       for (const same of [second, context]) expect((await again(same)).ok).toBe(false);
       await setAccess("admin");
       await serviceAccounts.setStatus({ id: first.actor.serviceAccount.id, status: "disabled" });
-      // A stored Undo does not say whether the browser or a key asked, so the browser does not undo the move of a key yet.
-      for (const other of [stranger, context])
-        expect(await undo(row, [row.commandId], other)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      expect(await undo(row, [row.commandId], stranger)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       expect(await undo(row, [row.commandId], second)).toMatchObject({ ok: true, data: { commands: [{ outcome: "cancelled" }] } });
+      const next = await fixture("queued", inboxId, 1, second);
+      expect(await undo(next, [next.commandId], stranger)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      expect(await undo(next, [next.commandId], context)).toMatchObject({ ok: true, data: { commands: [{ outcome: "cancelled" }] } });
     } finally {
       await sql`UPDATE auth.access SET permission = 'read' WHERE user_id = ${readerId}::uuid
         AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
@@ -512,13 +513,21 @@ suite("mail conversation action undo", () => {
   };
 
   for (const state of ["confirmed", "executing"] as const) {
-    for (const asks of ["the same key", "another key", "another key after the first one has ended"] as const) {
-      test(`Undo of a move that is ${state} works with ${asks}, and names the key that asked`, async () => {
-        const first = await signInWithKey(userId);
-        const second = asks === "the same key" ? first : await signInWithKey(userId);
+    for (const asks of [
+      "the same key",
+      "another key",
+      "another key after the first one has ended",
+      "the browser",
+      "the browser after the key has ended",
+      "a key, of a move in the browser",
+    ] as const) {
+      test(`Undo of a move that is ${state} works with ${asks}, and names the account that asked`, async () => {
+        const key = await signInWithKey(userId);
+        const first = asks === "a key, of a move in the browser" ? context : key;
+        const second = asks.startsWith("the browser") ? context : asks.startsWith("another key") ? await signInWithKey(userId) : key;
         const row = await fixture(state, inboxId, 1, first);
         if (state === "confirmed") await destinationCopy(row);
-        if (asks === "another key after the first one has ended") await endKey(first);
+        if (asks.endsWith("has ended")) await endKey(key);
         const answer = await undo(row, [row.commandId], second);
         const expected = state === "confirmed" ? "reversed" : "pending";
         expect(answer).toMatchObject({ ok: true, data: { commands: [{ outcome: expected }] } });
@@ -529,21 +538,26 @@ suite("mail conversation action undo", () => {
         const [inverse, ...more] = await inverseCommands(row);
         expect(more).toEqual([]);
         expect(await undoRecords(row)).toEqual([{ outcome: "reversed", inverse_command_id: inverse!.id }]);
-        const accountId = second.actor.serviceAccount.id;
+        const program = second.actor.kind === "service_account" ? second.actor : null;
+        const accountId = program?.serviceAccount.id ?? userId;
         expect(await snapshot(inverse!.id)).toMatchObject({
-          actor_kind: "service_account",
+          actor_kind: program ? "service_account" : "user",
           actor_id: accountId,
           initiator_actor_id: accountId,
-          credential_id: second.actor.credentialId,
+          credential_id: program?.credentialId ?? null,
           access_subject_id: userId,
         });
         expect(
           await sql<{ actor_id: string }[]>`SELECT actor_id FROM mail.activity_events
             WHERE command_id = ${inverse!.id}::uuid AND action = 'command.move'`,
         ).toEqual([{ actor_id: accountId }]);
+        // Who ordered the move stays beside it.
+        expect((await snapshot(row.commandId))!.actor_id).toBe(
+          first.actor.kind === "service_account" ? first.actor.serviceAccount.id : userId,
+        );
         const [stored] = await sql<StoredCommandAuthorization[]>`SELECT * FROM mail.commands WHERE id = ${inverse!.id}::uuid`;
         expect(await commandStillAuthorized(stored!, "write")).toBe(true);
-        // A run that is repeated finds the move of the asking key, and nothing moves twice.
+        // A run that is repeated finds the move of the asking account, and nothing moves twice.
         await sql`UPDATE mail.command_undo_requests SET outcome = NULL, inverse_command_id = NULL WHERE command_id = ${row.commandId}::uuid`;
         await finishUndoRequests({});
         expect(await undoRecords(row)).toEqual([{ outcome: "reversed", inverse_command_id: inverse!.id }]);
@@ -561,6 +575,9 @@ suite("mail conversation action undo", () => {
       "the key of the move, then another key": [first, first, second],
       "another key, then the key of the move": [first, second, first],
       "two other keys": [first, second, third],
+      "the browser twice, of a move of a key": [first, context, context],
+      "the browser, then a key, of a move of another key": [first, context, second],
+      "a key, then the browser, of a move in the browser": [context, second, context],
     };
     // A client of another process, with a pool of its own.
     const other = createSql({ max: 1 });
@@ -604,7 +621,7 @@ suite("mail conversation action undo", () => {
     const unknown = { ...second, actor: { ...second.actor, credentialId: crypto.randomUUID() } };
     expect(await undo(row, [row.commandId], unknown)).toMatchObject({ ok: true, data: { commands: [{ outcome: "pending" }] } });
     expect(await inverseCommands(row)).toEqual([]);
-    expect(await undo(row, [row.commandId], second)).toMatchObject({ ok: true, data: { commands: [{ outcome: "reversed" }] } });
+    expect(await undo(row, [row.commandId], context)).toMatchObject({ ok: true, data: { commands: [{ outcome: "reversed" }] } });
     expect(await inverseCommands(row)).toHaveLength(1);
   });
 

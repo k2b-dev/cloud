@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { type AccessSubject, credentialScopeCeiling, hasPermission } from "@k2b/cloud/server";
-import { type ServiceAccountKind, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { draftVisibleTo, type MailboxAccess, mailboxAccessPrincipalCondition, messageVisibleTo } from "./access";
 
 type SqlClient = typeof sql;
@@ -87,34 +87,43 @@ const permissionRank = (permission: string | null | undefined): number => {
 
 const requiredRank = (permission: "write" | "admin"): number => (permission === "admin" ? 3 : 2);
 
-const serviceAccountActorAllowed = async (
+/**
+ * Why a stored command may not run any more. It is also the error code of the command, so the mailbox can say what to do:
+ * - `SIGN_IN_ENDED`: the key or the other sign-in of the program ended, or is no longer the one that ordered the command.
+ * - `ACCOUNT_BLOCKED`: the service account may not sign in now.
+ * - `ACCESS_REVOKED`: the account may no longer do this in the mailbox.
+ */
+export type CommandRefusal = "SIGN_IN_ENDED" | "ACCOUNT_BLOCKED" | "ACCESS_REVOKED";
+
+/** The stored failure of a refused command, in words for whoever reads it over the API or the command line. */
+export const commandRefusedError = (code: CommandRefusal, permission: "write" | "admin" = "write"): Error => {
+  const message = {
+    SIGN_IN_ENDED: "The sign-in that ordered this has ended or was changed. Sign in again and repeat the action",
+    ACCOUNT_BLOCKED:
+      "The service account that ordered this may not sign in now. Ask an administrator, or repeat the action with another account",
+    ACCESS_REVOKED: `The account that ordered this may no longer ${permission === "admin" ? "manage" : "edit"} this mailbox. Ask somebody who manages the mailbox for access, then repeat the action`,
+  }[code];
+  return Object.assign(new Error(message), { code });
+};
+
+const serviceAccountActorRefusal = async (
   command: StoredCommandAuthorization,
   permission: "write" | "admin",
   db: SqlClient,
-): Promise<boolean> => {
+): Promise<CommandRefusal | null> => {
   const actorKind = command.initiator_actor_kind ?? command.actor_kind;
   const actorId = command.initiator_actor_id ?? command.actor_id;
-  if (actorKind !== "service_account") return true;
-  if (!actorId) return false;
+  if (actorKind !== "service_account") return null;
+  if (!actorId) return "SIGN_IN_ENDED";
   // Service work without a stored credential fails closed before any database lookup.
   if (!command.credential_id) {
     const expiresAt = command.credential_expires_at ? new Date(command.credential_expires_at).getTime() : Number.NaN;
-    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false;
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return "SIGN_IN_ENDED";
   }
-  const [serviceAccount] = await db<
-    {
-      status: string;
-      kind: ServiceAccountKind;
-      app_id: string | null;
-      resource_type: string | null;
-      resource_id: string | null;
-    }[]
-  >`
-    SELECT status, kind, app_id, resource_type, resource_id
-    FROM auth.service_accounts
-    WHERE id = ${actorId}::uuid
-  `;
-  if (!serviceAccount || serviceAccount.status !== "active") return false;
+  const [serviceAccount] = await db<{ status: string }[]>`SELECT status FROM auth.service_accounts WHERE id = ${actorId}::uuid`;
+  // A deleted account took its key with it.
+  if (!serviceAccount) return "SIGN_IN_ENDED";
+  if (serviceAccount.status !== "active") return "ACCOUNT_BLOCKED";
   let scopes: string[] | null = command.credential_scopes ?? [];
   if (command.credential_id) {
     const [credential] = await db<{ unscoped: boolean }[]>`
@@ -128,16 +137,12 @@ const serviceAccountActorAllowed = async (
         AND COALESCE(credential.scopes, '{}') @> ${toPgTextArray(scopes)}::text[]
         AND COALESCE(credential.scopes, '{}') <@ ${toPgTextArray(scopes)}::text[]
     `;
-    if (!credential) return false;
+    if (!credential) return "SIGN_IN_ENDED";
     // A command stores a key without scopes as an empty list. Only the key itself says that it sets no limit.
     if (credential.unscoped) scopes = null;
   }
   const ceiling = credentialScopeCeiling({ credentialKind: command.credential_id ? "api_key" : "oauth", scopes }, "mail");
-  if (!hasPermission(ceiling, permission)) return false;
-  if (serviceAccount.kind !== "resource_bound") return true;
-  return (
-    serviceAccount.app_id === "mail" && serviceAccount.resource_type === "mailbox" && serviceAccount.resource_id === command.mailbox_id
-  );
+  return hasPermission(ceiling, permission) ? null : "ACCESS_REVOKED";
 };
 
 const accessSubjectIsActive = async (command: StoredCommandAuthorization, db: SqlClient): Promise<boolean> => {
@@ -182,15 +187,17 @@ const commandPrincipalAuthorization = async (
   command: StoredCommandAuthorization,
   permission: "write" | "admin",
   db: SqlClient = sql,
-): Promise<boolean | MailboxAccess> => {
+): Promise<CommandRefusal | null | MailboxAccess> => {
   if (command.access_subject_kind === "system") {
-    return command.actor_kind === "system";
+    return command.actor_kind === "system" ? null : "ACCESS_REVOKED";
   }
-  if (!(await serviceAccountActorAllowed(command, permission, db))) return false;
-  if (!(await accessSubjectIsActive(command, db))) return false;
+  const refusal = await serviceAccountActorRefusal(command, permission, db);
+  if (refusal) return refusal;
+  if (!(await accessSubjectIsActive(command, db)))
+    return command.access_subject_kind === "service_account" ? "ACCOUNT_BLOCKED" : "ACCESS_REVOKED";
   // Like a request, any mailbox-wide grant decides alone; an assigned-only grant counts only without one.
   const mailboxRank = permissionRank(await loadMailboxGrant(command, db));
-  if (mailboxRank > 0) return mailboxRank >= requiredRank(permission);
+  if (mailboxRank > 0) return mailboxRank >= requiredRank(permission) ? null : "ACCESS_REVOKED";
   if (
     permission !== "write" ||
     !command.access_subject_id ||
@@ -198,7 +205,7 @@ const commandPrincipalAuthorization = async (
     !conversationCommandKinds.has(command.kind) ||
     (command.actor_kind !== "user" && command.actor_kind !== "service_account")
   )
-    return false;
+    return "ACCESS_REVOKED";
   const subject: AccessSubject =
     command.access_subject_kind === "service_account"
       ? { type: "service_account", serviceAccountId: command.access_subject_id }
@@ -213,21 +220,24 @@ const commandPrincipalAuthorization = async (
         AND ${mailboxAccessPrincipalCondition(subject)}
     ) AS authorized
   `;
-  if (grant?.authorized !== true) return false;
+  if (grant?.authorized !== true) return "ACCESS_REVOKED";
   return subject.type === "service_account"
     ? { scope: "assigned", permission: "write", serviceAccountId: subject.serviceAccountId }
     : { scope: "assigned", permission: "write", userId: command.access_subject_id };
 };
 
-/** Principal checks run once per principal; assigned target checks run once per principal group. */
-export const commandsStillAuthorized = async (
+/**
+ * The commands that may not run now, each with the reason: the sign-in that ordered them and the access to the mailbox
+ * count at this moment. Principal checks run once per principal; assigned target checks run once per principal group.
+ */
+export const commandRefusals = async (
   commands: StoredCommandAuthorization[],
   permission: "write" | "admin",
   db: SqlClient = sql,
-): Promise<Set<string>> => {
-  const principals = new Map<string, boolean | MailboxAccess>();
+): Promise<Map<string, CommandRefusal>> => {
+  const principals = new Map<string, CommandRefusal | null | MailboxAccess>();
   const targetGroups = new Map<string, { access: MailboxAccess; kind: string; mailboxId: string; ids: string[]; targets: string[] }>();
-  const authorized = new Set<string>();
+  const refused = new Map<string, CommandRefusal>();
   for (const command of commands) {
     const key = JSON.stringify([
       command.mailbox_id,
@@ -247,8 +257,9 @@ export const commandsStillAuthorized = async (
       access = await commandPrincipalAuthorization(command, permission, db);
       principals.set(key, access);
     }
-    if (access === true) authorized.add(command.id);
-    else if (access && command.target) {
+    if (typeof access === "string") refused.set(command.id, access);
+    else if (access && !command.target) refused.set(command.id, "ACCESS_REVOKED");
+    else if (access) {
       let group = targetGroups.get(key);
       if (!group) {
         group = { access, kind: command.kind, mailboxId: command.mailbox_id, ids: [], targets: [] };
@@ -264,13 +275,20 @@ export const commandsStillAuthorized = async (
       FROM unnest(${toPgUuidArray(ids)}::uuid[], ${toPgTextArray(targets)}::jsonb[]) AS entry(id, target)
       WHERE ${commandTargetVisibleTo(access, sql`${kind}`, sql`entry.target`, mailboxId, sql`entry.id`)}
     `;
-    for (const command of visible) authorized.add(command.id);
+    const visibleIds = new Set(visible.map((command) => command.id));
+    for (const id of ids) if (!visibleIds.has(id)) refused.set(id, "ACCESS_REVOKED");
   }
-  return authorized;
+  return refused;
 };
+
+export const commandRefusal = async (
+  command: StoredCommandAuthorization,
+  permission: "write" | "admin",
+  db: SqlClient = sql,
+): Promise<CommandRefusal | null> => (await commandRefusals([command], permission, db)).get(command.id) ?? null;
 
 export const commandStillAuthorized = async (
   command: StoredCommandAuthorization,
   permission: "write" | "admin",
   db: SqlClient = sql,
-): Promise<boolean> => (await commandsStillAuthorized([command], permission, db)).has(command.id);
+): Promise<boolean> => (await commandRefusal(command, permission, db)) === null;

@@ -272,6 +272,8 @@ cld --json mail draft lease get <draft-id>
 cld --json mail draft lease acquire <draft-id>
 ```
 
+A person and the programs with all rights of this person share one lease, so a program goes on with a draft that the person has open, and the other way round. `own` in the result says whether the lease is yours, and `holder` names who took it. A service account with rights of its own holds its own lease.
+
 The acquire result includes a write-only lease token. Keep it out of logs. Extend and release only the lease represented by that token:
 
 ```bash
@@ -355,7 +357,7 @@ cld --json mail send <draft-id> \
   --timeout-seconds 180
 ```
 
-Use a stable `--idempotency-key` whenever automation may retry the same send. Reusing a key with different content fails instead of sending a different message under the same operation.
+Use a stable `--idempotency-key` whenever automation may retry the same send. Reusing a key with different content fails instead of sending a different message under the same operation. A key counts once for a person: the same send from the browser and from two programs with all rights of this person goes out once, also at the same moment.
 
 If `send` returns `DRAFT_DOCUMENT_UNAVAILABLE` (503), Mail could not prepare the
 shared draft and queued no message. Editing can remain locked for up to a minute
@@ -407,6 +409,8 @@ Canceling restores the message as a draft by default. Use `--discard` only when 
 cld --json mail scheduled cancel <scheduled-send-id> --yes
 cld --json mail scheduled cancel <scheduled-send-id> --discard --yes
 ```
+
+Before a send of a program runs, Mail checks the key that ordered it, its account, and the access to the mailbox. If one of them is gone, the send fails and the message goes back to the drafts with its attachments. `lastError` in `cld --json mail command get <command-id>` says what to do: sign in again, ask an administrator, or ask somebody who manages the mailbox for access. Then send the draft again.
 
 Once processing begins, the item leaves the waiting list and can no longer be cancelled there. Successful delivery becomes normal sent mail.
 

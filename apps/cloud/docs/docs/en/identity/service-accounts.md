@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Service accounts
@@ -215,9 +215,11 @@ The next request with an old key is refused, and its live connections close.
 that acts with an `owner` account does not use the key, so replacing or removing the key does
 not stop it. To stop it, delete the account or revoke the mandate.
 
-**Scheduled emails are not sent.** Mail checks the key again before it sends an email that a
-program scheduled with it. If this key was replaced or removed or has expired, Mail does not
-send the email. When the email is due, it goes back to the drafts, and nobody gets a message.
+**Scheduled emails are not sent.** Before a stored command of a program runs, Mail checks its
+key, its account and the access to the mailbox. If this key was replaced or removed or has
+expired, Mail does not send an email that the program scheduled with it. When the email is due,
+it goes back to the drafts with its attachments, and nobody gets a message. The mailbox shows
+the reason at the email.
 A new key does not change this. Before you end a key, look in Mail for scheduled emails of
 the program, and schedule them again afterwards.
 
@@ -503,8 +505,11 @@ covers:
   the permanent removals that one of them confirmed
 - file uploads in Grids that are not finished yet. To go on with one, send the request again with
   the same idempotency key. The stream reference of the first sign-in does not work in another one
-- drafts and comments in Mail, the lock on a draft, sent messages that count as
-  their own, and the events that concern them
+- drafts and comments in Mail, the lock on a draft, scheduled emails, sent messages that
+  count as their own, and the events that concern them
+- attachments in Mail that are not uploaded completely yet. They go on like the uploads in Grids
+- Undo of a move in Mail. The sign-in that asks for Undo decides whether it is allowed, and the
+  history names it beside the one that moved the message
 - comments on notes
 - claimed tasks in Spaces
 - a running SQL query in Pulse, which any of them can cancel
@@ -518,8 +523,6 @@ or change the object, and only then asks whose entry it is.
 
 Some things do not follow this rule yet:
 
-- Undo of a move in Mail works across the keys of a person. The browser and the
-  keys cannot undo each other's moves.
 - In Spaces, the browser asks before a person goes on with a task that their key
   claimed, and a person cannot edit a comment that their key wrote.
 - A repeated request that saves an alert rule in Pulse is found across the keys,

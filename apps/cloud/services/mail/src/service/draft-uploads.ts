@@ -1,5 +1,6 @@
 import type { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import {
   type CreateDraftAttachmentUpload,
@@ -84,6 +85,7 @@ const mapUploads = (rows: DbUpload[]): DraftAttachmentUpload[] =>
 
 const mapUpload = (row: DbUpload): DraftAttachmentUpload => mapUploads([row])[0]!;
 
+/** An upload belongs to whoever has the rights: the browser and the programs with all rights of the person continue each other's. */
 const uploadActor = (context: MailRequestContext): UploadActor | null => {
   const actor = actorRefFromRequest(context);
   if (actor.kind === "user") return { kind: actor.kind, id: actor.userId };
@@ -150,8 +152,7 @@ export const createDraftAttachmentUpload = async (params: {
         if (existing) {
           if (
             existing.draft_id !== draftId ||
-            existing.creator_kind !== actor.kind ||
-            existing.creator_id !== actor.id ||
+            !serviceAccounts.isOwnActor(await serviceAccounts.ownActors(actor, tx), existing.creator_kind, existing.creator_id) ||
             Number(existing.capability_revision) !== params.capability.expectedRevision ||
             existing.filename !== sanitizeFilename(parsed.data.filename) ||
             existing.content_type !== sanitizeContentType(parsed.data.contentType) ||
@@ -770,7 +771,7 @@ export const capabilityAttachmentUpload = async (params: {
     FROM mail.draft_attachment_uploads upload JOIN mail.drafts draft ON draft.id = upload.draft_id
     WHERE upload.id = ${params.uploadId}::uuid AND upload.draft_id = ${params.draftId}::uuid
       AND draft.mailbox_id = ${params.mailboxId}::uuid AND draft.origin = 'user'
-      AND upload.creator_kind = ${actor.kind} AND upload.creator_id = ${actor.id}::uuid
+      AND (upload.creator_kind, upload.creator_id) IN ${serviceAccounts.ownActorsSql(actor)}
       AND upload.capability_revision IS NOT NULL
   `;
   return row
@@ -798,7 +799,7 @@ export const claimCapabilityAttachmentWrite = async (params: {
     FROM mail.drafts draft
     WHERE upload.id = ${params.uploadId}::uuid AND upload.draft_id = ${params.draftId}::uuid
       AND draft.id = upload.draft_id AND draft.mailbox_id = ${params.mailboxId}::uuid AND draft.origin = 'user'
-      AND upload.creator_kind = ${actor.kind} AND upload.creator_id = ${actor.id}::uuid
+      AND (upload.creator_kind, upload.creator_id) IN ${serviceAccounts.ownActorsSql(actor)}
       AND upload.capability_revision IS NOT NULL AND NOT upload.capability_write_started
       AND upload.state IN ('uploading', 'uploaded')
     RETURNING upload.id

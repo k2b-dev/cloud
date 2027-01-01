@@ -149,6 +149,8 @@ export const mailWorkspaceMessages = i18n.define({
       failureMessageGone: "The message was moved or deleted in another mail app.",
       failureMessageChanged: "The message changed in another mail app.",
       failureNotAllowed: "The mail account no longer allows this change.",
+      failureSignInEnded: "The sign-in behind this change has ended. Sign in again and repeat the change.",
+      failureAccountBlocked: "The service account behind this change may not sign in now. Ask an administrator.",
       failureFolderUnavailable: "The folder is no longer available.",
       failureCancelled: "The change was cancelled.",
       failureKept: "The conversation is kept, so Cloud does not delete it or move it to Trash, Junk, or Drafts.",
@@ -312,6 +314,8 @@ export const mailWorkspaceMessages = i18n.define({
       failureMessageGone: "Die Nachricht wurde in einem anderen Mailprogramm verschoben oder gelöscht.",
       failureMessageChanged: "Die Nachricht wurde in einem anderen Mailprogramm geändert.",
       failureNotAllowed: "Das Mailkonto erlaubt diese Änderung nicht mehr.",
+      failureSignInEnded: "Die Anmeldung für diese Änderung ist beendet. Nach einer neuen Anmeldung lässt sich die Änderung wiederholen.",
+      failureAccountBlocked: "Das Dienstkonto für diese Änderung darf sich gerade nicht anmelden. Die Administration kann helfen.",
       failureFolderUnavailable: "Der Ordner ist nicht mehr verfügbar.",
       failureCancelled: "Die Änderung wurde abgebrochen.",
       failureKept:

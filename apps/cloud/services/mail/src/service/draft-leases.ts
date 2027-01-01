@@ -11,7 +11,7 @@ import {
   type DraftLeaseHolder,
 } from "../contracts";
 import { requireDraftAccess } from "./access";
-import type { MailRequestContext } from "./auth";
+import { actingAccount, type MailRequestContext } from "./auth";
 import { mailLive } from "./live";
 
 const DRAFT_LEASE_STATE_TTL_MS = 30_000;
@@ -62,23 +62,6 @@ const leaseError = (code: DraftLeaseErrorCode, message: string): Result<never> =
 const withLeaseState = async <T>(draftId: string, operation: () => Promise<Result<T>>): Promise<Result<T>> => {
   const result = await stateMutex().withLock({ resource: draftId, ttlMs: DRAFT_LEASE_STATE_TTL_MS }, operation);
   return result ?? leaseError(DRAFT_LEASE_ERROR_CODES.BUSY, "Draft lease state is being updated; retry the request");
-};
-
-const holderFromContext = (context: MailRequestContext): DraftLeaseHolder => {
-  if (context.actor.kind === "user") {
-    return {
-      kind: "user",
-      id: context.actor.user.id,
-      displayName: context.actor.user.displayName,
-      avatarHash: context.actor.user.avatarHash,
-    };
-  }
-  return {
-    kind: "service_account",
-    id: context.actor.serviceAccount.id,
-    displayName: context.actor.serviceAccount.name,
-    avatarHash: context.actor.delegatedUser?.avatarHash ?? null,
-  };
 };
 
 const sameSignIn = (current: DraftLeaseHolder, asking: DraftLeaseHolder): boolean =>
@@ -180,7 +163,7 @@ export const getDraftLease = async (params: {
   if (!draft.ok) return draft;
   return withLeaseState(draft.data, async () => {
     const entry = await currentValidEntry(params.mailboxId, draft.data);
-    return ok(entry ? mapLease(entry, await sameHolder(entry.value.holder, holderFromContext(params.context))) : null);
+    return ok(entry ? mapLease(entry, await sameHolder(entry.value.holder, actingAccount(params.context))) : null);
   });
 };
 
@@ -191,7 +174,7 @@ export const acquireDraftLease = async (params: {
   takeover?: boolean;
   editorId?: string;
 }): Promise<Result<AcquiredDraftLease>> => {
-  const holder = holderFromContext(params.context);
+  const holder = actingAccount(params.context);
   const draft = await resolveAuthorizedDraft({ ...params, permission: "write" });
   if (!draft.ok) return draft;
   return withLeaseState(draft.data, async () => {
@@ -285,7 +268,7 @@ export const requireDraftLeaseAvailable = async (params: {
   // a draft that is not in this mailbox is none here: no lease, no holder's name (fails closed)
   if (!mode) return fail(err.notFound("Draft"));
   if (mode.edit_mode === "shared") return ok();
-  const holder = holderFromContext(params.context);
+  const holder = actingAccount(params.context);
   try {
     // This gate observes the lease; it does not acquire or change it. Concurrent upload preparations must not
     // contend on the state mutex. As before, the observation grants no lease and the mutation checks its revision.
@@ -321,7 +304,7 @@ export const withOwnedDraftLease = async <T>(params: {
 }): Promise<Result<T>> => {
   const draft = await resolveAuthorizedDraft({ ...params, permission: "write" });
   if (!draft.ok) return draft;
-  const holder = holderFromContext(params.context);
+  const holder = actingAccount(params.context);
   return withLeaseState(draft.data, async () => {
     const lease = await ownedEntry(draft.data, holder, params.token);
     if (!lease) return leaseError(DRAFT_LEASE_ERROR_CODES.NOT_OWNED, "Draft lease is no longer owned by this session");
@@ -337,7 +320,7 @@ export const heartbeatDraftLease = async (params: {
 }): Promise<Result<AcquiredDraftLease>> => {
   const draft = await resolveAuthorizedDraft({ ...params, permission: "write" });
   if (!draft.ok) return draft;
-  const holder = holderFromContext(params.context);
+  const holder = actingAccount(params.context);
   return withLeaseState(draft.data, async () => {
     const lease = await ownedEntry(draft.data, holder, params.token);
     if (!lease) return leaseError(DRAFT_LEASE_ERROR_CODES.NOT_OWNED, "Draft lease is no longer owned by this session");
@@ -360,7 +343,7 @@ export const releaseDraftLease = async (params: {
 }): Promise<Result<void>> => {
   const draft = await resolveAuthorizedDraft({ ...params, permission: "write" });
   if (!draft.ok) return draft;
-  const holder = holderFromContext(params.context);
+  const holder = actingAccount(params.context);
   return withLeaseState(draft.data, async () => {
     const lease = await ownedEntry(draft.data, holder, params.token);
     if (!lease) return leaseError(DRAFT_LEASE_ERROR_CODES.NOT_OWNED, "Draft lease is no longer owned by this session");

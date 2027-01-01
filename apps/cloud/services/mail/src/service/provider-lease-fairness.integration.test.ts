@@ -1588,12 +1588,12 @@ suite("mail provider lease fairness", () => {
     const messageIds = await deliverAndSync(mailbox, 5, "left-out");
     let now = 0;
     const clock = spyOn(performance, "now").mockImplementation(() => now);
-    const authorize = commandAuthorization.commandStillAuthorized;
-    const authorization = spyOn(commandAuthorization, "commandStillAuthorized").mockImplementation(async (...args) => {
-      const allowed = await authorize(...args);
+    const authorize = commandAuthorization.commandRefusal;
+    const authorization = spyOn(commandAuthorization, "commandRefusal").mockImplementation(async (...args) => {
+      const refusal = await authorize(...args);
       // Preparation checks access once per admitted move, outside the effect transaction.
       if (args[0].mailbox_id === mailbox.mailboxId && args[2] === undefined) now += MOVE_SET_ADMISSION_MS / 2;
-      return allowed;
+      return refusal;
     });
     type CommandSnapshot = { state: string; attempt: number; queue_position: string; last_error_code: string | null };
     const snapshot: CommandSnapshot[] = [];

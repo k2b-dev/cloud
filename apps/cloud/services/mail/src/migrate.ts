@@ -706,6 +706,14 @@ const addCommandUndoRequests = async (tx: SqlClient): Promise<void> => {
       CONSTRAINT command_undo_requests_inverse_check CHECK (inverse_command_id IS NULL OR outcome = 'reversed')
     )
   `.simple();
+  // Who asked. A request from before these columns stays empty: then whoever made the move asked, or the account of its key.
+  await tx`
+    ALTER TABLE mail.command_undo_requests
+      ADD COLUMN IF NOT EXISTS actor_kind text,
+      ADD COLUMN IF NOT EXISTS actor_id uuid,
+      ADD COLUMN IF NOT EXISTS access_subject_kind text,
+      ADD COLUMN IF NOT EXISTS access_subject_id uuid
+  `.simple();
   await tx`
     CREATE INDEX IF NOT EXISTS command_undo_requests_pending_idx
     ON mail.command_undo_requests (attempted_at NULLS FIRST, requested_at, command_id) WHERE outcome IS NULL
