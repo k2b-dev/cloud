@@ -17419,6 +17419,25 @@
   margin: auto;
   z-index: 70;
 }
+/* A dialog draws no line, its shadow parts it from the page. On a dark page a shadow cannot, so the hairline does, drawn
+   outside the box: it takes no room and no content lies over it. A sheet on the window's edges shows it at the top. */
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-dialog,
+  .k2-ui.dark .k2-dialog,
+  .k2-ui[data-theme="dark"] .k2-dialog {
+    box-shadow:
+      0 0 0 1px var(--k2-line),
+      var(--k2-float-large);
+  }
+}
+/* forced colours drop the shadows, the dark hairline among them: one outline in the system's ink, also on a dialog that
+   holds the focus itself */
+@media (forced-colors: active) {
+  .k2-ui .k2-dialog,
+  .k2-ui .k2-dialog:focus-visible {
+    outline: 1px solid CanvasText;
+  }
+}
 /* a dialog that holds a list, a table or settings in sections (the assistant mockup's "Alle Chats"); the sheet below
    keeps the phone's whole width */
 .k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) {
