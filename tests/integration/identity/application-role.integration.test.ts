@@ -476,10 +476,22 @@ databaseSuite()("an application with a database role of its own", () => {
     }
   });
 
-  test("it reads and deletes neither the text in the input of a chat nor the keys of what was sent", async () => {
+  test("it saves the text of a chat as in the release before, which reaches the person's draft, and reads no draft itself", async () => {
+    const chat = crypto.randomUUID();
+    const text = (value: string) => JSON.stringify([{ type: "text", text: value }]);
+    const draft = () => sql`SELECT content, revision::int FROM ai.message_drafts WHERE conversation_id = ${chat}::uuid`.values();
+    await asApplication(async () => {
+      await sql`INSERT INTO ai.conversations (id, short_id, title, created_by_user_id, draft_content, draft_revision, draft_updated_at)
+        VALUES (${chat}::uuid, 'text-1', 'Example', ${person}::uuid, ${text("First")}::text::jsonb, 1, now())`;
+      await sql`UPDATE ai.conversations SET draft_content = ${text("Second")}::text::jsonb, draft_revision = 2, draft_updated_at = now()
+        WHERE id = ${chat}::uuid`;
+    });
+    expect((await draft()).map((row: unknown[]) => [...row])).toEqual([[[{ type: "text", text: "Second" }], 2]]);
     for (const table of MESSAGE_TABLES)
       for (const statement of [`SELECT 1 FROM ${table}`, `DELETE FROM ${table}`])
         expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
+    await asApplication(() => sql`DELETE FROM ai.conversations WHERE id = ${chat}::uuid`);
+    expect(await draft()).toHaveLength(0);
   });
 
   test("the page of the Assistant gives a person an agent with exactly the grants from the update notes, and only then", async () => {

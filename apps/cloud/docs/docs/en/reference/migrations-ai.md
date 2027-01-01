@@ -154,8 +154,28 @@ person. Only Core uses them, so an application with a database role of its own n
 | `ai.message_drafts` | One row for each chat and person: content, version, and time |
 | `ai.message_sends` | The key of each message that somebody sent, and the turn or the queued message that it became |
 
-The columns `draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` stay in
-the database. The new Core neither reads nor writes them.
+The step `message drafts` of [the conversion](#the-conversion-of-old-data) reads
+`draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` and writes one
+draft for each stored text, with its version and its time. It also takes an empty text that has a
+version, and chats in the archive. It gives nobody a draft from a chat of a service account or
+from a chat whose person is gone, and only counts them:
+
+```text
+✓ agents: message drafts, drafts 214, of them empty 180, of service accounts, not converted 3, without a person, not converted 1, unreadable, now empty 0
+```
+
+The log contains numbers and no text. If the conversion stops in the middle, no draft is stored,
+all old data stays as it was, and the next start does all of it again.
+
+The three old columns stay in the database until a later release removes them. The new Core does
+not write them. While an older Core still runs during the update, two triggers on
+`ai.conversations` carry what it saves over to the draft of the person. They replace only the text
+that the older Core saved before, in its place, and take it out when the older Core sends it.
+Everything that the person wrote in the new release stays. If the person changed the text of the
+older Core there, the changed text also stays after the older Core has sent its own.
+
+If you go back to the release before, people see the text that the old columns had at the update.
+Later drafts stay in `ai.message_drafts` and appear again after the next update.
 
 ## Tables for agents
 
@@ -299,6 +319,7 @@ log names the step.
 | Step | What it does |
 | --- | --- |
 | `default agents` | Gives a default agent called Gustav to every person who has no agent and has old data |
+| `message drafts` | Makes the text in the input of each chat the draft of the person to whom the chat belongs. See [The draft belongs to a chat and a person](#the-draft-belongs-to-a-chat-and-a-person) |
 
 Old data is a chat, also an archived one, a wake-up, something that Gustav has learned, a
 learning run, or Code that the person owns. People who are locked or have expired get an
