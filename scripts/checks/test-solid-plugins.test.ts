@@ -181,7 +181,7 @@ test("reports nothing for what a test process does not load", async () => {
   ).toEqual({});
   // A static import of the replaced module is compiled before the replacement runs.
   expect(
-    await loadsJsx({ "packages/ui/src/mocked.test.ts": 'import { view } from "./middle";\nmock.module("./View", () => ({}));' }),
+    await loadsJsx({ "packages/ui/src/mocked.test.ts": 'import { view } from "./middle";\nmock.module("./View", () => ({}));\nview();' }),
   ).toEqual({
     "packages/ui/src/mocked.test.ts": "packages/ui/src/mocked.test.ts -> packages/ui/src/middle.ts -> packages/ui/src/View.tsx",
   });

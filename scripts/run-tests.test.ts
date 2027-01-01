@@ -83,7 +83,12 @@ test("Filesv2 integration shards cover each gated file once and leave ordinary s
   const manifest = z.object({ scripts: z.object({ test: z.string() }) }).parse(await Bun.file(join(cwd, "package.json")).json());
   // every ordinary file of test/ (render tests, teardown diagnostics) runs there; behavior and integration files run elsewhere
   expect(manifest.scripts.test).toBe(
-    "bun test --isolate ./src && bun test --isolate --preload ./test/solid-ssr-preload.ts --path-ignore-patterns=**/*.behavior.test.* --path-ignore-patterns=**/*.integration.test.* ./test",
+    "bun test --isolate ./src && bun test --isolate --path-ignore-patterns=**/*.behavior.test.* --path-ignore-patterns=**/*.integration.test.* ./test",
+  );
+  // The render tests of test/ hold JSX of their own, so the package preloads the compiler for every test it runs.
+  const bunfig = z.object({ test: z.object({ preload: z.array(z.string()) }) });
+  expect(bunfig.parse(Bun.TOML.parse(await Bun.file(join(cwd, "bunfig.toml")).text())).test.preload).toContain(
+    "./test/solid-ssr-preload.ts",
   );
   const ordinary = (await listTestFiles(cwd)).filter((file) => file.startsWith("src/") && !listed.includes(file));
   expect(ordinary.length).toBeGreaterThan(0);
