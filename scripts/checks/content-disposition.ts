@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { relative } from "node:path";
-import { inPackageFolder } from "../workspace";
-import { isTestFile, listPackageFiles, sourceFilePattern } from "./files";
+import { join, relative } from "node:path";
+import { workspacePackages } from "../workspace";
+import { isTestFile, listFiles, sourceFilePattern } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /** The one place that writes a name into the header. */
@@ -32,13 +32,14 @@ export const rule: Rule = {
   description: "A file name gets into a Content-Disposition header only through contentDisposition",
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
-    for (const file of listPackageFiles(workspaceRoot, sourceFilePattern).sort()) {
-      const path = relative(workspaceRoot, file);
-      if (path === platform || isTestFile(path) || path.includes("/_fixtures/") || inPackageFolder(path, "test", "scripts", "bench"))
-        continue;
-      for (const line of handWrittenDispositions(readFileSync(file, "utf8")))
-        findings.push({ file, line, message: "write the header with contentDisposition from @k2b/cloud/server" });
-    }
+    for (const folder of workspacePackages(workspaceRoot))
+      for (const file of listFiles(join(workspaceRoot, folder), sourceFilePattern).sort()) {
+        const path = relative(workspaceRoot, file);
+        const inner = relative(join(workspaceRoot, folder), file);
+        if (path === platform || isTestFile(path) || path.includes("/_fixtures/") || /^(?:test|scripts|bench)\//.test(inner)) continue;
+        for (const line of handWrittenDispositions(readFileSync(file, "utf8")))
+          findings.push({ file, line, message: "write the header with contentDisposition from @k2b/cloud/server" });
+      }
     return findings;
   },
 };
