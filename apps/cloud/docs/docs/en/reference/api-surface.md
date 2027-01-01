@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-12-26
+updated: 2027-01-01
 ---
 
 # API surface
@@ -146,6 +146,10 @@ asks for with `getWidgetRequest(c)` from the same barrel; see
 `loadPendingApprovals(c, query)` loads an approval page during SSR from this
 entry point. Pass it as `initial` to the shared `Approvals` component.
 See [Show approvals in your app](/en/docs/identity/approvals#show-approvals-in-your-app).
+
+`contentDisposition(fileName, "inline" | "attachment")` writes the
+`Content-Disposition` header of a download with any name; see
+[Name a download](/en/docs/server/http#name-a-download).
 
 For a slow handler, `setRequestTimeout`, `REQUEST_IDLE_TIMEOUT_SECONDS`, and
 `REQUEST_IDLE_TIMEOUT_MAX_SECONDS` control the bounded request idle timer;

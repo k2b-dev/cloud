@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Continuous integration checks
@@ -93,7 +93,8 @@ The full set in the merge queue is there to find such a failure.
   as in [the review lock](#a-line-beside-main).
 - It changes a file outside every package and application, such as `bun.lock`,
   the root configuration, `patches/`, `.github/`, `scripts/`, `tests/`, or
-  `skills/`. An entry in `.changeset/` does not count.
+  `skills/`. An entry in `.changeset/` does not count, and the
+  [planned test times](#planned-test-times-in-a-pull-request) have a rule of their own.
 - It changes a file of `packages/ui` that runs the tests of every package, such
   as `test/browser.ts`, or a file that it imports by path. `testRunnerFiles` in
   `scripts/affected-workspaces.ts` lists them.
@@ -110,6 +111,24 @@ git commit --allow-empty -m "ci: run all tests"
 
 Setting the label starts no run of its own, because that run would cancel one
 that may already do everything. Removing it also counts from the next push.
+
+#### Planned test times in a pull request
+
+A pull request that adds or splits a test can enter its time in
+`scripts/test-weights.json` without running everything. Each line that it adds,
+changes, or removes counts as a change to the package that the line names before
+its first space: `"@k2b/ui src/…"` runs the tests of `@k2b/ui`. So a wrong time
+shows in the pull request and not only in the merge queue. Moved lines and
+spaces change nothing.
+
+The pull request still runs everything when
+
+- it changes only this file, apart from entries in `.changeset/`, as a refresh
+  of the weights does;
+- a changed line names no package, such as `workspace root scripts …`;
+- a section is added or removed, a value is no number, or a line stands there
+  twice;
+- the file is new or removed, or one of its two versions cannot be read.
 
 #### When the merge queue rejects your pull request
 
@@ -158,7 +177,7 @@ workflows.
 ### When a job may be started again
 
 Sometimes the machine fails, not the change. A job may be started again only in
-these four cases:
+these six cases:
 
 - **GitHub lost the machine.** The job ran past its limit, it has no log at all,
   and every step that finished is green.
@@ -167,50 +186,176 @@ these four cases:
 - **The machine is too slow for browser tests.** The job stops during the browser
   warm-up with the message `This runner is too slow for browser tests, so no
   suite runs`, and no suite ran.
-- **The machine was too slow, and nothing is red.** The job ran into its limit
-  and has a log, one step took many times as long as in green runs, and no test
-  and no check of the job had failed by then.
-
-  Prove this case first, with a comment in
-  [#6685](https://github.com/k2b-dev/cloud/issues/6685). Without this comment,
-  start nothing. It names:
-
-  - the run and the step;
-  - the measured time and the usual time. The usual time is what the same step
-    took in recent green runs, not an estimate;
-  - the calculation that without the lost time the job would have ended in time:
-    the usual time of the whole job plus the lost time is more than the limit of
-    the job.
-
-  Only time lost in steps that the change cannot affect counts, such as the
-  download of the repository. A slow step that runs code, tests or checks of the
-  repository does not prove the case alone, and its time does not go into the
-  calculation: the change may have made it slow or made it hang. If the
-  calculation does not work out, look for a hang in the change first. A job in
-  which something is red never counts, however slow the machine was.
-
-  In [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
-  the download of the repository took 13 min 39 s instead of less than 25 s, so
-  more than 13 minutes were lost. The whole job takes about 9 to 15 minutes in
-  green runs. Even 9 minutes plus the 13 lost minutes are more than its limit of
-  21 minutes. All 131 checks that had run were green.
 - **The code never arrived.** Every attempt of the checkout, in both of its
   steps, ended with `Operation too slow`. Every step that runs code or tests was
   skipped. Nothing else in the run is red except `gate`.
+- **The image registry did not answer.** A job of `Main` stopped because the
+  registry answered with an error of its own, ran into a time limit, or did not
+  find a layer that it had. Nothing else in the run is red. Start the red jobs
+  again once, on the same commit, with the answer of the registry as proof in
+  [#6685](https://github.com/k2b-dev/cloud/issues/6685).
 
-  Prove this case first too, with a comment in
-  [#6685](https://github.com/k2b-dev/cloud/issues/6685) that names the run, the
-  job and the attempts. Then start the job again, once for the whole run. If it
-  happens a second time, start nothing more and tell the project lead. A nightly
-  run that becomes green this way counts for a release, because no test of the
-  job had run before.
+  The case holds only for jobs of `Main` that do nothing but build, upload, or
+  download, or that failed at the registry before their first test. As soon as a
+  test or a check of the job has run and is red, it does not apply.
 
-In all four cases, start the job again once, on the same commit. Putting the
-pull request into the merge queue again after such a run is this one start; there
-is no second one behind it. If the job fails a second time, find out why before
-you start anything. A job that ran into its limit but has a log is not a lost
-machine: the log says where it stopped, and only the third case can fit it. A red
-test is never repeated. Nothing starts a job again by itself.
+  When the job fails again after this one start, nobody starts it a second time.
+  The project lead gets the answer of the registry.
+- **The machine was too slow, and nothing is red.** The job ran into its limit
+  and has a log, one step took many times as long as in green runs, and no test
+  and no check of the job had failed by then. Without the
+  [lost time](#lost-time) the job would have ended within its limit.
+- **The machine was many times too slow, and tests ran into their own time
+  limit.** Nothing else is red, and all four points are true for each red test:
+
+  1. Its only error is that it reached its own time limit.
+  2. Its usual time, multiplied by the slowdown of the job, is at least this
+     limit. The usual time of a test is the median of the green runs of the same
+     day in which it passed; one run is enough. The slowdown is the median over
+     all tests that passed in both jobs and usually take at least 0.2 seconds.
+  3. Every one of these tests took at least three times as long, from the start
+     of the job to its end.
+  4. The pull request changes neither the package of the test nor one of its
+     declared dependencies, also over several steps.
+
+  If the job ran into its limit too, the lost time must also explain that.
+
+A test that found a real fault is never repeated. If the logs do not show one of
+these points, the test counts as red and the job does not start again.
+
+A job that ran into its limit but has a log is not a lost machine: the log says
+where it stopped. The test that was running when the 20 minutes were over is not
+red. The runner reports it as `(stopped)`. But it has no result: it may hang, or
+it may have failed and was still cleaning up. So the change must not be able to
+reach it, see [Lost time](#lost-time).
+
+#### Lost time
+
+The lost time is the measured time minus the usual time. Add it to the usual time
+of the whole job. If the sum is more than the limit, the machine explains why the
+job did not end. If it is not, look for a hang in the change first.
+
+Only time lost in steps that the change cannot affect counts, such as the
+download of the repository or the upload of a build cache. Such a step can be
+anywhere in the job, and the job needs no tests. The usual time of the step and
+of the whole job is what they took in recent green runs, not an estimate. The
+time of a slow step that runs code, tests or checks of the repository does not
+count: the change may have made it slow or made it hang.
+
+Test suites are the one exception. Their time can only explain the limit of the
+job when both are true:
+
+- The pull request changes neither the package of the test that was stopped nor
+  one of its declared dependencies. This is point 4 of a red test, and it holds
+  also when nothing is red.
+- The machine was slow in the whole job: every measured test took at least three
+  times as long, from the start of the job to its end. This holds also when
+  nothing is red. If only one suite was slow, or one test hung, the machine is not
+  the reason.
+
+Of the other suites, those count whose package and declared dependencies the pull
+request does not change.
+
+In such a job, the usual time of a suite is the median of at least two green
+runs of the same day that ran the same test files in it. The usual time of the
+whole job is the median of at least two such runs with the same files in every
+suite. If there are fewer, and a green run of the day shows that the parts were
+cut in a new way, the weights in `scripts/test-weights.json` take their place:
+for a suite its weight, and for the whole job their sum, which the job prints at
+its start as `about … min`. Only two runs that tested everything can show a new
+cut: a pull request that tests only some packages has parts of its own. The proof
+says which of the two it used. A suite counts at most with its usual time
+multiplied by the slowdown of the job. What it took beyond that is not explained
+by the machine.
+
+In [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
+the download of the repository took 13 min 39 s instead of less than 25 s, so
+more than 13 minutes were lost. The whole job takes about 9 to 15 minutes in
+green runs. Even 9 minutes plus the 13 lost minutes are more than its limit of
+21 minutes. All 131 checks that had run were green.
+
+#### Prove it first
+
+The last four cases need a proof, as a comment in
+[#6685](https://github.com/k2b-dev/cloud/issues/6685), before anything starts. It
+names the run, the job and the commit. For code that never arrived, it also names
+the attempts, and for the image registry its answer. For a slow step that is no
+test suite, it names the step and shows the calculation above.
+
+If a test is red, or the time was lost in test suites, a script compares the logs
+and prints the rest of the comment:
+
+```bash
+bun scripts/compare-slow-job.ts --commit <sha> --red <job> --green <job> <job>
+```
+
+`<sha>` is the head of the pull request, or the commit of the entry in the merge
+queue. `<job>` is the number at the end of the address of a job, or a file with
+its log. Choose the same job from green runs of the same day that tested the same
+packages. If the parts were cut in a new way since then, name such a run too.
+
+The script marks each point as `met`, `not met` or `no answer`, with its numbers.
+Only when every point is met and each `Note` is answered may the job start again.
+The last line says how many notes are open. The script starts nothing itself and
+writes nothing on GitHub.
+
+The script is strict where the logs leave a doubt:
+
+- A test that reached its limit and has a second error is not met. One thing is
+  no second error: Bun ends the browser of a test at its limit, and the step that
+  was waiting for it fails right after. A hook at its limit is always not met.
+- Fewer than 20 tests to compare give no answer. Neither does a quarter of the job
+  in which no measured test ended, or a red test without a usual time.
+- The log must show how each suite ended. Either it ended by itself, with a summary
+  that counts the same results as the log and explains the exit code, or the runner
+  says that it stopped the suite. Any other end is not met, for example when a test
+  ends its own process. A green run with such a suite does not count.
+- A green run that ran other test files in a suite does not count for this suite.
+- The test that was stopped must not have printed an error. It must not have run
+  longer than its usual time multiplied by the slowdown, but one second is always
+  fine. Its usual time is the median time from the result before it to its own
+  result in the green runs of the same day; one run is enough. If no green run shows
+  which test it was, there is no answer.
+- In a suite that was stopped, nothing counts the results at the end. So the script
+  gives no answer, or says not met, when it cannot assign a line of this suite: an
+  error that belongs to no red test, a result behind other text on its line, or
+  results that are not the same and in the same order as in the green runs.
+- Of a suite that was stopped, only the tests that passed there and in a green run
+  count as lost time. By its weight, only the time beyond the whole weight counts.
+
+Only the package of a test and its declared dependencies decide whether the
+change can reach it. A changed file outside every package can reach every test,
+except a release entry and `scripts/test-weights.json`. For a red or stopped
+test of a suite that belongs to no package, there is no answer, and the time of
+such a suite does not count.
+
+A test can also use a package that its own package does not declare. The log does
+not show which test does that. So the point stays met, and the script prints a
+`Note` for each such package that the change touches. Each note asks whether the
+red or stopped test, or a slow test in the lost time, uses the changed package at
+all, also through another package or through a helper in `scripts/`. The way that
+the note names is only an example.
+
+The job does not start again before each one is answered in the comment in #6685.
+If a test uses the changed package, the change can reach it after all, and the job
+does not start again at all.
+
+#### Start it once
+
+In all six cases, start the job again once, on the same commit. There is one
+second start for each commit. Putting the pull request into the merge queue again
+after such a run is this one start; there is no second one behind it. When the
+code never arrived, the one start counts for the whole run.
+
+If the job fails again, start nothing more. Look for the cause in the change and
+in the tests. If the code did not arrive a second time, tell the project lead. A
+nightly run that becomes green after the code had not arrived counts for a
+release, because no test of the job had run before.
+
+Nothing starts a job again by itself. Inside a job of `Main`, a login, a pull, a
+push, or a build does run once more by itself when the registry failed, after a
+pause and never a third time. That repeats only the fetching or the upload, never
+a test or a check, and the log says `Attempt 2 of 2`.
 
 ### Only reviewed commits land
 
@@ -318,7 +463,7 @@ repository. `scripts/affected-workspaces.ts` prints the selection and the shard
 counts:
 
 ```bash
-git -c core.quotePath=false diff --name-only --no-renames origin/main...HEAD | bun scripts/affected-workspaces.ts --event pull_request
+bun scripts/affected-workspaces.ts --event pull_request --compare "$(git merge-base origin/main HEAD)" HEAD
 bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
 ```
 
@@ -409,7 +554,11 @@ returns the jobs to standard runners without a pull request.
 
 Each shard prints its predicted and actual time. Its runner stops an active
 suite and fails with an annotation at the 20-minute budget, before the 28-minute
-job limit. A shard that finishes above its target (11 minutes for
+job limit. The suite gets 5 more seconds, so that a test that failed just before
+can still print its failure. Then the runner ends all its processes, the tests
+before their browsers and servers. The test that was running has no result: the
+runner reports it as `(stopped)`, not as failed. A suite that ends by itself in
+these 5 seconds keeps its own result, and one that is crashing counts as failed. A shard that finishes above its target (11 minutes for
 WebKit, 15 for unit and integration) stays green and gets a warning annotation
 that asks for a weight refresh. The budget also includes NATS housekeeping and
 integration database bootstrap.
@@ -501,6 +650,9 @@ These are planning estimates, not new CI wall times or a guarantee for files of
 any size. Keep contexts isolated between tests, as required above.
 Refresh the weights when the measured workload grows; keep the execution budget
 at 20 minutes.
+
+[Planned test times in a pull request](#planned-test-times-in-a-pull-request)
+says which tests such a change runs.
 
 ### How much slower a shard runs than planned
 

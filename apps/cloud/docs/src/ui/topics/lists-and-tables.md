@@ -211,7 +211,7 @@ The list draws the lines between its rows. Never add your own. The open row and 
 
 #### Details
 
-- **Inside other content.** A list normally runs to the edges of its pane. Set `flush` when it stands in a column that already has padding, such as a setting or a dialog.
+- **Inside other content.** A list normally runs to the edges of its pane. Set `flush` when it stands in a column that already has padding, such as a setting or a dialog. Directly in a [`Section`](/en/ui/v2/record-and-detail/section), its rows then stand in line with the title of the section.
 - **Long titles.** The title of a one- or two-line row wraps. Set `cut` to keep every line on one line, for example for file names.
 - **Messages.** With `messages`, give each row an `href`, `lines={[sender, subject, preview]}`, `unread` and `message={{ state, detail, toggle }}`. `state` is the read state in words, `detail` adds context such as the sender's address, and `toggle` marks the message as read without opening it.
 - **Selection.** `select` on a row shows a checkbox. Pass `active` while anything is selected, so every row shows its box. When `onChange` reports `range: true`, select all rows from the last one changed without Shift up to this one. Show the count and the actions in a [`SelectionBar`](/en/ui/v2/actions-and-menus/selection-bar).
@@ -369,6 +369,7 @@ A `Row` is one entry of a [`List`](/en/ui/v2/lists-and-tables/list) or a [`Virtu
 - **Marks.** Keep `marks` in a three-line row to one `Chip` or `Text` beside small icons. States that people must always read in full go into `states`, below the lines.
 - **Levels.** `level` from 1 to 6 indents a row, such as the headings of a note. With `treeLines` on the list, lines connect the levels.
 - **Phone.** A one-line row, and a two-line row without `time`, puts its `action` below the text. In a list whose every row has an action of one short word, set `actionBeside` to keep it beside the text in two-line rows.
+- **Narrow lists.** In a row with two or three lines, an `action` beside `time` or `actionBeside` goes below the text when less than 160 px would stay for the title.
 - **Actions on hover.** `endOnHover` shows `end` only under the pointer or with the focus. Touch screens do not show it at all, so offer the same actions in a [`Menu.Context`](/en/ui/v2/actions-and-menus/menu-context) or where the entry opens.
 
 <Props of="Row" />
@@ -557,6 +558,31 @@ One to three symbols, one function for each place:
 **Filter in a heading.** See [A filter in a column heading](/en/ui/v2/filter-sort-group#a-filter-in-a-column-heading).
 
 **Groups.** `group(row)` returns `{ key, head, count, meta, action }`. Rows with the same `key` must follow each other, also across pages. `count` is the number for the whole group, including rows that are not loaded. When `head` is text, a press on it folds the group. When `head` is a link, only the arrow folds. Pass `collapsed` and `onCollapsedChange` to keep the state yourself. If the groups are only headings, such as days, set `groupsFold={false}` on the table. The heads then have no arrow, and every row stays in view.
+
+**Sums of a group.** `sums` in the result of `group(row)` shows a sum below the figures of its column, by the `id` of the column:
+
+```tsx
+<Table
+  columns={[
+    { id: "customer", title: "Customer", cell: (row) => row.customer },
+    { id: "receive", title: "We receive", align: "end", cell: (row) => row.receive },
+    { id: "pay", title: "We pay", align: "end", cell: (row) => row.pay },
+  ]}
+  group={(row) => ({
+    key: row.status,
+    head: () => row.status,
+    sums: { receive: totals[row.status].receive, pay: totals[row.status].pay },
+  })}
+  // rows, rowKey, …
+/>
+```
+
+- Give each sum as finished text, or as a function that returns an element, such as `() => <Text>€1,240.00</Text>`. The table calculates nothing.
+- A sum moves with its column when people drag a line, scroll sideways or change the columns. Where the column is hidden, so is its sum.
+- If you also give `meta`, it shows only where no sum does. That includes the phone form, which has no columns.
+- The first column with text holds the name of the group, so a sum for it never shows. A long name ends before the first sum. Its full text shows on hover, and when the keyboard is on the arrow that folds the group or on the link in the name. With `groupsFold={false}`, a name without a link takes no focus and shows its full text on hover alone, so keep such names short.
+- In a table with `select` or `sticky`, the name, the count and the action stay while the columns scroll sideways, and give way only where a sum stands.
+- `action` stands after the name and the count.
 
 **Long tables.** `virtual={{ restoreKey }}` draws only the rows in view. `restoreKey`, `initialKey`, `paging` and `ref` work as in [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list).
 

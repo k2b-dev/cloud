@@ -17,7 +17,10 @@ export class AiAdminConflict<T = unknown> extends Error {
 export class AiAdminError extends Error {
   constructor(
     message: string,
+    readonly status: number,
     readonly code?: string,
+    /** The server's own sentence, when its answer has one. */
+    readonly reason?: string,
   ) {
     super(message);
   }
@@ -41,7 +44,8 @@ const failureOf = async (response: { status: number; json(): Promise<unknown> },
       typeof changedAt === "string" ? changedAt : "",
     );
   }
-  return new AiAdminError(typeof message === "string" ? message : fallback, typeof code === "string" ? code : undefined);
+  const reason = typeof message === "string" && message ? message : undefined;
+  return new AiAdminError(reason ?? fallback, response.status, typeof code === "string" ? code : undefined, reason);
 };
 
 /** Reads an API answer: the JSON body on success, a conflict on 409, otherwise an error with the server's message. */

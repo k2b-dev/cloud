@@ -41,8 +41,35 @@ const manager = async (bookId: string) => {
   return { cookie: `session_token=${await createTestSession(user!.id)}` };
 };
 
+// What a browser saves: the name in `filename*`.
+const savedName = (response: Response) => {
+  const encoded = /filename\*=UTF-8''([^;]+)/.exec(response.headers.get("content-disposition") ?? "")?.[1];
+  return encoded === undefined ? undefined : decodeURIComponent(encoded);
+};
+
 const download = (path: string, user: { cookie: string }) =>
   contactsApi.request(path, { headers: { cookie: user.cookie, "x-forwarded-for": uniqueCallerAddress(), "accept-language": "en" } });
+
+const namedBook = async (name: string) => {
+  const book = { id: crypto.randomUUID(), shortId: newShortId() };
+  const contactId = testShortId();
+  await sql`INSERT INTO contacts.books (id, short_id, name) VALUES (${book.id}::uuid, ${book.shortId}, ${name})`;
+  created.books.push(book.id);
+  await sql`INSERT INTO contacts.contacts (book_id, short_id, label) VALUES (${book.id}::uuid, ${contactId}, ${name})`;
+  return { book, contactId, user: await manager(book.id) };
+};
+
+const downloadSelection = (bookId: string, contactId: string, user: { cookie: string }) =>
+  contactsApi.request(`/books/${bookId}/contacts/bulk/export.vcf`, {
+    method: "POST",
+    headers: {
+      cookie: user.cookie,
+      "content-type": "application/json",
+      "x-forwarded-for": uniqueCallerAddress(),
+      "accept-language": "en",
+    },
+    body: JSON.stringify({ contactIds: [contactId] }),
+  });
 
 suite("Contacts book export (#1241)", () => {
   afterEach(async () => {
@@ -102,5 +129,41 @@ suite("Contacts book export (#1241)", () => {
     expect(text.match(/^END:VCARD\r$/gm)).toHaveLength(CONTACT_COUNT);
     expect(new Set(text.match(/^FN:.*$/gm)).size).toBe(CONTACT_COUNT);
     expect(text.endsWith("END:VCARD\r\n")).toBe(true);
+  });
+
+  test.each([
+    ["an umlaut and a dash", "Büro – Team", "Büro – Team"],
+    ["a slash, other forbidden characters and breaks", ' Nord/Süd: "A*B?" <x|y>\\z\r\n\tende. ', "Nord-Süd- -A-B-- -x-y--z ende"],
+    ["nothing a file name can keep", " . .. ", "contacts"],
+    ["an emoji", "Team 🚀", "Team 🚀"],
+  ])("all four exports keep a name with %s (#6794)", async (_case, name, expected) => {
+    const { book, contactId, user } = await namedBook(name);
+
+    const vcf = await download(`/books/${book.shortId}/export.vcf`, user);
+    const csv = await download(`/books/${book.shortId}/export.csv`, user);
+    const one = await download(`/books/${book.shortId}/contacts/${contactId}/export.vcf`, user);
+    const selection = await downloadSelection(book.shortId, contactId, user);
+
+    expect([vcf.status, csv.status, one.status, selection.status]).toEqual([200, 200, 200, 200]);
+    expect(savedName(vcf)).toBe(`${expected}.vcf`);
+    expect(savedName(csv)).toBe(`${expected}.csv`);
+    expect(savedName(one)).toBe(`${expected}.vcf`);
+    expect(savedName(selection)).toBe(`${expected}-selection.vcf`);
+  });
+
+  test("export names of 300 characters are cut at a whole character within 255 bytes (#6794)", async () => {
+    // Four bytes each, so the limit falls inside a character for every ending.
+    const name = "🚀".repeat(150);
+    const { book, contactId, user } = await namedBook(name);
+
+    const vcf = await download(`/books/${book.shortId}/export.vcf`, user);
+    const csv = await download(`/books/${book.shortId}/export.csv`, user);
+    const one = await download(`/books/${book.shortId}/contacts/${contactId}/export.vcf`, user);
+    const selection = await downloadSelection(book.shortId, contactId, user);
+
+    expect(savedName(vcf)).toBe(`${"🚀".repeat(62)}.vcf`);
+    expect(savedName(csv)).toBe(`${"🚀".repeat(62)}.csv`);
+    expect(savedName(one)).toBe(`${"🚀".repeat(62)}.vcf`);
+    expect(savedName(selection)).toBe(`${"🚀".repeat(60)}-selection.vcf`);
   });
 });

@@ -1,12 +1,16 @@
 import { type AiModel, type AiModelSlot, type AiModelVariant, type AiProvider, AiVariantSchema } from "@k2b/cloud/shared";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Check, Dialog, Disclosure, Facts, Field, Input, Notice, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { announce, Button, Check, Dialog, Disclosure, Facts, Field, Input, Notice, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
+import { FailedLine } from "../_area/FailedLine";
+import { connectionLost, withReason } from "../_area/failure";
+import { revealError, revealField } from "../_area/reveal-error";
 import { type AiAdminConflict, aiAdminApi, aiSlug, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
 import { ConflictNotice } from "./conflict";
 import { aiAreaMessages } from "./messages";
 import { PriceFields, tokenDraft, tokenPricing } from "./PriceFields";
 import { type AiAreaMessages, aiProviderTypeInfo, aiSlotLabel } from "./presentation";
+import { failureReason, refusedWithName, type VariantRefused, variantRefused, variantRefusedByServer } from "./refusals";
 
 const EFFORTS = ["", "none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const CUSTOM = "__custom";
@@ -74,6 +78,22 @@ export function VariantDialog(props: {
   );
   const saving = () => saveMutation.loading();
   const [error, setError] = createSignal("");
+  let failedLine: HTMLDivElement | undefined;
+  const [refused, setRefused] = createSignal<VariantRefused>({});
+  const [advanced, setAdvanced] = createSignal(false);
+  const fail = (words: string) => {
+    setError(words);
+    announce(words, { assertive: true });
+    revealError(() => failedLine);
+  };
+  /** Says at its field what the server would refuse, and brings the first of them into view. */
+  const refuse = (fields: VariantRefused) => {
+    setRefused(fields);
+    if (fields.extraBody) setAdvanced(true);
+    if (fields.model) return fail(fields.model);
+    // the output limit and the prices stand here only while the variant has its own
+    revealField(Object.values(fields), () => fail(withReason(t().saveFailedShort, refusedWithName(t(), fields))));
+  };
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelVariant> | null>(null);
   const close = (open: boolean) => {
     if (!open && !saving()) props.onClose();
@@ -97,7 +117,11 @@ export function VariantDialog(props: {
   const currentUsage = () => (usage.data()?.id === props.variant?.id ? usage.data() : undefined);
   const slots = () => currentUsage()?.assignments;
   const usageLoading = () => (usage.loading() || usage.refreshing()) && !(currentUsage() && readFailed());
-  const update = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
+  const update = (patch: Partial<Draft>) => {
+    setDraft((current) => ({ ...current, ...patch }));
+    const changed = [...Object.keys(patch), ...("label" in patch ? ["slug"] : [])];
+    setRefused((fields) => Object.fromEntries(Object.entries(fields).filter(([field]) => !changed.includes(field))));
+  };
   const isStandard = () => props.variant?.id === props.model.id;
   const variantId = () => (props.variant ? props.variant.id : `${props.model.id}:${aiSlug(draft().label) || "…"}`);
 
@@ -126,13 +150,17 @@ export function VariantDialog(props: {
       try {
         json = body(value);
       } catch {
-        setError(t().extraParamsInvalid);
-        return;
+        return refuse({ extraBody: t().extraParamsInvalid });
       }
 
       setError("");
+      const current = intent.base;
+      const slug = aiSlug(value.label);
+      const fields = variantRefused(t(), current ? json : { ...json, slug }, props.model);
+      if (fields.maxOutputTokens && !value.ownOut) update({ ownOut: true });
+      setRefused(fields);
+      if (Object.keys(fields).length) return refuse(fields);
       try {
-        const current = intent.base;
         if (current && revision !== undefined)
           await readAiAdmin(
             await aiAdminApi.variants[":id"].$patch(
@@ -146,7 +174,7 @@ export function VariantDialog(props: {
             await aiAdminApi.models[":id"].variants.$post(
               {
                 param: { id: props.model.id },
-                json: { ...json, slug: aiSlug(value.label), position: props.model.variants.length },
+                json: { ...json, slug, position: props.model.variants.length },
               },
               { init: { signal: abortSignal } },
             ),
@@ -157,8 +185,13 @@ export function VariantDialog(props: {
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         const found = asAiConflict(failure, AiVariantSchema);
+        const fields = variantRefusedByServer(t(), failure);
         if (found) setConflict(found);
-        else setError(failure instanceof Error ? failure.message : t().saveFailed);
+        else if (fields) refuse(fields);
+        else {
+          const reason = failureReason(t(), failure);
+          fail(connectionLost(failure) ?? (reason ? withReason(t().saveFailedShort, reason) : t().saveFailed));
+        }
         throw failure;
       }
     },
@@ -271,7 +304,13 @@ export function VariantDialog(props: {
           {t().loadFailed}
         </Notice>
       </Show>
-      <Field label={t().variantName} required>
+      {/* each field has a hint at least as long as its errors, which then take the hint's room and move nothing */}
+      <Field
+        label={t().variantName}
+        hint={props.variant ? t().variantNameHint : `${t().variantNameHint} ${t().variantIdHint}`}
+        error={refused().label ?? refused().slug}
+        required
+      >
         <Input value={draft().label} placeholder={t().variantNamePh} disabled={saving()} onInput={(label) => update({ label })} />
       </Field>
       <Field label={t().thinkingLevel} hint={t().effField({ p: aiProviderTypeInfo(props.provider.type).effortField })}>
@@ -292,7 +331,7 @@ export function VariantDialog(props: {
         />
       </Field>
       <Show when={custom()}>
-        <Field label={t().effCustom}>
+        <Field label={t().effCustom} hint={t().effortHint} error={refused().reasoningEffort}>
           <Input
             value={draft().reasoningEffort}
             spellcheck={false}
@@ -313,7 +352,7 @@ export function VariantDialog(props: {
           </Text>
         }
       >
-        <PriceFields value={draft()} onChange={update} unit={props.unit} disabled={saving()} />
+        <PriceFields value={draft()} refused={refused()} onChange={update} unit={props.unit} disabled={saving()} />
         <Show when={!tokenPricing(draft())}>
           <Notice tone="warn">{t().incompletePrice}</Notice>
         </Show>
@@ -331,7 +370,7 @@ export function VariantDialog(props: {
           </Text>
         }
       >
-        <Field label={t().maxOut} hint={t().maxOutHelp} optional={t().tokens}>
+        <Field label={t().maxOut} hint={t().maxOutHelp} error={refused().maxOutputTokens} optional={t().tokens}>
           <Input
             type="number"
             min={1}
@@ -350,8 +389,8 @@ export function VariantDialog(props: {
           onChange={(showInPicker) => update({ showInPicker })}
         />
       </Field>
-      <Disclosure title={t().advanced}>
-        <Field label={t().extraParams} hint={t().mergeHelp}>
+      <Disclosure title={t().advanced} open={advanced()} onOpenChange={setAdvanced}>
+        <Field label={t().extraParams} hint={t().mergeHelp} error={refused().extraBody}>
           <Input
             multiline
             value={draft().extraBody}
@@ -363,11 +402,13 @@ export function VariantDialog(props: {
         </Field>
         <Facts items={[{ label: t().variantId, value: variantId(), mono: true, copy: variantId(), hint: t().modelIdHelp }]} />
       </Disclosure>
-      <Show when={error()}>
-        <Notice tone="bad" title={t().saveFailed}>
-          {error()}
-        </Notice>
-      </Show>
+      <FailedLine
+        ref={(element) => {
+          failedLine = element;
+        }}
+        words={error()}
+        known={[t().saveFailed, t().variantNeedsContext, t().variantNeedsChat]}
+      />
     </Dialog>
   );
 }

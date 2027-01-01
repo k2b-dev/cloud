@@ -195,9 +195,10 @@ export function NotificationTopics(props: Topics) {
   );
 }
 
-export function NotificationSection(props: { title: string; icon?: string; children: JSX.Element }) {
+/** `id` is the anchor of a link to this section; unique on the page. */
+export function NotificationSection(props: { id?: string; title: string; icon?: string; children: JSX.Element }) {
   return (
-    <section class="topic-group" data-port="">
+    <section class="topic-group" data-port="" id={props.id}>
       <div class="side-heading">
         <Show when={props.icon}>{(icon) => <Icon name={icon()} tone="subtle" />}</Show>
         <h2>{props.title}</h2>

@@ -56,6 +56,18 @@ const child = "Bun.plugin(fixturePlugin())";
   ).toEqual([]);
 });
 
+test("allows the time limit of browser tests its listener, and no other file beside it", async () => {
+  const limit = await readFile(join(import.meta.dir, "../../packages/ui/test/browser-test-limit.ts"), "utf8");
+  expect(limit).toContain("Bun.plugin(");
+  expect(checkSource("packages/ui/test/browser-test-limit.ts", limit)).toEqual([]);
+  for (const file of [
+    "packages/ui/test/browser.ts",
+    "packages/ui/test/browser-budget.ts",
+    "apps/cloud/services/demo/test/browser-test-limit.ts",
+  ])
+    expect(checkSource(file, limit)).toHaveLength(1);
+});
+
 test("keeps the SSR helper out of the runner's DOM suites", () => {
   for (const file of ["apps/cloud/services/demo/src/page.behavior.test.tsx", "packages/ssr/test/browser/page.test.tsx"])
     for (const compiler of ["ssr-test-plugin", "solid-ssr-preload"])

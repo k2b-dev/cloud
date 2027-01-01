@@ -191,17 +191,17 @@ const detailOf = (row: Fixture | undefined, historyVisible = true): AdminNoteboo
             ["comment.created", 1, 5],
             ["note.created", 0, 26],
             ["note.edited", 2, 30],
-            ["note.restored", 3, 200],
+            ["callout.changed", 3, 200],
           ].map(([action, who, hours], place) => ({
             id: String(place),
             actor: people[who as number]!,
             action: action as string,
-            noteTitle: notes[place % notes.length]!,
+            subject: action === "callout.changed" ? "Rezept" : notes[place % notes.length]!,
             at: hoursAgo(hours as number),
           }))
         : row.lastActivityAt === null
           ? []
-          : [{ id: "0", actor: writers[0] ?? people[4]!, action: "note.edited", noteTitle: notes[0]!, at: row.lastActivityAt }],
+          : [{ id: "0", actor: writers[0] ?? people[4]!, action: "note.edited", subject: notes[0]!, at: row.lastActivityAt }],
   };
 };
 

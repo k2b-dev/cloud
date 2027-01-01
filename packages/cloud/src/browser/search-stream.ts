@@ -1,4 +1,11 @@
-import type { SearchApp, SearchItem, SearchProviderStatus, SearchResponse, SearchStreamLine } from "../api/search/schemas";
+import {
+  type SearchApp,
+  type SearchItem,
+  type SearchProviderStatus,
+  type SearchResponse,
+  type SearchStreamLine,
+  standsLast,
+} from "../api/search/schemas";
 import { LOCALE_HEADER } from "../shared/locale";
 import { NDJSON_CONTENT_TYPE, readNdjsonLines } from "./ndjson";
 
@@ -16,6 +23,8 @@ export type SearchRun = {
   providers: string[];
   status: Record<string, SearchAppStatus>;
   blocks: SearchBlock[];
+  /** Rows that stand below every other app's. They wait here, not shown, until no app is searching any more. */
+  waiting: SearchBlock[];
   /** Apps that found more rows than they listed. */
   more: Record<string, boolean>;
   unsupportedTags: string[];
@@ -30,6 +39,7 @@ export const emptySearchRun = (): SearchRun => ({
   providers: [],
   status: {},
   blocks: [],
+  waiting: [],
   more: {},
   unsupportedTags: [],
   done: false,
@@ -37,6 +47,10 @@ export const emptySearchRun = (): SearchRun => ({
 });
 
 const itemKey = (item: SearchItem) => `${item.ref.type}\u0000${item.ref.id}`;
+
+/** Shows the waiting rows once every app has answered, failed or run out of time: at the end, so nothing moves. */
+const showWaiting = (run: SearchRun): SearchRun =>
+  run.waiting.length && !searchingApps(run).length ? { ...run, blocks: [...run.blocks, ...run.waiting], waiting: [] } : run;
 
 export const applySearchLine = (run: SearchRun, line: SearchStreamLine): SearchRun => {
   if (line.type === "start")
@@ -50,14 +64,19 @@ export const applySearchLine = (run: SearchRun, line: SearchStreamLine): SearchR
   if (line.type === "done") return { ...run, done: true };
   // Only an app that is searching takes a line, which bounds the lines a run accepts.
   if (run.status[line.provider] !== "searching") return run;
-  const shown = new Set(run.blocks.flatMap((block) => block.items.map(itemKey)));
-  const items = line.results.filter((item) => !shown.has(itemKey(item)));
-  return {
+  const known = new Set([...run.blocks, ...run.waiting].flatMap((block) => block.items.map(itemKey)));
+  const items = line.results.filter((item) => !known.has(itemKey(item)));
+  const add = (blocks: SearchBlock[], items: SearchItem[]) => (items.length ? [...blocks, { appId: line.provider, items }] : blocks);
+  return showWaiting({
     ...run,
     status: { ...run.status, [line.provider]: line.status },
-    blocks: items.length ? [...run.blocks, { appId: line.provider, items }] : run.blocks,
+    blocks: add(
+      run.blocks,
+      items.filter((item) => !standsLast(item)),
+    ),
+    waiting: add(run.waiting, items.filter(standsLast)),
     more: { ...run.more, [line.provider]: line.more === true },
-  };
+  });
 };
 
 /**
@@ -66,11 +85,11 @@ export const applySearchLine = (run: SearchRun, line: SearchStreamLine): SearchR
  */
 export const breakSearchRun = (run: SearchRun): SearchRun =>
   run.providers.length
-    ? {
+    ? showWaiting({
         ...run,
         done: true,
         status: Object.fromEntries(Object.entries(run.status).map(([appId, status]) => [appId, status === "searching" ? "error" : status])),
-      }
+      })
     : { ...run, failed: true };
 
 /** Marks an app as searching again before its retry starts. */

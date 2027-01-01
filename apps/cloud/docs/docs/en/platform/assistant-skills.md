@@ -189,7 +189,7 @@ it. Publication clears pending deletion in the same transaction. This removes
 catalog sources only. Installed Skills, administrator changes, and deletion
 markers remain intact. Unavailable apps are excluded from Skill discovery.
 See [upgrade behavior and automatic legacy renewals](/en/docs/operations/scaling-and-shutdown#upgrade-skill-publication)
-when an application upgrades before Core.
+for a Core that does not yet have the retention column.
 
 To rename a Skill, ship it under the new name. The old one becomes unavailable
 and an administrator can delete it.
