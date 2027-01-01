@@ -2,4 +2,4 @@
 "@k2b/ui": patch
 ---
 
-Long lists scroll a little faster, because the browser tries the style rule for a small symbol on an avatar only where it can apply. Nothing looks different.
+Browsers can now find the style rule for a small symbol on an avatar by its class. Avatars look the same.
