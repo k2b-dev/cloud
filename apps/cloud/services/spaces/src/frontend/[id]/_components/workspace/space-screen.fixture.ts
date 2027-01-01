@@ -114,6 +114,7 @@ const usualItems: SpaceItem[] = [
     startsAt: "2026-10-15T14:00:00+02:00",
     endsAt: "2026-10-15T15:00:00+02:00",
     location: "Hall 2",
+    url: "https://example.org/flyer",
     // The people the invitations go to take part; the facts and the invitations name the same people.
     assignees: [kim, robin],
   }),

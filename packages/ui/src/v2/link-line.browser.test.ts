@@ -124,12 +124,12 @@ if (shots)
       await page.addStyleTag({ content: inlineIconSheet() });
       await settled(page);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      for (const { id } of cases.filter(({ id }) => id !== "filter"))
+      for (const { id } of cases.filter(({ id }) => !id.startsWith("filter")))
         await page.locator(`#case-${id}`).screenshot({ path: join(shots, `place-${id}.png`) });
       // a narrow window hides the shortcut of a filter bar
       await page.setViewportSize({ width: 1000, height: 900 });
       await settled(page);
-      await page.locator("#case-filter").screenshot({ path: join(shots, "place-filter.png") });
+      for (const id of ["filter", "filter-words"]) await page.locator(`#case-${id}`).screenshot({ path: join(shots, `place-${id}.png`) });
     });
   });
 
@@ -154,7 +154,9 @@ test("the pointer brings the line of a link alone, with its colour, and nothing 
       const [rest, still] = [await look(), await boxes(page, id)];
       await hoverInPlace(link);
       await settled(page);
-      expect({ id, ...(await look()) }).toEqual({ id, line: "underline", ink: rest.ink });
+      const over = await look();
+      // the foot of a board is quiet at rest and has the ink of links under the pointer
+      expect({ id, ...over }).toEqual({ id, line: "underline", ink: id === "foot" ? over.ink : rest.ink });
       expect({ id, boxes: await boxes(page, id) }).toEqual({ id, boxes: still });
     }
   });

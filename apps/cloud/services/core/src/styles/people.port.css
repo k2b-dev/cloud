@@ -359,13 +359,16 @@ div.pl-line[data-last] {
   min-width: 0;
   padding: 8px 0;
 }
+.pl-words b {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
 .pl-words > * {
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-/* the name comes first; what follows is quiet */
-.pl-words > span + span {
+.pl-words > span {
   color: var(--k2-subtle);
 }
 div.pl-line .pl-words {
@@ -377,7 +380,7 @@ div.pl-line .pl-words > * {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-div.pl-line .pl-words > :first-child {
+div.pl-line .pl-words > b {
   flex: 0 1 auto;
 }
 .pl-line-end {

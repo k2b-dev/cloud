@@ -150,7 +150,10 @@ for (const state of ["usual", "worst"] as const)
         const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
         expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
         // no head (head rule): the purpose leads the content, and the place search is one link away
-        expect(await page.getByRole("link", { name: "Ortssuche einrichten", exact: true }).getAttribute("href")).toBe("/admin/base/places");
+        const places = page.getByRole("link", { name: "Ortssuche einrichten", exact: true });
+        expect(await places.getAttribute("href")).toBe("/admin/base/places");
+        // the link is the whole value: a line at rest only where no mouse can bring it
+        expect(await places.evaluate((link) => getComputedStyle(link).textDecorationLine)).toBe(phone ? "underline" : "none");
         expect(await page.getByRole("spinbutton", { name: "Vorhersage wiederverwenden" }).inputValue()).toBe(
           state === "usual" ? "30" : "1440",
         );

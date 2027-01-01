@@ -305,7 +305,7 @@ export default function AssistantAppsV2(
                       linkedPages
                       pages={() =>
                         namedPages(managed().row).length || remainingPages(managed().row) ? (
-                          <Text>
+                          <span data-link-alone={managed().row.href || !remainingPages(managed().row) ? "" : undefined}>
                             <For each={namedPages(managed().row)}>
                               {(page, index) => (
                                 <>
@@ -334,7 +334,7 @@ export default function AssistantAppsV2(
                                 </>
                               )}
                             </Show>
-                          </Text>
+                          </span>
                         ) : null
                       }
                     />

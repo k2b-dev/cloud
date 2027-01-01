@@ -83,13 +83,18 @@ This is the one rule for the line under a link:
 - **Alone:** a link that is the whole value has no line at rest. The line
   comes under the pointer and with the keyboard's focus, and nothing moves.
   This holds for a value or the end of `Facts`, the quiet line, facts and
-  identifiers of a `RecordHead`, a table cell, a line of a `Row`, `Inline`,
-  the start and end of a `Bar`, the shortcut of a `FilterBar`, the head of a
-  group of rows and the quiet line of a step. Signs around the link, such as
-  an avatar, a copy button or the comma between two links, do not count.
+  identifiers of a `RecordHead`, a table cell, a line, the time or the end of
+  a `Row`, the start and end of a `Bar`, the shortcut of a `FilterBar`, the
+  foot of a `Board`, the head of a group of rows and the quiet line of a step.
+  What is no word beside the link does not count: a symbol, a mark, an avatar,
+  a chip, a button, or the comma between two links.
 - **In a sentence:** a link with words beside it keeps its quiet line, also in
-  the places above ("Felix Thal · today, 09:42"). So do links in Markdown,
-  notices, empty states and hints.
+  the places above ("Felix Thal · today, 09:42"), and also when the words
+  stand in a part of their own (`<Text muted>Order by</Text>`). So do links in
+  Markdown, notices, empty states and hints.
+- **In a `Text` or an `Inline`:** the place around it decides. In a fact
+  `<Inline><Avatar … /><Text href …>` is alone; the same `Inline` inside a
+  notice belongs to its sentence.
 - **Anywhere else:** a link whose place no part of the design system knows,
   such as an element of the application or a column, keeps its line.
 - **A row that opens:** the title of a `Row` with `href` or `onOpen` has no line
@@ -103,8 +108,12 @@ This is the one rule for the line under a link:
 - **Forced colours:** every link and every title that opens has its line at
   rest.
 
-The parts decide this. An application adds no line and hides none: put
-`Text href` straight into the place, and words around it into a `Text`.
+The parts decide this. An application adds no line and hides none in its CSS:
+put `Text href` straight into the place. Only ported markup, whose elements
+no part knows, says it itself: put `data-link-alone` on the element that holds
+the link when the link is its whole value, such as
+`<dd data-link-alone=""><Text href={url}>{name}</Text></dd>`. Never put it on an
+element that holds words.
 
 The first column of a `Table` is the name of the row. The table sets it in
 weight 500, also where the rows open nothing, and the first line of the phone

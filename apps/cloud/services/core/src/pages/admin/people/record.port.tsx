@@ -50,11 +50,11 @@ export const LineWords = (props: {
         {props.lead}
       </span>
       <span class="pl-words" data-port="">
-        <Text weight="medium">
+        <b data-link-alone={props.href ? "" : undefined}>
           <Show when={props.href} fallback={props.name}>
             {(href) => <Text href={href()}>{props.name}</Text>}
           </Show>
-        </Text>
+        </b>
         <Show when={props.meta}>
           <span>{props.meta}</span>
         </Show>

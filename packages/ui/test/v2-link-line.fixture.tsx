@@ -7,6 +7,7 @@ import {
   Check,
   Chip,
   Digest,
+  Dot,
   Empty,
   Facts,
   Field,
@@ -168,18 +169,6 @@ export const linkCases: readonly LinkCase[] = [
       </List>
     ),
   },
-  {
-    id: "inline",
-    name: "Things side by side",
-    line: "alone",
-    view: () => (
-      <Inline>
-        <Text href="#inline">Lea Sommer</Text>
-        <Chip>Admin</Chip>
-        <Button variant="ghost" icon="copy" label="Copy" />
-      </Inline>
-    ),
-  },
   { id: "bar", name: "A bar", line: "alone", view: () => <Bar start={<Text href="#bar">All orders</Text>} /> },
   {
     id: "filter",
@@ -220,13 +209,119 @@ export const linkCases: readonly LinkCase[] = [
     ),
   },
   {
+    id: "fact-strong",
+    name: "A fact in medium weight",
+    line: "alone",
+    view: () =>
+      fact(
+        <Text weight="medium">
+          <Text href="#fact-strong">Lea Sommer</Text>
+        </Text>,
+      ),
+  },
+  {
+    id: "fact-deep",
+    name: "A person and a name in medium weight",
+    line: "alone",
+    view: () =>
+      fact(
+        <Inline>
+          <Avatar name="Lea Sommer" decorative />
+          <Text weight="medium">
+            <Text href="#fact-deep">Lea Sommer</Text>
+          </Text>
+        </Inline>,
+      ),
+  },
+  {
+    id: "inline",
+    name: "Things side by side in a cell",
+    line: "alone",
+    view: () =>
+      table(() => (
+        <Inline>
+          <Text href="#inline">Lea Sommer</Text>
+          <Chip>Admin</Chip>
+          <Button variant="ghost" icon="copy" label="Copy" />
+        </Inline>
+      )),
+  },
+  {
+    id: "row-end",
+    name: "The end of a row",
+    line: "alone",
+    view: () => (
+      <List label="Payments">
+        <Row
+          lines={["Transfer"]}
+          end={
+            <>
+              <Dot status="ok" />
+              <Text href="#row-end">Receipt 12</Text>
+            </>
+          }
+        />
+      </List>
+    ),
+  },
+  {
+    id: "bar-dots",
+    name: "Links parted by dots in a bar",
+    line: "alone",
+    view: () => (
+      <Bar
+        start={
+          <Inline>
+            <Text href="#bar-dots">Orders</Text>
+            <span aria-hidden="true">·</span>
+            <Text href="#bar-dots">Archive</Text>
+          </Inline>
+        }
+      />
+    ),
+  },
+  {
+    id: "foot",
+    name: "The foot of a board",
+    line: "alone",
+    view: () => (
+      <Board
+        label="Empty"
+        tiles={[]}
+        foot={
+          <Inline>
+            <Text href="#foot">Imprint</Text>
+            <span aria-hidden="true">·</span>
+            <Button variant="text">Arrange</Button>
+          </Inline>
+        }
+      >
+        {() => null}
+      </Board>
+    ),
+  },
+  {
     id: "text",
     name: "A text that holds only links",
     line: "alone",
+    view: () =>
+      fact(
+        <Text>
+          <Text href="#text">Orders</Text>, <Text href="#text">Archive</Text>
+        </Text>,
+      ),
+  },
+  {
+    id: "own-alone",
+    name: "An element of the application whose whole value is a link",
+    line: "alone",
     view: () => (
-      <Text>
-        <Text href="#text">Orders</Text>, <Text href="#text">Archive</Text>
-      </Text>
+      <div style={{ padding: "0 16px" }}>
+        <Icon name="link" />{" "}
+        <span data-link-alone="">
+          <Text href="#own-alone">Project page</Text>
+        </span>
+      </div>
     ),
   },
   // in a sentence, or where nobody can tell
@@ -427,6 +522,240 @@ export const linkCases: readonly LinkCase[] = [
         <Text type="meta" muted>
           You find it in your <Text href="#hint">profile</Text>.
         </Text>
+      </>
+    ),
+  },
+  {
+    id: "strong",
+    name: "A link in strong words of a sentence",
+    line: "sentence",
+    view: () => (
+      <Text>
+        Please read the{" "}
+        <Text weight="strong">
+          <Text href="#strong">terms</Text>
+        </Text>{" "}
+        first.
+      </Text>
+    ),
+  },
+  {
+    id: "notice-strong",
+    name: "A notice with a strong link",
+    line: "sentence",
+    view: () => (
+      <Notice tone="warn">
+        Two orders wait for a price.{" "}
+        <Text weight="strong">
+          <Text href="#notice-strong">Open them</Text>
+        </Text>
+      </Notice>
+    ),
+  },
+  {
+    id: "notice-inline",
+    name: "A notice with a link in a line of its own",
+    line: "sentence",
+    view: () => (
+      <Notice tone="warn">
+        Two orders wait for a price.{" "}
+        <Inline>
+          <Text href="#notice-inline">Open them</Text>
+        </Inline>
+      </Notice>
+    ),
+  },
+  {
+    id: "notice-mark",
+    name: "A notice that names a table with its mark",
+    line: "sentence",
+    view: () => (
+      <Notice tone="warn">
+        This view reads from{" "}
+        <Inline>
+          <Mark icon="table" />
+          <Text href="#notice-mark">Orders</Text>
+        </Inline>{" "}
+        only.
+      </Notice>
+    ),
+  },
+  {
+    id: "check-strong",
+    name: "A box to tick with a link in medium weight",
+    line: "sentence",
+    view: () => (
+      <Check
+        checked={false}
+        onChange={() => {}}
+        label={
+          <>
+            I accept the{" "}
+            <Text weight="medium">
+              <Text href="#check-strong">terms</Text>
+            </Text>
+            .
+          </>
+        }
+      />
+    ),
+  },
+  {
+    id: "own-strong",
+    name: "A paragraph of the application",
+    line: "sentence",
+    view: () => (
+      <div style={{ padding: "0 16px" }}>
+        <p>
+          The order of{" "}
+          <Text weight="strong">
+            <Text href="#own-strong">Lea Sommer</Text>
+          </Text>{" "}
+          is late.
+        </p>
+      </div>
+    ),
+  },
+  {
+    id: "inline-before",
+    name: "Quiet words before the link, as things",
+    line: "sentence",
+    view: () => (
+      <Inline>
+        <Text muted>Order by</Text>
+        <Text href="#inline-before">Lea Sommer</Text>
+      </Inline>
+    ),
+  },
+  {
+    id: "inline-after",
+    name: "Quiet words after the link, as things",
+    line: "sentence",
+    view: () => (
+      <Inline>
+        <Text href="#inline-after">Lea Sommer</Text>
+        <Text muted>wrote this note yesterday</Text>
+      </Inline>
+    ),
+  },
+  {
+    id: "inline-span",
+    name: "Words in an element of the application",
+    line: "sentence",
+    view: () =>
+      fact(
+        <Inline>
+          <span>Paid by</span>
+          <Text href="#inline-span">Jon Falk</Text>
+        </Inline>,
+      ),
+  },
+  {
+    id: "fact-person-words",
+    name: "A person, words and a name",
+    line: "sentence",
+    view: () =>
+      fact(
+        <Inline>
+          <Avatar name="Lea Sommer" decorative />
+          <Text muted>Order by</Text>
+          <Text href="#fact-person-words">Lea Sommer</Text>
+        </Inline>,
+      ),
+  },
+  {
+    id: "cell-inline-words",
+    name: "A cell with words as things",
+    line: "sentence",
+    view: () =>
+      table(() => (
+        <Inline>
+          <Text muted>Sent to</Text>
+          <Text href="#cell-inline-words">Lea Sommer</Text>
+        </Inline>
+      )),
+  },
+  {
+    id: "bar-words",
+    name: "A bar with words",
+    line: "sentence",
+    view: () => (
+      <Bar
+        start={
+          <>
+            <Text>3 orders by</Text>
+            <Text href="#bar-words">Lea Sommer</Text>
+          </>
+        }
+      />
+    ),
+  },
+  {
+    id: "bar-end-words",
+    name: "The end of a bar with words",
+    line: "sentence",
+    view: () => (
+      <Bar
+        start={<Text>Orders</Text>}
+        end={
+          <>
+            <Text muted>checked by</Text>
+            <Text href="#bar-end-words">Lea Sommer</Text>
+          </>
+        }
+      />
+    ),
+  },
+  {
+    id: "row-end-words",
+    name: "The end of a row with words",
+    line: "sentence",
+    view: () => (
+      <List label="Notes">
+        <Row
+          lines={["Harbour"]}
+          end={
+            <>
+              <Text muted>written by</Text>
+              <Text href="#row-end-words">Lea Sommer</Text>
+            </>
+          }
+        />
+      </List>
+    ),
+  },
+  {
+    id: "filter-words",
+    name: "The shortcut of a filter bar with words",
+    line: "sentence",
+    view: () => (
+      <FilterBar
+        query={query}
+        state={query.parse("").state}
+        history="manual"
+        onChange={() => {}}
+        quick={
+          <>
+            <Text muted>3 orders by</Text>
+            <Text href="#filter-words">Lea Sommer</Text>
+          </>
+        }
+      />
+    ),
+  },
+  {
+    id: "column-strong",
+    name: "A text or a line in a column, where nobody can tell",
+    line: "sentence",
+    view: () => (
+      <>
+        <Text>
+          <Text href="#column-strong">Orders</Text>, <Text href="#column-strong">Archive</Text>
+        </Text>
+        <Inline>
+          <Text href="#column-strong">Lea Sommer</Text>
+          <Chip>Admin</Chip>
+        </Inline>
       </>
     ),
   },

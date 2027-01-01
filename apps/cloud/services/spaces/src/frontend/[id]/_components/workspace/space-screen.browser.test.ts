@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { hoverInPlace, launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, layoutProblems, narrow, phone, wide } from "../../../../../test/v2-screen-browser";
 import { spaceOpener } from "./space-screen.browser-open";
 import { fixtureWormholes, spaceScreenProps } from "./space-screen.fixture";
@@ -1086,6 +1086,13 @@ describe("a Space on v2", () => {
       expect(when).not.toContain("2026");
       expect(when).not.toContain("·");
       expect(await facts.nth(1).locator(".it-ft").textContent()).toBe("Kim Example +1");
+      // a link that is the whole fact has its line under the pointer, not at rest
+      const link = facts.getByRole("link", { name: "https://example.org/flyer" });
+      const line = () => link.evaluate((element) => getComputedStyle(element).textDecorationLine);
+      await tab.mouse.move(0, 0);
+      expect(await line()).toBe("none");
+      await hoverInPlace(link);
+      expect(await line()).toBe("underline");
       expect(await facts.locator("dt").allTextContents()).not.toContain("Estimate");
       await detail.locator('.it-sec[aria-label="History"]').waitFor();
       await detail.locator('.it-sec[aria-label="More about this event"]').waitFor();

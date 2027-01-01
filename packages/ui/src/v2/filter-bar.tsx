@@ -1129,7 +1129,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
         <div class="k2-fbar-tail" data-slot="end" ref={watchTail}>
           <Show when={search() === undefined && props.variant !== "toolbar" && quick()}>
             {(chip) => (
-              <span class="k2-fbar-quick" data-link-alone={linkAlone(chip(), "things")}>
+              <span class="k2-fbar-quick" data-link-alone={linkAlone(chip())}>
                 {chip()}
               </span>
             )}
@@ -1242,7 +1242,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
               </span>
             </Show>
             <Show when={search() !== undefined && quick()}>
-              <span class="k2-fbar-shortcut" data-link-alone={linkAlone(quick(), "things")}>
+              <span class="k2-fbar-shortcut" data-link-alone={linkAlone(quick())}>
                 {quick()}
               </span>
             </Show>
@@ -1281,7 +1281,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
             </Show>
           </span>
           <Show when={quick()}>
-            <span class="k2-fbar-shortcut" data-link-alone={linkAlone(quick(), "things")}>
+            <span class="k2-fbar-shortcut" data-link-alone={linkAlone(quick())}>
               {quick()}
             </span>
           </Show>

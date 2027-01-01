@@ -15,7 +15,6 @@ import {
   Failed,
   FilterBar,
   Illustration,
-  Inline,
   Notice,
   Pane,
   Progress,
@@ -562,11 +561,11 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
               <h2>{t().lastCall}</h2>
               <Show when={code.lastRun} fallback={<p>{t().noRuns}</p>}>
                 {(last) => (
-                  <Inline>
+                  <div data-link-alone="">
                     <Text href={codeAreaHref({ ...query, sec: "code", tab: "runs" })}>
                       {when(last().at)} · {t().runState({ s: last().state })}
                     </Text>
-                  </Inline>
+                  </div>
                 )}
               </Show>
             </div>

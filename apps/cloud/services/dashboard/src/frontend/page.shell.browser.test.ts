@@ -560,6 +560,7 @@ describe("the start page in the Cloud shell", () => {
             // under the pointer an item turns link blue and underlined, and keeps its box
             const item = foot.getByRole("link", { name: "Datenschutz" });
             await settled(tab);
+            expect(await item.evaluate((element) => getComputedStyle(element).textDecorationLine)).toBe("none");
             const before = await item.boundingBox();
             await hoverInPlace(item);
             await settled(tab);

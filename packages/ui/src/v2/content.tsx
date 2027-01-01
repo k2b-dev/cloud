@@ -107,7 +107,7 @@ export type TextProps = {
   /**
    * The words lead to this page and keep the ink of the text (blue is only the main action). In a sentence they are
    * underlined. A link that stands alone, such as a fact or a name in a head, shows its line under the pointer and
-   * with the focus. The place decides, never the application.
+   * with the focus. The place decides; only an element of the application says it itself (`data-link-alone`).
    */
   href?: string;
   onNavigate?: OnNavigate;
@@ -162,7 +162,7 @@ export const Text = (props: TextProps) => {
       data-mono={props.mono ? "" : undefined}
       data-icon={icon ? "" : undefined}
       data-wide-only={props.wideOnly ? "" : undefined}
-      data-link-alone={linkAlone(words())}
+      data-links={linkAlone(words())}
     >
       {content()}
     </Dynamic>
@@ -320,7 +320,7 @@ export const Inline = (props: InlineProps) => {
       data-flow={props.flow}
       data-wrap={props.wrap || props.flow ? "" : undefined}
       data-loose={props.loose ? "" : undefined}
-      data-link-alone={linkAlone(content(), "things")}
+      data-links={linkAlone(content())}
     >
       {content()}
     </div>
@@ -1586,7 +1586,7 @@ export const Row = (incoming: RowProps) => {
         </span>
       </Show>
       <Show when={end() !== undefined || props.action}>
-        <span class="k2-row-end" data-link-alone={linkAlone(end(), "things")}>
+        <span class="k2-row-end" data-link-alone={linkAlone(end())}>
           {/* the deed is named by its words and then the row's title, so rows with the same deed are told apart */}
           <Show when={props.action}>{(action) => <ActionButton action={action()} about={titleId()} />}</Show>
           {end()}

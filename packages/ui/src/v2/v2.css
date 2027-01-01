@@ -599,10 +599,11 @@
   white-space: nowrap;
 }
 /* One rule for every link (look.md, "Content links"). A link has a line, because in a sentence nothing else shows it. A
-   link that stands alone gives it up where a pointer can bring it back: `data-link-alone` is set by the part that holds
-   the place (link-alone.ts), and a link that leads with its mark (a shortcut to a place) is a thing to press. Touch
-   screens and forced colours keep the line, and so does a link whose page is loading. A decoration takes no room, so
-   nothing moves. */
+   link that stands alone gives it up where a pointer can bring it back. `data-link-alone` is set by the part that holds
+   the place (link-alone.ts), or by an application on an element of its own whose whole value is a link. A `Text` or an
+   `Inline` in that place passes it on when it holds links and no words (`data-links`), two deep. A link that leads with
+   its mark (a shortcut to a place) is a thing to press. Touch screens and forced colours keep the line, and so does a
+   link whose page is loading. A decoration takes no room, so nothing moves. */
 .k2-ui .k2-link {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--k2-app-text) 60%, var(--k2-surface));
@@ -618,7 +619,8 @@
 }
 @media (hover: hover) and (pointer: fine) {
   @media (forced-colors: none) {
-    .k2-ui [data-link-alone] > .k2-link:not(:hover):not(:focus-visible):not([data-nav-loading]),
+    .k2-ui :is([data-link-alone], [data-link-alone] > [data-links], [data-link-alone] > [data-links] > [data-links])
+      > .k2-link:not(:hover):not(:focus-visible):not([data-nav-loading]),
     .k2-ui .k2-link:has(> .k2-mk:first-child):not(:hover):not(:focus-visible):not([data-nav-loading]) {
       text-decoration-line: none;
     }

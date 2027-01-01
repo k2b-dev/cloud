@@ -1,7 +1,7 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { type Action, Button, Menu, type MenuEntry, type MenuItem, useToast } from "@k2b/ui/v2";
+import { type Action, Button, Menu, type MenuEntry, type MenuItem, Text, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { z } from "zod";
 import { openPanel } from "../../../browser/panel";
@@ -620,7 +620,7 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
             {(run) => (
               <span class="cp-wide">
                 {" · "}
-                <a href={withQuery(props.data.href, { tab: "runs", run: run().id })}>{run().word}</a>
+                <Text href={withQuery(props.data.href, { tab: "runs", run: run().id })}>{run().word}</Text>
               </span>
             )}
           </Show>
@@ -649,10 +649,10 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
             <dt>{v().factFailures}</dt>
             <Show when={failures().latest} fallback={<dd>{v().failuresNone}</dd>}>
               {(latest) => (
-                <dd data-tone="bad">
-                  <a class="cp-link" href={withQuery(props.data.href, { tab: "runs", run: latest().id })}>
+                <dd data-tone="bad" data-link-alone="">
+                  <Text weight="medium" href={withQuery(props.data.href, { tab: "runs", run: latest().id })}>
                     {v().failuresLatest({ count: failures().count, when: when(latest().createdAt) })}
-                  </a>
+                  </Text>
                 </dd>
               )}
             </Show>

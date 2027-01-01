@@ -1724,7 +1724,7 @@ export const Bar = (props: BarProps) => {
   return (
     <div ref={bar} class="k2-bar" data-k2-part="Bar">
       <Show when={start() !== undefined}>
-        <div class="k2-bar-start" data-link-alone={linkAlone(start(), "things")}>
+        <div class="k2-bar-start" data-link-alone={linkAlone(start())}>
           {start()}
         </div>
       </Show>
@@ -1739,7 +1739,7 @@ export const Bar = (props: BarProps) => {
           and the bar's own "…" come with the server's page, hidden while nothing folds, so the page's script shows
           them before the first paint where the bar folds (fold-prepaint.ts). */}
       <Show when={folds()}>
-        <div ref={ends} class="k2-bar-end" data-link-alone={linkAlone(end(), "things")} hidden={!hasEnd() && folded().length === 0}>
+        <div ref={ends} class="k2-bar-end" data-link-alone={linkAlone(end())} hidden={!hasEnd() && folded().length === 0}>
           {end()}
           <Show when={closes() === 0}>{own()}</Show>
         </div>
