@@ -16,7 +16,10 @@ type Input = {
 export const pageStylesheets = (input: Input) => {
   const sheet = (path: string, version: string | undefined) => ({ path, href: versionedPublicHref(path, version) });
   return {
-    /** A first visit links it too: whether the first frame has the fonts decides which one the page keeps. */
+    /**
+     * A first visit links it too, before its small styles: it names the faces and sets the font variables, and whether
+     * the first frame has the fonts decides which one the page keeps.
+     */
     fonts: sheet("/public/fonts.css", input.sharedVersion),
     /** What a first visit gets later, in one step (`first-styles.ts`). */
     rest: [

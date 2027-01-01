@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { createComponent, Dynamic } from "solid-js/web";
@@ -25,13 +26,14 @@ type Shift = PerformanceEntry & { value: number; hadRecentInput: boolean; source
 declare global {
   interface Window {
     changedLook?: () => string[];
-    looks: Set<string>;
+    looks?: Set<string>;
     shifts: string[];
     /** What the script of the page found when it started. */
     probe?: { color: string; small: number };
   }
 }
 
+const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
 const RELEASE = "sha-0123456789ab";
 const app = defineApp({
   id: "first-probe",
@@ -46,6 +48,7 @@ const app = defineApp({
 const appStyles = `
   @property --probe-size { syntax: "<length>"; inherits: false; initial-value: 7px }
   :root { --probe-ink: rgb(1 2 3) }
+  .k2b-ui { word-spacing: 1px }
   html.dark { --probe-ink: rgb(200 210 220) }
   @layer utilities { .probe-layered { color: rgb(255 0 0) } .probe-size { padding: var(--probe-size) } }
   .probe-layered { color: var(--probe-ink) }
@@ -97,7 +100,10 @@ beforeAll(async () => {
   const entry = resolve(root, "app.css");
   writeFileSync(entry, appStyles);
   sheets = {
-    "/public/fonts.css": "",
+    // As Core serves it, and it sets something that a later sheet sets again.
+    "/public/fonts.css": `${readFileSync(resolve(uiDist, "onest.css"), "utf8")
+      .replaceAll("./fonts/", "/public/fonts/")
+      .replace(/font-display:\s*swap/g, "font-display:optional")}.k2b-ui{word-spacing:3px;text-indent:1px}`,
     "/public/tabler-icons.css": iconSheet(),
     ...(await cloudShellSheets({ id: "first-probe", css: entry }, import.meta.dir)),
   };
@@ -119,7 +125,13 @@ beforeAll(async () => {
       }
       if (pathname.endsWith("/probe.js")) return new Response(SCRIPT, { headers: { "Content-Type": "text/javascript" } });
       if (pathname.startsWith("/icon-font/"))
-        return new Response(readFileSync(iconFontFile(pathname)), { headers: { "Content-Type": "font/woff2" } });
+        return new Response(readFileSync(iconFontFile(pathname)), {
+          headers: { "Content-Type": "font/woff2", "Cache-Control": "public, max-age=31536000, immutable" },
+        });
+      if (pathname.startsWith("/public/fonts/"))
+        return new Response(readFileSync(resolve(uiDist, "fonts", pathname.slice("/public/fonts/".length))), {
+          headers: { "Content-Type": "font/woff2", "Cache-Control": "public, max-age=31536000, immutable" },
+        });
       const css = sheets[pathname];
       if (css !== undefined)
         return (
@@ -206,7 +218,6 @@ for (const width of [390, 1440])
           return undefined;
         };
         await page.addInitScript(() => {
-          window.looks = new Set();
           window.shifts = [];
           try {
             new PerformanceObserver((list) => {
@@ -219,12 +230,18 @@ for (const width of [390, 1440])
             // WebKit does not measure shifts; the boxes of the elements are compared in both.
           }
           const draw = () => {
-            const button = document.querySelector(".btn-primary");
-            const mark = document.querySelector(".probe-quote");
-            if (button && mark) {
+            if (window.looks) {
+              const button = document.querySelector(".btn-primary")!;
               const icon = getComputedStyle(document.querySelector(".ti-star")!, "::before");
+              // The complete sheets bring font faces of their own. Until their files are read, a browser draws no icon and
+              // can set the text in another font.
               window.looks.add(
-                [getComputedStyle(button).backgroundColor, getComputedStyle(mark, "::before").color, icon.fontFamily, icon.content].join(),
+                JSON.stringify({
+                  button: getComputedStyle(button).backgroundColor,
+                  textWidth: button.getBoundingClientRect().width,
+                  quote: getComputedStyle(document.querySelector(".probe-quote")!, "::before").color,
+                  icon: document.fonts.check(`16px ${icon.fontFamily}`, icon.content.replaceAll('"', "")),
+                }),
               );
             }
             requestAnimationFrame(draw);
@@ -244,13 +261,17 @@ for (const width of [390, 1440])
           colorScheme === "dark" ? "rgb(200, 210, 220)" : "rgb(1, 2, 3)",
         );
 
+        await page.evaluate(() => {
+          window.looks = new Set();
+        });
         gate.resolve();
         await started(page);
         await settled(page);
         expect(await changed(page)).toEqual([]);
         // The scripts started with every complete sheet, also with a rule that no class of the page needed.
         expect(await page.evaluate(() => window.probe)).toEqual({ color: "rgb(11, 22, 33)", small: 0 });
-        expect(await page.evaluate(() => [...window.looks])).toHaveLength(1);
+        const looks = await page.evaluate(() => [...window.looks!].map((look) => JSON.parse(look)));
+        expect(looks).toEqual([{ ...looks[0], icon: true }]);
         expect(await page.evaluate(() => window.shifts)).toEqual([]);
         expect(errors).toEqual([]);
       }));

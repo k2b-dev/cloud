@@ -47,6 +47,11 @@ test("holds the scripts of the page back until the complete styles are there", (
   expect(page.styles.match(/<\/script/g)).toHaveLength(1);
 });
 
+test("does not read the data of the islands, and never skips an element", () => {
+  expect(smallStyles(`<body class="a"><solid-island><!--{"html":"class=\\"b&nbsp;c\\""}--><p>`)).toBe(".a{color:red}body{margin:0}");
+  expect(smallStyles(`<body><p title="<!--"><p class="b"><p title="-->">`)).toBe(".b{color:blue}body{margin:0}");
+});
+
 test("gives up for a page whose classes or whose scripts it cannot read", () => {
   expect(parts(`<body class="a&nbsp;b">`)).toBeUndefined();
   expect(parts(`<body class="a">`, `<script src="/own.js"></script>`)).toBeUndefined();

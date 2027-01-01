@@ -206,9 +206,11 @@ const unpack = (packed: string, size: number, complete: string, unzip: typeof in
 };
 
 /**
- * Loads the complete sheets and the scripts side by side. Once every sheet is there, all of them count from the same
- * moment, the small styles go, and only then the scripts start. A sheet that fails is asked for again, for as long as it
- * takes: until then the page stays as it is, readable, with working links and forms.
+ * Loads the complete sheets and the scripts side by side. Once every sheet has arrived, their links go before the small
+ * styles, where they change nothing, whatever the order in which the browser reads them: the small styles hold every rule
+ * that matches this page, and they still come last. When the last sheet counts, the small styles go, and only then the
+ * scripts start. A sheet that fails is asked for again, for as long as it takes: until then the page stays as it is,
+ * readable, with working links and forms.
  */
 const complete = (addresses: string[], cookie: string) => {
   const small = document.querySelector("style[data-cloud-first-styles]");
@@ -221,60 +223,89 @@ const complete = (addresses: string[], cookie: string) => {
     starter.replaceWith(script);
   };
   if (!small) return start();
-  const waiting = new Set<HTMLLinkElement>();
-  const links: HTMLLinkElement[] = [];
-  const settle = () => {
-    if (waiting.size > 0) return;
-    for (const link of links) {
-      // The list of the sheet counts at once in every browser. The attribute follows it, so that the head is the one of
-      // every other page; should a browser load the sheet again for that, the small styles stay until it is there.
-      if (link.media) {
-        if (link.sheet) link.sheet.media.mediaText = "all";
-        link.removeAttribute("media");
+  const link = (rel: string, href: string) => {
+    const element = document.createElement("link");
+    element.rel = rel;
+    element.href = href;
+    return element;
+  };
+  // No link to a sheet before it has arrived: WebKit may hold back the first picture for one.
+  const arrive = (href: string) =>
+    new Promise<HTMLLinkElement>((resolve) => {
+      const preload = link("preload", href);
+      preload.as = "style";
+      preload.onload = preload.onerror = () => resolve(preload);
+      document.head.append(preload);
+    });
+  const apply = (href: string, place: Comment) =>
+    new Promise<void>((resolve) => {
+      let wait = 1000;
+      const ask = () => {
+        const sheet = link("stylesheet", href);
+        sheet.onload = () => resolve();
+        sheet.onerror = () => {
+          const again = () => {
+            clearTimeout(timer);
+            removeEventListener("online", again);
+            sheet.remove();
+            ask();
+          };
+          const timer = setTimeout(again, wait);
+          wait = Math.min(wait * 2, 30_000);
+          addEventListener("online", again);
+        };
+        place.before(sheet);
+      };
+      ask();
+    });
+  // A browser makes its font faces anew when a sheet with faces comes or goes, and for a moment the page would have no
+  // icons, or its text another font. Faces that a script added stay, so the files that are here already stand in.
+  const keepFonts = () => {
+    const here = new Set(performance.getEntriesByType("resource").map(({ name }) => name));
+    const faces: Promise<unknown>[] = [];
+    for (const sheet of document.styleSheets) {
+      let rules: CSSRuleList;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue; // A sheet of another origin cannot be read.
       }
-      if (!link.sheet || link.sheet.media.mediaText === "not all") waiting.add(link);
+      for (const rule of rules) {
+        if (!(rule instanceof CSSFontFaceRule)) continue;
+        const value = (name: string, otherwise = "normal") => rule.style.getPropertyValue(name) || otherwise;
+        const path = /url\(["']?([^"')]+)/.exec(value("src"))?.[1];
+        if (!path || rule.style.getPropertyValue("size-adjust")) continue;
+        const { href } = new URL(path, sheet.href ?? document.baseURI);
+        if (!here.has(href)) continue;
+        const face = new FontFace(value("font-family").replace(/^["']|["']$/g, ""), `url("${href}")`, {
+          weight: value("font-weight"),
+          style: value("font-style"),
+          stretch: value("font-stretch"),
+          unicodeRange: value("unicode-range", "U+0-10FFFF"),
+        });
+        faces.push(
+          face.load().then(
+            () => document.fonts.add(face),
+            () => undefined,
+          ),
+        );
+      }
     }
-    if (waiting.size > 0) return;
-    for (const link of links) link.onload = link.onerror = null;
-    small.remove();
+    return Promise.all(faces);
+  };
+  void (async () => {
+    const preloads = await Promise.all(addresses.map(arrive));
+    await keepFonts();
+    const places = addresses.map(() => document.createComment(""));
+    small.before(...places);
+    await Promise.all(addresses.map((href, index) => apply(href, places[index]!)));
+    for (const node of [...places, ...preloads, small]) node.remove();
     document.cookie = cookie + (location.protocol === "https:" ? "; Secure" : "");
     start();
-  };
-  const load = (index: number, wait: number) => {
-    const link = document.createElement("link");
-    link.rel = "stylesheet";
-    link.media = "not all";
-    link.fetchPriority = "high";
-    link.href = addresses[index]!;
-    link.onload = () => {
-      waiting.delete(link);
-      settle();
-    };
-    link.onerror = () => {
-      const again = () => {
-        clearTimeout(timer);
-        removeEventListener("online", again);
-        waiting.delete(link);
-        load(index, Math.min(wait * 2, 30_000));
-      };
-      const timer = setTimeout(again, wait);
-      addEventListener("online", again);
-    };
-    waiting.add(link);
-    const old = links[index];
-    links[index] = link;
-    if (old) old.replaceWith(link);
-    else (links[index - 1] ?? document.querySelector('link[rel="stylesheet"]')!).after(link);
-  };
-  addresses.forEach((_, index) => load(index, 1000));
+  })();
   const files = new Set(starter.dataset.ssrPreload?.split(" "));
   for (const island of document.querySelectorAll<HTMLElement>("solid-island,solid-client")) files.add(`${island.dataset.id}.js`);
-  for (const file of files) {
-    const link = document.createElement("link");
-    link.rel = "modulepreload";
-    link.href = `${starter.dataset.ssrAssets}/${file}`;
-    document.head.append(link);
-  }
+  for (const file of files) document.head.append(link("modulepreload", `${starter.dataset.ssrAssets}/${file}`));
 };
 
 const LOADER = '<script type="module" data-ssr-assets=';
@@ -293,9 +324,11 @@ export const firstVisitParts = (input: {
   release: string;
 }): { styles: string; scripts: string } | undefined => {
   if (!input.scripts.includes(LOADER)) return undefined;
-  const classes = pageClasses(input.html);
+  // The data of the islands stands in comments without `<` and `>` and can be most of a page. Nothing of it is drawn.
+  const html = input.html.replace(/<!--[^<>]*-->/g, "");
+  const classes = pageClasses(html);
   if (!classes) return undefined;
-  const css = rulesForPage(input.sheets, classes, input.html);
+  const css = rulesForPage(input.sheets, classes, html);
   // Packed on its own, also in a page that is not compressed because it holds messages of other people.
   const packed = deflateRawSync(css).toString("base64");
   const links = stylesheetLinks(input.addresses.map((href) => ({ href })));

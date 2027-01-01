@@ -684,7 +684,7 @@ export const defineApp = <
       // shared stylesheet follows the app's own: an app sheet compiles without
       // Cloud's theme, so its `grid-cols-1` would otherwise cancel the shared
       // `md:grid-cols-2` (define-app.css-order.browser.test.ts).
-      const page = (styles: { first: string; links: string }, scripts: string) => `<!DOCTYPE html>
+      const page = (styles: string, scripts: string) => `<!DOCTYPE html>
 <html lang="${normalizeLocale(lang)}" class="${resolved ?? "light"}"${fixed ? " data-theme-fixed" : ""}${head.html}>
   <head><meta charset="UTF-8"><meta name="viewport" content="${head.viewport}">
     <meta name="view-transition" content="same-origin">
@@ -692,10 +692,10 @@ export const defineApp = <
     <meta name="description" content="${escapeHtml(description ?? "Cloud workspace")}">
     ${head.app}
     <link rel="icon" href="${appFaviconHref(opts.id, faviconVersion)}">
-    <style data-cloud-css-layers>@layer properties, theme, base, components, utilities;</style>${styles.first}
+    <style data-cloud-css-layers>@layer properties, theme, base, components, utilities;</style>
     ${fontPreloadLinks(body)}
     ${FONT_FALLBACK_HEAD}
-    ${styles.links}${head.styles}
+    ${styles}${head.styles}
     <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>${appUi === "v2" ? `<script>${foldScript}</script>` : ""}${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}
   </head>
   <body class="k2b-ui${pageScopeClass(sheets)}${accentStyle ? " app-accent-scope" : ""}"${accentStyle ? ` style="${escapeHtml(accentStyle)}"` : ""}${appPrimary === "ai" ? ' data-k2b-primary="ai"' : ""} data-k2b-app-workspace-controller="global">
@@ -710,12 +710,12 @@ export const defineApp = <
         visit,
         release: sharedVersion,
         links: rest,
-        html: () => page({ first: "", links: "" }, scripts),
+        html: () => page("", scripts),
         scripts,
       });
       return first
-        ? page({ first: first.styles, links: stylesheetLinks([fonts]) }, first.scripts)
-        : page({ first: "", links: pageStylesheetLinks(sheetInput) }, scripts);
+        ? page(`${stylesheetLinks([fonts])}\n    ${first.styles}`, first.scripts)
+        : page(pageStylesheetLinks(sheetInput), scripts);
     },
   });
 
