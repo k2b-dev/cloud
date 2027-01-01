@@ -11,6 +11,7 @@ import { pageViewLevel } from "../contracts/capability-view-level";
 import {
   type AuthContext,
   auth,
+  contentDisposition,
   err,
   fail,
   getLocale,
@@ -2129,7 +2130,7 @@ export const aiRoutes = (() => {
         if (!path) return fileNotFound(c);
         const stored = await aiFileStore.read({ conversationId: conversation.id, path });
         if (!stored) return fileNotFound(c);
-        const filename = path.slice(path.lastIndexOf("/") + 1).replaceAll('"', "");
+        const filename = path.slice(path.lastIndexOf("/") + 1);
         // The chat reads a view with its references named for this reader; the stored file and a download stay as written.
         const bytes =
           query.view === "1" && isAiViewFile({ path, origin: stored.origin })
@@ -2137,7 +2138,7 @@ export const aiRoutes = (() => {
             : stored.bytes;
         return c.body(bytes as unknown as ArrayBuffer, 200, {
           "Content-Type": stored.mediaType || "application/octet-stream",
-          "Content-Disposition": `attachment; filename="${filename}"`,
+          "Content-Disposition": contentDisposition(filename, "attachment"),
           "Content-Length": String(bytes.byteLength),
           "X-Cloud-Ai-File-Origin": stored.origin,
           "Cache-Control": "private, no-store",

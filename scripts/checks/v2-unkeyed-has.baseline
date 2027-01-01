@@ -20,6 +20,7 @@
 ":focus-visible:where(:not(solid-island):not(solid-client))"
 ":focus-visible:where(:not(solid-island):not(solid-client))"
 ":focus-visible:where(:not(solid-island):not(solid-client))"
+":focus-visible:where(:not(solid-island):not(solid-client))" # a row shows its second and its third line in full while it holds the focus; each line stands in a selector of its own, which costs less than one list for both (#6986)
 ">.k2-scroll>:is(.k2-table-scroll[data-virtual],.k2-table-scroll[data-grid])"
 ">.k2-scroll>:where(solid-island,solid-client)>:is(.k2-table-scroll[data-virtual],.k2-table-scroll[data-grid])"
 ">:is(.k2-dot,.k2-ni-running)"

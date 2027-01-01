@@ -68,7 +68,7 @@ Use the closest recipe for a draft. Replace sample transport with the typed clie
 - The server MUST render the first picture: every table, list, record, and figure that the page shows when it opens.
 - The first paint MUST NOT show a loading state. The browser MUST NOT start the first load.
 - Three first loads in the browser MAY remain, each with a `client-only: <reason>` comment: data that exists only in the browser, a slow optional source, and a component that mounts on an interaction.
-- A page MUST use a layout from `@k2b/cloud/ssr`: `Layout` for a page with Cloud navigation, also an anonymous one, `AdminLayout` for administration, `MinimalLayout` for a surface that the application owns, `PanelLayout` for a panel, `PwaLayout` only for the `/pwa/` shell of Cloud. A page built with `@k2b/ui/v2` MUST set `ui="v2"` on the other four layouts.
+- A page MUST use a layout from `@k2b/cloud/ssr`: `Layout` for a page with Cloud navigation, also an anonymous one, `AdminLayout` for administration, `MinimalLayout` for a surface that the application owns, `PanelLayout` for a panel, `PwaLayout` only for the `/pwa/` shell of Cloud. A page built with `@k2b/ui/v2` MUST set `ui="v2"` on the other four layouts. It MUST go on behind a floating bar, such as the `UnsavedBar`, to the bottom edge of its column. The library does this and keeps the field in use above the bar, so the page MUST NOT add a padding or a strip for it.
 - A `Layout` page MUST pass its title as a breadcrumb array. `AdminLayout` takes a string title. `MinimalLayout` takes no title.
 - Use `PageTrail` from `@k2b/cloud/ssr/islands` only where the hierarchy matters. A page whose place the navigation shows gets no header. The host shows `Pane.back` on phones. Follow `k2b-ui/references/rules.md` for detail navigation.
 - An anonymous page MUST use its own page prefix, not `/public/<id>`. A moved path MUST redirect with its parameters.
@@ -104,7 +104,7 @@ Use the closest recipe for a draft. Replace sample transport with the typed clie
 - A long v1 feed that loads at either end MUST use `VirtualFeed` with its load callbacks.
 - A list without paging and windowing MAY exist only when configuration bounds its size.
 - Follow `k2b-ui/references/list-queries.md` for `defineListQuery`, counts, grouping, layout and sorting. The service applies them (`cloud-dev`, section 6).
-- Put `Pending` before the list in the scrolling pane. Pass one item per kind and omit unknown counts. An empty array removes the section.
+- Put `Pending` and notices in `Pane above`, before the search of the list. The skill `k2b-ui` holds the order in `references/list-queries.md`, under "Search above a list or table". Pass one `Pending` item per kind and omit unknown counts. An empty array removes the section.
 - Follow `k2b-ui/references/rules.md` for state presentation and `k2b-ui/references/data.md` for state transitions.
 
 ### Mutations

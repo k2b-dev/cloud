@@ -1,4 +1,5 @@
 import { measureBar, measureSteps, measureTabs, settleTabs } from "./fold-measure";
+import { measureRowDeeds } from "./row-deed";
 
 /**
  * The page's script before its first paint (`foldScript`, once in the page's head; each `Workspace` calls it after its
@@ -8,7 +9,7 @@ import { measureBar, measureSteps, measureTabs, settleTabs } from "./fold-measur
  */
 
 /**
- * Before the first paint, every head in `scope` that comes alive (a `Bar` with an end, a record's own head) folds as
+ * Before the first paint, every head in `scope` that comes alive (a `Bar` with an end or tabs, a record's own head) folds as
  * the live page will (bar-fold.ts), and every row of tabs in it shows as it will (`Tabs`). A head comes alive inside an island (`solid-island`, `solid-client`) or
  * on a page that hydrates whole (Solid's hydration script, `_$HY`); a head of a page without scripts of its own is left
  * as it is, since nothing would ever open its "…". It sets attributes, the quiet toolbar's least and the counts of
@@ -22,8 +23,37 @@ export function prepaint(
   tabs: typeof measureTabs,
   settle: typeof settleTabs,
   steps: typeof measureSteps,
+  deeds: typeof measureRowDeeds,
 ): void {
   if (!scope) return;
+  // the height of a list's search, under which its column heads stand while the search stays (filter-hold.ts)
+  for (const box of scope.querySelectorAll<HTMLElement>(".k2-filters"))
+    box.parentElement?.style.setProperty("--k2-filters-h", `${box.getBoundingClientRect().height}px`);
+  // the height of what an app draws above the rows of its list, under which the heads of groups stand (virtual-list.tsx)
+  for (const head of scope.querySelectorAll<HTMLElement>(".k2-virtual-head + .k2-virtual"))
+    head.style.setProperty("--k2-virtual-head", `${head.previousElementSibling?.getBoundingClientRect().height ?? 0}px`);
+  // A row's deed goes below its text where the name would get too little room (row-deed.ts), and until the row comes
+  // alive a new width places it again. All rows are measured together.
+  const acts = [...scope.querySelectorAll<HTMLElement>(".k2-row[data-action]:not([data-lines='1']):is([data-time], [data-beside])")].filter(
+    (row) => !("k2Alive" in row),
+  );
+  const placeDeeds = (some: HTMLElement[]) => deeds(some.filter((row) => row.isConnected && !("k2Alive" in row)));
+  placeDeeds(acts);
+  if (acts.length > 0 && typeof ResizeObserver === "function") {
+    const watch = new ResizeObserver((changes) => {
+      const changed: HTMLElement[] = [];
+      for (const { target } of changes) {
+        if (!(target instanceof HTMLElement)) continue;
+        if ("k2Alive" in target || !target.isConnected) watch.unobserve(target);
+        else changed.push(target);
+      }
+      if (changed.length > 0) requestAnimationFrame(() => placeDeeds(changed));
+    });
+    for (const row of acts) watch.observe(row);
+    // A late font makes the amount and the deed wider without changing the row's size. In the next frame, as above: the
+    // fonts may be ready while a resize is delivered.
+    document.fonts?.ready.then(() => requestAnimationFrame(() => placeDeeds(acts)));
+  }
   // A way of steps (`Steps`) runs across where its words fit and down where they do not, as the live way does once it
   // comes alive (`k2Alive`, components.tsx). Until then a new width or a late font folds it again, also on a page that
   // never comes alive, since a way that runs down needs no script.
@@ -154,6 +184,8 @@ export function prepaint(
     row.toggleAttribute("data-k2-fitted", found.fitted !== false);
   };
   const rows = (root: Element) => root.querySelectorAll<HTMLElement>(".k2-tabs-nav > .k2-tabs");
+  // a bar the live page measures: one with an end, or with tabs in its start (`Bar`, layout.tsx)
+  const folds = (bar: Element) => bar.querySelector(":scope > .k2-bar-end, :scope > .k2-bar-start .k2-tabs-nav") !== null;
   // `again`: a bar this script measured before folds anew (a late font, a new width)
   const run = (again: boolean) => {
     // A wide split already draws table rows before its resize observer takes over.
@@ -163,7 +195,7 @@ export function prepaint(
     // the tabs first: a row that already hides what has no room gives the bar the width it will have
     for (const row of rows(scope)) if (asleep(row.parentElement ?? row)) showTabs(row);
     for (const bar of scope.querySelectorAll<HTMLElement>(`.k2-bar[data-k2-part="Bar"]${again ? "" : ":not([data-k2-fitted])"}`)) {
-      if (!asleep(bar) || !bar.querySelector(":scope > .k2-bar-end")) continue;
+      if (!asleep(bar) || !folds(bar)) continue;
       // as the live page settles: the bar folds with its "Mehr" as wide as it stands, its tabs then take the room it
       // leaves, and where that changes "Mehr" the bar folds once more
       let more = moreOf(bar);
@@ -182,11 +214,11 @@ export function prepaint(
   // that hydrates finds it as it will keep it. Each head on its own: a head in an island of its own may come alive long
   // after another. The script lets go of the window's fonts and the workspace's size once every head is alive, or once
   // the workspace has left the page (an island's error fallback took its place).
-  // the heads this script folds: bars with an end, tabs and records' own heads (the end of a pane's foot or a status row
+  // the heads this script folds: bars with an end or tabs, tabs and records' own heads (the end of a pane's foot or a status row
   // is no head)
   const heads = () =>
     [
-      ...[...scope.querySelectorAll('.k2-bar[data-k2-part="Bar"]')].filter((bar) => bar.querySelector(":scope > .k2-bar-end")),
+      ...[...scope.querySelectorAll('.k2-bar[data-k2-part="Bar"]')].filter(folds),
       ...[...rows(scope)].map((row) => row.parentElement ?? row),
       ...records(scope),
     ]
@@ -253,4 +285,4 @@ export function prepaint(
  * of their module (fold-prepaint.test.ts).
  * @example `<head><script>${foldScript}</script>…`
  */
-export const foldScript = `self.k2Fold=function(scope){(${prepaint})(scope,${measureBar},${measureTabs},${settleTabs},${measureSteps})}`;
+export const foldScript = `self.k2Fold=function(scope){(${prepaint})(scope,${measureBar},${measureTabs},${settleTabs},${measureSteps},${measureRowDeeds})}`;

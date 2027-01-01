@@ -334,6 +334,13 @@ type Scene = {
   apps?: import("../code-overview.fixture").AppsState;
   /** The Code list's further page of own Code does not load. */
   codeMoreFails?: boolean;
+  /** The page as the server draws it, with the code the build splits (`AssistantV2.served.test-fixture.ts`). */
+  served?: ServedPage;
+};
+export type ServedPage = {
+  document: (props: ReturnType<typeof propsOf>, url: URL, head: { theme: string; colors: string }) => Promise<string>;
+  /** Answers a request for the page's code. */
+  code: (route: Route, path: string) => Promise<void>;
 };
 
 /** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
@@ -792,6 +799,11 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
     ) {
       const harness = { locale: "de", props: propsOf(scene, url) };
       const colors = [appAccentStyle(plum), appV2InkStyle(plum)].filter(Boolean).join(";");
+      if (scene.served)
+        return route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: await scene.served.document(harness.props, url, { theme: scene.theme ?? "light", colors }),
+        });
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
         body:
@@ -804,6 +816,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
     }
     const pdfAsset = /^\/pdf-viewer-(engine|worker)(?:-[a-zA-Z0-9]+)?\.js$/.exec(url.pathname);
     if (pdfAsset) return route.fulfill({ path: resolve(ui, `dist/browser/content/pdf-viewer-${pdfAsset[1]}.js`) });
+    if (scene.served && url.pathname.startsWith("/_ssr/")) return scene.served.code(route, url.pathname);
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/harness.css") return route.fulfill({ contentType: "text/css; charset=utf-8", body: css });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
@@ -1122,10 +1135,16 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
     unanswered.push(`${method} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
-  await page.goto(`${ORIGIN}${address}`);
-  await page.waitForSelector('body[data-ready="true"]');
-  await page.evaluate(() => document.fonts.ready);
-  await settled(page);
+  if (scene.served) {
+    // The live channel opens and stays quiet; a test decides what of the page it waits for.
+    await page.routeWebSocket(/.*/, () => {});
+    await page.goto(`${ORIGIN}${address}`, { waitUntil: "commit" });
+  } else {
+    await page.goto(`${ORIGIN}${address}`);
+    await page.waitForSelector('body[data-ready="true"]');
+    await page.evaluate(() => document.fonts.ready);
+    await settled(page);
+  }
   return {
     context,
     page,

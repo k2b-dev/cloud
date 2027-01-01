@@ -41,14 +41,14 @@ const query = defineListQuery({
   sort: { fixed: { field: "date", direction: "asc", label: "Date" } },
 });
 const fact = (value: JSX.Element) => <Facts items={[{ label: "Customer", value }]} />;
-const table = (cell: () => JSX.Element) => (
+const table = (cell: () => JSX.Element, icon?: string) => (
   <Table
     label="Orders"
     rows={["A-1007"]}
     rowKey={(row) => row}
     columns={[
       { title: "Order", width: { min: 80, default: 110 }, cell: (row) => row },
-      { title: "Customer", width: { min: 120, default: 240 }, cell },
+      { title: "Customer", width: { min: 120, default: 240 }, cell, icon: icon ? () => icon : undefined },
     ]}
   />
 );
@@ -138,6 +138,12 @@ export const linkCases: readonly LinkCase[] = [
     view: () => <Bar start={<RecordHead name="Order" ids={[{ label: "Customer", value: "4711", href: "#head-id" }]} />} />,
   },
   { id: "cell", name: "A cell", line: "alone", view: () => table(() => <Text href="#cell">Lea Sommer</Text>) },
+  {
+    id: "cell-sign",
+    name: "A cell that leads with a sign",
+    line: "alone",
+    view: () => table(() => <Text href="#cell-sign">Lea Sommer</Text>, "user"),
+  },
   {
     id: "group-head",
     name: "The head of a group of rows",
@@ -306,6 +312,20 @@ export const linkCases: readonly LinkCase[] = [
         }
       />
     ),
+  },
+  {
+    id: "cell-sign-words",
+    name: "A cell with a sign and a sentence",
+    line: "sentence",
+    view: () =>
+      table(
+        () => (
+          <>
+            Sent to <Text href="#cell-sign-words">Lea Sommer</Text>
+          </>
+        ),
+        "send",
+      ),
   },
   {
     id: "cell-words",

@@ -26,35 +26,38 @@ import { codeAiAdmission, codeAiRefusal, prepareCodeAiLoop } from "./code/ai-loo
 const textTask = AiTaskRequestSchema.options[0];
 const extractTask = AiTaskRequestSchema.options[3];
 const field = extractTask.shape.fields.element;
-const scalarProperty = z.discriminatedUnion("type", [
-  z
-    .object({
-      type: z.literal("string").describe("Text field."),
-      description: field.shape.description.optional().describe("Meaning of the field."),
-      maxLength: field.shape.maxLength.describe("Maximum text characters; at most 20,000."),
-      enum: field.shape.choices.describe("Allowed text values; 1–50 choices."),
-      format: z.literal("date-time").optional().describe("Require an ISO date-time with timezone."),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("number").describe("Number field."),
-      description: z.string().max(500).optional().describe("Meaning of the field."),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("integer").describe("Integer field."),
-      description: z.string().max(500).optional().describe("Meaning of the field."),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("boolean").describe("Boolean field."),
-      description: z.string().max(500).optional().describe("Meaning of the field."),
-    })
-    .strict(),
-]);
+// Stands three times in the output schema; the registry manifest of Core carries it once.
+const scalarProperty = z
+  .discriminatedUnion("type", [
+    z
+      .object({
+        type: z.literal("string").describe("Text field."),
+        description: field.shape.description.optional().describe("Meaning of the field."),
+        maxLength: field.shape.maxLength.describe("Maximum text characters; at most 20,000."),
+        enum: field.shape.choices.describe("Allowed text values; 1–50 choices."),
+        format: z.literal("date-time").optional().describe("Require an ISO date-time with timezone."),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("number").describe("Number field."),
+        description: z.string().max(500).optional().describe("Meaning of the field."),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("integer").describe("Integer field."),
+        description: z.string().max(500).optional().describe("Meaning of the field."),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("boolean").describe("Boolean field."),
+        description: z.string().max(500).optional().describe("Meaning of the field."),
+      })
+      .strict(),
+  ])
+  .meta({ id: "AiGenerationScalar" });
 
 const strictObject = <T extends z.ZodType>(property: T) =>
   z

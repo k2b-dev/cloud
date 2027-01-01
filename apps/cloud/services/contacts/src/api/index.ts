@@ -16,6 +16,7 @@ import { GeoPointSchema, GeoProvenanceSchema } from "@k2b/cloud/contracts/geo";
 import {
   type AuthContext,
   auth,
+  contentDisposition,
   geoClient,
   getLocale,
   jsonResponse,
@@ -1785,7 +1786,7 @@ const app = new Hono<AuthContext>()
       if (!result.ok) return respond(c, result);
       return c.body(vcard.serializeBook(result.data), 200, {
         "Content-Type": "text/vcard; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${safeExportFilename(`${book?.name ?? "contacts"}-selection`, "vcf")}"`,
+        "Content-Disposition": contentDisposition(safeExportFilename(`${book?.name ?? "contacts"}-selection`, "vcf"), "attachment"),
       });
     },
   )
@@ -1822,7 +1823,7 @@ const app = new Hono<AuthContext>()
       if (!contact) return respond(c, fail(err.notFound("Contact")));
       return c.body(`${vcard.serializeContact(contact)}\r\n`, 200, {
         "Content-Type": "text/vcard; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${safeExportFilename(resolveContactName(contact), "vcf")}"`,
+        "Content-Disposition": contentDisposition(safeExportFilename(resolveContactName(contact), "vcf"), "attachment"),
       });
     },
   )
@@ -2486,7 +2487,7 @@ const app = new Hono<AuthContext>()
       const body = exportBody(pages, vcard.serializeBookPage, { bookId: internalBookId!, format: "vcf", signal: c.req.raw.signal });
       return c.body(body, 200, {
         "Content-Type": "text/vcard; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${safeExportFilename(book?.name, "vcf")}"`,
+        "Content-Disposition": contentDisposition(safeExportFilename(book?.name, "vcf"), "attachment"),
       });
     },
   )
@@ -2522,7 +2523,7 @@ const app = new Hono<AuthContext>()
       });
       return c.body(body, 200, {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${safeExportFilename(book?.name, "csv")}"`,
+        "Content-Disposition": contentDisposition(safeExportFilename(book?.name, "csv"), "attachment"),
       });
     },
   )

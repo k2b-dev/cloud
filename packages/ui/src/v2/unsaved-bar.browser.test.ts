@@ -9,7 +9,7 @@ import { measureV2Layout } from "./testing";
 
 // The floating bar of a settings form's unsaved changes (look rule 12) on test/v2-unsaved-bar.client.tsx, a long
 // form in one pane, at 1440 and 390 px, in Chromium and WebKit: it comes with the first change and goes when the form
-// is back at its stored values, nothing moves when it comes, it covers no last row, Verwerfen and Escape go back, a
+// is back at its stored values, nothing moves when it comes, the last row stands above it at the end, Verwerfen and Escape go back, a
 // failed save keeps it with the reason, and leaving the page with changes asks first.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -84,7 +84,7 @@ for (const width of [1440, 390]) {
     });
   }, 30_000);
 
-  test(`${width} px: the bar stands at the bottom of the pane, in the middle or across it, and covers no last row`, async () => {
+  test(`${width} px: the bar stands at the bottom of the pane, in the middle or across it, the page goes on behind it, and the last row stands above it at the end`, async () => {
     await open(width, async (page) => {
       await field(page, "Name").fill("Mira S.");
       await settled(page);
@@ -99,9 +99,9 @@ for (const width of [1440, 390]) {
           return { pane, column, unsaved, last };
         });
       let { pane, column, unsaved } = await geometry();
-      // at the bottom of the pane, in a room of its own: the column ends 12 px above it, so it covers nothing
+      // at the bottom of the pane, over the column, which goes on behind it to the pane's bottom
       expect(Math.round(pane.bottom - unsaved.bottom)).toBe(width < 600 ? 16 : 22);
-      expect(Math.round(unsaved.top - column.bottom)).toBeGreaterThanOrEqual(12);
+      expect(Math.abs(column.bottom - pane.bottom)).toBeLessThanOrEqual(0.5);
       expect(Math.abs(unsaved.left + unsaved.width / 2 - (pane.left + pane.width / 2))).toBeLessThanOrEqual(1);
       expect(unsaved.left - pane.left).toBeGreaterThanOrEqual(12);
       expect(unsaved.height).toBe(width < 600 ? 52 : 48);
@@ -114,8 +114,8 @@ for (const width of [1440, 390]) {
       await settled(page);
       let last: DOMRect;
       ({ pane, column, unsaved, last } = await geometry());
-      expect(last.bottom).toBeLessThanOrEqual(column.bottom);
-      expect(column.bottom).toBeLessThanOrEqual(unsaved.top);
+      expect(Math.round(unsaved.top - last.bottom)).toBeGreaterThanOrEqual(12);
+      expect(Math.abs(column.bottom - pane.bottom)).toBeLessThanOrEqual(0.5);
       expect(Math.round(pane.bottom - unsaved.bottom)).toBe(width < 600 ? 16 : 22);
       if (shots) await page.screenshot({ path: `${shots}/unsaved-bar-${width}-end.png` });
     });
@@ -124,13 +124,13 @@ for (const width of [1440, 390]) {
 
 // On the narrowest phones (#5498) the words did not fit beside both buttons and were cut ("1 Änderu" at 320 px). Below
 // 380 px of its pane the bar breaks into two lines: the number and its words, the buttons whole under them at the bar's
-// end, and the column keeps that taller room free, so the bar still covers no last row.
+// end, and the end of the column keeps that taller room free, so the last row still stands above the bar.
 for (const [width, changes] of [
   [320, 1],
   [360, 11],
   [390, 11],
 ] as const)
-  test(`${width} px: ${changes === 1 ? "1 Änderung offen" : `${changes} Änderungen offen`} stands whole, both buttons too, and the bar covers no last row`, async () => {
+  test(`${width} px: ${changes === 1 ? "1 Änderung offen" : `${changes} Änderungen offen`} stands whole, both buttons too, and the last row stands above the bar at the end`, async () => {
     await open(width, async (page) => {
       await field(page, "Name").fill("Mira S.");
       for (let index = 1; index < changes; index++) await field(page, `Hinweis ${index}`).fill(`Neu ${index}`);
@@ -162,17 +162,24 @@ for (const [width, changes] of [
       expect(found.lines).toBe(width < 380 ? 2 : 1);
       expect(found.buttonsAtEnd).toBe(0);
       expect(Math.round(found.pane.bottom - found.unsaved.bottom)).toBe(16);
-      expect(Math.round(found.unsaved.top - found.column.bottom)).toBeGreaterThanOrEqual(12);
+      expect(Math.abs(found.column.bottom - found.pane.bottom)).toBeLessThanOrEqual(0.5);
       expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
       if (shots) await page.screenshot({ path: `${shots}/unsaved-bar-${width}-${changes}.png` });
+      await page.evaluate(() => {
+        const scroll = document.querySelector(".k2-pane > .k2-scroll")!;
+        scroll.scrollTop = scroll.scrollHeight;
+      });
+      await settled(page);
+      const last = (await page.locator(".k2-field").last().boundingBox())!;
+      expect(Math.round(found.unsaved.top - (last.y + last.height))).toBeGreaterThanOrEqual(12);
     });
   }, 30_000);
 
 // Grids' record draws its form in a Canvas (design QA round 35): the bar stood over the last field, "E-Rechnung", until
-// the pane was scrolled to its end. Now the column ends above the bar's room: whatever is in sight is never under the
-// bar, and scrolled to the end the last field stands whole above it, at 1440 and 390 px.
+// the pane was scrolled to its end. A field nobody uses may lie behind the bar (product lead, 2026-12-30); the one with
+// the focus never does, and scrolled to the end the last one stands whole above it, at 1440 and 390 px.
 for (const width of [1440, 390])
-  test(`${width} px: in a pane that draws its form in a Canvas the bar covers no field, and the last one is reachable above it`, async () => {
+  test(`${width} px: in a pane that draws its form in a Canvas the field with the focus and, at the end, the last one stand above the bar`, async () => {
     await open(
       width,
       async (page) => {
@@ -181,38 +188,31 @@ for (const width of [1440, 390])
         await bar(page).waitFor();
         const read = () =>
           page.evaluate(() => {
-            const column = document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect();
-            const unsaved = document.querySelector(".k2-unsaved")!.getBoundingClientRect();
-            // what of a field is in sight (the column clips the rest) and lies under the bar
-            const covered = [...document.querySelectorAll(".k2-field")].filter((element) => {
-              const box = element.getBoundingClientRect();
-              const top = Math.max(box.top, column.top);
-              const bottom = Math.min(box.bottom, column.bottom);
-              return bottom > top && bottom > unsaved.top && top < unsaved.bottom;
-            }).length;
             const all = document.querySelectorAll<HTMLElement>(".k2-field");
-            const last = all[all.length - 1]!;
-            return { covered, column: column.bottom, bar: unsaved.top, last: last.getBoundingClientRect().bottom };
+            return {
+              pane: document.querySelector(".k2-pane")!.getBoundingClientRect().bottom,
+              column: document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect().bottom,
+              bar: document.querySelector(".k2-unsaved")!.getBoundingClientRect().top,
+              last: all[all.length - 1]!.getBoundingClientRect().bottom,
+              used: document.activeElement!.closest(".k2-field")!.getBoundingClientRect().bottom,
+            };
           });
         let found = await read();
-        expect(found.covered).toBe(0);
-        expect(found.column).toBeLessThanOrEqual(found.bar);
-        // the last field: the keyboard reaches it, and what is in sight of it is never under the bar (how far an engine
-        // scrolls a field it focuses is the engine's)
+        expect(Math.abs(found.column - found.pane)).toBeLessThanOrEqual(0.5);
+        expect(found.used).toBeLessThanOrEqual(found.bar);
+        // the last field: the keyboard reaches it, whole above the bar
         await field(page, "E-Rechnung").focus();
         await settled(page);
         expect(await page.evaluate(() => document.activeElement?.closest(".k2-field")?.textContent)).toContain("E-Rechnung");
         found = await read();
-        expect(found.covered).toBe(0);
-        // scrolled to the end, the whole last field stands above the bar
+        expect(found.used).toBeLessThanOrEqual(found.bar);
         await page.evaluate(() => {
           const scroll = document.querySelector(".k2-pane > .k2-scroll")!;
           scroll.scrollTop = scroll.scrollHeight;
         });
         await settled(page);
         found = await read();
-        expect(found.covered).toBe(0);
-        expect(found.last).toBeLessThanOrEqual(found.column);
+        expect(Math.round(found.bar - found.last)).toBeGreaterThanOrEqual(12);
         expect((await measureV2Layout(page)).problems).toEqual([]);
       },
       canvasClient,
@@ -408,9 +408,9 @@ for (const width of [1440, 390])
   }, 30_000);
 
 // A long reason stands whole on lines of its own above the buttons: nothing is cut, the bar keeps its width, and the
-// column keeps the taller room, so the last field is never under it.
+// end of the column keeps the taller room, so the last field can stand above it.
 for (const width of [1440, 390])
-  test(`${width} px: a long reason of a failed save is read whole, the bar keeps its width and covers no field`, async () => {
+  test(`${width} px: a long reason of a failed save is read whole, the bar keeps its width and the last field stands above it at the end`, async () => {
     await open(width, async (page) => {
       const reason =
         "Der Server nimmt gerade keine Änderungen an, weil die Verbindung zur Datenbank seit einigen Minuten unterbrochen ist.";

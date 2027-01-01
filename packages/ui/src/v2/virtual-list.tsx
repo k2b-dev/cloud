@@ -1,4 +1,17 @@
-import { type Accessor, createEffect, createMemo, createSignal, DEV, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  DEV,
+  For,
+  type JSX,
+  onCleanup,
+  onMount,
+  children as resolveChildren,
+  Show,
+  untrack,
+} from "solid-js";
 import {
   focusSoon,
   type RowsHandle,
@@ -59,6 +72,12 @@ export type VirtualListProps<T> = VirtualOptions &
     /** A mark or avatar in a one-line row needs its standard 44 px place. */
     marked?: boolean;
     label: string;
+    /**
+     * What the app draws above the rows, such as the names of its columns (a screen ported from its mockup). It stays in
+     * view while the rows scroll; the heads of groups and a row that is brought into view stand below it. Columns of data
+     * belong in a `Table`.
+     */
+    head?: JSX.Element;
     /** Rows of each group must be consecutive. The current head sticks while its rows scroll. */
     group?: (item: T) => ListGroupProps & { key: string };
     /** The app's createInfinite continuation state; items stay app-owned. */
@@ -210,18 +229,41 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       }),
     );
   });
+  // a row's deed went below its text or came back (row-deed.ts), also without a new width of the list
+  onMount(() => {
+    const list = root;
+    if (!list) return;
+    // once a frame, however many rows moved their deeds in it
+    let frame = 0;
+    const again = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    list.addEventListener("k2-row-height", again);
+    onCleanup(() => list.removeEventListener("k2-row-height", again));
+  });
   const sizes = useRowHeights(
     () => root,
     () => places().position,
   );
+  // Rows whose deed went below their text (row-deed.ts) stand taller than the slot of their `lines`. From the first of
+  // them on, the list measures each drawn row, as it does for `rowHeight="auto"`.
+  let uneven = false;
+  const taller = ":scope > .k2-virtual-item > .k2-row[data-deed-below]";
   const measure = () => {
+    uneven ||= !!root?.querySelector(taller);
     // an event's own line is its closed height, also while its detail is open; other rows that unfold keep the height of `lines`
     const sample = root?.querySelector<HTMLElement>(
-      automatic() ? ":scope > .k2-virtual-item > .k2-event > .k2-row" : ".k2-virtual-item:not([data-group])",
+      automatic()
+        ? ":scope > .k2-virtual-item > .k2-event > .k2-row"
+        : ".k2-virtual-item:not([data-group], :has(> .k2-row[data-deed-below]))",
     );
     const measured = sample?.getBoundingClientRect().height;
     if (measured) setMeasuredHeight(measured);
-    if (automatic()) return sizes.measure();
+    if (automatic() || uneven) return sizes.measure();
   };
   const windowed = useVirtualRows({
     count: () => entries().length,
@@ -232,7 +274,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     height: (index) => {
       const entry = entries()[index]!;
       if ("group" in entry) return 44;
-      return (automatic() ? sizes.get(entry.key) : undefined) ?? height();
+      return sizes.get(entry.key) ?? height();
     },
     endHeight: () => (continuation()?.hasMore() ? virtualTailHeight(height(), paging.failed()) : 0),
     root: () => root,
@@ -258,8 +300,8 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   );
   // A new window can have the same total height while different rows are open.
   createEffect(() => {
-    if (!automatic()) return;
     shown();
+    if (!automatic() && !uneven) return;
     untrack(sizes.measure);
   });
   const paging = useVirtualPaging({
@@ -363,7 +405,28 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     },
   };
   if (typeof props.ref === "function") props.ref(handle);
-  return (
+  // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
+  // could not claim the second one
+  const head = resolveChildren(() => props.head);
+  const [headBox, setHeadBox] = createSignal<HTMLElement>();
+  // How high the app's head is now: 0 where its own styles hide it. In the server's page the script before the first
+  // paint says it (fold-prepaint.ts). Measured in the delivery that changes it and watched from the next frame, as
+  // table-room.ts does; it moves what sticks and nothing else, so no size follows from it.
+  createEffect(() => {
+    const box = headBox();
+    const list = root;
+    if (!box || !list) return;
+    const measure = () => list.style.setProperty("--k2-virtual-head", `${box.getBoundingClientRect().height}px`);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const sizes = new ResizeObserver(measure);
+    const frame = requestAnimationFrame(() => sizes.observe(box));
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      sizes.disconnect();
+    });
+  });
+  const list = (
     <div
       ref={root}
       class="k2-list k2-virtual"
@@ -485,5 +548,15 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
         </div>
       </Show>
     </div>
+  );
+  return (
+    <>
+      <Show when={head()}>
+        <div ref={setHeadBox} class="k2-virtual-head">
+          {head()}
+        </div>
+      </Show>
+      {list}
+    </>
   );
 };

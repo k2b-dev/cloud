@@ -16,7 +16,7 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 const [{ default: CodeView }, { default: CodeBlock }, { automationTiming }, { LocaleProvider }] = await Promise.all([
-  import("./v2/AssistantAppsV2"),
+  import("./v2/AssistantAppsV2.port"),
   import("./AssistantCodeBlock"),
   import("./automation-timing"),
   import("@k2b/ui"),

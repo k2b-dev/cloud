@@ -103,6 +103,16 @@ The four items in a quote show quantities with their units and a calculated tota
 
 <Example recipe="table-without-head" height="440" default="Line items" />
 
+## Signs before a word
+
+A column with `icon` leads its words with a small sign: the way of each payment, or a state. The column is asked for each row and answers with a Tabler icon name or nothing. Every row of the column keeps the sign's place, so all words start on one line, and the head starts where the signs stand. The place takes 22 px of the column, so include them in its `width`. The sign is quiet and takes the tone of the first word, such as a toned `Text`. The row's link, and a link or text button that is all a cell shows, include the sign in their area. A screen reader hears the word alone, so the word says what the sign shows.
+
+Not every state needs a sign, only one that helps to find the row. In the phone form the app draws the lines, so it gives the sign there with `Text icon`, where a row without one leaves no gap.
+
+`Select` options show the same sign with their `icon`. `Choice` and the filters of a list query show words only.
+
+<Example recipe="table-signs" height="440" default="Payments" />
+
 ## List or table?
 
 ### List
@@ -115,7 +125,8 @@ The four items in a quote show quantities with their units and a calculated tota
 
 When a table scrolls within a column, give its own viewport a unique history key, for example
 `<Table scrollKey="orders-rows" … />`. Keep the surrounding `Pane` and the phone stack
-(`Pane.Split`) on separate keys. The page can then restore each region on Back and Forward.
+(`Pane.Split`) on separate keys. The page can then restore each region on Back and Forward. Under
+the search of its list, a table scrolls with the pane, so there `Pane.scrollKey` keeps the place.
 
 Give a table `rowKey={(row) => row.id}` for quiet refreshes. Matching keys keep their mounted rows, selection and the table's row-opening control when a fresh response supplies new row objects. Reordering moves the existing rows, adding a key mounts one row, and removing a key unmounts it. This applies to the desktop table, its `phone` form and mounted virtual rows. Virtualization still recycles rows outside the window unless they hold focus. Without `rowKey`, replacing row objects remounts their rows.
 
@@ -200,7 +211,7 @@ The list draws the lines between its rows. Never add your own. The open row and 
 
 #### Details
 
-- **Inside other content.** A list normally runs to the edges of its pane. Set `flush` when it stands in a column that already has padding, such as a setting or a dialog.
+- **Inside other content.** A list normally runs to the edges of its pane. Set `flush` when it stands in a column that already has padding, such as a setting or a dialog. Directly in a [`Section`](/en/ui/v2/record-and-detail/section), its rows then stand in line with the title of the section.
 - **Long titles.** The title of a one- or two-line row wraps. Set `cut` to keep every line on one line, for example for file names.
 - **Messages.** With `messages`, give each row an `href`, `lines={[sender, subject, preview]}`, `unread` and `message={{ state, detail, toggle }}`. `state` is the read state in words, `detail` adds context such as the sender's address, and `toggle` marks the message as read without opening it.
 - **Selection.** `select` on a row shows a checkbox. Pass `active` while anything is selected, so every row shows its box. When `onChange` reports `range: true`, select all rows from the last one changed without Shift up to this one. Show the count and the actions in a [`SelectionBar`](/en/ui/v2/actions-and-menus/selection-bar).
@@ -288,6 +299,8 @@ const next = (current: string) => list?.reveal(nextKey(current));
 
 **Groups.** `group(row)` returns `{ key, label, count? }`. The rows of a group must follow each other. The heading stays in view while its rows scroll.
 
+**Your own column names.** If your rows draw their own columns, pass the line with the names as `head`. It stays in view above the rows, and the headings of groups stand below it. It may have any height, and you can hide it on the phone. For columns of data, use a [`Table`](/en/ui/v2/lists-and-tables/table), which brings its own headings.
+
 **Other row heights.**
 
 - `rowHeight="auto"` with `lines={2}` is for entries that unfold, such as `<Digest.Event timeline virtual … />` with `loadingShape={{ lead: "timeline" }}`. Keep the open entries in your state, by their ID.
@@ -356,6 +369,7 @@ A `Row` is one entry of a [`List`](/en/ui/v2/lists-and-tables/list) or a [`Virtu
 - **Marks.** Keep `marks` in a three-line row to one `Chip` or `Text` beside small icons. States that people must always read in full go into `states`, below the lines.
 - **Levels.** `level` from 1 to 6 indents a row, such as the headings of a note. With `treeLines` on the list, lines connect the levels.
 - **Phone.** A one-line row, and a two-line row without `time`, puts its `action` below the text. In a list whose every row has an action of one short word, set `actionBeside` to keep it beside the text in two-line rows.
+- **Narrow lists.** In a row with two or three lines, an `action` beside `time` or `actionBeside` goes below the text when less than 160 px would stay for the title.
 - **Actions on hover.** `endOnHover` shows `end` only under the pointer or with the focus. Touch screens do not show it at all, so offer the same actions in a [`Menu.Context`](/en/ui/v2/actions-and-menus/menu-context) or where the entry opens.
 
 <Props of="Row" />
@@ -380,7 +394,7 @@ Use `Pending` above a table or a list for work that needs attention first. Each 
 - Leave out `count` for a hint without a number.
 - Without items it renders nothing, so you need no condition around it.
 - Pass `loading` while the first items load. Placeholders then hold the space. During a refresh, keep the old items.
-- Put it in the same [`Pane`](/en/ui/v2/frame/pane) as the table and do not add a second scroll area. It scrolls away.
+- Put it in `above` of the [`Pane`](/en/ui/v2/frame/pane) that holds the table. It then stands before the search. [FilterBar](/en/ui/v2/filter-sort-group/filter-bar) says what scrolls away and what stays in view.
 
 ```tsx
 <Pending
@@ -436,7 +450,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 
 #### Details
 
-**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two texts. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
+**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two texts. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. `below` is the counterpart of `from`: the column shows only under that width of its pane and is gone from exactly that width on, so `{ title: "Amount", below: 900 }` gives way to `{ title: "We receive", from: 900 }` and `{ title: "We pay", from: 900 }`, with the same `sort` for both forms. A column with both shows between the two numbers, and never when `below` is not larger than `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
 
 **Two texts in a cell.** `{ lines: [first, second] }` shows a text and a quiet second one, such as a person and their team. They stand beside each other when the table is at least 80 px wider than its columns. In a narrower table the second text stands under the first. All rows change together, and the first picture from the server is already right.
 
@@ -456,7 +470,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 | None has `rest`, one or more have `wrap` | The first one with `wrap`. |
 | None has `rest` or `wrap` | The first column whose width is not `{ fixed }`. |
 | All widths are `{ fixed }` | The first column. |
-| That column is hidden or leaves with `drop` or `from` | The same rules again, for the columns that stay. |
+| That column is hidden or leaves with `drop`, `from` or `below` | The same rules again, for the columns that stay. |
 
 - A column without a `width` is 200 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
 - The last column is at least 52 px wide, also when you declare less, so its button can be pressed. A column of symbols keeps its own width.

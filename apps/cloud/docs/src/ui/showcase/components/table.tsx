@@ -2,7 +2,15 @@ import { Button, Dot, Input, Table, Text } from "@k2b/ui/v2";
 import { createSelector, createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
-type Invoice = { id: string; customer: string; due: string; status: "Open" | "Part paid" | "Paid"; amount: number; note: string };
+type Invoice = {
+  id: string;
+  customer: string;
+  due: string;
+  status: "Open" | "Part paid" | "Paid";
+  amount: number;
+  note: string;
+  pay?: true;
+};
 
 const invoices: Invoice[] = [
   {
@@ -13,7 +21,15 @@ const invoices: Invoice[] = [
     amount: 1240,
     note: "Delivery to the back entrance, please ring twice",
   },
-  { id: "IN-1839", customer: "Galerie Spree", due: "14 Dec", status: "Part paid", amount: 389.5, note: "Second half due in January" },
+  {
+    id: "IN-1839",
+    customer: "Galerie Spree",
+    due: "14 Dec",
+    status: "Part paid",
+    amount: 389.5,
+    pay: true,
+    note: "Second half due in January",
+  },
   {
     id: "IN-1838",
     customer: "Henrik Vogel",
@@ -31,7 +47,7 @@ const invoices: Invoice[] = [
     amount: 907.5,
     note: "Four rooms on the second floor, one bill for all of them",
   },
-  { id: "IN-1833", customer: "Jonas Roth", due: "21 Dec", status: "Paid", amount: 89, note: "Paid in cash" },
+  { id: "IN-1833", customer: "Jonas Roth", due: "21 Dec", status: "Paid", amount: 89, note: "Paid in cash", pay: true },
   { id: "IN-1831", customer: "Clara Brandt", due: "23 Dec", status: "Part paid", amount: 1884, note: "Pays in three parts" },
 ];
 const tones = { Open: "warn", "Part paid": "app", Paid: "new" } as const;
@@ -52,6 +68,7 @@ export default showcase(Table<Invoice>, {
     head: true,
     notes: false,
     edit: false,
+    split: false,
   },
   options: [
     { name: "content", values: { rows: "Rows", loading: "Loading", empty: "Empty" } },
@@ -65,6 +82,7 @@ export default showcase(Table<Invoice>, {
     { name: "head", label: "Column heads" },
     { name: "notes", label: "Notes that wrap on the phone" },
     { name: "edit", label: "Amounts to type" },
+    { name: "split", label: "Two amounts where there is room" },
   ],
   variants: {
     Standard: {},
@@ -74,6 +92,7 @@ export default showcase(Table<Invoice>, {
     Selection: { select: true },
     "Notes on the phone": { notes: true },
     "Amounts to type": { edit: true },
+    "Two amounts where there is room": { split: true, avatar: false, status: false },
     Loading: { content: "loading" },
     Empty: { content: "empty" },
   },
@@ -126,21 +145,43 @@ export default showcase(Table<Invoice>, {
                 },
               ]
             : []),
-          {
-            title: "Amount",
-            align: "end",
-            // The callback reads only whether the input is shown.
-            cell: p.edit
-              ? (invoice) =>
-                  isEditing(invoice.id) ? (
-                    <AmountInput id={invoice.id} />
-                  ) : (
-                    <Button variant="ghost" onClick={() => setEditing(invoice.id)}>
-                      {euro(amounts().get(invoice.id) ?? 0)}
-                    </Button>
-                  )
-              : (invoice) => euro(invoice.amount),
-          },
+          // One amount where the pane is narrow, and from 720 px on one column for each direction in its place.
+          ...(p.split
+            ? [
+                { title: "Amount", align: "end" as const, below: 720, cell: (invoice: Invoice) => euro(invoice.amount) },
+                {
+                  title: "We receive",
+                  align: "end" as const,
+                  from: 720,
+                  cell: (invoice: Invoice) => (invoice.pay ? "" : euro(invoice.amount)),
+                },
+                {
+                  title: "We pay",
+                  align: "end" as const,
+                  from: 720,
+                  cell: (invoice: Invoice) => (invoice.pay ? euro(invoice.amount) : ""),
+                },
+              ]
+            : []),
+          ...(p.split
+            ? []
+            : [
+                {
+                  title: "Amount",
+                  align: "end" as const,
+                  // The callback reads only whether the input is shown.
+                  cell: p.edit
+                    ? (invoice: Invoice) =>
+                        isEditing(invoice.id) ? (
+                          <AmountInput id={invoice.id} />
+                        ) : (
+                          <Button variant="ghost" onClick={() => setEditing(invoice.id)}>
+                            {euro(amounts().get(invoice.id) ?? 0)}
+                          </Button>
+                        )
+                    : (invoice: Invoice) => euro(invoice.amount),
+                },
+              ]),
         ]}
         rows={p.content === "rows" ? (p.groups ? byStatus() : p.sort ? sorted() : invoices) : []}
         rowKey={(invoice) => invoice.id}

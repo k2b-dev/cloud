@@ -1,7 +1,8 @@
+import { contentDisposition } from "@k2b/cloud/server/content-disposition";
 import { Hono } from "hono";
 import { z } from "zod";
 import { NotesError } from "./errors";
-import { fileDisposition, fileKey, readUpload } from "./files";
+import { fileKey, readUpload } from "./files";
 import { boundedJson, requireOrigin, snapshotBytes } from "./http";
 import { limits, requestIp } from "./limits";
 import { mountModeration } from "./moderation";
@@ -100,7 +101,10 @@ export const createNotesApp = (ready: () => Promise<boolean>, service?: NotesSer
         if (!key.success) throw new NotesError("not_found", 404);
         const file = await service.store.getFile(c.req.param("id"), key.data);
         return new Response(file.bytes, {
-          headers: { "Content-Type": file.type, "Content-Disposition": fileDisposition(file) },
+          headers: {
+            "Content-Type": file.type,
+            "Content-Disposition": contentDisposition(file.name, file.type.startsWith("image/") ? "inline" : "attachment"),
+          },
         });
       }),
     );

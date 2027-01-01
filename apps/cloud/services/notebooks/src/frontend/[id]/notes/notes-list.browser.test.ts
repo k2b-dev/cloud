@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../../packages/ui/test/icon-font";
 import { measureSidebarGutter, SIDEBAR_GUTTER } from "../_components/sidebar/sidebar-gutter.test-fixture";
 import { sampleNotes } from "./notes-list.fixture";
 
@@ -58,14 +59,8 @@ const buildCss = async (entry: string): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 beforeAll(async () => {
   harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // the sidebar body is still v1 (k2b-ui gap: Nav tree), so the page loads Cloud's and the app's stylesheets beside v2
   const [globalCss, appCss] = await Promise.all([
     buildCss(resolve(import.meta.dir, "../../../../../../../../packages/cloud/src/styles/global.css")),
@@ -120,8 +115,8 @@ const open = async (
     // the sidebar's filtered list (its quick filters); the guard below only needs the chips to answer
     if (/^\/api\/notebooks\/[^/]+\/tree\/list$/.test(url.pathname)) return route.fulfill({ json: { total: 0, offset: 0, items: [] } });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
   await tab.goto(`${origin}${address}`);
@@ -509,7 +504,7 @@ describe("the notes list on v2", () => {
           return route.fulfill({ json: { page, items, hasMore: page < 24 } });
         });
         const table = tab.locator(".nb-tbl");
-        const list = tab.locator(".nb-notes");
+        const list = tab.locator(".k2-pane > .k2-scroll:has(.nb-notes)");
         const bottom = () =>
           list.evaluate((area) => {
             area.scrollTop = area.scrollHeight;
@@ -523,12 +518,12 @@ describe("the notes list on v2", () => {
         expect(requested).toEqual([2]);
         expect(await table.locator('tr[aria-rowindex="51"] .nb-t').textContent()).toBe("Kundenanfrage Kraus (5)");
         await tab.locator(".nb-notes [data-k2-part=Failed] button").click();
-        await tab.waitForFunction(() => document.querySelector(".nb-notes")!.scrollHeight > 4000);
+        await tab.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll:has(.nb-notes)")!.scrollHeight > 4000);
         await bottom();
         const hundredth = table.locator('tr[aria-rowindex="101"]');
         expect(await hundredth.locator(".nb-t").textContent()).toBe("Kundenanfrage Kraus (10)");
         expect(await hundredth.locator("button[aria-pressed]").getAttribute("aria-pressed")).toBe("true");
-        await tab.waitForFunction(() => document.querySelector(".nb-notes")!.scrollHeight > 6000);
+        await tab.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll:has(.nb-notes)")!.scrollHeight > 6000);
         // a phone's rows are taller, since the time stands under the name
         await list.evaluate((area) => {
           area.scrollTop = 114 * area.querySelector("tr.nb-row")!.getBoundingClientRect().height;
@@ -560,7 +555,7 @@ describe("the notes list on v2", () => {
       });
       const first = tab.getByRole("link", { name: "Vorherige Einträge" });
       expect(await first.getAttribute("href")).toContain("tag=team");
-      await tab.locator(".nb-notes").evaluate((area) => {
+      await tab.locator(".k2-pane > .k2-scroll:has(.nb-notes)").evaluate((area) => {
         area.scrollTop = area.scrollHeight;
       });
       const last = tab.getByRole("link", { name: "Ende der Treffer" });
@@ -765,7 +760,7 @@ test("a deletion skips no note when the next rows load", async () => {
     });
     await deleteNote(tab, "N00000");
     await tab.waitForFunction(() => document.querySelector(".nb-tbl")?.getAttribute("aria-rowcount") === "1200");
-    await tab.locator(".nb-notes").evaluate((area) => {
+    await tab.locator(".k2-pane > .k2-scroll:has(.nb-notes)").evaluate((area) => {
       area.scrollTop = area.scrollHeight;
     });
     // the first note of the second page moved onto the first page

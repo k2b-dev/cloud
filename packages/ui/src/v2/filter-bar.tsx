@@ -14,6 +14,7 @@ import {
   onMount,
   children as resolveChildren,
   Show,
+  untrack,
   useContext,
 } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -24,6 +25,7 @@ import { usePopover } from "./behavior/popover";
 import { Button } from "./button";
 import { Check, Field, Input } from "./controls";
 import { DatePicker } from "./date-picker";
+import { type FilterHold, holdFilters } from "./filter-hold";
 import { type FilterMessages, filterMessagesOf, useFilterMessages } from "./filter-messages";
 import { linkAlone } from "./link-alone";
 import {
@@ -788,7 +790,16 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const quietOrder = () => !props.fields?.length && shown().length === 0;
   const quiet = () => search() === undefined && quietOrder();
   const displayed = createMemo(() => [...new Set([...(props.fields ?? []), ...shown()])]);
-  useStatusToolbar({ quiet, filter: true, ownRow: () => below() || only() });
+  // Whether something is set, decided here alone: a word or a filter that differs from the page's own start (`base`).
+  // The grouping and the order are neither: they leave no row out, and the list itself shows them.
+  const set = createMemo(
+    () => stateText(props.query, { ...props.state, sort: base().sort, group: base().group }) !== stateText(props.query, base()),
+  );
+  // the bar stays in view while something is set, and while somebody uses it (filter-hold.ts)
+  const [stays, setStays] = createSignal(false);
+  const [box, setBox] = createSignal<JSX.Element>();
+  const searchBar = { box, held: () => set() || stays(), block: () => !below() };
+  useStatusToolbar({ quiet, filter: true, ownRow: only, search: () => (search() === undefined ? undefined : searchBar) });
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
@@ -979,6 +990,31 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     if (flow) watch.observe(flow);
     onCleanup(() => watch.disconnect());
   });
+  createEffect(() => {
+    if (search() === undefined || !root) return;
+    let hold: FilterHold | undefined;
+    let gone = false;
+    // once the pane stands around the bar
+    queueMicrotask(() => {
+      if (gone || !root) return;
+      hold = holdFilters(root, {
+        set: () => untrack(set),
+        editing: () => untrack(() => open() !== undefined || sheet() !== undefined || saving() !== undefined),
+        stay: setStays,
+      });
+    });
+    createEffect(
+      on(
+        () => [set(), open(), sheet(), saving()],
+        () => hold?.update(),
+        { defer: true },
+      ),
+    );
+    onCleanup(() => {
+      gone = true;
+      hold?.stop();
+    });
+  });
   createEffect(
     on(
       () => [displayed().length, quiet(), stateText(props.query, props.state), names(), open()],
@@ -1149,7 +1185,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     </>
   );
 
-  return (
+  const bar = (
     <div
       ref={root}
       class="k2-fbar"
@@ -1323,6 +1359,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       </Show>
     </div>
   );
+  setBox(bar);
+  return bar;
 };
 
 // ── Statement ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -2276,6 +2314,7 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
   const shortcut = () => place?.() === "shortcut" && props.sort === false && props.icons !== false && !!groups();
   const variant = () => (place?.() === "quiet" ? "text" : undefined);
   const icon = (name: string) => ((props.icons ?? place?.() !== "quiet") ? name : undefined);
+  // `values={[]}`: a menu keeps room for every value it can show; these two are as wide as the one they show
   return (
     <span class="k2-order" data-k2-part="ListOrder" data-group-button={shortcut() ? (words().group ? "active" : "") : undefined}>
       <Show when={props.sort !== false}>
@@ -2294,7 +2333,7 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
             <Show
               when={props.sort === "icon"}
               fallback={
-                <Menu variant={variant()} icon={icon("arrows-sort")} label={t().sort} items={[section()]}>
+                <Menu variant={variant()} icon={icon("arrows-sort")} label={t().sort} items={[section()]} values={[]}>
                   {words().sort}
                 </Menu>
               }
@@ -2312,6 +2351,7 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
             name={shortcut() && words().group ? t().group : undefined}
             label={t().group}
             items={[section()]}
+            values={[]}
           >
             {shortcut() ? (words().group ?? t().groupAction) : (words().head ?? t().noGroups)}
           </GroupingMenu>

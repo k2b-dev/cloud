@@ -260,3 +260,14 @@ test("global Commands use the same navigation and empty-input rule, retaining th
   navigation = undefined;
   expect(await loadSearchCommands("de", new AbortController().signal)).toEqual([]);
 });
+
+test("leaves out the settings of the account, which no message can hold", async () => {
+  const settings = { tag: "profile", title: "Mein Konto", description: "Eine Einstellung finden", aliases: ["profil"] };
+  stubFetch(async () => Response.json(page([app("core", [settings, { ...note, tag: "chat" }]), app("library", [settings])])));
+  expect((await loadCloudComposerCatalog("de-LU")).tags.map((tag) => `${tag.appId} ${tag.tag}`)).toEqual([
+    "core chat",
+    "core note",
+    "library profile",
+    "library note",
+  ]);
+});

@@ -102,9 +102,10 @@ function revealGroup(event: FocusEvent & { currentTarget: HTMLSpanElement }) {
   )
     return;
   const origin = band.closest("tr[data-group]") ?? band;
-  if (origin === band) band.style.position = "relative";
+  // back in the flow for the scroll: `top` keeps the band under the search while it sticks, and would shift it here
+  if (origin === band) Object.assign(band.style, { position: "relative", top: "0" });
   origin.scrollIntoView({ block: "start", inline: "nearest" });
-  if (origin === band) band.style.removeProperty("position");
+  if (origin === band) for (const name of ["position", "top"]) band.style.removeProperty(name);
 }
 
 /** Shared by the table, its phone rows and the tile grid. Never put a link inside the button. */

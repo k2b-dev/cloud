@@ -8,6 +8,7 @@ import { tagBody, taggedCells } from "../../../lib/editor/tag-inline";
  * the WebSocket provider. Keep the extension list in step with NoteEditor.
  */
 
+import { syntaxParserRunning, syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { createSharedTextActionHistory } from "@k2b/cloud/browser/shared-text";
@@ -472,6 +473,16 @@ function Harness() {
         if (at < 0) throw new Error(`Missing text: ${text}`);
         current.dispatch({ effects: EditorView.scrollIntoView(at, { y: "start", yMargin: 40 }) });
       },
+      async drawn() {
+        const current = view()!;
+        const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        while (syntaxTree(current.state).length < current.state.doc.length) {
+          if (!syntaxParserRunning(current)) throw new Error("The editor gave up reading the note");
+          await frame();
+        }
+        await frame();
+        await frame();
+      },
       async settle() {
         for (let frame = 0; frame < 4; frame++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       },
@@ -592,6 +603,9 @@ export type NoteHarness = {
   placeCaret: (text: string, offset: number, selectedLength?: number) => void;
   /** Scrolls the text to the top of the page area, without moving the caret. */
   showText: (text: string) => void;
+  /** Waits until the editor has read the text to its end and shows what it draws from it. It puts a text that takes it
+   *  longer than 20 ms aside and reads on up to half a second later. Until then a block shows its source. */
+  drawn: () => Promise<void>;
   settle: () => Promise<void>;
 };
 

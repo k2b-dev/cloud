@@ -222,7 +222,8 @@ export default function NotesListScreen(
   return (
     <Pane
       label={t().notes}
-      scrollKey={`notebooks-notes-${notebookId()}`}
+      // another order or filter starts at the first note
+      scrollKey={`notebooks-notes:${source()}`}
       head={
         <Bar
           start={
@@ -279,14 +280,16 @@ export default function NotesListScreen(
           />
         </>
       }
+      above={
+        <Show when={ignored()}>
+          {(text) => (
+            <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
+              {text()}
+            </Notice>
+          )}
+        </Show>
+      }
     >
-      <Show when={ignored()}>
-        {(text) => (
-          <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
-            {text()}
-          </Notice>
-        )}
-      </Show>
       <Show
         // an old link to a later page keeps its way back to the earlier rows
         when={rows().length > 0 || pages.hasMore() || props.page > 1}
@@ -312,8 +315,8 @@ export default function NotesListScreen(
           )
         }
       >
-        <Canvas label={t().notes} height="fill">
-          <div class="nb-notes" data-scroll-preserve={`notebooks-table-${notebookId()}`} data-scroll-page="">
+        <Canvas label={t().notes}>
+          <div class="nb-notes">
             <Show when={props.page > 1}>
               <Button variant="ghost" icon="chevron-up" href={href(state(), props.page - 1)}>
                 {t().previous}

@@ -5,7 +5,7 @@ section: Conventions
 order: 1282
 description: Look up code structure and HTTP rules with their canonical owners and checks.
 tags: [conventions, code, server, audit]
-updated: 2026-12-24
+updated: 2027-01-01
 ---
 
 # Code and server conventions
@@ -42,3 +42,4 @@ for the complete contract.
 | SRV-10 | Keep one pagination response shape per endpoint. | Consumers receive a consistent list envelope. | Manual: compare every branch of a list endpoint with its chosen SQL or in-memory envelope. | [Pagination shapes](/en/docs/server/pagination-and-filtering#keep-one-shape-per-endpoint) |
 | SRV-11 | Request person-, administrator-, or remote-content-chosen URLs through `requestPublicHttps()`, or through the platform network guard for other transports. | Chosen destinations cannot reach private networks. | `bun scripts/check.ts network-guard`; Manual: trace chosen URLs to `requestPublicHttps()` with a deadline and byte limit, search for `fetch()` or DNS lookups on them, and verify refusal of an internal address. | [Public HTTPS requests](/en/docs/data/secrets-and-persistent-state#call-a-public-https-address) |
 | SRV-12 | Publish OpenAPI metadata that matches the mounted routes, enforced policies, statuses, and response bodies. | The advertised API describes reachable behavior. | Manual: compare the OpenAPI document with route mounts and exercise documented success and rejection responses. | [OpenAPI publication](/en/docs/server/http#publish-openapi) |
+| SRV-13 | Write a file name into `Content-Disposition` only with `contentDisposition()` from `@k2b/cloud/server`. | A name with a dash or an emoji fails a header written by hand. | `bun scripts/check.ts content-disposition` | [Name a download](/en/docs/server/http#name-a-download) |

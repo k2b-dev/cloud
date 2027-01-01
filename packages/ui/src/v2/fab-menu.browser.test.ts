@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { iconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-fab-menu.client";
 import { describeV2Page, measureV2Layout } from "./testing";
@@ -17,8 +18,7 @@ const testCss =
 const shots = process.env.FAB_MENU_SHOTS;
 const dist = resolve(import.meta.dir, "../../dist");
 const fonts = shots
-  ? readFileSync(join(dist, "onest.css"), "utf8").replaceAll("./fonts/", "http://fab.test/fonts/") +
-    readFileSync(join(dist, "tabler.css"), "utf8").replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "http://fab.test/$1")
+  ? readFileSync(join(dist, "onest.css"), "utf8").replaceAll("./fonts/", "http://fab.test/fonts/") + iconSheet("http://fab.test/")
   : "";
 
 let browser: Browser;

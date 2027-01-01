@@ -436,7 +436,8 @@ state see [rule 7](#7-colour-only-for-problems).
 
 A setting is its label and a one-line hint on the left and its value at a
 fixed width on the right (`Setting`), with its current state visible at a
-glance. Sections are split by a clear line. Never full-width fields
+glance. The settings of one topic share one card (`SettingsCategory`),
+and nothing in a row moves another row. Never full-width fields
 stacked one under the other.
 
 ### 11. The phone is dense too

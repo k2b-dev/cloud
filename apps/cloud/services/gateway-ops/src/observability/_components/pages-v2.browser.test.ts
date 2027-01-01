@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 
 // The gateway routes, the notification definitions, the earlier notifications and the capability console on v2, from
 // invented data: each keeps the v2 layout rules at desktop, tablet and phone width, with normal and worst-case data.
@@ -47,15 +48,9 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 let fonts: string;
 beforeAll(async () => {
   harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // the page's fonts as Cloud serves them (Onest), the Latin faces inlined so the page needs no more files
   const plexUrl = import.meta.resolve("@k2b/ui/fonts/onest.css");
   fonts = (await Bun.file(fileURLToPath(plexUrl)).text()).replace(/@font-face\{[^}]*\}/g, (face) =>
@@ -109,9 +104,9 @@ const open = async (view: View, screen: string, address: string, state = "normal
     if (url.pathname.startsWith("/admin/observability/"))
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: document(screen, state) });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
     if (url.pathname === "/fonts.css") return route.fulfill({ contentType: "text/css", body: fonts });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     return route.fulfill({ status: 404, contentType: "text/html", body: "<!doctype html><title>elsewhere</title>" });
   });
   await tab.goto(`${origin}${address}`);
@@ -367,6 +362,31 @@ describe("gateway routes, notifications and capabilities on v2", () => {
       }
     }
   }, 300_000);
+
+  for (const view of [desktop, phone])
+    for (const screen of ["registry", "legacy"])
+      test(`${view.width} px, ${screen}: the figures stand above the search, and the search directly above the list`, async () => {
+        const { context, tab } = await open(view, screen, ADDRESS[screen]!);
+        try {
+          const order = await tab.evaluate(() => {
+            const parts: [string, string][] = [
+              ["figures", ".k2-cells"],
+              ["search", '.k2-fbar input[type="search"]'],
+              ["list", ".k2-table-scroll, .k2-table-phone"],
+            ];
+            return parts
+              .map(([name, selector]) => {
+                const part = [...window.document.querySelectorAll(selector)].find((element) => element.getClientRects().length > 0);
+                return { name, top: part?.getBoundingClientRect().top ?? Number.NaN };
+              })
+              .sort((a, b) => a.top - b.top)
+              .map(({ name }) => name);
+          });
+          expect(order).toEqual(["figures", "search", "list"]);
+        } finally {
+          await context.close();
+        }
+      }, 30_000);
 
   test("an earlier notification opens beside the list; it is edited in a dialog and sent again after a question", async () => {
     const { context, tab, errors } = await open(desktop, "legacy", ADDRESS.legacy!);
