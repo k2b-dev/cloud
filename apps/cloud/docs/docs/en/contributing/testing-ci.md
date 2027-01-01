@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Continuous integration checks
@@ -93,7 +93,8 @@ The full set in the merge queue is there to find such a failure.
   as in [the review lock](#a-line-beside-main).
 - It changes a file outside every package and application, such as `bun.lock`,
   the root configuration, `patches/`, `.github/`, `scripts/`, `tests/`, or
-  `skills/`. An entry in `.changeset/` does not count.
+  `skills/`. An entry in `.changeset/` does not count, and the
+  [planned test times](#planned-test-times-in-a-pull-request) have a rule of their own.
 - It changes a file of `packages/ui` that runs the tests of every package, such
   as `test/browser.ts`, or a file that it imports by path. `testRunnerFiles` in
   `scripts/affected-workspaces.ts` lists them.
@@ -110,6 +111,24 @@ git commit --allow-empty -m "ci: run all tests"
 
 Setting the label starts no run of its own, because that run would cancel one
 that may already do everything. Removing it also counts from the next push.
+
+#### Planned test times in a pull request
+
+A pull request that adds or splits a test can enter its time in
+`scripts/test-weights.json` without running everything. Each line that it adds,
+changes, or removes counts as a change to the package that the line names before
+its first space: `"@k2b/ui src/…"` runs the tests of `@k2b/ui`. So a wrong time
+shows in the pull request and not only in the merge queue. Moved lines and
+spaces change nothing.
+
+The pull request still runs everything when
+
+- it changes only this file, apart from entries in `.changeset/`, as a refresh
+  of the weights does;
+- a changed line names no package, such as `workspace root scripts …`;
+- a section is added or removed, a value is no number, or a line stands there
+  twice;
+- the file is new or removed, or one of its two versions cannot be read.
 
 #### When the merge queue rejects your pull request
 
@@ -158,7 +177,7 @@ workflows.
 ### When a job may be started again
 
 Sometimes the machine fails, not the change. A job may be started again only in
-these four cases:
+these five cases:
 
 - **GitHub lost the machine.** The job ran past its limit, it has no log at all,
   and every step that finished is green.
@@ -205,12 +224,28 @@ these four cases:
   run that becomes green this way counts for a release, because no test of the
   job had run before.
 
-In all four cases, start the job again once, on the same commit. Putting the
+- **The image registry did not answer.** A job of `Main` stopped because the
+  registry answered with an error of its own, ran into a time limit, or did not
+  find a layer that it had. Nothing else in the run is red. Start the red jobs
+  again once, on the same commit, with the answer of the registry as proof in
+  [#6685](https://github.com/k2b-dev/cloud/issues/6685).
+
+  The case holds only for jobs of `Main` that do nothing but build, upload, or
+  download, or that failed at the registry before their first test. As soon as a
+  test or a check of the job has run and is red, it does not apply.
+
+  When the job fails again after this one start, nobody starts it a second time.
+  The project lead gets the answer of the registry.
+
+In all five cases, start the job again once, on the same commit. Putting the
 pull request into the merge queue again after such a run is this one start; there
 is no second one behind it. If the job fails a second time, find out why before
 you start anything. A job that ran into its limit but has a log is not a lost
 machine: the log says where it stopped, and only the third case can fit it. A red
-test is never repeated. Nothing starts a job again by itself.
+test is never repeated. Nothing starts a job again by itself. Inside a job of `Main`, a
+login, a pull, a push, or a build does run once more by itself when the registry
+failed, after a pause and never a third time. That repeats only the fetching or
+the upload, never a test or a check, and the log says `Attempt 2 of 2`.
 
 ### Only reviewed commits land
 
@@ -318,7 +353,7 @@ repository. `scripts/affected-workspaces.ts` prints the selection and the shard
 counts:
 
 ```bash
-git -c core.quotePath=false diff --name-only --no-renames origin/main...HEAD | bun scripts/affected-workspaces.ts --event pull_request
+bun scripts/affected-workspaces.ts --event pull_request --compare "$(git merge-base origin/main HEAD)" HEAD
 bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
 ```
 
@@ -501,6 +536,9 @@ These are planning estimates, not new CI wall times or a guarantee for files of
 any size. Keep contexts isolated between tests, as required above.
 Refresh the weights when the measured workload grows; keep the execution budget
 at 20 minutes.
+
+[Planned test times in a pull request](#planned-test-times-in-a-pull-request)
+says which tests such a change runs.
 
 ### How much slower a shard runs than planned
 

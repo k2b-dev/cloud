@@ -474,6 +474,10 @@
 .gs-rows > .gs-r:first-child {
   border-top: 0;
 }
+/* a list of its own among the rows, such as who has access: the same line above it */
+.gs-rows > .gs-list {
+  border-top: 1px solid var(--k2-line-subtle);
+}
 .gs-av {
   display: grid;
   place-items: center;

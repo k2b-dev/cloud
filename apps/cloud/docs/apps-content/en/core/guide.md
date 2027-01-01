@@ -23,6 +23,22 @@ updated: 2026-12-31
 Use **Edit profile** when available to change your name. Other Cloud users
 can see your profile details.
 
+## Find a setting
+
+Choose **Find a setting** in the navigation of your account; on a phone, use
+the search button at the top. The Cloud search opens with the filter **My
+account** and lists every setting you have, each with the page it is on. Type a
+word such as "dark" or "quiet", and open the result: the page opens at that
+setting.
+
+You can do the same from any page. Open the Cloud search and type `#profile`
+and a space, then your word. Without the filter, matching settings stand below
+the results of your apps, and they appear once all apps have answered. To
+remove the filter, select its **×** or press Backspace in the empty field.
+
+The list holds only what your account has. For example, your password is there
+only with a FreeIPA account.
+
 ## Find your sign-in method
 
 Local **Guest** and **Login** accounts use an email link. Your organization
@@ -85,6 +101,10 @@ waiting for your decision, choose **Approvals**.
 
 Administrators can open `/admin` to change [account policies](/en/docs/operations/account-categories)
 under **Sign-in & security → Sign-in** or publish a notice under **Announcements**.
+An announcement opens once as a window. A banner stands at the top until a person
+closes it. Both reach signed-in people in the browser, once for each browser. The
+mobile app shows neither. Without a start it shows at once, and its end must lie
+after its start.
 
 If a saved change is missing, reload the page first. For an announcement or
 banner, check publication and expiry times and whether the reader

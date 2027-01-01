@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as cloud from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { DEFAULT_ACCOUNT_CATEGORY_POLICY } from "@k2b/cloud/contracts";
 import { defaultRailPreferences } from "@k2b/cloud/contracts/rail-preferences";
@@ -18,11 +19,13 @@ import { LocaleProvider } from "@k2b/ui";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { createComponent, type JSX } from "solid-js";
 import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 import { plexPreloads } from "../../../../../../../packages/ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { searchAccountSettings } from "./account-search";
+import { ACCOUNT_SETTINGS } from "./account-settings";
 
 // The account pages on v2 as the server renders them, before any island hydrates: the v2 rules (outline and measured
 // layout), no loading state in the first picture, and what the address keeps. Only a real engine lays them out.
@@ -112,6 +115,8 @@ let requestsEnabled = false;
 let pending: { id: string; createdAt: Date } | null = null;
 /** The first page of the open approvals. */
 let approvalsPage = fixture.openApprovals;
+/** The apps that run; without the mobile app unless a test adds it. */
+let runtimeApps = fixture.runtimeApps;
 
 /** The groups the directory read answers with, in no particular order, as the database gives them. */
 let memberships: { id: string; name: string; label?: string }[] = [];
@@ -126,6 +131,7 @@ beforeEach(() => {
   requestsEnabled = false;
   pending = null;
   approvalsPage = fixture.openApprovals;
+  runtimeApps = fixture.runtimeApps;
   spies.push(
     spyOn(cloudSsr, "Layout").mockImplementation(((props: { c: Parameters<typeof server.getLocale>[0]; children: JSX.Element }) => {
       return createComponent(LocaleProvider, {
@@ -246,7 +252,7 @@ const request = (path: Path, locale: "en" | "de", query = "") =>
       c.set("actor" as never, { kind: "user", user } as never);
       c.set("accessSubject" as never, { type: "user", userId: user.id } as never);
       c.set("credentialKind" as never, "session" as never);
-      c.set("runtime" as never, { apps: fixture.runtimeApps } as never);
+      c.set("runtime" as never, { apps: runtimeApps } as never);
       await next();
     })
     .get(path, ...(pages[path] as (typeof pages)["/me"]))
@@ -302,6 +308,108 @@ const screens: { path: Path; query?: string; name: string }[] = [
   { path: "/me/activity", query: "?kind=deliveries", name: "activity-deliveries" },
   { path: "/me/activity", query: "?kind=sign-ins", name: "activity-sign-ins" },
 ];
+
+/** What a setting's place on its page looks like for a person who came from the search. */
+const placeOf = async (tab: Page, id: string) => {
+  await tab.evaluate((place) => {
+    location.hash = "";
+    location.hash = `#${place}`;
+  }, id);
+  await settled(tab);
+  return tab.evaluate((place) => {
+    const found = document.querySelectorAll(`[id="${place}"]`);
+    const box = found[0]?.getBoundingClientRect();
+    return {
+      count: found.length,
+      text: found[0]?.textContent ?? "",
+      inView: !!box && box.height > 0 && box.top > -1 && box.top < innerHeight - 40 && box.left >= 0 && box.right <= innerWidth + 1,
+    };
+  }, id);
+};
+
+/** What the page marks as open, without the numbers beside it: the area in the navigation, then the tab if it has tabs. */
+const opened = (tab: Page) =>
+  tab.locator('main [aria-current="page"]').evaluateAll((marked) =>
+    marked.map((entry) => {
+      const name = entry.cloneNode(true) as Element;
+      for (const count of name.querySelectorAll(".k2-ni-count, .k2-tab-count")) count.remove();
+      return name.textContent?.trim();
+    }),
+  );
+
+describe("the settings of the account in the Cloud search", () => {
+  const people: { name: string; user: User; freeIpa?: boolean; requests?: boolean }[] = [
+    { name: "FreeIPA account", user: ipaUser, freeIpa: true },
+    { name: "local account", user: localUser, freeIpa: true, requests: true },
+    { name: "guest", user: { ...localUser, roles: ["local", "guest"], profile: "guest" } },
+  ];
+  const seen = new Set<string>();
+  for (const [index, person] of people.entries())
+    test(`a ${person.name} finds every setting of the own pages, and each result opens at it`, async () => {
+      user = person.user;
+      freeIpaEnabled = person.freeIpa ?? false;
+      requestsEnabled = person.requests ?? false;
+      const apps = [...fixture.runtimeApps, { ...fixture.runtimeApps[0]!, id: "pwa", routes: ["/pwa"] }];
+      runtimeApps = apps;
+      spies.push(spyOn(cloud, "listApps").mockResolvedValue(apps as never), spyOn(services.pwaDevices, "list").mockResolvedValue([]));
+      const findings: string[] = [];
+      for (const [view, locale] of [
+        [desktop, "de"],
+        [phone, "en"],
+      ] as const) {
+        const items = await searchAccountSettings(
+          {
+            actor: {
+              kind: "user",
+              user,
+              delegation: { kind: "invocation", callingAppId: "core", credentialKind: "session", invocationId: "test" },
+            },
+            origin: "http",
+            via: null,
+            locale,
+          },
+          { query: "", tags: ["profile"], limit: 31 },
+        );
+        const byPage = Map.groupBy(items, (item) => item.links[0]!.href.split("#")[0]!);
+        for (const [address, settings] of byPage) {
+          const { pathname, search } = new URL(address, origin);
+          const tab = await open(view, pathname as Path, locale, search);
+          try {
+            const marked = await opened(tab);
+            for (const { ref, title, context, links } of settings) {
+              seen.add(ref.id);
+              const id = new URL(links[0]!.href, origin).hash.slice(1);
+              const say = (what: string) => findings.push(`${view.name} ${locale} ${title} (${links[0]!.href}): ${what}`);
+              if (context?.split(" · ").at(-1) !== marked[0]) say(`${marked[0]} is open, not its page`);
+              // without a place, the setting is the open area or the open tab itself: the others are named there as well
+              if (!id) {
+                if (marked.at(-1) !== title) say(`${marked.at(-1)} is open`);
+                continue;
+              }
+              const place = await placeOf(tab, id);
+              if (place.count !== 1) say(`its place stands ${place.count} times on the page`);
+              else if (!place.text.toLowerCase().includes(title.toLowerCase())) say("its place does not name it");
+              else if (!place.inView) say("its place is not in view");
+            }
+            // the other way round: a place the page shows this person is one the search finds
+            const shown = await tab.evaluate(() =>
+              [...document.querySelectorAll("section[id]")].filter((section) => section.checkVisibility()).map((section) => section.id),
+            );
+            const places = items
+              .map((item) => new URL(item.links[0]!.href, origin))
+              .filter((place) => place.pathname + place.search === address);
+            for (const id of shown)
+              if (!places.some((place) => place.hash === `#${id}`))
+                findings.push(`${view.name} ${address}: the search finds nothing at #${id}`);
+          } finally {
+            await tab.close();
+          }
+        }
+      }
+      expect(findings).toEqual([]);
+      if (index === people.length - 1) expect([...seen].sort()).toEqual(ACCOUNT_SETTINGS.map((setting) => setting.id).sort());
+    }, 60_000);
+});
 
 describe("account pages on v2", () => {
   test("every page keeps the v2 rules at 1440, 1024 and 390 px, with no loading state in its first picture", async () => {

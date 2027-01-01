@@ -401,6 +401,10 @@ editor.use([
 ]);
 ```
 
+`markdownExtension()` always reads the part of the text that is on the screen to
+its end, also after the computer stood still meanwhile. So a diagram or a picture
+never keeps showing its source until the next edit.
+
 The subpath includes lists and list commands, display ligatures, marks,
 subscript and superscript, notices, named data blocks, images, links, math,
 Mermaid, completions, themes, and scroll helpers. The Markdown parsers are also

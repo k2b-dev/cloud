@@ -128,6 +128,7 @@ export default function ProfileScreen(props: ProfileScreenProps) {
             </Canvas>
           </Show>
           <Section
+            id="personal"
             title={t().profileTitle}
             actions={twoActions([
               { icon: "eye", label: t().visibility, onClick: () => setVisibility(true) },
@@ -155,6 +156,7 @@ export default function ProfileScreen(props: ProfileScreenProps) {
           </Section>
           <Show when={props.contacts.length}>
             <Section
+              id="contact"
               title={t().contactsTitle}
               actions={editDetails ? [{ icon: "pencil", label: t().changeDetails, onClick: editDetails }] : undefined}
             >
