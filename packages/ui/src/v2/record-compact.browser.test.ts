@@ -195,3 +195,16 @@ test("390 px: a cut switcher with keycaps shows its words on hover, without the 
     "mod+j",
   );
 });
+
+for (const width of [390, 1440])
+  test(`${width} px: a compact head without a button or a mark is as tall as with them`, async () => {
+    await withPage(width, undefined, async (page) => {
+      const height = () => page.evaluate(() => document.querySelector('[data-slot="head"] > .k2-bar')!.getBoundingClientRect().height);
+      const full = await height();
+      await page.evaluate(() => {
+        for (const part of document.querySelectorAll('[data-slot="head"] :is(.k2-bar-end, .k2-record-switch, .k2-mk)')) part.remove();
+      });
+      await settled(page);
+      expect(await height()).toBe(full);
+    });
+  });
