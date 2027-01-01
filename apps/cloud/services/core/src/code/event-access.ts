@@ -23,6 +23,17 @@ export class CodeEventPlaceError extends CodeDataError {
   }
 }
 
+/** Nobody can say right now whether the account may read this place, for example while its application restarts. */
+export class CodeEventPlaceUnavailableError extends CodeDataError {
+  constructor(
+    readonly place: CloudResourceRef,
+    options?: ErrorOptions,
+  ) {
+    super("CONFLICT", "The event place's read access cannot be checked. Try again when its app is available.");
+    this.cause = options?.cause;
+  }
+}
+
 /** Personal Code executes as its owner; resource/app Code executes as its dedicated account. */
 export function codeEventPrincipal(code: Pick<Code, "owner" | "serviceAccountId">): ResourcePrincipal {
   if (code.owner.kind === "person") return { type: "user", userId: code.owner.userId };
@@ -61,8 +72,7 @@ export async function canReadCodeEventPlace(
   const result = await readResourcePrincipals({ ref: place, principals: [principal], signal, eventPlace: true });
   if (result.state === "not_configured" && result.reason === "no_readable")
     throw new CodeDataError("BAD_INPUT", "This event place has no supported read-access check.");
-  if (result.state !== "checked")
-    throw new CodeDataError("CONFLICT", "The event place's read access cannot be checked. Try again when its app is available.");
+  if (result.state !== "checked") throw new CodeEventPlaceUnavailableError(place);
   return result.readable.some((value) =>
     principal.type === "user"
       ? value.type === "user" && value.userId === principal.userId
@@ -99,7 +109,10 @@ export async function requireCodeEventAccess(code: Code, versionId: string, sign
     const key = JSON.stringify([place.type, place.id]);
     if (checked.has(key)) continue;
     checked.add(key);
-    if (!(await canReadCodeEventPlace(code, place, signal))) throw new CodeEventPlaceError(place);
+    const readable = await canReadCodeEventPlace(code, place, signal).catch((error: unknown) => {
+      throw error instanceof CodeDataError ? error : new CodeEventPlaceUnavailableError(place, { cause: error });
+    });
+    if (!readable) throw new CodeEventPlaceError(place);
   }
 }
 

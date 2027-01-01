@@ -32,7 +32,7 @@ import { migrate as migrateSettings } from "../migrate/core/settings";
 import { FixtureEngine } from "./acceptance.test-fixture";
 import type { CodeContext } from "./access";
 import { codeRunBudget } from "./ai-budget";
-import { addAuthor, LEAVINGS, leave, share, switchedOnBy } from "./author-leaves.test-fixture";
+import { addAuthor, joinObject, LEAVINGS, leave, levelAtObject, share, switchedOnBy } from "./author-leaves.test-fixture";
 import { codeAuthoringServices } from "./authoring";
 import { verifyCodeSubmission } from "./authoring-check";
 import { listCodeAutomations } from "./automations";
@@ -1358,9 +1358,16 @@ export const count = () => produced;
     const code = await fixture(author, true);
     await switchedOnBy(code, author);
     const registry = exampleApp();
-    const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockResolvedValue("Example object");
+    const object = { type: "example.resource", id: code.codeId };
+    const before = await accountOf(code.codeId);
+    const account = { type: "service_account" as const, serviceAccountId: before.id };
+    await joinObject(object, { type: "user", userId: author });
+    await joinObject(object, account);
+    // The application names the object only to those who may still open it.
+    const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockImplementation(async (ref, serviceAccountId) =>
+      (await levelAtObject(ref, { type: "service_account", serviceAccountId })) === "none" ? null : "Example object",
+    );
     try {
-      const before = await accountOf(code.codeId);
       const [running] = await enqueueMany(code, 1);
       const held = await claims(await take());
       await leave(how, author);
@@ -1375,6 +1382,7 @@ export const count = () => produced;
       await completeCodeRun(later, "succeeded");
       expect(await state(next)).toMatchObject({ state: "succeeded" });
       expect(await accountOf(code.codeId)).toEqual(before);
+      expect(await levelAtObject(object, account)).toBe("write");
       expect(await findCode(code.codeId)).toMatchObject({ state: "active", activeVersionId: code.versionId });
     } finally {
       title.mockRestore();

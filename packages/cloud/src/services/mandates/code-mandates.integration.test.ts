@@ -40,12 +40,27 @@ suite("Code version target mandates", () => {
   let lastProviderRequest: Request | undefined;
   let requestNumber = 0;
   const accessByTarget = new Map<string, string[]>();
+  const titles = new Map<string, string>();
   const issuer = "https://cloud.example.test";
   const kid = "33333333-3333-4333-8333-333333333333";
 
   const compiled = compileCapabilities("demo", {
     protocolVersion: 2,
     types: { folder: { title: "Folder", description: "A resource with independent grants." } },
+    queries: {
+      read: {
+        title: "Read",
+        description: "Read one folder.",
+        input: z.object({ id: z.string().describe("Folder ID.") }).strict(),
+        data: z.object({ id: z.string(), title: z.string() }).strict(),
+        openWorld: false,
+        run: async ({ id }, context) => {
+          const permission = await getEffectivePermission({ accessIds: accessByTarget.get(id) ?? [], subject: context.accessSubject });
+          const title = titles.get(id);
+          return title && hasPermission(permission, "read") ? ok({ data: { id, title } }) : fail(err.notFound("Folder"));
+        },
+      },
+    },
     actions: {
       write: {
         title: "Write",
@@ -64,7 +79,7 @@ suite("Code version target mandates", () => {
             slots: {},
             scope: `folder:${context.target!.id}`,
           }),
-        run: async (_, context) => {
+        run: async ({ title }, context) => {
           const permission = await getEffectivePermission({
             accessIds: accessByTarget.get(context.target!.id) ?? [],
             subject: context.accessSubject,
@@ -73,6 +88,7 @@ suite("Code version target mandates", () => {
           const scopeAllows = context.actor.kind === "user" || context.actor.scopes.includes("write");
           if (!scopeAllows || !hasPermission(permission, "write")) return fail(err.forbidden("No resource access"));
           ran += 1;
+          titles.set(context.target!.id, title);
           return ok({ data: { wrote: context.target!.id } });
         },
       },
@@ -100,56 +116,61 @@ suite("Code version target mandates", () => {
       ),
     );
   const provider = new Hono<AuthContext>();
-  provider.post(
-    "/api/_internal/capabilities/v1/actions/write",
-    requireInvocation(
-      () => ({
-        targetAppId: "demo",
-        operation: "capability.action.run:write",
-        schemaHash: compiled.manifest.actions[0]!.schemaHash,
-      }),
-      {
+  for (const { kind, localId, operation, schemaHash } of [
+    {
+      kind: "action" as const,
+      localId: "write",
+      operation: "capability.action.run:write",
+      schemaHash: compiled.manifest.actions[0]!.schemaHash,
+    },
+    { kind: "query" as const, localId: "read", operation: "capability.query:read", schemaHash: compiled.manifest.queries[0]!.schemaHash },
+  ])
+    provider.post(
+      `/api/_internal/capabilities/v1/${kind === "query" ? "queries" : "actions"}/${localId}`,
+      requireInvocation(() => ({ targetAppId: "demo", operation, schemaHash }), {
         verify: (token, expected, options) => verifyInvocationToken(token, expected, { ...options, issuer, key: verificationKey }),
         resolve: (claims) => resolveInvocationAuthority(claims, sql),
+      }),
+      async (c) => {
+        const body = CapabilityInvocationBodySchema.parse(await c.req.json());
+        const result = await invokeCompiledCapability({
+          compiled,
+          localId,
+          kind,
+          expectedSchemaHash: schemaHash,
+          ...body,
+          context: {
+            actor: c.get("actor"),
+            accessSubject: c.get("accessSubject"),
+            user: c.get("user") ?? null,
+            requestId: c.req.header("x-request-id") ?? "fixture",
+            locale: "en",
+            origin: "app",
+            signal: c.req.raw.signal,
+          },
+        });
+        const serialized = serializeCapabilityProviderResult(result, { nonIdempotentAction: kind === "action" });
+        return new Response(serialized.body, {
+          status: serialized.status,
+          headers: { "content-type": "application/json" },
+        });
       },
-    ),
-    async (c) => {
-      const body = CapabilityInvocationBodySchema.parse(await c.req.json());
-      const result = await invokeCompiledCapability({
-        compiled,
-        localId: "write",
-        kind: "action",
-        expectedSchemaHash: compiled.manifest.actions[0]!.schemaHash,
-        ...body,
-        context: {
-          actor: c.get("actor"),
-          accessSubject: c.get("accessSubject"),
-          user: c.get("user") ?? null,
-          requestId: c.req.header("x-request-id") ?? "fixture",
-          locale: "en",
-          origin: "app",
-          signal: c.req.raw.signal,
-        },
-      });
-      const serialized = serializeCapabilityProviderResult(result, { nonIdempotentAction: true });
-      return new Response(serialized.body, {
-        status: serialized.status,
-        headers: { "content-type": "application/json" },
-      });
-    },
-  );
-  const invoke = (mandate: Pick<Mandate, "id" | "revision"> & Partial<Pick<Mandate, "ownerAppId" | "workloadType">>, targetId: string) =>
+    );
+  const invoke = (
+    mandate: Pick<Mandate, "id" | "revision"> & Partial<Pick<Mandate, "ownerAppId" | "workloadType">>,
+    targetId: string,
+    call: "write" | "read" = "write",
+  ) =>
     dispatchCapability({
       request: new Request("http://core.test/capability", { headers: { "x-request-id": `code-c2-${++requestNumber}` } }),
-      kind: "actions",
+      kind: call === "read" ? "queries" : "actions",
       appId: "demo",
-      capabilityId: "write",
+      capabilityId: call,
       origin: "app",
       // Trusted Core admission; the runner bridge transport is covered by C4.
       codeRun: mandate.workloadType === "code.version" ? true : undefined,
       workloadRun: "fixture-code-run",
-      input: { title: "Example" },
-      target: { type: "demo.folder", id: targetId },
+      ...(call === "read" ? { input: { id: targetId } } : { input: { title: "Example" }, target: { type: "demo.folder", id: targetId } }),
       mandate: {
         mandateId: mandate.id,
         mandateRevision: mandate.revision,
@@ -263,16 +284,43 @@ suite("Code version target mandates", () => {
 
   test.each(["read", "write", "admin"])("what is public with %s: Code reads it and changes nothing there", async (permission) => {
     const [open] = await sql<{ id: string }[]>`INSERT INTO auth.access(permission) VALUES (${permission}) RETURNING id`;
-    accessByTarget.set("a", [open!.id]);
+    // The mandate that a switch creates today: no list of operations, only the rights of the account count.
+    const pending = await mandates.createPending({
+      authority: { kind: "admin", userId },
+      subject: { type: "service_account", id: codeId },
+      ownerAppId: "runner",
+      workloadType: "code.version",
+      workloadId: `version-public-${permission}`,
+      policy: null,
+    });
+    if (!pending.ok) throw new Error(pending.error.message);
+    const mandate = await mandates.confirm({
+      mandateId: pending.data.id,
+      expectedRevision: pending.data.revision,
+      authority: { kind: "workload", ownerAppId: "runner" },
+    });
+    if (!mandate.ok) throw new Error(mandate.error.message);
+    titles.set("public", "Opening hours");
+    const read = async () => {
+      const response = await invoke(mandate.data, "public", "read");
+      return { status: response.status, body: await response.json() };
+    };
     const before = ran;
     try {
-      const denied = await invoke(codeMandate, "a");
+      // Without the public entry the same call finds nothing.
+      expect((await read()).status).toBe(404);
+      accessByTarget.set("public", [open!.id]);
+      const found = { status: 200, body: { data: { id: "public", title: "Opening hours" } } };
+      expect(await read()).toMatchObject(found);
+      const denied = await invoke(mandate.data, "public");
       expect(denied.status).toBe(403);
       expect(await denied.json()).toEqual({ code: "FORBIDDEN", message: "No resource access" });
       expect(ran).toBe(before);
       expect(lastPermission).toBe("read");
+      expect(await read()).toMatchObject(found);
     } finally {
-      accessByTarget.set("a", [writeAccessId]);
+      accessByTarget.delete("public");
+      titles.delete("public");
     }
   });
 
@@ -286,6 +334,7 @@ suite("Code version target mandates", () => {
       policy: codeMandate.policy,
     });
     expect(denied.ok).toBe(false);
+    expect((await invoke(codeMandate, "a")).status).toBe(200);
     const paused = await mandates.pause({
       mandateId: codeMandate.id,
       expectedRevision: codeMandate.revision,
@@ -457,6 +506,7 @@ suite("Code version target mandates", () => {
   test.each([
     ["is locked", (id: string) => sql`UPDATE auth.users SET status = 'locked' WHERE id = ${id}::uuid`],
     ["reaches the end date", (id: string) => sql`UPDATE auth.users SET account_expires = now() - interval '1 day' WHERE id = ${id}::uuid`],
+    ["loses Manage at the object", (id: string) => sql`DELETE FROM auth.access WHERE user_id = ${id}::uuid`],
     ["is deleted", (id: string) => sql`DELETE FROM auth.users WHERE id = ${id}::uuid`],
   ])("the mandate keeps its account and its limits when the person who switched the Code on %s", async (_how, leave) => {
     const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid, provider, profile, display_name)
@@ -470,10 +520,18 @@ suite("Code version target mandates", () => {
       policy: codeMandate.policy,
     });
     if (!created.ok) throw new Error(created.error.message);
-    await leave(person!.id);
-    expect((await invoke(created.data, "a")).status).toBe(200);
-    expect(lastClaims).toMatchObject({ sub: codeId, mandate_id: created.data.id, mandate_revision: created.data.revision });
-    // The limits are the same too: this mandate never covered the second folder.
-    expect((await invoke(created.data, "b")).status).toBe(403);
+    const [manage] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id, permission)
+      VALUES (${person!.id}::uuid, 'admin') RETURNING id`;
+    accessByTarget.set("a", [writeAccessId, manage!.id]);
+    try {
+      await leave(person!.id);
+      expect((await invoke(created.data, "a")).status).toBe(200);
+      expect(lastPermission).toBe("write");
+      expect(lastClaims).toMatchObject({ sub: codeId, mandate_id: created.data.id, mandate_revision: created.data.revision });
+      // The limits are the same too: this mandate never covered the second folder.
+      expect((await invoke(created.data, "b")).status).toBe(403);
+    } finally {
+      accessByTarget.set("a", [writeAccessId]);
+    }
   });
 });

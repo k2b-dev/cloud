@@ -150,6 +150,12 @@ running, the activation waits. Once its entry is removed from the application
 list, the activation stops instead. Core does not ask this when a Cloud
 administrator started the activation, so neither applies to them.
 
+The same holds for the application of an event place, whoever started the
+activation: while nobody can say whether the executing account may read the
+place, the activation waits. It stops if the application answers that the
+account may not read the place or has no check for it, or if the application was
+removed from the list.
+
 `failed` means that Core switched nothing on. The Code page and the CLI show the
 reason. If the person who started it was locked, reached their end date or lost
 Manage, another person who may activate the Code starts a new activation. If

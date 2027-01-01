@@ -23,6 +23,8 @@ const activationMessages = i18n.define({
       mandate_inactive: "The permission with which this version ran is paused or has ended. Submit it as a new version and switch that on.",
       event_place_unreadable: ({ place }: { place: string }) =>
         `The account of this Code cannot read the place ${place}, whose events start it. Share the place with the account, then start again.`,
+      event_app_removed:
+        "The app whose events start this Code is no longer part of this Cloud. Submit a new version without these events and switch that on.",
       code_approval_required: "A Cloud administrator has to approve this version first.",
       code_approval_revoked: "The approval of this version no longer applies. Submit a new version.",
       code_policy_never: "The rules for Code in this Cloud do not allow this version.",
@@ -45,6 +47,8 @@ const activationMessages = i18n.define({
         "Die Erlaubnis, mit der diese Version lief, ist pausiert oder beendet. Als neue Version eingereicht lässt sie sich einschalten.",
       event_place_unreadable: ({ place }: { place: string }) =>
         `Das Konto dieses Codes kann den Ort ${place} nicht lesen, dessen Ereignisse ihn starten. Nach einer Freigabe für das Konto lässt es sich neu starten.`,
+      event_app_removed:
+        "Die App, deren Ereignisse diesen Code starten, gehört nicht mehr zu dieser Cloud. Ohne diese Ereignisse lässt sich eine neue Version einschalten.",
       code_approval_required: "Zuerst muss ein Cloud-Admin diese Version freigeben.",
       code_approval_revoked: "Die Freigabe dieser Version gilt nicht mehr. Dafür braucht es eine neue Version.",
       code_policy_never: "Die Regeln für Code in dieser Cloud erlauben diese Version nicht.",

@@ -192,6 +192,7 @@ person.
 | `running_version_changed` | Another version was switched on, or the Code was paused, after the person looked at it. |
 | `mandate_inactive` | The mandate under which this version ran is paused or has ended. Submit it as a new version. |
 | `FORBIDDEN` with a `target` | The Code's account cannot read that place, whose events start the Code. |
+| `event_app_removed` | The application whose events start the Code was removed from the application list. |
 | `code_approval_required`, `code_approval_revoked`, `code_policy_never` | The version has no approval, lost it, or the policy does not allow it. |
 | `code_unavailable` | The Code is being deleted. |
 | `cancelled` | Someone cancelled the activation or revoked the version. |

@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Service accounts
@@ -731,7 +731,12 @@ see the name from `codeAccountPresenter()`.
 When the person who wrote the Code or switched it on is locked, reaches their end date or
 loses access, the account and its mandate stay as they are. Deleting that person clears
 the account's `createdBy` and the mandate's `createdByUserId`; it does not delete either
-record. The account ends with the resource or application that owns the Code. See
+record.
+
+The account ends when the resource that owns the Code is deleted. Removing an
+application from the application list does not end it: the Code of this application
+and of its resources pauses at its next run, and the account stays active and keeps its
+shares. Remove those shares yourself if they are no longer needed. See
 [Code owner lifecycle](/en/docs/platform/code-lifecycle).
 
 ## Show who acted in a history

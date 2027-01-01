@@ -8,6 +8,7 @@ import type { AppEventEnvelope } from "@k2b/cloud/contracts/app-events";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts/capabilities";
 import type { CapabilityRegistryEntry } from "@k2b/cloud/contracts/registry";
 import { appEventFixture } from "@k2b/cloud/events/testing";
+import type { AccessSubject } from "@k2b/cloud/server";
 import { AppAccessDeniedError } from "@k2b/cloud/server/middleware/app-access";
 import { accounts } from "@k2b/cloud/services";
 import { cancelResourceEventSubscriptions, createAppEventBroker, type ResourceEventBinding } from "@k2b/cloud/services/app-events";
@@ -35,7 +36,7 @@ import { migrate as migrateRailPreferences } from "../migrate/core/rail-preferen
 import { migrate as migrateRailShortcuts } from "../migrate/core/rail-shortcuts";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import type { CodeContext } from "./access";
-import { addAuthor, LEAVINGS, leave, switchedOnBy } from "./author-leaves.test-fixture";
+import { addAuthor, joinObject, LEAVINGS, leave, levelAtObject, switchedOnBy } from "./author-leaves.test-fixture";
 import { codeEventPrincipal, requireCodeEventAccess } from "./event-access";
 import {
   cancelCodeEventCatchup,
@@ -121,7 +122,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
   let settings: ReturnType<typeof spyOn<typeof codeSettings, "get">>;
   let editor: CodeContext;
   let versionId: string, mandateId: string, subscriptionId: string, binding: ResourceEventBinding, time: string;
-  let readable = true,
+  let readable: boolean | ((subject: AccessSubject) => Promise<boolean>) = true,
     backlog = 100,
     sequence = 0,
     number = 0;
@@ -152,7 +153,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
           },
           sql,
         );
-        return authority !== null && readable;
+        return authority !== null && (typeof readable === "function" ? readable(authority.accessSubject) : readable);
       },
       ...(loseAcknowledgement
         ? {
@@ -372,12 +373,18 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     await version(undefined, undefined, undefined, undefined, author);
     await activate();
     await switchedOnBy({ codeId, versionId }, author);
+    const account = { type: "service_account" as const, serviceAccountId: principal };
+    await joinObject(place, { type: "user", userId: author });
+    await joinObject(place, account);
+    // The application of the place decides from its entries, for the account that Core names.
+    readable = async (subject) => (await levelAtObject(place, subject)) !== "none";
     await publish(97);
     await leave(how, author);
     await broker.work();
     const started = await runs();
     expect(started).toHaveLength(1);
     expect(started[0]).toMatchObject({ version_id: versionId, state: "queued" });
+    expect(await levelAtObject(place, account)).toBe("write");
   });
   test("disabling the Code account after the read check still fences admission", async () => {
     const envelope = await publish(25);

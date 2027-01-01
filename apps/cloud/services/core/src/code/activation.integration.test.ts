@@ -14,8 +14,10 @@ import {
 import { codeVersionCardsContract } from "@k2b/cloud/contracts/code-version-cards";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { auth } from "@k2b/cloud/server";
+import { AppAccessDeniedError } from "@k2b/cloud/server/middleware/app-access";
 import { coreSettings } from "@k2b/cloud/services";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
+import * as issuance from "@k2b/cloud/services/identity/issue-invocation";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { z } from "zod";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
@@ -35,6 +37,8 @@ import { migrate as migrateVersions } from "../migrate/core/code-versions";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrateKnownApps } from "../migrate/core/known-apps";
 import { migrate as migratePwa } from "../migrate/core/pwa";
+import { migrate as migrateRailPreferences } from "../migrate/core/rail-preferences";
+import { migrate as migrateRailShortcuts } from "../migrate/core/rail-shortcuts";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
 import { type CodeContext, CodeOwnerUnavailableError } from "./access";
@@ -48,10 +52,11 @@ import {
 } from "./activation";
 import { cleanupCodeActivation, codeActivationCleanupOutbox } from "./activation-maintenance";
 import { activationReason } from "./activation-messages";
-import { addAuthor, LEAVINGS, leave, share } from "./author-leaves.test-fixture";
+import { addAuthor, joinObject, LEAVINGS, leave, levelAtObject, share } from "./author-leaves.test-fixture";
 import * as authoringChecks from "./authoring-check";
 import { chatPageManifest } from "./chat-pages.test-fixture";
 import type { Code } from "./contracts";
+import { CodeEventPlaceUnavailableError } from "./event-access";
 import { createCodeResourceContext } from "./permissions";
 import * as explanations from "./read-model/explanation";
 import { CODE_SETTINGS, codeSettings } from "./settings";
@@ -141,6 +146,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
   let ownerAdministrator = ownerId,
     revoked = false;
   const ownerChecks: string[] = [];
+  const everybodyReads: typeof provider.readResourcePrincipals = async (input) => ({ state: "checked", readable: [...input.principals] });
   const deps = {
     readOwner: async (_ref: unknown, ctx: CodeContext) => {
       const id = ctx.authority.actor.kind === "user" ? ctx.authority.actor.user.id : "";
@@ -771,10 +777,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     await migrateAuth();
     await migrateEvents();
     await migrateAppEvents();
-    readersSpy = spyOn(provider, "readResourcePrincipals").mockImplementation(async (input) => ({
-      state: "checked",
-      readable: [...input.principals],
-    }));
+    readersSpy = spyOn(provider, "readResourcePrincipals").mockImplementation(everybodyReads);
     // These schemas depend only on auth. Keep session-family alterations in
     // order, while independent schemas avoid serial migration round trips.
     await Promise.all([
@@ -788,6 +791,9 @@ suiteFor("database", "nats")("durable Code activation", () => {
       migrateApprovals(),
       migrateKnownApps(),
     ]);
+    // Loading a person by their id reads the state of the app bar.
+    await migrateRailPreferences();
+    await migrateRailShortcuts();
     await migratePolicy();
     await migrateVersions();
     await migrateActivation();
@@ -1013,12 +1019,12 @@ suiteFor("database", "nats")("durable Code activation", () => {
     const code = await newCode();
     const place = { type: "spaces.space", id: "Spc001" };
     const submitted = await version(code, [], null, "item.change", place);
-    const readers = readersSpy.mockImplementation(async (input) => ({ state: "checked", readable: allowed ? [...input.principals] : [] }));
-    try {
+    await withEventApp(async (app) => {
+      app.set(true, async (input) => ({ state: "checked", readable: allowed ? [...input.principals] : [] }));
       const activation = await start(code, submitted.version.id);
       await run(activation.id);
       const result = await status(code, activation.id);
-      expect(readers).toHaveBeenCalledWith(
+      expect(readersSpy).toHaveBeenCalledWith(
         expect.objectContaining({ ref: place, principals: [{ type: "service_account", serviceAccountId: code.serviceAccountId }] }),
       );
       if (allowed) {
@@ -1033,9 +1039,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
         expect(await sql`SELECT id FROM events.app_subscriptions WHERE resource_binding->>'key'=${code.id}`).toHaveLength(0);
         expect((await findCode(code.id))?.activeVersionId).toBeNull();
       }
-    } finally {
-      readersSpy.mockImplementation(async (input) => ({ state: "checked", readable: [...input.principals] }));
-    }
+    });
   });
 
   test("personal activation creates its owner's version mandate without resource grants", async () => {
@@ -1455,17 +1459,19 @@ suiteFor("database", "nats")("durable Code activation", () => {
   async function signedIn(name: string) {
     const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
       VALUES(${`activator-${++ordinal}`},'local','user',${name}) RETURNING id`;
-    const id = row!.id;
+    return { id: row!.id, signed: await newSession(row!.id) };
+  }
+  async function newSession(id: string): Promise<CodeContext> {
     const { sid } = await createTestBrowserSignIn(id);
+    const [family] = await sql<{ epoch: number }[]>`SELECT auth_epoch::int AS epoch FROM auth.session_families WHERE sid=${sid}::uuid`;
     const base = context(id);
-    const signed: CodeContext = {
+    return {
       ...base,
       authority: {
         ...base.authority,
-        credentialProof: { kind: "session", userId: id, sid, authEpoch: 0, expiresAt: "2099-01-01T00:00:00Z" },
+        credentialProof: { kind: "session", userId: id, sid, authEpoch: family!.epoch, expiresAt: "2099-01-01T00:00:00Z" },
       },
     };
-    return { id, sid, signed };
   }
   /** Restores the real sign-in from the database. Only the application of the owner is replaced. */
   const work = (id: string) => processCodeActivation(id, { readOwner: deps.readOwner });
@@ -1480,7 +1486,15 @@ suiteFor("database", "nats")("durable Code activation", () => {
     expect(await sql`SELECT id FROM auth.mandates WHERE workload_id=${versionId}`).toHaveLength(0);
     expect(await sql`SELECT id FROM events.app_subscriptions WHERE resource_binding->>'key'=${code.id}`).toHaveLength(0);
   };
-  const stops = [
+  // `undo` makes the person able to activate again. After a sign-out only a new session does, so it returns one.
+  const stops: {
+    why: string;
+    code: string;
+    stop: (id: string) => Promise<unknown>;
+    undo: (id: string) => Promise<unknown>;
+    signInAgain?: true;
+    says: RegExp;
+  }[] = [
     {
       why: "the person is locked",
       code: "person_inactive",
@@ -1496,10 +1510,12 @@ suiteFor("database", "nats")("durable Code activation", () => {
       says: /locked, has expired or no longer exists/,
     },
     {
-      why: "the sign-in ended",
+      why: "the person signed out everywhere",
       code: "authority_revoked",
+      // Signing out everywhere moves this number on, and it never goes back.
       stop: (id: string) => sql`UPDATE auth.users SET auth_epoch=auth_epoch+1 WHERE id=${id}::uuid`,
-      undo: (id: string) => sql`UPDATE auth.users SET auth_epoch=0 WHERE id=${id}::uuid`,
+      undo: async () => {},
+      signInAgain: true,
       says: /sign-in of the person .* has ended/,
     },
     {
@@ -1516,7 +1532,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
   ];
   test.each(stops)(
     "a waiting activation stops when $why, and the same person starts it again",
-    async ({ code: failure, stop, undo, says }) => {
+    async ({ code: failure, stop, undo, signInAgain, says }) => {
       const code = await newCode(),
         submitted = await version(code),
         { id, signed } = await signedIn("Activator");
@@ -1534,7 +1550,13 @@ suiteFor("database", "nats")("durable Code activation", () => {
       // The stopped one stays stopped; only a new start goes on.
       await work(waiting.id);
       await nothingChanged(code, submitted.version.id);
-      const again = await start(code, submitted.version.id, signed);
+      if (signInAgain) {
+        const old = await start(code, submitted.version.id, signed);
+        await work(old.id);
+        expect(await status(code, old.id)).toMatchObject({ state: "failed", failure: { code: failure } });
+        await nothingChanged(code, submitted.version.id);
+      }
+      const again = await start(code, submitted.version.id, signInAgain ? await newSession(id) : signed);
       await work(again.id);
       expect(await status(code, again.id)).toMatchObject({ state: "active", failure: null });
     },
@@ -1732,6 +1754,98 @@ suiteFor("database", "nats")("durable Code activation", () => {
       await sql`DELETE FROM core.known_apps WHERE id='example'`;
     }
   });
+  /** Whether the application of an event place is there, and what it says about the account of the Code. */
+  async function withEventApp<T>(use: (app: { set: (present: boolean, read: typeof everybodyReads) => void }) => Promise<T>): Promise<T> {
+    const registry = spyOn(cloudRuntime, "getApp"),
+      facts = spyOn(provider, "getCapabilityCodeReadFacts"),
+      gate = spyOn(issuance, "requireRegisteredAppAccess");
+    const example = {
+      id: "example",
+      name: "Example",
+      icon: "ti ti-code",
+      description: "Fixture",
+      routes: ["/example"],
+      baseUrl: "http://example.test",
+      access: { kind: "signedIn" as const },
+    };
+    await sql`INSERT INTO core.known_apps(id,name) VALUES('example','Example') ON CONFLICT(id) DO UPDATE SET hidden_at=NULL`;
+    try {
+      return await use({
+        set: (present, read) => {
+          registry.mockResolvedValue(present ? example : null);
+          facts.mockResolvedValue(present ? { inputRefs: {}, typeReaders: {}, publicRoutes: true } : null);
+          gate.mockImplementation(async (_authority, id) => {
+            if (!present) throw new AppAccessDeniedError({ id });
+          });
+          readersSpy.mockImplementation(read);
+        },
+      });
+    } finally {
+      for (const spy of [registry, facts, gate]) spy.mockRestore();
+      readersSpy.mockImplementation(everybodyReads);
+      await sql`DELETE FROM core.known_apps WHERE id='example'`;
+    }
+  }
+  const fails =
+    (message: string): typeof everybodyReads =>
+    async () => {
+      throw new Error(message);
+    };
+  const eventPlace = { type: "example.item", id: "place" };
+  const away: { why: string; kind: "resource" | "person"; present: boolean; read: typeof everybodyReads }[] = [
+    {
+      why: "Core has no sign-in for it yet",
+      kind: "resource",
+      present: true,
+      read: async () => ({ state: "not_configured", reason: "no_credential" }),
+    },
+    { why: "its application does not answer", kind: "resource", present: true, read: fails("APP_UNAVAILABLE") },
+    { why: "its application restarts", kind: "resource", present: false, read: fails("registry entry unavailable") },
+    { why: "its application restarts, for personal Code", kind: "person", present: false, read: everybodyReads },
+  ];
+  test.each(away)("an event place that cannot be checked because $why makes the activation wait until it can", async (from) => {
+    const code = await newCode(from.kind),
+      submitted = await version(code, [], null, undefined, eventPlace),
+      waiting = await start(code, submitted.version.id);
+    await withEventApp(async (app) => {
+      app.set(from.present, from.read);
+      await expect(run(waiting.id)).rejects.toBeInstanceOf(CodeEventPlaceUnavailableError);
+      expect(await status(code, waiting.id)).toMatchObject({ state: "waiting", failure: { code: "activation_retry", target: null } });
+      await nothingChanged(code, submitted.version.id);
+      app.set(true, everybodyReads);
+      await run(waiting.id);
+      expect(await status(code, waiting.id)).toMatchObject({ state: "active", failure: null });
+      expect(await sql`SELECT id FROM events.app_subscriptions WHERE resource_binding->>'key'=${code.id} AND state='active'`).toHaveLength(
+        1,
+      );
+    });
+  });
+  test("an event place that can never start the Code stops the activation and says why", async () => {
+    await withEventApp(async (app) => {
+      const stopped = async (kind: "resource" | "person" = "resource") => {
+        const code = await newCode(kind),
+          submitted = await version(code, [], null, undefined, eventPlace);
+        const activation = await start(code, submitted.version.id);
+        await run(activation.id);
+        await nothingChanged(code, submitted.version.id);
+        const read = await status(code, activation.id);
+        expect(read.state).toBe("failed");
+        return { failure: read.failure, told: await reasons(code, activation.id) };
+      };
+      app.set(true, async () => ({ state: "checked", readable: [] }));
+      expect((await stopped()).failure).toMatchObject({ code: "FORBIDDEN", target: eventPlace });
+      app.set(true, async () => ({ state: "not_configured", reason: "no_readable" }));
+      expect((await stopped()).failure).toMatchObject({ code: "BAD_INPUT", target: null });
+      await sql`UPDATE core.known_apps SET hidden_at=now() WHERE id='example'`;
+      app.set(false, fails("registry entry unavailable"));
+      for (const kind of ["resource", "person"] as const) {
+        const removed = await stopped(kind);
+        expect(removed.failure).toMatchObject({ code: "event_app_removed", target: null });
+        expect(removed.told.en).toContain("no longer part of this Cloud");
+        expect(removed.told.de).toContain("gehört nicht mehr zu dieser Cloud");
+      }
+    });
+  });
   test.each(LEAVINGS)("an activation by somebody else and an approval outlive the author who %s", async (how) => {
     const [rule] = await sql<{ value: string }[]>`SELECT value FROM code.policy_rules WHERE row='silent_draft' AND group_id IS NULL`;
     try {
@@ -1739,13 +1853,25 @@ suiteFor("database", "nats")("durable Code activation", () => {
       const code = await newCode(),
         author = await addAuthor();
       await share(code.id, author);
+      if (code.owner.kind !== "resource") throw new Error("Expected Code of an object");
+      const object = code.owner.ref;
+      for (const userId of [author, ownerId]) await joinObject(object, { type: "user", userId });
       const submitted = await version(code, undefined, undefined, undefined, undefined, undefined, context(author)),
         versionId = submitted.version.id;
       await sql`INSERT INTO code.version_decisions(version_id,binding,approved,sole_admin,decided_by,decided_via,auth_epoch,outcome)
         VALUES(${versionId}::uuid,${JSON.stringify(submitted.binding)}::text::jsonb,true,false,${adminId}::uuid,'web',0,'approved')`;
       const waiting = await start(code, versionId);
       await leave(how, author);
-      await run(waiting.id);
+      const asked: string[] = [];
+      await processCodeActivation(waiting.id, {
+        ...deps,
+        readOwner: async (_owner, { authority }) => {
+          const level = await levelAtObject(object, authority.accessSubject);
+          asked.push(level);
+          return { title: "Owner", admin: level === "admin" };
+        },
+      });
+      expect(asked).toEqual(["admin"]);
       expect((await status(code, waiting.id)).state).toBe("active");
       // Pausing and going on asks for the approval again.
       const administration = createCodeResourceContext(administrator, deps.readOwner);
