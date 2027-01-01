@@ -54,6 +54,8 @@ export type TableHost = {
   boundary: () => void;
   /** Opens an undo step; the returned function closes it as one, whatever pauses or other people's changes came between. */
   groupUndo?: () => () => void;
+  /** Runs a change that no undo takes back: letters follow their cell when somebody else moves it. */
+  withoutUndo?: (change: () => void) => void;
   cellLabel: (row: number, column: number, name?: string) => string;
   sourceLabels?: () => {
     edit: string;
@@ -255,8 +257,11 @@ const placeSelection = (el: HTMLElement, anchor: number, head = anchor) => {
 
 const shapeOf = (t: T.Table) => `${T.rowCount(t)}x${T.width(t)}:${firstRow(t)}`;
 const renderedDocuments = new WeakMap<HTMLElement, Text>();
-/** The height a table was last drawn with, handed from widget to widget while its shape stays. */
-type DrawnHeight = { shape: string; height: number | null };
+/**
+ * The height a table was last drawn with, handed from widget to widget while its shape stays. `id` is the same one as long
+ * as the table stands.
+ */
+type DrawnHeight = { shape: string; height: number | null; id: object };
 const drawnHeights = new WeakMap<HTMLElement, DrawnHeight>();
 const paddingLeft = (element: HTMLElement | null) => (element ? Number.parseFloat(getComputedStyle(element).paddingLeft) : 0);
 /**
@@ -350,7 +355,9 @@ class GridWidget extends WidgetType {
     void document.fonts?.ready.then(() => measureScroll(view, wrap));
     return wrap;
   }
-  override updateDOM(dom: HTMLElement, view: EditorView) {
+  override updateDOM(dom: HTMLElement, view: EditorView, from: this) {
+    // A person writes in the field of this element, so no other table may go on with it.
+    if (from.drawn.id !== this.drawn.id) return false;
     drawnHeights.set(dom, this.drawn);
     measureScroll(view, dom);
     const shape = shapeOf(this.table);
@@ -557,9 +564,10 @@ const hasFocus = (field: HTMLElement) => field.ownerDocument.activeElement === f
 const fieldOf = (wrap: HTMLElement) => wrap.querySelector<HTMLElement>(":scope > .k2b-ste-field")!;
 const spotOf = (cell: HTMLElement): Spot => ({ r: Number(cell.dataset.r), c: Number(cell.dataset.c) });
 const cellOf = (t: T.Table | undefined, { r, c }: Spot) => t && T.gridLine(t, r)?.cells[c];
+/** Letters on their way can make a table unreadable for a moment. Its number is that of another one then, so there is none. */
 const chosenWrap = (view: EditorView) => {
   const choice = choices.get(view);
-  return choice ? findWrap(view, choice.table) : null;
+  return choice && !deferredParts()?.isTorn(view.state, tablesIn) ? findWrap(view, choice.table) : null;
 };
 const tableOf = (view: EditorView) => {
   const choice = choices.get(view);
@@ -671,7 +679,9 @@ const commit = (view: EditorView) => {
   }
   const { base, from, desc } = edit;
   const next = textOf(field);
-  const [anchorAt, headAt] = selectionOffsets(field);
+  // The table can be drawn anew before the next moment, and the next letter has to go on here.
+  edit.caret = selectionOffsets(field);
+  const [anchorAt, headAt] = edit.caret;
   let changes: ChangeSet;
   /** The source of the cell with only this change, and where a place in it stands afterwards. */
   let local: string;
@@ -776,8 +786,7 @@ const finish = (view: EditorView): boolean => {
   const edit = choice?.edit;
   if (!choice || !edit) return false;
   choice.edit = undefined;
-  const wrap = chosenWrap(view);
-  if (wrap) fieldOf(wrap).textContent = "";
+  if (choice.field) choice.field.textContent = "";
   if (!edit.wrote) return false;
   const at = { ...choice.a, table: choice.table };
   const parts = deferredParts();
@@ -869,19 +878,16 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   const wrap = chosenWrap(view);
   if (!wrap) return;
   const field = fieldOf(wrap);
-  if (choice.held && active !== field) {
-    // CodeMirror drew the table anew, and the browser dropped the focus with the old one.
-    if (edit) field.textContent = T.displayCell(edit.base);
-    field.focus({ preventScroll: true });
+  // CodeMirror drew the table anew, and the browser dropped the focus with the old one.
+  if (choice.held && active !== field) field.focus({ preventScroll: true });
+  if (update.docChanged && choice.field?.dataset.state) {
+    show(view, wrap);
+    if (choice.held) tellCell(wrap, choice);
   }
   // The browser may have moved the caret and not said so yet.
   if (edit && !choice.composing && active === field) edit.caret = selectionOffsets(field);
   if (edit && !edit.owed && !choice.composing && (update.docChanged || selected))
     refresh(view, wrap, selected ? update.state.selection.main : undefined);
-  if (update.docChanged && field.dataset.state) {
-    show(view, wrap);
-    if (choice.held) tellCell(wrap, choice);
-  }
   if (!edit?.wrote && selected && choice.held) toCaret(update, choice);
 });
 
@@ -1015,6 +1021,8 @@ const show = (view: EditorView, wrap: HTMLElement) => {
   const { a, edit } = choice;
   const field = fieldOf(wrap);
   const cell = cellAt(wrap, a.r, a.c);
+  // If the table was drawn anew, what the person wrote goes along, also what the note does not have yet.
+  if (choice.field !== field) field.textContent = choice.field?.textContent ?? "";
   choice.field = field;
   hide(wrap);
   if (!cell) return;
@@ -1048,13 +1056,10 @@ const choose = (view: EditorView, wrap: HTMLElement, a: Spot, b = a) => {
   homeless.get(fieldOf(wrap))?.();
   const t = currentTable(view, wrap);
   if (!t) return;
-  const inside = ({ r, c }: Spot) => ({
-    r: Math.max(firstRow(t), Math.min(r, T.rowCount(t) - 1)),
-    c: Math.max(0, Math.min(c, T.width(t) - 1)),
-  });
   const old = chosenWrap(view);
-  if (old && old !== wrap) hide(old);
-  const choice: Choice = { table: tableIndex(view, wrap), a: inside(a), b: inside(b) };
+  if (old) hide(old);
+  // No step at all still stays inside the table.
+  const choice: Choice = { table: tableIndex(view, wrap), a: step(t, a, 0, 0), b: step(t, b, 0, 0) };
   choices.set(view, choice);
   const field = fieldOf(wrap);
   const moved = hasFocus(field);
@@ -1589,13 +1594,9 @@ const syncSelection = (view: EditorView) => {
   const field = wrap && fieldOf(wrap);
   if (!choice || !field || choice.composing || !hasFocus(field) || view.state.readOnly) return;
   const { edit } = choice;
-  let anchor: number | undefined, head: number | undefined;
-  if (edit) {
-    edit.caret = selectionOffsets(field);
-    if (edit.from !== null) [anchor, head] = caretOf(edit);
-  } else {
-    anchor = head = cellOf(tableOf(view), choice.a)?.to;
-  }
+  const end = cellOf(tableOf(view), choice.a)?.to;
+  if (edit) edit.caret = selectionOffsets(field);
+  const [anchor, head] = !edit ? [end, end] : edit.from === null ? [] : caretOf(edit);
   if (anchor === undefined || head === undefined) return;
   const selection = { anchor, head };
   if (anchor !== view.state.selection.main.anchor || head !== view.state.selection.main.head) own(view, () => view.dispatch({ selection }));
@@ -1646,16 +1647,18 @@ const leave = (view: EditorView, wrap: HTMLElement, where: "before" | "after") =
 };
 
 const decorate = (state: EditorState, previous: DecorationSet = Decoration.none, changes?: ChangeDesc): DecorationSet => {
-  const drawn = new Map<number, DrawnHeight>();
+  const old: DrawnHeight[] = [];
+  const starts: number[] = [];
   for (const cursor = previous.iter(); cursor.value; cursor.next()) {
-    const widget = cursor.value.spec.widget;
-    if (widget instanceof GridWidget) drawn.set(changes ? changes.mapPos(cursor.from, 1) : cursor.from, widget.drawn);
+    old.push(cursor.value.spec.widget.drawn);
+    starts.push(changes!.mapPos(cursor.from, 1));
   }
   return Decoration.set(
-    tablesIn(state).map((t) => {
+    tablesIn(state).map((t, index, { length }) => {
       const shape = shapeOf(t);
-      const known = drawn.get(t.from);
-      const widget = new GridWidget(t, state.readOnly, known?.shape === shape ? known : { shape, height: null });
+      // While no table comes or goes, each one keeps its place among them, also when all of it is written anew.
+      const known = old[old.length === length ? index : starts.lastIndexOf(t.from)];
+      const widget = new GridWidget(t, state.readOnly, known?.shape === shape ? known : { shape, height: null, id: known?.id ?? {} });
       return Decoration.replace({ widget, block: true }).range(t.from, t.to);
     }),
     true,
@@ -1763,6 +1766,7 @@ const tableTools = {
   cellAtPos,
   cellChanges: T.cellChanges,
   cellDisplayMap: T.cellDisplayMap,
+  chosenWrap,
   cellOf,
   cells,
   ChangeSet,

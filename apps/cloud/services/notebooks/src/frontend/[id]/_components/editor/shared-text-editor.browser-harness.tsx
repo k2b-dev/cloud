@@ -12,7 +12,7 @@ import { syntaxParserRunning, syntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { createSharedTextActionHistory } from "@k2b/cloud/browser/shared-text";
-import { isolateYjsHistory, remoteCursors } from "@k2b/editor/collab";
+import { isolateYjsHistory, remoteCursors, withoutUndoStep } from "@k2b/editor/collab";
 import {
   createNotebookTablePresentation,
   extractNotebookDirectiveRanges,
@@ -621,6 +621,7 @@ function Harness() {
               },
               boundary: () => undoManager.stopCapturing(),
               groupUndo: () => actions.groupUndo(),
+              withoutUndo: (change) => withoutUndoStep(undoManager, change),
               structure,
               renderCell: taggedCells("Book01", () => locale, presentation).renderCell,
               formulas: presentation.formulas,

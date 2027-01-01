@@ -66,6 +66,22 @@ describe("@k2b/editor/collab", () => {
     expect(page.text.toString()).toBe("shared");
   });
 
+  test("an undo takes back the step around a change without a step, and leaves that change", async () => {
+    using page = await mount();
+    const { groupUndoSteps, withoutUndoStep } = await import("./index");
+    page.undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+    page.view.dispatch({ selection: { anchor: 6 } });
+    const close = groupUndoSteps(page.undoManager);
+    page.type(" one");
+    withoutUndoStep(page.undoManager, () => page.view.dispatch({ changes: { from: 0, insert: "stays " } }));
+    page.type(" two");
+    close();
+    page.undoManager.undo();
+    expect(page.text.toString()).toBe("stays shared");
+    page.undoManager.redo();
+    expect(page.text.toString()).toBe("stays shared one two");
+  });
+
   test("an empty line that the editor adds to a typed letter does not end the undo step, and a line break of its own does", async () => {
     using page = await mount();
     page.undoManager.captureTimeout = Number.POSITIVE_INFINITY;

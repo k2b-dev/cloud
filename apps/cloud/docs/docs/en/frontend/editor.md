@@ -606,6 +606,13 @@ Without `formulas`, as in Mail, the text of the other cells stays as it is. A se
 shared document passes the same function, see
 [formulas in shared tables](/en/docs/data/shared-text-table-actions#keep-formulas-on-their-cells).
 
+An editor in which several people write also passes `withoutUndo` to its table
+host. When somebody moves a cell while another person types in it, the grid takes
+the last letters along to the new place. The grid does this inside
+`withoutUndo`, so that a later undo leaves the word in one piece. For a plain
+`UndoManager` it is `(change) => withoutUndoStep(undoManager, change)` from
+`@k2b/editor/collab`.
+
 `@k2b/editor/chart-schema` exports the same portable chart schemas and types
 without loading renderers. Use it for server validation and generated contracts.
 

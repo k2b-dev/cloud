@@ -2,7 +2,7 @@
  * Rows and columns that move. The server writes them anew in their new place, so nothing in the old place leads to them:
  * a cell is found again by what stands beside it.
  */
-import type { ChangeDesc, ChangeSet, EditorState, Text } from "@codemirror/state";
+import type { ChangeDesc, ChangeSet, ChangeSpec, EditorState, Text } from "@codemirror/state";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import type { Choice, Edit, Place, Spot, TableTools } from "./table";
 import { type Change, escapeCell, gridLine, rowCount, type Table, width } from "./table-lines";
@@ -32,6 +32,11 @@ type Range = { from: number; to: number };
 /** A text without the letters that stand beside the cell they belong to. They can break the table, also between two changes. */
 type Clear = { state: EditorState; without: ChangeSet; back: ChangeSet };
 const cleared = new WeakMap<Text, Clear>();
+/** Whether letters in a wrong place hide a table or make a new one, so that the tables have other numbers until they are gone. */
+export const isTorn = (state: EditorState, tablesIn: TableTools["tablesIn"]): boolean => {
+  const clear = cleared.get(state.doc);
+  return !!clear && tablesIn(clear.state).length !== tablesIn(state).length;
+};
 /** What this person's cell held, one text after another. The server knows one of them. */
 const heldIn = new WeakMap<Edit, string[]>();
 const hold = (edit: Edit, text: string) => {
@@ -268,7 +273,10 @@ export const moveEdit = (update: ViewUpdate, tools: TableTools, choice: Choice, 
   const { cellOf, choices, own, tableOf } = tools;
   const { startState, view } = update;
   if (choice.edit) {
-    if (moveText(update, tools, choice.edit, { ...choice.a, table: choice.table }, at)) return true;
+    // While the field waits, it does not show what others write in the cell. Its text would replace that.
+    const [own] = lettersOf(choice.edit, update);
+    const unseen = choice.composing && own && startState.sliceDoc(own.from, own.to) !== choice.edit.base;
+    if (!unseen && moveText(update, tools, choice.edit, { ...choice.a, table: choice.table }, at)) return true;
     givesUp.get(view)?.(choice.edit);
     return false;
   }
@@ -428,7 +436,17 @@ const swallowed = (
   const place = (pos: number, side: number) => seen.real?.mapPos(pos, side) ?? pos;
   return ranges.map(({ from, to }) => ({ from: place(from, 1), to: place(to, -1) }));
 };
-const takeAway = (view: EditorView, { inTable, own }: TableTools, ranges: Range[]) => {
+/**
+ * Letters go along with a cell that somebody else moved. That is no step of this person: an undo of what they wrote in the
+ * next cell would put the letters back where the cell stood before.
+ */
+const followCellMove = (view: EditorView, { inTable, own, tableHost }: TableTools, changes: ChangeSpec) => {
+  const write = () => own(view, () => view.dispatch({ changes, annotations: inTable.of(true), userEvent: "input.type.compose" }));
+  const host = view.state.facet(tableHost);
+  if (host?.withoutUndo) host.withoutUndo(write);
+  else write();
+};
+const takeAway = (view: EditorView, tools: TableTools, ranges: Range[]) => {
   const waiting = strays.get(view);
   if (!ranges.length && !waiting?.length) return;
   strays.set(view, [...(waiting ?? []), ...ranges]);
@@ -439,7 +457,7 @@ const takeAway = (view: EditorView, { inTable, own }: TableTools, ranges: Range[
     if (view.state.readOnly) return;
     strays.delete(view);
     if (!changes?.length || !view.dom.isConnected) return;
-    own(view, () => view.dispatch({ changes, annotations: inTable.of(true), userEvent: "input.type.compose" }));
+    followCellMove(view, tools, changes);
   });
 };
 
@@ -513,7 +531,7 @@ const rewrite = (old: string, now: string, typed: Range[]) => {
 
 /** Writes all the letters in the cell, and takes them away where they were left. */
 const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
-  const { cellDisplayMap, ChangeSet, choices, fieldOf, findWrap, inTable, lose, own, placeSelection, queueSelection } = tools;
+  const { cellDisplayMap, ChangeSet, choices, chosenWrap, fieldOf, inTable, lose, own, placeSelection, queueSelection } = tools;
   const { recover, show, sync } = tools;
   const { owed } = edit;
   const choice = choices.get(view);
@@ -561,18 +579,22 @@ const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
     return giveBack();
   const changes = ChangeSet.of(gone, doc.length);
   remember(view, typedAt.get(edit)?.now ?? []);
-  if (gone.length) own(view, () => view.dispatch({ changes, annotations: inTable.of(true), userEvent: "input.type.compose" }));
+  if (gone.length) {
+    // While the person still writes there, it belongs to their step, and one undo takes the whole word back.
+    if (active) own(view, () => view.dispatch({ changes, annotations: inTable.of(true), userEvent: "input.type.compose" }));
+    else followCellMove(view, tools, changes);
+  }
   const start = changes.mapPos(from, -1) + lead!.length;
   sync(view, edit, start, start + source.length);
   setTyped(edit, shift(owed.typed, start));
   edit.back = ChangeSet.of(content === source ? [] : { from: start, to: start + source.length, insert: content }, view.state.doc.length);
   // The letters in between can have made the table look broken for a moment.
-  const wrap = choice && findWrap(view, choice.table);
+  const wrap = choice && chosenWrap(view);
   if (!wrap || !choice.field?.dataset.state) return;
   // CodeMirror can have drawn it anew, with another field.
   const field = fieldOf(wrap);
-  if (active && !choice.composing) field.textContent = cellDisplayMap(source).text;
   show(view, wrap);
+  if (active && !choice.composing) field.textContent = cellDisplayMap(source).text;
   const [anchor, head] = choice.edit?.caret ?? [0, 0];
   // New text in a field loses its caret, and the next letter would go to its beginning.
   if ((choice.held || field.ownerDocument.activeElement === field) && !choice.composing) placeSelection(field, anchor, head);
@@ -626,7 +648,7 @@ export const sendCells = (view: EditorView, tools: TableTools, table: Table, cha
 /** Letters beside a table can make it look broken for a moment. Then it is drawn anew, and its new field takes over. */
 const keepField = (
   view: EditorView,
-  { cellDisplayMap, choices, fieldOf, findWrap, own, placeSelection, show, sync, textOf }: TableTools,
+  { cellDisplayMap, choices, chosenWrap, fieldOf, own, placeSelection, show, sync, textOf }: TableTools,
 ) => {
   const choice = choices.get(view);
   const field = choice?.field;
@@ -634,16 +656,18 @@ const keepField = (
   const { held } = choice;
   const text = textOf(field);
   queueMicrotask(() => {
-    const wrap = choices.get(view) === choice && !field.isConnected && findWrap(view, choice.table);
+    const wrap = choices.get(view) === choice && !field.isConnected && chosenWrap(view);
     const { composing, edit } = choice;
     if (!wrap || edit?.owed || (choice.field !== field && !composing)) return;
     const next = fieldOf(wrap);
-    if (edit && !composing && edit.from !== null)
-      sync(view, edit, edit.desc.mapPos(edit.from, -1), edit.desc.mapPos(edit.from + edit.base.length, 1));
-    next.textContent = edit && !composing ? cellDisplayMap(edit.base).text : text;
     const active = view.dom.ownerDocument.activeElement;
     choice.held = held && (!active || active === view.dom.ownerDocument.body || view.dom.contains(active));
+    // It takes the text along, and then shows what others wrote in the cell.
     show(view, wrap);
+    if (edit && !composing && edit.from !== null) {
+      sync(view, edit, edit.desc.mapPos(edit.from, -1), edit.desc.mapPos(edit.from + edit.base.length, 1));
+      next.textContent = cellDisplayMap(edit.base).text;
+    }
     const [anchor, head] = edit && !composing ? edit.caret : [text.length, text.length];
     if (choice.held) own(view, () => placeSelection(next, anchor, head));
   });
@@ -739,7 +763,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   const { cellDisplayMap, ChangeSet, choices, recover, tableHost, tablesIn, waits, writing } = tools;
   const { changes, startState, state, view } = update;
   const choice = choices.get(view);
-  const chosen = choice && tablesIn(startState)[choice.table];
+  const chosen = choice && !isTorn(startState, tablesIn) && tablesIn(startState)[choice.table];
   if (chosen && !lastAt.has(view)) keepKeys(view, tools);
   const last = chosen ? { ...choice.a, from: chosen.from, to: chosen.to } : lastAt.get(view);
   if (last) lastAt.set(view, { ...last, from: changes.mapPos(last.from, -1), to: changes.mapPos(last.to, 1) });
@@ -961,10 +985,11 @@ export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string)
   const timer = setTimeout(release, WAITS_MS);
   waits.set(view, {
     leave: () => {
-      const { a, field, table } = choices.get(view)!;
+      const { a, edit, field, table } = choices.get(view)!;
       const at = { ...a, table };
       last = field;
-      left.push({ at, text: textOf(field!), held: textAt(at) });
+      // What the person saw there. Somebody else can have written in the cell since, and the field did not show it.
+      left.push({ at, text: textOf(field!), held: edit?.base.trim() ?? textAt(at) });
       field!.textContent = "";
     },
     follow: (update) => {

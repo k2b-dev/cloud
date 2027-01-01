@@ -49,6 +49,20 @@ export const isolateYjsHistory = (undoManager: UndoManager): Extension => [
 ];
 
 /**
+ * Runs a change of this editor that no undo takes back, and that leaves every step as it is. Pass it as `withoutUndo` to the
+ * table host of an editor in which several people write.
+ */
+export const withoutUndoStep = (undoManager: UndoManager, change: () => void): void => {
+  const origins = [...undoManager.trackedOrigins];
+  undoManager.trackedOrigins.clear();
+  try {
+    change();
+  } finally {
+    for (const origin of origins) undoManager.trackedOrigins.add(origin);
+  }
+};
+
+/**
  * Opens an undo step in the Yjs undo stack; the returned function closes it. Everything this person did in between is
  * one step then, also after a pause. Pass it as `groupUndo` to the table host of an editor with formulas.
  */

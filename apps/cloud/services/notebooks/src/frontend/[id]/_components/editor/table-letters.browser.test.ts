@@ -687,11 +687,14 @@ const other = [
   ["Red", "12", "7"],
   ["Blue", "14", "9"],
 ];
+const addTable = async (page: Page, rows: Rows) => {
+  await page.evaluate((table) => window.noteHarness.peerType("After", `\n\n${table}\n\nEnd`), note(rows).split("\n\n")[1]!);
+  await page.waitForFunction(() => window.noteHarness.text().endsWith("End"));
+};
 const openTwo = async (rows = start, delay = 0) => {
   const opened = await open(rows);
   const { page } = opened;
-  await page.evaluate((other) => window.noteHarness.peerType("After", `\n\n${other}\n\nEnd`), note(other).split("\n\n")[1]!);
-  await page.waitForFunction(() => window.noteHarness.text().endsWith("End"));
+  await addTable(page, other);
   await page.evaluate((delay) => window.noteHarness.delay(delay), delay);
   return opened;
 };
@@ -739,6 +742,177 @@ test("somebody else moves the row twice in quick succession while the person typ
     const moved = [title!, build!, last!, plan!, pack!];
     const wanted = now.back ? moved : changed(moved, (rows) => (rows[3]![1] = word));
     expect({ wait, pause, ...now }).toEqual({ wait, pause, rows: [...wanted, ...other], back: now.back ? word : "" });
+  });
+}, 120_000);
+
+/** Each of these words stands in exactly one cell, or came back in one piece. The words of `rest` are all still there. */
+const wordsStay = async (page: Page, words: readonly string[], rest: readonly string[], about: object) => {
+  await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+  // Text whose cell is gone comes back once the person stopped for a moment.
+  const until = performance.now() + 4_000;
+  for (;;) {
+    const now = { rows: read(await text(page)), back: await recovered(page) };
+    const cells = now.rows.flat();
+    const back = now.back.replace(/\s/g, "");
+    const missing = [
+      ...words.filter((word) => !back.includes(word) && cells.filter((cell) => cell === word).length !== 1),
+      ...rest.filter((word) => !back.includes(word) && !cells.includes(word)),
+      // A part of a word. Only when the word came back, letters that the server copied before can still be there.
+      ...(back ? [] : cells.filter((cell) => cell && ![...words, ...rest, ...start.flat()].includes(cell))),
+    ];
+    if (!missing.length) return;
+    if (performance.now() > until) expect({ ...about, missing, ...now }).toEqual({ ...about, missing: [], ...now });
+    await page.waitForTimeout(25);
+  }
+};
+
+test("somebody else moves the row while the person types and goes on in the next cell or in another table: no text goes into another cell", async () => {
+  const ways = ["other table", "Tab before", "Tab after"] as const;
+  const items = ways.flatMap((way) => [10, 45, 100, 190].map((wait) => ({ way, wait })));
+  await sideBySide(items, async ({ way, wait }) => {
+    await using note = await openTwo(start, way === "Tab after" ? 250 : 60);
+    const { page } = note;
+    const moves = async (...rows: number[]) => {
+      await page.waitForTimeout(wait);
+      for (const row of rows) await page.evaluate((row) => window.noteHarness.peerTable("moveRowDown", 0, row).catch(() => {}), row);
+    };
+    const rest = [...start, ...other].flat();
+    const stay = (words: string[], replaced: string[]) =>
+      wordsStay(
+        page,
+        words,
+        rest.filter((word) => !replaced.includes(word)),
+        { way, wait },
+      );
+    await cell(page, 1, way === "other table" ? 1 : 2)
+      .first()
+      .click();
+    if (way === "other table") {
+      await page.keyboard.type("AB", { delay: 10 });
+      await Promise.all([page.keyboard.type("C"), moves(1)]);
+      await cell(page, 1, 1).last().click();
+      await page.keyboard.type("uvwxyz", { delay: 60 });
+      await stay(["ABC", "uvwxyz"], ["Ann", "12"]);
+    } else if (way === "Tab before") {
+      await page.keyboard.type("AB", { delay: 10 });
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("C", { delay: 60 });
+      await Promise.all([page.keyboard.type("DEFGHIJK", { delay: 10 }), moves(1)]);
+      await stay(["AB", "CDEFGHIJK"], ["2", "Ulm"]);
+    } else {
+      await page.keyboard.type("AB", { delay: 10 });
+      await Promise.all([page.keyboard.type("CDEFGHIJK", { delay: 25 }), moves(1, 2)]);
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("xy", { delay: 25 });
+      await stay(["ABCDEFGHIJK", "xy"], ["2", "Ulm"]);
+    }
+  });
+}, 120_000);
+
+test("somebody else moves the cell of a word, and the person takes the next word back: the first one stays in one piece", async () => {
+  // In a row that moves, Tab would lead to a cell that the server writes anew as well. No undo can find what that one held.
+  const ways = [
+    { move: "moveColLeft", way: "Tab" },
+    { move: "moveColLeft", way: "click" },
+    { move: "moveRowDown", way: "click" },
+  ] as const;
+  const items = ways.flatMap((way) => [0, 60, 200].map((wait) => ({ ...way, wait })));
+  await sideBySide(items, async ({ move, way, wait }) => {
+    await using note = await openTwo(start, 250);
+    const { page } = note;
+    await cell(page, 1, 1).first().click();
+    await page.keyboard.type("ABCD", { delay: 60 });
+    const moving = page.evaluate(([move, column, row]) => window.noteHarness.peerTable(move, column, row), [
+      move,
+      ...(move === "moveColLeft" ? [1, 0] : [0, 1]),
+    ] as [typeof move, number, number]);
+    await page.keyboard.type("EFG");
+    await page.waitForTimeout(wait);
+    if (way === "Tab") await page.keyboard.press("Tab");
+    else await cell(page, 3, 3).first().click();
+    await page.keyboard.type("pqrs", { delay: 60 });
+    await moving;
+    // Both the move and the letters behind it are there now.
+    await page.waitForTimeout(700);
+    await page.keyboard.press("ControlOrMeta+z");
+    const rest = [...start, ...other].flat();
+    await wordsStay(
+      page,
+      ["ABCDEFG"],
+      // The cell beside the word, whose text the second word replaced before the undo brought it back.
+      rest.filter((word) => word !== "Ann"),
+      { move, way, wait },
+    );
+  });
+}, 120_000);
+
+test("letters wait in the field for an own move, and somebody else adds one to that cell: it stays, and the word is there or comes back", async () => {
+  const items = ["Tab", "stay"].flatMap((way) => [0, 10, 20, 30, 45, 60].map((wait) => ({ way, wait })));
+  let crossed = 0;
+  await sideBySide(items, async ({ way, wait }) => {
+    await using note = await openTwo(start, 60);
+    const { page } = note;
+    await cell(page, 2, 2).first().click();
+    // The move waits until the server has this letter.
+    await page.keyboard.type("7");
+    await page.keyboard.press("Alt+ArrowUp");
+    await page.keyboard.type("8");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("ABCD");
+    await page.waitForTimeout(wait);
+    // On a slow machine the word can be there already, and then nothing crosses.
+    const writes = await page.evaluate(() => {
+      if (!window.noteHarness.peerText().includes("Bonn")) return false;
+      window.noteHarness.peerType("Bonn", "Z");
+      return true;
+    });
+    if (!writes) return;
+    crossed++;
+    if (way === "Tab") {
+      // The letter is there, and the row has not moved yet.
+      await page.waitForFunction(() => window.noteHarness.text().includes("Z"));
+      await page.keyboard.press("Tab");
+    }
+    await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+    await page.waitForTimeout(1_200);
+    const now = { text: await text(page), back: (await recovered(page)).replace(/\s/g, "") };
+    const word = `${now.back} ${now.text}`.replaceAll("Z", "").includes("ABCD");
+    expect({ way, wait, ...now, letter: now.text.includes("Z"), word }).toMatchObject({ letter: true, word: true });
+  });
+  expect(crossed).toBeGreaterThan(5);
+}, 60_000);
+
+test("the server needs two seconds, and the person goes on with Enter, or takes a word back and clicks on another cell: every word stays", async () => {
+  const items = [false, true].flatMap((moved) =>
+    [false, true].flatMap((undo) => [1, 2].map((tables) => ({ moved, undo, tables, wait: undo ? 150 : 45 }))),
+  );
+  await sideBySide(items, async (item) => {
+    const { moved, undo, tables, wait } = item;
+    await using note = tables > 1 ? await openTwo() : await open();
+    const { page } = note;
+    await page.evaluate(() => window.noteHarness.delay(1_000));
+    await cell(page, 1, 3).first().click();
+    const moving = moved && page.evaluate(() => window.noteHarness.peerTable("moveRowDown", 0, 1).catch(() => {}));
+    await page.waitForTimeout(wait);
+    await page.keyboard.type("ABCDEF", { delay: 10 });
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("pqrs", { delay: 25 });
+    if (undo) {
+      await page.keyboard.press("ControlOrMeta+z");
+      await page.waitForTimeout(100);
+      await cell(page, 3, 1).first().click();
+      await page.keyboard.type("uvw", { delay: 25 });
+    }
+    await moving;
+    const rest = [...start, ...(tables > 1 ? other : [])].flat();
+    // Enter leads to the cell below, and a row that moves meanwhile decides which one that is.
+    const replaced = ["Ulm", "Bonn", "Kiel", ...(undo ? ["Ben", "Cleo"] : [])];
+    await wordsStay(
+      page,
+      ["ABCDEF", undo ? "uvw" : "pqrs"],
+      rest.filter((word) => !replaced.includes(word)),
+      item,
+    );
   });
 }, 120_000);
 
@@ -925,8 +1099,8 @@ const watch = () => {
   window.words = [];
   window.replaced = "";
   window.others = "";
-  const raw = (r: number, c: number) =>
-    document.querySelector<HTMLElement>(`.k2b-ste-cell[data-r="${r}"][data-c="${c}"]`)?.dataset.raw ?? "";
+  const raw = (field: HTMLElement, r: number, c: number) =>
+    field.parentElement!.querySelector<HTMLElement>(`.k2b-ste-cell[data-r="${r}"][data-c="${c}"]`)?.dataset.raw ?? "";
   let last: string | undefined;
   document.addEventListener(
     "beforeinput",
@@ -935,7 +1109,7 @@ const watch = () => {
       if (!(field instanceof HTMLElement) || !field.matches(".k2b-ste-field") || !event.data) return;
       const { state } = field.dataset;
       const { activeR, activeC } = field.closest<HTMLElement>(".k2b-ste-table")?.dataset ?? {};
-      const now = raw(Number(activeR), Number(activeC));
+      const now = raw(field, Number(activeR), Number(activeC));
       // Right after an own move the field is empty again, and the next letter replaces the word.
       const fresh = state === "chosen" || (!!state && !field.textContent);
       if (fresh) window.replaced += now;
@@ -967,7 +1141,7 @@ const watch = () => {
         .forEach((row, r) =>
           row.split("\t").forEach((letters, c) => {
             if (window.words.some((word) => word.letters === letters)) return;
-            const now = raw(Number(activeR) + r, Number(activeC) + c);
+            const now = raw(field, Number(activeR) + r, Number(activeC) + c);
             window.replaced += now;
             window.words.push({ letters, beside: now, ...(Number(activeC) + c >= width && { wide: true }) });
           }),
@@ -987,6 +1161,12 @@ const wrongs = ([rest, follows]: readonly [rest: string, follows: boolean]) => {
     .filter((line) => line.startsWith("|"))
     .flatMap((line) => line.split("|").map((cell) => cell.trim()));
   const wrong: string[] = [];
+  for (const line of now.split("\n")) if (/^\|.*[^|\s]\s*$/.test(line)) wrong.push(`text behind the last cell: ${line}`);
+  /** The letters of a word in the order in which they stand there. */
+  const ordered = (letters: string, place: string) => {
+    const there = [...place].filter((sign) => letters.includes(sign)).map((sign) => letters.indexOf(sign));
+    return there.every((at, index) => !index || there[index - 1]! < at);
+  };
   const mayGo = window.replaced + taken();
   const count = (sign: string) => now.split(sign).length - 1;
   for (const { letters, beside, gone, wide } of window.words) {
@@ -1006,6 +1186,7 @@ const wrongs = ([rest, follows]: readonly [rest: string, follows: boolean]) => {
     if (!follows) continue;
     if (gone && homes.length) wrong.push(`${letters} is in a cell again`);
     if (homes.length > 1) wrong.push(`${letters} is in several cells: ${homes}`);
+    for (const home of homes) if (!ordered(letters, home)) wrong.push(`${letters} is in another order: ${home}`);
     for (const home of homes) for (const sign of home) if (sign.trim() && !mine.includes(sign)) wrong.push(`${letters} is with ${sign}`);
   }
   for (const sign of rest + window.others) {
@@ -1049,10 +1230,14 @@ test(
         // Some cells are empty, and nothing tells them apart.
         const empty = pick([0, 0, 0.2]);
         const rows = Array.from({ length: 4 }, (_, r) => Array.from({ length: 4 }, () => (r && next() < empty ? "" : signs(1 + upTo(3)))));
-        const rest = rows.flat().join("");
+        // Half of the new seeds have another table below, in which the person writes as well.
+        const two = seed >= first && seed % 2 === 1 && !always.flat().includes(seed);
+        const below = Array.from({ length: 3 }, (_, r) => Array.from({ length: 3 }, (_, c) => String.fromCodePoint(0x4e00 + r * 3 + c)));
+        const rest = [...rows, ...(two ? below : [])].flat().join("");
         const latency = pick([0, 20, 120]);
         await using note = await open(rows, later, 200 + upTo(1_200));
         const { page } = note;
+        if (two) await addTable(page, below);
         const log = [`seed ${seed} later ${later} latency ${latency}`];
         await page.evaluate(watch);
         await page.evaluate((ms) => window.noteHarness.delay(ms), latency);
@@ -1069,7 +1254,7 @@ test(
             );
         };
         const shape = async () => {
-          const now = read(await page.evaluate(() => window.noteHarness.peerText()));
+          const now = read(await page.evaluate(() => window.noteHarness.peerText().split("\n\n|").slice(0, 2).join("\n\n|")));
           return { height: now.length, width: now[0]?.length ?? 0, now };
         };
         const click = async () => {
@@ -1077,6 +1262,7 @@ test(
           const [r, c] = [upTo(height), upTo(width - 1)];
           // Somebody else can have taken the cell away just now.
           await cell(page, r, c)
+            .first()
             .click({ position: { x: 20, y: 8 }, timeout: 1_000 })
             .catch(() => {});
           return `${r},${c}`;
@@ -1113,18 +1299,28 @@ test(
         };
         let held = false;
         let readOnly = false;
-        await cell(page, 1, 1).click();
+        await cell(page, 1, 1).first().click();
         for (let step = 0; step < STEPS; step++) {
           const action: string = readOnly
             ? pick(["peer", "write", "wait"])
             : pick([
                 ...["click", "click", "type", "type", "type", "type", "type", "Tab", "Enter", "F2", "paste", "paste", "own", "own"],
                 ...["peer", "peer", "peer", "peer", "peer at once", "other", "hold", "wait", "read"],
+                ...(two ? ["below", "below", "below"] : []),
               ]);
           let what = "";
           if (action === "click") what = await click();
           else if (action === "type") what = await type();
-          else if (action === "Tab" || action === "Enter" || action === "F2") await page.keyboard.press(action);
+          else if (action === "below") {
+            const [r, c] = [upTo(3), upTo(3)];
+            await page
+              .locator(".k2b-ste-table")
+              .last()
+              .locator(`.k2b-ste-cell[data-r="${r}"][data-c="${c}"]`)
+              .click({ timeout: 1_000 })
+              .catch(() => {});
+            what = `${r},${c} ${await type()}`;
+          } else if (action === "Tab" || action === "Enter" || action === "F2") await page.keyboard.press(action);
           else if (action === "paste") {
             what = await click();
             const cells = Array.from({ length: 1 + upTo(2) }, () => [signs(2), signs(2)]);
