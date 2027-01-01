@@ -29,7 +29,7 @@ suiteFor("database", "valkey")("a transaction over many people", () => {
         await lockPeople({ leaving: [], renamed: ids });
         await tx`UPDATE auth.users SET uid = uid || '-new'`;
       });
-      await expect(changed).rejects.toThrow("The next sync tries again.");
+      await expect(changed).rejects.toThrow("Nothing was changed, and it can run again.");
     } finally {
       await holder`ROLLBACK`;
       holder.release();

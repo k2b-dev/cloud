@@ -18,7 +18,7 @@ import { setAccountAdmin } from "../accounts/admins";
 import { remove as removeLocal } from "../providers/local/users";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
-import { addManager, addMember } from "./groups";
+import { addManager, addMember, removeManager, removeMember } from "./groups";
 import { syncFromIpa, syncUser } from "./sync";
 import { deleteUser, setExpiry } from "./users";
 
@@ -60,6 +60,7 @@ suiteFor(
   let directory: { uid: string; entry: string; locked?: boolean; guest?: boolean }[] = [];
   /** Further groups of the directory, with the usernames of their members. */
   let teams: Record<string, string[]> = {};
+  let managers: Record<string, string[]> = {};
   let spies: { mockRestore(): void }[] = [];
   let core: Mock<typeof connectionState.connections>;
 
@@ -76,6 +77,7 @@ suiteFor(
   beforeEach(async () => {
     directory = [];
     teams = {};
+    managers = {};
     for (const [key, value] of Object.entries(config)) await settings.set(key, value);
     core = spyOn(connectionState, "connections").mockReturnValue({ ...connectionState.connections(), appId: "core" });
     spies = [
@@ -86,12 +88,12 @@ suiteFor(
         if (method === "group_find")
           return list(
             Object.entries({ cloud: uids, people: directory.filter(({ guest }) => !guest).map(({ uid }) => uid), ...teams }).map(
-              ([cn, members]) => ({ cn: [cn], ipauniqueid: [`group-${cn}`], member_user: members }),
+              ([cn, members]) => ({ cn: [cn], ipauniqueid: [`group-${cn}`], member_user: members, membermanager_user: managers[cn] ?? [] }),
             ),
           );
         if (method === "user_show")
           return { id: 0, error: null, result: { result: record(directory.find(({ uid }) => uid === args?.[0])!) } };
-        if (method.startsWith("group_add_member")) return { id: 0, error: null, result: { result: {} } };
+        if (/^group_(add|remove)_member/.test(method)) return { id: 0, error: null, result: { result: {} } };
         if (method === "user_mod") return { id: 0, error: null, result: { result: {} } };
         if (method === "user_del") return { id: 0, error: null, result: { result: { failed: [] }, value: args?.[0] } };
         throw new Error(`Unexpected FreeIPA call ${method}`);
@@ -391,17 +393,22 @@ suiteFor(
     expect([await exists(anna), await exists(last), await exists(ben)]).toEqual([false, true, false]);
   });
 
-  /** The sync comes as far as the account `at` and has those before it. Then the other change comes until it waits for the sync. */
-  const besideSync = async (at: Person, change: () => Promise<unknown>) => {
+  /** The sync comes as far as the account `at` and has those before it. Then the other changes come, one after another, until all of them wait. */
+  const besideSync = async (at: Person, ...changes: (() => Promise<unknown>)[]) => {
     const running: Promise<unknown>[] = [];
     await sql.begin(async (holder) => {
       await holder`SELECT 1 FROM auth.users WHERE id = ${at.id}::uuid FOR SHARE`;
       const held = await pidOf(holder);
       running.push(sync());
       await until("the sync waits at the next account", () => waitsFor(held));
-      const [waiting] = await sql<{ pid: number }[]>`SELECT pid FROM pg_stat_activity WHERE ${held}::int = ANY(pg_blocking_pids(pid))`;
-      running.push(change());
-      await until("the other change waits for the sync", () => waitsFor(waiting!.pid));
+      for (const change of changes) {
+        running.push(change());
+        await until("the other change waits for the sync", async () => {
+          const waiting =
+            await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+          return waiting.length >= running.length;
+        });
+      }
     });
     return Promise.all(running);
   };
@@ -461,15 +468,55 @@ suiteFor(
     expect(groups.map(({ name }) => name)).toContain(memberOf);
   });
 
-  test("somebody who becomes the manager of a group during the sync is its manager afterwards", async () => {
-    const [anna, last] = [await addPerson("anna"), await addPerson("last")];
-    teams = { team: [] };
-    expect(await sync()).toBe("ok");
-    const [team] = await sql<{ id: string }[]>`SELECT id FROM auth.groups WHERE name = 'team'`;
-    const changed = await besideSync(last, () => addManager({ ipaSession, id: team!.id, user: anna.id }));
-    expect(changed).toMatchObject(["ok", { ok: true }]);
-    expect(await sql`SELECT 1 FROM auth.group_manager_users_v2 WHERE user_id = ${anna.id}::uuid`).toHaveLength(1);
-  });
+  /** What somebody is in a group, with the real functions. */
+  const roles = {
+    "a member": { add: addMember, remove: removeMember, table: () => sql`auth.user_groups_v2` },
+    "a manager": { add: addManager, remove: removeManager, table: () => sql`auth.group_manager_users_v2` },
+  };
+  for (const [role, { add, remove, table }] of Object.entries(roles)) {
+    /** The directory goes on with the state `before`, as it was when the sync read it. */
+    const begin = async (before: boolean) => {
+      const [anna, last] = [await addPerson("anna"), await addPerson("last")];
+      const known = before ? [anna.uid] : [];
+      teams = { team: role === "a member" ? known : [] };
+      managers = { team: role === "a manager" ? known : [] };
+      expect(await sync()).toBe("ok");
+      const [team] = await sql<{ id: string }[]>`SELECT id FROM auth.groups WHERE name = 'team'`;
+      const isOne = async () =>
+        (await sql`SELECT 1 FROM ${table()} WHERE user_id = ${anna.id}::uuid AND group_id = ${team!.id}::uuid`).length > 0;
+      expect(await isOne()).toBe(before);
+      return { last, isOne, change: { ipaSession, id: team!.id, user: anna.id } };
+    };
+
+    test(`somebody who becomes ${role} of a group during the sync is one afterwards`, async () => {
+      const { last, isOne, change } = await begin(false);
+      expect(await besideSync(last, () => add(change))).toMatchObject(["ok", { ok: true }]);
+      expect(await isOne()).toBe(true);
+    });
+    test(`somebody who is removed as ${role} of a group during the sync is none afterwards`, async () => {
+      const { last, isOne, change } = await begin(true);
+      expect(await besideSync(last, () => remove(change))).toMatchObject(["ok", { ok: true }]);
+      expect(await isOne()).toBe(false);
+    });
+    test(`somebody who is added and then removed as ${role} of a group during the sync is none afterwards`, async () => {
+      const { last, isOne, change } = await begin(false);
+      const answers = await besideSync(
+        last,
+        () => add(change),
+        () => remove(change),
+      );
+      expect(answers).toMatchObject(["ok", { ok: true }, { ok: true }]);
+      expect(await isOne()).toBe(false);
+    });
+    test.each([
+      ["added", add],
+      ["removed", remove],
+    ] as const)(`somebody who leaves with the sync cannot be %s as ${role} of a group`, async (_what, write) => {
+      const { last, change } = await begin(true);
+      directory = directory.filter(({ uid }) => uid !== "anna");
+      expect(await besideSync(last, () => write(change))).toEqual(["ok", { ok: false, error: "IPA user not found", status: 404 }]);
+    });
+  }
 
   test("ten people write while a sync renames, locks, adds and removes, and the sync does what it does without them", async () => {
     const clean = async () => {

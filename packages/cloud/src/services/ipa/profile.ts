@@ -99,17 +99,17 @@ const getEffectiveUserGroupsWithMirrorFallback = async (tx: SQL, userId: string)
 };
 
 /**
- * Update one IPA-backed user's canonical profile projection. It reads the groups only when it has the account, because a
- * sync changes both together.
+ * Update one IPA-backed user's canonical profile projection. It reads the setting and the groups only when it has the
+ * account, because a sync changes the groups and the profile together.
  */
 export const updateUserIpaProfile = async (userId: string): Promise<void> => {
-  const { groupsBaseIpaRealm } = await getFreeIpaConfig();
   await withAccountAdminTransaction(
     userId,
     { action: "accounts.source.profile", target: { type: "user", id: userId }, forced: true },
     async (tx) => {
       // For an administrator, the transaction has only the lock for administrators until here.
       await tx`SELECT 1 FROM auth.users WHERE id = ${userId}::uuid FOR NO KEY UPDATE`;
+      const { groupsBaseIpaRealm } = await getFreeIpaConfig(tx);
       const groups = await getEffectiveUserGroupsWithMirrorFallback(tx, userId);
       const profile = calculateIpaProfileFromGroupNames(groups, groupsBaseIpaRealm);
       await tx`
