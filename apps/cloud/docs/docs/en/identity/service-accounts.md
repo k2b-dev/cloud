@@ -522,8 +522,8 @@ covers:
 - a running SQL query in Pulse, which any of them can cancel
 
 The history still names who acted: the person or the key. An account with rights
-of its own, such as one of the organization, shares none of this, also when it belongs to a
-person.
+of its own, such as one of the organization, stands for itself here, also when it belongs to
+a person.
 
 "Own" gives nobody a right. An application first checks whether the caller may read
 or change the object, and only then asks whose entry it is.
