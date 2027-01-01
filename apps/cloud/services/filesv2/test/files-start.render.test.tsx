@@ -232,7 +232,7 @@ describe("Zuletzt, the start of Files", () => {
   });
 
   test("without a personal storage there is no 'Neu', never another storage in its place; the trash stays", () => {
-    const machine: BaseSummary = { ...base("b-robot", "robot", "users"), owner: { name: "Scanner", kind: "agent" } };
+    const machine: BaseSummary = { ...base("b-robot", "robot", "users"), owner: { name: "Scanner" } };
     for (const bases of [[werkstatt], [machine, werkstatt]]) {
       const html = render({ bases });
       expect(html).not.toContain("data-primary");

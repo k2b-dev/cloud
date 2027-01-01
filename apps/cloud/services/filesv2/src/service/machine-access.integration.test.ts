@@ -1068,7 +1068,10 @@ suite("Files machine storage through actual API tokens", () => {
       await expect(service.resourceEntry(machineCall, sourceRef)).rejects.toMatchObject({ status: 404 });
       await denied(await request(credential.token, `${base}/entries`));
       await denied(await publicRequest(downloadPath));
-      await expect(service.editorFileInfo(editorToken, editorRef, "machine-editor-fixture")).rejects.toMatchObject({ status: 404 });
+      await expect(service.editorFileInfo(editorToken, editorRef, "machine-editor-fixture")).rejects.toMatchObject({
+        code: "key_ended",
+        status: 403,
+      });
       await denied(await publicRequest(pendingPath));
       await denied(await publicRequest(`${pendingPath}?segment=0`, { method: "PUT", body: "abc" }));
       await denied(await request(credential.token, `${base}/uploads/${pending.id}/lease`, "POST", {}));
@@ -1089,7 +1092,7 @@ suite("Files machine storage through actual API tokens", () => {
         paths: ["note.txt"],
         expiresIn: "1d",
       });
-      expect(fileShare.createdByKind).toBe(kind);
+      expect(fileShare.createdByServiceAccount).toBe(true);
       const fileShareToken = new URL(fileShare.url).pathname.split("/").at(-1)!;
       expect((await service.publicShare(fileShareToken, "download")).items.map((item) => item.name)).toEqual(["note.txt"]);
       await service.publicShareDownload(fileShareToken, "note.txt");
@@ -1194,8 +1197,10 @@ suite("Files machine storage through actual API tokens", () => {
       expect(misattributed!.count).toBe(0);
       expect((await serviceAccounts.delete({ id: account.id })).ok).toBe(true);
       const retained = (await service.machineStorage(call())).items.find((item) => item.id === storage.id);
-      expect(retained?.owner).toEqual({ id: account.id, name: account.name, kind });
-      expect((await service.listShares(call(), { admin: true })).items.find((item) => item.id === liveShare.id)?.createdByKind).toBe(kind);
+      expect(retained?.owner).toEqual({ id: account.id, name: account.name });
+      expect(
+        (await service.listShares(call(), { admin: true })).items.find((item) => item.id === liveShare.id)?.createdByServiceAccount,
+      ).toBe(true);
       await denied(await publicRequest(new URL(liveLease.url).pathname.replace("/share/filesv2", "")));
       await expect(service.createMachineStorage(call(), { ownerId: otherCreated.data.id, area: "freeipa" })).rejects.toMatchObject({
         code: "identity_incomplete",

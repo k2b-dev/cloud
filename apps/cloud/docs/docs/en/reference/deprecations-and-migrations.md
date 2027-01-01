@@ -93,6 +93,82 @@ What else changes:
   /api/contacts/books/<id>/access` lists them.
 - **Deleting a book** also deletes its service accounts, everywhere they have access.
 
+## Service accounts of a venue
+
+**Breaking:** The API keys of a venue are service accounts now, one for each key. The settings
+of a venue show them under **Service accounts**. `cld venue api-keys` and the routes under
+`/api/venue/venues/<id>/api-keys` are gone. Run `cld venue api-keys list <venue>` with an older
+`cld` to read there which commands to use.
+
+| Before | Now |
+| --- | --- |
+| `cld venue api-keys list <venue>` | `cld service-accounts ls venue.venue <venue-id>` |
+| `cld venue api-keys create <venue> --name <name> --permission <level>` | `cld service-accounts add venue.venue <venue-id> --name <name> --level <level> --expires never` |
+| `cld venue api-keys revoke <venue> <key-id> --yes` | `cld service-accounts rm venue.venue <venue-id> <account-id> --yes`. This deletes the whole account. To end only the key, use the route in the last row |
+| `GET` and `POST` at `/api/venue/venues/<id>/api-keys` | The [routes for the service accounts of an object](/en/docs/identity/resource-api-keys#the-routes) at `/api/venue/_cloud/service-accounts/venue/<id>` |
+| `DELETE /api/venue/venues/<id>/api-keys/<key-id>` | `DELETE /api/venue/_cloud/service-accounts/venue/<id>/<account-id>/key/<key-id>` |
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version. If you choose a
+profile with `--profile`, add it to both commands.
+
+The new commands need the ID of the venue from `cld venue list`, not its name.
+
+Only a person who manages the venue can use them. Sign in as this person with the `admin`
+scope, which a plain `cld login` does not ask for:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+A service account gets `403`, also with **Manage**. A
+[personal API key](/en/docs/identity/resource-api-keys#the-routes) of the person can list the
+accounts, change their name and level, and create one with `--no-key`. It cannot create,
+replace or delete a key, and it cannot delete an account.
+
+If a script reads the output, change two things:
+
+- **A new key stands in `key.token`.** The JSON of `cld venue api-keys create` and of the old
+  route had it in `token`. In a script, `add … --out <file>` is better: it writes the key
+  to a new file that only you can read, and shows it nowhere else.
+- **The list comes in pages.** The old list returned up to 500 keys at once. Now the command
+  returns 50 accounts and the route 20. `--per-page` and `per_page` raise this to at most 100.
+  As long as `pagination.has_next` is `true`, the script has to ask for the next page, with
+  `--page` or `page`.
+
+What else changes:
+
+- **The key of `cld service-accounts add` ends after 90 days** if you leave out `--expires`.
+  Before, a key without `--expires-at` never ended. With `--expires never` this stays so, and a
+  date such as `--expires 2027-06-30` sets another end. `replace-key` without `--expires` keeps
+  the end of the old key, also if it never ends. After a key that has ended, and for the first
+  key of an account, it is 90 days too.
+- **`cld service-accounts rm … --yes` deletes the whole account,** with its key and all its
+  access. To end only the key and keep the account, use the route in the last row of the
+  table. `cld service-accounts ls venue.venue <venue-id> --json` shows both IDs for it: in each
+  entry of `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
+- **The valid keys from before work on.** Venue
+  [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
+  when it starts. A key keeps the lower of its two levels, the one of its access and the one of
+  its scopes, and its account gets the name of the key. The takeover leaves an account its grant at
+  its own venue and its entry to Venue, and removes every other grant.
+- **A key can have a new account.** If several keys, or keys and OAuth clients, used the same
+  account, the OAuth clients keep it with its ID. Without a client, the valid key that was used last
+  usually keeps it. Every other valid key gets a new account. To find the account of a key, run
+  `cld service-accounts ls venue.venue <venue-id> --json`. Search `items` for the entry with the
+  ID of the key in `key.id`, and read the ID of the account from its `id`.
+- **A service account sees the venues that are shared with it,** whoever it belongs to, as far as
+  the scopes of its sign-in allow. Before, the service account of a venue saw no other venue. One
+  account is an exception:
+  [the account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+  gets nothing through a share with it and uses only what is public.
+- **Creating a venue and taking or leaving a shift** still need a person, or an API key that
+  acts for one.
+- **`GET /api/venue/venues/<id>/settings-context`** has no `apiKeys` any more, and its
+  `accessEntries` leave out the service accounts of the venue itself. `GET
+  /api/venue/venues/<id>/access` lists them.
+- **Deleting a venue** also deletes its service accounts, everywhere they have access.
+
 ## The page and the routes for personal API keys
 
 **Breaking:** The page **API keys** in a person's own account is gone. Each API key belongs to
@@ -285,6 +361,9 @@ says what an administrator does.
   Without this call the keys never work again. With it, the accounts of objects that are
   gone or in the trash are deleted with their keys. See
   [Take over the accounts from before](/en/docs/identity/resource-api-keys#take-over-the-accounts-from-before).
+  A converted key never allows more than its application allowed before. One thing is new:
+  an old key that still works can also read what is public. If your application accepted scopes
+  with its own name in front, name them in `scopes`.
 
 ## Accounts and keys of a person are created in Core
 
@@ -1113,7 +1192,8 @@ The editor counts only the entries it shows. If your editor hides every
 service-account entry, as the API-key guide used to recommend, hide only the
 resource-bound ones; otherwise a person who manages next to an account of the organization is locked.
 The access settings of contact books, Spaces, notebooks, and Venues now show
-every grant except the resource's own API keys, which stay in the API key list.
+every grant except the resource's own API keys, which stay in the API key list. In a
+venue they are in the section **Service accounts**.
 
 Grids access lists now name people by their display name and show their photo.
 The `displayName` of a person's entry in the Grids API and CLI is their

@@ -7,7 +7,7 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { createPagination, ErrorResponseSchema, PaginationQuerySchema, PaginationResponseSchema, parsePagination } from "@/contracts";
 import { directoryQueryOf, parseUsersAddress, usersQuery } from "@/frontend/users/query";
-import { expectUserBackedActor, toAccountsActor } from "@/shared/actor";
+import { expectPerson, toAccountsActor } from "@/shared/actor";
 
 const AccountsListResponseSchema = z.object({
   accounts: z.array(AccountDirectoryEntrySchema),
@@ -69,7 +69,7 @@ const app = new Hono<AuthContext>().use(auth.requireRole("admin")).get(
       return c.json({ message: `Invalid list parameters: ${refused.map((issue) => issue.param || issue.code).join(", ")}` }, 400);
 
     const result = await accountsService.account.directory({
-      actor: toAccountsActor(expectUserBackedActor(c)),
+      actor: toAccountsActor(expectPerson(c)),
       ...directoryQueryOf(address.state, getTimeZone(c)),
       pagination: { page: pagination.page, perPage: pagination.perPage },
     });

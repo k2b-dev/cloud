@@ -437,19 +437,23 @@ export default function LogsScreen(props: LogsScreenProps) {
               />
             </>
           }
+          above={
+            <>
+              <Show when={ignored()}>
+                {(text) => (
+                  <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              <Show when={sameSource() && data() && readFailed() && (readMode() !== "quiet" || !live())}>
+                <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void snapshot.refresh() }]}>
+                  {t().storeUnavailable}
+                </Notice>
+              </Show>
+            </>
+          }
         >
-          <Show when={ignored()}>
-            {(text) => (
-              <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-          <Show when={sameSource() && data() && readFailed() && (readMode() !== "quiet" || !live())}>
-            <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void snapshot.refresh() }]}>
-              {t().storeUnavailable}
-            </Notice>
-          </Show>
           <Show
             when={!error()}
             fallback={

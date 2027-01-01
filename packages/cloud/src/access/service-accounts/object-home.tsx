@@ -12,17 +12,18 @@ export const objectAccount = (account: Account) => ({ ...account, access: accoun
 const levelOf = ({ access }: Pick<HomeAccount, "access">): Level | null =>
   access === "read" || access === "write" || access === "admin" ? access : null;
 
-/** The accounts of one object. They work only there, with a level that the person can change. */
+/** The accounts of one object. They belong there, with a level that the person can change. */
 export const objectHome = (props: {
   object: CloudResourceRef;
   levels: readonly Level[];
   readonly t: ServiceAccountWords;
   readonly locale: string;
+  readonly levelDescriptions?: Partial<Record<Level, string>>;
 }): AccountHome => {
   const { object, levels } = props;
   const time = () => ({ t: props.t, locale: props.locale });
   const offered = (value: string | null | undefined) => levels.find((known) => known === value);
-  const accessRow = (value: Level | null, meta = props.t.access) => (
+  const accessRow = (value: Level | null, meta = (value && props.levelDescriptions?.[value]) ?? props.t.access) => (
     <Row icon={value ? LEVEL_ICONS[value] : "lock"} lines={[levelWords(value, props.t), meta]} />
   );
   const options = () => {
@@ -34,7 +35,7 @@ export const objectHome = (props: {
     return levels.map((value) => ({
       value,
       label: words[value][0],
-      meta: words[value][1],
+      meta: props.levelDescriptions?.[value] ?? words[value][1],
       picture: (
         <>
           <Picture.Sign icon="robot" />

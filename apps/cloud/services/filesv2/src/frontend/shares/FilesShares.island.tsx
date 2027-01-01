@@ -130,7 +130,7 @@ export default function FilesShares(props: FilesSharesProps) {
     return shortDate(share.expiresAt);
   };
   const author = (share: ShareView) => {
-    if (share.createdByKind) return t().byService(share.createdBy);
+    if (share.createdByServiceAccount) return t().byService(share.createdBy);
     return t().byYou;
   };
   const retry = () => ({ label: t().retry, onClick: () => void refreshCurrentPath() });

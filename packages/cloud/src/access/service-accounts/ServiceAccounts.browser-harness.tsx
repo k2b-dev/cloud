@@ -7,7 +7,7 @@ import { ServiceAccounts } from "../v2";
 
 /**
  * The section where an application puts it: in a pane, below something of its own. The test answers its requests.
- * `<html data-object>` is the ID of the object. With `?view=` the page has two views in one address, as tabs have. With
+ * `<html data-object>` is the ID of the object, and `data-edit` what the application says about Edit. With `?view=` the page has two views in one address, as tabs have. With
  * `?object=` it shows one of several objects and keeps the chosen one in the address.
  */
 const { lang, dataset } = document.documentElement;
@@ -39,7 +39,7 @@ const Page = () => {
             </Show>
           </Section>
           <Show when={view() !== "boxes"}>
-            <ServiceAccounts type="shelves.shelf" id={object()} />
+            <ServiceAccounts type="shelves.shelf" id={object()} levelDescriptions={dataset.edit ? { write: dataset.edit } : undefined} />
           </Show>
         </Pane>
       </Workspace>

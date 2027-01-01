@@ -609,12 +609,14 @@ export default function ArticleTable(props: {
             }
           />
         }
+        above={
+          <Show when={sortFailed()}>
+            <Notice tone="bad" actions={[{ label: "Try again", onClick: () => void pages.refresh() }]}>
+              The items could not be sorted again.
+            </Notice>
+          </Show>
+        }
       >
-        <Show when={sortFailed()}>
-          <Notice tone="bad" actions={[{ label: "Try again", onClick: () => void pages.refresh() }]}>
-            The items could not be sorted again.
-          </Notice>
-        </Show>
         <Switch>
           <Match when={failed()}>
             <Failed

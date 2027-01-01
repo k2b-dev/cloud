@@ -5,7 +5,7 @@ section: Everyday
 order: 200
 description: Plan shifts for a staffed place, show visitors when it opens, and collect feedback.
 tags: [venues, shifts, schedules, public-pages]
-updated: 2026-12-13
+updated: 2026-12-31
 ---
 
 # Venues
@@ -45,7 +45,7 @@ See [Venues automation](/en/apps/venue/automation) for CLI commands and
 capabilities, the [HTTP reference](/en/apps/venue/api) for request schemas,
 and [dashboard widgets](/en/docs/platform/dashboard-widgets),
 [resource authorization](/en/docs/identity/authorization), and
-[resource API keys](/en/docs/identity/resource-api-keys) for shared contracts.
+[service accounts of an object](/en/docs/identity/resource-api-keys) for shared contracts.
 
 ## Deployment requirements
 

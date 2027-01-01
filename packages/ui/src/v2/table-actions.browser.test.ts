@@ -148,11 +148,12 @@ test("beside a row's menu, in a table without column widths, the shortcut takes 
       const first = row(page, "Scharnier");
       const width = async (part: string) => (await first.locator(part).boundingBox())!.width;
       expect([await width("[data-row-action]"), await width("[data-row-menu]")]).toEqual([36, 44]);
-      // the "…" answers as its neighbour does: no box in the tint of the row
+      // the "…" stands clear beside them and fills its cell with the app's tint under the pointer
       const more = first.locator("[data-row-menu] button");
+      expect(await style(more, "background-color")).toBe("rgba(0, 0, 0, 0)");
       await hoverInPlace(more);
       await settled(page);
-      expect(await style(more, "background-color")).toBe("rgba(0, 0, 0, 0)");
+      expect(await style(more, "background-color")).toEndWith("/ 0.14)");
     },
     false,
     "?menu",
