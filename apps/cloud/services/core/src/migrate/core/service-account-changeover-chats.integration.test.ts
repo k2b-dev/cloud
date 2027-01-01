@@ -79,8 +79,9 @@ const queue = async (
   actor: RequestActor,
   texts: readonly string[],
   sent: Pick<Submission["runConfig"], "writerOrigin" | "turnTrigger" | "send"> = {},
+  into?: { id: string; shortId: string },
 ) => {
-  const chat = await aiConversations.createConversation({ ownerUserId: person(owner).id });
+  const chat = into ?? (await aiConversations.createConversation({ ownerUserId: person(owner).id }));
   const ids: string[] = [];
   for (const [index, text] of texts.entries()) {
     const path = `/files/${index}.txt`;
@@ -171,6 +172,10 @@ databaseSuite()("messages and answers across the changeover to one account for e
   const before: Record<string, unknown> = {};
   let running: Chat & { turnId: string };
   let approval: Chat & { turnId: string };
+  let stopped: Chat & { turnId: string };
+  /** Somebody had just pressed "Send now" at the second message, and the answer still worked on a step. */
+  let sentNow: Chat & { turnId: string };
+  let sentNowRefused: Chat & { turnId: string };
   const TEXTS = ["First", "Second", "Third"];
 
   const start = async (chat: Chat) => {
@@ -213,6 +218,7 @@ databaseSuite()("messages and answers across the changeover to one account for e
       || jsonb_build_object('turnTrigger', jsonb_build_object('kind', 'person', 'id', ${anna.id}::text)) WHERE id = ${source.turnId}::uuid`;
     const [turn] = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.turns WHERE id = ${source.turnId}::uuid`;
     const origin = { kind: "chat" as const, id: source.shortId, turnId: turn!.short_id };
+    // One message at most waits from each other chat.
     chats.chat = await queue("anna", { kind: "user", user: anna }, ["Go on"], {
       writerOrigin: origin,
       turnTrigger: origin,
@@ -233,6 +239,18 @@ databaseSuite()("messages and answers across the changeover to one account for e
       seq: 1,
       waitingBudgetMs: 3_600_000,
     });
+    stopped = await start(await queue("anna", program("anna"), []));
+    await aiConversations.requestTurnAbort({ conversationId: stopped.id, turnId: stopped.turnId, reason: "user" });
+    const sendNow = async (owner: Person, actor: RequestActor) => {
+      const work = await start(await queue(owner, actor, []));
+      await sql`INSERT INTO ai.tool_calls(turn_id, conversation_id, call_id, tool_name, status, started_at)
+        VALUES (${work.turnId}::uuid, ${work.id}::uuid, 'step', 'write_file', 'running', now())`;
+      const { ids } = await queue(owner, actor, TEXTS, {}, work);
+      expect(await requestQueuedMessageSendNow(work.id, ids[1]!)).toMatchObject({ interrupt: { turnId: work.turnId } });
+      return { ...work, ids };
+    };
+    sentNow = await sendNow("anna", { kind: "user", user: anna });
+    sentNowRefused = await sendNow("ben", program("ben", LIMITED, ["read", "write"]));
     // 1,000 more, twenty in each of fifty chats.
     for (let n = 0; n < 50; n++) {
       const chat = await queue("gus", program("gus"), ["Many"]);
@@ -346,14 +364,26 @@ databaseSuite()("messages and answers across the changeover to one account for e
 
   describe("a sender who may not go on", () => {
     test("the Code of an app cannot put a message into the chat of a person", async () => {
-      const code: RequestActor = {
-        kind: "service_account",
-        serviceAccount: { ...accountBefore("anna"), id: uuid("e", 1), kind: "code", delegatedUserId: null, name: "code:app:inventory" },
-        delegatedUser: null,
-        scopes: [],
+      const before = {
+        ...accountBefore("anna"),
+        id: uuid("e", 1),
+        kind: "code" as const,
+        delegatedUserId: null,
+        name: "code:app:inventory",
+      };
+      const now = {
+        ...before,
+        owner: { kind: "resource" as const, ref: { type: "cloud.app", id: "inventory" } },
+        access: "own" as const,
+        managedBy: null,
       };
       const origin = { kind: "automation" as const, id: "c_inventory" };
-      await expect(queue("anna", code, ["From an app"], { writerOrigin: origin, turnTrigger: origin })).rejects.toThrow();
+      for (const serviceAccount of [before, now]) {
+        const code: RequestActor = { kind: "service_account", serviceAccount, delegatedUser: null, scopes: [] };
+        await expect(queue("anna", code, ["From an app"], { writerOrigin: origin, turnTrigger: origin })).rejects.toThrow(
+          "Only the owning person's access subject may write this chat.",
+        );
+      }
     });
 
     test("a key with a limit ended with the update: the message says so and can only be removed or written again", async () => {
@@ -415,6 +445,51 @@ databaseSuite()("messages and answers across the changeover to one account for e
       expect(await readTurn()).toMatchObject({ status: "failed" });
       const messages = await aiConversations.listMessages({ conversationId: running.id });
       expect(messages).toMatchObject([{ message: { role: "user" }, meta: { turnError: { code: "interrupted" } } }]);
+    });
+
+    const ended = async (chat: { id: string; turnId: string }) => {
+      expect(await claim(chat, chat.turnId, "new-container")).toBeNull();
+      await aiConversations.sweepTurns({ maxAttempts: 5 });
+      const [turn] = await sql<{ status: string }[]>`SELECT status FROM ai.turns WHERE id = ${chat.turnId}::uuid`;
+      const [question] = await aiConversations.listMessages({ conversationId: chat.id });
+      return { status: turn!.status, error: question!.meta?.turnError?.code };
+    };
+
+    test('one that "Send now" was about to interrupt ends in the same way, and the message is answered once after it', async () => {
+      useModels();
+      expect(await ended(sentNow)).toEqual({ status: "failed", error: "interrupted" });
+      const inputs: unknown[] = [];
+      for (;;) {
+        const started = await sweep(sentNow);
+        if (!started.length) break;
+        expect(started).toHaveLength(1);
+        inputs.push(started[0]!.config?.kind === "chat" ? started[0]!.config.input : null);
+        // While its answer runs, nothing starts the message again.
+        expect(await sweep(sentNow)).toEqual([]);
+        await answered(started[0]!.turnId);
+      }
+      expect(inputs).toEqual(["Second", "First", "Third"]);
+      expect(await listQueuedMessages(sentNow.id, viewer("anna"))).toEqual([]);
+      const [turns] = await sql<
+        { count: number }[]
+      >`SELECT count(*)::int AS count FROM ai.turns WHERE conversation_id = ${sentNow.id}::uuid`;
+      expect(turns!.count).toBe(4);
+    });
+
+    test("if the sender of that message may not go on, it stays as not sent, with the reason", async () => {
+      useModels();
+      expect(await ended(sentNowRefused)).toEqual({ status: "failed", error: "interrupted" });
+      expect(await sweep(sentNowRefused)).toEqual([]);
+      const listed = await listQueuedMessages(sentNowRefused.id, viewer("ben"));
+      expect(listed.map(({ text }) => text)).toEqual(TEXTS);
+      expect(listed[1]).toMatchObject({ id: sentNowRefused.ids[1]!, state: "failed", error: "sender_key_ended" });
+    });
+
+    test("one that the person had stopped stays stopped", async () => {
+      await sql`UPDATE ai.turns SET lease_expires_at = now() - interval '1 second' WHERE id = ${stopped.turnId}::uuid`;
+      expect(await ended(stopped)).toEqual({ status: "aborted", error: undefined });
+      const [turn] = await sql`SELECT attempt, cancellation_reason FROM ai.turns WHERE id = ${stopped.turnId}::uuid`;
+      expect(turn).toMatchObject({ attempt: 1, cancellation_reason: "user" });
     });
 
     test("one that waits for the person stays", async () => {

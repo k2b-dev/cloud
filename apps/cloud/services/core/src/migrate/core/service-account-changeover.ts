@@ -308,9 +308,11 @@ export const CHANGEOVER_STEPS: Step[] = [
     name: "answers that were running",
     // The worker of such an answer is gone, or loses it here. Without an attempt left no worker takes it again, and the
     // recovery of answers ends it as interrupted: the person decides whether it starts again. Answers that wait for the
-    // person go on afterwards.
-    run: (tx) => tx`UPDATE ai.turns SET attempt = attempt + 1000, lease_owner = NULL, lease_expires_at = NULL
-      WHERE status = 'running' AND cancel_requested_at IS NULL`,
+    // person go on afterwards. An answer that "Send now" was about to interrupt ends in the same way, and its message is
+    // sent after it. Only a stop stays a stop.
+    run: (tx) => tx`UPDATE ai.turns SET attempt = attempt + 1000, lease_owner = NULL, lease_expires_at = NULL,
+        cancel_requested_at = NULL, cancellation_reason = NULL
+      WHERE status = 'running' AND (cancel_requested_at IS NULL OR cancellation_reason = 'queue_interrupt')`,
   },
   {
     name: "record",

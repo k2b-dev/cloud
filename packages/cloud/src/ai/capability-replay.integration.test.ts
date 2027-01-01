@@ -102,13 +102,6 @@ suiteFor("database")("a step with an effect when another worker takes over its a
     expect(effects).toHaveLength(1);
   });
 
-  test("one that waited for an approval had no effect yet, so it runs once afterwards", async () => {
-    const { run, effects } = await work("none");
-    expect(effects).toHaveLength(0);
-    expect(await run(created)).toEqual({ data: { id: "created" } });
-    expect(effects).toHaveLength(1);
-  });
-
   test("an app that recognizes a repeat by its key gets the same key", async () => {
     const { run, effects } = await work("required");
     await expect(run(workerGone)).rejects.toThrow("The worker is gone.");

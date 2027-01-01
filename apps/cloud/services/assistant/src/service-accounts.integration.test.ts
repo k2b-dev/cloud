@@ -245,12 +245,17 @@ suiteFor(
         clientId: crypto.randomUUID(),
         input: { operation: "secret", name: "crm", origin: "https://crm.example.com" },
       };
-      const claim = async (ask: Ask) => (await ask(assistantApi, "/chat-code/runtime/claim", "POST", call)).status;
-      // No answer runs in this chat, so whoever may open it learns only that nothing waits.
-      expect(await claim(anna.browser)).toBe(409);
-      expect(await claim(programs.owner)).toBe(409);
-      expect(await claim(programs.own)).toBe(403);
-      expect(await claim(ben.browser)).toBe(404);
+      for (const [path, body] of [
+        ["/chat-code/runtime/claim", call],
+        ["/chat-code/runtime/complete", { ...call, result: { configured: true, name: "crm" } }],
+      ] as const) {
+        const status = async (ask: Ask) => (await ask(assistantApi, path, "POST", body)).status;
+        // No answer runs in this chat, so whoever may open it learns only that nothing waits.
+        expect(await status(anna.browser)).toBe(409);
+        expect(await status(programs.owner)).toBe(409);
+        expect(await status(programs.own)).toBe(403);
+        expect(await status(ben.browser)).toBe(404);
+      }
     });
 
     test("neither the ID of the chat nor access to its Project opens it for somebody else", async () => {
