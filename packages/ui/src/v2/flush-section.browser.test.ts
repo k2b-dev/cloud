@@ -52,7 +52,7 @@ for (const width of [1440, 390])
             [...root.querySelectorAll(".k2-list[data-flush] > .k2-row")].map((row) => {
               const box = root.getBoundingClientRect();
               return [
-                from(box, row.querySelector(".k2-row-lead") ?? row.querySelector(".k2-row-title")!),
+                from(box, row.querySelector(".k2-row-lead:not(:empty)") ?? row.querySelector(".k2-row-title")!),
                 to(box, row.querySelector(".k2-row-end")!),
               ];
             });
@@ -70,10 +70,10 @@ for (const width of [1440, 390])
           };
         }, dir === "rtl");
         const edge = width < textEdge.phoneBelow ? textEdge.phone : textEdge.wide;
-        const section = { title: edge, words: edge, rows: Array(3).fill([edge, edge]) };
-        // one section that stays open and one that folds, whose content stands in a body of its own
+        const section = { title: edge, words: edge, rows: Array(2).fill([edge, edge]) };
+        // faces and marks in a section that stays open, plain words in one that folds and has a body of its own
         expect(found.sections).toEqual([section, section]);
-        expect(found.column).toEqual(Array(3).fill([32, 32]));
+        expect(found.column).toEqual(Array(2).fill([32, 32]));
         expect((await measureV2Layout(page, { root: ".k2-sec" })).problems).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
