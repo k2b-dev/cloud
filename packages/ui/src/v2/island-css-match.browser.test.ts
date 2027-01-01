@@ -53,6 +53,12 @@ const dress = (target: Tree, nodes: readonly SelectorNode[]): Tree[] => {
     }
     // what is not the last or not the only child has something after it
     if (node.type === "pseudo" && /^:not\(:(?:last|only)-child\)$/.test(String(node).trim())) after.push(element());
+    // and what is not the last of some siblings has one of them after it
+    const among = node.type === "pseudo" && node.value === ":not" ? node.nodes[0]?.first : undefined;
+    if (among?.type === "pseudo" && among.value === ":nth-last-child") {
+      const later = element();
+      after.push(later, ...dress(later, compounds(pick(among.nodes)).at(-1)!.nodes));
+    }
     if (node.type !== "pseudo" || !node.nodes.length || node.value === ":not") continue;
     const inner = compounds(pick(node.nodes));
     if (node.value !== ":has") {
@@ -394,13 +400,43 @@ test.each([1440, 390])(
   60_000,
 );
 
+/** For each rule in another form `EACH` random trees that hold what it asks for. */
+const EACH = 60;
+const plantEach = () => {
+  state = SEED;
+  return chainsOf.map((chains) => Array.from({ length: EACH }, () => plantOf(chains)));
+};
+
+// The test after this one needs a tree that the rule matches. If only a few of `EACH` do, a new rule elsewhere, which
+// draws other trees, can leave none and turn that test red by chance. Then `dress` must give the trees what the rule asks
+// for. The rarest rule had a mean of 23 over 51 start numbers and never fewer than 16; one that `dress` missed had 3.
+test("each rule in another form matches many of its random trees, whatever the start number", async () => {
+  const page = await open();
+  try {
+    const met = await page.evaluate(
+      ({ trees, matchers }) =>
+        matchers.map((matcher, rule) => {
+          const { build } = window as unknown as Harness;
+          return trees[rule]!.filter((tree) => {
+            document.body.replaceChildren(build(tree));
+            return document.querySelector(matcher);
+          }).length;
+        }),
+      { trees: plantEach(), matchers: pairs.map(([, matcher]) => matcher) },
+    );
+    console.log(`island-css match: of ${EACH} trees for a rule, at least ${Math.min(...met)} match`);
+    expect(met.flatMap((count, rule) => (count < 8 ? [{ rule: written[rule], count }] : []))).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
 // every fourth rule in each part, so that no part comes near its limit
 test.each([0, 1, 2, 3])(
   "every rule in another form stays up to date while elements come and go around it (part %d of 0 to 3)",
   async (part) => {
-    state = SEED;
     const asked = pairs.flatMap((pair, rule) => (rule % 4 === part ? [{ rule, matcher: pair[1] }] : []));
-    const trees = chainsOf.map((chains) => Array.from({ length: 60 }, () => plantOf(chains)));
+    const trees = plantEach();
     const page = await live();
     try {
       // settled: as above
