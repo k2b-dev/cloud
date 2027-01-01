@@ -337,8 +337,7 @@ repository. `scripts/affected-workspaces.ts` prints the selection and the shard
 counts:
 
 ```bash
-base=$(git merge-base origin/main HEAD)
-git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD | bun scripts/affected-workspaces.ts --event pull_request --compare "$base" HEAD
+bun scripts/affected-workspaces.ts --event pull_request --compare "$(git merge-base origin/main HEAD)" HEAD
 bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
 ```
 

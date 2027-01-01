@@ -1,8 +1,8 @@
 /**
  * Which tests a CI run needs, and how many shards they fill.
  *
- *   git -c core.quotePath=false diff --name-only --no-renames <base> HEAD | bun scripts/affected-workspaces.ts --event pull_request --compare <base> HEAD
- *   bun scripts/affected-workspaces.ts --all                                 the full set
+ *   bun scripts/affected-workspaces.ts --event pull_request --compare <merge base> <head>
+ *   bun scripts/affected-workspaces.ts --all                                                the full set
  *
  * It prints GitHub step outputs: `workspaces` (`all`, or the selected workspace
  * directories separated by spaces), `unitshards`, `webkitshards`, and
@@ -109,7 +109,7 @@ const weightSections = (content: string): Map<string, Map<string, number>> | und
   return written === [...sections.values()].reduce((sum, lines) => sum + lines.size, sections.size) ? sections : undefined;
 };
 
-/** The content of `scripts/test-weights.json` in the two commits whose difference is the list of changed files. */
+/** The content of `scripts/test-weights.json` in the two commits between which the list of changed files lies. */
 export type ComparedWeights = { before: string; after: string };
 
 /**
@@ -240,40 +240,43 @@ const mainFactoryJson = () => {
   return exitCode === 0 ? stdout.toString() : "";
 };
 
-/** Both contents of the weights, only when `changed` is exactly the difference between these two commits. */
-const comparedWeights = (changed: string[], base: string, head: string): ComparedWeights | undefined => {
+/**
+ * What a pull request changes between its merge base and its head: the files, and the weights when they are one of them. The
+ * list and the contents come from this one pair of commits. Without a file the answer is the full set.
+ */
+const pullRequestChange = (base: string, head: string): { changed: string[]; weights?: ComparedWeights } => {
   const git = (...args: string[]) => {
     const { exitCode, stdout } = Bun.spawnSync(["git", "-c", "core.quotePath=false", ...args], { stderr: "inherit" });
     return exitCode === 0 ? stdout.toString() : undefined;
   };
-  const names = (lines?: string[]) => lines?.filter((line) => line !== "").join("\n");
-  const same = names(git("diff", "--name-only", "--no-renames", base, head, "--")?.split("\n")) === names(changed);
-  const before = same ? git("show", `${base}:${weightsFile}`) : undefined;
-  const after = same ? git("show", `${head}:${weightsFile}`) : undefined;
-  if (before !== undefined && after !== undefined) return { before, after };
+  // From a commit that the head does not contain, such as the tip of main, the same line on both sides would be no change.
+  const contained = git("merge-base", "--is-ancestor", base, head) !== undefined;
+  // A moved file counts at its old and its new path.
+  const changed = contained ? git("diff", "--name-only", "--no-renames", base, head, "--")?.split("\n") : undefined;
+  if (!changed) {
+    console.error("::warning title=Commits not compared::The base is missing or not part of the head, so every test runs");
+    return { changed: [] };
+  }
+  if (!changed.includes(weightsFile)) return { changed };
+  const before = git("show", `${base}:${weightsFile}`);
+  const after = git("show", `${head}:${weightsFile}`);
+  if (before !== undefined && after !== undefined) return { changed, weights: { before, after } };
   console.error(`::warning title=Test weights not compared::${weightsFile} cannot be read in both commits, so every test runs`);
-  return undefined;
+  return { changed };
 };
 
 if (import.meta.main) {
   const args = Bun.argv.slice(2);
-  const compared = args[2] === "--compare" && args.length === 5;
-  const event = args[0] === "--event" && (args.length === 2 || compared) ? args[1] : undefined;
-  if (args.includes("--help") || !(event !== undefined || (args.length === 1 && args[0] === "--all"))) {
+  const [option, event = "", compare, base = "", head = ""] = args;
+  const all = args.length === 1 && option === "--all";
+  if (!all && !(args.length === 5 && option === "--event" && compare === "--compare")) {
     console.log(
-      "usage: git -c core.quotePath=false diff --name-only --no-renames <base> <head> | bun scripts/affected-workspaces.ts --event <github.event_name> [--compare <base> <head>]\n       bun scripts/affected-workspaces.ts --all",
+      "usage: bun scripts/affected-workspaces.ts --event <github.event_name> --compare <merge base> <head>\n       bun scripts/affected-workspaces.ts --all",
     );
     process.exit(args.includes("--help") ? 0 : 2);
   }
-  const changed = event === undefined ? [] : (await Bun.stdin.text()).split("\n");
-  const weights =
-    event === "pull_request" && changed.includes(weightsFile) ? comparedWeights(changed, args[3] ?? "", args[4] ?? "") : undefined;
-  const selection = await selectTests(
-    event ?? "workflow_dispatch",
-    changed,
-    event === "pull_request" ? mainFactoryJson() : "",
-    workspaceRoot,
-    weights,
-  );
+  const partial = event === "pull_request";
+  const { changed, weights } = partial ? pullRequestChange(base, head) : { changed: [] };
+  const selection = await selectTests(all ? "workflow_dispatch" : event, changed, partial ? mainFactoryJson() : "", workspaceRoot, weights);
   for (const [key, value] of Object.entries(selection)) console.log(`${key}=${Array.isArray(value) ? JSON.stringify(value) : value}`);
 }

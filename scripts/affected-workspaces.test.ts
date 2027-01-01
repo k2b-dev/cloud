@@ -402,7 +402,7 @@ test("only a pull request selects partially; every other event runs the full set
     expect({ event, selection: selectionFor(event, changed, factory) }).toEqual({ event, selection: "all" });
   // The changes job passes the event and has no other way to a partial selection.
   expect(changesStep).toContain("EVENT: ${{ github.event_name }}");
-  expect(changesStep).toContain('bun scripts/affected-workspaces.ts --event "$EVENT"');
+  expect(changesStep).toContain('bun scripts/affected-workspaces.ts --event "$EVENT" --compare "$BASE" "$TARGET"');
   expect(changesStep.match(/bun scripts\/affected-workspaces\.ts(?! --all)/g)?.length).toBe(1);
 });
 
@@ -617,54 +617,84 @@ test("the changes job compares the planned times of the two commits whose files 
   for (const outputs of [alone, added, queued]) expect(outputs.workspaces).toBe("all");
 }, 60_000);
 
-test("the command runs the full set when it does not get the two commits that its list of files comes from", async () => {
+test("the command lists and compares one pair of commits, and runs the full set when the base is missing or wrong", async () => {
   const repo = mkdtempSync(join(tmpdir(), "cloud-affected-compare-"));
   try {
-    const run = async (args: string[], input = "") => {
-      const child = Bun.spawn(args, { cwd: repo, stdin: new Blob([input]), stdout: "pipe", stderr: "pipe" });
+    const run = async (...args: string[]) => {
+      const child = Bun.spawn(args, { cwd: repo, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
       const [code, stdout, stderr] = await Promise.all([
         child.exited,
         new Response(child.stdout).text(),
         new Response(child.stderr).text(),
       ]);
-      if (code !== 0) throw new Error(`${args.join(" ")} failed (exit ${code}): ${stderr}`);
-      return { stdout, stderr };
+      return { code, stdout: stdout.trim(), stderr };
     };
-    const git = async (...args: string[]) =>
-      (await run(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", ...args])).stdout.trim();
-    const weights = "scripts/test-weights.json";
+    const git = async (...args: string[]) => {
+      const { code, stdout, stderr } = await run(
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.test",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      );
+      if (code !== 0) throw new Error(`git ${args.join(" ")} failed (exit ${code}): ${stderr}`);
+      return stdout;
+    };
+    const path = "scripts/test-weights.json";
+    const times = (lines: Record<string, number>) => JSON.stringify(withBrowser(lines), null, 2);
     const commit = async (files: Record<string, string>) => {
-      for (const [path, content] of Object.entries(files)) {
-        await mkdir(dirname(join(repo, path)), { recursive: true });
-        writeFileSync(join(repo, path), content);
+      for (const [file, content] of Object.entries(files)) {
+        await mkdir(dirname(join(repo, file)), { recursive: true });
+        writeFileSync(join(repo, file), content);
       }
       await git("add", ".");
       await git("commit", "-qm", "change");
       return git("rev-parse", "HEAD");
     };
     await git("init", "-q", "--initial-branch=main", "--template=");
-    const base = await commit({ "factory.json": factory, [weights]: JSON.stringify(planned) });
-    const head = await commit({
-      "packages/luma/src/x.ts": "x",
-      [weights]: JSON.stringify(withBrowser({ "@k2b/ui src/b.browser.test.ts": 9 })),
-    });
-    // main went on with the same line, so the file does not differ from there.
-    await git("checkout", "-q", base);
-    const main = await commit({ [weights]: JSON.stringify(withBrowser({ "@k2b/ui src/b.browser.test.ts": 9 })) });
+    const moved = "export const moved = true;\n".repeat(20);
+    const base = await commit({ "factory.json": factory, [path]: times({}), "packages/luma/src/old.ts": moved });
+    // main went on and changed only this file: one line that the pull request has too.
+    const main = await commit({ [path]: times({ "@k2b/cloud x": 1 }) });
     await git("update-ref", "refs/remotes/origin/main", main);
-    const list = `packages/luma/src/x.ts\n${weights}\n`;
-    const selected = async (...compare: string[]) => {
-      const command = ["bun", join(workspaceRoot, "scripts/affected-workspaces.ts"), "--event", "pull_request", ...compare];
-      const { stdout, stderr } = await run(command, list);
-      return { workspaces: /^workspaces=(.*)$/m.exec(stdout)?.[1], warned: stderr.includes("Test weights not compared") };
+    await git("checkout", "-qb", "feature", base);
+    const first = await commit({ "packages/ui/src/v2/a b.tsx": "1", [path]: times({ "@k2b/cloud x": 1 }) });
+    const head = await commit({ "packages/ui/src/v2/a b.tsx": "2", [path]: times({ "@k2b/cloud x": 1, "@k2b/ui x": 1 }) });
+    await mkdir(join(repo, "packages/stdlib/src"), { recursive: true });
+    await git("mv", "packages/luma/src/old.ts", "packages/stdlib/src/new.ts");
+    const renamed = await commit({});
+
+    const command = ["bun", join(workspaceRoot, "scripts/affected-workspaces.ts"), "--event", "pull_request"];
+    const selected = async (from: string, to: string) => {
+      const { code, stdout, stderr } = await run(...command, "--compare", from, to);
+      return { code, workspaces: /^workspaces=(.*)$/m.exec(stdout)?.[1], warned: stderr.includes("::warning") };
     };
-    expect(await selected("--compare", base, head)).toEqual({ workspaces: "packages/luma packages/ui", warned: false });
-    for (const compare of [[], ["", head], [base, ""], ["0".repeat(40), head], [main, head], [head, head]])
-      expect({ compare, ...(await selected(...(compare.length ? ["--compare", ...compare] : []))) }).toEqual({
-        compare,
-        workspaces: "all",
-        warned: true,
-      });
+    const everything = { code: 0, workspaces: "all", warned: true };
+    // The tip of main changes the same files against the head as the merge base does, but hides the line that both added.
+    expect(await git("diff", "--name-only", main, head)).toBe(await git("diff", "--name-only", base, head));
+    const [right, tip, step, move, same, ...missing] = await Promise.all([
+      selected(base, head),
+      selected(main, head),
+      selected(first, head),
+      selected(head, renamed),
+      selected(head, head),
+      selected("", head),
+      selected(base, ""),
+      selected("0".repeat(40), head),
+      selected(head, base),
+    ]);
+    expect(right).toEqual({ code: 0, workspaces: "packages/cloud packages/ui", warned: false });
+    expect(tip).toEqual(everything);
+    // Another commit of the pull request as the base is another list too: what came before it is in neither.
+    expect(step).toEqual({ code: 0, workspaces: "packages/ui", warned: false });
+    expect(move).toEqual({ code: 0, workspaces: "packages/luma packages/stdlib", warned: false });
+    expect(same).toEqual({ ...everything, warned: false });
+    expect(missing).toEqual(missing.map(() => everything));
+    // Without the two commits there is no answer, and the changes job then runs everything.
+    expect((await run(...command)).code).toBe(2);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
