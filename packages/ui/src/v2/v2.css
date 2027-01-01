@@ -27392,9 +27392,11 @@
 }
 /* That area reaches from where a link starts to where it ends, so it misses most of a link that wraps. Padding follows
    every line of it: with the 15 px of its smallest words it makes 40 px, within the limits above and below. The margin
-   gives the room back in whole pixels, so no word moves. The padding would lie over a control that comes earlier in the same line, so a
-   link after one takes no room above itself (below: also where that control may stand in a part of the line). The ring
-   of a focused link stands at its words. */
+   gives the room back in whole pixels, so no word moves. The padding would lie over a control that comes earlier in the
+   same line, so a link after one takes no room above itself (below), also where that control or the link stands in a
+   part of the line. A later part is one that is not the first: a selector that goes from a control past a part to the
+   link in it makes Chromium restyle the whole page for every new element. The ring of a focused link stands at its
+   words. */
 .k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) a:not(.k2-btn, .k2-chip, :focus-visible, [popover] *, dialog *) {
   --k2-link-up: min(var(--k2-link-over, 40px), -1 * var(--k2-press-above, -40px));
   --k2-link-above: min(var(--k2-link-up), max(13px, 25px + var(--k2-press-below, -40px)));
@@ -27402,23 +27404,27 @@
   padding-block: var(--k2-link-above) var(--k2-link-below);
   margin-block: calc(-1 * var(--k2-link-above)) calc(-1 * var(--k2-link-below));
 }
-.k2-ui .k2-row[data-select-row] .k2-row-title:has(> * a, > * button, > * label, > * .k2-mark),
-.k2-ui .k2-row[data-select-row] .k2-row-l2:has(> * a, > * button, > * label, > * .k2-mark),
-.k2-ui .k2-row[data-select-row] .k2-row-l3:has(> * a, > * button, > * label, > * .k2-mark) {
+.k2-ui .k2-row[data-select-row] .k2-row-title:has(> :is(span, div, b, strong, em) a, > :is(span, div, b, strong, em) button, > :is(span, div, b, strong, em) label),
+.k2-ui .k2-row[data-select-row] .k2-row-l2:has(> :is(span, div, b, strong, em) a, > :is(span, div, b, strong, em) button, > :is(span, div, b, strong, em) label),
+.k2-ui .k2-row[data-select-row] .k2-row-l3:has(> :is(span, div, b, strong, em) a, > :is(span, div, b, strong, em) button, > :is(span, div, b, strong, em) label) {
   --k2-link-part: 0px;
 }
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) a:where(:not(:first-child)),
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) :where(:not(:first-child)) a {
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) span ~ a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) div ~ a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) b ~ a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) strong ~ a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) em ~ a {
   --k2-link-over: var(--k2-link-part, 40px);
 }
 .k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) a ~ a,
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) a ~ * a,
 .k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) button ~ a,
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) button ~ * a,
 .k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) label ~ a,
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) label ~ * a,
 .k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) .k2-mark ~ a,
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) .k2-mark ~ * a {
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) span:not(:first-child) a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) div:not(:first-child) a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) b:not(:first-child) a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) strong:not(:first-child) a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) em:not(:first-child) a {
   --k2-link-over: 0px;
 }
 .k2-ui .k2-row[data-select-row] > .k2-row-l1,
