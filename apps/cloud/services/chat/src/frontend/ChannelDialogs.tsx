@@ -231,7 +231,11 @@ export function createChannelForm(props: EditProps & { close: (id?: string) => v
     const audience = refused.field === "audience";
     const wrong =
       refused.field && dialog.querySelector(audience ? `[aria-label="${CSS.escape(t().discoverableFor)}"]` : '[aria-invalid="true"]');
-    if (wrong && audience) wrong.setAttribute("tabindex", "-1");
+    if (audience && wrong instanceof HTMLElement) {
+      wrong.tabIndex = -1;
+      // no ring, as on the list of members: there is nothing to press
+      wrong.style.outline = "none";
+    }
     const target = [wrong, from].find((element) => element?.isConnected && !element.matches(":disabled"));
     if (target instanceof HTMLElement) target.focus();
     [...dialog.querySelectorAll('[role="alert"]')]

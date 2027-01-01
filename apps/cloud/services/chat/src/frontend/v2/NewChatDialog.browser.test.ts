@@ -670,6 +670,7 @@ for (const view of [desktop, phone]) {
         for (const [index, pause] of pauses.entries()) {
           await name.focus();
           await enterTwice(page, pause, dialog.locator("form").getByText(words));
+          await settled(page);
           // the live region says that the list came
           expect({
             pause,
@@ -813,6 +814,7 @@ for (const view of [desktop, phone]) {
         if (index) await start();
         await name.fill("Neues");
         await enterTwice(page, pause, status.getByText(t.uncertain({ kind: "chat" })));
+        await settled(page);
         expect({ pause, focus: await onDialog(dialog), sent }).toEqual({ pause, focus: true, sent: index + 1 });
         if (index < pauses.length - 1) {
           await cancel.click();
@@ -843,6 +845,7 @@ for (const view of [desktop, phone]) {
       });
       await name.fill("Neues");
       await enterTwice(page, "held", status.getByText(t.forbidden({ kind: "chat" })));
+      await settled(page);
       expect(await name.evaluate((input) => input === document.activeElement)).toBe(true);
       expect(sent).toBe(1);
       const again = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/chat/conversations"));
@@ -1031,6 +1034,7 @@ for (const view of [desktop, phone])
       await about.fill("Alles zum Umzug");
       harness.setAllowAuthenticated(false);
       await enterTwice(page, 200, dialog.getByRole("alert").filter({ hasText: t.everyoneOff }));
+      await settled(page);
       expect(await held(audience)).toEqual([t.everyone]);
       // the first closes the choices
       if ((await audience.getByRole("combobox").getAttribute("aria-expanded")) === "true") await page.keyboard.press("Escape");

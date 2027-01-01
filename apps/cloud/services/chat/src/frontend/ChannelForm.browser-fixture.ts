@@ -41,7 +41,6 @@ export const enterTwice = async (page: Page, pause: number | "held", then: Locat
     }
     await page.keyboard.up("Enter");
   }
-  await settled(page);
 };
 
 /** An open form with the name, the purpose and the audience already entered. */
@@ -188,6 +187,7 @@ export const holdsEveryRefusal = async (input: {
       } else {
         await form.purpose.focus();
         await enterTwice(page, enter, shown);
+        await settled(page);
         // a button that opens the search of a field did so at the second Enter
         if ((await form.correct.getAttribute("aria-expanded")) === "true") await page.keyboard.press("Escape");
         await settled(page);
