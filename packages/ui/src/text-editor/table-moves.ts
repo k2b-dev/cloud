@@ -726,12 +726,41 @@ const followTyped = (update: ViewUpdate, edit: Edit, sent: boolean): string[] =>
   return typed;
 };
 
-/** The cell that the person chose last in each editor, and where its table stands. Nothing is left of a deleted one. */
-const lastAt = new WeakMap<EditorView, Spot & Range>();
 /**
- * When the cell of a person is gone, Tab and Enter go on in the table from where it was, and an arrow key chooses what stands
- * there now. The notice with their text is not on this way, so the next word goes into a cell. Without the table, these keys
- * lead into the note, never into another table.
+ * The cell that the person chose last in each editor, and where its table stands. It goes along with every change, also after
+ * the person got the text back. `gone`: the cell was deleted, and this is the one that stands there now. `lost`: nothing tells
+ * where the cell is.
+ */
+type Last = Spot & Range & { gone?: boolean; lost?: boolean };
+const lastAt = new WeakMap<EditorView, Last>();
+const followLast = (update: ViewUpdate, tools: TableTools, last: Last): Partial<Last> => {
+  const { tablesIn } = tools;
+  const change = seen(update);
+  const lead = cleared.get(update.startState.doc)?.without;
+  const [from, to] = [last.from, last.to].map((pos) => lead?.mapPos(pos) ?? pos);
+  const tables = tablesIn(change.start);
+  const index = tables.findIndex((table) => table.from < to! && from! < table.to);
+  const now = followCell(update, tools, index, last);
+  if (now) return { r: now.r, c: now.c };
+  let anew = index < 0;
+  change.changes.iterChanges((_fromA, _toA, _fromB, _toB, text) => (anew ||= /[|\n]/.test(text.toString())), true);
+  // A row or a column that moved is written anew. Without that the cell was deleted, and what is left beside it tells its place.
+  if (anew) return { lost: true };
+  const { lines } = tables[index]!;
+  const stays = (pos: number | undefined) => alive(change, tools, pos) !== null;
+  const edges = lines[0]!.leadingPipe ? lines[0]!.pipes : [lines[0]!.from, ...lines[0]!.pipes];
+  return {
+    gone: true,
+    r: Array.from({ length: last.r }, (_, r) => gridLine(tables[index]!, r)).filter((line) => line && stays(line.pipes[0] ?? line.from))
+      .length,
+    c: edges.slice(0, last.c + 1).filter(stays).length - Number(stays(edges[last.c])),
+  };
+};
+/**
+ * When a person got the text of their cell back, Tab, Enter and the arrow keys go on in the table from that cell. If it was
+ * deleted, they go on from where it was, and an arrow key chooses what stands there now. The notice with the text is not on
+ * this way, so the next word goes into a cell. Without the table, these keys lead into the note, never into another table. If
+ * nothing tells where the cell is, they choose none, and the next word comes back as well.
  */
 const keepKeys = (view: EditorView, { choices, choose, findWrap, tableHost, tablesIn }: TableTools) =>
   view.dom.addEventListener(
@@ -740,7 +769,10 @@ const keepKeys = (view: EditorView, { choices, choose, findWrap, tableHost, tabl
       const { altKey, ctrlKey, isComposing, key, metaKey, shiftKey, target } = event;
       const at = lastAt.get(view);
       const arrow = key.startsWith("Arrow");
-      if (!(arrow || key === "Tab" || key === "Enter") || altKey || ctrlKey || metaKey || isComposing || !at || choices.has(view)) return;
+      // Nobody gets stuck in the field.
+      const leaves = key === "Escape" && at?.lost;
+      if (!(arrow || leaves || key === "Tab" || key === "Enter") || altKey || ctrlKey || metaKey || isComposing || !at || choices.has(view))
+        return;
       if (!(target instanceof HTMLElement && target.matches(".k2b-ste-field"))) return;
       if (key === "Tab" && view.state.facet(tableHost)?.tabMovesFocus?.()) return;
       const tables = tablesIn(view.state);
@@ -748,8 +780,12 @@ const keepKeys = (view: EditorView, { choices, choose, findWrap, tableHost, tabl
       const wrap = table && findWrap(view, tables.indexOf(table));
       event.preventDefault();
       event.stopPropagation();
-      if (!wrap) return view.focus();
-      if (arrow) return choose(view, wrap, at);
+      if (at.lost && !leaves && at.from < at.to) return;
+      if (!wrap || leaves) return view.focus();
+      if (arrow && at.gone) return choose(view, wrap, at);
+      const by = (after: string, before: string) => Number(key === after) - Number(key === before);
+      // The choice stays inside the table.
+      if (arrow) return choose(view, wrap, { r: at.r + by("ArrowDown", "ArrowUp"), c: at.c + by("ArrowRight", "ArrowLeft") });
       if (key === "Enter") return choose(view, wrap, { r: at.r + 1, c: at.c });
       const columns = width(table);
       const next = Math.min(at.r * columns + at.c + (shiftKey ? -1 : 1), rowCount(table) * columns - 1);
@@ -765,7 +801,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   const choice = choices.get(view);
   const chosen = choice && !isTorn(startState, tablesIn) && tablesIn(startState)[choice.table];
   if (chosen && !lastAt.has(view)) keepKeys(view, tools);
-  const last = chosen ? { ...choice.a, from: chosen.from, to: chosen.to } : lastAt.get(view);
+  const last: Last | undefined = chosen ? { ...choice.a, from: chosen.from, to: chosen.to } : lastAt.get(view);
   if (last) lastAt.set(view, { ...last, from: changes.mapPos(last.from, -1), to: changes.mapPos(last.to, 1) });
   if (!update.docChanged) return takeAway(view, tools, []);
   keepField(view, tools);
@@ -943,6 +979,8 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     }),
   );
   waits.get(view)?.follow(update);
+  if (mine || !last || last.lost || !changes.touchesRange(last.from, last.to)) return;
+  Object.assign(lastAt.get(view)!, followLast(update, tools, last));
 };
 
 const mapOwed = ({ owed }: Edit, { changes }: ViewUpdate) => {

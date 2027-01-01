@@ -569,7 +569,7 @@ test("the cell is gone and the person types on, with a break: all of it comes ba
   });
 }, 60_000);
 
-test("the text of a cell comes back, and Tab goes on in the table: the next word goes into a cell, and into the note without a table", async () => {
+test("the text of a cell comes back, and Tab goes on where it was deleted: the next word goes into a cell, into the note without a table, and comes back too if nothing tells where the cell is", async () => {
   const ways: Act[][] = [
     [["deleteRow", 0, 1]],
     [["deleteCol", 1, 0]],
@@ -595,12 +595,15 @@ test("the text of a cell comes back, and Tab goes on in the table: the next word
     await page.keyboard.press("Tab");
     await page.keyboard.type("next");
     await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+    // The row moved as well, in the same change.
+    const lost = acts.length > 1;
+    if (lost) await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some(({ value }) => value.includes("next")));
     const now = await text(page);
-    expect({ acts, back: await recovered(page), found: acts.length ? read(now).flat().includes("next") : now.includes("next") }).toEqual({
+    expect({
       acts,
-      back: "abcd",
-      found: true,
-    });
+      back: (await recovered(page)).replace(/\s+/g, " "),
+      found: acts.length ? read(now).flat().includes("next") : now.includes("next"),
+    }).toEqual({ acts, back: lost ? "abcd next" : "abcd", found: !lost });
   }
 }, 60_000);
 
@@ -881,6 +884,63 @@ test("letters wait in the field for an own move, and somebody else adds one to t
   });
   expect(crossed).toBeGreaterThan(5);
 }, 60_000);
+
+test("the text of a cell comes back after an own move, and the next key goes on from that cell in its new place: every other cell keeps its value", async () => {
+  // Nothing stands beside the cell, above it and below it, so a word there replaces nothing.
+  const rows = [
+    ["Task", "Left", "Owner", "Right", "Space", "Site"],
+    ["Draft", "d1", "", "d3", "d4", "Ulm"],
+    ["Plan", "", "Ann", "", "", "Bonn"],
+    ["Build", "b1", "", "b3", "b4", "Kiel"],
+    ["Test", "t1", "", "t3", "t4", "Rom"],
+    ["Pack", "p1", "Dora", "p3", "p4", "Graz"],
+  ];
+  const keys = {
+    Tab: [0, 1],
+    "Shift+Tab": [0, -1],
+    Enter: [1, 0],
+    ArrowDown: [1, 0],
+    ArrowUp: [-1, 0],
+    ArrowRight: [0, 1],
+    ArrowLeft: [0, -1],
+  } as const;
+  const items = Object.entries(keys).flatMap(([key, by]) => ["row", "column"].map((moves) => ({ key, by, moves, again: false })));
+  // Somebody else moves the row on, when no cell is chosen any more.
+  items.push({ key: "Tab", by: keys.Tab, moves: "row", again: true });
+  await sideBySide(items, async ({ key, by, moves, again }) => {
+    await using note = await openTwo(rows, 300);
+    const { page } = note;
+    await cell(page, 2, 2).first().click();
+    await page.keyboard.type("A");
+    await page.keyboard.press(moves === "row" ? "Alt+ArrowDown" : "Alt+ArrowRight");
+    await page.keyboard.type("BCDEFG");
+    // The move is on its way then, and this letter still comes first. Any earlier, the editor would not move the cell at all.
+    await page.evaluate(async () => {
+      while (!window.noteHarness.posts()) await new Promise((resolve) => setTimeout(resolve, 5));
+      window.noteHarness.peerType("| A", "Z");
+    });
+    await page.locator("textarea.k2b-ste-recovery").waitFor();
+    let wanted = changed(rows, (rows) => {
+      rows[2]![2] = "AZ";
+      if (moves === "row") rows.splice(2, 2, rows[3]!, rows[2]!);
+    });
+    if (moves === "column") wanted = left(wanted, 3);
+    if (again) {
+      await page.evaluate(() => window.noteHarness.peerTable("moveRowDown", 0, 3));
+      await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+      wanted = changed(wanted, (rows) => rows.splice(3, 2, rows[4]!, rows[3]!));
+    }
+    const r = wanted.findIndex((row) => row.includes("AZ"));
+    const c = wanted[r]!.indexOf("AZ") + by[1];
+    expect(wanted[r + by[0]]![c]).toBe("");
+    wanted[r + by[0]]![c] = "xy";
+    await page.keyboard.press(key);
+    await page.keyboard.type("xy");
+    await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+    const now = { rows: read(await text(page)), back: await recovered(page) };
+    expect({ key, moves, again, ...now }).toEqual({ key, moves, again, rows: [...wanted, ...other], back: "BCDEFG" });
+  });
+}, 90_000);
 
 test("the server needs two seconds, and the person goes on with Enter, or takes a word back and clicks on another cell: every word stays", async () => {
   const items = [false, true].flatMap((moved) =>
