@@ -33,7 +33,8 @@ Space's fields and workflow later.
 ## Share a Space
 
 Open the Space's **… → Space settings → Access**, then **Edit access**. Add the
-person, group, or service account and save the access changes.
+person, group, or service account and save the access changes. Only you can add a
+service account of your own.
 
 | Access | What it permits |
 | --- | --- |

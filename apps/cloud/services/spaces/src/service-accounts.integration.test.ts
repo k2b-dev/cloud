@@ -805,7 +805,8 @@ describe("Service accounts in Spaces", () => {
     const key = await sorts["the Space"](open);
     const organization = await sorts.organization();
     const code = await sorts.code(open);
-    for (const account of [own, key, organization, code]) await share(open, accountPrincipal(account), "write");
+    for (const account of [key, organization, code]) await share(open, accountPrincipal(account), "write");
+    await share(open, accountPrincipal(own), "write", browserOf(ben));
     const offered = async (search?: string) =>
       (await spacesService.item.listAssignableUsers({ spaceId: open.id, search, limit: 50 })).map(({ id }) => id);
     const all = await offered();

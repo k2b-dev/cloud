@@ -54,6 +54,7 @@ type DbSpaceAccess = {
   service_account_title: string | null;
   service_account_handle: string | null;
   service_account_status: string | null;
+  service_account_owner_name: string | null;
   at_rest: boolean;
 };
 
@@ -144,10 +145,12 @@ export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: C
       g.name AS group_name,
       account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle, account.status AS service_account_status,
+      COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name,
       ${accessAtRest()} AS at_rest
     FROM spaces.space_access sa
     JOIN auth.access a ON sa.access_id = a.id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
+    LEFT JOIN auth.users owner ON owner.id = account.owned_by_user_id
     LEFT JOIN auth.users u ON u.id = a.user_id
     LEFT JOIN auth.groups g ON g.id = a.group_id
     WHERE sa.space_id = ${spaceId}::uuid
@@ -183,6 +186,7 @@ export const listSpaceAccess = async (spaceId: string, db: SQL = sql, display: C
         ? row.group_name || undefined
         : row.service_account_name || undefined,
     ...(row.user_id ? { avatarHash: row.user_avatar_hash } : {}),
+    ...(row.service_account_owner_name ? { serviceAccountOwnerName: row.service_account_owner_name } : {}),
   }));
 
   const presentCode = codeAccountPresenter(display);
@@ -399,17 +403,18 @@ export const grantSpaceAccess = async (params: {
           return existing.type === principal.type;
       }
     });
-    const resourceAccess = resourceAccessOf(spaceId);
+    // Only its owner adds the account of a person.
+    const ownAccount = { resourceAccess: resourceAccessOf(spaceId), requestedBy: params.caller?.accessSubject ?? null };
     let accessId = known?.id;
     if (accessId) {
-      // Adding the account of a person again wakes its entry at rest. Any other entry stands already.
+      // When they add it again, that wakes its entry at rest. Any other entry stands already.
       const renewed = known?.atRest
-        ? await renewAccess({ id: accessId, permission, resourceAccess }, tx)
+        ? await renewAccess({ id: accessId, permission, ...ownAccount }, tx)
         : fail({ code: "CONFLICT", message: "This principal already has access to this space", status: 409 });
       if (!renewed.ok) return renewed;
     } else {
       const object = await objectFor(resource, accountOf(principal), tx);
-      const created = await createAccess({ principal, permission, resourceAccess, object }, tx);
+      const created = await createAccess({ principal, permission, ...ownAccount, object }, tx);
       if (!created.ok) return created;
       accessId = created.data.id;
       await tx`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${spaceId}::uuid, ${accessId}::uuid)`;
