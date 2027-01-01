@@ -200,10 +200,12 @@ export function AddPeopleDialogV2(props: AddPeopleProps & Shown<string>): JSX.El
   );
 }
 
-/** A channel's discoverability: who finds it, at which level they join, and how many accounts that is. */
+/** A channel's discoverability: who finds it, and at which level they join. */
 export function ChannelDialogV2(props: EditProps & Shown<string>): JSX.Element {
   const form = createChannelForm(props);
   const t = form.t;
+  let name: Element | undefined;
+  const save = () => void form.saveFrom(name?.closest('[data-k2-part="Dialog"]'), (entry) => `${t().joiningPermission}: ${entry}`);
   return (
     <Dialog
       title={props.conversation ? t().discoverySettings : t().newChannel}
@@ -211,16 +213,16 @@ export function ChannelDialogV2(props: EditProps & Shown<string>): JSX.Element {
       onOpenChange={(open) => {
         if (!open && !form.busy()) props.close();
       }}
-      foot={<ChannelFoot form={form} />}
+      foot={<ChannelFoot form={form} save={save} />}
     >
-      <ChannelFieldsV2 form={form} guest={props.guest} />
+      <ChannelFieldsV2 form={form} guest={props.guest} save={save} nameRef={(element) => (name = element)} />
     </Dialog>
   );
 }
 
 type ChannelForm = ReturnType<typeof createChannelForm>;
 
-function ChannelFoot(props: { form: ChannelForm }): JSX.Element {
+function ChannelFoot(props: { form: ChannelForm; save: () => void }): JSX.Element {
   const form = props.form;
   const t = form.t;
   return (
@@ -228,14 +230,14 @@ function ChannelFoot(props: { form: ChannelForm }): JSX.Element {
       <Button disabled={form.busy()} onClick={form.cancel}>
         {t().cancel}
       </Button>
-      <Button variant="primary" busy={form.busy()} disabled={!form.busy() && !form.canSave()} onClick={() => void form.save()}>
+      <Button variant="primary" busy={form.busy()} disabled={!form.busy() && !form.canSave()} onClick={props.save}>
         {t().save}
       </Button>
     </>
   );
 }
 
-function ChannelFieldsV2(props: { form: ChannelForm; guest: boolean }): JSX.Element {
+function ChannelFieldsV2(props: { form: ChannelForm; guest: boolean; save: () => void; nameRef: (element: Element) => void }): JSX.Element {
   const form = props.form;
   const t = form.t;
   const permissionLabel = (level: "read" | "write") => (level === "read" ? t().permissionRead : t().permissionWrite);
@@ -279,22 +281,23 @@ function ChannelFieldsV2(props: { form: ChannelForm; guest: boolean }): JSX.Elem
   ];
   return (
     <>
-      <Field label={t().name}>
+      <Field label={t().name} error={form.errorAt("name")}>
         <Input
+          ref={props.nameRef}
           maxLength={80}
           value={form.name()}
           disabled={form.locked()}
-          onKeyDown={enterSaves(() => void form.save())}
-          onInput={form.setName}
+          onKeyDown={enterSaves(props.save)}
+          onInput={form.edit(form.setName)}
         />
       </Field>
-      <Field label={t().purpose}>
+      <Field label={t().purpose} error={form.errorAt("purpose")}>
         <Input
           maxLength={300}
           value={form.purpose()}
           disabled={form.locked()}
-          onKeyDown={enterSaves(() => void form.save())}
-          onInput={form.setPurpose}
+          onKeyDown={enterSaves(props.save)}
+          onInput={form.edit(form.setPurpose)}
         />
       </Field>
       <Notice tone="note" icon="history">
@@ -309,7 +312,7 @@ function ChannelFieldsV2(props: { form: ChannelForm; guest: boolean }): JSX.Elem
         </Notice>
       </Show>
       <Show when={form.intent?.pending() || (!form.options.loading && !form.options.error)}>
-        <Show when={form.disabledAudience()}>
+        <Show when={form.disabledAudience() && !form.errorAt("audience")}>
           <Notice tone="warn">
             {t().authenticatedDiscoveryDisabled} {t().removeDisabledAudience}
           </Notice>
@@ -398,29 +401,12 @@ function ChannelFieldsV2(props: { form: ChannelForm; guest: boolean }): JSX.Elem
         <Show when={form.entries().some((entry) => entry.principal.type === "authenticated")}>
           <Text type="meta">{t().authenticatedExplanation}</Text>
         </Show>
-        {/* Counting, its result, a failure and the wait before it (a space that keeps the height) share one line, so
-            nothing moves: the dialog is centred, and an open menu and the button being pressed would move with it. */}
-        <Text type="meta">
-          {!form.intent?.pending() && form.previewError()
-            ? t().audienceCountFailed
-            : !form.intent?.pending() && form.countLoading()
-              ? t().countingAudience
-              : !form.recovering() && form.count() !== undefined
-                ? t().discoveryAudience({ count: form.count() ?? 0 })
-                : "\u00a0"}
-        </Text>
-        <Show when={!form.intent?.pending() && form.previewError()}>
-          <Button variant="text" onClick={() => void form.preview()}>
-            {t().retry}
-          </Button>
-        </Show>
+        <Show when={form.errorAt("audience")}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
       </Show>
       <Show when={form.intent?.pending() && !form.busy()}>
         <Notice tone="warn">{t().createRecovery}</Notice>
       </Show>
-      <Show when={form.error()}>
-        <Notice tone="bad">{form.error()}</Notice>
-      </Show>
+      <Show when={form.errorAt()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
     </>
   );
 }

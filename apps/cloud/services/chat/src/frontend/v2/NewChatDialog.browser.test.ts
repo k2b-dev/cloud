@@ -7,6 +7,7 @@ import type { Browser, Locator, Page, Route } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { chatMessages } from "../../messages";
+import { channelFormModes, holdsEveryRefusal, modeName } from "../ChannelForm.browser-fixture";
 import { pinPageClock, startChatHarness, tobias } from "../ChatWorkspace.browser-fixture";
 import { chatShellPage } from "../ChatWorkspace.shell-fixture";
 import { newChatMessages } from "./new-chat-messages";
@@ -210,7 +211,6 @@ const lostElsewhere = async (page: Page, rights: readonly (readonly [group: stri
     await dialog.getByRole("combobox", { name: t.findGroup, exact: true }).fill(group);
     await page.getByRole("option", { name: group, exact: true }).click();
   }
-  await dialog.getByText(t.discoveryAudience({ count: 42 }), { exact: true }).waitFor();
   await dialog.getByRole("button", { name: t.newChannel, exact: true }).click();
   await dialog.getByText(t.createRecovery, { exact: true }).waitFor();
   await page.keyboard.press("Escape");
@@ -307,7 +307,6 @@ for (const view of [desktop, phone]) {
         await still();
         expect(await name.inputValue()).toBe("Umzug ins neue Lager");
         await pick(page, audience, ["Team Werkstatt", t.everyone]);
-        await dialog.getByText(t.readers({ count: 42 })).waitFor();
         expect(await held(audience)).toEqual(["Team Werkstatt", t.everyone]);
         // the right beside it stays one line high, however many lines the names take
         const right = (await dialog.getByRole("combobox", { name: t.joining }).boundingBox())!;
@@ -511,6 +510,9 @@ for (const view of [desktop, phone]) {
             entries: filled,
             places: before,
           });
+          // the field of a channel that was refused waits for the correction
+          const corrected = next.audience ? adds(audience) : next.text === t.nameMissing ? name : next.text && about;
+          if (corrected) expect(await corrected.evaluate((element) => element === document.activeElement)).toBe(true);
           // the words have two lines, and one line at the field
           const lines = await status.evaluate((element) => {
             const range = document.createRange();
@@ -605,28 +607,11 @@ for (const view of [desktop, phone]) {
       }
     }, 90_000);
 
-  test(`${at}: counting or loading who finds a channel can fail, and is asked for again beside the buttons`, async () => {
-    const { page, dialog, channel, audience, name, about, createChannel, status, t, errors, close, start } = await open(view);
+  test(`${at}: loading who a channel can be offered to can fail, and is asked for again beside the buttons`, async () => {
+    const { page, dialog, channel, start, status, t, errors, close } = await open(view);
     try {
-      await page.route("**/api/chat/channels/preview", (route) =>
-        route.fulfill({ status: 500, json: { message: "Internal server error" } }),
-      );
       await channel.check();
-      await name.fill("Ankündigungen");
-      await about.fill("Neues aus dem Haus");
       const empty = await dialogPlaces(dialog);
-      await pick(page, audience, ["Team Einkauf"]);
-      await dialog.getByRole("alert").filter({ hasText: t.notCounted }).waitFor();
-      const before = await dialogPlaces(dialog);
-      expect(await saidBy(status)).toBe(`${t.countFailed} ${t.countAgain}`);
-      expect(await createChannel.getAttribute("aria-disabled")).toBe("true");
-      await shoot(page, `count-failed-${view.width}`);
-      await page.unroute("**/api/chat/channels/preview");
-      await status.getByRole("button", { name: t.countAgain }).click();
-      await dialog.getByText(t.readers({ count: 42 })).waitFor();
-      await createChannel.and(page.locator(":not([aria-disabled])")).waitFor();
-      expect(await dialogPlaces(dialog)).toEqual(before);
-      // Escape keeps nothing, as before
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
       await page.route("**/api/chat/channels/options", (route) =>
@@ -1061,7 +1046,6 @@ for (const view of [desktop, phone])
       await audience.getByRole("combobox").click();
       await option(page, t.everyone).click();
       await page.keyboard.press("Escape");
-      await dialog.getByText(t.readers({ count: 42 })).waitFor();
       expect(await held(audience)).toEqual([t.everyone]);
       await shoot(page, `guest-channel-${view.width}`);
       await page.keyboard.press("Escape");
@@ -1078,6 +1062,52 @@ for (const view of [desktop, phone])
       await close();
     }
   }, 60_000);
+
+for (const mode of channelFormModes(shots))
+  test(`${modeName(mode)}: a channel is created without a count, and every refusal stands at its field`, async () => {
+    const { page, start, mount, channel, audience, name, about, t, errors, close, dialog } = await open(mode, mode);
+    try {
+      await holdsEveryRefusal({
+        page,
+        harness,
+        shots,
+        form: "new-v2",
+        mode,
+        everyone: t.everyone,
+        words: { group: t.audienceGone, everyoneOff: t.everyoneOff, signedOut: t.signedOut, lost: t.uncertain({ kind: "channel" }) },
+        fill: async (chosen, texts) => {
+          // on the phone the new channel takes the place of the list
+          await page.goto(new URL("/app/chat", harness.url).href);
+          await settled(page);
+          await mount("v2");
+          await start();
+          await channel.check();
+          await name.fill(texts.name);
+          await about.fill(texts.purpose);
+          await pick(
+            page,
+            audience,
+            chosen.map((each) => each.name),
+          );
+          return {
+            dialog,
+            name,
+            purpose: about,
+            send: dialog.locator('button[data-variant="primary"]'),
+            held: () => held(audience),
+            takeOut: async (entry) => {
+              await chip(audience, entry).getByRole("button").click();
+              await chip(audience, entry).waitFor({ state: "detached" });
+            },
+            correct: () => adds(audience),
+          };
+        },
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 120_000);
 
 const contact = directory[250]!;
 
