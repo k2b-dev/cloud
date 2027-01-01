@@ -232,6 +232,27 @@ test("the sign picker works by keyboard: search, arrows, Enter; Escape closes an
   }
 });
 
+for (const tab of ["Emoji", "Zeichen"])
+  test(`${tab}: the first Escape clears the word, the second one closes the panel`, async () => {
+    const { page, sent, close } = await open({ icon: "ti:truck", cover: null });
+    try {
+      await page.getByRole("button", { name: "Symbol ändern" }).click();
+      const dialog = page.getByRole("dialog", { name: "Symbol wählen" });
+      await dialog.getByText(tab, { exact: true }).first().click();
+      const search = dialog.locator('input[type="search"], input[role="combobox"]').filter({ visible: true });
+      await search.fill("paket");
+      await settled(page);
+      await page.keyboard.press("Escape");
+      expect(await search.inputValue()).toBe("");
+      expect(await search.evaluate((element) => element === document.activeElement)).toBe(true);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      expect(sent).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
 test("a double click on all signs and a held Enter leave the symbol of the note as it is", async () => {
   const { page, sent, close } = await open({ icon: "ti:truck", cover: null });
   try {

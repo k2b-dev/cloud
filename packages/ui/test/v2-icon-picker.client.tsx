@@ -9,6 +9,7 @@ import { Field, IconInput, IconPicker, Input, Popover, Setting } from "../src/v2
 declare global {
   interface Window {
     __k2IconsPicked?: string[];
+    __k2Escapes?: number;
   }
 }
 

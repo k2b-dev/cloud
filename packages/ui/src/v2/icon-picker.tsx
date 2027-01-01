@@ -168,6 +168,8 @@ export const IconPickerBody = (
     options?: readonly IconChoice[];
     /** As many icons beside each other as fit: the panel has any width. Otherwise five, and four on the phone. */
     fit?: boolean;
+    /** Escape clears the search before the panel of an application hears it. The popover of a field closes at once. */
+    clears?: boolean;
     /** What stands after the search, such as the button that closes the panel. */
     end?: () => JSX.Element;
     /** What stands at the bottom, such as the chosen icon. */
@@ -357,6 +359,19 @@ export const IconPickerBody = (
   // the suggestions
   let search: HTMLElement | undefined;
   let strip: HTMLElement | undefined;
+  /** Listens on the parts themselves, wherever a person went from the search: a panel hears Escape before the document. */
+  const clears = (element: HTMLElement) => {
+    if (!props.clears) return;
+    const clear = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event) || !query()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setQuery("");
+      search?.focus({ preventScroll: true });
+    };
+    element.addEventListener("keydown", clear);
+    onCleanup(() => element.removeEventListener("keydown", clear));
+  };
   const recent = createMemo(() =>
     props.options || text() || group() !== "recommended"
       ? []
@@ -530,12 +545,14 @@ export const IconPickerBody = (
         found={found}
         ref={(element) => {
           search = element;
+          clears(element);
         }}
       />
       <Show when={!props.options}>
         <groups.Root
           ref={(element) => {
             strip = element;
+            clears(element);
             segmentedGlide(element);
           }}
           class="k2-seg k2-icons-groups"
@@ -571,7 +588,14 @@ export const IconPickerBody = (
         </groups.Root>
       </Show>
       <Count count={suggestions().length + (wide() ? others().length : 0)} />
-      <div class="k2-icons-grid" ref={grid.ref} tabIndex={-1}>
+      <div
+        class="k2-icons-grid"
+        ref={(element) => {
+          grid.ref(element);
+          clears(element);
+        }}
+        tabIndex={-1}
+      >
         <div role="grid" aria-label={words().searchResults} onKeyDown={grid.keys}>
           <Show when={recent().length}>
             <div role="rowgroup" aria-label={own().recentIcons}>
@@ -614,6 +638,7 @@ export const IconPickerBody = (
         <button
           ref={(element) => {
             allButton = element;
+            clears(element);
           }}
           type="button"
           class="k2-mi k2-icons-more"
@@ -657,7 +682,7 @@ export const IconPicker = (incoming: IconPickerProps) => {
   return (
     <div class="k2-icons-picker" data-k2-part="IconPicker">
       <FieldContext.Provider value={undefined}>
-        <IconPickerBody value={props.value} onPick={props.onPick} recent={props.recent} filter={filter} fit />
+        <IconPickerBody value={props.value} onPick={props.onPick} recent={props.recent} filter={filter} fit clears />
       </FieldContext.Provider>
     </div>
   );

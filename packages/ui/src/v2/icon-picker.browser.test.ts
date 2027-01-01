@@ -561,6 +561,37 @@ test("Enter that stays down opens one thing and chooses nothing", async () => {
   });
 }, 30_000);
 
+for (const from of ["the search", "an icon", "a group", "all icons"] as const)
+  test(`Escape from ${from} clears the word first, and only the next one reaches the panel of an application`, async () => {
+    await withPage({ query: "show=own" }, async (page) => {
+      await page.evaluate(() => {
+        window.__k2Escapes = 0;
+        document.querySelector("[data-own]")?.addEventListener("keydown", (event) => {
+          if (event instanceof KeyboardEvent && event.key === "Escape") window.__k2Escapes = (window.__k2Escapes ?? 0) + 1;
+        });
+      });
+      const reached = () => page.evaluate(() => window.__k2Escapes);
+      await search(page).fill("paket");
+      await cell(page, "Paket").waitFor();
+      if (from === "an icon") await search(page).press("ArrowDown");
+      if (from === "a group") await page.getByRole("radio", { checked: true }).focus();
+      if (from === "all icons") {
+        // there it leads back, and the word stays
+        await allIcons(page).click();
+        await everything(page).waitFor();
+        await page.keyboard.press("Escape");
+        await everything(page).waitFor({ state: "detached" });
+        expect(await search(page).inputValue()).toBe("paket");
+      }
+      await page.keyboard.press("Escape");
+      expect(await search(page).inputValue()).toBe("");
+      expect(await focused(search(page))).toBe(true);
+      expect(await reached()).toBe(0);
+      await page.keyboard.press("Escape");
+      expect(await reached()).toBe(1);
+    });
+  }, 30_000);
+
 test("390: the sheet of a field keeps its height for all icons", async () => {
   await withPage({ width: 390, height: 844, dark: true }, async (page) => {
     await symbol(page).tap();

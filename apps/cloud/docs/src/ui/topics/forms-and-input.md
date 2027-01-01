@@ -589,7 +589,8 @@ Use it to choose an icon in a panel you already have, such as a tab beside an [E
 
 - **Width.** It fills its container and shows as many icons side by side as fit. Give it at least 320 px, which is enough for four.
 - **Height.** In a container that is a flex column with a limited height, the list gets shorter and the other parts stay whole.
-- **All icons** open in the place of the picker, and its size stays the same. Escape leads back first; only the next Escape reaches your panel.
+- **All icons** open in the place of the picker, and its size stays the same.
+- **Escape** first leads back from all icons, then clears the search. Only the next Escape reaches your panel.
 - **Focus.** The picker does not take the focus by itself. Move it to the search field when your panel opens.
 - **Recently used.** `recent` works as in an `IconInput`.
 

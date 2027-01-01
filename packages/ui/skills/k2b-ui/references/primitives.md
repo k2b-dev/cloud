@@ -2102,7 +2102,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   such as a tab beside an `EmojiPicker`: `value`, `onPick(value)` with the
   full class, `recent`. It fills its container (at least 320 px) and
   closes nothing: close the panel in `onPick`, and move the focus to its
-  search when the panel opens.
+  search when the panel opens. Escape leads back from "All icons", then
+  clears the search; only the next one reaches your panel.
 - A server checks a chosen icon with `isIconName("book")` from
   `@k2b/ui/icon-names`. It takes the bare name, without `ti ti-`.
 - `ColorInput`: a colour as `#rrggbb`: `value`, `onChange`, `onCommit`,

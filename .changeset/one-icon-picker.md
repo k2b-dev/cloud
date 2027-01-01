@@ -10,3 +10,6 @@ suggestions. When a person replaces the symbol of a note, the note shows the new
 
 `IconInput` accepts `recent`. `IconPicker` is the picker without a field, for a panel of an application's own.
 `isIconName` from `@k2b/ui/icon-names` tells a server whether an icon exists, without a component or a style.
+
+A double click or double tap on an `IconInput` or a `ColorInput` inside a `Popover` opens its picker, and the second press
+no longer lands on what comes in its place.
