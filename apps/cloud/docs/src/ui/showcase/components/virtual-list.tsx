@@ -26,16 +26,18 @@ const entries: Entry[] = Array.from({ length: 5000 }, (_, index) => ({
 
 export default showcase(VirtualList<Entry>, {
   lead: "A list of thousands of rows that only draws the rows in view.",
-  start: { lines: "2", groups: false, start: false, page: "all" },
+  start: { lines: "2", groups: false, head: false, start: false, page: "all" },
   options: [
     { name: "lines", values: { "1": "One", "2": "Two", "3": "Three" } },
     { name: "groups", label: "Day headings" },
+    { name: "head", label: "Own column names" },
     { name: "start", label: "Open at entry 2,500" },
     { name: "page", label: "Loaded rows", values: { all: "All", loading: "Next page loads", failed: "Next page failed" } },
   ],
   variants: {
     "5,000 rows": {},
     "Day headings": { groups: true },
+    "Own column names": { groups: true, head: true },
     "One line": { lines: "1" },
     "Three lines": { lines: "3" },
     "Opens in the middle": { start: true },
@@ -62,6 +64,14 @@ export default showcase(VirtualList<Entry>, {
         rowKey={(entry) => entry.id}
         lines={p.lines === "1" ? 1 : p.lines === "3" ? 3 : 2}
         marked={p.lines === "1"}
+        head={
+          p.head ? (
+            <div style={{ display: "flex", "justify-content": "space-between", padding: "8px 14px" }}>
+              <span>Person and event</span>
+              <span>Time</span>
+            </div>
+          ) : undefined
+        }
         group={p.groups ? (entry) => ({ key: entry.day, label: entry.day, count: 20 }) : undefined}
         initialKey={p.start ? "entry-2500" : undefined}
         paging={
