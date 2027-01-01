@@ -168,14 +168,15 @@ The log contains numbers and no text. If the conversion stops in the middle, no 
 all old data stays as it was, and the next start does all of it again.
 
 The three old columns stay in the database until a later release removes them. The new Core does
-not write them. While an older Core still runs during the update, two triggers on
-`ai.conversations` carry what it saves over to the draft of the person. They replace only the text
-that the older Core saved before, in its place, and take it out when the older Core sends it.
+not write them. [The update](/en/docs/operations/deployment-upgrades#update) stops every older Core
+first. If one still runs, or starts by mistake, two triggers on `ai.conversations` carry what it
+saves over to the draft of the person. They replace only the text that the older Core saved
+before, in its place, and take it out when the older Core sends it.
 Everything that the person wrote in the new release stays. If the person changed the text of the
 older Core there, the changed text also stays after the older Core has sent its own.
 
-If you go back to the release before, people see the text that the old columns had at the update.
-Later drafts stay in `ai.message_drafts` and appear again after the next update.
+If you [go back to the release before](/en/docs/operations/deployment-upgrades#go-back), people see
+the texts from the time of the backup. Everything that they wrote since then is lost, drafts too.
 
 ## Tables for agents
 
