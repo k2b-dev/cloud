@@ -1514,7 +1514,8 @@ const SplitBody = (props: {
         `${split} > .k2-pane:has(.k2-btn[data-opens-side]) > .k2-scroll{flex:1 0 auto}`
       : "") +
     // the line across under the main column is the one line there: the last line inside the main column gives way
-    `${split} > .k2-pane:first-child > .k2-scroll > :is(.k2-sec, .k2-row):last-child, ` +
+    `${split} > .k2-pane:first-child > .k2-scroll > .k2-sec:last-child, ` +
+    `${split} > .k2-pane:first-child > .k2-scroll > .k2-row:last-child, ` +
     `${split} > .k2-pane:first-child > .k2-scroll > .k2-list:last-child > .k2-row:last-child, ` +
     `${split} > .k2-pane:first-child > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child { border-bottom: 0; } } } }`;
   // The rule stays once it is made, also while a detail stands in the place of the context (the split then drops its
