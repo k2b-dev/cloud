@@ -119,9 +119,10 @@ export const leftovers = (page: Page): Promise<string[]> =>
     if (window.calendarPage.calendar!.kept()) left.push("kept");
     return left;
   });
-export const toast = (page: Page) => page.locator(".k2-toast");
-/** Only the messages that stand. One that was replaced is inert, and leaves the page once its motion has ended. */
-export const standingToast = (page: Page) => page.locator(".k2-toast:not([inert])");
+/** The messages that stand. One that was taken away is inert, and stays in the page until its motion has ended. */
+export const toast = (page: Page) => page.locator(".k2-toast:not([inert])");
+/** Also those that still leave: to wait until a message is gone, or to say that there never was one. */
+export const toastOrLeaving = (page: Page) => page.locator(".k2-toast");
 
 /** The window for something new: what is typed into it, for when, and what its button allows. */
 export const newWindow = (page: Page) =>
