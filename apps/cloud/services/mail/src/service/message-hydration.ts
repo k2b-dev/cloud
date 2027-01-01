@@ -34,8 +34,11 @@ import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH } from "./message-text-pro
 import { isMessageTextStored, MAX_HYDRATION_ATTEMPTS } from "./message-text-state";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
 import {
-  hasReceivedCopy,
+  type DecidedReceivedEvent,
+  decideReceivedEvent,
+  mayStartReceivedEvents,
   mergedReceivedEvent,
+  publishDecidedEvent,
   settleReceivedEvent,
   startReceivedEvent,
   startWaitingReceivedEvents,
@@ -121,7 +124,7 @@ type VerifiedDuplicateResult = {
   canonicalMessageId: string | null;
   duplicateFound: boolean;
   /** See `storeMessageText`. */
-  received?: boolean;
+  mayStartEvents?: boolean;
 };
 
 const incomingAllowedTags = [
@@ -558,7 +561,7 @@ const mergeVerifiedDuplicate = async (params: {
   `;
   const remaining = canonicalIdentities.find((identity) => identity.id === canonical.id)!;
   if (remaining.started) await settleReceivedEvent(params.db, canonical.id);
-  const [received] = await params.db<{ received: boolean }[]>`
+  const [merged] = await params.db<{ may_start_events: boolean }[]>`
     UPDATE mail.message_contents canonical_message
     SET
       source_blob_id = COALESCE(canonical_message.source_blob_id, current_message.source_blob_id),
@@ -567,13 +570,13 @@ const mergeVerifiedDuplicate = async (params: {
     FROM mail.message_contents current_message
     WHERE canonical_message.id = ${canonical.id}::uuid
       AND current_message.id = ${params.messageId}::uuid
-    RETURNING ${hasReceivedCopy(sql`canonical_message`)} AS received
+    RETURNING ${mayStartReceivedEvents(sql`canonical_message`)} AS may_start_events
   `;
   await params.db`DELETE FROM mail.message_contents WHERE id = ${params.messageId}::uuid`;
   // Agents know the message by this ID, and it goes on naming one that exists.
   if (remaining.names_merged)
     await params.db`UPDATE mail.message_contents SET short_id = ${remaining.merged_short_id} WHERE id = ${canonical.id}::uuid`;
-  return { canonicalMessageId: canonical.id, duplicateFound: true, received: received?.received === true };
+  return { canonicalMessageId: canonical.id, duplicateFound: true, mayStartEvents: merged?.may_start_events === true };
 };
 
 /** Derives work state from a loaded message or a terminal failure's envelope. */
@@ -1199,8 +1202,8 @@ const replaceFirstText = async (
  * Stores the text of a message in the caller's transaction, for a message that arrives with its
  * text and for one whose text is loaded later. A message whose source Mail already holds is merged
  * into that one, and `canonicalMessageId` names it. `arrives`: the message appears with this
- * commit and starts its `message.received` event here. Otherwise `received` says that the message has
- * a received copy, and the caller starts the event after its commit with `startWaitingReceivedEvents`.
+ * commit. Its `message.received` event starts here if nothing else can show that it is a copy.
+ * `mayStartEvents`: after its commit, the caller asks for `startWaitingReceivedEvents`.
  *
  * A text without a source is that of a large message: it counts like the text of a complete message,
  * and its attachments are listed without their bytes. `tooLarge` says that Mail never loads them. The
@@ -1229,7 +1232,7 @@ export const storeMessageText = async (
     tooLarge?: boolean;
     replacesFirstText?: boolean;
   },
-): Promise<{ canonicalMessageId: string | null; hasAttachments: boolean; activity: boolean; received: boolean }> => {
+): Promise<{ canonicalMessageId: string | null; hasAttachments: boolean; activity: boolean; mayStartEvents: boolean }> => {
   const { source, pendingBlobId } = text;
   const [left] = replacesFirstText
     ? await tx<{ conversation_id: string }[]>`SELECT conversation_id FROM mail.conversation_messages WHERE message_id = ${messageId}::uuid`
@@ -1245,7 +1248,7 @@ export const storeMessageText = async (
       canonicalMessageId: duplicate.canonicalMessageId,
       hasAttachments: false,
       activity: false,
-      received: duplicate.received === true,
+      mayStartEvents: duplicate.mayStartEvents === true,
     };
   }
   const hasAttachments = text.parts.some((part) => part.attachment);
@@ -1327,8 +1330,9 @@ export const storeMessageText = async (
   if (hasAttachments) {
     await withShortIdRetry(["attachment"], () => tx.savepoint(replaceProjection));
   } else await replaceProjection(tx);
-  const [message] = await tx<{ received: boolean }[]>`
-    UPDATE mail.message_contents
+  const [decided] = await tx<DecidedReceivedEvent[]>`${decideReceivedEvent(
+    (columns) => sql`
+    UPDATE mail.message_contents message
     SET
       -- Empty text after successful HTML conversion is a known empty body, not an unloaded one.
       -- A first text is never NULL either, because its presence tells that the text is here, and it stays the same later.
@@ -1344,8 +1348,9 @@ export const storeMessageText = async (
       hydration_claimed_at = NULL,
       hydrated_at = CASE WHEN ${source !== null} THEN now() ELSE hydrated_at END
     WHERE id = ${messageId}::uuid
-    RETURNING ${hasReceivedCopy(sql`message_contents`)} AS received
-  `;
+    RETURNING ${columns}
+  `,
+  )}`;
   // The index of files names only what can be opened.
   if (hasAttachments && source) {
     // Which parts the stored body shows in place, by the reader's rule.
@@ -1361,12 +1366,12 @@ export const storeMessageText = async (
     duplicate.duplicateFound || !text.receipt
       ? null
       : await recordMessageReceipt({ db: tx, mailboxId, reportMessageId: messageId, receipt: text.receipt });
-  if (arrives) await startReceivedEvent(tx, messageId);
+  const mayStartEvents = await publishDecidedEvent(tx, decided);
   return {
     canonicalMessageId: null,
     hasAttachments,
     activity: Boolean(workStateEvent || receiptEvent),
-    received: message?.received === true,
+    mayStartEvents,
   };
 };
 
@@ -1487,7 +1492,7 @@ export const hydrateMessageFromSource = async (params: {
           });
         });
         if (stored.activity) mailLive.wake();
-        if (stored.received) await startWaitingReceivedEvents(claimed.mailbox_id, stored.canonicalMessageId ?? params.messageId);
+        if (stored.mayStartEvents) await startWaitingReceivedEvents(claimed.mailbox_id, stored.canonicalMessageId ?? params.messageId);
         if (stored.canonicalMessageId) return { status: "deduplicated", sourceHash, canonicalMessageId: stored.canonicalMessageId };
         if (stored.hasAttachments) {
           await enqueueAttachmentExtractionsForMessage(params.messageId).catch((error) => {

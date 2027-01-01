@@ -1560,7 +1560,8 @@ suiteFor(
             else await giveUp(fixture, row!.id);
           }),
         );
-        expect(await received(fixture)).toHaveLength(1);
+        // This release starts the event in the same commit as the text.
+        expect((await received(fixture)).slice(1)).toEqual(next === "loaded" ? [row!.short_id] : []);
         for (let start = 0; start < 2; start += 1) {
           await Promise.all([receivedEvent.startWaitingReceivedEvents(), receivedEvent.startWaitingReceivedEvents(fixture.mailboxId)]);
           expect((await received(fixture)).slice(1)).toEqual([row!.short_id]);

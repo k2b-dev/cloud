@@ -34,7 +34,7 @@ const wasFiled = (message: SqlFragment): SqlFragment => sql`EXISTS (
 )`;
 
 /** Whether one of its copies received a message under this release, so an event started or waits. */
-export const hasReceivedCopy = (message: SqlFragment): SqlFragment =>
+const hasReceivedCopy = (message: SqlFragment): SqlFragment =>
   sql`EXISTS (SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${message}.id AND copy.received_event_started IS NOT NULL)`;
 
 /**
@@ -214,31 +214,62 @@ export const receiveWaitingMessage = async (
   `;
 };
 
+const isWaiting = (message: SqlFragment): SqlFragment =>
+  sql`EXISTS (SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${message}.id AND copy.received_event_started = false)`;
+
+/** Whether the event of another message can wait for this one. Nothing waits for mail without a mark. */
+const isWaitedFor = (message: SqlFragment): SqlFragment => sql`(CASE WHEN ${hasReceivedCopy(message)} THEN EXISTS (
+  SELECT 1 FROM mail.remote_message_refs waiting JOIN mail.message_contents other ON other.id = waiting.message_id
+  WHERE waiting.received_event_started = false AND other.id <> ${message}.id
+    AND other.mailbox_id = ${message}.mailbox_id AND other.size_bytes = ${message}.size_bytes
+) ELSE false END)`;
+
+/** After a merge: whether `startWaitingReceivedEvents` can find something to start. */
+export const mayStartReceivedEvents = (message: SqlFragment): SqlFragment => sql`(${isWaiting(message)} OR ${isWaitedFor(message)})`;
+
+export type DecidedReceivedEvent = { message: string; mailbox: string; announced: boolean; receipt_id: string | null; look_again: boolean };
+
 /**
- * Starts the event of a message in the caller's transaction, unless none waits or it has to wait
- * longer. When the event of the same mail has started before, the copy only takes over the mark.
+ * Decides on the event of one message and marks its copy, as part of the caller's statement: `found`
+ * reads or updates `mail.message_contents` as `message` and ends with these columns. So a text that
+ * is stored needs no further statement for it. `publishDecidedEvent` starts the event.
  */
-export const startReceivedEvent = async (tx: typeof sql, messageId: string): Promise<void> => {
+export const decideReceivedEvent = (found: (columns: SqlFragment) => SqlFragment): SqlFragment => {
   const message = sql`message`;
-  const [settled] = await tx<{ mailbox_id: string; announced: boolean; receipt_id: string | null }[]>`
-    WITH settled AS MATERIALIZED (
-      SELECT message.id, message.mailbox_id, ${isAnnounced(message)} AS announced
-      FROM mail.message_contents message
-      WHERE message.id = ${messageId}::uuid
-        AND EXISTS (SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = message.id AND copy.received_event_started = false)
-        AND (${isAnnounced(message)} OR NOT ${hasToWait(message)})
-    ), marked AS (
+  const columns = sql`message.id, message.mailbox_id, message.short_id, ${isWaiting(message)} AS waiting, ${isWaitedFor(message)} AS waited_for,
+    (CASE WHEN ${isWaiting(message)} THEN ${isAnnounced(message)} ELSE false END) AS announced,
+    (CASE WHEN ${isWaiting(message)} THEN ${isAnnounced(message)} OR NOT ${hasToWait(message)} ELSE false END) AS settles`;
+  return sql`
+    WITH found AS (${found(columns)}), marked AS (
       UPDATE mail.remote_message_refs copy SET received_event_started = true
-      FROM settled WHERE copy.message_id = settled.id AND copy.received_event_started = false
+      FROM found WHERE found.settles AND copy.message_id = found.id AND copy.received_event_started = false
       RETURNING copy.id, copy.first_seen_at
-    ), filed AS (
-      UPDATE mail.message_contents message SET receipt_pending = false
-      FROM settled WHERE message.id = settled.id AND message.receipt_pending
     )
-    SELECT settled.mailbox_id, settled.announced, (SELECT marked.id FROM marked ORDER BY marked.first_seen_at, marked.id LIMIT 1) AS receipt_id
-    FROM settled
+    SELECT found.short_id AS message, mailbox.short_id AS mailbox, found.announced,
+      (SELECT marked.id FROM marked ORDER BY marked.first_seen_at, marked.id LIMIT 1) AS receipt_id,
+      ((found.waiting AND NOT found.settles) OR found.waited_for) AS look_again
+    FROM found JOIN mail.mailboxes mailbox ON mailbox.id = found.mailbox_id
   `;
-  if (settled?.receipt_id && !settled.announced) await publishMessageReceived(tx, messageId, settled.mailbox_id, settled.receipt_id);
+};
+
+/**
+ * Starts the event that `decideReceivedEvent` settled. When the event of the same mail has started
+ * before, the copy only took over the mark. Returns whether the caller has to ask for
+ * `startWaitingReceivedEvents` after its commit: this event still waits, or another one waited for
+ * this message. Two messages that load at the same time do not see each other before that.
+ */
+export const publishDecidedEvent = async (tx: typeof sql, decided: DecidedReceivedEvent | undefined): Promise<boolean> => {
+  if (decided?.receipt_id && !decided.announced)
+    await publishMessageReceived(tx, { message: decided.message, mailbox: decided.mailbox, receiptId: decided.receipt_id });
+  return decided?.look_again === true;
+};
+
+/** Starts the event of a message in the caller's transaction, unless none waits or it has to wait longer. */
+export const startReceivedEvent = async (tx: typeof sql, messageId: string): Promise<void> => {
+  const [decided] = await tx<DecidedReceivedEvent[]>`${decideReceivedEvent(
+    (columns) => sql`SELECT ${columns} FROM mail.message_contents message WHERE message.id = ${messageId}::uuid`,
+  )}`;
+  await publishDecidedEvent(tx, decided);
 };
 
 /**
