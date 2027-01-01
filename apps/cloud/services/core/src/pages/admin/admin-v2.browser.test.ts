@@ -95,7 +95,7 @@ test("an announcement's moments are picked in the calendar in the reader's zone 
   const main = page.locator("main");
   // the moment shows in Berlin's wall time: 08:00 UTC is 09:00
   await main.getByRole("button", { name: /20\. Nov\. 2026, 09:00/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Veröffentlichung" });
+  const dialog = page.getByRole("dialog", { name: "Ab wann?" });
   await dialog.locator('[data-value="2026-12-01"]').click();
   await dialog.getByRole("group", { name: "Uhrzeit" }).getByRole("spinbutton", { name: "Stunde" }).focus();
   await page.keyboard.type("0730");
