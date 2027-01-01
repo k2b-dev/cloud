@@ -100,7 +100,7 @@ databaseSuite()("the agent of what was learned", () => {
     await expect(
       sql`INSERT INTO ai.memories (short_id, user_id, kind, content) VALUES (${createAiShortId()}, ${person}::uuid, 'fact', 'example')
         ON CONFLICT (user_id, lower(content)) WHERE deleted_at IS NULL AND superseded_by_id IS NULL
-        DO UPDATE SET content = EXCLUDED.content`,
+        DO UPDATE SET content = EXCLUDED.content`.execute(),
     ).rejects.toThrow("agent_check");
     await expect(oldWrites(person).run()).rejects.toThrow("agent_check");
     expect(await rows()).toEqual(before);

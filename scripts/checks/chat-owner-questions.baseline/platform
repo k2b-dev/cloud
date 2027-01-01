@@ -1,4 +1,4 @@
-total | 105
+total | 84
 # Places in packages/cloud that still connect a chat with a person themselves (#7320): <file> | <count>.
 # The numbers only go down; the rule never raises one or adds an entry.
 # `bun scripts/check.ts chat-owner-questions --fix` lowers or removes entries whose places are gone.
