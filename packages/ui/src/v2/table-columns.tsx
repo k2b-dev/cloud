@@ -1,6 +1,7 @@
 import { type Accessor, createEffect, createMemo, createSignal, mergeProps, onCleanup } from "solid-js";
 import { type GripOptions, useGrip } from "./behavior/resize";
-import type { Column } from "./content";
+import { holdsActions, widthOf } from "./cell-action-width";
+import type { TableColumn } from "./cell-actions";
 import {
   hasSteps,
   LAST_MIN_PX,
@@ -13,7 +14,7 @@ import {
   tableWidths,
   type Widths,
 } from "./table-distribution";
-import { breakpoint, type TableLayout } from "./table-layout";
+import { type AnyLayoutColumn, breakpoint, type TableLayout } from "./table-layout";
 import { columnPx, type Width } from "./types";
 
 type Heads = { left: HTMLTableCellElement; right: HTMLTableCellElement };
@@ -78,8 +79,8 @@ const leastOf = (head: HTMLTableCellElement, width: Width) => {
  * cells before the first of them, and `reserved` is the room of the cells that are no columns.
  */
 export function createTableColumns<T>(
-  layout: Accessor<TableLayout<T> | undefined>,
-  list: Accessor<readonly Column<T>[]>,
+  layout: Accessor<TableLayout<T, AnyLayoutColumn<T>> | undefined>,
+  list: Accessor<readonly TableColumn<T>[]>,
   lead: Accessor<number>,
   reserved: Accessor<number>,
   /** The columns whose cells hold two texts, by index, in a table that can stand them beside each other. */
@@ -90,7 +91,7 @@ export function createTableColumns<T>(
     return model ? model.columns().filter((column) => model.visible(column, Number.POSITIVE_INFINITY)) : list();
   });
   /** The width below which a column leaves, by the rule of its own. A `drop` outside a personal layout has no such rule. */
-  const from = (column: Column<T>) => {
+  const from = (column: TableColumn<T>) => {
     const model = layout();
     return model ? model.from(column.id ?? "") || undefined : column.from;
   };
@@ -101,8 +102,9 @@ export function createTableColumns<T>(
     const named = all.find((column) => column.rest) ?? all.find((column) => column.wrap);
     return all.map((column, index) => ({
       id: (model && column.id) || String(index),
-      width: column.width,
+      width: widthOf(column),
       rest: column === named,
+      exact: holdsActions(column),
       from: (model ? from(column) : breakpoint(column)) || undefined,
     }));
   });

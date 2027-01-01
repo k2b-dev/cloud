@@ -203,6 +203,8 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 - `head` (a `Bar` or `Tabs`), `status` (what stays under the head while
   the column scrolls: a `StatusRow` of 52 px above a list, or a `Bar` of 40 px
   with the state of an open entry above a reader), `label`.
+- `above`: `Pending` or a `Notice` between the head and the search of the
+  list. See the [order above a table](list-queries.md#search-above-a-list-or-table).
 - `width={{ min, default }}`: only inside `Pane.Split`; puts a grip on its
   line. A drag or the keys (arrows 8 px, Shift 64 px, Home and End to the
   limits, Enter or a double click back to the default) move the width.
@@ -953,7 +955,8 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Pending
 
-Use `Pending` above a list in the same scrolling pane. Supply a `label`,
+Use `Pending` in `Pane above`. See the
+[order above a table](list-queries.md#search-above-a-list-or-table). Supply a `label`,
 which names the section for screen readers, and one item per kind of work.
 Each item is a tile with `label`, optional `mark`, `count`, `detail`,
 `amount`, `due`, `end` and a destination (`href` or `onOpen`). An empty array
@@ -978,15 +981,26 @@ and a named `rowAction` keep the round detail target separate. In this mode
 Both forms reserve 68 px per entry, and the column head is 50 px high.
 
 Every table looks the same, with groups, with boxes, as a long list and with
-personal columns. The column head and the group heads are 36 px high, and the
-head of the current group stays under the column head. One line parts the rows
+personal columns. The column head and the group heads are 36 px high. Both stay
+in view wherever the table stands in its pane; only an element of yours with
+`overflow: hidden` around it takes them along (use `clip`). One line parts the rows
 and the columns. The whole row goes one step stronger under the pointer: white
 turns grey, a chosen row and the open row keep their tint. The first column has
 weight 500, because it names the row. An app sets none of this. Inside a `Group`
 a table has a small head and no lines.
 
-The "…" of `menu` always shows. Leave `menu` out where no row ever has entries;
-the table then has no such column.
+For decisions on many rows, give a column `actions` instead of `cell`:
+`{ title: "Decision", width: { min: 200, default: 260 }, actions: { name: (row) => row.number, words: (row) => state()[row.id] ?? [{ label: "Approve", icon: "check", onClick: () => approve(row.id) }] } }`.
+`words` returns one or two actions, or a state: `running`, `done` (with `undo`), `failed`
+(with `reason` and `retry`) or `blocked` (with `reason`). `symbols` takes one to three
+functions, one per place, and the table sets their width. Set the running state inside the
+click: the table does not read what `onClick` returns, so show a failure as `failed` yourself.
+The table draws the states, lets one hurried click act once, and never opens the row from
+such a cell. A switch takes `pressed`. The phone rows do
+not show the column, so offer the same in `menu`.
+
+The "…" of `menu` always shows and fills its cell. Leave `menu` out where no row ever
+has entries; the table then has no such column.
 
 When a table scrolls within a column, give its own viewport a unique history key, for example
 `scrollKey="orders-rows"` on `Table`. Keep the surrounding `Pane` and the phone stack
@@ -1056,8 +1070,8 @@ to supply the target and current direction together. For manual sorting,
 `Table sort` takes the active column and direction for `aria-sort`. Use
 `columns[].sort.pending` for the requested direction during a
 [server sort](list-queries.md). Column titles stay in view when the pane
-scrolls. The `sticky` option pins the first column horizontally. A preceding
-`Pending` scrolls out of view above the pinned titles and group.
+scrolls. The `sticky` option pins the first column horizontally. What scrolls
+away above them is in the [order above a table](list-queries.md#search-above-a-list-or-table).
 
 Give supplementary columns a minimum pane width with `from: 900` (CSS pixels).
 Keep the opening column and the column that takes the rest visible. A hidden
@@ -1138,9 +1152,10 @@ one-line mark/avatar; each row is exactly its slot, every line cut to one with "
 (accessors; a row stays by its `rowKey` with its focus and an open menu, recommended for focus, menus and live data) or
 `children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
-changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
-A windowed `Table` (`virtual` or `paging`) that fills its pane alone scrolls itself, so its column head stays; the
-pane's head, status and foot, its phone form and a floating bar may stand beside it. Beside other content, such as an
+changed label, count or action. `head` is the line with the column names that a screen ported from a mockup draws above its own rows: it stays in
+view, group heads and revealed rows stand below it, and its height is measured (hidden on the phone counts as 0). Never
+make that line sticky yourself; for columns of data use `Table`. Every entry, a group head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
+A windowed `Table` (`virtual` or `paging`) that fills its pane alone scrolls itself. Beside other content, such as an
 admin page's sections or a notice over the list, it flows with the pane as they do, and the pane's column scrolls it.
 Use `lines` for standard rows, a numeric `rowHeight` for a fixed custom
 slot including the divider and `rowHeight="auto"` for expandable rows
@@ -1931,10 +1946,29 @@ For mutation outcomes follow [Changes](data.md#changes).
   a press no row has the ring, so Enter changes nothing, and the arrow
   keys go on from the pressed row. Where the list starts over (after a
   search, and in `TagsInput` after every choice), the arrow keys start at its
-  top. Only a long `Select` without `search` marks the row that a search
-  found, and goes on from it.
-  After a choice the old rows stay until the next answer is there.
-  So `onChange` can bring a value of an earlier answer: a `load` that keeps
+  top. While the list still shows the matches of an earlier text, it is
+  `aria-busy` and Enter chooses none of them: it asks for the typed text at
+  once, and the next Enter chooses. A `Combobox` that takes any text takes
+  the typed one instead. A press still takes the row a person sees. Only a
+  long `Select` without `search` marks the row that a search found, and goes
+  on from it.
+  After a choice:
+  - `Select` with a search closes its list. With several values, a list of
+    `options` and one with `openOnFocus` stay open instead: the text is
+    emptied and the list starts over. With `load` the old rows stay until its
+    first page is there again.
+  - `Picker` keeps its list open and starts over in the same way.
+  - `Lookup` keeps its text and its rows. The chosen ones stand first after
+    the next search.
+  - `Combobox` closes its list, and the old suggestions are gone. The arrow
+    down searches for the chosen name. The same holds when the text goes back
+    to its last value, or when the app sets another one while nobody types.
+  - `TagsInput` keeps its list open. After typed text the list starts over
+    without the value just taken. Without typed text its row stays, with a
+    tick, until the next key.
+
+  A press can take a row of an earlier answer while the next search runs. So
+  `onChange` can bring a value of an earlier answer: a `load` that keeps
   more than the value, such as a whole person, adds to what it kept and
   never replaces it.
 - `Combobox`: a free text with suggestions while typing (a maker, a
@@ -2591,8 +2625,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
 ### FilterBar
 
 Use `query` from `defineListQuery` in `@k2b/ui/v2/list-query`, `state` and
-`onChange`. See [list queries](list-queries.md) for search, counts, statement
-placement, ordering, history and view choices. `fields` and
+`onChange`. See [list queries](list-queries.md) for the order above a table,
+search, counts, statement placement, ordering, history and view choices. `fields` and
 `statements="below"` are mutually exclusive. `statements="only"` shows what
 is set, Reset and `results` for a page that offers its filters elsewhere:
 its parts stand in the page's own wrapping flex row. Keep that row while
@@ -2638,7 +2672,10 @@ Give the visible search field a useful placeholder.
   Show confirmation in its foot only after the destination changes.
 - The keys of a `Lookup` move the focus itself, and the row with the focus
   has the ring. Typing in the search field marks no row, and Enter there
-  chooses nothing. After a press the pressed row has the focus: Enter takes it
+  chooses nothing. While the list still shows the matches of an earlier text,
+  no key chooses from it: Enter and the arrow down ask for the typed text at
+  once, and after the arrow down the focus goes into the list as soon as the
+  matches are there. After a press the pressed row has the focus: Enter takes it
   out again (with `single` it stays chosen), and the arrow keys go on from
   it. They pass over a row that is `unavailable`, but not over a chosen one.
   From a chosen last row the arrow down goes to the first free row, or back to

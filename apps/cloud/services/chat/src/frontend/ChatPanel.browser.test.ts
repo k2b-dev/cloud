@@ -154,6 +154,46 @@ for (const width of [1440, 390]) {
 
 // #5339: the panel moved its own focus while the person typed in the host page, so the keys went into the panel and the
 // host's field lost its words. A pane that comes to the front by itself leaves the focus where the person works.
+test("Chat in the panel goes on with its list after a chat was dragged with the mouse and let go, though the mouse rests", async () => {
+  fixture.backend.reset();
+  const { backend } = fixture;
+  const end = backend.now().getTime();
+  const [, dragged, other] = ["Team A", "Team B", "Team C"].map((name, index) =>
+    backend.addChat({ members: [viewer, nora], name, count: 3, end: new Date(end - index * 600_000) }),
+  );
+  const context = await newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  try {
+    await page.goto(fixture.url + "app/fixture");
+    await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
+    await openPanel(page);
+    const panel = page.frameLocator("[data-cloud-panel-frame]");
+    await panel.locator('html[data-fixture-ready="true"]').waitFor();
+    const row = (chat: string) => panel.locator(`a[href="/app/chat/panel/c/${chat}"]`);
+    await page.mouse.move(0, 0);
+    await settled(page);
+    const box = (await row(dragged!).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await panel.locator("html").evaluate((html) => {
+      for (const type of ["dragstart", "dragend"]) window.addEventListener(type, () => html.setAttribute(`data-${type}`, ""));
+    });
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 60, y, { steps: 6 });
+    await page.mouse.up();
+    await panel.locator("html[data-dragstart][data-dragend]").waitFor();
+    backend.receive(other!, nora, "Written after the drag");
+    await panel
+      .locator('[data-k2-part="Row"]')
+      .filter({ has: row(other!) })
+      .getByText("Written after the drag")
+      .waitFor();
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
 test("Chat in the panel never takes the focus from the host page when a pane comes to the front by itself", async () => {
   fixture.backend.reset();
   const id = fixture.backend.addChat({ members: [viewer, nora], name: "Project planning", count: 2, end: fixture.backend.now() });

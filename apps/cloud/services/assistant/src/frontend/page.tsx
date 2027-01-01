@@ -19,6 +19,7 @@ import { auth, expectUserBackedActor, getLocale, getTimeZone, loadPendingApprova
 import { coreSettings } from "@k2b/cloud/services";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { getLocalizedRuntimeContext, Layout, loadCodePage, PanelLayout, readPanelContext } from "@k2b/cloud/ssr";
+import { codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import { loadAssistantChatContextSnapshot } from "../chat-context";
 import { loadAssistantChatWorkspace } from "../chat-workspace-service";
 import { CODE_STATS_FIRST, loadCodeStats, loadManagedCodeRows } from "../code-list";
@@ -354,7 +355,9 @@ export default ssr<AuthContext>(async (c) => {
       has: hasCode,
       open: codeOpen,
       ...(codeListRead !== undefined ? { page: codeListRead.own, managed: codeListRead.managed, stats: codeListRead.stats } : {}),
-      ...(codeDetail ? { detail: codeDetail } : {}),
+      ...(codeDetail
+        ? { detail: codeDetail, detailPane: codeProjectPane(codeDetail, { label: t.myCode, href: "/app/assistant?code=1" }, locale) }
+        : {}),
     },
     ...(automations !== undefined ? { initialAutomations: automations } : {}),
     initialCodeBlock: panelScope && codeBlockPage !== undefined ? { ref: panelScope, page: codeBlockPage, place: codePlace } : null,
