@@ -305,7 +305,7 @@ describe("What a person recorded in a chat", () => {
         await page.waitForFunction(
           () => document.querySelector<HTMLTextAreaElement>(".assistant-chat-composer__column textarea")?.value === "Danke dir.",
         );
-        await page.getByRole("button", { name: "Senden" }).click();
+        await page.locator("button.k2b-chat-composer__send:visible").click();
         await until(() => draft.revision === 2);
         await showList();
         await row(NOW_SPOKEN).waitFor();

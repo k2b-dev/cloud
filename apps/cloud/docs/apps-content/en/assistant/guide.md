@@ -72,10 +72,10 @@ Check the destination and who can read it before approving the upload.
 ### Find dictation recordings
 
 What you record with the microphone belongs to you. Nobody else who can read the
-chat gets the recording, and Gustav does not get it either. On the computer, open
-**Files** and look under **Voice recordings** by date and time, also after you sent
-the message. You can listen to a recording, download it, or delete it. A copy of the
-chat leaves your recordings behind.
+chat gets the recording, and Gustav does not get it either. On the computer, you find
+it in the files of the chat, also after you sent the message. The tab **In this chat**
+lists all your recordings by date and time under **Voice recordings**. You can listen to
+a recording, download it, or delete it. A copy of the chat leaves your recordings behind.
 
 Audio you attach yourself is a file of the chat, like any other. So is a recording
 from before this rule.
