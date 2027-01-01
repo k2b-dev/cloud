@@ -28115,17 +28115,17 @@
 
 /* The same native selection input takes the row: a containing block on the row lets it cover all of it at every width. It
    lies at the bottom, the areas of the row's controls lie on it, and what is seen of each control lies above both, so
-   no area covers another control. The words let the press through to the input. */
+   no area covers another control. The words let the press through to the input.
+   Every row of a list is styled by these rules, so their last part names one tag or one class: a list in `:is()` there
+   is tried on every element of the page and made a new row a third slower. What opens from a row is left out by asking for
+   a panel inside the row; a row may itself stand in a panel or a dialog. */
 .k2-ui .k2-row[data-select-row] {
   --k2-box: 1;
+  pointer-events: none;
   /* how far a line reaches past its end, inside the row's own edge */
   --k2-press-room: clamp(6px, var(--k2-edge), 16px);
   position: relative;
   isolation: isolate;
-}
-.k2-ui .k2-row[data-select-row] > *,
-.k2-ui .k2-row[data-select-row]::after {
-  pointer-events: none;
 }
 .k2-ui .k2-row[data-select-row] > .k2-row-lead > .k2-mark {
   position: static;
@@ -28141,18 +28141,27 @@
 .k2-ui .k2-row[data-select-row] > .k2-row-end {
   align-self: center;
 }
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) :is(a, button, input, select, textarea, label, summary, [tabindex], .k2-mark):not(.k2-mark-input, [popover], [popover] *, dialog, dialog *) {
+.k2-ui .k2-row[data-select-row] a:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] button:not(.k2-message-read, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] input:not(.k2-mark-input, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] select:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] textarea:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] label:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] summary:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] [tabindex]:not(.k2-row-lead *, .k2-mark-input, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] .k2-mark:not(.k2-row-lead *, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *) {
   position: relative;
   pointer-events: auto;
 }
 /* what such a control opens takes its own presses, and so does a word at the end that explains itself */
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) :is([popover], dialog),
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) [popover],
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) dialog,
 .k2-ui .k2-row[data-select-row] > .k2-row-end [data-k2-tip] {
   pointer-events: auto;
 }
 /* Two buttons on two lines reach a few empty pixels into each other, and into a linked time above them. The symbol of
    each and the words of the time win there. */
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) .k2-btn > .k2-icon {
+.k2-ui .k2-row[data-select-row] .k2-btn > .k2-icon {
   position: relative;
   z-index: 1;
 }
@@ -28166,7 +28175,7 @@
   z-index: 2;
 }
 /* An `Inline` cuts at its sides only and leaves room there for the areas below. */
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) .k2-inline:not([popover] *, dialog *) {
+.k2-ui .k2-row[data-select-row] .k2-inline:not(.k2-row :is([popover], dialog) *) {
   clip-path: none;
   overflow: clip visible;
   padding-inline: 12px var(--k2-press-room);
@@ -28176,16 +28185,27 @@
    the first and the last line), 12 px before the control's start, and the next control beside it. What one side lacks
    the other takes. Two controls right above each other share the row's height: their areas meet between the lines. An
    icon button at the end and the row's own deed have a larger area already. */
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) :is(a, button, label, summary, .k2-mark):not([popover], [popover] *, dialog, dialog *)::after {
+.k2-ui .k2-row[data-select-row] > .k2-row-end > .k2-btn::after {
   z-index: -1;
 }
-.k2-ui .k2-row[data-select][data-select-row] > :not(.k2-row-lead) :is(a, button, label, summary, .k2-mark):not([popover], [popover] *, dialog, dialog *, .k2-row-end > .k2-btn[data-icon-only], .k2-row[data-action] > .k2-row-end > .k2-btn:first-child)::after {
+.k2-ui .k2-row[data-select-row] a:not(.k2-row-end > .k2-btn[data-icon-only], .k2-row[data-action] > .k2-row-end > .k2-btn:first-child, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *)::after,
+.k2-ui .k2-row[data-select-row] button:not(.k2-row-end > .k2-btn[data-icon-only], .k2-row[data-action] > .k2-row-end > .k2-btn:first-child, .k2-message-read, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *)::after,
+.k2-ui .k2-row[data-select-row] label:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *)::after,
+.k2-ui .k2-row[data-select-row] summary:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *)::after,
+.k2-ui .k2-row[data-select-row] .k2-mark:not(.k2-row-lead *, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *)::after {
+  /* `left` and `right` with the direction asked on the row: the build writes a logical inset out as three rules per language */
+  --k2-press-left: calc(var(--k2-press-before, -12px) + var(--k2-press-rtl, 0) * (var(--k2-press-after, -40px) - var(--k2-press-before, -12px)));
+  --k2-press-right: calc(var(--k2-press-after, -40px) + var(--k2-press-rtl, 0) * (var(--k2-press-before, -12px) - var(--k2-press-after, -40px)));
   content: "";
   position: absolute;
+  z-index: -1;
   top: max(var(--k2-press-above, -40px), min(0px, 100% - 40px) - max(var(--k2-press-below, -40px), min(0px, 100% - 40px) / 2));
   bottom: max(var(--k2-press-below, -40px), min(0px, 100% - 40px) - max(var(--k2-press-above, -40px), min(0px, 100% - 40px) / 2));
-  inset-inline-start: max(var(--k2-press-before, -12px), min(0px, 100% - 40px) - max(var(--k2-press-after, -40px), min(0px, 100% - 40px) / 2));
-  inset-inline-end: max(var(--k2-press-after, -40px), min(0px, 100% - 40px) - max(var(--k2-press-before, -12px), min(0px, 100% - 40px) / 2));
+  left: max(var(--k2-press-left), min(0px, 100% - 40px) - max(var(--k2-press-right), min(0px, 100% - 40px) / 2));
+  right: max(var(--k2-press-right), min(0px, 100% - 40px) - max(var(--k2-press-left), min(0px, 100% - 40px) / 2));
+}
+.k2-ui .k2-row[data-select-row]:dir(rtl) {
+  --k2-press-rtl: 1;
 }
 .k2-ui .k2-row[data-select-row] > .k2-row-l1,
 .k2-ui .k2-row[data-select-row] > .k2-row-time {
@@ -28197,42 +28217,63 @@
   --k2-press-below: -8px;
 }
 /* a button, a chip or a box with its label is higher than its line, so it stands nearer to the row's edge */
-.k2-ui .k2-row[data-select-row] > :is(.k2-row-l1, .k2-row-time) :is(.k2-btn, .k2-chip, label) {
+.k2-ui .k2-row[data-select-row] > .k2-row-l1 .k2-btn,
+.k2-ui .k2-row[data-select-row] > .k2-row-l1 .k2-chip,
+.k2-ui .k2-row[data-select-row] > .k2-row-l1 label,
+.k2-ui .k2-row[data-select-row] > .k2-row-time .k2-btn,
+.k2-ui .k2-row[data-select-row] > .k2-row-time .k2-chip,
+.k2-ui .k2-row[data-select-row] > .k2-row-time label {
   --k2-press-above: -2px;
 }
-.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2 :is(.k2-btn, .k2-chip, label),
-.k2-ui .k2-row[data-select-row] > :is(.k2-row-l3, .k2-row-marks) :is(.k2-btn, .k2-chip, label) {
+.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2 .k2-btn,
+.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2 .k2-chip,
+.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2 label,
+.k2-ui .k2-row[data-select-row] > .k2-row-l3 .k2-btn,
+.k2-ui .k2-row[data-select-row] > .k2-row-l3 .k2-chip,
+.k2-ui .k2-row[data-select-row] > .k2-row-l3 label,
+.k2-ui .k2-row[data-select-row] > .k2-row-marks .k2-btn,
+.k2-ui .k2-row[data-select-row] > .k2-row-marks .k2-chip,
+.k2-ui .k2-row[data-select-row] > .k2-row-marks label {
   --k2-press-below: -2px;
 }
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) :is(a, button, label, summary, .k2-mark):has(~ a, ~ button, ~ label, ~ .k2-mark) {
+.k2-ui .k2-row[data-select-row] a:has(~ :is(a, button, label, .k2-mark)),
+.k2-ui .k2-row[data-select-row] button:has(~ :is(a, button, label, .k2-mark)),
+.k2-ui .k2-row[data-select-row] label:has(~ :is(a, button, label, .k2-mark)),
+.k2-ui .k2-row[data-select-row] summary:has(~ :is(a, button, label, .k2-mark)),
+.k2-ui .k2-row[data-select-row] .k2-mark:has(~ :is(a, button, label, .k2-mark)) {
   --k2-press-after: 0px;
 }
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) a ~ :is(a, button, label, summary, .k2-mark),
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) button ~ :is(a, button, label, summary, .k2-mark),
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) label ~ :is(a, button, label, summary, .k2-mark),
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) .k2-mark ~ :is(a, button, label, summary, .k2-mark) {
+.k2-ui .k2-row[data-select-row] :is(a, button, label, .k2-mark) ~ a,
+.k2-ui .k2-row[data-select-row] :is(a, button, label, .k2-mark) ~ button,
+.k2-ui .k2-row[data-select-row] :is(a, button, label, .k2-mark) ~ label,
+.k2-ui .k2-row[data-select-row] :is(a, button, label, .k2-mark) ~ summary,
+.k2-ui .k2-row[data-select-row] :is(a, button, label, .k2-mark) ~ .k2-mark {
   --k2-press-before: 0px;
 }
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 a, > .k2-row-l1 button, > .k2-row-l1 label, > .k2-row-l1 .k2-mark) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l3,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-marks {
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 :is(a, button, label, .k2-mark)) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 :is(a, button, label, .k2-mark)) > .k2-row-l3,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-time :is(a, button, label, .k2-mark)) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-time :is(a, button, label, .k2-mark)) > .k2-row-marks {
   --k2-press-above: 0px;
 }
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l1,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-time,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l3 a, > .k2-row-l3 button, > .k2-row-l3 label, > .k2-row-l3 .k2-mark) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-marks a, > .k2-row-marks button, > .k2-row-marks label, > .k2-row-marks .k2-mark) > .k2-row-time,
-.k2-ui .k2-row[data-select-row]:not([data-lines="1"]):has(> .k2-row-end a, > .k2-row-end button, > .k2-row-end label, > .k2-row-end .k2-mark) > .k2-row-time {
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 :is(a, button, label, .k2-mark)) > .k2-row-l1,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 :is(a, button, label, .k2-mark)) > .k2-row-time,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l3 :is(a, button, label, .k2-mark)) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-marks :is(a, button, label, .k2-mark)) > .k2-row-time,
+.k2-ui .k2-row[data-select-row]:not([data-lines="1"]):has(> .k2-row-end :is(a, button, label, .k2-mark)) > .k2-row-time {
   --k2-press-below: 0px;
 }
 /* A button that is off is dimmed as a whole, and its area with it, so that area ends before its neighbors. It does
    nothing: a tap beside the button chooses no row (WebKit looks around a finger for something to press). At the end above
    a button of the marks it keeps its own size. */
-.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) :is(a, button):is(:disabled, [aria-disabled="true"]:not([aria-busy])) {
+.k2-ui .k2-row[data-select-row] button:disabled,
+.k2-ui .k2-row[data-select-row] a[aria-disabled="true"]:not([aria-busy]),
+.k2-ui .k2-row[data-select-row] button[aria-disabled="true"]:not([aria-busy]) {
   --k2-press-before: -8px;
 }
-.k2-ui .k2-row[data-select-row][data-end] > .k2-row-marks :is(a, button):is(:disabled, [aria-disabled="true"]:not([aria-busy])) {
+.k2-ui .k2-row[data-select-row][data-end] > .k2-row-marks button:disabled,
+.k2-ui .k2-row[data-select-row][data-end] > .k2-row-marks a[aria-disabled="true"]:not([aria-busy]),
+.k2-ui .k2-row[data-select-row][data-end] > .k2-row-marks button[aria-disabled="true"]:not([aria-busy]) {
   /* below its round corners, where the button above is seen */
   --k2-press-above: 8px;
 }

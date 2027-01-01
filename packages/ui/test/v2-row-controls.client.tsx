@@ -5,11 +5,13 @@ import {
   Button,
   Check,
   Chip,
+  Dialog,
   Inline,
   Input,
   List,
   Menu,
   Pane,
+  Popover,
   Row,
   type RowProps,
   Section,
@@ -23,6 +25,7 @@ import {
 // (src/v2/row-controls.browser.test.ts): a button, a menu, a box or a link in each line, among the marks and at the end.
 // `?beside` draws rows with controls close to each other and short links alone instead (`besides`, `alones`), `?wraps`
 // rows with links that take more than one line (`wraps`).
+// `?panel` draws such a list in a panel and in a dialog.
 // `?long` draws the table in a window of its visible rows, `?groups` in groups, `?touch` in a workspace for fingers.
 
 declare global {
@@ -372,6 +375,41 @@ const Beside = () => (
   </LocaleProvider>
 );
 
+/** Such a list in something that opens: the controls of its rows are theirs there too. */
+const Opened = (props: { place: string }) => {
+  const [on, setOn] = createSignal(false);
+  return (
+    <List label={props.place}>
+      <Row
+        lines={[`Zeile ${props.place}`, to(`Rechnung ${props.place}`)]}
+        end={symbol("mail", `Schreiben ${props.place}`)}
+        select={{ mode: "row", selected: on(), onChange: setOn }}
+      />
+    </List>
+  );
+};
+const Panels = () => {
+  const [dialog, setDialog] = createSignal(false);
+  return (
+    <LocaleProvider locale="de">
+      <Workspace>
+        <Pane label="Aufträge">
+          <Popover label="Auswahl" title="Auswahl" content={<Opened place="Panel" />} />
+          <Button onClick={() => setDialog(true)}>Fenster</Button>
+          <Dialog
+            title="Aufträge wählen"
+            open={dialog()}
+            onOpenChange={setDialog}
+            foot={<Button onClick={() => setDialog(false)}>Fertig</Button>}
+          >
+            <Opened place="Dialog" />
+          </Dialog>
+        </Pane>
+      </Workspace>
+    </LocaleProvider>
+  );
+};
+
 const Fixture = () => {
   const [selected, setSelected] = createSignal<readonly string[]>([]);
   const [three, setThree] = createSignal(false);
@@ -429,5 +467,5 @@ const Fixture = () => {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("row controls: #root is missing");
-render(() => (query.has("beside") ? <Beside /> : query.has("wraps") ? <Wraps /> : <Fixture />), root);
+render(() => (query.has("beside") ? <Beside /> : query.has("wraps") ? <Wraps /> : query.has("panel") ? <Panels /> : <Fixture />), root);
 window.__k2Mounted = true;

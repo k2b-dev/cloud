@@ -133,6 +133,34 @@ test("a menu and a box in a row take their own presses, and an open menu above r
   });
 }, 20_000);
 
+test("in a panel and in a dialog the controls of such a row take their own presses too", async () => {
+  for (const [opener, place] of [
+    ["Auswahl", "Panel"],
+    ["Fenster", "Dialog"],
+  ] as const)
+    await withPage({ query: "?panel" }, async (page) => {
+      await page.getByRole("button", { name: opener, exact: true }).tap();
+      const row = rowOf(page, `Zeile ${place}`);
+      await row.waitFor();
+      await settled(page);
+      const chosen = row.locator(".k2-row-lead .k2-mark-input");
+      for (const [role, name] of [
+        ["button", `Schreiben ${place}`],
+        ["link", `Rechnung ${place}`],
+      ] as const) {
+        const box = (await row.getByRole(role, { name }).boundingBox())!;
+        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+        const pressed = await page.evaluate(() => window.__k2RowPressed.splice(0));
+        expect({ name, pressed, chosen: await chosen.isChecked() }).toEqual({ name, pressed: [name], chosen: false });
+      }
+      // the middle of the row, past the link and its area
+      await settled(page);
+      const box = (await row.boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width * 0.6, box.y + box.height / 2);
+      expect(await chosen.isChecked()).toBe(true);
+    });
+}, 20_000);
+
 test("a press on a button that is off does nothing: it neither presses nor chooses the row", async () => {
   await withPage({}, async (page) => {
     for (const [title, name] of [
