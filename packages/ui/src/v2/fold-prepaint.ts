@@ -50,6 +50,13 @@ export function prepaint(
       }
     });
     for (const row of deeds) watch.observe(row);
+    // A late font makes the amount and the deed wider without changing the row's size. In the next frame, as above: the
+    // fonts may be ready while a resize is delivered.
+    document.fonts?.ready.then(() =>
+      requestAnimationFrame(() => {
+        for (const row of deeds) placeDeed(row);
+      }),
+    );
   }
   // A way of steps (`Steps`) runs across where its words fit and down where they do not, as the live way does once it
   // comes alive (`k2Alive`, components.tsx). Until then a new width or a late font folds it again, also on a page that
