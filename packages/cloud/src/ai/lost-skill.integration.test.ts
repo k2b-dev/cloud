@@ -363,12 +363,11 @@ databaseSuite()("a selected Skill the person lost", () => {
           () => "ended",
           (error: unknown) => error,
         );
-        const ended = async (): Promise<void> => {
-          const [blocked] = await sql<{ done: boolean }[]>`SELECT pg_terminate_backend(pid) AS done FROM pg_stat_activity
+        for (let cut = false; !cut; ) {
+          const [reader] = await sql<{ cut: boolean }[]>`SELECT pg_terminate_backend(pid) AS cut FROM pg_stat_activity
             WHERE ${own?.pid ?? 0} = ANY(pg_blocking_pids(pid))`;
-          if (!blocked?.done) return ended();
-        };
-        await ended();
+          cut = reader?.cut ?? false;
+        }
         return outcome;
       });
     try {
