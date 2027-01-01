@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { testGraph } from "./test-jsx-graph";
 import { checkSource, rule } from "./test-solid-plugins";
 
 test.each([
@@ -104,8 +105,8 @@ test("a file that registers the SSR compiler writes no JSX of its own", () => {
 const register = (up: string) =>
   `import { registerSsrTestPlugin } from "${up}/packages/ui/test/ssr-test-plugin";\nregisterSsrTestPlugin({ dev: true, rootDir: import.meta.dir });\n`;
 
-/** The test files of `files` that the rule reports for loading JSX, each with the chain of its message. */
-const loadsJsx = async (files: Record<string, string>): Promise<Record<string, string>> => {
+/** A small repository with a UI and an app package, with the given files in it. */
+const repository = async (files: Record<string, string>): Promise<string> => {
   const root = await mkdtemp(join(tmpdir(), "cloud-test-jsx-graph-"));
   const all = {
     "package.json": JSON.stringify({ workspaces: { packages: ["packages/*"] } }),
@@ -123,12 +124,18 @@ const loadsJsx = async (files: Record<string, string>): Promise<Record<string, s
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), source);
   }
+  return root;
+};
+
+/** The test files of `files` that the rule reports for loading JSX, each with the chain of its message. */
+const loadsJsx = async (files: Record<string, string>): Promise<Record<string, string>> => {
+  const root = await repository(files);
   const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
   await rm(root, { recursive: true, force: true });
   return Object.fromEntries(
     findings
       .filter(({ message }) => message.startsWith("Loads JSX"))
-      .map(({ file, message }) => [file!.slice(root.length + 1), message.split(": ")[1]!.split(". Call")[0]!.replaceAll(`${root}/`, "")]),
+      .map(({ file, message }) => [file!.slice(root.length + 1), message.split(": ")[1]!.split(". Put")[0]!.replaceAll(`${root}/`, "")]),
   );
 };
 
@@ -279,4 +286,59 @@ test("a test that an integration runner starts elsewhere gets only the preloads 
   });
   expect(Object.keys(await loadsJsx(files('Bun.spawn(["bun", "test"]);')))).toEqual(["packages/app/src/files.integration.test.ts"]);
   expect(await loadsJsx(files('Bun.spawn(["bun", "test", "--preload", "test/solid-ssr-preload.ts"]);'))).toEqual({});
+});
+
+test("gives a wrong test the same finding whichever test file is read before it", async () => {
+  const up = "../../..";
+  const right = 'import "./setup";\nimport { load } from "./a-fixture";\ntest("a", () => load());';
+  const wrong = 'import { open } from "./b-fixture";\ntest("a", () => open());';
+  // The two helpers import each other, so one of them is always met while the other is being worked out.
+  const files = {
+    "packages/ui/src/setup.ts": register(up),
+    "packages/ui/src/a-fixture.ts":
+      'import { b } from "./b-fixture";\nexport const load = () => import("./View");\nexport const a = () => b;',
+    "packages/ui/src/b-fixture.ts": 'import { load } from "./a-fixture";\nexport const b = 1;\nexport const open = () => load();',
+  };
+  for (const [first, second] of [
+    ["1", "2"],
+    ["2", "1"],
+  ]) {
+    const findings = await loadsJsx({
+      ...files,
+      [`packages/ui/src/${first}.test.ts`]: right,
+      [`packages/ui/src/${second}.test.ts`]: wrong,
+    });
+    expect(Object.keys(findings)).toEqual([`packages/ui/src/${second}.test.ts`]);
+  }
+});
+
+test("judges no module more often when a test replaces one", async () => {
+  // Two modules on each of 24 levels, each importing both of the next one: 16 million paths, 50 files.
+  const levels = 24;
+  const level = (index: number) => `import "./l${index}a";\nimport "./l${index}b";\nexport const load = () => import("./other");`;
+  const modules = Array.from({ length: levels }, (_, index) =>
+    ["a", "b"].map((side) => [`packages/ui/src/l${index}${side}.ts`, level(index + 1)]),
+  ).flat();
+  const judged = async (replacement: string) => {
+    const root = await repository({
+      ...Object.fromEntries(modules),
+      [`packages/ui/src/l${levels}a.ts`]: 'export const load = () => import("./View");',
+      [`packages/ui/src/l${levels}b.ts`]: "export const other = 1;",
+      "packages/ui/src/other.ts": "export const other = 1;",
+      "packages/ui/src/replaced.test.ts": `${replacement}\nawait import("./l0a");`,
+    });
+    let count = 0;
+    const graph = testGraph(
+      root,
+      (file) => file.endsWith(".test.ts"),
+      () => count++,
+    );
+    const findings = graph([join(root, "packages/ui/src/replaced.test.ts")]);
+    await rm(root, { recursive: true, force: true });
+    return { findings, count };
+  };
+  const plain = await judged("");
+  expect(plain.findings).toEqual([]);
+  expect(plain.count).toBeLessThanOrEqual(modules.length + 3);
+  expect(await judged('mock.module("./other", () => ({}));')).toEqual(plain);
 });

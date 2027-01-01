@@ -74,6 +74,7 @@ type Loaded = {
   registers: boolean;
   /** It has registered before the next static import of its importer runs. */
   atOnce: boolean;
+  /** The imports that lead from it to JSX that gets no compiler. */
   chain?: string[];
 };
 
@@ -117,8 +118,11 @@ const ancestors = (dir: string, root: string): string[] =>
 
 const json = (path: string): Record<string, any> => ts.parseConfigFileTextToJson(path, readFileSync(path, "utf8")).config ?? {};
 
-/** `helper` tells the tests and their helpers, whose `import()`s count wherever they stand. */
-export const testGraph = (root: string, helper: (file: string) => boolean) => {
+/**
+ * `helper` tells the tests and their helpers, whose `import()`s count wherever they stand. `evaluated` hears of every
+ * module whose code is judged, so that a test can hold how often that happens.
+ */
+export const testGraph = (root: string, helper: (file: string) => boolean, evaluated: (file: string) => void = () => {}) => {
   const modules = new Map<string, Module>();
   const packages = new Map(
     (existsSync(join(root, "package.json")) ? workspaceManifests(root) : []).map((dir) => [
@@ -347,48 +351,97 @@ export const testGraph = (root: string, helper: (file: string) => boolean) => {
     return specifier === undefined ? undefined : resolveImport(file, specifier);
   };
 
-  /** Whether running the module has a top-level `await`, in itself or in what it imports. */
-  const awaiting = new Map<string, boolean>();
-  const waits = (file: string): boolean => {
-    const before = awaiting.get(file);
-    if (before !== undefined) return before;
-    awaiting.set(file, false);
-    const result = code(file).sourceFile.statements.some(hasAwait) || read(file).static.some(waits);
-    awaiting.set(file, result);
-    return result;
-  };
   const hasAwait = (node: ts.Node): boolean =>
     ts.isAwaitExpression(node) ||
     (ts.isForOfStatement(node) && !!node.awaitModifier) ||
     (!ts.isFunctionLike(node) && (ts.forEachChild(node, (child) => hasAwait(child) || undefined) ?? false));
+  /** Whether one of the modules, or what they import, has a top-level `await`. */
+  const waits = (entries: string[]): boolean => {
+    const files = new Set(entries);
+    for (const file of files) {
+      if (code(file).sourceFile.statements.some(hasAwait)) return true;
+      for (const next of read(file).static) files.add(next);
+    }
+    return false;
+  };
 
   const none: Loaded = { registers: false, atOnce: false };
   const known = new Map<string, Loaded>();
-  const pending = new Set<string>();
-  const analyze = (entry: string, mocked: Set<string>): Loaded => {
-    const before = mocked.size === 0 ? known.get(entry) : undefined;
+  /** What is being worked out, with its depth. */
+  const pending = new Map<string, number>();
+  /** The outermost unfinished result that the current one has run into. */
+  let lowest = Number.POSITIVE_INFINITY;
+  /**
+   * Works `key` out once. A result that ran into an unfinished one further out, as between two helpers that import each
+   * other, holds only for this walk and is not kept; otherwise one test file would decide what another one is told.
+   */
+  const remember = (key: string, work: () => Loaded): Loaded => {
+    const before = known.get(key);
     if (before) return before;
-    if (pending.has(entry) || !interesting.has(entry)) return none;
-    pending.add(entry);
-    const result = evaluate(entry, mocked);
-    pending.delete(entry);
-    if (mocked.size === 0) known.set(entry, result);
+    const open = pending.get(key);
+    if (open !== undefined) {
+      lowest = Math.min(lowest, open);
+      return none;
+    }
+    const depth = pending.size;
+    const outer = lowest;
+    lowest = Number.POSITIVE_INFINITY;
+    pending.set(key, depth);
+    const result = work();
+    pending.delete(key);
+    const complete = lowest >= depth;
+    if (complete) known.set(key, result);
+    lowest = complete ? outer : Math.min(outer, lowest);
     return result;
   };
+  const keyOf = (file: string, mocked: Set<string>): string => [file, ...[...mocked].sort()].join("\n");
+
+  const unmocked = new Set<string>();
+  /**
+   * `mock.module` only takes modules away, so a load that is right without it is right with it, unless it replaces a
+   * module that registers. Only the others are worked out again: every test file replaces its own set of modules.
+   */
+  const analyze = (entry: string, mocked: Set<string>): Loaded => {
+    if (!interesting.has(entry)) return none;
+    const plain = load(entry, unmocked);
+    if (mocked.size === 0 || (!plain.chain && ![...mocked].some((file) => analyze(file, unmocked).registers))) return plain;
+    return load(entry, mocked);
+  };
+
+  /** What `import()` of `entry` does: its static imports run first, each module once, then its own code. */
+  const load = (entry: string, mocked: Set<string>): Loaded =>
+    remember(`load ${keyOf(entry, mocked)}`, () => {
+      // Bun transpiles the whole static graph before any of it runs.
+      for (const [file, chain] of closure(entry, mocked)) if (read(file).jsx) return { ...none, chain };
+      let covered = false;
+      const seen = new Set<string>();
+      const run = (chain: string[]): string[] | undefined => {
+        const file = chain.at(-1)!;
+        seen.add(file);
+        for (const next of read(file).static) {
+          if (seen.has(next) || mocked.has(next) || !interesting.has(next)) continue;
+          const found = run([...chain, next]);
+          if (found) return found;
+        }
+        if (covered) return undefined;
+        const result = own(file, mocked);
+        if (result.chain) return [...chain.slice(0, -1), ...result.chain];
+        covered = result.atOnce;
+        return undefined;
+      };
+      const chain = run([entry]);
+      if (chain) return { ...none, chain };
+      return { registers: covered || own(entry, mocked).registers, atOnce: covered };
+    });
+
+  /** What the code of `entry` itself does when no import before it has registered. */
+  const own = (entry: string, mocked: Set<string>): Loaded => remember(`own ${keyOf(entry, mocked)}`, () => evaluate(entry, mocked));
 
   const evaluate = (entry: string, mocked: Set<string>): Loaded => {
-    // Bun transpiles the whole static graph before any of it runs.
-    for (const [file, chain] of closure(entry, mocked)) if (read(file).jsx) return { ...none, chain };
     const { static: imported, acts } = read(entry);
-    let covered = false;
-    for (const next of imported) {
-      if (mocked.has(next)) continue;
-      const result = analyze(next, mocked);
-      if (!covered && result.chain) return { ...none, chain: [entry, ...result.chain] };
-      covered ||= result.atOnce;
-    }
     const helperFile = isHelper(entry) && entry.startsWith(root);
-    if (!acts && !helperFile) return { registers: covered, atOnce: covered };
+    if (!acts && !helperFile) return none;
+    evaluated(entry);
     let found: string[] | undefined;
 
     /** Whether a plain statement registers. */
@@ -526,14 +579,13 @@ export const testGraph = (root: string, helper: (file: string) => boolean) => {
     };
 
     const { statements } = code(entry).sourceFile;
-    // What holds for a hoisted function: only what the static imports have done.
-    const hoisted: State = { registered: covered, afterAll: false, afterEach: false, mocked };
+    // What holds for a hoisted function: nothing of what stands above it.
+    const hoisted: State = { registered: false, afterAll: false, afterEach: false, mocked };
     list(statements, hoisted, "all", true);
-    const sync = !read(entry).static.some(waits);
     const first = statements.findIndex(hasAwait);
     const atOnce =
-      covered || (sync && statements.slice(0, first < 0 ? statements.length : first).some((statement) => registers(statement, entry)));
-    return { registers: covered || statements.some((statement) => registers(statement, entry)), atOnce, chain: found };
+      statements.slice(0, first < 0 ? statements.length : first).some((statement) => registers(statement, entry)) && !waits(imported);
+    return { registers: statements.some((statement) => registers(statement, entry)), atOnce, chain: found };
   };
 
   /** Each test file with the imports that bring it to JSX before the compiler is registered. */

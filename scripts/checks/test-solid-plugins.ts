@@ -88,7 +88,7 @@ const checkImports = (root: string, tests: string[]): Finding[] =>
     const loads = chain.map((file) => relative(root, file)).join(" -> ");
     return {
       file: test,
-      message: `Loads JSX without the SSR compiler: ${loads}. Call registerSsrTestPlugin from packages/ui/test/ssr-test-plugin, then load the module with await import; a static import runs before the call. A test that needs only a calculation imports a module without JSX.`,
+      message: `Loads JSX without the SSR compiler: ${loads}. Put the registration where this check counts it: at the top of the file, or in a beforeAll(() => { ... }) at the top of the file for the loads in tests, as a statement of its own that calls registerSsrTestPlugin() from packages/ui/test/ssr-test-plugin, or a helper that registers, directly by its name. Load the module with await import below it. A registration inside a test, an if, a try or a describe does not count, also not for a load right below it. A test that needs only a calculation imports a module without JSX.`,
     };
   });
 

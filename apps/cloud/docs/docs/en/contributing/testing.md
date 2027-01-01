@@ -604,8 +604,12 @@ registrations, and everything else counts as not registered:
   fixture, a harness or a file in a `test` folder.
 
 A registration covers what stands below it. One inside a test, an `if` or a
-`try`, or in a `beforeAll` of a `describe`, covers no other place. A function
-declaration is hoisted, so no statement above it covers it.
+`try`, or in a `beforeAll` of a `describe`, does not count, not even for a load
+right below it in the same test. A helper counts when you import it by its name
+and call it directly: not through a default or namespace import, and not when you
+hand it to a hook as in `beforeAll(setup)`. The registration has to be the whole
+statement, so `const plugin = registerSsrTestPlugin(…).plugin` does not count. A
+function declaration is hoisted, so no statement above it covers it.
 
 Because the rule reads the source, it does not find a load that the source does
 not show: a path that is not a plain string, such as `new URL()`, a template or
