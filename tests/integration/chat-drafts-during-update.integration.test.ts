@@ -204,9 +204,11 @@ suiteFor(
       const rest = AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT - plan.size - removed.size;
       await sql`INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin)
         VALUES (${chat}::uuid, '/large.bin', '', 'application/octet-stream', ${rest}, 'user')`;
-      const next = await attach(chat, anna, "next.txt", "x".repeat(removed.size));
       const owner = { conversationId: chat, userId: anna };
-      expect((await listDraftFiles(owner)).map((file) => file.id)).toEqual([plan.id, next.id]);
+      const stored = async () => (await listDraftFiles(owner)).map((file) => file.id);
+      expect(await stored()).toEqual([plan.id, removed.id]);
+      const next = await attach(chat, anna, "next.txt", "x".repeat(removed.size));
+      expect(await stored()).toEqual([plan.id, next.id]);
       expect(await content(chat)).toEqual([plan]);
       expect(new TextDecoder().decode((await readDraftFile(owner, plan.id))?.bytes)).toBe("the plan");
     });
