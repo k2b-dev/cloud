@@ -531,7 +531,8 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
             // its covered line counts as a double. A scroll would close what the presses opened.
             if (!listed[name]?.[state]?.length) {
               await page.locator(".k2-table-scroll[data-virtual]").evaluateAll((lists) => {
-                for (const list of lists) list.scrollTo({ top: 0 });
+                // under a search the table scrolls with its pane, on the phone with the whole split
+                for (const list of lists) for (let at: Element | null = list; at; at = at.parentElement) at.scrollTo({ top: 0 });
               });
               await settled(page);
             }

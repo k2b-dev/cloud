@@ -609,7 +609,7 @@ describe("the log list on v2", () => {
     try {
       expect(await tab.getByText(/smtp.example.org/).count()).toBeGreaterThan(0);
       await tab
-        .locator(".k2-table-scroll:visible")
+        .locator(".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)")
         .first()
         .evaluate((element) => {
           element.scrollTop = element.scrollHeight;
@@ -633,7 +633,7 @@ describe("the log list on v2", () => {
       expect(await tab.getByRole("link", { name: "Newest entries" }).isVisible()).toBe(true);
       // Group heads change how many rows fit. Compare the entire page across its windows.
       const allRounds = async () => {
-        const rows = await readThroughRows(tab.locator('[data-k2-part="Table"]'), (row) => row.innerText);
+        const rows = await readThroughRows(tab.locator('.k2-pane > .k2-scroll:has([data-k2-part="Table"])'), (row) => row.innerText);
         return [...rows.values()].filter((row) => row.includes("Abgleich"));
       };
       const before = await allRounds();
