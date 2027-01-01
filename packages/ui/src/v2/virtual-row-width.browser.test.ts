@@ -234,6 +234,52 @@ for (const scene of kinds.filter(({ kind }) => /^(table|phone-groups|list|body)$
     30_000,
   );
 
+// `open` fails on any error of the page. A list that observed the size of such a box itself made the browser report
+// "ResizeObserver loop completed with undelivered notifications" here.
+for (const scene of kinds.filter(({ kind, page }) => !page && /^(table|phone|list)$/.test(kind)))
+  test(
+    `${scene.kind}: a box above it that another size observer changes and takes away causes no error of the page`,
+    () =>
+      open(scene, async (page) => {
+        await page.evaluate(() => window.__width.above(120));
+        await look(page, { start: 600 });
+        await page.evaluate(() => {
+          const box = document.querySelector<HTMLElement>("[data-above]")!;
+          // deeper in the page than the box, as a chart or a field that watches its own size
+          let inner = document.body;
+          for (let depth = 0; depth < 12; depth++) inner = inner.appendChild(document.createElement("div"));
+          inner.id = "watched";
+          inner.style.cssText = "position: fixed; width: 1px; height: 20px";
+          new ResizeObserver(() => {
+            if (inner.offsetHeight === 30) box.style.height = "200px";
+            if (inner.offsetHeight === 40) box.remove();
+          }).observe(inner);
+        });
+        for (const height of [30, 40]) {
+          await settled(page);
+          await page.evaluate((height) => {
+            document.getElementById("watched")!.style.height = `${height}px`;
+          }, height);
+        }
+        await settled(page);
+        expect(await page.locator("[data-above]").count()).toBe(0);
+      }),
+    30_000,
+  );
+
+test(
+  "phone in a page that scrolls: a box that appears above it and grows causes no error of the page",
+  () =>
+    open({ kind: "phone", narrow: 320, wide: 390, page: true }, async (page) => {
+      await look(page, { start: 2000 });
+      for (const height of [20, 96]) {
+        await page.evaluate((height) => window.__width.above(height), height);
+        await settled(page);
+      }
+    }),
+  30_000,
+);
+
 // The page shows the rows where the box above them moved them to. From then on that is their place.
 for (const scene of kinds.filter(({ kind, page }) => !page && /^(table|phone|list)(-backwards)?$/.test(kind)))
   test(

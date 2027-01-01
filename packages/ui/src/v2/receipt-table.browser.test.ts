@@ -712,31 +712,36 @@ test(
           await page.setViewportSize({ width, height });
           await settled(page);
         };
-        /** The box above the table gets this high, or comes new. */
-        const box = async (height: number) => {
-          await viewport(page, 1440).evaluate((view, height) => {
-            let box = view.querySelector<HTMLElement>("[data-box]");
-            if (!box) {
-              box = document.createElement("div");
-              box.dataset.box = "";
-              box.style.flex = "none";
-              view.querySelector(".k2-table-scroll")!.before(box);
-            }
-            box.style.height = `${height}px`;
-          }, height);
+        /** The box above the table gets this high, or comes new; with a transition its height changes over several frames. */
+        const box = async (height: number, transition = "none") => {
+          await viewport(page, 1440).evaluate(
+            (view, [height, transition]) => {
+              let box = view.querySelector<HTMLElement>("[data-box]");
+              if (!box) {
+                box = document.createElement("div");
+                box.dataset.box = "";
+                box.style.flex = "none";
+                view.querySelector(".k2-table-scroll")!.before(box);
+              }
+              box.style.setProperty("transition", transition, "important");
+              box.style.height = `${height}px`;
+            },
+            [height, transition] as const,
+          );
           await settled(page);
         };
-        for (const [from, to] of [
-          [0, 76],
-          [76, 20],
-          [20, 96],
+        for (const [from, to, transition] of [
+          [0, 76, "none"],
+          [76, 20, "none"],
+          [20, 96, "none"],
+          [20, 96, "height 100ms linear"],
         ] as const)
           for (const place of [{ start: 2000 }, { end: 300 }, { end: 0 }]) {
             for (const step of ["a receipt and Back", "a lower window", "a wider window"]) {
               if (from > 0) await box(from);
               else await viewport(page, 1440).evaluate((view) => view.querySelector("[data-box]")?.remove());
               await goTo(page, place);
-              await box(to);
+              await box(to, transition);
               const before = await seen(page);
               const id = Object.keys(before.rows)[2]!;
               if (step === "a receipt and Back") {
@@ -748,7 +753,9 @@ test(
               const by = after.rows[id]! - before.rows[id]!;
               // a lower window at the end of the list leaves its rows too
               if (!(Math.abs(by) <= 1))
-                out.push(`${from} -> ${to}, ${JSON.stringify(place)}, ${step}: by ${by}, offset ${before.at} -> ${after.at}`);
+                out.push(
+                  `${from} -> ${to} (${transition}), ${JSON.stringify(place)}, ${step}: by ${by}, offset ${before.at} -> ${after.at}`,
+                );
               await size(1440, 700)();
             }
           }

@@ -936,30 +936,34 @@ export const useVirtualRows = (options: {
         if (x < 0 || y < 0 || x >= scroller.clientWidth || y >= scroller.clientHeight) abandon(event);
       };
       let placing = 0;
-      // What stands above the list in its scroller moves its start without a new size for the list. It is read then, so the
-      // next step that changes the list's width finds the start that the page showed before it (`locate`).
-      const above = new ResizeObserver(() => {
-        if (turned()) return;
-        const start = origin;
-        locate();
-        if (origin === start) return;
-        cancelAnimationFrame(placing);
-        placing = requestAnimationFrame(measure);
-      });
-      let collecting = 0;
-      // from the next frame, as for the list itself below
-      const watchAbove = () => {
-        cancelAnimationFrame(collecting);
-        collecting = requestAnimationFrame(() => {
-          above.disconnect();
-          inserted.disconnect();
-          for (let element: HTMLElement | null = root; element && element !== scroller; element = element.parentElement) {
-            for (let box = element.previousElementSibling; box; box = box.previousElementSibling) above.observe(box);
-            if (element.parentElement) inserted.observe(element.parentElement, { childList: true });
-          }
+      // What stands above the list in its scroller moves its start without a new size for the list. The start is read again
+      // then, so the next step that changes the list's width finds the one the page showed before it (`locate`). A
+      // ResizeObserver would not do: where another one changes such a box in its own delivery, the browser reports a loop.
+      let looking = 0;
+      const look = () => {
+        cancelAnimationFrame(looking);
+        looking = requestAnimationFrame(() => {
+          if (scroller && inSight() && Math.abs(startIn(scroller) - origin) >= 0.01) measure();
         });
       };
-      const inserted = new MutationObserver(watchAbove);
+      /** What changes the height of a box without a change in the page's elements. */
+      const SETTLED = ["transitionend", "animationend", "load"];
+      let watched: HTMLElement | undefined;
+      const watchAbove = () => {
+        above.disconnect();
+        for (const type of SETTLED) watched?.removeEventListener(type, look, true);
+        watched = scroller;
+        for (const type of SETTLED) watched?.addEventListener(type, look, true);
+        for (let element: HTMLElement | null = root; element && element !== scroller; element = element.parentElement) {
+          for (let box = element.previousElementSibling; box; box = box.previousElementSibling)
+            above.observe(box, { attributes: true, characterData: true, childList: true, subtree: true });
+          if (element.parentElement) above.observe(element.parentElement, { childList: true });
+        }
+      };
+      const above = new MutationObserver((changes) => {
+        if (changes.some(({ target }) => target.contains(root))) watchAbove();
+        look();
+      });
       /** How far into the list each scroller stood that the list had before. */
       const left = new WeakMap<HTMLElement, number>();
       const connect = (next: HTMLElement) => {
@@ -1104,10 +1108,10 @@ export const useVirtualRows = (options: {
         save();
         if (frame) cancelAnimationFrame(frame);
         cancelAnimationFrame(placing);
-        cancelAnimationFrame(collecting);
+        cancelAnimationFrame(looking);
         observer.disconnect();
         above.disconnect();
-        inserted.disconnect();
+        for (const type of SETTLED) watched?.removeEventListener(type, look, true);
         disconnect?.();
         stop?.();
         target?.removeEventListener("scroll", onScroll);
