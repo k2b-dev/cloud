@@ -315,7 +315,8 @@ as an error of the page.
 ### Time limits
 
 In a file that starts a browser, each test and hook has 30 s unless it names a
-limit itself. Every other test has Bun's 5 s. The launcher sets the 30 s
+limit itself. Every other test has Bun's 5 s, except in the browser and the
+integration run of `bun run test`, which give every test 30 s. The launcher sets the 30 s
 (`slowTestMs`) as Bun loads the file, so they hold in every package and for
 every command, with or without `--isolate`. A helper that calls
 `launchBrowser()` for the test counts too. Import the launcher at the top of the
@@ -329,8 +330,9 @@ each step, such as `page.setDefaultTimeout(5_000)`, because it names the step
 that hangs.
 
 The `browser-test-limit` check starts a few probe tests in each way in which the
-packages start their tests, and fails when a browser test does not get the 30 s
-or another test does. It reads the ways from the `test` and `test:part:*` scripts
+packages start their tests, and measures their limits. It fails when a browser
+test does not get the 30 s, or when a test without a browser has more or less than
+5 s, for example because a package script passes `--timeout`. It reads the ways from the `test` and `test:part:*` scripts
 and from the test runner, so a new package needs no entry. A script that starts
 Bun through a file of its own, such as
 `apps/cloud/services/assistant/scripts/test.ts`, has to run the test files that it

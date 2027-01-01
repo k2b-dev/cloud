@@ -7,13 +7,23 @@ import { workspacePackages } from "../workspace";
 import type { Finding, Rule } from "./rule";
 
 /** One way in which tests start: a command in a folder, which runs the test files that are added to its end. */
-export type Way = { name: string; cwd: string; command: string[]; env: Record<string, string> };
+export type Way = {
+  name: string;
+  cwd: string;
+  command: string[];
+  env: Record<string, string>;
+  /** The test runner gives every test in this way 30 s on purpose, also one without a browser. */
+  raised?: boolean;
+};
 
 /** Written here once: a test file with this path in it counts as a browser test for the test runner. */
 export const launcher = join(import.meta.dir, "../../packages/ui/test/browser");
 /** Stands in for the 30 s, and every probe test takes longer than that and far less than Bun's 5 s. */
 export const limitMs = 100;
 export const takesMs = 300;
+/** What Bun gives a test without a limit, and a test that runs longer, so that Bun names the limit it really has. */
+const bunMs = 5_000;
+const overBunMs = 8_000;
 /** Ends a start that runs something else than the probe. */
 const startMs = 60_000;
 
@@ -66,7 +76,7 @@ export const waysToTest = async (root: string): Promise<Way[]> => {
       // A package script stands above, and one for integration tests names the timeout of the integration run.
       if (command[1] === "run") continue;
       const own = command.filter((word) => !/\.test\.tsx?$/.test(word) && !word.startsWith("--path-ignore-patterns"));
-      ways.push({ name: `${kind}, ${name}`, cwd, command: own, env: {} });
+      ways.push({ name: `${kind}, ${name}`, cwd, command: own, env: {}, raised: options.browser || options.integration });
     }
   }
   return ways;
@@ -85,6 +95,7 @@ const sameStart = (ways: Way[]): Way[][] => {
       (test?.preload ?? []).map((path) => resolve(folder, path)),
       words.map((word, index) => (words[index - 1] === "--preload" ? resolve(folder, word) : word)),
       way.env,
+      way.raised ?? false,
       // a script that starts Bun in a file of its own
       words.includes("test") ? "" : way.cwd,
     ]);
@@ -95,8 +106,8 @@ const sameStart = (ways: Way[]): Way[][] => {
 
 /** Files that only look at their limits. None of them starts a browser, but taking `launchBrowser` makes a browser test. */
 const launches = (from: string) => `import { launchBrowser } from ${JSON.stringify(from)};\nvoid launchBrowser;\n`;
-const probeFile = (name: string, imports = "") =>
-  `import { test } from "bun:test";\n${imports}test(${JSON.stringify(name)}, () => Bun.sleep(${takesMs}));\n`;
+const probeFile = (name: string, imports = "", ms = takesMs) =>
+  `import { test } from "bun:test";\n${imports}test(${JSON.stringify(name)}, () => Bun.sleep(${ms}));\n`;
 /** A plain file before, between and after browser files, in one process: that is how a package without `--isolate` runs. */
 export const probes: Record<string, string> = {
   "1.test.ts": probeFile("plain, first"),
@@ -107,7 +118,10 @@ export const probes: Record<string, string> = {
   "6.test.ts": probeFile("plain, last"),
 };
 
-/** Runs test files in one way, in the order given, and returns the names of the tests that failed, here at their limit. */
+/** The same, and the first plain test shows its real limit. A `--timeout` or a preload of a package reaches that one too. */
+const measuringProbes = { ...probes, "1.test.ts": probeFile("plain, first", "", overBunMs) };
+
+/** Runs test files in one way, in the order given, and returns the tests that failed, and the limit of each that ran into it. */
 export const startTests = async ({ cwd, command, env }: Omit<Way, "name">, files: Record<string, string>) => {
   const folder = mkdtempSync(join(tmpdir(), "cloud-browser-test-limit-"));
   try {
@@ -131,6 +145,12 @@ export const startTests = async ({ cwd, command, env }: Omit<Way, "name">, files
     const output = `${stdout}\n${stderr}`;
     return {
       failed: Array.from(output.matchAll(/^\(fail\) (.*?) \[[^\]\r\n]*\]\r?$/gm), (match) => match[1]!),
+      limits: new Map(
+        Array.from(output.matchAll(/^\(fail\) (.*?) \[[^\]\r\n]*\]\r?\n.*timed out after (\d+)ms/gm), (match) => [
+          match[1]!,
+          Number(match[2]),
+        ]),
+      ),
       passed: Number(/^ (\d+) pass\r?$/m.exec(output)?.[1] ?? 0),
       output,
     };
@@ -141,15 +161,18 @@ export const startTests = async ({ cwd, command, env }: Omit<Way, "name">, files
 
 /** What is wrong with the limits of one way, or nothing. */
 const wrongLimits = async (way: Way): Promise<string | undefined> => {
-  const { failed, passed, output } = await startTests(way, probes);
+  const { failed, limits, passed, output } = await startTests(way, way.raised ? probes : measuringProbes);
   const names = Object.values(probes).map((source) => /test\("([^"]+)"/.exec(source)![1]!);
   if (failed.length + passed !== names.length)
     return `ran ${failed.length + passed} of the ${names.length} probe tests, so nobody knows the limits there:\n${output.trim().split("\n").slice(-15).join("\n")}`;
   const unlimited = names.filter((name) => name.startsWith("browser") && !failed.includes(name));
-  const raised = names.filter((name) => name.startsWith("plain") && failed.includes(name));
+  const plain = limits.get("plain, first");
+  const limited = names.filter((name) => name.startsWith("plain") && limits.get(name) === limitMs);
   if (unlimited.length > 0)
     return `a test that starts a browser does not get its ${slowTestMs / 1000} s from packages/ui/test/browser-test-limit.ts (${unlimited.join("; ")})`;
-  if (raised.length > 0) return `a test without a browser gets the limit of a browser test (${raised.join("; ")})`;
+  if (limited.length > 0) return `a test without a browser gets the limit of a browser test (${limited.join("; ")})`;
+  if (!way.raised && plain !== bunMs)
+    return `a test without a browser has ${plain === undefined ? "more than" : `${plain} ms instead of`} Bun's ${bunMs / 1000} s; only a test that is slow for a reason names a longer limit, and it does so itself`;
   return undefined;
 };
 
@@ -158,11 +181,13 @@ const parallel = 4;
 
 /**
  * Starts a few probe tests in every way in which a package of this repository starts tests, and looks at the limit that
- * each of them really has: `slowTestMs` in a file that starts a browser, Bun's 5 s in every other one (#6799).
+ * each of them really has: `slowTestMs` in a file that starts a browser, Bun's 5 s in every other one (#6799). Only the browser
+ * and the integration run of `scripts/run-tests.ts` give every test `slowTestMs`.
  */
 export const rule: Rule = {
   name: "browser-test-limit",
-  description: "In every way tests start, a browser test without a limit of its own gets 30 s and every other test keeps Bun's 5 s",
+  description:
+    "In every way tests start, a browser test without a limit of its own gets 30 s, and every other test keeps Bun's 5 s outside the runs that raise it on purpose",
   run: async ({ workspaceRoot }) => {
     const findings: Finding[] = [];
     const groups = sameStart(await waysToTest(workspaceRoot));

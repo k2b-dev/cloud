@@ -171,23 +171,42 @@ Bun.plugin({
 }
 
 test(
-  "names a package whose way of starting tests leaves a browser test at 5 s",
+  "names each way of starting tests in which a browser test or a test without a browser has another limit",
   async () => {
+    // Written in parts: the runner takes a test file with this path in it for an integration test.
+    const infra = ["scripts", "fixtures", "test-infra.ts"].join("/");
     const launched = { name: "launched", scripts: { test: "bun run build && bun test --path-ignore-patterns '**/old/**' src" } };
+    const raised = { name: "raised", scripts: { test: "bun test --timeout 30000 src" } };
+    const part = { name: "part", scripts: { test: "bun test src", "test:part:x": "bun test --timeout=30000 src" } };
+    const lowered = { name: "lowered", scripts: { test: "bun test --timeout 2000 src" } };
+    const preloaded = { name: "preloaded", scripts: { test: "bun test --preload ./raise.ts src" } };
     const own = { name: "own", scripts: { "test:part:rest": "bun test --preload ./test/preload.ts src" } };
     const files = {
       "package.json": JSON.stringify({ workspaces: { packages: ["packages/*"] } }),
       "packages/launched/package.json": JSON.stringify(launched),
       "packages/own/package.json": JSON.stringify(own),
+      "packages/raised/package.json": JSON.stringify(raised),
+      "packages/part/package.json": JSON.stringify(part),
+      "packages/lowered/package.json": JSON.stringify(lowered),
+      "packages/preloaded/package.json": JSON.stringify(preloaded),
+      "packages/preloaded/raise.ts": 'import { setDefaultTimeout } from "bun:test";\nsetDefaultTimeout(30_000);',
+      // The runner starts these two with 30 s on purpose, so they give no finding.
+      "packages/launched/src/a.browser.test.ts": `import { launchBrowser } from ${JSON.stringify(launcher)};`,
+      "packages/launched/src/a.integration.test.ts": `import "../../../${infra}";`,
       // Bun asks no further listener once one has answered, so the one of the launcher never hears of the test files.
       "packages/own/test/preload.ts":
         'Bun.plugin({ name: "own", setup: (build) => void build.onResolve({ filter: /\\.test\\.ts$/ }, ({ path }) => ({ path })) });',
-      "scripts/fixtures/test-infra.ts": "",
+      [infra]: "",
       "tests/.gitkeep": "",
     };
     const found = await withRoot(files, (root) => rule.run({ workspaceRoot: root, fix: false, flags: new Set() }));
-    expect(found.map(({ message }) => message)).toEqual([
+    const other = "only a test that is slow for a reason names a longer limit, and it does so itself";
+    expect(found.map(({ message }) => message).sort()).toEqual([
+      `test of packages/lowered: a test without a browser has 2000 ms instead of Bun's 5 s; ${other}`,
+      `test of packages/preloaded: a test without a browser has more than Bun's 5 s; ${other}`,
+      `test of packages/raised: a test without a browser has more than Bun's 5 s; ${other}`,
       "test:part:rest of packages/own: a test that starts a browser does not get its 30 s from packages/ui/test/browser-test-limit.ts (browser, later; browser, through a helper)",
+      `test:part:x of packages/part: a test without a browser has more than Bun's 5 s; ${other}`,
     ]);
   },
   startsBun,

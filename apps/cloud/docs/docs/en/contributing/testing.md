@@ -179,7 +179,7 @@ its own document.
 
 ## Build shared fixtures outside test deadlines
 
-Bun gives each test 5 s unless the test sets its own timeout; only a test that
+Bun gives each test 5 s unless the test sets its own timeout; a test that
 starts a browser [has 30 s](/en/docs/contributing/testing-browsers#time-limits). A fixture that
 several tests share and that starts its own process, such as a packed CLI
 plugin or a bundle, is built once at module scope. Its cost then stays
