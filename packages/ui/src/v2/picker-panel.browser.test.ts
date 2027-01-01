@@ -658,15 +658,16 @@ for (const [width, height, still] of [
     });
   }, 60_000);
 
-/** A stand-in for an on-screen keyboard: 320 px less of the window show while a text field has the focus. */
+/** A stand-in for an on-screen keyboard: while a text field has the focus, it covers half of the window, at most 320 px. */
 const keyboard = () => {
   const real = window.visualViewport!;
   const seen = new EventTarget();
   let up = false;
   for (const name of ["width", "offsetLeft", "offsetTop", "pageLeft", "pageTop", "scale"] as const)
     Object.defineProperty(seen, name, { get: () => real[name] });
-  Object.defineProperty(seen, "height", { get: () => real.height - (up ? 320 : 0) });
+  Object.defineProperty(seen, "height", { get: () => real.height - (up ? Math.min(320, real.height / 2) : 0) });
   Object.defineProperty(window, "visualViewport", { value: seen });
+  real.addEventListener("resize", () => seen.dispatchEvent(new Event("resize")));
   const follow = () =>
     setTimeout(() => {
       const typing = !!document.activeElement?.matches("input:not([type=checkbox]), textarea");
@@ -707,6 +708,91 @@ for (const delay of [0, 30, 80, 160])
           await page.waitForTimeout(400);
           await settled(page);
           await stoodStill(target, area, before);
+        }
+        await closeDeep(page);
+      }
+    });
+  }, 60_000);
+
+// A window that changes while the picker shows may leave the button out of sight, also with the keyboard open.
+const windowChanges: readonly {
+  change: string;
+  from?: readonly [number, number];
+  to: readonly (readonly [number, number])[];
+  delay: number;
+  gone?: boolean;
+  above?: boolean;
+  still?: boolean;
+}[] = [
+  { change: "a turned phone", to: [[844, 390]], delay: 80 },
+  { change: "a turned phone, and the keyboard is gone before", to: [[844, 390]], delay: 0, gone: true },
+  {
+    change: "a phone turned there and back",
+    to: [
+      [844, 390],
+      [390, 844],
+    ],
+    delay: 80,
+    still: true,
+  },
+  { change: "a turned tablet", from: [820, 1180], to: [[1180, 820]], delay: 80 },
+  { change: "a lower window", to: [[390, 660]], delay: 300 },
+  { change: "a slightly lower window", to: [[390, 780]], delay: 30 },
+  { change: "fields that came above the button", to: [], delay: 300, above: true },
+];
+for (const { change, from = [390, 844], to, delay, gone = false, above = false, still = false } of windowChanges)
+  test(`the button is in sight after the way back from a picker with the keyboard: ${change}`, async () => {
+    const [width, height] = from;
+    await withPage({ width, height, before: keyboard }, async (page) => {
+      await page.evaluate((ms) => {
+        window.__k2Keyboard = ms;
+      }, delay);
+      const up = page.locator("[data-keyboard]");
+      const panel = windows(page);
+      for (const [name, area] of [...deepPanels.slice(1), ["End", ".k2-pop-body"]] as const) {
+        await openDeep(page, name);
+        for (const [target, place] of [
+          [colour(page, "Fill"), "middle"],
+          [icon(page, "Icon"), "low"],
+        ] as const) {
+          await panel.focus();
+          await settled(page);
+          if (name === "End")
+            await panel.locator(area).evaluate((element) => {
+              element.scrollTop = element.scrollHeight;
+            });
+          const before = name === "End" ? await standing(target, area) : await putAt(target, area, place);
+          expect(before.scrolled).toBeGreaterThan(0);
+          await target.tap();
+          await stepOf(page).waitFor();
+          await settled(page);
+          await stepOf(page).locator("input").first().tap();
+          await up.waitFor({ state: "attached" });
+          if (gone) {
+            await stepOf(page).focus();
+            await up.waitFor({ state: "detached" });
+          }
+          for (const [wide, high] of to) {
+            await page.setViewportSize({ width: wide, height: high });
+            await settled(page);
+          }
+          await page.evaluate((more) => window.__k2Above?.(more), above);
+          await settled(page);
+          await notePlaces(target, area);
+          await stepBack(page, gone ? "arrow" : "Escape");
+          await up.waitFor({ state: "detached" });
+          // as long as a smooth scroll takes
+          await page.waitForTimeout(400);
+          await settled(page);
+          expect(await focused(target)).toBe(true);
+          await wholeInSight(target, panel.locator(area));
+          await wholeInSight(target, panel);
+          const shown = await box(target);
+          expect(shown.y + shown.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+          if (still) await stoodStill(target, area, before);
+          await page.evaluate(() => window.__k2Above?.(false));
+          await page.setViewportSize({ width, height });
+          await settled(page);
         }
         await closeDeep(page);
       }

@@ -262,15 +262,19 @@ const away = (scroller: HTMLElement, control: HTMLElement) => {
   const below = bottom - shown.top - scroller.clientHeight;
   return below > 0 ? Math.min(below, top - shown.top) : Math.min(0, top - shown.top);
 };
-const show = (scroller: HTMLElement, control: HTMLElement) => {
-  scroller.scrollTop += away(scroller, control);
-};
 
 /** What scrolls around a control, up to the panel it stands in, each with its scroll place. */
 type Places = readonly (readonly [HTMLElement, number])[];
 const placesAround = (control: HTMLElement, surface: HTMLElement): Places => {
   const scroller = scrollerOf(control, surface);
   return [[scroller, scroller.scrollTop], ...(scroller === surface ? [] : placesAround(scroller, surface))];
+};
+/** How much of the way to a control is missing at most in what scrolls around it; 0 where the whole control shows. */
+const hidden = (control: HTMLElement, surface: HTMLElement) =>
+  Math.max(...placesAround(control, surface).map(([part]) => Math.abs(away(part, control))));
+/** Scrolls everything around a control just as far as shows it. */
+const show = (control: HTMLElement, surface: HTMLElement) => {
+  for (const [part] of placesAround(control, surface)) part.scrollTop += away(part, control);
 };
 /** Writes the places, the ones that are right too: that ends a smooth scroll which has only just begun. */
 const putBack = (places: Places) => {
@@ -287,8 +291,8 @@ const depth = (control: HTMLElement, surface: HTMLElement) =>
 const typing = (surface: HTMLElement) => !!surface.closest("[data-keyboard]");
 /** How long the content is held, in ms: until the glide is over, or as long as a keyboard may take to go and to say so. */
 const STAY = { still: 300, keyboard: 1000 };
-/** What lets go of the content of a sheet that is held at its place. */
-const stays = new WeakMap<Element, () => void>();
+/** The sheets whose content is held at its place: what lets go of it, and what puts it back there. */
+const stays = new WeakMap<Element, { free: () => void; keep: () => void }>();
 
 /**
  * Keeps the content of a sheet at `places` once `control` has the focus. Core scrolls the control with the focus into
@@ -296,9 +300,12 @@ const stays = new WeakMap<Element, () => void>();
  * the sheet stands between two heights, so it moved a control that shows (#7405). Each of these scrolls is taken back as
  * it begins. The content is free again as soon as a person scrolls or goes to another control, when it changes above the
  * control, and soon after by itself, so an application can scroll it too.
+ *
+ * `reveal` is asked each time, once no glide holds the sheet at another height: it shows the control where it is out of
+ * sight all the same, as in a window that gets lower meanwhile, and says where the content stands then.
  */
-const stay = (surface: HTMLElement, control: HTMLElement, places: Places) => {
-  stays.get(surface)?.();
+const stay = (surface: HTMLElement, control: HTMLElement, places: Places, reveal?: () => Places | undefined) => {
+  stays.get(surface)?.free();
   if (!isSheet(surface)) return;
   const listening = new AbortController();
   const { signal } = listening;
@@ -309,15 +316,20 @@ const stay = (surface: HTMLElement, control: HTMLElement, places: Places) => {
     for (const quit of quits) quit();
     stays.delete(surface);
   };
-  const keep = () => (Math.abs(depth(control, surface) - stood) > 1 ? free() : putBack(places));
+  let at = places;
+  const keep = () => {
+    if (Math.abs(depth(control, surface) - stood) > 1) return free();
+    putBack(at);
+    if (!glides.has(surface)) at = reveal?.() ?? at;
+  };
   const timer = setTimeout(free, typing(surface) ? STAY.keyboard : STAY.still);
   const quits = places.map(([part]) => whenScrolled(part, free));
-  stays.set(surface, free);
+  stays.set(surface, { free, keep });
   // after core, which listens to the keyboard since the sheet opened
   for (const change of ["resize", "scroll"]) window.visualViewport?.addEventListener(change, keep, { signal });
   surface.addEventListener("scroll", keep, { capture: true, signal });
   control.addEventListener("focusout", free, { signal });
-  putBack(places);
+  keep();
 };
 
 /** Where the content of a panel that glides back from a step is scrolled to: the glide itself may cut that short. */
@@ -334,10 +346,8 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
   let scrolled = comingBack.get(surface) ?? surface.scrollTop;
   comingBack.delete(surface);
   scrollTo(surface, scrolled);
-  const scroller = scrollerOf(from, surface);
   let places: Places = placesAround(from, surface).map(([part, place]) => [part, part === surface ? scrolled : place] as const);
-  const deep = depth(from, surface);
-  const cut = Math.abs(away(scroller, from));
+  const cut = hidden(from, surface);
   hold(surface);
   step.style.display = "";
   // the focus moves before the content goes, so it is never lost
@@ -361,19 +371,21 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
     step.style.display = "none";
     held.get(surface)?.rest();
     putBack(places);
-    // What came or went above the button meanwhile may have moved it out of sight. Behind a keyboard it is only for now.
-    const covered = typing(surface) && Math.abs(depth(from, surface) - deep) <= 1;
-    if (document.activeElement === from && !covered && Math.abs(away(scroller, from)) > cut + 1) {
-      show(scroller, from);
+    // what came or went above the button meanwhile, or a window that is lower now, may have moved it out of sight
+    const reveal = () => {
+      if (hidden(from, surface) <= cut + 1) return;
+      show(from, surface);
       places = placesAround(from, surface);
       scrolled = surface.scrollTop;
-    }
+      return places;
+    };
+    if (document.activeElement === from) reveal();
     comingBack.set(surface, scrolled);
     const parts = shownIn(surface);
     const moving = glide(surface, height, parts);
     slide(parts, surface, -SLIDE);
-    if (document.activeElement === from) stay(surface, from, places);
-    else stays.get(surface)?.();
+    if (document.activeElement === from) stay(surface, from, places, reveal);
+    else stays.get(surface)?.free();
     let quit: (() => void) | undefined;
     const end = () => {
       quit?.();
@@ -381,9 +393,10 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
       comingBack.delete(surface);
       held.get(surface)?.release();
       scrollTo(surface, scrolled);
+      stays.get(surface)?.keep();
       // a person may have gone to another control meanwhile
       const now = document.activeElement;
-      if (now instanceof HTMLElement && now !== from && now !== surface && surface.contains(now)) show(scrollerOf(now, surface), now);
+      if (now instanceof HTMLElement && now !== from && now !== surface && surface.contains(now)) show(now, surface);
     };
     if (moving) {
       // a person who scrolls does not wait for the height, and scrolls on from where the content was

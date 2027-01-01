@@ -144,6 +144,10 @@ const App = () => {
           }
         />
       </div>
+      {/* the pickers stand at the end of what scrolls */}
+      <div style={at({ bottom: "64px", left: "16px" })}>
+        <Popover label="End" title="End" foot={<Button>Done</Button>} content={<Look deep />} />
+      </div>
       <Dialog title="New label" open={dialog()} onOpenChange={setDialog} foot={<Button onClick={() => setDialog(false)}>Save</Button>}>
         <Loaded />
         <Field label="Name">
