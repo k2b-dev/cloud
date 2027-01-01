@@ -3,8 +3,8 @@ import { type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 
 /** How long one piece may take, in ms: as long as CodeMirror reads at once within an edit. */
 const PIECE = 20;
-/** Code in a fence can take several pieces for one line, so a text gets these on top of one for each line. */
-const SPARE_PIECES = 200;
+/** Code in a fence is read in steps smaller than a line, so a text gets these on top of one piece for each line. */
+const SPARE_PIECES = 1000;
 
 /** The editors of the page that wait for a language of fenced code. */
 const readers = new Set<() => void>();
@@ -32,8 +32,9 @@ export const codeLanguage = (spec: {
  * background gets its turn. After a long one CodeMirror plans no further reading, and the source stays until the next edit.
  *
  * This goes on in the next frame instead, before the browser paints the source, and reads one piece in each frame. It
- * counts the pieces and not the time. Every piece gets at least one step further, however long the machine stood still, so
- * a text that takes many more pieces than it has lines cannot be read further. A hidden tab has no frames and reads nothing.
+ * counts the pieces and not the time, because every piece gets at least one step further, however long the machine stood
+ * still. A text that is still unread after far more pieces than it has lines cannot be read further, and the editor leaves
+ * it until the text or the screen changes. A hidden tab has no frames, so nothing is read there.
  */
 export const readShown = ViewPlugin.fromClass(
   class {

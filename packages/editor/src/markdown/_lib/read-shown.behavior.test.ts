@@ -125,13 +125,13 @@ describe("reading what is on the screen", () => {
     }
     const stuck = new Language(defineLanguageFacet(), new Stuck(), [], "stuck");
     const view = open(note, [stuck, readShown]);
-    expect(frame(5000)).toBeWithin(200, 400);
+    expect(frame(5000)).toBeWithin(1000, 1200);
     const read = steps;
     view.dispatch({ selection: { anchor: 3 } });
     expect(frame(5000)).toBeLessThan(5);
     expect(steps).toBe(read);
     view.dispatch({ changes: { from: 0, insert: "x" } });
-    expect(frame(5000)).toBeWithin(200, 400);
+    expect(frame(5000)).toBeWithin(1000, 1200);
   });
 
   /** A note whose first lines are code in a language that loads with `load`, and what the editor has read there. */
