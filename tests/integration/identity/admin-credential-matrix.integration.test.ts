@@ -25,6 +25,7 @@ import {
 import { listIdentityJwks } from "../../../packages/cloud/src/services/identity/key-ring";
 import { getIdentityRuntimeConfig } from "../../../packages/cloud/src/services/identity/runtime-config";
 import { authenticateWorkloadCredential } from "../../../packages/cloud/src/services/identity/workload-auth";
+import { makeModelsOnlyKey } from "../../../packages/cloud/src/services/models-only-key.test-fixture";
 import { verifyAccessToken } from "../../../packages/cloud/src/services/oauth-tokens";
 import { toPgTextArray, toPgUuidArray } from "../../../packages/cloud/src/services/postgres";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
@@ -229,27 +230,23 @@ suite("Admin credential matrix", () => {
     const expiredCldToken = await mintCldToken(expiredAdminId);
     credentials.set("cld OAuth token of an expired admin", bearer(expiredCldToken));
 
-    for (const access of ["full", "models"] as const) {
+    const personalKey = async (name: string) => {
       const created = await serviceAccountCredentials.createUserApiToken({
         user: admin,
         browserSignIn: await createTestBrowserSignIn(admin.id),
-        access,
-        name: `${prefix}-${access}`,
+        name: `${prefix}-${name}`,
       });
       if (!created.ok) throw new Error(created.error.message);
-      if (access === "models") {
-        const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
-        expect(authenticated?.credential.scopes).toContain(AI_INFERENCE_SCOPE);
-      }
-      credentials.set(
-        access === "full" ? "personal API key of an admin" : "models-only personal API key of an admin",
-        bearer(created.data.token),
-      );
-    }
+      return created.data;
+    };
+    credentials.set("personal API key of an admin", bearer((await personalKey("full")).token));
+    const modelsOnlyKey = await makeModelsOnlyKey(await personalKey("models"));
+    const modelsOnly = await serviceAccountCredentials.authenticateApiToken(modelsOnlyKey.token);
+    expect(modelsOnly?.credential.scopes).toContain(AI_INFERENCE_SCOPE);
+    credentials.set("models-only personal API key of an admin", bearer(modelsOnlyKey.token));
     const expiredKey = await serviceAccountCredentials.createUserApiToken({
       user: expiredAdmin,
       browserSignIn: await createTestBrowserSignIn(expiredAdmin.id),
-      access: "full",
       name: `${prefix}-expired-full`,
     });
     if (!expiredKey.ok) throw new Error(expiredKey.error.message);
