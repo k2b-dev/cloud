@@ -151,6 +151,7 @@ const messages = /* @__PURE__ */ i18n.define({
       attachImagesTooLarge: ({ name, megabytes }: { name: string; megabytes: number }) =>
         `${name}: the images together are larger than ${megabytes} MB. Send fewer or smaller images.`,
       attachFailed: ({ name }: { name: string }) => `${name}: this file could not be attached. Try again.`,
+      showInTextField: "Show in text field",
       /** A finished app Query whose app gives no past form: its title, marked done. */
       stepDone: ({ title }: { title: string }) => `${title} · done`,
       stepNotFound: "Not found.",
@@ -625,6 +626,7 @@ const messages = /* @__PURE__ */ i18n.define({
       attachImagesTooLarge: ({ name, megabytes }) =>
         `${name}: Die Bilder sind zusammen größer als ${megabytes} MB. Weniger oder kleinere Bilder senden.`,
       attachFailed: ({ name }) => `${name}: Diese Datei konnte nicht angehängt werden. Bitte erneut versuchen.`,
+      showInTextField: "Im Textfeld anzeigen",
       stepDone: ({ title }) => `${title} · erledigt`,
       stepNotFound: "Nicht gefunden.",
       stepTimedOut: "Keine Antwort rechtzeitig.",

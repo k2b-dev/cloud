@@ -3,20 +3,34 @@ import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { type AuthContext, auth, err, fail, getLocale, ok, respond, v } from "../server";
 import { isInPerson } from "../server/in-person";
+import { AiFileWriteError } from "./file-content-version";
 import { AiSaveConversationDraftInputSchema } from "./http";
+import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "./limits";
+import { AiDraftFilesMissing } from "./message-draft-files";
 import { messageDraftMessages } from "./message-draft-messages";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import { AiQueuedMessageTooLarge, takeBackQueuedMessage } from "./message-queue";
 import { wakeAiMessageQueue } from "./runtime";
 import { AI_SHORT_ID_PATTERN } from "./short-id";
 
-const chatParams = z.object({ conversationId: z.string().regex(AI_SHORT_ID_PATTERN) });
+export const chatParams = z.object({ conversationId: z.string().regex(AI_SHORT_ID_PATTERN) });
 
-const refuse = (c: Context<AuthContext>, status: 400 | 403 | 404 | 409, code: string, message: string) =>
+export const refuse = (c: Context<AuthContext>, status: 400 | 403 | 404 | 409, code: string, message: string) =>
   respond(c, { ok: false, error: message, status, code });
 
-/** The answer to everybody who gets nothing about a draft, or null when `error` is about something else. */
+/**
+ * The answer to everybody who gets nothing about a draft, and to files that are gone or do not fit into the chat, or null
+ * when `error` is about something else.
+ */
 export const messageDraftRefusal = (c: Context<AuthContext>, error: unknown) => {
+  if (error instanceof AiDraftFilesMissing) {
+    const names = error.names.map((name) => `“${name}”`).join(", ");
+    return refuse(c, 400, "draft_file_missing", messageDraftMessages(getLocale(c)).filesMissing({ names }));
+  }
+  if (error instanceof AiFileWriteError && error.code === "STORAGE_FULL") {
+    const megabytes = AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT / (1024 * 1024);
+    return respond(c, fail(err.badInput(messageDraftMessages(getLocale(c)).storageFull({ megabytes }))));
+  }
   if (!(error instanceof AiMessageDraftError)) return null;
   const status = error.reason === "conflict" ? 409 : error.reason === "not_found" ? 404 : 403;
   return refuse(c, status, `draft_${error.reason}`, messageDraftMessages(getLocale(c))[error.reason]);
@@ -30,7 +44,7 @@ export const formerMessageClient = (c: Context<AuthContext>) =>
   isInPerson(auth.getAuthority(c)) ? null : refuse(c, 409, "client_outdated", messageDraftMessages(getLocale(c)).programOutdated);
 
 /** The internal ID of a chat. It tells nothing: every caller asks for the right to the chat before it answers. */
-const chatId = async (shortId: string): Promise<string> => {
+export const chatId = async (shortId: string): Promise<string> => {
   const [chat] = await sql<{ id: string }[]>`SELECT id FROM ai.conversations WHERE short_id = ${shortId} AND archived_at IS NULL`;
   if (!chat) throw new AiMessageDraftError("not_found");
   return chat.id;
@@ -60,7 +74,7 @@ export const aiMessageDraftRoutes = new Hono<AuthContext>()
       const input = { authority: auth.getAuthority(c), conversationId, ...c.req.valid("json") };
       return respond(c, ok(await sql.begin((tx) => saveMessageDraft(tx, input))));
     } catch (error) {
-      if (error instanceof AiMessageDraftError) throw error;
+      if (error instanceof AiMessageDraftError || error instanceof AiDraftFilesMissing) throw error;
       return respond(c, fail(err.badInput(error instanceof Error ? error.message : "Invalid conversation draft.")));
     }
   })

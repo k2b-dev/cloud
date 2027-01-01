@@ -1,6 +1,6 @@
 import { type AiMessageQuote, aiQuoteModelText } from "./quote-markers";
 import { aiResourceMarker } from "./resource-markers";
-import type { AiDraftContentPart } from "./types";
+import type { AiDraftContentPart, AiDraftUpload } from "./types";
 
 /** A file of a Project in a draft or a queued message stored before Projects went away. Nothing writes this part any more. */
 type FormerProjectFilePart = { type: "project-file"; path: string; inline?: boolean };
@@ -31,15 +31,29 @@ export const readAiDraftContent = (content: readonly StoredAiDraftContentPart[])
   return read;
 };
 
+/** The files of the draft that `content` names, each once. */
+export const aiDraftUploads = (content: readonly AiDraftContentPart[]): AiDraftUpload[] => [
+  ...new Map(content.flatMap((part) => (part.type === "upload" ? [[part.id, aiDraftUpload(part)] as const] : []))).values(),
+];
+export const aiDraftUpload = ({ id, name, mediaType, size }: AiDraftUpload): AiDraftUpload => ({ id, name, mediaType, size });
+
+/** How a message names a file of the draft until it is in the chat. The ID tells two files with one name apart. */
+export const aiUploadPath = (file: Pick<AiDraftUpload, "id" | "name">): string => `/${file.id}/${file.name}`;
+
+/** Whether the part stands between the words. A file of the draft never does. */
+const isInline = (part: AiDraftContentPart): boolean => (part.type === "resource" || part.type === "file") && Boolean(part.inline);
+
 export const aiDraftPartLabel = (part: AiDraftContentPart): string =>
   part.type === "text" || part.type === "quote"
     ? part.text
-    : part.type === "resource"
-      ? (part.title ?? part.ref.id)
-      : part.path.split("/").at(-1) || part.path;
+    : part.type === "upload"
+      ? part.name
+      : part.type === "resource"
+        ? (part.title ?? part.ref.id)
+        : part.path.split("/").at(-1) || part.path;
 
 export const aiDraftText = (content: readonly AiDraftContentPart[]) =>
-  content.map((part) => (part.type === "text" || (part.type !== "quote" && part.inline) ? aiDraftPartLabel(part) : "")).join("");
+  content.map((part) => (part.type === "text" || isInline(part) ? aiDraftPartLabel(part) : "")).join("");
 
 /** Queue text edits preserve untouched inline identities and ordinary attachments. */
 export function editAiDraftText(content: readonly AiDraftContentPart[], text: string): AiDraftContentPart[] {
@@ -58,7 +72,7 @@ export function editAiDraftText(content: readonly AiDraftContentPart[], text: st
       position += part.text.length;
       return [];
     }
-    if (part.type === "quote" || !part.inline) return [];
+    if (!isInline(part)) return [];
     const from = position;
     position += aiDraftPartLabel(part).length;
     if (position <= start) return [{ from, end: position, part }];
@@ -73,7 +87,7 @@ export function editAiDraftText(content: readonly AiDraftContentPart[], text: st
     offset = item.end;
   }
   if (offset < text.length) result.push({ type: "text", text: text.slice(offset) });
-  result.push(...content.filter((part) => part.type !== "text" && (part.type === "quote" || !part.inline)));
+  result.push(...content.filter((part) => part.type !== "text" && !isInline(part)));
   return result;
 }
 
@@ -90,6 +104,8 @@ export const aiDraftTurnContent = (content: readonly AiDraftContentPart[], quote
   return content.map((part) => {
     if (part.type === "text") return { type: "text" as const, text: part.text };
     if (part.type === "file") return { type: "attachment" as const, path: part.path, mediaType: part.mediaType, size: part.size };
+    if (part.type === "upload")
+      return { type: "attachment" as const, path: aiUploadPath(part), mediaType: part.mediaType, size: part.size };
     if (part.type === "quote") return { type: "text" as const, text: aiQuoteModelText(quotes[quote++]!) };
     return { type: "text" as const, text: aiDraftPartTurnText(part) };
   });

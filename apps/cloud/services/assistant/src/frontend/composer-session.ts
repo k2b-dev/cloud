@@ -88,6 +88,7 @@ const submissionContent = (input: AiComposerSendInput) =>
     resources: input.resources,
     quotes: input.quotes,
     storedFiles: input.storedFiles,
+    uploads: input.uploads,
   });
 export const sameComposerSubmission = (current: AiComposerSendInput, submitted: AiComposerSendInput): boolean =>
   submissionContent(current) === submissionContent(submitted) &&

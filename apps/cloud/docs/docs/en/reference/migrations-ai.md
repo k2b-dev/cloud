@@ -141,8 +141,9 @@ message as failed; it can send the message after the person opens the chat again
 ### Update the command line
 
 The commands of the Assistant for `cld` change with Cloud. Older ones cannot send a message any
-more. They change nothing and tell the person what to do: run `cld plugins update assistant`,
-then send the message again.
+more. They tell the person what to do: run `cld plugins update assistant`, then send the message
+again. An older `cld` uploads its attachments into the chat before its message is refused. These
+files stay in the chat.
 
 ### What is stored
 
@@ -177,6 +178,39 @@ older Core there, the changed text also stays after the older Core has sent its 
 
 If you [go back to the release before](/en/docs/operations/deployment-upgrades#go-back), people see
 the texts from the time of the backup. Everything that they wrote since then is lost, drafts too.
+
+## The files of a draft belong to the draft
+
+**Breaking:** A file that a person attaches to the text in the input belongs to their draft until
+they send the message. Before, the page put it into the chat at once. Then everybody who read the
+chat saw it, and the agent found it, even when the person removed it or never sent it.
+
+| Changed | What to do |
+| --- | --- |
+| `AiDraftContentPart` has the part `{ type: "upload", id, name, mediaType, size }`, also as the type `AiDraftUpload` | Handle it where you read the content of a draft. It has no `path`. The part `file` still names a file that is in the chat. |
+| `AiComposerAttachment` has the kind `upload` | Handle it where you go through the attachments of a composer |
+| `createAiChatController()` uploads the files of a message to `PUT /api/ai/conversations/:id/draft/files/:fileId` | Nothing. A server that you replace in a test needs this address. |
+| `launchAssistant()` puts its files into the draft of the person | Nothing. The files are in the chat after the person has sent. |
+| `draftSaveFailure()` can answer `files_missing` | Show `error()`, which names the files |
+
+`POST /api/ai/conversations/:id/files` still puts a file into the chat at once. Use it in
+programs, as `cld` does. A page that is open during the update uploads there until its reload,
+and goes on working. It does not know the files of a draft. When another device adds one, this
+page shows only the text, and its next save or message is refused, as after a newer text of
+another device. The draft and the file stay as they are. After a reload, the page shows both.
+
+A request that reads a chat or its queue without the header `x-cloud-ai-draft: separate` counts
+as such a page. In the queue, it gets a file of a waiting message as a part `file`, whose `path`
+is not in the chat yet. If you read the queue yourself and need the part `upload`, send the
+header.
+
+A removed file stays for 7 days, or for a shorter time if the chat needs the room. A phone that
+was offline for longer then reads that the file is no longer there.
+
+Core creates the table `ai.message_draft_files` when it starts. A row ends with the chat and with
+the person. If the Assistant has a database role of its own, this role needs
+[one more right](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
+Drafts that already name files keep them, and these files stay in the chat.
 
 ## Tables for agents
 

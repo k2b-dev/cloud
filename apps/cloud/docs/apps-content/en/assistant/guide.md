@@ -46,6 +46,12 @@ to close it. You can attach up to 16 items per message.
 | Long notes | Paste them. If **Pasted text** appears, the notes become a chat file. Use **Show in text field** when available to edit them first. |
 | A public download | Give Gustav the exact HTTPS file URL. Gustav can import a document, image, or raw file. For a private download, upload the file yourself. |
 
+A file that you attach is saved with your text. You find both on all of your devices, and
+nobody else sees them. Gustav gets the file when you send the message. If you remove the file or
+never send it, it does not appear in the chat. If an upload fails, choose **Upload again** on
+the file. Seven days after you remove a file, Cloud deletes it for good, or earlier if the chat
+needs the room.
+
 For a price comparison, attach both offers and ask “Show the total including
 tax, the delivery date, and the page for each figure. Flag anything missing.”
 Check the pages yourself before you order. Gustav can read supported Office,
@@ -54,6 +60,8 @@ OpenDocument, RTF, EPUB, CSV, and PDF files and inspect images.
 Open **Sources** to check the search query and source pages. **Files** lists
 uploads and results. Under **Now**, open a result to preview it, then choose
 **Open large** or **Download**. Use `Cmd/Ctrl+Alt+B` to show a hidden panel.
+A chat holds up to 250 MB. This includes files that you have attached and not sent, files of
+waiting messages, and recordings.
 
 For a printable result, ask for a PDF. Specify A4 and page numbers for a
 report, or supply a logo and layout for a letter. Remote images and fonts do
@@ -100,7 +108,7 @@ up to 250 MiB of queued attachments in total.
 
 - Open **Queued** to see every message. The pencil puts your message back
   into the message field with its files and references, and the cross removes
-  an entry. You can remove a message from an automation, but only edit your
+  an entry with its files. You can remove a message from an automation, but only edit your
   own.
 - The arrow (**Send now**) interrupts the current answer to take the selected message
   next. A tool already running can finish. Stopping an answer leaves queued

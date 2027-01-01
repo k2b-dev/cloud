@@ -3,7 +3,8 @@ import { sql } from "../runtime/clients";
 import { isInPerson } from "../server/in-person";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { chatAccess, chatLevelReaches } from "./agents/chat-access";
-import { readAiDraftContent, type StoredAiDraftContentPart } from "./draft-content";
+import { aiDraftUploads, readAiDraftContent, type StoredAiDraftContentPart } from "./draft-content";
+import { copyDraftFiles, listDraftFiles, nameDraftFiles } from "./message-draft-files";
 import type { AiConversationDraft, AiDraftContentPart } from "./types";
 
 /**
@@ -113,6 +114,7 @@ export const saveMessageDraft = async (
   for (const part of input.content)
     if (part.type === "file" && !(await fileIsCurrent(tx, input.conversationId, part)))
       throw new Error(`Conversation file changed or no longer exists: ${part.path}`);
+  await nameDraftFiles(tx, { conversationId: input.conversationId, userId }, stored.content, input.content);
   return (await storeDraft(tx, input.conversationId, userId, input.content, stored.revision)) ?? saveMessageDraft(tx, input);
 };
 
@@ -149,8 +151,15 @@ export const returnIntoMessageDraft = async (
   const nameOf = (path: string) => path.split("/").at(-1) || path;
   const paths = new Set([...stored.content, ...input.content].flatMap((part) => (part.type === "file" ? [part.path] : [])));
   const isAlone = (path: string) => [...paths].filter((other) => nameOf(other) === nameOf(path)).length === 1;
+  // A copy of a waiting file can lie with the draft already, when the message went out beside a draft that names it too.
+  const named = new Set(aiDraftUploads(stored.content).map((file) => file.id));
+  const owner = { conversationId: input.conversationId, userId };
+  const uploaded = new Set((await listDraftFiles(owner, tx, aiDraftUploads(input.content))).map((file) => file.id));
   for (const part of input.content) {
-    if (part.type !== "file" || (await fileIsCurrent(tx, input.conversationId, part))) returned.push(part);
+    if (part.type === "upload") {
+      if (!uploaded.has(part.id)) missingFiles.push(part.name);
+      else if (!named.has(part.id)) returned.push(part);
+    } else if (part.type !== "file" || (await fileIsCurrent(tx, input.conversationId, part))) returned.push(part);
     else missingFiles.push(isAlone(part.path) ? nameOf(part.path) : part.path);
   }
   const written = (parts: readonly AiDraftContentPart[]) => parts.some((part) => part.type === "text" && part.text);
@@ -173,8 +182,8 @@ export const createMessageDraft = async (
 };
 
 /**
- * Takes the draft of the person who copies a chat along, and nobody else's. A quote whose message did not go along stays
- * behind; the source keeps its draft as it is.
+ * Takes the draft of the person who copies a chat along with its files, and nobody else's. A quote whose message did not go
+ * along stays behind; the source keeps its draft as it is.
  */
 export const copyMessageDraft = async (
   tx: SQL,
@@ -187,6 +196,8 @@ export const copyMessageDraft = async (
         WHERE conversation_id = ${input.conversationId}::uuid AND short_id IN ${sql(quoted)}`
     : [];
   const known = new Set(copied.map((row) => row.short_id));
+  const userId = await draftPerson(input.authority, input.sourceConversationId, tx);
+  await copyDraftFiles(tx, { conversationId: input.sourceConversationId, userId }, input.conversationId, content);
   await createMessageDraft(tx, {
     authority: input.authority,
     conversationId: input.conversationId,

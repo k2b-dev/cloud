@@ -9,6 +9,7 @@ import { migrateAiCapabilityTargets } from "./capability-targets-migrate";
 import { AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX, AI_CONVERSATION_SIDEBAR_INDEX } from "./conversation-indexes";
 import { migrateAiConversationOwners } from "./conversation-owners-migrate";
 import { migrateAiMaps } from "./map-store";
+import { migrateMessageDraftFiles } from "./message-draft-files-migrate";
 import { migrateMessageDrafts } from "./message-drafts-migrate";
 import { migrateAiMessageQueue } from "./message-queue";
 import { migrateAiModelAccess } from "./model-access-migrate";
@@ -2300,6 +2301,7 @@ export const migrateCloudAi = async (): Promise<void> => {
   await addColumns(sql, "ai.conversations", { background_received_at: "TIMESTAMPTZ" });
   await migrateAiMessageQueue();
   await migrateMessageDrafts(sql);
+  await migrateMessageDraftFiles(sql);
   await migrateAiWakeups();
 
   // Canonically equivalent Unicode names (macOS uploads decompose umlauts)

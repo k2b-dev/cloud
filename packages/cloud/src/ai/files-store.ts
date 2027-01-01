@@ -3,6 +3,7 @@ import { bindView } from "../blocks/bind";
 import { blocksSummary } from "../blocks/text";
 import { sql } from "../runtime/clients";
 import { stripImageMetadata } from "../services/image-metadata";
+import { aiConversationFileBytes, aiConversationStoredBytes, assertAiConversationStorage, freeAiFilePaths } from "./conversation-storage";
 import { AiFileVersionConflict, AiFileWriteError, aiFileContentVersion } from "./file-content-version";
 import { isAiImage } from "./file-media-type";
 import { checkGustavView, gustavViewHeading } from "./gustav-views";
@@ -65,15 +66,6 @@ const toStat = (row: FileRow): AiFileStat => ({
 });
 const toContent = (row: FileContentRow): AiFileContent => ({ ...toStat(row), bytes: row.bytes });
 
-const numberedAiFilePath = (path: string, number: number): string => {
-  if (number === 1) return path;
-  const slash = path.lastIndexOf("/");
-  const directory = path.slice(0, slash + 1);
-  const name = path.slice(slash + 1);
-  const dot = name.lastIndexOf(".");
-  return dot > 0 ? `${directory}${name.slice(0, dot)}-${number}${name.slice(dot)}` : `${directory}${name}-${number}`;
-};
-
 export const createUniqueAiFileInTransaction = async (
   tx: SQL,
   input: {
@@ -96,39 +88,18 @@ export const createUniqueAiFileInTransaction = async (
   const bytes = isAiImage(input.path, input.mediaType ?? "application/octet-stream") ? stripImageMetadata(input.bytes) : input.bytes;
 
   await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE`;
-  const total = await aiConversationStoredBytes(tx, input.conversationId);
-  if (total + bytes.byteLength > maxConversation) {
-    throw new AiFileWriteError("STORAGE_FULL", `Conversation storage limit of ${Math.floor(maxConversation / (1024 * 1024))} MB exceeded.`);
-  }
-
-  for (let number = 1; number <= 100; number++) {
-    const path = numberedAiFilePath(input.path, number);
-    const rows = await tx<FileRow[]>`
-        INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, dictation_recorded_at, updated_at)
-        SELECT ${input.conversationId}, ${path}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, ${input.origin}, ${input.dictationRecordedAt ?? null}, now()
-        WHERE NOT EXISTS (
-          SELECT 1 FROM ai.files WHERE conversation_id = ${input.conversationId} AND normalize(path, NFC) = ${path.normalize("NFC")}
-        )
-        ON CONFLICT (conversation_id, path) DO NOTHING
-        RETURNING path, size, media_type, origin, dictation_recorded_at, updated_at, version
-      `;
-    if (rows[0]) return toStat(rows[0]);
-  }
-  throw new Error("Could not allocate a unique file path.");
+  await assertAiConversationStorage(tx, input.conversationId, bytes.byteLength, maxConversation);
+  const [path] = await freeAiFilePaths(tx, input.conversationId, [input.path]);
+  const [row] = await tx<FileRow[]>`
+      INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, dictation_recorded_at, updated_at)
+      VALUES (${input.conversationId}, ${path!}, ${bytes}, ${input.mediaType ?? "application/octet-stream"}, ${bytes.byteLength}, ${input.origin}, ${input.dictationRecordedAt ?? null}, now())
+      RETURNING path, size, media_type, origin, dictation_recorded_at, updated_at, version
+    `;
+  return toStat(row!);
 };
 
 const createUniqueAiFile = (input: Parameters<typeof createUniqueAiFileInTransaction>[1]) =>
   sql.begin((tx) => createUniqueAiFileInTransaction(tx, input));
-
-/** Every file mutation holds the conversation row lock before checking this shared quota. */
-export const aiConversationStoredBytes = async (db: SQL, conversationId: string, excludingPath: string | null = null): Promise<number> => {
-  const [row] = await db<{ total: number | string }[]>`
-    SELECT (SELECT COALESCE(SUM(size), 0) FROM ai.files
-      WHERE conversation_id = ${conversationId} AND (${excludingPath}::text IS NULL OR path <> ${excludingPath}))
-      + (SELECT COALESCE(SUM(octet_length(source_bytes)), 0) FROM ai.dictations WHERE conversation_id = ${conversationId}) AS total
-  `;
-  return Number(row?.total ?? 0);
-};
 
 /**
  * Normalize a VFS path: absolute, no `.`/`..` segments, no trailing slash, and
@@ -568,7 +539,7 @@ export const aiFileStore = {
   },
 
   async totalBytes(conversationId: string): Promise<number> {
-    return aiConversationStoredBytes(sql, conversationId);
+    return aiConversationFileBytes(sql, conversationId);
   },
 };
 
@@ -657,7 +628,7 @@ export const loadAiConversationFileOverview = async (
       ORDER BY updated_at DESC, path ASC
       LIMIT ${limits.looseWorkingFiles}
     `,
-    aiConversationStoredBytes(sql, conversationId),
+    aiConversationFileBytes(sql, conversationId),
   ]);
   return {
     files: files.map(toStat),

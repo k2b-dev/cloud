@@ -1,7 +1,7 @@
 import { describe, test } from "bun:test";
 import type { Page, Route } from "playwright";
 import { hoverInPlace, settled } from "../../../../../../../packages/ui/test/browser";
-import { type Device, type Fault, type Request, recordingOf, walk, walksOf } from "../draft-walk.test-fixture";
+import { type Device, type Fault, type Request, recordingOf, type Seen, walk, walksOf, withFiles } from "../draft-walk.test-fixture";
 import { FIXTURE_QUEUE, open, type StoredDraft, until, wide } from "./AssistantV2.browser.test-fixture";
 import { FIXTURE_OPEN_ID } from "./assistant-v2.fixture";
 
@@ -9,6 +9,14 @@ const QUOTE = { type: "quote", messageId: "m2", from: "assistant", text: "Ich ha
 const CHAT = "/app/assistant";
 const OTHER_CHAT = "Yes001";
 const words = (text: string) => [{ type: "text", text }];
+type Upload = { type: "upload"; id: string; name: string; mediaType: string; size: number };
+const uploadsOf = (content: readonly unknown[]) => content.filter((part): part is Upload => (part as { type: string }).type === "upload");
+const uploadOf = (name: string, id: string): Upload => ({ type: "upload", id, name, mediaType: "text/plain", size: 4 });
+const seenOf = (content: readonly unknown[]) =>
+  withFiles(
+    textOf(content),
+    uploadsOf(content).map(({ name }) => name),
+  );
 const textOf = (content: readonly unknown[]) =>
   content.map((part) => ((part as { type: string }).type === "text" ? (part as { text: string }).text : "")).join("");
 
@@ -20,14 +28,25 @@ const serverOf = async (page: Page, draft: StoredDraft, queue: typeof FIXTURE_QU
   let reached = false;
   let release = Promise.withResolvers<void>();
   let open = 0;
-  const store = (content: unknown[]) => Object.assign(draft, { content, revision: draft.revision + 1 });
+  /** The files of the person's drafts, by the ID of their upload. */
+  const files = new Map<string, Upload>();
+  const store = (content: unknown[]) => {
+    for (const file of uploadsOf(content)) files.set(file.id, file);
+    return Object.assign(draft, { content, revision: draft.revision + 1 });
+  };
+  const missing = (route: Route, content: readonly unknown[]) => {
+    const names = uploadsOf(content).flatMap((file) => (files.has(file.id) ? [] : [file.name]));
+    return names.length
+      ? route.fulfill({ status: 400, json: { code: "draft_file_missing", message: `Diese Dateien fehlen: ${names.join(", ")}` } })
+      : null;
+  };
   const refuse = (route: Route) => route.fulfill({ status: 409, json: { code: "draft_conflict", message: "Der Entwurf wurde geändert." } });
   const kindOf = (method: string, path: string): Request | undefined => {
     if (method === "PUT" && path.endsWith("/draft")) return "Save";
+    if (method === "PUT" && path.includes("/draft/files/")) return "Upload";
     if (method !== "POST") return undefined;
     if (path.endsWith("/apply")) return "Insert";
     if (path.endsWith("/turns")) return "Send";
-    if (path.endsWith("/files")) return "Upload";
     return path.endsWith("/take-back") ? "TakeBack" : undefined;
   };
   const answer = async (route: Route, reply: (json: unknown) => Promise<void>): Promise<void> => {
@@ -45,6 +64,8 @@ const serverOf = async (page: Page, draft: StoredDraft, queue: typeof FIXTURE_QU
         const { content, expectedRevision } = request.postDataJSON();
         if (JSON.stringify(content) !== JSON.stringify(draft.content)) {
           if (expectedRevision !== draft.revision) return refuse(route);
+          const refused = missing(route, content);
+          if (refused) return refused;
           store(content);
         }
         return reply(current());
@@ -63,12 +84,17 @@ const serverOf = async (page: Page, draft: StoredDraft, queue: typeof FIXTURE_QU
         if (!sent.has(key)) {
           if (draftRevision !== draft.revision) return refuse(route);
           sent.set(key, draft.content);
+          for (const { id } of uploadsOf(draft.content)) files.delete(id);
           store([]);
         }
         return reply({ turn: { id: "turn9", status: "queued" }, message: null });
       }
-      case "Upload":
-        return reply({ file: { path: "/Angebot.txt", mediaType: "text/plain", size: 4, version: 1 } });
+      case "Upload": {
+        const name = /filename="([^"]+)"/.exec(request.postDataBuffer()!.toString("latin1"))![1]!;
+        const file = uploadOf(name, path.split("/").at(-1)!);
+        files.set(file.id, file);
+        return reply({ file });
+      }
       case "TakeBack": {
         const back = queue.shift()!;
         store([
@@ -79,6 +105,7 @@ const serverOf = async (page: Page, draft: StoredDraft, queue: typeof FIXTURE_QU
       }
     }
     if (path.endsWith("/draft")) return reply(current());
+    if (path.endsWith("/draft/files")) return reply({ files: [...files.values()] });
     if (path.endsWith("/queue")) return reply(queue);
     if (path.endsWith("/dictations") && request.method() === "POST") {
       recording = recordingOf(/name="operationId"\r\n\r\n([^\r]+)/.exec(request.postDataBuffer()!.toString("latin1"))![1]!);
@@ -156,23 +183,30 @@ const computer = (page: Page, draft: StoredDraft, queue: typeof FIXTURE_QUEUE, s
     await settle();
     await field.waitFor();
   };
+  const read = async (): Promise<Seen> => {
+    const text = await page.evaluate(() => document.body.innerText);
+    return {
+      field: withFiles(
+        await field.inputValue(),
+        await page
+          .locator(".k2b-chat-composer__attachment strong")
+          .evaluateAll((names) => names.map((name) => name.getAttribute("title")!)),
+      ),
+      stored: seenOf(draft.content),
+      lost: "",
+      sent: [...server.sent.values()].map(seenOf),
+      queue: queue.map((entry) => entry.text),
+      unsent: [],
+      card: text.includes("Der gespeicherte Entwurf wurde geändert."),
+      notice: /nicht gespeichert werden|Sendestatus|Nicht angenommen|nicht bestätigt/.test(text),
+      recording: (await page.locator(".assistant-dictation-error, .assistant-dictation-ready").count()) > 0,
+    };
+  };
   return {
-    read: async () => {
-      const text = await page.evaluate(() => document.body.innerText);
-      return {
-        field: await field.inputValue(),
-        stored: textOf(draft.content),
-        sent: [...server.sent.values()].map(textOf),
-        queue: queue.map((entry) => entry.text),
-        unsent: [],
-        card: text.includes("Der gespeicherte Entwurf wurde geändert."),
-        notice: /nicht gespeichert werden|Sendestatus|Nicht angenommen|nicht bestätigt/.test(text),
-        recording: (await page.locator(".assistant-dictation-error, .assistant-dictation-ready").count()) > 0,
-      };
-    },
+    read,
     field,
-    other: async (text, quote) => {
-      server.store([...words(text), ...(quote ? [QUOTE] : [])]);
+    other: async (text, { quote, file }) => {
+      server.store([...words(text), ...(quote ? [QUOTE] : []), ...(file ? [uploadOf(`${file}.txt`, crypto.randomUUID())] : [])]);
       await page.evaluate((event) => void window.assistantV2DraftChanged(event), {
         type: "ai.draft_changed" as const,
         conversationId: FIXTURE_OPEN_ID,
@@ -187,19 +221,30 @@ const computer = (page: Page, draft: StoredDraft, queue: typeof FIXTURE_QUEUE, s
       await settle();
     },
     settle,
+    attach: async (name) => {
+      await page
+        .locator("input[type=file]")
+        .last()
+        .setInputFiles([{ name: `${name}.txt`, mimeType: "text/plain", buffer: Buffer.from("Text") }]);
+      await page.locator(`.k2b-chat-composer__attachment strong[title="${name}.txt"]`).waitFor();
+    },
     steps: {
-      photo: async () => {
-        await page
-          .locator("input[type=file]")
-          .last()
-          .setInputFiles([{ name: "Angebot.txt", mimeType: "text/plain", buffer: Buffer.from("Text") }]);
-        await page.locator(".k2b-chat-composer__attachment").first().waitFor();
-        return true;
-      },
       removePhoto: async () => {
-        const attachment = page.locator(".k2b-chat-composer__attachment").first();
+        const attachment = page.locator(".k2b-chat-composer__attachment").last();
+        // Nobody can change the field while the page asks whether a message arrived.
+        if (!(await attachment.count()) || !(await field.isEditable())) return false;
         await hoverInPlace(attachment);
         await attachment.locator("button").last().click();
+        return true;
+      },
+      uploadAgain: () => press("Erneut hochladen"),
+      restart: async () => {
+        // The computer keeps what it saved, and nothing else.
+        const { field: shown, stored } = await read();
+        if (shown !== stored) return false;
+        await page.reload();
+        await settle();
+        await field.waitFor();
         return true;
       },
       quote: async () => {
@@ -251,8 +296,8 @@ const computer = (page: Page, draft: StoredDraft, queue: typeof FIXTURE_QUEUE, s
 };
 
 describe("Random walks through the field of a chat on the computer", () => {
-  for (const { name, steps } of walksOf("computer", [24, 38, 53, 102]))
-    test(`every word stays in one place: ${name}`, async () => {
+  for (const { name, steps } of walksOf("computer", [24, 38, 53, 102], [7, 19, 23, 35, 40, 120, 144]))
+    test(`every word and every file stays in one place: ${name}`, async () => {
       const draft: StoredDraft = { content: [], revision: 0 };
       const queue = steps.includes("takeBack") ? [{ ...FIXTURE_QUEUE[0]!, text: "W0x", content: words("W0x") }] : [];
       const { context, page } = await open(wide, CHAT, { draft, queue, recording: steps.includes("record"), clock: true });

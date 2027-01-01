@@ -99,44 +99,222 @@ describe("Attachments in the Cloud app", () => {
       await sent.locator("textarea[aria-label]:visible").fill("Was steht auf dem Etikett?");
       await sent.click("button.k2b-chat-composer__send:visible");
       await sent.locator(".k2b-chat-message[data-status='pending']").waitFor();
-      // The file went up once, while writing; sending did not upload it again.
-      const draft = (await requests(sent)).filter((request) => request.includes("/files"));
-      expect(draft).toEqual([]);
+      // The file went up once, while writing, and the message names it.
+      const uploads = (await requests(sent)).filter((request) => request.includes("/files"));
+      expect(uploads).toEqual([expect.stringMatching(/^PUT .+\/pflege\/draft\/files\/[0-9a-f-]{36}$/)]);
     } finally {
       await sent.context().close();
     }
   }, 30_000);
 
-  // The device keeps words, not files. A message whose photo is gone says so instead of asking about a missing picture.
+  /** `upload=wait`: the file is on its way, and only `release()` lets it arrive. */
+  const uploading = (page: Page) =>
+    page.waitForFunction(() => document.querySelector(".k2b-chat-composer__attachment-progress")?.textContent?.includes("64"));
+  const restart = async (page: Page) => {
+    await page.goto(`${harness.url}?screen=chat-x&chat=pflege`);
+    await page.waitForSelector("body[data-ready]", { state: "attached" });
+  };
+  const failed = (page: Page) => page.locator(".k2b-chat-message[data-status='error']");
+  const sent = (page: Page) => page.evaluate(() => (window as unknown as { harness: { sent: () => unknown[] } }).harness.sent());
+  const keepsNothing = (page: Page) =>
+    page.waitForFunction(() => Object.keys(localStorage).every((key) => !key.includes("assistant.unsent")));
+
+  // An unfinished upload ends with the app, and the device keeps no files. The message says so instead of asking about a
+  // missing picture.
   for (const words of ["Was steht auf dem Etikett?", ""])
-    test(`a message that was not sent names its lost photo after a restart, ${words ? "with" : "without"} words`, async () => {
-      const page = await open("screen=chat-x&chat=pflege&fail=/turns:422");
-      const sent = () => page.evaluate(() => (window as unknown as { harness: { sent: () => unknown[] } }).harness.sent());
-      const failed = page.locator(".k2b-chat-message[data-status='error']");
-      const restart = async () => {
-        await page.goto(`${harness.url}?screen=chat-x&chat=pflege`);
-        await page.waitForSelector("body[data-ready]", { state: "attached" });
-        await failed.getByText("Beim Neustart der App verloren: Etikett.png.").waitFor();
-      };
+    test(`a message that was not sent names the photo whose upload a restart cut off, ${words ? "with" : "without"} words`, async () => {
+      const page = await open("screen=chat-x&chat=pflege&upload=wait");
       try {
         await attach(page);
-        await page.locator(".k2b-chat-composer__attachment-progress").waitFor({ state: "detached" });
+        await page.locator(".k2b-chat-composer__attachment-progress").waitFor();
         if (words) await field(page).fill(words);
         await page.click("button.k2b-chat-composer__send:visible");
-        await failed.waitFor();
-        expect(await failed.innerText()).not.toContain("verloren");
-        await restart();
+        await page.locator(".k2b-chat-message[data-status='pending']").waitFor();
         // Nothing that was lost comes back with another restart, so the message still says it.
-        await restart();
+        for (let turn = 0; turn < 2; turn++) {
+          await restart(page);
+          await failed(page).getByText("Beim Neustart der App verloren: Etikett.png.").waitFor();
+        }
         await settled(page);
         await shot(page, `390-phone-lost-photo-${words ? "with" : "without"}-words`);
         expect(await page.getByRole("button", { name: "Erneut senden" }).count()).toBe(0);
-        const textOnly = failed.getByRole("button", { name: "Nur den Text senden" });
+        const textOnly = failed(page).getByRole("button", { name: "Nur den Text senden" });
         expect(await textOnly.count()).toBe(words ? 1 : 0);
-        await (words ? textOnly : failed.getByRole("button", { name: "Nachricht verwerfen" })).click();
-        await failed.waitFor({ state: "detached" });
-        await page.waitForFunction(() => Object.keys(localStorage).every((key) => !key.includes("assistant.unsent")));
-        expect(await sent()).toHaveLength(words ? 1 : 0);
+        await (words ? textOnly : failed(page).getByRole("button", { name: "Nachricht verwerfen" })).click();
+        await failed(page).waitFor({ state: "detached" });
+        await keepsNothing(page);
+        expect(await sent(page)).toHaveLength(words ? 1 : 0);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
+  test("a message that was not sent keeps its uploaded photo over a restart and goes out with it", async () => {
+    const page = await open("screen=chat-x&chat=pflege&fail=/turns:422");
+    try {
+      await attach(page);
+      await page.locator(".k2b-chat-composer__attachment-progress").waitFor({ state: "detached" });
+      await field(page).fill("Was steht auf dem Etikett?");
+      await page.click("button.k2b-chat-composer__send:visible");
+      await failed(page).waitFor();
+      await restart(page);
+      await failed(page).locator("[title='Etikett.png']").waitFor();
+      expect(await failed(page).innerText()).not.toContain("verloren");
+      await page.getByRole("button", { name: "Erneut senden" }).click();
+      await failed(page).waitFor({ state: "detached" });
+      await keepsNothing(page);
+      expect(JSON.stringify(await sent(page))).toContain("Etikett.png");
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("the field keeps an uploaded photo over a restart, and says which unfinished one is gone", async () => {
+    for (const upload of ["ok", "wait"]) {
+      const page = await open(`screen=chat-x&chat=pflege&upload=${upload}`);
+      try {
+        await field(page).fill("Noch nicht fertig");
+        await attach(page);
+        await page.locator(".k2b-chat-composer__attachment").waitFor();
+        if (upload === "ok") await page.locator(".k2b-chat-composer__attachment-progress").waitFor({ state: "detached" });
+        await restart(page);
+        const lost = page.getByText("Beim Neustart der App verloren: Etikett.png.");
+        if (upload === "wait") await lost.waitFor();
+        await settled(page);
+        expect(await field(page).inputValue()).toBe("Noch nicht fertig");
+        expect(await page.locator(".k2b-chat-composer__attachment").count()).toBe(upload === "ok" ? 1 : 0);
+        expect(await lost.count()).toBe(upload === "ok" ? 0 : 1);
+      } finally {
+        await page.context().close();
+      }
+    }
+  }, 30_000);
+
+  for (const sends of [true, false])
+    test(`${sends ? "a message" : "a text"} whose upload arrived while the app ended goes on with the file as the server stored it`, async () => {
+      const page = await open("screen=chat-x&chat=pflege&upload=wait");
+      type Uploads = Harness & { hold: Set<string>; release: () => void; storedFiles: (chat: string) => string[] };
+      const long = `${"Etikett ".repeat(21)}.png`;
+      try {
+        await field(page).fill("Was steht auf dem Etikett?");
+        await page
+          .locator("input[type=file]")
+          .first()
+          .setInputFiles([{ name: long, mimeType: "image/png", buffer: PNG }]);
+        await uploading(page);
+        if (sends) {
+          await page.click("button.k2b-chat-composer__send:visible");
+          await page.locator(".k2b-chat-message[data-status='pending']").waitFor();
+        }
+        // The server has the file, and its answer never comes.
+        await page.evaluate(() => {
+          const { harness } = window as unknown as { harness: Uploads };
+          harness.hold.add("/draft/files/:answer");
+          harness.release();
+        });
+        await page.waitForFunction(() => sessionStorage.getItem("harness-files:pflege"));
+        await restart(page);
+        if (sends) {
+          await page.getByRole("button", { name: "Erneut senden" }).click();
+          await failed(page).waitFor({ state: "detached" });
+          await keepsNothing(page);
+          expect(JSON.stringify(await sent(page))).toContain(`"${long.slice(0, 160)}"`);
+        } else {
+          await page.waitForFunction(() => (window as unknown as { harness: Uploads }).harness.storedFiles("pflege").length === 1);
+          expect(await page.locator(".k2b-chat-composer__attachment").count()).toBe(1);
+        }
+        expect(await page.getByText("Diese Datei fehlt").count()).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
+  test("an upload that ends after the person opened another chat is saved with its own chat", async () => {
+    const page = await open("screen=start&upload=wait");
+    type Uploads = Harness & { release: () => void; storedFiles: (chat: string) => string[] };
+    const openChat = async (id: string) => {
+      await page.click(`a[href='/pwa/assistant/c/${id}']`);
+      await page.locator(".assistant-pwa-chat__composer textarea:visible").waitFor();
+      await page.locator(".assistant-pwa-chat-skeleton").waitFor({ state: "detached" });
+    };
+    const filesOf = (chat: string) => page.evaluate((id) => (window as unknown as { harness: Uploads }).harness.storedFiles(id), chat);
+    try {
+      await openChat("lieferanten");
+      await attach(page);
+      await uploading(page);
+      await page.goBack();
+      await page.locator(".assistant-pwa-row").first().waitFor();
+      await openChat("messe");
+      await page.evaluate(() => (window as unknown as { harness: Uploads }).harness.release());
+      await page.waitForFunction(() => (window as unknown as { harness: Uploads }).harness.storedFiles("lieferanten").length === 1);
+      expect(await filesOf("lieferanten")).toEqual(["Etikett.png"]);
+      expect(await filesOf("messe")).toEqual([]);
+      expect(await page.locator(".k2b-chat-composer__attachment").count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("a text with a photo from the time without network keeps the photo when the computer stored another text", async () => {
+    const page = await open("screen=chat-x&chat=pflege");
+    type Drafts = {
+      elsewhere: (chat: string, text: string) => void;
+      stored: (chat: string) => string;
+      storedFiles: (chat: string) => string[];
+    };
+    try {
+      await attach(page);
+      await page.waitForFunction(
+        () =>
+          (window as unknown as { harness: Drafts }).harness.storedFiles("pflege").length === 1 &&
+          !document.querySelector("[role=progressbar]"),
+      );
+      await page.context().setOffline(true);
+      await field(page).fill("Unterwegs geschrieben");
+      await page.evaluate(() => (window as unknown as { harness: Drafts }).harness.elsewhere("pflege", "Am Computer neu"));
+      await page.context().setOffline(false);
+      const keep = page.getByRole("button", { name: "Meinen Text behalten" });
+      await keep.waitFor();
+      expect(await page.locator(".k2b-chat-composer__attachment").count()).toBe(1);
+      await keep.click();
+      await page.waitForFunction(() => (window as unknown as { harness: Drafts }).harness.stored("pflege") === "Unterwegs geschrieben");
+      expect(await page.evaluate(() => (window as unknown as { harness: Drafts }).harness.storedFiles("pflege"))).toEqual(["Etikett.png"]);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  for (const [name, upload] of [
+    ["running", "progress"],
+    ["failed", "fail"],
+    ["refused", "full"],
+    ["finished", "ok"],
+  ] as const)
+    test(`the input shows a ${name} upload`, async () => {
+      const page = await open(`screen=chat-x&chat=pflege&upload=${upload}`);
+      try {
+        await field(page).fill("Was steht auf dem Etikett?");
+        await attach(page);
+        const progress = page.locator(".k2b-chat-composer__attachment-progress");
+        await page.locator(".k2b-chat-composer__attachment").waitFor();
+        await (upload === "fail" || upload === "full"
+          ? page.getByRole("button", { name: "Erneut hochladen" }).waitFor()
+          : progress.waitFor({ state: upload === "ok" ? "detached" : "visible" }));
+        const reason = page.getByText(
+          "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch nicht gesendete Dateien zählen mit.",
+        );
+        if (upload === "full") await reason.waitFor();
+        await settled(page);
+        expect(await reason.count()).toBe(upload === "full" ? 1 : 0);
+        // The whole reason can be read: nothing of it is cut.
+        if (upload === "full")
+          expect(
+            await reason.evaluate((text) => {
+              const line = text.closest(".k2b-chat-composer__hint")!;
+              return [line.scrollWidth - line.clientWidth, line.scrollHeight - line.clientHeight];
+            }),
+          ).toEqual([0, 0]);
+        await shot(page, `390-phone-upload-${name}`);
       } finally {
         await page.context().close();
       }

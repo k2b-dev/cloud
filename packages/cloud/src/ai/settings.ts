@@ -9,7 +9,7 @@ import {
   providerSupportsCredential,
 } from "../shared/ai-models";
 import type { AiQuotaConfig } from "../shared/ai-quotas";
-import { providerSupportsRequestHeaders } from "../shared/ai-request-options";
+import { providerSupportsRequestHeaders } from "../shared/ai-request-headers";
 import { readAiConfigOnce } from "./config-reads";
 import { getAiCredential, listAiCredentialProviderIds } from "./credentials";
 import { AI_FIRECRAWL_API_KEY_SETTING_KEY } from "./firecrawl-tools";

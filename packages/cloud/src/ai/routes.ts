@@ -55,8 +55,9 @@ import { bindAiCurrentView } from "./current-view";
 import { createCloudAiLocalBashTool, createCloudAiLocalTools, createConfiguredDefaultCloudAiTools } from "./default-tools";
 import { enqueueAiDictation } from "./dictation-runtime";
 import { AiDictationConflict, AiDictationListSchema, AiDictationStartSchema, aiDictations } from "./dictations";
-import { aiDraftQuotes, aiDraftTurnContent } from "./draft-content";
-import { normalizeAiUploadMediaType } from "./file-media-type";
+import { aiDraftQuotes, aiDraftTurnContent, aiDraftUploads, aiUploadPath } from "./draft-content";
+import { AiFileWriteError } from "./file-content-version";
+import { aiUploadFileName, normalizeAiUploadMediaType } from "./file-media-type";
 import { AI_FILES_MAX_FILE_BYTES_DEFAULT, aiFileStore, decodeAiFileContent, guessAiMediaType, normalizeAiFilePath } from "./files-store";
 import { createAiFormRoutes } from "./form-routes";
 import { AiFormConflict } from "./forms";
@@ -84,6 +85,7 @@ import { aiMapRoutes } from "./map-routes";
 import { AI_MEMORY_CONTENT_MAX_CHARS, aiMemories } from "./memories";
 import { aiMemoryLearningRuns } from "./memory-learning-runs";
 import { createCloudAiMemoryTool } from "./memory-tool";
+import { aiMessageDraftFileRoutes } from "./message-draft-file-routes";
 import { messageDraftMessages } from "./message-draft-messages";
 import { aiMessageDraftRoutes, formerMessageClient, messageDraftRefusal } from "./message-draft-routes";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
@@ -154,7 +156,7 @@ import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
 import { aiToolPromptHints } from "./tools";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
-import type { AiConversation, AiConversationDraft, AiTurn } from "./types";
+import type { AiConversation, AiConversationDraft, AiDraftContentPart, AiTurn } from "./types";
 import { isAiViewFile } from "./view-block";
 import { nameViewReferences } from "./view-names";
 import { aiWakeupRoutes } from "./wakeup-routes";
@@ -329,12 +331,25 @@ const publicConversation = (conversation: AiConversation): AiConversation => ({ 
  * A page and a `cld` from before an update read the draft at the chat before they save. A person who acts themselves gets
  * their own one, so that such a page goes on. Everybody else gets the same empty one for every chat: it says nothing about
  * a draft, and the save that follows tells `cld` what to do.
+ *
+ * Such a page does not know the files of a draft. It sees the rest, and the version before: its next save or send is then
+ * refused, as if another device had changed the text, and cannot take the files out of the draft.
  */
-const formerDraft = (c: Context<AuthContext>, conversationId: string): Promise<AiConversationDraft> =>
-  readMessageDraft({ authority: auth.getAuthority(c), conversationId }).catch((error: unknown) => {
+const formerDraft = async (c: Context<AuthContext>, conversationId: string): Promise<AiConversationDraft> => {
+  try {
+    const draft = await readMessageDraft({ authority: auth.getAuthority(c), conversationId });
+    const content = draft.content.filter((part) => part.type !== "upload");
+    return content.length === draft.content.length ? draft : { ...draft, content, revision: draft.revision - 1 };
+  } catch (error) {
     if (error instanceof AiMessageDraftError) return { content: [], revision: 0, updatedAt: null };
     throw error;
-  });
+  }
+};
+/** In the queue, such a page shows a file of a waiting message like a file of the chat. */
+const formerQueueContent = (content: AiDraftContentPart[]): AiDraftContentPart[] =>
+  content.map((part) =>
+    part.type === "upload" ? { type: "file", path: aiUploadPath(part), mediaType: part.mediaType, size: part.size, version: 1 } : part,
+  );
 /** Such a page gets no draft at the chat, which saves two queries each time. */
 const readsDraftSeparately = (c: Context<AuthContext>) =>
   c.req.header("x-cloud-ai-draft") === AI_SEPARATE_DRAFT_HEADERS["x-cloud-ai-draft"];
@@ -487,6 +502,7 @@ export const aiRoutes = (() => {
       .route("/places", placeAssistantRoutes)
       .route("/conversations", aiMapRoutes)
       .route("/conversations", aiMessageDraftRoutes)
+      .route("/conversations", aiMessageDraftFileRoutes)
       .route("/conversations", aiWakeupRoutes)
       .route(
         "/conversations",
@@ -1272,18 +1288,14 @@ export const aiRoutes = (() => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
         const conversation = await loadConversation(c, ctx);
-        return conversation
-          ? respond(
-              c,
-              ok(
-                await listQueuedMessages(conversation.id, {
-                  userId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
-                  authority: appAccessAuthority(c),
-                  locale: getLocale(c),
-                }),
-              ),
-            )
-          : notFound(c);
+        if (!conversation) return notFound(c);
+        const queue = await listQueuedMessages(conversation.id, {
+          userId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
+          authority: appAccessAuthority(c),
+          locale: getLocale(c),
+        });
+        if (!readsDraftSeparately(c)) for (const message of queue) message.content = formerQueueContent(message.content);
+        return respond(c, ok(queue));
       })
       .patch(
         "/conversations/:conversationId/queue/:messageId",
@@ -1359,9 +1371,9 @@ export const aiRoutes = (() => {
         if (!conversation) return notFound(c);
         const body = c.req.valid("json");
         const authority = auth.getAuthority(c);
-        // Before anything else: neither the key nor the version may tell a program something about the draft.
-        if (body.draftRevision !== undefined && !isInPerson(authority))
-          return messageDraftRefusal(c, new AiMessageDraftError("only_in_person"))!;
+        // Before anything else: neither the key, the version nor a file may tell a program something about the draft.
+        const namesDraft = body.draftRevision !== undefined || body.content?.some((part) => part.type === "upload");
+        if (namesDraft && !isInPerson(authority)) return messageDraftRefusal(c, new AiMessageDraftError("only_in_person"))!;
         const inputHash = messageSendHash(body.content ? { content: body.content } : { draftRevision: body.draftRevision! });
         const sender = { conversationId: conversation.id, senderId: senderId(ctx.actor) };
         const key = body.key === FORMER_PAGE_KEY ? await messageSendKeyOf({ ...sender, inputHash }) : body.key;
@@ -1392,6 +1404,7 @@ export const aiRoutes = (() => {
           const resourceParts = content.filter((part) => part.type === "resource");
           // Each quote must stand in a message of this chat; whose words they are comes from that message.
           const quotes = await resolveAiQuotes(conversation.id, aiDraftQuotes(content), aiConversations);
+          const uploads = aiDraftUploads(content);
           const turnContent = aiDraftTurnContent(content, quotes);
           const { input, message } = aiInputToUserMessage(aiTurnInputToContent({ content: turnContent }));
           const submission = {
@@ -1419,6 +1432,7 @@ export const aiRoutes = (() => {
             sendKey,
             ...(body.draftRevision === undefined ? {} : { draft: { authority, revision: body.draftRevision } }),
             ...(quotes.length ? { quotes } : {}),
+            ...(uploads.length ? { uploads: { files: uploads, authority } } : {}),
             resources: resourceParts.map((part) => ({ ref: part.ref, title: part.title, icon: part.icon, href: part.href })),
             expectedFiles: content.flatMap((part) => (part.type === "file" ? [{ path: part.path, version: part.version }] : [])),
           };
@@ -1453,6 +1467,7 @@ export const aiRoutes = (() => {
           if (refused) return refused;
           if (error instanceof AiQuoteError)
             return respond(c, { ok: false, error: aiQuoteErrorText(error.reason, getLocale(c)), status: 400, code: error.message });
+          if (error instanceof AiFileWriteError) return respond(c, fail(err.badInput(error.message)));
           if (error instanceof AiMessageQueueConflict)
             return respond(c, fail({ ...err.conflict(error.message), ...(error.code ? { code: error.code } : {}) }));
           return toAiErrorResponse(c, error);
@@ -2086,7 +2101,7 @@ export const aiRoutes = (() => {
         if (file.size > AI_FILES_MAX_FILE_BYTES_DEFAULT) {
           return respond(c, fail(err.badInput(`File exceeds the ${Math.floor(AI_FILES_MAX_FILE_BYTES_DEFAULT / (1024 * 1024))} MB limit`)));
         }
-        const name = (file.name || "upload").replaceAll("/", "_").replaceAll("\\", "_").replaceAll("\0", "").slice(0, 160) || "upload";
+        const name = aiUploadFileName(file);
         const directory = form?.get("directory") ?? "/";
         if (typeof directory !== "string") return respond(c, fail(err.badInput("Invalid directory")));
         const path = normalizeAiFilePath(`${directory.replace(/\/$/, "")}/${name}`);

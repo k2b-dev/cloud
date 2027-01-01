@@ -17,8 +17,11 @@ import {
   aiChatAttachments,
   aiComposerAttachmentRecords,
   aiComposerFileAccept,
+  aiComposerImageBytes,
   aiComposerSendInput,
+  aiComposerUploads,
   aiModelBlocksSending,
+  aiUploadAttachment,
   createAiChatTimeline,
   readAiComposerFiles,
 } from "@k2b/cloud/ai/ui";
@@ -65,18 +68,18 @@ import { AssistantCodeDecisionEntry } from "../frontend/code-decision-deferred";
 import { AssistantCodeVersionCard } from "../frontend/code-version-card-deferred";
 import { createCodeVersionCardStore } from "../frontend/code-version-card-store";
 import { DraftConflictCard } from "../frontend/DraftConflictCard";
+import { createFieldUploads, uploadWithProgress } from "../frontend/field-uploads";
 import { assistantMessages } from "../frontend/messages";
 import { restoreIntoDraft } from "../frontend/queue-restore";
 import { waitingQuestionsView } from "../frontend/waiting-questions";
 import type { SecretTitles } from "../secret-titles";
 import type { AssistantSidebarChat } from "../sidebar";
 import { AllChats, type AllChatsSnapshot } from "./AllChats";
-import { createChatDraft, createDeviceStore, NEW_DRAFT } from "./chat-draft";
+import { createChatDraft, createDeviceStore, DraftUploadSchema, NEW_DRAFT } from "./chat-draft";
 import { pwaMessages } from "./messages";
 import { createOnline } from "./online";
 import { addressHref, allChatsHref, newChatHref, type PwaAddress, pwaAddress, startHref } from "./paths";
 import { ChatRows, SkeletonRows } from "./rows";
-import type { StoredChatFile } from "./upload";
 
 /** How many chats the start lists; the rest are one step away. */
 const RECENT = 6;
@@ -122,6 +125,7 @@ export type AssistantPwaProps = {
 };
 
 type List = { conversations: AssistantSidebarChat[]; questions: AiOpenQuestions };
+const uploadModule = () => importOnDemand(() => import("../frontend/attachment-upload"));
 /** The messages that did not reach their chat, as this device keeps them. */
 const KeptMessagesSchema = z.string().pipe(
   z.preprocess(
@@ -140,6 +144,7 @@ const KeptMessagesSchema = z.string().pipe(
           z.object({ messageId: z.string(), from: z.enum(["assistant", "user", "automation"]).optional(), text: z.string() }),
         ),
         lost: z.array(z.string()),
+        files: z.array(DraftUploadSchema).default([]),
       }),
     ),
   ),
@@ -147,7 +152,7 @@ const KeptMessagesSchema = z.string().pipe(
 /**
  * A message that did not reach its chat stays in the timeline with "Send again" instead of in the field. Every attempt
  * goes out with the same `key`, so it arrives once. `open`: an attempt runs, or its answer is missing. `lost`: the names of
- * its attachments, which this device does not keep over a restart.
+ * attachments that are neither on this device nor on the server, such as one whose upload a restart cut off.
  */
 type FailedSend = {
   key: string;
@@ -181,6 +186,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     // Gustav asks for a secret as a card in the conversation, as in the workspace.
     clientToolIds: ["code_secret"],
     frontendTools: createChatSecretRuntime({ cards: true }),
+    uploadFile: uploadWithProgress,
   });
   const [openFailed, setOpenFailed] = createSignal(false);
 
@@ -353,33 +359,29 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     online,
     saveFailed: () => audio().saveFailed,
     message: (field) => {
-      const { stored, waiting } = uploadedFiles(field.attachments);
       const attachments = aiChatAttachments(field.attachments);
       const message = aiComposerSendInput({ intent: "send", text: field.text, mentions: field.mentions, attachments });
-      return {
-        message: { ...message, files: undefined, storedFiles: [...(message.storedFiles ?? []), ...stored], quotes: field.quotes },
-        complete: waiting === 0,
-      };
+      return { message: { ...message, files: undefined, quotes: field.quotes }, complete: !message.files };
     },
+    checkFiles: (key) => void checkFiles(key),
     // Only if it holds nothing that the message does not have: what another device added to the same words is no part of it.
     unsent: (key, { text, attachments, quotes }) =>
       keptMessages(key).some(
         (kept) =>
           kept.text.trim() === text.trim() &&
           (text.trim() || attachments.length) &&
-          attachments.length <= kept.lost.length &&
-          aiChatAttachments(attachments).every(({ name }) =>
-            // The server adds a number to a name that the chat has already.
-            [name, name.replace(/-\d+(?=\.[^.]*$|$)/, "")].some((known) => kept.lost.includes(known)),
-          ) &&
+          attachments.every(({ id, name }) => kept.lost.includes(name) || kept.files.some((file) => file.id === id)) &&
           quotes.every(({ messageId, text }) => kept.quotes.some((quote) => quote.messageId === messageId && quote.text === text)),
       ),
   });
   const attachments = () => draft.field().attachments;
-  const setAttachments = (key: string, next: AiComposerAttachment[]) => draft.edit(key, { attachments: next });
+  /** The composer empties a field for a message: what this device kept stays until it keeps the message. */
+  let emptying = false;
+  const setAttachments = (key: string, next: AiComposerAttachment[]) => draft.edit(key, { attachments: next }, !emptying);
   const setText = (value: string, reason?: "submit" | "restore") => {
     const { text, mentions } = draft.field();
     // A message on its way may still come back: until then this device keeps what it kept.
+    emptying = reason === "submit";
     draft.edit(draftKey(), { text: value, mentions: reconcileChatMentions(text, value, mentions) }, reason !== "submit");
   };
 
@@ -432,27 +434,37 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     setFailed((all) => (failedOf(entry.key) ? all.map((other) => (other.key === entry.key ? entry : other)) : [...all, entry]));
     const { key, conversationId, input, quotes, lost = [] } = entry;
     const attached = [...input.attachments, ...(input.mentions ?? []).map((mention) => mention.attachment)];
-    keepMessage(conversationId, key, { key, text: input.text, quotes, lost: [...lost, ...attached.map(({ name }) => name)] });
+    const files = uploadsOf(input);
+    const others = attached.filter(({ id }) => !files.some((file) => file.id === id)).map(({ name }) => name);
+    keepMessage(conversationId, key, { key, text: input.text, quotes, files, lost: [...lost, ...others] });
   };
   /** The only place that removes a message from this device: the server has it, or the person discards it. */
   const dropFailed = ({ key, conversationId }: FailedSend) => {
     setFailed((current) => current.filter((entry) => entry.key !== key));
     keepMessage(conversationId, key);
   };
-  /** A message that did not go out waits in its chat. */
-  const notSent = (message: FailedSend) => (isKept(message) ? putFailed({ ...message, open: false }) : dropFailed(message));
+  /** A message that did not go out waits in its chat. It says which of its files are neither here nor on the server. */
+  const notSent = async (message: FailedSend) => {
+    const { conversationId, input } = message;
+    const records = aiComposerAttachmentRecords(input.attachments);
+    const stored = await storedFiles(conversationId, records);
+    if (!isKept(message)) return dropFailed(message);
+    const attachments = uploads.shown(conversationId, stored.apply(records));
+    const lost = [...(message.lost ?? []), ...stored.lost];
+    putFailed({ ...message, input: { ...input, attachments }, ...(lost.length ? { lost } : {}), open: false });
+  };
   const restoreFailed = (conversationId: string) => {
     if (failed().some((entry) => entry.conversationId === conversationId)) return;
-    const messages = keptMessages(conversationId).map(({ text, ...entry }) => ({
+    const messages = keptMessages(conversationId).map(({ text, files, ...entry }) => ({
       ...entry,
       conversationId,
-      input: { intent: "send" as const, text, attachments: [] },
+      input: { intent: "send" as const, text, attachments: uploads.shown(conversationId, files.map(aiUploadAttachment)) },
       open: true,
     }));
     setFailed((current) => [...current, ...messages]);
     // The app may have ended before the answer to the last attempt came.
     for (const message of messages)
-      void chat.hasArrived(conversationId, message.key).then((arrived) => (arrived ? dropFailed(message) : notSent(message)));
+      void chat.hasArrived(conversationId, message.key).then((arrived) => (arrived ? dropFailed(message) : void notSent(message)));
   };
   onMount(() => createEffect(on(draftKey, (key) => key !== NEW_DRAFT && restoreFailed(key))));
   /** The message whose answer was lost, for each chat. */
@@ -472,7 +484,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     unconfirmedSends.delete(target);
     if (!message) return;
     // Another device changed the text since, so this message was never sent: it waits in the chat with "Send again".
-    if (result === "refused") notSent(message);
+    if (result === "refused") await notSent(message);
     else dropFailed(message);
   };
   /** The chat for what the start's field holds. It opens by itself, unless the person has opened something else meanwhile. */
@@ -493,6 +505,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     if (!online() || !canUseComposer() || recorder.busy()) return false;
     // A recording that finishes later no longer lands in a field that was sent meanwhile.
     recorder.invalidateAutomatic();
+    emptying = false;
     // Until the server confirms or refuses the last message, a new one would not reach it; the text stays.
     let target = besideField?.conversationId ?? chat.activeConversationId();
     if (target && chat.uncertainSubmissions()[target] !== undefined) return false;
@@ -503,10 +516,10 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     setNoticeOf(null);
     const starts = !target;
     if (!target) {
-      draft.starting(input.text);
+      draft.starting({ text: input.text, attachments: aiComposerAttachmentRecords(input.attachments) });
       const created = await startChat();
       if (!created) {
-        draft.starting("");
+        draft.starting();
         if (draftKey() === NEW_DRAFT) return false;
         // Another field is open by now, and the composer would put the text back into that one.
         const { text, mentions = [] } = input;
@@ -536,7 +549,9 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     }: Pick<FailedSend, "input" | "quotes"> & ({ besideDraft: true } | { expectedDraftRevision: number })) => {
       // The stored draft can still hold the words of a message that goes out again, also when the app ends right after it.
       if (besideField?.key && !(await draft.withdraw(conversationId))) return false;
-      const message = { ...(await withUploadedFiles(input)), quotes, conversationId, model, sendKey: attempt.key, ...origin };
+      const message = { ...aiComposerSendInput(input), quotes, conversationId, model, sendKey: attempt.key, ...origin };
+      // An upload can take long, and another window can discard the message meanwhile.
+      await Promise.all((message.files ?? []).map((file) => chat.uploadFile(conversationId, file)));
       if (!isKept(attempt)) return false;
       // Whether a chat is busy is known only once it is open and loaded. The queue takes both: it starts at once if it can.
       return input.intent === "queue" || !shown() || chat.conversation()?.id !== conversationId || chat.running()
@@ -555,114 +570,54 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     else if (sent) {
       dropFailed(attempt);
       if (!besideField) draft.taken(conversationId);
-    } else notSent(attempt);
+    } else await notSent(attempt);
     if (sent || !shown()) void reloadList(true).catch(() => undefined);
     return true;
   };
 
-  // ---- attachments of an open chat upload while the person writes, so sending does not wait for them. Each shows its
-  // progress, a failure with "Upload again", or offline that it waits for the network; with the network back the
-  // waiting ones go on by themselves. A new chat has no place for files yet: its files upload when it is sent.
-  type Upload =
-    | { state: "uploading"; progress: number; done: Promise<StoredChatFile | null> }
-    | { state: "failed" | "waiting" }
-    | { state: "done"; file: StoredChatFile };
-  const [uploads, setUploads] = createSignal<Record<string, Upload>>({});
-  const setUpload = (id: string, upload: Upload | null) =>
-    setUploads((current) => {
-      const next = { ...current };
-      if (upload) next[id] = upload;
-      else delete next[id];
-      return next;
-    });
-  const uploadable = (record: AiComposerAttachment): record is Extract<AiComposerAttachment, { kind: "image" | "file" }> =>
-    record.kind === "image" || record.kind === "file";
-  const startUpload = (conversationId: string, record: AiComposerAttachment) => {
-    if (!uploadable(record)) return;
-    if (!navigator.onLine) {
-      setUpload(record.id, { state: "waiting" });
-      return;
-    }
-    const done = importOnDemand(() => import("./upload"))
-      .then((upload) => {
-        if (!upload) throw new Error("upload_module_unavailable");
-        return upload.uploadChatFile(conversationId, record.file, (progress) => {
-          const current = uploads()[record.id];
-          if (current?.state === "uploading") setUpload(record.id, { ...current, progress });
-        });
-      })
-      .then(
-        (file) => {
-          if (uploads()[record.id]) setUpload(record.id, { state: "done", file });
-          return file;
-        },
-        () => {
-          if (uploads()[record.id]) setUpload(record.id, { state: navigator.onLine ? "failed" : "waiting" });
-          return null;
-        },
-      );
-    setUpload(record.id, { state: "uploading", progress: 0, done });
-  };
-  onMount(() => {
-    const resume = () => {
-      const key = draftKey();
-      if (key === NEW_DRAFT) return;
-      for (const record of draft.fieldOf(key).attachments) if (uploads()[record.id]?.state === "waiting") startUpload(key, record);
-    };
-    window.addEventListener("online", resume);
-    onCleanup(() => window.removeEventListener("online", resume));
+  const uploads = createFieldUploads({
+    chat,
+    fields: () => draft.fields().flatMap(([key, { attachments }]) => (key === NEW_DRAFT ? [] : [[key, attachments] as const])),
+    replace: (key, attachments) => {
+      draft.edit(key, { attachments }, true);
+      // The timed save only runs for the open chat.
+      if (key !== draftKey()) void draft.save(key);
+    },
+    refused: (key, text) => setNoticeOf({ key, text }),
+    refusalOver: (key, text) => setNoticeOf((now) => (now?.key === key && now.text === text ? null : now)),
+    text: t,
   });
-  /** What the field shows of each attachment: its upload's progress or state, otherwise the attachment itself. */
-  const shownAttachments = () =>
-    aiChatAttachments(attachments()).map((attachment) => {
-      const upload = uploads()[attachment.id];
-      const key = draftKey();
-      const record = attachments().find((entry) => entry.id === attachment.id);
-      if (upload?.state === "uploading") return { ...attachment, progress: upload.progress };
-      if (upload?.state === "failed" && record)
-        return {
-          ...attachment,
-          action: {
-            id: "upload-again",
-            label: t().uploadAgain,
-            icon: "ti ti-alert-circle",
-            variant: "danger" as const,
-            onSelect: () => startUpload(key, record),
-          },
-        };
-      if (upload?.state === "waiting")
-        return {
-          ...attachment,
-          action: { id: "waiting", label: t().waitingForNetwork, icon: "ti ti-wifi-off", disabled: true, onSelect: () => {} },
-        };
-      return attachment;
-    });
-  /** The files of a field that are in the chat already, and how many are not. */
-  const uploadedFiles = (records: readonly AiComposerAttachment[]) => {
-    const states = records.filter(uploadable).map((record) => uploads()[record.id]);
-    const stored = states.flatMap((upload) => (upload?.state === "done" ? [upload.file] : []));
-    return { stored, waiting: states.length - stored.length };
-  };
-  /** The send input with every file already in the chat sent by reference; the rest uploads with the message. */
-  const withUploadedFiles = async (input: ChatSubmitInput) => {
-    const records = aiComposerAttachmentRecords(input.attachments);
-    const stored: StoredChatFile[] = [];
-    const pending = new Set<File>();
-    for (const record of records) {
-      const upload = uploads()[record.id];
-      const file = upload?.state === "uploading" ? await upload.done : upload?.state === "done" ? upload.file : null;
-      if (file && uploadable(record)) {
-        stored.push(file);
-        pending.add(record.file);
-      }
+  /** The files of a message by their uploads, finished or not. */
+  const uploadsOf = (input: ChatSubmitInput) => aiComposerUploads(aiComposerAttachmentRecords(input.attachments));
+  /**
+   * For each upload among `attachments` what the server stored, which can cut a name and strip a picture. `lost` names
+   * those that it does not have. While nobody knows, `apply` changes nothing.
+   */
+  const storedFiles = async (key: string, attachments: readonly AiComposerAttachment[]) => {
+    const uploaded = attachments.filter(({ kind }) => kind === "upload");
+    const files = key === NEW_DRAFT ? [] : uploaded.length && (await (await uploadModule())?.storedUploads(key));
+    const lost: string[] = [];
+    const found = new Map<string, AiComposerAttachment[]>();
+    for (const { id, name } of files ? uploaded : []) {
+      const file = files && files.find((stored) => stored.id === id);
+      found.set(id, file ? [aiUploadAttachment(file)] : []);
+      if (!file) lost.push(name);
     }
-    const message = aiComposerSendInput(input);
-    const files = message.files?.filter((file) => !pending.has(file));
     return {
-      ...message,
-      files: files?.length ? files : undefined,
-      storedFiles: [...(message.storedFiles ?? []), ...stored].length ? [...(message.storedFiles ?? []), ...stored] : undefined,
+      lost,
+      apply: (current: readonly AiComposerAttachment[]) => current.flatMap((attachment) => found.get(attachment.id) ?? attachment),
     };
+  };
+  /** Brings the files of a field up to date, such as after a restart in the middle of an upload, and says which ones are gone. */
+  const checkFiles = async (key: string) => {
+    const { lost, apply } = await storedFiles(key, draft.fieldOf(key).attachments);
+    const current = draft.fieldOf(key).attachments;
+    const attachments = apply(current);
+    if (JSON.stringify(attachments) === JSON.stringify(current)) return;
+    draft.edit(key, { attachments }, true);
+    if (!lost.length) return;
+    chat.setError(null);
+    setNoticeOf({ key, text: t().lost({ names: lost.join(", ") }) });
   };
 
   const addFiles = async (selected: readonly File[]) => {
@@ -672,10 +627,9 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       acceptsImages: props.status.visionModelConfigured,
       locale: locale(),
       currentCount: current.length,
-      currentImageBytes: current.reduce((sum, file) => sum + (file.kind === "image" ? file.size : 0), 0),
+      currentImageBytes: aiComposerImageBytes(current),
     });
     setAttachments(key, [...draft.fieldOf(key).attachments, ...result.attachments]);
-    if (key !== NEW_DRAFT) for (const record of result.attachments) startUpload(key, record);
     const reasons = [...result.errors, ...(result.discarded ? [t().discarded({ count: result.discarded })] : [])];
     setNoticeOf(reasons.length ? { key, text: reasons.join(" ") } : null);
   };
@@ -700,9 +654,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       // A recording needs its chat first, as sending does; the field's text and files move along into it.
       const created = await startChat();
       if (!created || chat.activeConversationId() !== created.id) return null;
-      const moved = draft.fieldOf(NEW_DRAFT).attachments;
       draft.move(NEW_DRAFT, created.id);
-      for (const record of moved) startUpload(created.id, record);
       go({ level: "chat", id: created.id });
       return { key: created.id, target: created.id };
     },
@@ -891,7 +843,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       state={chat.runStatus() === "stopping" ? "stopping" : answering() ? "running" : sending() ? "submitting" : "idle"}
       runningSubmitIntent="queue"
       onStop={answering() ? () => void chat.abort() : undefined}
-      attachments={shownAttachments()}
+      attachments={uploads.shown(address().level === "chat" ? draftKey() : null, attachments())}
       onAttachmentsChange={(next) => setAttachments(draftKey(), aiComposerAttachmentRecords(next))}
       mentions={draft.field().mentions}
       onMentionsChange={(mentions) => draft.edit(draftKey(), { mentions: [...mentions] })}
@@ -1035,17 +987,22 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     if (isKept(pending)) await send(pending.input, pending);
     else dropFailed(pending);
   };
-  /** After a restart: what this device did not keep, and what the person can do with the rest. */
+  const discard = (pending: FailedSend) => {
+    dropFailed(pending);
+    const ids = uploadsOf(pending.input).map(({ id }) => id);
+    if (ids.length) void uploadModule().then((upload) => upload?.discardUploads(pending.conversationId, ids));
+  };
+  /** After a restart: what is neither on this device nor on the server, and what the person can do with the rest. */
   const LostAttachments = (lost: { pending: FailedSend }) => (
     <div class="assistant-pwa-lost">
       <span>{t().lost({ names: lost.pending.lost!.join(", ") })}</span>
       <Show when={!lost.pending.open}>
-        <Show when={lost.pending.input.text.trim()}>
+        <Show when={lost.pending.input.text.trim() || lost.pending.input.attachments.length}>
           <button type="button" class="assistant-pwa-hint__link" onClick={() => void resend(lost.pending)}>
-            {t().sendText}
+            {lost.pending.input.attachments.length ? t().resend : t().sendText}
           </button>
         </Show>
-        <button type="button" class="assistant-pwa-hint__link" data-danger="true" onClick={() => dropFailed(lost.pending)}>
+        <button type="button" class="assistant-pwa-hint__link" data-danger="true" onClick={() => discard(lost.pending)}>
           {t().discardMessage}
         </button>
       </Show>

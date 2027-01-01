@@ -458,6 +458,7 @@ export type {
   AiDataBoundary,
   AiDataPolicy,
   AiDraftContentPart,
+  AiDraftUpload,
   AiEnrichmentCandidate,
   AiEnrichmentOverview,
   AiEnrichmentOverviewRun,

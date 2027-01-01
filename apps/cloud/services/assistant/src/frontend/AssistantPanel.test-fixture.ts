@@ -1,4 +1,4 @@
-import type { AiConversation, AiConversationDraft, AiPeopleModels, AiStoredMessage } from "@k2b/cloud/ai";
+import type { AiConversation, AiConversationDraft, AiDraftUpload, AiPeopleModels, AiStoredMessage } from "@k2b/cloud/ai";
 
 const now = "2026-10-21T12:00:00.000Z";
 const models: AiPeopleModels["options"] = [
@@ -87,11 +87,51 @@ const conversation = (id: string): AiConversation => ({
 
 const conflict = () => Response.json({ message: "The text changed on another device.", code: "draft_conflict" }, { status: 409 });
 
+type DraftContent = AiConversationDraft["content"];
+type StoredUpload = { file: AiDraftUpload; bytes: Uint8Array<ArrayBuffer> };
+const uploadsOf = (content: DraftContent) => content.filter((part) => part.type === "upload");
+const sameFile = (left: AiDraftUpload, right: AiDraftUpload) =>
+  left.id === right.id && left.name === right.name && left.mediaType === right.mediaType && left.size === right.size;
+
 /** Synthetic HTTP data only. The browser renders the real workspace and controller. */
 export function assistantPanelFixture() {
   const conversations = new Map<string, AiConversation>();
   const drafts = new Map<string, AiConversationDraft>();
   const draftOf = (id: string): AiConversationDraft => drafts.get(id) ?? { content: [], revision: 0, updatedAt: null };
+  /** The files of the person's drafts by chat and ID. A message takes its files along. */
+  const files = new Map<string, Map<string, StoredUpload>>();
+  const filesOf = (id: string) => files.get(id) ?? files.set(id, new Map()).get(id)!;
+  /** As Core: whoever names a file newly names its ID, name, type and size. `before` is the stored draft. */
+  const missingFile = (id: string, content: DraftContent, before: DraftContent = []) => {
+    const missing = uploadsOf(content).find((named) => {
+      if (uploadsOf(before).some((known) => sameFile(known, named))) return false;
+      const stored = filesOf(id).get(named.id);
+      return !stored || !sameFile(stored.file, named);
+    });
+    return missing && Response.json({ message: `${missing.name} is no longer there.`, code: "draft_file_missing" }, { status: 400 });
+  };
+  const answerFiles = async (request: Request, id: string, [fileId, content]: string[]) => {
+    if (!fileId) return Response.json({ files: [...filesOf(id).values()].map(({ file }) => file) });
+    if (request.method === "PUT") {
+      uploads++;
+      const sent = (await request.formData()).get("file");
+      if (!(sent instanceof File)) return Response.json({ message: "Missing 'file' field" }, { status: 400 });
+      const file = { id: fileId, name: sent.name, mediaType: sent.type, size: sent.size };
+      const bytes = await sent.bytes();
+      await uploadGate;
+      const known = filesOf(id).get(fileId);
+      if (known && !sameFile(known.file, file)) return Response.json({ message: "This ID stands for another file." }, { status: 400 });
+      filesOf(id).set(fileId, { file, bytes });
+      return Response.json({ file });
+    }
+    const stored = filesOf(id).get(fileId);
+    if (!stored) return Response.json({ message: "This file is no longer there.", code: "draft_file_missing" }, { status: 404 });
+    if (content) return new Response(stored.bytes, { headers: { "content-type": stored.file.mediaType } });
+    if (uploadsOf(draftOf(id).content).some((named) => named.id === fileId))
+      return Response.json({ message: "The text in the input still names this file.", code: "draft_file_in_use" }, { status: 409 });
+    filesOf(id).delete(fileId);
+    return Response.json({ deleted: true });
+  };
   /** What each key became, as the server keeps it. */
   const sends = new Map<string, unknown>();
   const messages = new Map<string, AiStoredMessage[]>();
@@ -107,11 +147,12 @@ export function assistantPanelFixture() {
   let statusDenied = false;
   let creationDenied = 0;
   const running = new Set<string>();
-  const queues = new Map<string, { conversationId: string; content: AiConversationDraft["content"] }>();
+  const queues = new Map<string, { conversationId: string; content: DraftContent }>();
   let uploadGate: Promise<void> | undefined;
   const reset = () => {
     conversations.clear();
     drafts.clear();
+    files.clear();
     sends.clear();
     messages.clear();
     creations.clear();
@@ -224,19 +265,14 @@ export function assistantPanelFixture() {
       return Response.json(
         [...queues].filter(([, q]) => q.conversationId === id).map(([id, q]) => ({ id, content: q.content, failed: false })),
       );
-    if (suffix === "/files" && request.method === "POST") {
-      uploads++;
-      const data = await request.formData();
-      const file = data.get("file");
-      if (!(file instanceof File)) return new Response(null, { status: 400 });
-      await uploadGate;
-      return Response.json({ file: { path: `/uploads/${file.name}`, mediaType: file.type, size: file.size, version: 1 } });
-    }
+    if (suffix.startsWith("/draft/files")) return answerFiles(request, id, suffix.split("/").slice(3));
     if (suffix === "/dictations") return Response.json({ items: [], nextCursor: null });
     if (suffix === "/stream") return new Response(new ReadableStream(), { headers: { "content-type": "text/event-stream" } });
     if (suffix === "/draft" && request.method === "PUT") {
       const body = await request.json();
       if (body.expectedRevision !== draftOf(id).revision) return conflict();
+      const refused = missingFile(id, body.content, draftOf(id).content);
+      if (refused) return refused;
       drafts.set(id, { content: body.content, revision: draftOf(id).revision + 1, updatedAt: now });
     }
     if (suffix === "/draft") return Response.json(draftOf(id));
@@ -249,8 +285,12 @@ export function assistantPanelFixture() {
       }
       if (sends.has(body.key)) return Response.json(sends.get(body.key));
       if (!body.content && body.draftRevision !== draftOf(id).revision) return conflict();
-      const content: AiConversationDraft["content"] = body.content ?? draftOf(id).content;
+      const content: DraftContent = body.content ?? draftOf(id).content;
+      const refused = missingFile(id, content);
+      if (refused) return refused;
       if (!body.content) drafts.set(id, { content: [], revision: draftOf(id).revision + 1, updatedAt: now });
+      for (const { id: fileId } of uploadsOf(content))
+        if (!uploadsOf(draftOf(id).content).some((named) => named.id === fileId)) filesOf(id).delete(fileId);
       if (body.queue) {
         const queued = { queued: true, id: `queued-${queues.size + 1}` };
         queues.set(queued.id, { conversationId: id, content });
@@ -373,6 +413,8 @@ export function assistantPanelFixture() {
       rejectSend = true;
     },
     uploads: () => uploads,
+    /** The files of the person's draft in a chat, as the server stored them. */
+    draftFiles: (id: string) => [...filesOf(id).values()].map(({ file }) => file),
     holdUpload: () => {
       let release!: () => void;
       uploadGate = new Promise<void>((resolve) => {
