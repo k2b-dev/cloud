@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import type { TableHost } from "@k2b/ui/text-editor";
 import * as T from "@k2b/ui/text-editor/model";
 import { createDomTestHarness } from "../../../ui/test/dom";
+import { chooseCell, chosenCell, pressInTable, tableField } from "../../../ui/test/table-field";
 import { renameTableColumn } from "../formula-references";
 import { tableOptions } from "./table-options.fixture";
 
@@ -59,23 +60,22 @@ const mount = () => {
     return element;
   };
   const focused = (): HTMLElement => {
-    const element = dom.root.ownerDocument.activeElement;
-    if (!(element instanceof HTMLElement) || !element.classList.contains("k2b-ste-cell")) throw new Error("No cell has the focus");
+    const element = chosenCell(dom.root);
+    if (!element) throw new Error("No cell is chosen");
     return element;
   };
-  const press = (key: string, altKey = false) =>
-    focused().dispatchEvent(new KeyboardEvent("keydown", { key, altKey, bubbles: true, cancelable: true }));
+  const press = (key: string, altKey = false) => pressInTable(dom.root, key, { altKey });
   return {
     undoManager,
     cell,
     focused,
     text: () => view.state.doc.toString(),
     type(value: string) {
-      focused().textContent = value;
-      focused().dispatchEvent(new Event("input", { bubbles: true }));
+      tableField(dom.root).textContent = value;
+      tableField(dom.root).dispatchEvent(new Event("input", { bubbles: true }));
     },
     leave: {
-      click: () => cell(2, 0).focus(),
+      click: () => chooseCell(cell(2, 0)),
       Tab: () => press("Tab"),
       "Alt+arrow": () => press("ArrowRight", true),
     },
@@ -139,7 +139,7 @@ for (const own of [false, true])
         test(`somebody else: ${other}`, async () => {
           const h = mount();
           try {
-            h.cell(0, 1).focus();
+            chooseCell(h.cell(0, 1));
             if (own) h.type("Cost");
             h.edit(change);
             await tick();
@@ -169,7 +169,7 @@ for (const own of [false, true])
       test("somebody else: the same title changed", async () => {
         const h = mount();
         try {
-          h.cell(0, 1).focus();
+          chooseCell(h.cell(0, 1));
           if (own) h.type("Cost");
           const before = own ? "Cost" : "Price";
           const theirs = { title: before, start: tableOf(h.text()), shown: new Set([`${before}s`, `${before}s now`]) };

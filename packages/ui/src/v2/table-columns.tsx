@@ -195,9 +195,22 @@ export function columnGrip(pair: Accessor<Pair>) {
   // the pair as a press found it: columns that come or go during the drag change neither who moves nor by how much
   let pressed: (Heads & { both: number; now: number; touch: boolean; x: number; moving: boolean }) | undefined;
   let element: HTMLElement | undefined;
-  let preview: HTMLTableColElement[] = [];
+  let preview: { col: HTMLTableColElement; px: number }[] = [];
+  /**
+   * The width of a column while its line moves. The heads of groups with sums lay out the same columns, so each gets it too;
+   * on the table it would cost a new style for every cell with each step.
+   */
+  const draw = (col: HTMLTableColElement, px: number | undefined) => {
+    const width = px === undefined ? null : `${px}px`;
+    col.style.setProperty("--k2-preview", width);
+    const table = col.closest("table");
+    if (!table?.hasAttribute("data-sums")) return;
+    const index = [...table.querySelectorAll(":scope > colgroup > [data-column]")].indexOf(col);
+    for (const head of table.querySelectorAll<HTMLElement>(":scope > tbody > tr[data-group] > td[data-sums]"))
+      head.style.setProperty(`--k2-preview-${index}`, width);
+  };
   const clear = () => {
-    for (const col of preview) col.style.removeProperty("--k2-preview");
+    for (const { col } of preview) draw(col, undefined);
     preview = [];
   };
   onCleanup(clear);
@@ -229,9 +242,11 @@ export function columnGrip(pair: Accessor<Pair>) {
       const a = cols?.[pressed.left.cellIndex];
       const b = cols?.[pressed.right.cellIndex];
       if (!a || !b) return;
-      preview = [a, b];
-      a.style.setProperty("--k2-preview", `${px}px`);
-      b.style.setProperty("--k2-preview", `${pressed.both - px}px`);
+      preview = [
+        { col: a, px },
+        { col: b, px: pressed.both - px },
+      ];
+      for (const { col, px } of preview) draw(col, px);
     },
     onChange: (px) => {
       const drag = pressed;
@@ -254,9 +269,21 @@ export function columnGrip(pair: Accessor<Pair>) {
     const reach = () => {
       if (table) line.style.setProperty("--k2-grip-line", `${table.getBoundingClientRect().bottom - line.getBoundingClientRect().top}px`);
     };
+    // a long list draws further heads of groups while it scrolls, before this frame is painted
+    let frame = 0;
+    const scroll = () => {
+      reach();
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        for (const { col, px } of preview) draw(col, px);
+      });
+    };
     reach();
-    document.addEventListener("scroll", reach, { capture: true, passive: true });
-    onCleanup(() => document.removeEventListener("scroll", reach, true));
+    document.addEventListener("scroll", scroll, { capture: true, passive: true });
+    onCleanup(() => {
+      document.removeEventListener("scroll", scroll, true);
+      cancelAnimationFrame(frame);
+    });
   });
   // A finger's target is wider than the line, so it covers a part of both headings. Beyond the line itself a tap goes to
   // what lies under it, such as the heading that sorts; a drag from anywhere in the target moves the line.

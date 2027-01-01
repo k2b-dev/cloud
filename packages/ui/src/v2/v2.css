@@ -622,14 +622,14 @@
   .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-text[href],
   .k2-ui > .k2-inline > .k2-text[href],
   .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-inline > .k2-text[href],
-  .k2-ui .k2-fact-value > .k2-held > a[href],
+  .k2-ui .k2-fact-value > .k2-held > a[href]:not(.k2-btn),
   .k2-ui .k2-ohead-fact > dd > .k2-text[href],
   .k2-ui :is(.k2-ohead-meta, .k2-record-meta) > .k2-text[href] {
     min-width: 44px;
     min-height: 44px;
     align-content: center;
   }
-  .k2-ui .k2-fact-value > .k2-held > a[href],
+  .k2-ui .k2-fact-value > .k2-held > a[href]:not(.k2-btn),
   .k2-ui :is(.k2-ohead-meta, .k2-record-meta) > .k2-text[href] {
     display: inline-block;
     max-width: 100%;
@@ -5197,6 +5197,15 @@
     translate: 0 calc(-1 * var(--k2-h-columns));
   }
 }
+/* the same way sideways: what lies under the column that stays grows with each pixel scrolled */
+@keyframes k2-group-held {
+  from {
+    clip-path: inset(0 0 0 var(--k2-sum-held));
+  }
+  to {
+    clip-path: inset(0 0 0 calc(var(--k2-sum-held) + 100000px));
+  }
+}
 /* without scroll timelines the animations would run by the clock and carry the headings off */
 @supports (animation-timeline: --k2-table) {
   @media screen {
@@ -5226,12 +5235,21 @@
     }
     /* the next heading pushes the words of this one out, on the same timeline as both headings: a script (table-group.tsx,
        for headings that stick) would read where they stood before the scroll */
-    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td > .k2-group-row {
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td > .k2-group-row,
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td > .k2-group-sums {
       --k2-table-push: calc(var(--k2-table-group-next, 10000000px) - var(--k2-table-head, var(--k2-h-columns)));
       animation: k2-table-push linear both;
       animation-name: var(--k2-table-words, none);
       animation-timeline: --k2-table;
       animation-range: exit-crossing calc(var(--k2-table-push) - var(--k2-h-columns)) exit-crossing var(--k2-table-push);
+    }
+    /* Beside a column that stays, the sums go under the name where their figures go under that column. */
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table[data-grid] > tbody > tr[data-group] > td[data-sums="held"] > .k2-group-sums {
+      animation-name: var(--k2-table-words, none), k2-group-held;
+      animation-timeline: --k2-table, scroll(nearest inline);
+      animation-range:
+        exit-crossing calc(var(--k2-table-push) - var(--k2-h-columns)) exit-crossing var(--k2-table-push),
+        0px 100000px;
     }
   }
 }
@@ -7015,6 +7033,7 @@
   --k2-n100: var(--k2-n200);
 }
 @media (forced-colors: none) {
+  .k2-ui .k2-group-sum > .k2-skel,
   .k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-row > .k2-skel {
     --k2-skel-ink: var(--k2-n200);
   }
@@ -7097,6 +7116,111 @@
   font-weight: 400;
   color: var(--k2-subtle);
 }
+/* Sums below the columns of a table (group-sums.tsx). The head stays one cell. A layer over it is laid out as a table of its
+   own from the widths of the real columns, so the browser shares out and rounds both alike, and a sum ends where the
+   figures above and below it end. The name ends where the first sum's column starts. */
+.k2-ui .k2-table tr[data-group] > td[data-sums] {
+  /* the group says where its first sum starts, and whether one shows: empty then, else unset */
+  --k2-group-room: 100%;
+  --k2-group-summed: initial;
+  /* a cell says whether its sum shows, in the same way */
+  --k2-sum-on: initial;
+  /* the table says how much room a first column that stays takes */
+  --k2-sum-held: 0px;
+  padding-inline: 0;
+}
+.k2-ui .k2-table tr[data-group] > td[data-sums] > .k2-group-row {
+  --k2-group-fit: var(--k2-group-summed) auto;
+  /* a sum keeps room before itself, so the name needs little after it */
+  --k2-group-end: var(--k2-group-summed) 4px;
+  box-sizing: border-box;
+  /* nor wider than the place, or a long name takes its arrow out of view when the columns scroll */
+  max-width: min(var(--k2-group-room), 100cqi);
+  padding-inline: var(--k2-edge) var(--k2-group-end, var(--k2-edge));
+}
+/* The one text needs the whole width, the sums only the room of the name. */
+.k2-ui .k2-table tr[data-group] > td[data-sums] > .k2-group-row[data-summary] {
+  width: var(--k2-group-fit, 100%);
+}
+.k2-ui .k2-table[data-layout] tr[data-group] > td[data-sums] > .k2-group-row[data-summary] {
+  width: var(--k2-group-fit, 100cqi);
+}
+/* The name gives way first, down to its first letter; then the action does. The count stays whole. */
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-toggle:has(> .k2-group-label) {
+  flex: 0 1000 auto;
+  min-width: 40px;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-label {
+  flex: 0 1000 auto;
+  min-width: 14px;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-toggle:not(:has(> .k2-group-label)),
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-row-count {
+  flex: none;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-btn {
+  flex: 0 1 auto;
+  min-width: 24px;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-btn > .k2-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* where a sum shows, the one text does not */
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-row-meta {
+  --k2-group-one: var(--k2-group-summed) none;
+  display: var(--k2-group-one, block);
+}
+.k2-ui .k2-group-sums {
+  position: absolute;
+  inset: 0;
+  /* the fold's target reaches around the name, under this layer */
+  pointer-events: none;
+}
+.k2-ui .k2-group-sums-cells {
+  display: table;
+  table-layout: fixed;
+  width: 100%;
+  height: 100%;
+  border-spacing: 0;
+}
+/* A name that stays while the columns scroll sideways goes under each sum, and can be pressed there no more: no sum is
+   hidden, or reads as a smaller one, while its figures show. Only the cell of a sum that shows has a ground: in all others
+   `--k2-sum-on` is unset, which leaves both properties at their start, and the name shows. */
+.k2-ui .k2-group-sums-cells > span {
+  display: table-cell;
+  box-sizing: border-box;
+  vertical-align: middle;
+  background: var(--k2-sum-on) var(--k2-group-ground);
+  pointer-events: var(--k2-sum-on) auto;
+}
+/* the room beside the text is the cell's, so both end at the same place */
+.k2-ui .k2-group-sum {
+  --k2-sum-start: 12px;
+  --k2-sum-end: 12px;
+  position: relative;
+  overflow: hidden;
+  padding-inline: var(--k2-sum-start) var(--k2-sum-end);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-group-sums-cells > :first-child > .k2-group-sum {
+  --k2-sum-start: var(--k2-edge);
+}
+.k2-ui .k2-group-sums-cells > :last-child > .k2-group-sum {
+  --k2-sum-end: var(--k2-edge);
+}
+/* the ground stays, so the bar of the name goes under the bar of a sum too */
+.k2-ui .k2-group-sums[data-held] .k2-group-sum {
+  visibility: hidden;
+}
+.k2-ui .k2-group-sums[data-held] .k2-skel {
+  visibility: visible;
+  inset-inline: var(--k2-sum-start) var(--k2-sum-end);
+  width: auto;
+}
 /* A group head kept while its rows load again belongs to the old result: its words, count and action keep their
    place unseen and out of reach, under one bar as wide as they are, so nothing moves and nothing old is read. A
    table with a grid keeps the head sticky; the bar starts on its text edge. */
@@ -7111,6 +7235,9 @@
 }
 .k2-ui .k2-table[data-grid] tr[data-group] > td > .k2-group-row[data-held] > .k2-skel[data-over] {
   inset-inline: var(--k2-edge);
+}
+.k2-ui .k2-table tr[data-group] > td[data-sums] > .k2-group-row[data-held] > .k2-skel[data-over] {
+  inset-inline: var(--k2-edge) var(--k2-group-end, var(--k2-edge));
 }
 .k2-ui .k2-table[data-grid] td .k2-av {
   width: 20px;
@@ -8025,21 +8152,38 @@
   flex: 1;
   min-width: 0;
 }
-/* Let the link supply the row height and keep its label and copy action level with it. */
+/* On a touch screen a link that is a value is 44 px high (above). Its first line stands 12 px below the top of the row,
+   and what stands beside it starts on that line: its label, its sign, its copy button and the end of the row. */
 @media (any-pointer: coarse) {
-  .k2-ui .k2-fact-pair:has(.k2-fact-value .k2-held a:any-link) > dt {
-    align-self: center;
+  .k2-ui .k2-fact-value > .k2-held > a[href]:not(.k2-btn, .k2-chip) {
+    box-sizing: border-box;
+    padding-block: 12px 6px;
+    align-content: start;
   }
-  .k2-ui .k2-fact-pair:has(.k2-fact-value .k2-held a:any-link) > dd {
+  .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) {
+    --k2-fact-pad: 6px;
+    --k2-fact-drop: 6px;
+  }
+  .k2-ui .k2-facts:is([data-total], [data-inline]) > .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > dt {
+    padding-block-start: 12px;
+  }
+  /* the label's box is as high as the link's, so in a row of one line both stand on one middle */
+  .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > dt {
+    align-self: stretch;
+  }
+  .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > dd {
     padding-block: 0;
-    align-items: center;
   }
-  .k2-ui .k2-facts[data-ends] .k2-fact-main:has(> .k2-fact-value > .k2-held > a:any-link) {
-    align-items: center;
+  .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > dd .k2-fact-sign,
+  .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > dd .k2-fact-end {
+    padding-block-start: 12px;
   }
-  /* centred beside the link, the button takes the same room above and under it */
-  .k2-ui .k2-facts > .k2-fact-pair:has(.k2-fact-value .k2-held a:any-link) > dd > .k2-fact-main > .k2-btn {
-    margin-block: calc((20px - var(--k2-h-control-small)) / 2);
+  .k2-ui .k2-facts > .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > dd > .k2-fact-main > .k2-btn {
+    margin-block: calc(12px + (20px - var(--k2-h-control-small)) / 2) calc((20px - var(--k2-h-control-small)) / 2);
+  }
+  /* in one line of facts every pair stands on the middle; this one starts with its line */
+  .k2-ui .k2-facts[data-inline] > .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > :is(dt, dd) {
+    align-self: start;
   }
 }
 /* One baseline per row: a button or a menu is 28 px high on the value's line of 20 px, alone or in an `Inline`. The rest
@@ -8123,6 +8267,12 @@
 }
 .k2-ui .k2-facts[data-lines] > .k2-fact-pair > :is(dt, dd) {
   padding-block: max(10px, var(--k2-fact-pad, 6px));
+}
+/* as heavy as the rule above, so where the label stands above its value (the phone, below) it keeps its place */
+@media (any-pointer: coarse) {
+  .k2-ui .k2-facts[data-lines] > .k2-fact-pair:where(:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn))) > dt {
+    padding-block-start: 12px;
+  }
 }
 .k2-ui .k2-facts[data-lines] > .k2-fact-pair + .k2-fact-pair > :is(dt, dd) {
   border-top: var(--k2-hairline-subtle);
@@ -10394,7 +10544,7 @@
   flex-direction: column;
   min-width: 0;
 }
-/* The lines an option holds with its words: its end and its quiet line */
+/* The lines an option holds with its words: its end, its quiet line and why it cannot be chosen */
 .k2-ui .k2-choice > .k2-choice-copy {
   flex: 1;
   min-width: 0;
@@ -10411,6 +10561,7 @@
   display: block;
 }
 .k2-ui .k2-choice-meta,
+.k2-ui .k2-choice-reason,
 .k2-ui .k2-choice-end-meta {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
@@ -10442,6 +10593,10 @@
 }
 .k2-ui .k2-choice-strong {
   font-weight: 600;
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-choice-reason {
+  display: block;
   color: var(--k2-text-2);
 }
 .k2-ui :is(.k2-choice-line[data-other], .k2-choice-need) [data-text]::before {
@@ -10540,6 +10695,10 @@
   .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > .k2-tile-button-title,
   .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > .k2-choice-meta {
     grid-column: 1;
+  }
+  /* the reason is often the longest text, so it takes the full width, below the words and the end */
+  .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > .k2-choice-end ~ .k2-choice-reason {
+    grid-area: 3 / 1 / auto / -1;
   }
 }
 /* An inline choice: its options as one row of chips to press, 36 px high like a field, the row wraps on a narrow
@@ -10852,6 +11011,23 @@
   opacity: 0.5;
   cursor: default;
 }
+/* One option that cannot be chosen, with its reason: its mark and its sign are dimmed, and its words only as far as
+   they stay readable, so it is never dimmed as a whole. While the whole choice is disabled, it is dimmed as the others. */
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) .k2-choice[data-unavailable],
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) .k2-tile-button[data-unavailable] {
+  opacity: 1;
+}
+.k2-ui .k2-choices [data-unavailable] .k2-choice-text,
+.k2-ui .k2-choices [data-unavailable] .k2-tile-button-title,
+.k2-ui .k2-choices [data-unavailable] .k2-choice-end {
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) [data-unavailable] > .k2-mark,
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) [data-unavailable] > .k2-av,
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) [data-unavailable] > .k2-tile-button-visual,
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) [data-unavailable] > .k2-tile-button-picture {
+  opacity: 0.5;
+}
 /* on the tint of a chosen card the quiet text of the dark theme moves towards the muted text, as in a chosen row */
 @media screen {
   .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-choices[data-lines] .k2-tile-button[data-checked],
@@ -10861,6 +11037,20 @@
   }
 }
 @media (forced-colors: active) {
+  .k2-ui .k2-choices [data-unavailable] .k2-choice-text,
+  .k2-ui .k2-choices [data-unavailable] .k2-tile-button-title,
+  .k2-ui .k2-choices [data-unavailable] .k2-choice-end,
+  .k2-ui .k2-choices [data-unavailable] .k2-choice-end-meta,
+  .k2-ui .k2-choices [data-unavailable] .k2-choice-meta {
+    color: GrayText;
+  }
+  .k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) [data-unavailable] > .k2-mark {
+    opacity: 1;
+  }
+  .k2-ui .k2-choices [data-unavailable] > .k2-mark > .k2-radio,
+  .k2-ui .k2-choices [data-unavailable] > .k2-mark > .k2-check {
+    border-color: GrayText;
+  }
   /* the colours of the point and of the chosen card are gone, so both are drawn in the system's */
   .k2-ui .k2-choices[data-lines] .k2-radio[data-checked]::after {
     background: CanvasText;
@@ -12325,6 +12515,8 @@
 }
 .k2-ui .k2-field-message[data-error] > :not(.k2-icon) {
   grid-area: 1 / 2;
+  /* an error may name what was entered, such as an address longer than a narrow field */
+  overflow-wrap: anywhere;
 }
 /* The hint the error replaced holds its room under the error's words: the field keeps its height. */
 .k2-ui .k2-field-message[data-error][data-hint]::before {
@@ -13466,9 +13658,28 @@
   outline-offset: -2px;
 }
 .k2-ui .k2-icons[data-presentation="sheet"] .k2-btn,
-.k2-ui .k2-icons[data-presentation="sheet"] .k2-seg-item {
+.k2-ui .k2-icons[data-presentation="sheet"] .k2-seg-item,
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-icons .k2-btn,
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-icons .k2-seg-item {
   min-height: 44px;
   min-width: 44px;
+}
+/* in a panel the parts stand on its edge, as in the picker's own; only the grid gives room in a low window */
+.k2-ui .k2-pop-step.k2-icons {
+  gap: 8px;
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-head,
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-groups,
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-grid {
+  align-self: stretch;
+  width: auto;
+  margin-inline: var(--k2-edge);
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-grid {
+  flex: 0 1 auto;
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-choice {
+  margin-inline: 0;
 }
 /* a colour: its swatch and code in one line, the surface and the hue under it, the presets last */
 .k2-ui .k2-color {
@@ -13510,9 +13721,16 @@
   background: var(--color-picker-color);
 }
 /* the picker on its panel: area over hue, as wide as the panel */
-.k2-ui .k2-pop.k2-color-pop {
+.k2-ui .k2-color-parts {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
+}
+.k2-ui .k2-pop.k2-color-pop {
   padding: 12px;
+}
+.k2-ui .k2-pop-step > .k2-color-parts {
+  margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-color-head > .k2-input {
   flex: 1;
@@ -13634,7 +13852,9 @@
 }
 .k2-ui .k2-color[data-disabled] .k2-color-area,
 .k2-ui .k2-color[data-disabled] .k2-color-hue,
-.k2-ui .k2-color[data-disabled] .k2-color-swatches {
+.k2-ui .k2-color[data-disabled] .k2-color-swatches,
+.k2-ui .k2-color-parts[data-disabled] > .k2-color-area,
+.k2-ui .k2-color-parts[data-disabled] > .k2-color-hue {
   opacity: 0.5;
 }
 /* A preset row in an inspector. Seven choices and the picker fit in 240 px. More choices
@@ -14847,7 +15067,7 @@
   height: var(--k2-h-status);
 }
 /* The room between tabs (`--k2-tabs-gap`, 24 px; 20 px below 1024 px where tabs share a `Bar` with actions): the line before
-   the links (`Tabs links`) and its focus mark take the same room, so they stay even on every width. */
+   the links (`Tabs links`) and its focus ring take the same room, so they stay even on every width. */
 .k2-ui .k2-tabs {
   --k2-tabs-gap: 24px;
   display: flex;
@@ -14899,20 +15119,56 @@
   flex: none;
   color: inherit;
 }
+/* The focus is the ring of every control (`.k2-btn:focus-visible`), 3 px around the tab's words. The open tab keeps its
+   mark below it. */
 .k2-ui .k2-tab:focus-visible {
+  position: relative;
   outline: none;
-  box-shadow: inset 0 -2px 0 var(--k2-blue);
 }
-/* Forced colours draw no shadow and no gradient: a focused tab, a divided link too, shows the system's focus ring */
+.k2-ui .k2-tab:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset-inline: -3px;
+  bottom: 6px;
+  height: 26px;
+  box-sizing: border-box;
+  border: 1px solid var(--k2-blue);
+  border-radius: var(--k2-r-control);
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+  pointer-events: none;
+}
+/* in a head the words stand on the middle of the row (above) */
+.k2-ui :is([data-slot="head"], [data-slot="status"]) > .k2-bar > :is(.k2-bar-start, .k2-bar-end) .k2-tab:focus-visible::after,
+.k2-ui [data-slot="status"] > .k2-tabs-nav .k2-tab:focus-visible::after {
+  top: calc(50% - 12.5px);
+  bottom: auto;
+}
+/* The row hides the tabs that wrap below its line and nothing else while a tab holds the focus, so the ring is whole at
+   its edges too. The room above gives itself back: nothing moves. */
+.k2-ui .k2-tabs:has(> .k2-tab:focus-visible) {
+  overflow: visible clip;
+  margin-top: -6px;
+  padding-top: 6px;
+}
+.k2-ui .k2-inline:has(> .k2-tabs-nav) {
+  clip-path: inset(-4px -6px);
+}
+.k2-ui .k2-bar > .k2-bar-end:has(> .k2-tabs-nav > .k2-tab:focus-visible, > .k2-tabs-nav > .k2-tabs > .k2-tab:focus-visible) {
+  overflow: visible;
+}
+/* Forced colours draw no shadow: a focused tab, a divided link too, shows the system's focus ring */
 @media (forced-colors: active) {
   .k2-ui .k2-tab:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+  .k2-ui .k2-tab:focus-visible::after {
+    content: none;
+  }
 }
 /* The links after the views (`Tabs links`) stand behind one quiet line, with the tabs' room on each side of it. The
    line is the first link's own first part, so the row measures it with that link and it hides with it (a margin would
-   stand outside what the row measures). The focus mark keeps to the link's words, after the line and the room after it. */
+   stand outside what the row measures). The focus ring keeps to the link's words, after the line and the room after it. */
 .k2-ui .k2-tab[data-divided]::before {
   content: "";
   flex: none;
@@ -14930,10 +15186,9 @@
     forced-color-adjust: none;
   }
 }
-.k2-ui .k2-tab[data-divided]:focus-visible {
-  box-shadow: none;
-  /* under the words only: the line (1 px) and the room after it stay unmarked */
-  background: linear-gradient(var(--k2-blue) 0 0) right bottom / calc(100% - var(--k2-tabs-gap, 24px) - 1px) 2px no-repeat;
+.k2-ui .k2-tab[data-divided]:focus-visible::after {
+  /* around the words only: the line (1 px) and the room after it stay outside */
+  inset-inline-start: calc(var(--k2-tabs-gap, 24px) + 1px - 3px);
 }
 
 /* Path: where the page stands, in the start of its head. The bar's fold (bar-fold.ts) owns the order: the end folds
@@ -20362,7 +20617,8 @@
 }
 /* A panel's head: its name, which leads back to the entries it took the place of ("‹ Datum und Uhrzeit …"); a
    menu entry in look, the words strong as a sheet's step. 44 px for a finger in the phone's sheet. */
-.k2-ui .k2-pop > .k2-panel-back {
+.k2-ui .k2-pop > .k2-panel-back,
+.k2-ui .k2-pop-step > .k2-panel-back {
   align-self: stretch;
   width: auto;
   margin-bottom: 4px;
@@ -20372,6 +20628,38 @@
 .k2-ui .k2-pop[data-presentation="sheet"] > .k2-panel-back {
   height: 44px;
   margin: 0 8px;
+}
+/* A step of a panel (behavior/steps.ts), such as the icons of an IconInput, takes the place of what the panel showed,
+   which waits unseen. Its way back stands where the panel's title stood. The panel itself then only cuts and glides. */
+.k2-ui .k2-pop[data-presentation][data-step] {
+  padding: 0;
+  overflow: hidden;
+}
+.k2-ui .k2-pop[data-step] > :not(.k2-pop-step) {
+  display: none;
+}
+.k2-ui .k2-pop-step {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  gap: 12px;
+  min-height: 0;
+  padding: 6px 0 16px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.k2-ui .k2-pop-step > * {
+  flex: none;
+}
+.k2-ui .k2-pop-step > .k2-panel-back {
+  margin: 0 8px -4px;
+}
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step {
+  padding: 16px 0 calc(24px + env(safe-area-inset-bottom));
+}
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step > .k2-panel-back {
+  height: 44px;
 }
 /* the menu a panel took the place of waits behind it, unseen, until the panel leads back */
 .k2-ui .k2-menu[data-covered] {
@@ -23503,6 +23791,11 @@
     height: auto;
     padding-block: 12px;
     align-items: flex-start;
+  }
+  /* A compact name is one line with nothing of 32 px beside it: its head keeps that row of 57 px, so pages with and
+     without a button in their head start their content at the same height. */
+  .k2-ui [data-slot="head"] > .k2-bar:has(> .k2-bar-start > .k2-record-name[data-compact]) {
+    min-height: 57px;
   }
   .k2-ui [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-record-name) {
     flex: 1 1 0;
@@ -27822,32 +28115,211 @@
   }
 }
 
-/* The same native selection input takes the row. Its sibling action stays above it.
-   Giving it a containing block on the row keeps both targets separate at every width. */
+/* The same native selection input takes the row: a containing block on the row lets it cover all of it at every width. It
+   lies at the bottom, the areas of the row's controls lie on it, and what is seen of each control lies above both, so
+   no area covers another control. The words let the press through to the input.
+   Every row of a list is styled by these rules, so their last part names one tag or one class: a list in `:is()` there
+   is tried on every element, which costs time whenever a row comes or goes. What opens from a row is left out by asking
+   for a panel inside the row; a row may itself stand in a panel or a dialog. */
 .k2-ui .k2-row[data-select-row] {
   --k2-box: 1;
-  --k2-box-press: auto;
+  pointer-events: none;
+  /* how far a line reaches past its end, inside the row's own edge */
+  --k2-press-room: clamp(6px, var(--k2-edge), 16px);
   position: relative;
   isolation: isolate;
 }
-.k2-ui .k2-row[data-select-row] > .k2-row-lead,
 .k2-ui .k2-row[data-select-row] > .k2-row-lead > .k2-mark {
   position: static;
+  pointer-events: none;
 }
 .k2-ui .k2-row[data-select-row] > .k2-row-lead > .k2-mark > .k2-mark-input {
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 1;
+  z-index: -1;
+  pointer-events: auto;
 }
 .k2-ui .k2-row[data-select-row] > .k2-row-end {
+  align-self: center;
+}
+.k2-ui .k2-row[data-select-row] a:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] button:not(.k2-message-read, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] input:not(.k2-mark-input, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] select:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] textarea:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] label:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] summary:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] [tabindex]:not(.k2-row-lead *, .k2-mark-input, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *),
+.k2-ui .k2-row[data-select-row] .k2-mark:not(.k2-row-lead *, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *) {
+  position: relative;
+  pointer-events: auto;
+}
+/* what such a control opens takes its own presses, and so does a word at the end that explains itself */
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) [popover],
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) dialog,
+.k2-ui .k2-row[data-select-row] > .k2-row-end [data-k2-tip] {
+  pointer-events: auto;
+}
+/* Two buttons on two lines reach a few empty pixels into each other, and into a linked time above them. The symbol of
+   each and the words of the time win there. */
+.k2-ui .k2-row[data-select-row] .k2-btn > .k2-icon {
+  position: relative;
+  z-index: 1;
+}
+.k2-ui .k2-row[data-select-row] .k2-btn[data-marked]::before {
+  z-index: 2;
+}
+.k2-ui .k2-row[data-select-row] > .k2-row-time {
+  /* it lies above the buttons beside it too, so its area ends before them */
+  --k2-press-after: -12px;
   position: relative;
   z-index: 2;
-  align-self: center;
-  pointer-events: none;
 }
-.k2-ui .k2-row[data-select-row] > .k2-row-end > * {
-  pointer-events: auto;
+/* An `Inline` cuts at its sides only and leaves room there for the areas below. */
+.k2-ui .k2-row[data-select-row] .k2-inline:not(.k2-row :is([popover], dialog) *) {
+  clip-path: none;
+  overflow: clip visible;
+  padding-inline: 12px var(--k2-press-room);
+  margin-inline: -12px calc(-1 * var(--k2-press-room));
+}
+/* Each has an area of 40 × 40 px. It grows from the middle and stops at a limit on each side: the row's edge (8 px past
+   the first and the last line), 12 px before the control's start, and the next control beside it. What one side lacks
+   the other takes. Two controls right above each other share the row's height: their areas meet between the lines. An
+   icon button at the end and the row's own deed have a larger area already. */
+.k2-ui .k2-row[data-select-row] > .k2-row-end > .k2-btn::after {
+  z-index: -1;
+}
+.k2-ui .k2-row[data-select-row] a:not(.k2-row-end > .k2-btn[data-icon-only], .k2-row[data-action] > .k2-row-end > .k2-btn:first-child, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *)::after,
+.k2-ui .k2-row[data-select-row] button:not(.k2-row-end > .k2-btn[data-icon-only], .k2-row[data-action] > .k2-row-end > .k2-btn:first-child, .k2-message-read, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *)::after,
+.k2-ui .k2-row[data-select-row] label:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *)::after,
+.k2-ui .k2-row[data-select-row] summary:not(.k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *)::after,
+.k2-ui .k2-row[data-select-row] .k2-mark:not(.k2-row-lead *, .k2-row :is([popover], dialog), .k2-row :is([popover], dialog) *)::after {
+  /* `left` and `right` with the direction asked on the row: the build writes a logical inset out as three rules per language */
+  --k2-press-left: calc(var(--k2-press-before, -12px) + var(--k2-press-rtl, 0) * (var(--k2-press-after, -40px) - var(--k2-press-before, -12px)));
+  --k2-press-right: calc(var(--k2-press-after, -40px) + var(--k2-press-rtl, 0) * (var(--k2-press-before, -12px) - var(--k2-press-after, -40px)));
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: max(var(--k2-press-above, -40px), min(0px, 100% - 40px) - max(var(--k2-press-below, -40px), min(0px, 100% - 40px) / 2));
+  bottom: max(var(--k2-press-below, -40px), min(0px, 100% - 40px) - max(var(--k2-press-above, -40px), min(0px, 100% - 40px) / 2));
+  left: max(var(--k2-press-left), min(0px, 100% - 40px) - max(var(--k2-press-right), min(0px, 100% - 40px) / 2));
+  right: max(var(--k2-press-right), min(0px, 100% - 40px) - max(var(--k2-press-left), min(0px, 100% - 40px) / 2));
+}
+.k2-ui .k2-row[data-select-row]:dir(rtl) {
+  --k2-press-rtl: 1;
+}
+.k2-ui .k2-row[data-select-row] > .k2-row-l1,
+.k2-ui .k2-row[data-select-row] > .k2-row-time {
+  --k2-press-above: -8px;
+}
+.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row] > .k2-row-l3,
+.k2-ui .k2-row[data-select-row] > .k2-row-marks {
+  --k2-press-below: -8px;
+}
+/* a button, a chip or a box with its label is higher than its line, so it stands nearer to the row's edge */
+.k2-ui .k2-row[data-select-row] > .k2-row-l1 .k2-btn,
+.k2-ui .k2-row[data-select-row] > .k2-row-l1 .k2-chip,
+.k2-ui .k2-row[data-select-row] > .k2-row-l1 label,
+.k2-ui .k2-row[data-select-row] > .k2-row-time .k2-btn,
+.k2-ui .k2-row[data-select-row] > .k2-row-time .k2-chip,
+.k2-ui .k2-row[data-select-row] > .k2-row-time label {
+  --k2-press-above: -2px;
+}
+.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2 .k2-btn,
+.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2 .k2-chip,
+.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2 label,
+.k2-ui .k2-row[data-select-row] > .k2-row-l3 .k2-btn,
+.k2-ui .k2-row[data-select-row] > .k2-row-l3 .k2-chip,
+.k2-ui .k2-row[data-select-row] > .k2-row-l3 label,
+.k2-ui .k2-row[data-select-row] > .k2-row-marks .k2-btn,
+.k2-ui .k2-row[data-select-row] > .k2-row-marks .k2-chip,
+.k2-ui .k2-row[data-select-row] > .k2-row-marks label {
+  --k2-press-below: -2px;
+}
+.k2-ui .k2-row[data-select-row] a:has(~ a, ~ button, ~ label, ~ .k2-mark),
+.k2-ui .k2-row[data-select-row] button:has(~ a, ~ button, ~ label, ~ .k2-mark),
+.k2-ui .k2-row[data-select-row] label:has(~ a, ~ button, ~ label, ~ .k2-mark),
+.k2-ui .k2-row[data-select-row] summary:has(~ a, ~ button, ~ label, ~ .k2-mark),
+.k2-ui .k2-row[data-select-row] .k2-mark:has(~ a, ~ button, ~ label, ~ .k2-mark) {
+  --k2-press-after: 0px;
+}
+.k2-ui .k2-row[data-select-row] a ~ a,
+.k2-ui .k2-row[data-select-row] a ~ button,
+.k2-ui .k2-row[data-select-row] a ~ label,
+.k2-ui .k2-row[data-select-row] a ~ summary,
+.k2-ui .k2-row[data-select-row] a ~ .k2-mark,
+.k2-ui .k2-row[data-select-row] button ~ a,
+.k2-ui .k2-row[data-select-row] button ~ button,
+.k2-ui .k2-row[data-select-row] button ~ label,
+.k2-ui .k2-row[data-select-row] button ~ summary,
+.k2-ui .k2-row[data-select-row] button ~ .k2-mark,
+.k2-ui .k2-row[data-select-row] label ~ a,
+.k2-ui .k2-row[data-select-row] label ~ button,
+.k2-ui .k2-row[data-select-row] label ~ label,
+.k2-ui .k2-row[data-select-row] label ~ summary,
+.k2-ui .k2-row[data-select-row] label ~ .k2-mark,
+.k2-ui .k2-row[data-select-row] .k2-mark ~ a,
+.k2-ui .k2-row[data-select-row] .k2-mark ~ button,
+.k2-ui .k2-row[data-select-row] .k2-mark ~ label,
+.k2-ui .k2-row[data-select-row] .k2-mark ~ summary,
+.k2-ui .k2-row[data-select-row] .k2-mark ~ .k2-mark {
+  --k2-press-before: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 a, > .k2-row-l1 button, > .k2-row-l1 label, > .k2-row-l1 .k2-mark) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l3,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-marks {
+  --k2-press-above: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l1,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-time,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l3 a, > .k2-row-l3 button, > .k2-row-l3 label, > .k2-row-l3 .k2-mark) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-marks a, > .k2-row-marks button, > .k2-row-marks label, > .k2-row-marks .k2-mark) > .k2-row-time,
+.k2-ui .k2-row[data-select-row]:not([data-lines="1"]):has(> .k2-row-end a, > .k2-row-end button, > .k2-row-end label, > .k2-row-end .k2-mark) > .k2-row-time {
+  --k2-press-below: 0px;
+}
+/* A button that is off is dimmed as a whole, and its area with it, so that area ends before its neighbors. It does
+   nothing: a tap beside the button chooses no row (WebKit looks around a finger for something to press). At the end above
+   a button of the marks it keeps its own size. */
+.k2-ui .k2-row[data-select-row] button:disabled,
+.k2-ui .k2-row[data-select-row] a[aria-disabled="true"]:not([aria-busy]),
+.k2-ui .k2-row[data-select-row] button[aria-disabled="true"]:not([aria-busy]) {
+  --k2-press-before: -8px;
+}
+.k2-ui .k2-row[data-select-row][data-end] > .k2-row-marks button:disabled,
+.k2-ui .k2-row[data-select-row][data-end] > .k2-row-marks a[aria-disabled="true"]:not([aria-busy]),
+.k2-ui .k2-row[data-select-row][data-end] > .k2-row-marks button[aria-disabled="true"]:not([aria-busy]) {
+  /* below its round corners, where the button above is seen */
+  --k2-press-above: 8px;
+}
+.k2-ui .k2-row[data-select-row][data-marks] > .k2-row-end > .k2-btn:is(:disabled, [aria-disabled="true"]:not([aria-busy])) {
+  z-index: 1;
+}
+.k2-ui .k2-row[data-select-row][data-marks] > .k2-row-end > .k2-btn:is(:disabled, [aria-disabled="true"]:not([aria-busy]))::after {
+  content: none;
+}
+/* A line and a link cut with "…" cut at their sides only, so an area reaches past the line's height, and both leave room
+   beside their words for it. The words and the "…" keep their places, and so does the ring of a focused link. */
+.k2-ui .k2-row[data-select-row] > .k2-row-l1 > .k2-row-meta,
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > .k2-row-l1 > .k2-row-title,
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > .k2-row-l2:not([data-wrap]),
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > .k2-row-l3:not([data-wrap]) {
+  overflow: clip visible;
+  padding-inline: 12px var(--k2-press-room);
+  margin-inline: -12px calc(-1 * var(--k2-press-room));
+}
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > .k2-row-l1 > .k2-row-title > a,
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > :is(.k2-row-l2, .k2-row-l3):not([data-wrap]) > a {
+  overflow: clip visible;
+}
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > .k2-row-l1 > .k2-row-title > a:not(:focus-visible),
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > :is(.k2-row-l2, .k2-row-l3):not([data-wrap]) > a:not(:focus-visible) {
+  --k2-link-before: max(-12px, var(--k2-press-before, -12px));
+  --k2-link-after: max(-16px, var(--k2-press-after, -16px));
+  padding-inline: calc(-1 * var(--k2-link-before)) calc(-1 * var(--k2-link-after));
+  margin-inline: var(--k2-link-before) var(--k2-link-after);
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-list > .k2-row {
   min-height: 64px;
@@ -27855,6 +28327,20 @@
 .k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row] > .k2-row-end,
 .k2-ui .k2-ws[data-k2-touch] .k2-row:not([data-time], [data-marks], [data-action]) > .k2-row-end:has(> .k2-btn) {
   grid-row: 1 / -1;
+}
+/* That end is as high as the row, so it stands after the time and the marks, never over them. */
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row][data-end]:is([data-time], [data-marks]):not([data-lines="1"]) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "lead l1 time end" "lead l2 marks end";
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row][data-end][data-lines="3"]:is([data-time], [data-marks]) {
+  grid-template-areas: "lead l1 time end" "lead l2 . end" "lead l3 marks end";
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row][data-end]:is([data-time], [data-marks]):not([data-lines="1"]) > .k2-row-end {
+  grid-area: end;
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-row[data-select-row][data-end]:is([data-time], [data-marks]):not([data-lines="1"]) > .k2-row-l3 {
+  grid-column-end: auto;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-row > .k2-row-end > .k2-btn:not([data-variant], [data-icon-only]) {
   color: var(--k2-text);

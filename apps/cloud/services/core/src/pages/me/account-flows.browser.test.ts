@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { APP_BADGES_REFRESH_EVENT } from "@k2b/cloud/browser/app-badges";
+import { APPROVAL_COUNTS_PATH } from "@k2b/cloud/contracts/approval-paths";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page, Request } from "playwright";
@@ -571,6 +573,52 @@ describe("account deeds on v2", () => {
       await context.close();
     }
   }, 30_000);
+
+  const numbered = [
+    { screen: "profile", address: "/me?badges" },
+    { screen: "security", address: "/me/security?badges" },
+    { screen: "keys", address: "/me/security?view=keys&badges" },
+    { screen: "quiet", address: "/me/notifications?badges" },
+  ];
+  test("every page gets the number beside Activity from the shell's own read, and nothing moves with it", async () => {
+    const counts = (total: number) => ({ json: { total, apps: total ? { files: total } : {} } });
+    for (const { screen, address } of numbered) {
+      const { context, tab, errors, seen } = await open(
+        screen,
+        address,
+        { [`GET ${APPROVAL_COUNTS_PATH}`]: [counts(9), counts(10), counts(0)] },
+        undefined,
+        { width: 1440, height: 900 },
+      );
+      try {
+        const entry = tab.locator('.k2-ws-side a[href="/me/activity"]');
+        const number = entry.locator(".k2-ni-count");
+        /** Where everything but the number itself stands. */
+        const places = () =>
+          tab
+            .locator('.k2-ws-side a, [data-slot="head"], [data-slot="head"] h1, [data-slot="head"] button, [data-k2-part="Pane"]')
+            .evaluateAll((parts) =>
+              parts.map((part) => {
+                const box = part.getBoundingClientRect();
+                return [box.x, box.y, box.width, box.height].map(Math.round).join();
+              }),
+            );
+        await holds(async () => (await number.textContent()) === "9");
+        const drawn = await places();
+        for (const next of ["10", undefined]) {
+          await tab.evaluate((event) => window.dispatchEvent(new Event(event)), APP_BADGES_REFRESH_EVENT);
+          await holds(async () => (next ? (await number.textContent()) === next : (await number.count()) === 0));
+          await settled(tab);
+          expect(await places()).toEqual(drawn);
+        }
+        // the shell's read is the only one: the page sends none of its own
+        expect(seen.filter((request) => request.path === APPROVAL_COUNTS_PATH)).toHaveLength(3);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
 
   test("a key until a chosen day works through the end of that day in the person's zone; no day sends nothing", async () => {
     const { context, tab, errors, seen } = await open("keys", "/me/security?view=keys", {

@@ -1,11 +1,12 @@
 import { registerGlobalSearchHost } from "@k2b/cloud/browser/testing";
+import { watchAppBadges } from "@k2b/cloud/ssr/app-badges";
 import GlobalSearchTrigger from "@k2b/cloud/ssr/GlobalSearchTrigger";
 import { createGlobalSearchHost } from "@k2b/cloud/ssr/global-search-host";
 import { LocaleProvider } from "@k2b/ui";
 import { Button, Pane } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
 import AccountWorkspace from "./AccountWorkspace";
-import { phones, profileProps, quietSettings, securityProps, userView } from "./account-screens.fixture";
+import { phones, profileProps, quietSettings, securityProps } from "./account-screens.fixture";
 import ProfileScreen from "./ProfileScreen.island";
 import { useProfileActions } from "./profile-actions";
 import QuietTimeSection from "./QuietTimeSection";
@@ -39,6 +40,8 @@ if (screen === "phone-search") {
   shell.type = "application/json";
   shell.textContent = JSON.stringify({ apps: [], legalLinks: [], searchLinks: {}, profile: { userId: "u1", name: "Anna" } });
 }
+// `?badges`: the reads of the page shell's rail, which hold the number of open approvals.
+if (new URLSearchParams(location.search).has("badges")) watchAppBadges([]);
 // The search of the page shell, which "Find a setting" opens.
 const search = createGlobalSearchHost(() => []);
 registerGlobalSearchHost(search.open, search.dispose);
@@ -58,7 +61,7 @@ render(
       ) : screen === "phones" ? (
         <SecurityScreen {...securityProps()} phones={phones} />
       ) : screen === "quiet" || screen === "quiet-timer" ? (
-        <AccountWorkspace user={userView} place="notifications">
+        <AccountWorkspace place="notifications">
           <Pane label="Do not disturb">
             <QuietTimeSection
               initial={

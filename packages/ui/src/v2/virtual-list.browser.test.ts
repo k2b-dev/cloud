@@ -1651,6 +1651,9 @@ test("a list left by a Back that the page swap takes keeps its place under its o
     await page.addInitScript(() => {
       if (sessionStorage.getItem("probe:seeded")) return;
       sessionStorage.setItem("probe:seeded", "1");
+      // The first load of the list kept its place, at the start, as the reload below left it. The list would restore that
+      // place over a few frames and write it over a scroll of this test that comes before the restore is over.
+      sessionStorage.removeItem("k2-virtual:entries");
       sessionStorage.setItem("k2-virtual:folder-b", JSON.stringify({ offset: 600, count: 100 }));
       history.replaceState(null, "", "/list?folder=b");
       history.pushState(null, "", "/list?folder=a");
