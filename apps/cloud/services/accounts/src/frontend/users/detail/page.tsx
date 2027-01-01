@@ -1,7 +1,7 @@
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import { accountCategory, accountCategoryLabel } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { getLocale, getTimeZone } from "@k2b/cloud/server";
 import {
   accountsAppService as accountsService,
   appApproval,
@@ -19,6 +19,7 @@ import { dates } from "@k2b/stdlib";
 import { z } from "zod";
 import type { BaseGroup } from "@/contracts";
 import { ssr } from "../../../config";
+import { expectPerson } from "../../../shared/actor";
 import AccountsNavigation from "../../AccountsNavigation.island";
 import { accountsNavigationItems } from "../../accounts-nav";
 import { auditActors } from "../../audit/actors";
@@ -67,7 +68,7 @@ export default ssr<AuthContext>(async (c) => {
   if (!z.uuid().safeParse(id).success) return ssr.error(c, 404);
   const recursive = c.req.query("recursive") === "true";
   const tab = userTabFrom(c.req.query("tab"), recursive);
-  const sessionUser = expectUserBackedActor(c);
+  const sessionUser = expectPerson(c);
   const admin = sessionUser.roles.includes("admin");
   // The list this page was opened from, so its links lead back to the same filtered list.
   const list = usersListContext(usersQuery(locale), new URL(c.req.url).searchParams);

@@ -139,23 +139,27 @@ export default function IncomingGoods(props: Props) {
             )}
           </>
         }
+        above={
+          <>
+            {props.problem && (
+              // the scale failed before the page loaded: the problem stands, so it is not announced as an alert on each visit
+              <Notice
+                tone="bad"
+                announce={false}
+                title="Scale at Gate 2 is not responding"
+                actions={[{ label: "Check key", forward: true, href: "#scale" }]}
+              >
+                No weights have arrived since 10:20. Until it works again, enter weights for Gate 2 by hand.
+              </Notice>
+            )}
+            {props.notice && (
+              <Notice tone="neutral" title="Stocktake on Friday">
+                The warehouse accepts no deliveries after 14:00. Gate 1 takes later arrivals on Monday.
+              </Notice>
+            )}
+          </>
+        }
       >
-        {props.problem && (
-          // the scale failed before the page loaded: the problem stands, so it is not announced as an alert on each visit
-          <Notice
-            tone="bad"
-            announce={false}
-            title="Scale at Gate 2 is not responding"
-            actions={[{ label: "Check key", forward: true, href: "#scale" }]}
-          >
-            No weights have arrived since 10:20. Until it works again, enter weights for Gate 2 by hand.
-          </Notice>
-        )}
-        {props.notice && (
-          <Notice tone="neutral" title="Stocktake on Friday">
-            The warehouse accepts no deliveries after 14:00. Gate 1 takes later arrivals on Monday.
-          </Notice>
-        )}
         {props.done ? (
           <Done label="All deliveries are checked." />
         ) : props.failed ? (

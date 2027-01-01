@@ -251,11 +251,13 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
       const row = Array.from(links ?? [])
         .find((link) => link.getClientRects().length)
         ?.closest('tr, [role="listitem"]');
-      // On the phone the whole stack scrolls, with the filter line above the list.
-      const view = row?.closest('[data-k2-part="Table"], [data-k2-part="Pane.Split"]');
-      if (row && view && pane) {
-        const top = pane.getBoundingClientRect().top - view.getBoundingClientRect().top;
-        view.scrollTo(0, Math.max(0, top) + 2 * row.getBoundingClientRect().height);
+      // The pane scrolls with its filter line, and on the phone the whole stack scrolls.
+      const stack = pane?.closest('[data-k2-part="Pane.Split"]');
+      const view = stack && getComputedStyle(stack).overflowY === "auto" ? stack : pane;
+      const line = pane?.querySelector('[data-k2-part="FilterBar"]');
+      if (row && view && line) {
+        const top = line.getBoundingClientRect().bottom - view.getBoundingClientRect().top;
+        view.scrollTo(0, top + 2 * row.getBoundingClientRect().height);
       }
     }
     setHash(location.hash);
@@ -363,16 +365,18 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
               end={<ColumnMenu layout={layout} />}
             />
           }
+          above={
+            <Show when={navigation.failed()}>
+              {(failure) => (
+                <Notice tone="bad" actions={[{ label: "Try again", onClick: failure().retry }]}>
+                  {scope(failure().target) === scope(state())
+                    ? "The receipts could not be sorted."
+                    : "Could not load the requested receipts."}
+                </Notice>
+              )}
+            </Show>
+          }
         >
-          <Show when={navigation.failed()}>
-            {(failure) => (
-              <Notice tone="bad" actions={[{ label: "Try again", onClick: failure().retry }]}>
-                {scope(failure().target) === scope(state())
-                  ? "The receipts could not be sorted."
-                  : "Could not load the requested receipts."}
-              </Notice>
-            )}
-          </Show>
           <Table
             ref={table}
             label="All receipts"

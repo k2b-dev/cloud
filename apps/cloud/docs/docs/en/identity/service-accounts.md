@@ -209,7 +209,9 @@ An account has one key at most.
 A new key opens everything that `access` allows, also when the last key of the
 account was only for AI models.
 
-The next request with an old key is refused, and its live connections close.
+The next request with an old key is refused, and its live connections close. One thing goes
+on for up to 5 minutes: in Files, a link that the program already has to a file in the folder of a
+person or a group. See [Links outside a machine storage](/en/docs/identity/files-machine-storage#links-outside-a-machine-storage).
 
 **Mandates go on.** A [mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person)
 that acts with an `owner` account does not use the key, so replacing or removing the key does
@@ -503,6 +505,8 @@ covers:
   the permanent removals that one of them confirmed
 - file uploads in Grids that are not finished yet. To go on with one, send the request again with
   the same idempotency key. The stream reference of the first sign-in does not work in another one
+- favorites and recent files in Files, and uploads that are sent again in the same way with the same
+  idempotency key, see [What each account can use](/en/docs/identity/files-machine-storage#what-each-account-can-use)
 - drafts and comments in Mail, the lock on a draft, sent messages that count as
   their own, and the events that concern them
 - comments on notes
@@ -1073,6 +1077,42 @@ People who manage a Grids base
 While the base is in the trash, its accounts do not reach it. Deleting it permanently
 deletes them with their API keys.
 
+### What belongs to a person in Dashboard, Weather, Tools and Accounts
+
+These things belong to a person:
+
+- the settings of the Dashboard
+- saved places in Weather
+- webhooks in Tools
+- the search in Accounts
+
+The person reaches them in the browser. A program with all rights of that
+person, such as one with a personal API key, reads and changes the same ones.
+The scopes still count, so a key with only `read` changes nothing.
+
+An account with rights of its own is refused, also when a person owns it. An
+HTTP API answers `403`. A capability answers `400` with the code
+`ONLY_FOR_PEOPLE`. Both say that this needs a person. Cloud checks the scopes
+first. A key of the organization or of an object with only `read` that wants to
+change something gets the `403` for its scope instead.
+
+Whatever needs no person stays open to every account that may use the
+application, as far as its scopes allow. Examples are the search for a place and
+the forecast in Weather, and the tools that store nothing.
+
+The search in Accounts finds groups, and guests cannot use it. Somebody who acts
+with the role `admin` also finds people and service accounts. Nobody finds a
+service account of another person.
+
+Below `/pwa/` only the paired phone of a person is signed in. API keys do not
+count there.
+
+The administration in Accounts, the IPA hosts, and the settings of Weather and
+Tools need the role `admin`. Only a person has this role. A program with all
+rights of an administrator acts with this role as far as its scopes allow. With
+only `read` it changes nothing. A program that signs in through OAuth needs
+`read` or `admin` to read there.
+
 ## Use a service account from the CLI
 
 Clients can read the server-verified account with
@@ -1119,8 +1159,8 @@ complete command list.
 
 ## Machine-owned file storage
 
-For independently owned file storage and explicit path grants, see
-[Files machine storage](/en/docs/identity/files-machine-storage).
+An account of the organization can own a storage in Files. An account of a person with rights of its own gets
+nothing there. See [Files machine storage](/en/docs/identity/files-machine-storage) for what each account can use.
 
 ## Local group management
 

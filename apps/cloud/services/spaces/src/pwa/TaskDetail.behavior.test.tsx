@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../packages/ui/test/dom";
@@ -81,6 +81,7 @@ const modules = isServer ? undefined : await load();
 let dom: DomTestHarness | undefined;
 let dispose = () => {};
 afterEach(() => {
+  setSystemTime();
   dispose();
   dom?.cleanup();
   modules?.ui.toast.dismissAll();
@@ -206,6 +207,8 @@ test("an agent among the assignees shows its robot in a square, a person their r
 });
 
 test("opened from a row, the title, Space and date show at once and the rest keeps its place", () => {
+  // The page names the year of a date outside the current one, so the test says which year it is.
+  setSystemTime(new Date("2026-10-01T12:00:00Z"));
   const root = mount({
     kind: "loading",
     item: { ...task, priority: null, deadline: "2026-10-15", deadlineAllDay: true },
