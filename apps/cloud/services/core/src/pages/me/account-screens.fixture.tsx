@@ -1,5 +1,6 @@
 import type { NotificationQuietSettings, WebAuthnPasskey } from "@k2b/cloud/contracts";
 import type { AccountUserView } from "./account-view";
+import type { ProfileScreenProps } from "./ProfileScreen.island";
 import type { SecurityScreenProps } from "./SecurityScreen.island";
 
 // Frozen, invented sample data for the account screens: dates are fixed, ids are fixed, nobody real.
@@ -25,6 +26,27 @@ export const passkeys: WebAuthnPasskey[] = [
     lastUsedAt: "2026-11-24T08:00:00.000Z",
   },
 ];
+
+/** A profile with 60 groups, so that the section of the groups starts far down. */
+export const profileProps = (): ProfileScreenProps => ({
+  user: userView,
+  actionsUser: { provider: "local", uid: "jbeispiel", givenname: "Jonas", sn: "Beispiel", displayName: "Jonas Beispiel", ipa: null },
+  appName: "Cloud",
+  freeIpaEnabled: false,
+  extendHint: false,
+  expiry: null,
+  extension: null,
+  groups: Array.from({ length: 60 }, (_, index) => `arbeitskreis-${index + 1}`),
+  freeIpa: null,
+  limitedAccess: false,
+  personal: ["Email", "First name", "Last name", "Account type"].map((label) => ({ label, value: "Jonas" })),
+  contacts: [],
+  screen: { timerSeconds: 120, theme: "system", platform: "other", sharedWorkstation: undefined },
+  waiting: 0,
+  requests: [],
+  passkeys: 1,
+  lastPasskey: null,
+});
 
 export const securityProps = (): SecurityScreenProps => ({
   user: userView,
