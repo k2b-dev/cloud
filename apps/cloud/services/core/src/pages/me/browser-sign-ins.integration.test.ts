@@ -142,8 +142,9 @@ suiteFor(
       ...cookies(await createTestSession(anna)),
       "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
     });
-    // its row: the name it reports, and that it is this one; the two stored browsers run on Windows
+    // its row stands first, with the name it reports; every other browser runs on Windows or is unknown
     expect(html.match(/>Firefox on Linux</g)).toHaveLength(1);
-    expect(html.match(/>Firefox on Windows</g)).toHaveLength(2);
+    expect(html.match(/>This browser</g)).toHaveLength(1);
+    expect(html.indexOf(">Firefox on Linux<")).toBeLessThan(html.indexOf(">Firefox on Windows<"));
   }, 60_000);
 });
