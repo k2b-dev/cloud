@@ -593,7 +593,11 @@ export function AssistantChatContextContent(
         />
       }
     >
-      {(onOpenView) => <AssistantChatSidebarTab state={state} runCount={state.snapshot()?.runCount} actions={actions(onOpenView())} />}
+      {(onOpenView) => {
+        // Built once: a row reads its action on click, where nothing owns what the parent's props would compute.
+        const shown = createMemo(() => actions(onOpenView()));
+        return <AssistantChatSidebarTab state={state} runCount={state.snapshot()?.runCount} actions={shown()} />;
+      }}
     </Show>
   );
 }

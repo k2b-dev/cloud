@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AiFileStat, AiRecording } from "@k2b/cloud/ai";
-import type { Page, Route } from "playwright";
+import type { Locator, Page, Route } from "playwright";
 import { settled } from "../../../../../../../packages/ui/test/browser";
 import { toneFixture } from "../../../../../../../packages/ui/test/tone-fixture";
 import { layoutProblems, ORIGIN, open, phone, type StoredDraft, shoot, until, wide } from "./AssistantV2.browser.test-fixture";
@@ -320,12 +320,16 @@ describe("What a person recorded in a chat", () => {
           [SPOKEN_BEFORE, "files/content?path=/dictations/Aufnahme.wav"],
         ] as const) {
           await row(name).locator(".k2b-detail-panel__action").click();
-          const player = page.locator("audio");
+          // In a narrow window the file opens as a tab behind the list.
+          await page.getByRole("tab", { name }).click();
+          const href = `/api/ai/conversations/${FIXTURE_OPEN_ID}/${address}`;
+          const addressOf = async (attribute: "src" | "href", of: Locator) => decodeURIComponent((await of.getAttribute(attribute))!);
+          const player = page.locator("audio:visible");
           await player.waitFor();
-          expect(decodeURIComponent((await player.getAttribute("src"))!)).toBe(`/api/ai/conversations/${FIXTURE_OPEN_ID}/${address}`);
-          await page.waitForFunction(() => (document.querySelector("audio")?.duration ?? 0) > 0);
-          const save = page.locator("a[download]", { has: page.locator(".ti-download") }).first();
-          expect(decodeURIComponent((await save.getAttribute("href"))!)).toBe(`/api/ai/conversations/${FIXTURE_OPEN_ID}/${address}`);
+          expect(await addressOf("src", player)).toBe(href);
+          await page.waitForFunction(() => [...document.querySelectorAll("audio")].some((audio) => audio.duration > 0));
+          const save = page.locator("a[download]:visible", { has: page.locator(".ti-download") });
+          expect(await addressOf("href", save)).toBe(href);
           expect(await save.getAttribute("download")).toBe("Aufnahme.wav");
           if (name === NOW_SPOKEN) await shoot(page, `${view.name}-voice-recording-player`);
           await reopenList();
@@ -335,7 +339,7 @@ describe("What a person recorded in a chat", () => {
         for (const name of [NOW_SPOKEN, SPOKEN_BEFORE]) {
           await row(name).hover();
           await page.getByRole("button", { name: `${name} löschen` }).click();
-          await page.getByRole("alertdialog").getByRole("button", { name: "Löschen", exact: true }).click();
+          await page.getByRole("dialog").getByRole("button", { name: "Löschen", exact: true }).click();
           await row(name).waitFor({ state: "detached" });
         }
         expect(server.asked.filter((request) => request.startsWith("DELETE"))).toEqual([
