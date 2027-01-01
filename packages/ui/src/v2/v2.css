@@ -5083,7 +5083,8 @@
 /* without a time the text takes the room beside it, to the row's end */
 .k2-ui .k2-row[data-action][data-deed-below][data-beside]:is([data-lines="2"], [data-lines="3"]):not([data-time]) > .k2-row-l1,
 .k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]) > .k2-row-l2,
-.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]):not([data-marks]) > :is(.k2-row-l2, .k2-row-l3) {
+.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]):not([data-marks]) > .k2-row-l2,
+.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]):not([data-marks]) > .k2-row-l3 {
   grid-column-end: -1;
 }
 .k2-ui .k2-row[data-action][data-deed-below][data-lines="2"][data-time]:not([data-marks]) > .k2-row-time {
