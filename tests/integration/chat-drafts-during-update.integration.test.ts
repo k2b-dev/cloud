@@ -7,7 +7,10 @@ import { decodeContainer } from "../../apps/cloud/services/core/src/jsonb-contai
 import { messageDraftsStep } from "../../apps/cloud/services/core/src/migrate/core/agent-changeover-message-drafts";
 import { prepareAgents } from "../../packages/cloud/src/ai/agents/agents.test-fixture";
 import { inBrowser } from "../../packages/cloud/src/ai/agents/chat-access.test-fixture";
+import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "../../packages/cloud/src/ai/limits";
+import { listDraftFiles, readDraftFile } from "../../packages/cloud/src/ai/message-draft-files";
 import { readMessageDraft, saveMessageDraft, takeMessageDraft } from "../../packages/cloud/src/ai/message-drafts";
+import { attach } from "../../packages/cloud/src/ai/message-drafts.test-fixture";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "../../packages/cloud/src/ai/model-fixture";
 import { aiRoutes } from "../../packages/cloud/src/ai/routes";
 import * as aiSettings from "../../packages/cloud/src/ai/settings";
@@ -182,6 +185,30 @@ suiteFor(
       await raise(before);
       await convert();
       expect(await content(before)).toEqual([text("before the conversion")]);
+    });
+    test(`${kind}: an upload beside the converted text outlasts what the older Core does, also when the chat needs room`, async () => {
+      const chat = await converted(text("draft"));
+      const plan = await attach(chat, anna, "plan.txt", "the plan");
+      await newer.write(chat, [text("draft"), plan]);
+      // The person took this one out again, so it is the one that may go.
+      const removed = await attach(chat, anna, "removed.txt", "no longer needed");
+      await newer.write(chat, [text("draft"), plan, removed]);
+      await newer.write(chat, [text("draft"), plan]);
+
+      await older.write(chat, [text("draft edited")]);
+      expect(await content(chat)).toEqual([text("draft edited"), plan]);
+      await older.send(chat);
+      expect(await content(chat)).toEqual([plan]);
+
+      // The chat is full to the last byte, and the next file is as large as the removed one.
+      const rest = AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT - plan.size - removed.size;
+      await sql`INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin)
+        VALUES (${chat}::uuid, '/large.bin', '', 'application/octet-stream', ${rest}, 'user')`;
+      const next = await attach(chat, anna, "next.txt", "x".repeat(removed.size));
+      const owner = { conversationId: chat, userId: anna };
+      expect((await listDraftFiles(owner)).map((file) => file.id)).toEqual([plan.id, next.id]);
+      expect(await content(chat)).toEqual([plan]);
+      expect(new TextDecoder().decode((await readDraftFile(owner, plan.id))?.bytes)).toBe("the plan");
     });
     test(`${kind}: only the whole old text goes, once, and never what the person made of it`, async () => {
       const twice = await converted(text("same"));
@@ -363,41 +390,78 @@ suiteFor(
     }, 120_000);
 
   // ---- a page that was open before the update
-  for (const kind of KINDS)
+  /** Calls the server as the page of this chat does. It answers with the status. */
+  const onPage = async (chat: string, use: (ask: (method: string, path: string, body: unknown) => Promise<number>) => Promise<void>) => {
+    const settings = spyOn(aiSettings, "readAiSettingsState").mockImplementation(async () =>
+      aiSettingsFixture({
+        profiles: [aiModelFixture({ id: "mock-update", modelId: "mock-update", providerId: "mock-update", model: "mock-update" })],
+        assignments: [aiAssignmentFixture("balanced", "mock-update")],
+      }),
+    );
+    try {
+      await sql`INSERT INTO ai.model_access_resources (model_id) VALUES ('mock-update') ON CONFLICT DO NOTHING`;
+      await sql`WITH entry AS (INSERT INTO auth.access (authenticated_only, permission) VALUES (true, 'read') RETURNING id)
+        INSERT INTO ai.model_access (model_id, access_id) SELECT 'mock-update', id FROM entry`;
+      const token = await createTestSession(anna);
+      const [{ short_id: shortId }] = await sql`SELECT short_id FROM ai.conversations WHERE id = ${chat}::uuid`;
+      await use(async (method, path, body) => {
+        const response = await aiRoutes.request(`/conversations/${shortId}${path}`, {
+          method,
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        return response.status;
+      });
+    } finally {
+      settings.mockRestore();
+    }
+  };
+  const sentMessages = async (chat: string) =>
+    (
+      await sql<{ words: string }[]>`SELECT message::text AS words FROM ai.messages
+        WHERE conversation_id = ${chat}::uuid AND role = 'user'`
+    ).map((row) => row.words);
+
+  for (const kind of KINDS) {
     test(`${kind}: a page that opened the chat before the update saves and sends with the version it knows`, async () => {
-      const settings = spyOn(aiSettings, "readAiSettingsState").mockImplementation(async () =>
-        aiSettingsFixture({
-          profiles: [aiModelFixture({ id: "mock-update", modelId: "mock-update", providerId: "mock-update", model: "mock-update" })],
-          assignments: [aiAssignmentFixture("balanced", "mock-update")],
-        }),
-      );
-      try {
-        await sql`INSERT INTO ai.model_access_resources (model_id) VALUES ('mock-update') ON CONFLICT DO NOTHING`;
-        await sql`WITH entry AS (INSERT INTO auth.access (authenticated_only, permission) VALUES (true, 'read') RETURNING id)
-          INSERT INTO ai.model_access (model_id, access_id) SELECT 'mock-update', id FROM entry`;
-        const token = await createTestSession(anna);
-        const chat = await addStored(storedAs(kind, [text("Quote for linen")]), 7);
-        const [{ short_id: shortId }] = await sql`SELECT short_id FROM ai.conversations WHERE id = ${chat}::uuid`;
-        const ask = async (method: string, path: string, body: unknown) =>
-          (
-            await aiRoutes.request(`/conversations/${shortId}${path}`, {
-              method,
-              headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-              body: JSON.stringify(body),
-            })
-          ).status;
+      const chat = await addStored(storedAs(kind, [text("Quote for linen")]), 7);
+      await onPage(chat, async (ask) => {
         const save = () => ask("PUT", "/draft", { expectedRevision: 7, content: [text("Quote for linen and wool")] });
         // Without the conversion, its version fits nothing.
         expect(await save()).toBe(409);
         await convert();
         expect(await save()).toBe(200);
         expect(await ask("POST", "/turns", { draftRevision: 8, clientToolIds: [] })).toBe(201);
-        expect(await newer.read(chat)).toMatchObject({ content: [], revision: 9 });
-        const sent = await sql`SELECT message::text AS words FROM ai.messages WHERE conversation_id = ${chat}::uuid AND role = 'user'`;
-        expect(sent).toHaveLength(1);
-        expect(sent[0].words).toContain("Quote for linen and wool");
-      } finally {
-        settings.mockRestore();
-      }
+      });
+      expect(await newer.read(chat)).toMatchObject({ content: [], revision: 9 });
+      const sent = await sentMessages(chat);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toContain("Quote for linen and wool");
     });
+
+    test(`${kind}: a converted draft is sent with exactly the file of the chat that it names`, async () => {
+      const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0xfe, 0x0a]);
+      const plan = { type: "file", path: "/plan.pdf", mediaType: "application/pdf", size: bytes.byteLength, version: 1 };
+      const chat = await addStored(storedAs(kind, [text("Please check"), plan]));
+      // The older Core put an upload into the chat at once. The second file is there too, and the draft does not name it.
+      for (const [path, stored] of [
+        [plan.path, bytes],
+        ["/other.pdf", new Uint8Array([1, 2, 3])],
+      ] as const)
+        await sql`INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, updated_at)
+          VALUES (${chat}::uuid, ${path}, ${stored}, 'application/pdf', ${stored.byteLength}, 'user', now())`;
+      await convert();
+      await onPage(chat, async (ask) => {
+        expect(await ask("POST", "/turns", { draftRevision: 3, clientToolIds: [] })).toBe(201);
+      });
+      expect(await content(chat)).toEqual([]);
+      const sent = await sentMessages(chat);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toContain("Please check");
+      expect([...sent[0]!.matchAll(/attachment path=\\"([^"\\]+)\\"/g)].map((match) => match[1])).toEqual([plan.path]);
+      const files = await sql<{ path: string; bytes: Uint8Array }[]>`SELECT file.path, file.bytes FROM ai.turn_files file
+        JOIN ai.turns turn ON turn.id = file.turn_id WHERE turn.conversation_id = ${chat}::uuid`;
+      expect(files.map((file) => ({ path: file.path, bytes: [...file.bytes] }))).toEqual([{ path: plan.path, bytes: [...bytes] }]);
+    });
+  }
 });

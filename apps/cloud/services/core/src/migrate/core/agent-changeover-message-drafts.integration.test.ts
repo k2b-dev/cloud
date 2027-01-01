@@ -188,16 +188,30 @@ databaseSuite()("the conversion gives the text of each chat to its person", () =
   test("an older Core that writes while the conversion runs waits, and its text arrives", async () => {
     const anna = await agents.addPerson();
     const chat = await addChat({ user: anna }, { content: text("old"), revision: 4 });
+    const writer = await sql.reserve();
     let write: Promise<unknown> | undefined;
-    await sql.begin(async (tx) => {
-      await messageDraftsStep.run(tx);
-      write = sql`UPDATE ai.conversations SET draft_content = ${JSON.stringify(text("during"))}::text::jsonb, draft_revision = 5,
-        draft_updated_at = now() WHERE id = ${chat}::uuid`.execute();
-      // The writer stands in the queue for the chat before this transaction ends.
-      while (!(await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).length)
-        await tx`SELECT pg_sleep(0.01)`;
-    });
-    await write;
+    try {
+      const [{ pid: writing }] = await writer`SELECT pg_backend_pid()::int AS pid`;
+      await sql.begin(async (tx) => {
+        await messageDraftsStep.run(tx);
+        const [{ pid: converting }] = await tx`SELECT pg_backend_pid()::int AS pid`;
+        write = writer`UPDATE ai.conversations SET draft_content = ${JSON.stringify(text("during"))}::text::jsonb, draft_revision = 5,
+          draft_updated_at = now() WHERE id = ${chat}::uuid`.execute();
+        // This writer waits for this conversion before its transaction ends.
+        const waits = async () =>
+          (await sql`SELECT ${converting}::int = ANY(pg_blocking_pids(${writing}::int)) AS waits`)[0].waits as boolean;
+        const deadline = performance.now() + 5_000;
+        while (!(await waits())) {
+          if (performance.now() >= deadline)
+            throw new Error("The write of the older Core did not wait for the conversion within 5 seconds");
+          await Bun.sleep(10);
+        }
+      });
+      await write;
+    } finally {
+      await Promise.allSettled([write]);
+      writer.release();
+    }
     expect(await drafts()).toEqual([expect.objectContaining({ chat, content: text("during"), revision: 5 })]);
   });
 
