@@ -311,8 +311,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // (`behavior/resting-mouse.ts`). Every `Menu` needs this. Measured 29.12.2026 on top of main 7d43b33dcc: 72 817
 // bytes, with it 73 650 (833 more). No reserve is left, as before.
 // A step in a popover glides by itself (#7405, `behavior/steps.ts`, which only the pickers load), and what holds the bottom
-// of a sheet, which every `Menu` has too, lets it. Measured 01.01.2027 on top of main ae4ae20d34: 73 633 bytes, with it
-// 73 660 (27 more, 17 of them from the room main had left). No reserve is left.
+// of a sheet, which every `Menu` has too, lets it, and a sheet that closes slides out to the end. Measured 01.01.2027 on
+// top of main c555ac1112: 73 633 bytes, with it 73 692 (59 more, 17 of them from the room main had left). No reserve is
+// left.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -358,7 +359,7 @@ const leanBudget =
   29 +
   122 +
   833 +
-  10;
+  42;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
