@@ -40,7 +40,8 @@ test("a map that never gets ready on a quick runner is left to the time limit, n
   expect(map).toHaveBeenCalled();
 
   const timeout = new Error("locator.waitFor: Timeout 30000ms exceeded.");
-  await expect(warmUp(measured(quickRunner), () => Promise.reject(timeout))).rejects.toBe(timeout);
+  const ended = await warmUp(measured(quickRunner), () => Promise.reject(timeout)).catch((error: unknown) => error);
+  expect(ended).toBe(timeout);
 });
 
 test("a scene that never ends gives no message and no map", async () => {
