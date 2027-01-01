@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import type { states } from "../../skills/k2b-ui/recipes/receipt-table";
-import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import { describeV2Page, measureV2Layout } from "./testing";
 
@@ -581,7 +581,7 @@ test(
           await goTo(page, { end: 1500 });
           const id = Object.keys((await seen(page)).rows).at(4)!;
           await open(page, id);
-          await viewport(page, 1440).hover();
+          await hoverInPlace(viewport(page, 1440));
           await page.mouse.wheel(0, by);
           await settled(page);
           const beside = await seen(page);
