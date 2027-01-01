@@ -1,9 +1,10 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { createAccess, updateAccess } from "@k2b/cloud/server";
+import { createAccess } from "@k2b/cloud/server";
 import { audit, logger, trace } from "@k2b/cloud/services";
 import {
   type ConversationRow,
   canHoldConversation,
+  changeLevel,
   conversationMemberAccess,
   conversationObject,
   holdsConversation,
@@ -109,9 +110,11 @@ export const reconcile = async (run: { signal: AbortSignal; heartbeat: () => unk
                 successor.principal_type === "user"
                   ? { type: "user" as const, userId: successor.id }
                   : { type: "service_account" as const, serviceAccountId: successor.id };
+              let returned: string[] = [];
               if (successor.access_id) {
-                const updated = await updateAccess({ id: successor.access_id, permission: "admin", object: conversationObject(row) }, db);
+                const updated = await changeLevel(db, row, successor.access_id, "admin");
                 if (!updated.ok) throw new Error(updated.error.message);
+                returned = updated.data;
               } else {
                 const access = await createAccess(
                   {
@@ -135,7 +138,7 @@ export const reconcile = async (run: { signal: AbortSignal; heartbeat: () => unk
                 row,
                 { accessSubject: subject },
                 { kind: "system", system: { code: "manager_assigned", params: { member: member! } } },
-                [successor.principal_type === "user" ? successor.id : `service_account:${successor.id}`],
+                [successor.principal_type === "user" ? successor.id : `service_account:${successor.id}`, ...returned],
               );
               await audit.record(
                 {

@@ -4,6 +4,7 @@ import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
   type Authorized,
+  accessAtRest,
   actorCredentialScopeCeiling,
   authorizedId,
   buildAccessPrincipalCondition,
@@ -21,6 +22,7 @@ import {
   type RequestActor,
   type RequestAuthority,
   type Result,
+  updateAccess,
 } from "@k2b/cloud/server";
 import { toPgTextArray } from "@k2b/cloud/services";
 import type { SQLQuery } from "bun";
@@ -383,11 +385,41 @@ export const memberServices = (conversationId: string | SQLQuery, db: typeof sql
  */
 export const canHoldConversation = (db: typeof sql = sql) => db`(u.id IS NOT NULL OR (sa.id IS NOT NULL AND ${organizationAccountSql()}))`;
 /**
- * The same while they can sign in: the number of managers, the refusal to lose the last one, and the choice of the next one.
- * Maintenance leaves a manager who cannot sign in just now in charge, because they can come back.
+ * The same without a person whose account has expired and without an account that is switched off: the number of managers,
+ * the refusal to lose the last one, and the choice of the next one. A person who is locked still counts. Maintenance asks
+ * only `canHoldConversation()`, so it replaces none of them.
  */
 export const holdsConversation = (db: typeof sql = sql) => db`(${canHoldConversation(db)}
   AND CASE WHEN u.id IS NOT NULL THEN u.account_expires IS NULL OR u.account_expires > now() ELSE sa.status = 'active' END)`;
+
+/**
+ * Changes the level of a member. Returns the accounts of people, as live updates name them, that pause or come back with it
+ * because their entry rests on this one. An account of an app gets at most Edit, like the account of another object.
+ */
+export const changeLevel = async (
+  db: typeof sql,
+  row: Pick<ConversationRow, "short_id">,
+  accessId: string,
+  permission: PermissionLevel,
+): Promise<Result<string[]>> => {
+  if (permission === "admin") {
+    const [ofApp] = await db`SELECT 1 FROM auth.access a JOIN auth.service_accounts sa ON sa.id = a.service_account_id
+      WHERE a.id = ${accessId}::uuid AND sa.owned_by_type = 'cloud.app' AND sa.managed_by_app IS NULL`;
+    if (ofApp)
+      return fail({
+        code: "ACCOUNT_MANAGES_ONLY_ITS_OBJECT",
+        status: 403,
+        message: "This account belongs to an object, so it can manage only this object. Everywhere else it can edit at most.",
+      });
+  }
+  const resting = () => db<{ id: string; at_rest: boolean }[]>`SELECT a.service_account_id AS id, ${accessAtRest()} AS at_rest
+    FROM auth.access a WHERE a.basis_id = ${accessId}::uuid`;
+  const before = new Map((await resting()).map((account) => [account.id, account.at_rest]));
+  const updated = await updateAccess({ id: accessId, permission, object: conversationObject(row) }, db);
+  if (!updated.ok) return updated;
+  const after = before.size ? await resting() : [];
+  return ok(after.filter((account) => before.get(account.id) !== account.at_rest).map((account) => `service_account:${account.id}`));
+};
 
 export const repairMemberCount = async (conversationId: string, db: typeof sql) => {
   const [row] = await db<{ member_count: number }[]>`

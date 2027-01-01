@@ -1063,7 +1063,7 @@ settings, hours, shift templates, and page sections, listing a venue's API
 keys, and managing access in Pulse and Venue need an `admin` grant and a token
 with the `admin` scope. New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
-In Chat it reads and writes in the chats of which it is a member; see
+In Chat it reads the chats of which it is a member. To write there it needs **Edit**; see
 [Service accounts in ordinary chats](/en/docs/operations/chat-system-chats#service-accounts-in-ordinary-chats).
 An API key at a resource keeps its binding to that resource. In Notebooks, Mail and
 Chat it also reaches the notebooks, mailboxes and chats that were shared with its

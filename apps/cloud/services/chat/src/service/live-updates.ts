@@ -1,5 +1,3 @@
-import { ownAccountOfPersonSql } from "@k2b/cloud/server";
-import { toPgUuidArray } from "@k2b/cloud/services";
 import type { sql } from "bun";
 import type { z } from "zod";
 import { type ChatContext, type ConversationRow, personalChannelKey } from "./access";
@@ -7,20 +5,6 @@ import type { ChatLiveEventSchema, MessageSchema } from "./contracts";
 import { chatLive } from "./live";
 
 type Update = { key: string; data: z.infer<typeof ChatLiveEventSchema>; access?: true };
-
-/**
- * Everyone whose access a change reaches. A person's own accounts in the chat count only while that person manages it, so
- * they pause and come back together with the person.
- */
-export const withOwnAccounts = async (db: typeof sql, conversationId: string, affected: readonly string[]): Promise<readonly string[]> => {
-  const people = affected.filter((id) => !id.startsWith("service_account:"));
-  if (!people.length) return affected;
-  const accounts = await db<{ id: string }[]>`SELECT DISTINCT sa.id FROM chat.conversation_access ca
-    JOIN auth.access a ON a.id = ca.access_id JOIN auth.service_accounts sa ON sa.id = a.service_account_id
-    WHERE ca.conversation_id = ${conversationId}::uuid AND ca.role = 'member'
-      AND ${ownAccountOfPersonSql()} AND sa.owned_by_user_id = ANY(${toPgUuidArray(people)}::uuid[])`;
-  return [...new Set([...affected, ...accounts.map((account) => `service_account:${account.id}`)])];
-};
 
 /** Message and sidebar updates precede each affected person's membership hint. */
 export const chatLiveUpdates = (
@@ -65,7 +49,7 @@ export const publishMembership = async (db: typeof sql, conversation: Conversati
   if (!head) throw new Error("Chat membership has no conversation");
   const data = { type: "membership" as const, conversationId: conversation.short_id };
   for (const key of [`c:${conversation.short_id}`, `l:${conversation.short_id}`]) await chatLive.publish(db, { key, data, access: true });
-  for (const id of await withOwnAccounts(db, conversation.id, affected))
+  for (const id of affected)
     await chatLive.publish(db, { key: `p:${id}`, data: { type: "membership", conversationId: conversation.short_id } });
 };
 

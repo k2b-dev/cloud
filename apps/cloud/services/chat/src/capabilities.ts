@@ -271,7 +271,7 @@ export const chatCapabilities = defineCapabilities({
         const result = await messages.send({
           ...bound,
           replayHash: new Bun.CryptoHasher("sha256").update(input.body).digest("hex"),
-          formerClientIds: keys.formerClientIds,
+          receiptClientIds: keys.receiptClientIds,
           input: { body: input.body, clientId: keys.clientId },
         });
         if (!result.ok) {

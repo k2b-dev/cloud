@@ -154,7 +154,7 @@ export const postDiscussion = async (
   const sent = normalize(
     await messages.send({
       ...bound,
-      formerClientIds: keys.formerClientIds,
+      receiptClientIds: keys.receiptClientIds,
       replayHash: new Bun.CryptoHasher("sha256")
         // Quotes are part of the request, so a retry with other quotes is a conflict, not the same post.
         .update(
@@ -190,7 +190,7 @@ export const changeDiscussionMessage = async (
       ...access.data.context,
       conversationId: access.data.message.conversationId,
       messageId: input.id,
-      formerClientIds: keys.formerClientIds,
+      receiptClientIds: keys.receiptClientIds,
       input: { clientId: keys.clientId, revision: input.revision, ...(operation === "edit" ? { body: input.body } : {}) },
     }),
   );

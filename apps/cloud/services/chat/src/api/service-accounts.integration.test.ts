@@ -20,6 +20,7 @@ import { reconcile } from "../service/maintenance";
 import { mentions } from "../service/mentions";
 import { messages } from "../service/messages";
 import { readState } from "../service/read-state";
+import { requestClientIds } from "../service/request-keys";
 import { search, searchConversations } from "../service/search";
 import { shared as sharedItems } from "../service/shared";
 import { messageFixtures, type Person } from "./messages.test-fixture";
@@ -347,7 +348,7 @@ suite("service accounts in Chat", () => {
     test("a program with all rights of a person is that person, and its sign-in lowers the level", async () => {
       const anna = await f.person("Anna");
       const ben = await f.person("Ben");
-      const chat = await f.fixture(anna, [{ person: ben, permission: "read" }]);
+      const chat = await f.fixture(anna, [{ person: ben, permission: "write" }]);
       const account = await program(anna);
       const full = { headers: await token(account, ["openid", "read", "write", "admin"]) };
       const editing = { headers: await token(account) };
@@ -355,6 +356,7 @@ suite("service accounts in Chat", () => {
       const message = await say(anna, chat, "Read me");
       expect((await f.request(reading.headers, `/${chat.shortId}/messages`)).status).toBe(200);
       expect((await f.request(reading.headers, `/${chat.shortId}/messages`, "POST", { clientId: "reading", body: "No" })).status).toBe(403);
+      const fromBen = await say(ben, chat, "For Anna");
       // "read write" is not enough to manage, so it removes nobody.
       const benEntry = chat.entries.get(ben.id);
       expect((await f.request(editing.headers, `/${chat.shortId}/members/${benEntry}`, "DELETE")).status).toBe(403);
@@ -364,9 +366,41 @@ suite("service accounts in Chat", () => {
       const written = await say(full, chat, "By the program");
       expect(written.author).toEqual({ type: "user", id: anna.id, name: "Anna" });
       await say(anna, chat, "By Anna");
-      const seenByProgram = ConversationSchema.parse(await (await f.request(full.headers, `/${chat.shortId}`)).json());
-      expect(seenByProgram.unread).toBe(0);
+      const unread = async (by: Pick<Person, "headers">) =>
+        ConversationSchema.parse(await (await f.request(by.headers, `/${chat.shortId}`)).json()).unread;
+      const another = { headers: await token(await program(anna)) };
+      for (const by of [anna, full, another]) expect(await unread(by)).toBe(1);
+      expect((await f.request(full.headers, `/${chat.shortId}/read`, "POST", { seq: fromBen.seq })).status).toBe(200);
+      for (const by of [anna, full, another]) expect(await unread(by)).toBe(0);
       expect(message.author.id).toBe(anna.id);
+    });
+
+    test("a closed chat answers 404, and a sign-in that only reads gets 403 for a message before that", async () => {
+      const anna = await f.person("Anna");
+      const ben = await f.person("Ben");
+      const closed = await f.fixture(ben);
+      const message = await say(ben, closed, "Closed");
+      const post = chatCapabilities.actions["message.post"];
+      for (const account of [await organization(), await ofObject("inventory", "item", "made-up")]) {
+        const writing = { headers: await token(account) };
+        const reading = { headers: await token(account, ["openid", "read"]) };
+        const body = { clientId: "closed", body: "No" };
+        const edit = { clientId: "closed-edit", revision: 0, body: "No" };
+        for (const by of [writing, reading]) expect((await f.request(by.headers, `/${closed.shortId}/messages`)).status).toBe(404);
+        expect((await f.request(writing.headers, `/${closed.shortId}/messages`, "POST", body)).status).toBe(404);
+        for (const conversation of [closed.shortId, "nochat"])
+          expect((await f.request(reading.headers, `/${conversation}/messages`, "POST", body)).status).toBe(403);
+        expect((await f.request(writing.headers, `/${closed.shortId}/messages/${message.id}`, "PATCH", edit)).status).toBe(404);
+        expect((await f.request(reading.headers, `/${closed.shortId}/messages/${message.id}`, "PATCH", edit)).status).toBe(403);
+      }
+      const account = await program(anna);
+      const statusOf = async (scopes: string[], conversation: string) => {
+        const result = await post.run({ conversation, body: "No" }, capability(await contextOf(account, anna, scopes), "closed"));
+        return result.ok ? 200 : result.error.status;
+      };
+      expect(await statusOf(["read", "write"], closed.shortId)).toBe(404);
+      expect(await statusOf(["read"], closed.shortId)).toBe(403);
+      expect(await statusOf(["read"], "nochat")).toBe(403);
     });
 
     test("an account of a person or an object starts no chat", async () => {
@@ -424,6 +458,10 @@ suite("service accounts in Chat", () => {
       const entry = await entryOf(ben, chat, hers);
       expect(entry).toMatchObject({ displayName: hers.name, permission: "write" });
       expect(entry.atRest).toBeUndefined();
+      // Everyone who manages the chat sees it in the list, so asking for it again changes and says nothing new.
+      const again = await add(ben, chat, hers);
+      expect(again.status).toBe(200);
+      expect(await again.json()).toEqual({ added: 0 });
       // At most Edit, whoever asks.
       expect((await f.request(anna.headers, `/${chat.shortId}/members/${entry.accessId}`, "PATCH", { permission: "admin" })).status).toBe(
         400,
@@ -485,6 +523,61 @@ suite("service accounts in Chat", () => {
       expect([200, 403, 409]).toContain(added.status);
       expect([200, 409]).toContain(lowered.status);
       if (lowered.status === 200) expect((await live(chat, await contextOf(hers))).delivers).toBeFalse();
+    });
+  });
+
+  describe("an account of an app gets at most Edit, with the answer for the account of another object", () => {
+    const sorts = async () => [
+      await ofObject("inventory", "cloud.app", `inventory-${crypto.randomUUID()}`),
+      await ofObject("inventory", "item", crypto.randomUUID()),
+    ];
+    const raise = async (by: Person, chat: Chat, account: Account) => {
+      const { accessId, permission } = await entryOf(by, chat, account);
+      expect(permission).toBe("write");
+      const response = await f.request(by.headers, `/${chat.shortId}/members/${accessId}`, "PATCH", { permission: "admin" });
+      expect((await entryOf(by, chat, account)).permission).toBe("write");
+      return { status: response.status, body: await response.json() };
+    };
+    const sameRefusal = async (by: Person, chat: Chat, accounts: Account[]) => {
+      const [app, object] = [await raise(by, chat, accounts[0]!), await raise(by, chat, accounts[1]!)];
+      expect(object).toMatchObject({ status: 403, body: { code: "ACCOUNT_MANAGES_ONLY_ITS_OBJECT" } });
+      expect(app).toEqual(object);
+      expect((await members(by, chat)).managers).toBe(1);
+    };
+
+    test("when a chat starts with it", async () => {
+      const anna = await f.person("Anna");
+      const accounts = await sorts();
+      const response = await f.request(anna.headers, "", "POST", {
+        name: "With programs",
+        members: accounts.map((account) => ({ type: "service_account", serviceAccountId: account.id })),
+      });
+      expect(response.status).toBe(201);
+      const { conversation } = (await response.json()) as { conversation: { id: string } };
+      f.trackChat(conversation.id);
+      await sameRefusal(anna, { id: "", shortId: conversation.id }, accounts);
+    });
+
+    test("when somebody adds it", async () => {
+      const anna = await f.person("Anna");
+      const chat = await f.fixture(anna);
+      const accounts = await sorts();
+      expect((await add(anna, chat, ...accounts)).status).toBe(200);
+      await sameRefusal(anna, chat, accounts);
+    });
+
+    test("when its level changes, or somebody leaves the chat to it", async () => {
+      const anna = await f.person("Anna");
+      const chat = await f.fixture(anna);
+      const accounts = await sorts();
+      expect((await add(anna, chat, ...accounts)).status).toBe(200);
+      for (const account of accounts) {
+        const { accessId } = await entryOf(anna, chat, account);
+        for (const permission of ["read", "write"])
+          expect((await f.request(anna.headers, `/${chat.shortId}/members/${accessId}`, "PATCH", { permission })).status).toBe(200);
+        expect((await f.request(anna.headers, `/${chat.shortId}/leave`, "POST", { successor: accessId })).status).toBe(409);
+      }
+      await sameRefusal(anna, chat, accounts);
     });
   });
 
@@ -554,6 +647,64 @@ suite("service accounts in Chat", () => {
         VALUES (${chat.id}::uuid, ${made.data.id}::uuid, 'member', 'user', ${author.id}::uuid)`;
       return made.data.id;
     };
+
+    test("its connection hears of a change at its owner only when the account pauses or comes back", async () => {
+      const { anna, ben, chat, hers, change } = await paused();
+      /** How many events the account gets when its owner has these levels one after the other. */
+      const told = async (...levels: Level[]) => {
+        const counts: number[] = [];
+        for (const level of levels) {
+          const before = await hints(hers);
+          expect((await change(level)).status).toBe(200);
+          counts.push((await hints(hers)) - before);
+        }
+        return counts;
+      };
+      const delivers = async () => (await live(chat, await contextOf(hers))).delivers;
+      expect(await told("write", "read", "admin")).toEqual([1, 0, 1]);
+      // Anna now manages through a group as well, but the account still rests on her own entry.
+      const groupEntry = await enterGroup(chat, await f.group([anna]), ben);
+      expect(await told("write", "read", "admin")).toEqual([1, 0, 1]);
+      // Added again while only the group manages, it rests on the entry of the group, and her own entry changes nothing.
+      expect(await told("write")).toEqual([1]);
+      expect((await add(anna, chat, hers)).status).toBe(200);
+      expect(await told("admin", "write", "read", "admin")).toEqual([0, 0, 0, 0]);
+      expect(await delivers()).toBeTrue();
+      const before = await hints(hers);
+      expect((await f.request(ben.headers, `/${chat.shortId}/members/${groupEntry}`, "DELETE")).status).toBe(200);
+      expect(await hints(hers)).toBe(before + 1);
+      expect(await delivers()).toBeFalse();
+    });
+
+    test("its connection hears nothing of its own level while it pauses", async () => {
+      const { ben, chat, hers, change } = await paused();
+      const { accessId } = await entryOf(ben, chat, hers);
+      const level = (permission: Level) => f.request(ben.headers, `/${chat.shortId}/members/${accessId}`, "PATCH", { permission });
+      const active = await hints(hers);
+      expect((await level("read")).status).toBe(200);
+      expect(await hints(hers)).toBe(active + 1);
+      expect((await change("write")).status).toBe(200);
+      const quiet = await hints(hers);
+      expect((await level("write")).status).toBe(200);
+      expect(await hints(hers)).toBe(quiet);
+    });
+
+    test("comes back when somebody leaves the chat to its owner, or maintenance does", async () => {
+      for (const way of ["leaves", "maintenance"]) {
+        const { anna, ben, chat, hers, change } = await paused();
+        expect((await change("write")).status).toBe(200);
+        const quiet = await hints(hers);
+        if (way === "leaves") {
+          const successor = chat.entries.get(anna.id);
+          expect((await f.request(ben.headers, `/${chat.shortId}/leave`, "POST", { successor })).status).toBe(200);
+        } else {
+          await sql`DELETE FROM auth.access WHERE id = ${chat.entries.get(ben.id)!}::uuid`;
+          await reconcile({ signal: new AbortController().signal, heartbeat: () => {} });
+        }
+        expect((await entryOf(anna, chat, hers)).atRest, way).toBeUndefined();
+        expect(await hints(hers), way).toBe(quiet + 1);
+      }
+    });
 
     test("its owner wakes it in another way by adding it again; nobody else can", async () => {
       const { anna, ben, chat, hers, headers, change } = await paused();
@@ -726,6 +877,75 @@ suite("service accounts in Chat", () => {
         await send(await contextOf(hers), chat, "browser-first"),
       ]);
       expect(ids.size).toBe(3);
+      // A `clientId` over HTTP and an idempotency key are two ways of sending, so the same value makes two messages.
+      const overHttp = await say(anna, chat, "Once", { clientId: "both-ways" });
+      expect(await send(anna.context, chat, "both-ways")).not.toBe(overHttp.id);
+    });
+
+    /** Two programs of Anna that each used the same key for a request of their own before the update. */
+    const twoPrograms = async () => {
+      const anna = await f.person("Anna");
+      const chat = await f.fixture(anna);
+      const accounts = [await program(anna), await program(anna)];
+      return {
+        anna,
+        chat,
+        programs: await Promise.all(accounts.map(async (account) => ({ account, context: await contextOf(account, anna) }))),
+      };
+    };
+
+    test("each program finds its own message from before the update first", async () => {
+      const { anna, chat, programs } = await twoPrograms();
+      for (const [key, bodies] of [
+        ["same-words", ["Once", "Once"]],
+        ["other-words", ["First", "Second"]],
+      ] as const) {
+        const before: string[] = [];
+        for (const [index, { account }] of programs.entries()) {
+          const message = await say(anna, chat, bodies[index]!, { clientId: hash([account.id, "message.post", key]) });
+          await sql`UPDATE chat.messages SET client_input_hash = ${new Bun.CryptoHasher("sha256").update(bodies[index]!).digest("hex")}
+            WHERE short_id = ${message.id}`;
+          before.push(message.id);
+        }
+        for (const [index, { context }] of programs.entries()) {
+          const repeated = await post.run({ conversation: chat.shortId, body: bodies[index]! }, capability(context, key));
+          expect(repeated, `${key} ${index}`).toMatchObject({ ok: true, data: { data: { id: before[index]! } } });
+        }
+      }
+    });
+
+    test("each program finds its own edit and its own deletion from before the update first", async () => {
+      const { anna, chat, programs } = await twoPrograms();
+      const parts = (operation: string) => (sender: { type: string; id: string }, key: string) => [sender, operation, key];
+      const inputOf = (context: ChatRequestContext, messageId: string) => ({
+        ...context,
+        conversationId: chat.shortId,
+        permissions: conversationPermissions(context),
+        messageId,
+      });
+      const oldKey = (account: Account, operation: string) => parts(operation)({ type: "service_account", id: account.id }, "same");
+      const edited = await say(anna, chat, "Zero");
+      const deleted = [await say(anna, chat, "Away"), await say(anna, chat, "Away too")];
+      const bodies = ["One", "Two"];
+      for (const [index, { account, context }] of programs.entries()) {
+        const edit = { clientId: hash(oldKey(account, "message.edit")), revision: index, body: bodies[index]! };
+        expect((await messages.edit({ ...inputOf(context, edited.id), input: edit })).ok).toBeTrue();
+        const removal = { clientId: hash(oldKey(account, "message.delete")), revision: 0 };
+        expect((await messages.delete({ ...inputOf(context, deleted[index]!.id), input: removal })).ok).toBeTrue();
+      }
+      for (const [index, { context }] of programs.entries()) {
+        const editKeys = (await requestClientIds(capability(context, "same"), parts("message.edit")))!;
+        const edit = { clientId: editKeys.clientId, revision: index, body: bodies[index]! };
+        expect(await messages.edit({ ...inputOf(context, edited.id), ...editKeys, input: edit }), `edit ${index}`).toMatchObject({
+          ok: true,
+        });
+        const deleteKeys = (await requestClientIds(capability(context, "same"), parts("message.delete")))!;
+        const removal = { clientId: deleteKeys.clientId, revision: 0 };
+        expect(
+          await messages.delete({ ...inputOf(context, deleted[index]!.id), ...deleteKeys, input: removal }),
+          `deletion ${index}`,
+        ).toMatchObject({ ok: true });
+      }
     });
 
     test("finds the key that a program had before the update", async () => {
@@ -751,7 +971,7 @@ suite("service accounts in Chat", () => {
       expect(edited.ok).toBeTrue();
       const repeated = await messages.edit({
         ...input,
-        formerClientIds: [oldKey],
+        receiptClientIds: [newKey, oldKey],
         input: { clientId: newKey, revision: 0, body: "Changed" },
       });
       expect(repeated).toMatchObject({ ok: true, data: { contentRevision: 1 } });

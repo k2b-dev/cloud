@@ -15,7 +15,6 @@ import {
   renewAccess,
   resolveDisplayNames,
   signInAccountOfAppSql,
-  updateAccess,
 } from "@k2b/cloud/server";
 import { audit, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { crypto } from "@k2b/stdlib";
@@ -31,6 +30,7 @@ import {
   type ConversationContext,
   type ConversationRow,
   capPermission,
+  changeLevel,
   coMemberIds,
   conversationAccess,
   conversationMemberAccess,
@@ -796,10 +796,12 @@ type MemberRow = {
   active: boolean;
   /** Can hold the conversation as a manager. */
   holds: boolean;
+  /** The account of a person that is paused now. */
+  at_rest: boolean;
 };
 const directEntries = (db: typeof sql, conversationId: string) => db<MemberRow[]>`
   SELECT ca.access_id, CASE WHEN a.user_id IS NOT NULL THEN 'user' ELSE 'service_account' END AS principal_type,
-    COALESCE(a.user_id, a.service_account_id) AS principal_id, a.permission, ca.added_at, ${holdsConversation(db)} AS holds,
+    COALESCE(a.user_id, a.service_account_id) AS principal_id, a.permission, ca.added_at, ${holdsConversation(db)} AS holds, ${accessAtRest()} AS at_rest,
     CASE WHEN a.user_id IS NOT NULL THEN u.account_expires IS NULL OR u.account_expires > now() ELSE sa.status = 'active' END AS active
   FROM chat.conversation_access ca JOIN auth.access a ON a.id = ca.access_id
   LEFT JOIN auth.users u ON u.id = a.user_id LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
@@ -1057,7 +1059,7 @@ const updateMember = async (input: ConversationContext & { accessId: string; inp
     const guarded = guardManagers(before, after, input);
     if (!guarded.ok) return guarded;
     if (member.permission !== parsed.data.permission) {
-      value(await updateAccess({ id: input.accessId, permission: parsed.data.permission, object: conversationObject(allowed.data) }, db));
+      const changed = value(await changeLevel(db, allowed.data, input.accessId, parsed.data.permission));
       const [snapshot] = await personSnapshots(db, [member.principal_id], member.principal_type);
       await appendMessage(
         db,
@@ -1070,7 +1072,7 @@ const updateMember = async (input: ConversationContext & { accessId: string; inp
             params: { member: snapshot!, permission: parsed.data.permission },
           },
         },
-        [affectedKey(member)],
+        [...(member.at_rest ? [] : [affectedKey(member)]), ...changed],
       );
     }
     await record(db, input, allowed.data.short_id, "chat.member.update", { permission: parsed.data.permission });
@@ -1188,12 +1190,11 @@ const leave = async (input: ConversationContext & { input: unknown }) => {
     const after = others.map((row) => (needsSuccessor && row.access_id === successor ? { ...row, permission: "admin" as const } : row));
     const guarded = guardManagers(before, after, input);
     if (!guarded.ok) return guarded;
-    if (needsSuccessor && successor)
-      value(await updateAccess({ id: successor, permission: "admin", object: conversationObject(allowed.data) }, db));
+    const returned = needsSuccessor && successor ? value(await changeLevel(db, allowed.data, successor, "admin")) : [];
     const successorMember = needsSuccessor ? others.find((row) => row.access_id === successor) : undefined;
     const [snapshot] = successorMember ? await personSnapshots(db, [successorMember.principal_id], successorMember.principal_type) : [];
     const { keptThroughGroup, affected: ended } = await deleteDirect(db, allowed.data, own);
-    const affected = [...ended, ...(successorMember ? [affectedKey(successorMember)] : [])];
+    const affected = [...ended, ...(successorMember ? [affectedKey(successorMember)] : []), ...returned];
     const [channel] = await db<
       { exists: boolean }[]
     >`SELECT EXISTS(SELECT 1 FROM chat.conversation_access WHERE conversation_id = ${allowed.data.id}::uuid AND role = 'discoverable') AS exists`;

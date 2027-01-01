@@ -127,9 +127,9 @@ Mention targets use principal UUIDs and need only be active eligible people or
 service accounts. They need no Chat grant or previous resource read. Candidates
 are previous conversation authors, excluding the caller. A person's own service
 account is suggested only to its owner. Other people can mention it only where it
-wrote before, and the same holds for the account of an object. The account of a Code
-and the account with which an app signs in are never targets. Mentioning someone
-does not grant access: the feed, count, message reads, and content-bearing live
+wrote before. The same holds for the account of an object, except in its own chat.
+The account of a Code and the account with which an app signs in are never targets.
+Mentioning someone does not grant access: the feed, count, message reads, and content-bearing live
 events still use that reader's own container and item authority. The personal
 `for-you` live hint carries no content or resource identity.
 
@@ -344,26 +344,31 @@ retry path.
 
 A service account reads, writes and gets live updates in a chat as its entry in the
 list of members says. An account of the organization can also come in through a
-group, as a member or as part of the audience of a channel. A key with scopes can
-only lower the level. If a service account may not read a chat, the chat answers
-`404` and appears in no list, search or unread number.
+group that is a member. A key with scopes can only lower the level.
+
+If a service account may not read a chat, the chat answers `404` and appears in no
+list, search or unread number. The scopes of a key are checked first: if a key that
+only reads sends a message, the answer is `403`, whether the chat exists or not.
 
 | Service account | Who can add it | Highest level |
 | --- | --- | --- |
 | Of the organization | Whoever manages the chat | **Manage** |
-| Of an object, such as another chat or a Space, and of Code | Whoever manages the chat | **Edit** |
+| Of an object, such as another chat or a Space, of an app, and of Code | Whoever manages the chat | **Edit**. The account of this chat itself: **Manage** |
 | Of a person, with rights of its own | Only its owner, while they manage the chat | **Edit** |
 | Of a person, with all their rights | Nobody. It is that person in every chat | None of its own |
 | With which an app signs in | Nobody | None |
 
 A guest adds no service account, not even their own. If anyone else who manages the chat
 may not add an account, the answer is `400`, the same as for an ID that does not
-exist. A chat is started by a person, or by an account with all their rights.
+exist. An account that is a member already and not paused stays as it is, whoever adds
+it: the answer is `200` with `added: 0`. A chat is started by a person, or by an
+account with all their rights.
 
 Only people and accounts of the organization count as managers. So the last person
 who manages a chat cannot leave it to another sort of account.
 
-An account with rights of its own works only while its owner manages the chat:
+Only the account of a person with rights of its own depends on somebody. It works
+only while this person, its owner, manages the chat:
 
 - If the owner loses **Manage** or leaves the group through which they manage the
   chat, the account pauses. The list of members shows it with `atRest: true`. It keeps
@@ -377,9 +382,10 @@ An account with rights of its own works only while its owner manages the chat:
   leave, the account is no longer a member.
 
 What a person reads, pins, mutes or sends through an account with all their rights is
-theirs, in the browser too. If the same request arrives through both, such as after a
-lost answer, the message appears once. Every other account has its own marks and
-settings.
+theirs, in the browser too. If one of them repeats a request of the other, such as
+after a lost answer, the message appears once. For that, both send it in the same way:
+over HTTP with the same `clientId`, or through the same action with the same
+idempotency key. Every other account has its own marks and settings.
 
 A deleted service account stays the author of its messages, with the last name that
 Cloud kept. The accounts of a deleted person appear as **Former account**.

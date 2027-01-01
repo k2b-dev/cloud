@@ -31,7 +31,7 @@ const label = (person: Person, locale?: string) =>
 /**
  * Who can be mentioned at all, before anyone asks whether they read the chat. Accounts of the organization carry the mark of
  * an agent. In a system chat the owning app decides who reads, so an account of a person or an object is named only to
- * whoever knows it already: its owner, or everyone once it wrote there.
+ * whoever knows it already: its owner, or everyone once it wrote there or if it belongs to this chat.
  *
  * `offered` lists suggestions, and an account of a person is suggested to nobody but its owner.
  */

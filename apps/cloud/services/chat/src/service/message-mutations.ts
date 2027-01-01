@@ -20,7 +20,7 @@ import { type MessageRow, messageViews } from "./message-store";
 import { canReadThread } from "./thread-access";
 import { checkWriteRate, type RateLimited } from "./write-rate";
 
-type Input = ConversationContext & { messageId: string; input: unknown; formerClientIds?: readonly string[] };
+type Input = ConversationContext & { messageId: string; input: unknown; receiptClientIds?: readonly string[] };
 
 type QuotingRow = { id: string; quotes: MessageQuote[] };
 /**
@@ -65,6 +65,7 @@ export const mutateMessage =
     const limited = await checkWriteRate({ ...input, conversationId: admission.data.id });
     const self = subjectPrincipal(input.accessSubject);
     const data = parsed.data;
+    const receipts = toPgTextArray([...(input.receiptClientIds ?? [data.clientId])]);
     const body = "body" in data && typeof data.body === "string" ? data.body : null;
     const hash = body === null ? null : new Bun.CryptoHasher("sha256").update(body).digest("hex");
     const result = await sql.begin(async (db): Promise<Result<z.infer<typeof MessageViewSchema>> | RateLimited> => {
@@ -80,7 +81,7 @@ export const mutateMessage =
       const [receipt] = await db<{ message_id: string; operation: string; revision: string | bigint; body_hash: string | null }[]>`
       SELECT message_id, operation, revision, body_hash FROM chat.message_mutations WHERE conversation_id = ${current.data.id}::uuid
       AND principal_type = ${self.type} AND principal_id = ${self.id}::uuid
-      AND client_id = ANY(${toPgTextArray([data.clientId, ...(input.formerClientIds ?? [])])}::text[]) ORDER BY client_id = ${data.clientId} DESC LIMIT 1`;
+      AND client_id = ANY(${receipts}::text[]) ORDER BY array_position(${receipts}::text[], client_id) LIMIT 1`;
       if (receipt) {
         if (
           receipt.message_id !== row.id ||

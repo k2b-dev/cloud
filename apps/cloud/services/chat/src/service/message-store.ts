@@ -10,7 +10,7 @@ import { messageAttachments } from "./attachment-store";
 import { type Mention, type MessageQuote, type MessageSchema, type SystemMessage, SystemMessageSchema } from "./contracts";
 import { formerAccounts } from "./former-accounts";
 import { chatLive } from "./live";
-import { chatLiveUpdates, publishNotificationPreferences, withOwnAccounts } from "./live-updates";
+import { chatLiveUpdates, publishNotificationPreferences } from "./live-updates";
 import { mentionViews, publishForYou, storeMentions } from "./mention-store";
 import { extractMessageLinks } from "./message-links";
 import { reactionGroups } from "./reaction-store";
@@ -266,7 +266,7 @@ export const appendMessage = async (
     conversation.short_id,
     projected,
     message.kind === "text" && message.body !== "" ? messagePreview(message.body) : null,
-    await withOwnAccounts(db, conversation.id, affected),
+    affected,
   ))
     await chatLive.publish(
       db,
