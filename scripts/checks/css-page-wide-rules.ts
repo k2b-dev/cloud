@@ -9,7 +9,7 @@ import type { Finding, Rule } from "./rule";
  * shapes make a small change style far more than its own place (#6986); each was measured with one rule at a time:
  *
  * - No name before `+` or `~`, and none on the styled part: `> * + *`, `h2 + *`, `> :not([hidden]) ~ :not([hidden])`,
- *   `* + .a *`. It joins one set for the whole page. In every list whose own rows have a `+` rule, an element that comes
+ *   `* + .a *`, `h2 + .a span`. A tag is no name. It joins one set for the whole page. In every list whose own rows have a `+` rule, an element that comes
  *   or goes then styles the whole list again, with everything inside it. One such rule is enough, so removing one of two
  *   changes nothing.
  * - No name after `+` or `~`: `.a + *`, `.a + :not(.b)`, `.a ~ :not([data-b])`, `.a + div`. The browser tries such a
@@ -73,6 +73,12 @@ const KNOWN: Known[] = [
       "packages/ui/src/v2/time-calendar/time-calendar.css:.k2-ui .k2-tcal-more > span + span, .k2-ui .k2-tcal-number > span + span",
       "packages/ui/src/v2/time-calendar/time-calendar.css:.k2-ui .k2-tcal-more > span + span, .k2-ui .k2-tcal-number > span + span",
       "packages/ui/src/v2/v2.css:.k2-ui .k2-lightbox-notice > span + span",
+    ],
+  },
+  {
+    reason: "The icon in the box of a checkbox, found by its tag after an input that has no class.",
+    rules: [
+      'packages/ui/src/styles/index.css:.k2b-ui .k2b-check > input:checked + .k2b-check__control > i, .k2b-ui .k2b-check[data-indeterminate="true"] .k2b-check__control > i',
     ],
   },
   {
@@ -165,9 +171,9 @@ const refuses = (selector: string, around?: Around): boolean =>
       const known = (index === parts.length - 1 && around?.known === true) || isKnown(compound);
       if (/[+~]/.test(combinator)) {
         const before = parts[index - 1]?.compound;
-        // With no name before it, the part after it, the last part here and the styled part each need at least a tag.
-        const anything = [compound, parts.at(-1)!.compound, styled].some(isAnything);
-        if ((!known && !byAnchor) || (before !== undefined && !hasName(before) && anything)) return true;
+        // With no name before it, the styled part carries one itself, and so does the last part here. A tag is no name.
+        const named = hasName(styled) && (around?.known === true || hasName(parts.at(-1)!.compound));
+        if ((!known && !byAnchor) || (before !== undefined && !hasName(before) && (!named || isAnything(compound)))) return true;
       }
       if (!hasName(compound) && parts.slice(0, index).some((part) => /\[class(?:[~*^$|]?=|\])/.test(part.compound))) return true;
       // `:nth-child(… of …)` and `:has()` ask other elements than the part they stand on.
@@ -206,7 +212,7 @@ const pageStylesheets = (root: string): string[] => {
 };
 
 const CHEAPER =
-  'Put the space on the parent (`gap`), or ask the child for its own place: `> :not(:first-child)`, and `:not(:nth-child(1 of :not([hidden])))` when hidden children must not count. With `+` or `~`, name a class on the part after it (`.a + .b`), or its parent: `.list > .a + :where(.list > *)`. Write `.a *` instead of `[class~="a"] *`.';
+  'Put the space on the parent (`gap`), or ask the child for its own place: `> :not(:first-child)`, and `:not(:nth-child(1 of :not([hidden])))` when hidden children must not count. With `+` or `~`, name a class on the part after it (`.a + .b`), or its parent: `.list > .a + :where(.list > *)`. With no name before `+` or `~`, give the part before the sign or the styled part a name: `.b + .a span` or `h2 + .a .b`, not `h2 + .a span`. Write `.a *` instead of `[class~="a"] *`.';
 
 export const pageWideRules = (known: Known[]): Rule => ({
   name: "css-page-wide-rules",
