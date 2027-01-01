@@ -18,7 +18,7 @@ export const objectHome = (props: {
   levels: readonly Level[];
   readonly t: ServiceAccountWords;
   readonly locale: string;
-  /** Runs after a request that can change which accounts there are and what they may do. */
+  /** Runs after a request that creates or deletes an account, or changes its name or its level. */
   onChange?: () => void;
   accessNote?: (access: { accountId: string | null; level: Level }) => string | undefined;
 }): AccountHome => {

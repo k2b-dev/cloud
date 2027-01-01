@@ -236,7 +236,7 @@ export function ItemAccounts(props: { item: { id: string; level: "read" | "write
 | --- | --- | --- |
 | `type` | Yes | The full type with the ID of your application |
 | `id` | Yes | The ID of the object |
-| `onChange()` | No | Runs after somebody created, changed or deleted an account here. Use it if your page also shows the access of the accounts in another place, and load that place again. It also runs after a request that failed or got no answer, because the change may have happened. A new or deleted key does not run it |
+| `onChange()` | No | Runs after somebody created or deleted an account here, or changed its name or its level. Use it if your page also shows the access of the accounts in another place, and load that place again. It also runs after a request that failed or got no answer, because the change may have happened. A new picture and a new or deleted key do not run it |
 | `accessNote({ accountId, level })` | No | Returns what a level covers at one account, or `undefined`. Use it if the same level can cover more or less in your application, as in Mail with "Assigned conversations only". Write a short phrase in the language of the person. It stands beside the level in the list, and below the chosen level in the dialog. `accountId` is `null` for a new account |
 
 The section finds the routes and the levels itself. It loads the list in the browser,

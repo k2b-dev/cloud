@@ -182,12 +182,15 @@ export const mailSettingsMessages = i18n.define({
       automaticReplyAccessUpdated: "Automatic reply access updated",
       deleteMailboxTitle: ({ address }: { address: string }) => `Delete mailbox ${address}?`,
       deleteMailboxLead:
-        "The mailbox is paused and hidden. An administrator can restore it; only its service accounts and its Code do not come back.",
+        "The mailbox is paused and hidden. An administrator can restore it. Its service accounts and its Code do not come back.",
       deleteCascadeMail: ({ mails, folders }: { mails: string; folders: string }) =>
         `${mails} mails in ${folders} folders and all drafts stay retained for restoring, out of reach until then`,
       deleteCascadeMailUnknown: ({ folders }: { folders: string }) =>
         `The mails in ${folders} folders and all drafts stay retained for restoring, out of reach until then`,
-      deleteCascadeAccess: ({ entries }: { entries: string }) => `${entries} people and groups lose access until the mailbox is restored`,
+      deleteCascadeAccess: ({ count, entries }: { count: number; entries: string }) =>
+        count === 1
+          ? "1 person or group loses access until the mailbox is restored"
+          : `${entries} people and groups lose access until the mailbox is restored`,
       deleteCascadeServiceAccounts:
         "Permanently deletes the service accounts of this mailbox with their API keys, if it has any. Restoring the mailbox does not bring them back.",
       deleteCascadeCode: ({ detail }: { detail: string }) => `Permanently deletes this mailbox's Code (${detail}). This cannot be undone.`,
@@ -257,7 +260,6 @@ export const mailSettingsMessages = i18n.define({
       serviceAccounts: "Service accounts",
       accessWholeMailbox: "Whole mailbox",
       accessAssignedOnly: "Assigned conversations only",
-      accessManageCoversMailbox: "The whole mailbox. Until now, it was assigned conversations only.",
       accessNotReadAgain: "Your change may be saved, but the access could not be loaded again. The lists here can be out of date.",
       automaticReplies: "Automatic replies",
       automaticRepliesDescription: "Choose who may manage absences and acknowledgements.",
@@ -279,7 +281,7 @@ export const mailSettingsMessages = i18n.define({
       dangerZone: "Danger zone",
       dangerZoneDescription: "Remove this mailbox from normal use.",
       deleteMailboxGroupDescription:
-        "Pause and hide the mailbox. Its service accounts and its Code are permanently deleted; provider mail and other Cloud data remain available for restoration under Mailboxes → … → Deleted mailboxes.",
+        "Pause and hide the mailbox. Its service accounts and its Code are permanently deleted and do not come back. Mail at the provider stays. Restore the mailbox under Mailboxes → … → Deleted mailboxes.",
       sent: "Sent",
       drafts: "Drafts",
       archive: "Archive",
@@ -1092,13 +1094,15 @@ export const mailSettingsMessages = i18n.define({
       automaticReplyAccessUpdated: "Zugriff auf automatische Antworten aktualisiert",
       deleteMailboxTitle: ({ address }: { address: string }) => `Postfach ${address} löschen?`,
       deleteMailboxLead:
-        "Das Postfach wird pausiert und ausgeblendet. Ein Admin kann es wiederherstellen, nur seine Dienstkonten und sein Code kommen nicht zurück.",
+        "Das Postfach wird pausiert und ausgeblendet. Ein Admin kann es wiederherstellen. Seine Dienstkonten und sein Code kommen nicht zurück.",
       deleteCascadeMail: ({ mails, folders }: { mails: string; folders: string }) =>
         `${mails} Mails in ${folders} Ordnern und alle Entwürfe bleiben zum Wiederherstellen erhalten, bis dahin unerreichbar`,
       deleteCascadeMailUnknown: ({ folders }: { folders: string }) =>
         `Die Mails in ${folders} Ordnern und alle Entwürfe bleiben zum Wiederherstellen erhalten, bis dahin unerreichbar`,
-      deleteCascadeAccess: ({ entries }: { entries: string }) =>
-        `${entries} Personen und Gruppen verlieren den Zugang, bis das Postfach wiederhergestellt ist`,
+      deleteCascadeAccess: ({ count, entries }: { count: number; entries: string }) =>
+        count === 1
+          ? "1 Person oder Gruppe verliert den Zugang, bis das Postfach wiederhergestellt ist"
+          : `${entries} Personen und Gruppen verlieren den Zugang, bis das Postfach wiederhergestellt ist`,
       deleteCascadeServiceAccounts:
         "Löscht die Dienstkonten dieses Postfachs mit ihren API-Schlüsseln endgültig, falls es welche gibt. Beim Wiederherstellen kommen sie nicht zurück.",
       deleteCascadeCode: ({ detail }: { detail: string }) =>
@@ -1171,7 +1175,6 @@ export const mailSettingsMessages = i18n.define({
       serviceAccounts: "Dienstkonten",
       accessWholeMailbox: "Ganzes Postfach",
       accessAssignedOnly: "Nur zugewiesene Unterhaltungen",
-      accessManageCoversMailbox: "Das ganze Postfach. Bisher waren es nur zugewiesene Unterhaltungen.",
       accessNotReadAgain:
         "Deine Änderung ist vielleicht gespeichert, aber der Zugriff konnte nicht neu geladen werden. Die Listen hier können veraltet sein.",
       automaticReplies: "Automatische Antworten",
@@ -1194,7 +1197,7 @@ export const mailSettingsMessages = i18n.define({
       dangerZone: "Gefahrenbereich",
       dangerZoneDescription: "Dieses Postfach aus der normalen Verwendung entfernen.",
       deleteMailboxGroupDescription:
-        "Pausiert das Postfach und blendet es aus. Seine Dienstkonten und sein Code werden dauerhaft gelöscht. E-Mails beim Anbieter und andere Cloud-Daten bleiben zur Wiederherstellung unter „Postfächer“ → „…“ → „Gelöschte Postfächer“ erhalten.",
+        "Pausiert das Postfach und blendet es aus. Seine Dienstkonten und sein Code werden dauerhaft gelöscht und kommen nicht zurück. E-Mails beim Anbieter bleiben erhalten. Das Postfach lässt sich unter „Postfächer“ → „…“ → „Gelöschte Postfächer“ wiederherstellen.",
       sent: "Gesendet",
       drafts: "Entwürfe",
       archive: "Archiv",

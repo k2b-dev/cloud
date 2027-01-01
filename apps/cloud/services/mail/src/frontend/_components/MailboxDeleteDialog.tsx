@@ -70,7 +70,7 @@ export function MailboxDeleteDialog(props: MailboxDeleteDialogProps) {
         </li>
         <li class="flex items-start gap-3">
           <i class="ti ti-users mt-0.5 text-(--k2b-text-muted)" aria-hidden="true" />
-          <span>{t().deleteCascadeAccess({ entries: number(props.peopleAndGroups) })}</span>
+          <span>{t().deleteCascadeAccess({ count: props.peopleAndGroups, entries: number(props.peopleAndGroups) })}</span>
         </li>
         <li class="flex items-start gap-3 font-medium" data-cascade="service-accounts">
           <i class="ti ti-robot mt-0.5 text-(--k2b-danger-600)" aria-hidden="true" />

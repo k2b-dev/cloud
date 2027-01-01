@@ -24,6 +24,7 @@ describe.skipIf(isServer)("Delete a mailbox", () => {
     remove: () => Promise<MailboxDeleteOutcome>,
     code: { exists: boolean; automations: number; access: { title: string; count: number }[] } | null,
     locale = "de",
+    peopleAndGroups = 5,
   ) => {
     const dom = createDomTestHarness();
     const { MailboxDeleteDialog, LocaleProvider } = modules!;
@@ -37,7 +38,7 @@ describe.skipIf(isServer)("Delete a mailbox", () => {
               address: "info@example.test",
               mails: 4812,
               folders: 6,
-              peopleAndGroups: 5,
+              peopleAndGroups,
               code,
               remove,
               close: (deleted: boolean) => closed.push(deleted),
@@ -72,6 +73,18 @@ describe.skipIf(isServer)("Delete a mailbox", () => {
     expect(view.submit().disabled).toBe(true);
     view.type(" Info@Example.test ");
     expect(view.submit().disabled).toBe(false);
+  });
+
+  test("names one person or group in the singular, in both languages", () => {
+    for (const [locale, line] of [
+      ["en", "1 person or group loses access until"],
+      ["de", "1 Person oder Gruppe verliert den Zugang, bis"],
+    ] as const) {
+      const view = mount(async () => "deleted", null, locale, 1);
+      expect(view.text()).toContain(line);
+      cleanup?.();
+      cleanup = undefined;
+    }
   });
 
   test("says in both languages that the service accounts end and do not come back", () => {

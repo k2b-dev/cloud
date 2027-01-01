@@ -255,7 +255,7 @@ cld mail configure --mailbox <mailbox-id> --sync disabled
 cld mail configure --mailbox <mailbox-id> --sync enabled
 ```
 
-Mailbox deletion is reversible, except for the service accounts and the Code of the mailbox. It retains the Cloud mirror and never deletes provider mail. The service accounts of the mailbox end with their API keys, and `mailbox restore` does not bring them back. Create new ones after the restore. Other people, groups, and service accounts have their access again. A restored mailbox remains paused until an admin verifies diagnostics and explicitly enables synchronization again.
+A deleted mailbox can be restored. Its service accounts and its Code do not come back. Deletion retains the Cloud mirror and never deletes provider mail. The service accounts of the mailbox end with their API keys, so create new ones after the restore. The entries of people, groups, and service accounts from elsewhere are back after the restore. An entry that was paused stays paused. A restored mailbox remains paused until an admin verifies diagnostics and explicitly enables synchronization again.
 
 ```bash
 cld mail delete <mailbox-id> --yes
@@ -344,6 +344,10 @@ cld service-accounts rm mail.mailbox <mailbox-id> <account-id> --yes
 They need `admin` on the whole mailbox and a sign-in with the scope `admin`. The
 levels are `read`, `write` and `admin`. `ls` also lists the account of the
 mailbox's Code, which cannot be changed there.
+
+The exception is a person's own API key without scopes. It can run `ls`, change a
+name or a level with `set`, and create an account without a key with `add --no-key`.
+It cannot create, replace or delete a key, and it cannot delete an account.
 
 A new account gets the scope `mailbox`. Limit it with
 `cld mail access set <mailbox-id> --service-account <account-id> --permission write --scope assigned`.

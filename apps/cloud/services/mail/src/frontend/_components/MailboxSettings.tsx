@@ -1,5 +1,5 @@
 import { AccessEditor, ServiceAccounts } from "@k2b/cloud/access/v2";
-import type { PermissionLevel } from "@k2b/cloud/contracts";
+import type { AccessEntry, PermissionLevel } from "@k2b/cloud/contracts";
 import type { DateContext } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
@@ -18,7 +18,7 @@ import {
   Text,
   useLocale,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { ConfigurableFolderRole, FolderDisplay, Mailbox, SenderIdentity } from "../../contracts";
 import type { MailboxSettingsContext } from "../../settings-context";
@@ -294,74 +294,102 @@ export default function MailboxSettings(
   // "Access" and "Service accounts" show the same entries, and a visited tab stays open behind the other one.
   const [accessRead, setAccessRead] = createSignal<"ready" | "reading" | "failed">("ready");
   let accessReads = 0;
+  const showAccess = (accessEntries: AccessEntry[]) => {
+    props.onContextChange((context) => (context.admin ? { ...context, admin: { ...context.admin, accessEntries } } : context));
+    setAccessRead("ready");
+  };
   const readAccessAgain = async () => {
     const mine = ++accessReads;
     setAccessRead("reading");
+    // The overview lists the same entries and reads them for itself.
+    void overview?.refresh();
     try {
       const accessEntries = await loadAccessEntries(accessDialog.signal);
-      if (mine !== accessReads || accessDialog.signal.aborted) return;
-      props.onContextChange((context) => (context.admin ? { ...context, admin: { ...context.admin, accessEntries } } : context));
-      setAccessRead("ready");
+      if (mine === accessReads && !accessDialog.signal.aborted) showAccess(accessEntries);
     } catch {
       if (mine === accessReads && !accessDialog.signal.aborted) setAccessRead("failed");
     }
   };
   const [accessSaved, setAccessSaved] = createSignal(1);
-  const access = () => (
-    <AccessEditor
-      settings={settings}
-      target={{ type: "mail.mailbox", id: mailboxId }}
-      resourceName={props.context.mailbox.name}
-      loadEntries={loadAccessEntries}
-      initialEntries={admin().accessEntries}
-      afterSave={async () => {
-        setAccessSaved((count) => count + 1);
-        await readAccessAgain();
-      }}
-      allowAuthenticated={false}
-      allowedLevels={mailboxAccessLevels(locale())}
-      grantAccess={async (principal, permission, _display, scope) => {
-        const response = await apiClient.mailboxes[":mailboxId"].access.$post(
-          {
-            param: { mailboxId },
-            json: { principal, permission, scope: mailboxAccessScope(scope) },
-          },
-          { init: { signal: accessDialog.signal } },
-        );
-        if (!response.ok) throw new Error(await readApiError(response, messages().failedGrantAccess));
-        props.onWorkspaceChange();
-        return response.json();
-      }}
-      updateAccess={async (accessId, permission, scope) => {
-        const response = await apiClient.mailboxes[":mailboxId"].access[":accessId"].$patch(
-          {
-            param: { mailboxId, accessId },
-            json: { permission, scope: mailboxAccessScope(scope) },
-          },
-          { init: { signal: accessDialog.signal } },
-        );
-        if (!response.ok) throw new Error(await readApiError(response, messages().failedUpdateAccess));
-        props.onWorkspaceChange();
-      }}
-      revokeAccess={async (accessId) => {
-        const response = await apiClient.mailboxes[":mailboxId"].access[":accessId"].$delete(
-          { param: { mailboxId, accessId } },
-          { init: { signal: accessDialog.signal } },
-        );
-        if (!response.ok) throw new Error(await readApiError(response, messages().failedRevokeAccess));
-        props.onWorkspaceChange();
-      }}
-    />
-  );
-  /** Whether a level means the whole mailbox. "Access" can limit an account to the conversations assigned to it. */
+  /**
+   * "Access" takes new entries only while nothing is open there. What was read meanwhile is handed over again each time
+   * the open changes differ, so discarding shows what is stored now. Nothing is handed over until the entries are read.
+   */
+  const createStoredAccess = () => {
+    // Untracked: the tab must not start over, and lose what is open, when new entries arrive.
+    const entries = untrack(() => admin().accessEntries);
+    const openChanges = createMemo(() => settings.changes().join("\n"));
+    return createMemo<AccessEntry[]>((shown) => {
+      openChanges();
+      return accessRead() === "ready" ? [...admin().accessEntries] : shown;
+    }, entries);
+  };
+  const access = () => {
+    const storedAccess = createStoredAccess();
+    return (
+      <AccessEditor
+        settings={settings}
+        target={{ type: "mail.mailbox", id: mailboxId }}
+        resourceName={props.context.mailbox.name}
+        loadEntries={async (signal) => {
+          const entries = await loadAccessEntries(signal);
+          // Newer than every reading before it, also when the save stops here because somebody else changed the access.
+          if (!signal.aborted) {
+            accessReads++;
+            showAccess(entries);
+          }
+          return entries;
+        }}
+        initialEntries={storedAccess()}
+        afterSave={async () => {
+          setAccessSaved((count) => count + 1);
+          await readAccessAgain();
+        }}
+        allowAuthenticated={false}
+        allowedLevels={mailboxAccessLevels(locale())}
+        grantAccess={async (principal, permission, _display, scope) => {
+          const response = await apiClient.mailboxes[":mailboxId"].access.$post(
+            {
+              param: { mailboxId },
+              json: { principal, permission, scope: mailboxAccessScope(scope) },
+            },
+            { init: { signal: accessDialog.signal } },
+          );
+          if (!response.ok) throw new Error(await readApiError(response, messages().failedGrantAccess));
+          props.onWorkspaceChange();
+          return response.json();
+        }}
+        updateAccess={async (accessId, permission, scope) => {
+          const response = await apiClient.mailboxes[":mailboxId"].access[":accessId"].$patch(
+            {
+              param: { mailboxId, accessId },
+              json: { permission, scope: mailboxAccessScope(scope) },
+            },
+            { init: { signal: accessDialog.signal } },
+          );
+          if (!response.ok) throw new Error(await readApiError(response, messages().failedUpdateAccess));
+          props.onWorkspaceChange();
+        }}
+        revokeAccess={async (accessId) => {
+          const response = await apiClient.mailboxes[":mailboxId"].access[":accessId"].$delete(
+            { param: { mailboxId, accessId } },
+            { init: { signal: accessDialog.signal } },
+          );
+          if (!response.ok) throw new Error(await readApiError(response, messages().failedRevokeAccess));
+          props.onWorkspaceChange();
+        }}
+      />
+    );
+  };
+  /** How far a level reaches. "Access" can limit View and Edit to assigned conversations; Manage is always the whole mailbox. */
   const serviceAccountNote = ({ accountId, level }: { accountId: string | null; level: PermissionLevel }) => {
+    if (level === "admin") return messages().accessWholeMailbox;
+    // Entries from before a change say nothing about a limit that it set or ended.
+    if (accessRead() !== "ready") return undefined;
     const entry = admin().accessEntries.find(
       ({ principal }) => principal.type === "service_account" && principal.serviceAccountId === accountId,
     );
-    if (entry?.scope !== "assigned") return messages().accessWholeMailbox;
-    // A change can just have ended the limit, so an entry from before says nothing about it.
-    if (accessRead() !== "ready") return undefined;
-    return level === "admin" ? messages().accessManageCoversMailbox : messages().accessAssignedOnly;
+    return entry?.scope === "assigned" ? messages().accessAssignedOnly : messages().accessWholeMailbox;
   };
   const serviceAccounts = () => (
     <Show when={accessSaved()} keyed>
@@ -559,11 +587,14 @@ export default function MailboxSettings(
   const dates = () => props.dateConfig ?? { locale: locale() };
   let overview = props.overview;
   const details = () => {
-    overview ??= createMailboxOverview({
-      mailboxId,
-      folderCount: props.folderCount ?? props.context.admin?.folders.length,
-      identities: props.context.compose?.identities ?? props.identities,
-    });
+    // Untracked: a changed context would build the tab again and end the query that `overview` still names.
+    overview ??= untrack(() =>
+      createMailboxOverview({
+        mailboxId,
+        folderCount: props.folderCount ?? props.context.admin?.folders.length,
+        identities: props.context.compose?.identities ?? props.identities,
+      }),
+    );
     return <MailboxOverview mailbox={props.context.mailbox} canAdmin={canAdmin()} dateConfig={dates()} details={overview} />;
   };
   return (

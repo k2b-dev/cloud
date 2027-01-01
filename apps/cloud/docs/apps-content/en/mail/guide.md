@@ -251,8 +251,12 @@ mailbox. It keeps working when the person who created it leaves.
    works.
 3. Copy the API key and store it in the program. Mail shows the key only once.
 
+You can also create an account without a key and add the key later. Until then no
+program can sign in with the account.
+
 The list shows each account with its level, the end of its key, and its last use. If
-the mailbox has Code, its account is in the same list, and you can only read it there.
+the mailbox has Code, its account is in the same list. It has no key, and you can only
+read it there.
 
 A new account reaches the whole mailbox. To limit it, open **Access** and choose
 **View assigned only** or **Edit assigned only**. The list then says **Assigned
@@ -541,8 +545,8 @@ deleted and will not return with the mailbox.** Effects in other apps remain.
 
 **The mailbox's service accounts are also deleted, and their API keys stop working at
 once.** Restoring the mailbox does not bring them back, so create new ones and give the
-programs their new keys. People, groups, and service accounts from elsewhere get their
-access back with the mailbox.
+programs their new keys. The entries of people, groups, and service accounts from
+elsewhere are back with the mailbox. An entry that was paused stays paused.
 
 Open the mailbox overview's **… → Deleted mailboxes** and choose **Restore**.
 Restoration leaves synchronization paused. Check the connection and mailbox

@@ -247,7 +247,7 @@ export const mailMailboxViewMessages = i18n.define({
           "size:message": "Nachrichtengröße",
           "size:attachment": "Größe des Anhangs",
           work_status: "Bearbeitungsstatus",
-          assignee: "Zuständige Person",
+          assignee: "Zuständig",
           snoozed: "Später",
           unread: "Ungelesen",
           flagged: "Markiert",

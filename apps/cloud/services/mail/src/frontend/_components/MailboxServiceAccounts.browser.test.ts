@@ -125,6 +125,8 @@ class Mailbox {
   ];
   /** Answers the next readings of the access with a failure. */
   accessFails = false;
+  /** Stores the next change of the access and fails every reading after it. */
+  accessFailsAfterChange = false;
   requests: string[] = [];
   constructor(readonly permission: Level = "admin") {}
 
@@ -203,6 +205,7 @@ class Mailbox {
       changed.permission = body.permission;
       if (body.scope === "assigned") Object.assign(changed, { scope: "assigned" });
       else Reflect.deleteProperty(changed, "scope");
+      this.accessFails ||= this.accessFailsAfterChange;
       return json(changed);
     }
     if (pathname.endsWith("/folders") || pathname.endsWith("/sender-identities")) return json([]);
@@ -307,6 +310,14 @@ const choose = async (page: Page, name: string, level: string) => {
   return account;
 };
 
+/** The button with the level of one entry under "Access". */
+const levelButton = (page: Page, name: string, level: RegExp) =>
+  settings(page).locator(".k2-row:visible").filter({ hasText: name }).getByRole("button", { name: level });
+const setLevel = async (page: Page, name: string, level: RegExp) => {
+  await levelButton(page, name, /^(View|Edit|Manage)/).click();
+  await page.getByRole("menuitemradio", { name: level }).click();
+};
+
 const looks: Required<Look>[] = [
   { width: 1440, locale: "en" },
   { width: 1440, locale: "de" },
@@ -353,13 +364,7 @@ describe("the service accounts of a mailbox", () => {
       await account.getByRole("radio", { name: german ? "Verwalten" : "Manage" }).check();
       await settled(page);
       if (look.width === 1440) expect(await account.evaluate((dialog) => dialog.getBoundingClientRect().top)).toBe(place.top);
-      await account
-        .getByText(
-          german
-            ? "Das ganze Postfach. Bisher waren es nur zugewiesene Unterhaltungen."
-            : "The whole mailbox. Until now, it was assigned conversations only.",
-        )
-        .waitFor();
+      await account.getByText(german ? "Ganzes Postfach" : "Whole mailbox", { exact: true }).waitFor();
       await clean(page);
       await picture(page, `manage-${look.locale}-${look.width}`);
     });
@@ -388,7 +393,7 @@ describe("the service accounts of a mailbox", () => {
         .getByText(german ? "Beim Wiederherstellen kommen sie nicht zurück." : "Restoring the mailbox does not bring them back.")
         .waitFor();
       // One person; the four service accounts are not counted as people.
-      await page.getByText(german ? "1 Personen und Gruppen" : "1 people and groups").waitFor();
+      await page.getByText(german ? "1 Person oder Gruppe verliert den Zugang" : "1 person or group loses access").waitFor();
       await picture(page, `delete-${look.locale}-${look.width}`);
     });
   });
@@ -418,7 +423,7 @@ describe("the service accounts of a mailbox", () => {
 
       await openTab(page, words.en.accounts);
       const manage = await choose(page, REPORT, "Manage");
-      await manage.getByText("The whole mailbox. Until now, it was assigned conversations only.").waitFor();
+      await manage.getByText("Whole mailbox", { exact: true }).waitFor();
       await manage.getByRole("button", { name: "Save", exact: true }).click();
       expect(await line(page, REPORT, "Whole mailbox")).toContain("Can manage · Whole mailbox");
 
@@ -484,7 +489,9 @@ describe("the service accounts of a mailbox", () => {
       mailbox.accessFails = true;
       const manage = await choose(page, REPORT, "Manage");
       await manage.getByRole("button", { name: "Save", exact: true }).click();
-      expect(await line(page, REPORT, "Can manage")).not.toContain("Assigned conversations only");
+      expect(await line(page, REPORT, "Can manage")).toContain("Can manage · Whole mailbox");
+      // What the other accounts reach is not known now, so nothing is said about it.
+      expect(await line(page, FORM, "Can edit")).not.toContain("Whole mailbox");
       const again = settings(page).getByRole("button", { name: "Retry" });
       await again.waitFor();
       await settings(page).getByText("The lists here can be out of date.", { exact: false }).waitFor();
@@ -495,8 +502,88 @@ describe("the service accounts of a mailbox", () => {
       await openTab(page, words.en.accounts);
       mailbox.accessFails = false;
       await again.click();
-      expect(await line(page, REPORT, "Whole mailbox")).toContain("Can manage · Whole mailbox");
+      expect(await line(page, FORM, "Whole mailbox")).toContain("Can edit · Whole mailbox");
       await again.waitFor({ state: "detached" });
+    });
+  });
+
+  test("a new limit is never shown as the whole mailbox, also when the access cannot be read after it", async () => {
+    const mailbox = new Mailbox();
+    mailbox.accessFailsAfterChange = true;
+    await withSettings(mailbox, {}, async (page) => {
+      await openTab(page, words.en.accounts);
+      await line(page, FORM, "Whole mailbox");
+      await openTab(page, words.en.access);
+      await setLevel(page, FORM, /^Edit assigned/);
+      await settings(page).getByRole("button", { name: "Save", exact: true }).click();
+      await settings(page).getByRole("button", { name: "Retry" }).waitFor();
+      expect(mailbox.entries.find(({ displayName }) => displayName === FORM)).toMatchObject({ scope: "assigned" });
+
+      await openTab(page, words.en.accounts);
+      expect(await line(page, FORM, "Can edit")).not.toContain("Whole mailbox");
+      const manage = await choose(page, FORM, "Manage");
+      await manage.getByText("Whole mailbox", { exact: true }).waitFor();
+    });
+  });
+
+  test("the overview follows a change in the access and a deleted account", async () => {
+    await withSettings(new Mailbox(), {}, async (page) => {
+      await openTab(page, "Mailbox");
+      await line(page, FORM, "Edit");
+      await line(page, REPORT, "View");
+
+      await openTab(page, words.en.access);
+      await setLevel(page, FORM, /^View(?! assigned)/);
+      await settings(page).getByRole("button", { name: "Save", exact: true }).click();
+      await settings(page).getByRole("button", { name: "Save", exact: true }).waitFor({ state: "detached" });
+      await openTab(page, "Mailbox");
+      await line(page, FORM, "View");
+
+      await openTab(page, words.en.accounts);
+      await settings(page).getByRole("button", { name: REPORT }).first().click();
+      await page
+        .getByRole("dialog", { name: "Service account", exact: true })
+        .getByRole("button", { name: "Delete service account" })
+        .click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: /Delete/ })
+        .click();
+      await settings(page).getByRole("button", { name: REPORT }).waitFor({ state: "detached" });
+      await openTab(page, "Mailbox");
+      await line(page, FORM, "View");
+      await settings(page).locator(".k2-row:visible").filter({ hasText: REPORT }).waitFor({ state: "detached" });
+    });
+  });
+
+  test("discarding in the access shows what was stored meanwhile, here and by somebody else", async () => {
+    const mailbox = new Mailbox();
+    const importer = "Night import";
+    await withSettings(mailbox, {}, async (page) => {
+      const discard = settings(page).getByRole("button", { name: "Discard", exact: true });
+      await openTab(page, words.en.access);
+      await setLevel(page, importer, /^View(?! assigned)/);
+
+      await openTab(page, words.en.accounts);
+      const view = await choose(page, FORM, "View");
+      await view.getByRole("button", { name: "Save", exact: true }).click();
+      await line(page, FORM, "Can view · Whole mailbox");
+
+      await openTab(page, words.en.access);
+      await discard.click();
+      await discard.waitFor({ state: "detached" });
+      await levelButton(page, FORM, /^View/).waitFor();
+      await levelButton(page, importer, /^Edit/).waitFor();
+
+      // Somebody else changes the access while a change is open here: saving stops, and discarding shows the new state.
+      await setLevel(page, importer, /^View(?! assigned)/);
+      for (const entry of mailbox.entries) if (entry.displayName === FORM) entry.permission = "admin";
+      await settings(page).getByRole("button", { name: "Save", exact: true }).click();
+      await settings(page).getByRole("alert").waitFor();
+      await discard.click();
+      await levelButton(page, FORM, /^Manage/).waitFor();
+      await levelButton(page, importer, /^Edit/).waitFor();
+      expect(mailbox.requests.filter((request) => request.startsWith("PATCH") && request.includes("/access/"))).toEqual([]);
     });
   });
 });

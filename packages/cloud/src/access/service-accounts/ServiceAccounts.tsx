@@ -20,8 +20,9 @@ export type ServiceAccountsProps = {
   /** The ID of the object. */
   id: string;
   /**
-   * Runs after somebody created, changed or deleted an account here, for a page that also shows the access of the accounts
-   * somewhere else. It also runs after a request without an answer, because the change may have happened.
+   * Runs after somebody created or deleted an account here, or changed its name or its level, for a page that also shows
+   * the access of the accounts somewhere else. It also runs after a request without an answer, because the change may have
+   * happened. A new picture or key does not run it.
    */
   onChange?: () => void;
   /**
