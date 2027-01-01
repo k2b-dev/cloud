@@ -27,7 +27,8 @@ text reaches the others when the person sends it.
 
 Core owns the Assistant dictation API and worker. These conversation endpoints answer only the
 person themselves, in a browser session or in the Cloud app, as the draft does. An API key, `cld`,
-or an agent gets `403` with the code `draft_only_in_person`:
+or an agent gets `403`. The code is `draft_only_in_person`, unless an earlier check refuses a write
+with a code of its own:
 
 | Endpoint suffix below `/api/ai/conversations/:conversationId` | Operation |
 | --- | --- |
@@ -45,7 +46,9 @@ The sound is stored once, with the dictation, and is no file of the chat. Listin
 chat, the agent, and a copy of the chat leave it out. It counts toward the
 [storage limit of the chat](/en/docs/ai/chat-runtime-and-streaming#the-files-of-a-draft). It stays
 after the message was sent and after the person discarded the text, until the person deletes it. It
-also ends with the chat and with the person.
+also ends with the chat and with the person. When the person deletes a sound whose text is not there
+yet, Core keeps the bytes until the text is made or discarded, and they count toward the limit until
+then.
 
 On the computer, the person finds their recordings in the files of the chat under **Voice recordings**,
 where they can listen to them, save them, and delete them. To show them in an application of your
@@ -55,7 +58,8 @@ download, and delete.
 
 A recording from before this rule is still a file of the chat. Its metadata has
 `dictationRecordedAt`, and renames and copies keep it. Everybody who reads the files of the chat
-gets it, until somebody deletes it.
+gets it, until somebody deletes it. While its text is not there yet, Core also holds a working copy
+of the sound. So it counts twice toward the limit until the text is made or discarded.
 
 The operation ID is bound to user, chat, bytes, and options. Repeating it with different input
 returns a conflict; repeating identical input returns the same dictation even
@@ -63,8 +67,10 @@ if the configured default model changed. Each person can have one pending dictat
 chat. It does not block the input of anybody else. Results use public short IDs; operation IDs are client correlation.
 
 The worker uses the pinned profile ID and rechecks model access. It also asks whether the
-person may still write in the chat, before it calls the provider and again when the text arrives.
-If not, the dictation fails with the code `transcription_chat_unavailable`, and no text is stored.
+person may still write in the chat: before it calls the provider, every few seconds while it waits,
+and again when the text arrives. If not, the dictation fails and no text is stored. The code is
+`transcription_aborted` when the worker notices it while it waits, and otherwise
+`transcription_chat_unavailable`.
 Two concurrent jobs share the Core runtime lifecycle. Postgres leases fence
 stale workers; a sweep every 15 seconds recovers missing queue delivery and
 expired claims. Transient provider failures have at most three automatic

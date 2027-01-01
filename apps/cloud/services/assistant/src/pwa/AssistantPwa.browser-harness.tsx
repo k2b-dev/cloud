@@ -2,7 +2,7 @@ import type { AiConversation, AiConversationDraft, AiOpenQuestion, AiQueuedMessa
 import type { AiPeopleModels } from "@k2b/cloud/shared";
 import { ButtonLink, LocaleProvider, MobileShell, Placeholder, TabBar, type TabBarItem } from "@k2b/ui";
 import { render } from "solid-js/web";
-import { installTestMicrophone } from "../frontend/recording.browser-fixture";
+import { installTestMicrophone, withoutText } from "../frontend/recording.browser-fixture";
 import AssistantPwa, { type AssistantPwaProps } from "./AssistantPwa.island";
 import { type PwaAddress, pwaAddress } from "./paths";
 
@@ -598,6 +598,8 @@ type Harness = {
   storedFiles: (chat: string) => string[];
   /** The live message that another device changed the person's text in this chat. */
   hear: (chat: string) => void;
+  /** Another device of the person has a recording that waits, or its text is inserted or discarded there. The page hears of it. */
+  recordedElsewhere: (chat: string, recording: { status?: string; disposition?: string }) => void;
   /** The messages that the server took, each with its chat, also before a reload. */
   sent: () => Array<{ chat: string; key: string; content?: unknown }>;
   /** What an app that ends there leaves behind: at each request, before and after its answer, and at each write on the phone. */
@@ -625,6 +627,12 @@ const harness: Harness = {
     const { revision } = draftOf(chat);
     for (const socket of sockets) socket.tell("draft", { type: "ai.draft_changed", conversationId: chat, revision });
   },
+  recordedElsewhere: (chat, { status = "succeeded", disposition = "pending" }) => {
+    const other = dictations.find((entry) => entry.id === "other");
+    if (other) Object.assign(other, { status, disposition });
+    else dictations.push({ id: "other", operationId: "other", status, disposition, text: "Bis Freitag." });
+    for (const socket of sockets) socket.tell("draft", { type: "ai.recordings_changed", conversationId: chat });
+  },
   sent: () => JSON.parse(sessionStorage.getItem("harness-sent") ?? "[]"),
   left: [],
   note: (at) => {
@@ -648,6 +656,7 @@ const dictations: Array<{
   disposition: string;
   text: string | null;
 }> = [];
+const waitingDictations = () => dictations.filter((entry) => entry.disposition === "pending");
 /** A pattern stands somewhere in the request, and at its end with `$`: `/draft$` means the text and not its files. */
 const isFor = (request: string, pattern: string) =>
   pattern.endsWith("$") ? request.endsWith(pattern.slice(0, -1)) : request.includes(pattern);
@@ -855,6 +864,7 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (/\/dictations$/.test(url.pathname) && method === "POST") {
     const mode = params.get("transcribe");
     const form = init?.body instanceof FormData ? init.body : null;
+    if (waitingDictations().length) return json({ message: "Another recording waits" }, 409);
     dictations.push({
       id: `d${dictations.length + 1}`,
       operationId: String(form?.get("operationId") ?? ""),
@@ -862,9 +872,9 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
       disposition: "pending",
       text: mode ? null : "Verschick sie an alle.",
     });
-    return json(dictations.at(-1));
+    return json(withoutText(dictations.at(-1)!));
   }
-  if (/\/dictations$/.test(url.pathname)) return json({ items: dictations, nextCursor: null });
+  if (/\/dictations$/.test(url.pathname)) return json({ items: waitingDictations().map(withoutText), nextCursor: null });
   const one = /\/dictations\/(d\d+)$/.exec(url.pathname);
   if (one) {
     const found = dictations.find((entry) => entry.id === one[1]);

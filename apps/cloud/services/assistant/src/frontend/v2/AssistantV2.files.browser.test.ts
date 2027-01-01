@@ -3,6 +3,7 @@ import type { AiFileStat, AiRecording } from "@k2b/cloud/ai";
 import type { Locator, Page, Route } from "playwright";
 import { settled } from "../../../../../../../packages/ui/test/browser";
 import { toneFixture } from "../../../../../../../packages/ui/test/tone-fixture";
+import { withoutText } from "../recording.browser-fixture";
 import { layoutProblems, ORIGIN, open, phone, type StoredDraft, shoot, until, wide } from "./AssistantV2.browser.test-fixture";
 import { FIXTURE_OPEN_ID } from "./assistant-v2.fixture";
 
@@ -214,11 +215,14 @@ const voiceServer = async (page: Page, draft: StoredDraft, voiceRecordings: { re
     page.evaluate((conversationId) => window.assistantV2DraftChanged({ type: "ai.recordings_changed", conversationId }), FIXTURE_OPEN_ID);
   await page.route("**/dictations", (route) => {
     if (route.request().method() !== "POST")
-      return route.fulfill({ json: { items: dictation.operationId ? [dictation] : [], nextCursor: null } });
+      return route.fulfill({
+        json: { items: dictation.operationId && dictation.disposition === "pending" ? [withoutText(dictation)] : [], nextCursor: null },
+      });
     dictation.operationId = /name="operationId"\r\n\r\n([^\r]+)/.exec(route.request().postDataBuffer()!.toString("latin1"))![1]!;
     voiceRecordings.recordings.push({ ...RECORDING, recordedAt: "2026-11-26T09:25:00.000Z" });
-    return route.fulfill({ json: dictation });
+    return route.fulfill({ json: withoutText(dictation) });
   });
+  await page.route(`**/dictations/${RECORDING.id}`, (route) => route.fulfill({ json: dictation }));
   await page.route(`**/dictations/${RECORDING.id}/apply`, (route) => {
     dictation.disposition = "applied";
     Object.assign(draft, { content: [{ type: "text", text: dictation.text }], revision: draft.revision + 1 });
@@ -332,6 +336,10 @@ describe("What a person recorded in a chat", () => {
           expect(await addressOf("href", save)).toBe(href);
           expect(await save.getAttribute("download")).toBe("Aufnahme.wav");
           if (name === NOW_SPOKEN) await shoot(page, `${view.name}-voice-recording-player`);
+          // The address keeps the tab in front.
+          await page.reload();
+          await player.waitFor();
+          expect(await addressOf("src", player)).toBe(href);
           await reopenList();
           await row(name).waitFor();
         }

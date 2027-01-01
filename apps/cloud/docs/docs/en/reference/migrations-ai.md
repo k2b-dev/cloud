@@ -222,7 +222,7 @@ to it, the agent found it, and a copy of the chat had it too.
 | --- | --- |
 | `sourcePath` of a dictation, in the answers of `/api/ai/conversations/:id/dictations` | `GET /api/ai/conversations/:id/recordings` for the list, `GET /recordings/:recordingId/content` for one sound, and `DELETE /recordings/:recordingId` to delete it |
 | The sound of a new recording among the files of a chat | The same routes, or `readRecordings()` from `@k2b/cloud/ai/server` for a page |
-| `/api/ai/conversations/:id/dictations` from a program | Nothing: these routes answer `403` with the code `draft_only_in_person`. Make a text from audio with `runAiTranscription()` in your own service. |
+| `/api/ai/conversations/:id/dictations` from a program | Nothing: these routes answer `403`. The code is `draft_only_in_person`, unless an earlier check refuses a write with a code of its own. Make a text from audio with `runAiTranscription()` in your own service. |
 | `conversation-dictations` in `AI_INVALIDATION_DOMAINS` and `AiInvalidationDomainSchema` | `AiRecordingsChangedSchema` on the channel `draft` of `/api/ai/live`. The channel carries two kinds of data now. Check it with both schemas and look at `type`. |
 
 An open recording blocks only the input of the person who spoke. Somebody else in the same chat can
@@ -230,8 +230,9 @@ record at the same time.
 
 A page that is open during the update goes on working. It does not hear about a recording on the
 live channel it knows, so Core holds back its answer to `GET /dictations` until the text is there,
-for a minute at most. This page does not show a new recording in the files of the chat until its
-reload.
+for a minute at most. If the page had already read before the update that a recording waits for its
+text, it does not ask again. It shows the text only after a reload, and the text is not lost. This
+page also does not show a new recording in the files of the chat until its reload.
 
 Core adds the column `keeps_sound` to `ai.dictations` when it starts. Nothing is converted:
 recordings from before the update stay files of the chat, and the person still finds them under

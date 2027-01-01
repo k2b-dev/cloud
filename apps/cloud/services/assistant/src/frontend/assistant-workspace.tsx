@@ -1700,7 +1700,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   );
   const queueMessage = async (input: AiComposerSendInput, submitted?: SubmittedField) => {
     const conversationId = chat.activeConversationId();
-    if (!conversationId || composerSubmitting() || composerBusy()) return false;
+    if (!conversationId || composerSubmitting() || composerBusy() || dictation.busy()) return false;
     setComposerSubmitting(true);
     try {
       const take = holdComposerText(session(conversationId), input);
@@ -2264,10 +2264,14 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       if (!created) return null;
       return { key: created.id, target: created.id };
     },
-    apply: async (key, target, { id, text }) => {
+    apply: async (key, target, { id }) => {
       const generation = session(key).editGeneration;
       const applied = await storeComposer(key, target, async (saved, local) => {
         if (local.editGeneration !== generation) return false;
+        // The list names no text. Words typed from here on stay in front of it.
+        const recording = await fetch(`/api/ai/conversations/${target}/dictations/${id}`);
+        if (!recording.ok) return false;
+        const { text }: { text: string | null } = await recording.json();
         const response = await fetch(`/api/ai/conversations/${target}/dictations/${id}/apply`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },

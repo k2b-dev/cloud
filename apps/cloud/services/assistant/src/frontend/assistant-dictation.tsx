@@ -6,12 +6,12 @@ import { type AssistantLiveInvalidation, type createAssistantLiveHub, matchesAss
 import { audioMessages } from "./audio-messages";
 import { startAudioRecording } from "./audio-recorder";
 
+/** As the list has it, without the text: that comes from the address of the one recording. */
 type Dictation = {
   id: string;
   operationId: string;
   status: "queued" | "running" | "succeeded" | "failed" | "canceled";
   disposition: "pending" | "applied" | "discarded";
-  text?: string | null;
 };
 type Operation = {
   key: string;
@@ -25,6 +25,8 @@ type Operation = {
   upload?: AbortController;
 };
 type Phase = "idle" | "starting" | "recording" | "finalizing" | "uploading" | "processing" | "discarding" | "retrying";
+/** While a recording of this page is on its way, one of another window or device does not count here. */
+const OWN_PHASES: readonly Phase[] = ["starting", "recording", "finalizing", "uploading", "processing"];
 type Failure = { key: string; message: string; retry: () => Promise<void>; discard?: () => Promise<void> };
 const request = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   const response = await fetch(`/api/ai${path}`, init);
@@ -102,7 +104,13 @@ export const createAssistantDictation = (props: {
     },
   });
   const items = () => (list.data()?.target === target() ? list.data()!.items : []);
-  const pending = () => items().find((item) => item.disposition === "pending" && !settledOperations().has(item.operationId));
+  const pending = () =>
+    items().find(
+      (item) =>
+        item.disposition === "pending" &&
+        !settledOperations().has(item.operationId) &&
+        (!OWN_PHASES.includes(phase()) || item.operationId === own()?.operationId),
+    );
   const refresh = async () => {
     await list.refresh();
   };
@@ -180,22 +188,15 @@ export const createAssistantDictation = (props: {
       form.append("operationId", task.operationId);
       form.append("file", task.blob, "dictation.wav");
       const item = await request<Dictation>(endpoint(task.target), { method: "POST", body: form, signal: controller.signal });
-      if (disposed || task.canceled) return;
+      // The live news can be faster than this answer: then the text may be in the field already.
+      if (disposed || task.canceled || own() !== task) return;
       task.id = item.id;
       task.blob = undefined;
       clearFailure();
       setPhase("processing");
       await refreshAfter();
     } catch {
-      if (!disposed && !task.canceled) {
-        setPhase("idle");
-        fail(
-          `upload:${task.operationId}`,
-          t().uploadFailed,
-          () => upload(task),
-          () => discard(task.target, task.operationId),
-        );
-      }
+      if (!disposed && !task.canceled && own() === task) setPhase("idle");
     } finally {
       task.upload = undefined;
     }
@@ -314,9 +315,18 @@ export const createAssistantDictation = (props: {
         setPhase("processing");
       }
     }
+    if (task?.canceled || phase() === "retrying" || retrying()) return;
+    // The sound stays here until Core has it, and can be sent again whatever else was reported meanwhile.
+    if (task?.blob && phase() === "idle" && !failure())
+      fail(
+        `upload:${task.operationId}`,
+        t().uploadFailed,
+        () => upload(task),
+        () => discard(task.target, task.operationId),
+      );
     const item = pending();
     const bound = target();
-    if (!item || !bound || task?.canceled || phase() === "retrying" || retrying()) return;
+    if (!item || !bound || (task && task.operationId !== item.operationId)) return;
     if (item.status === "failed") {
       setPhase("idle");
       fail(
