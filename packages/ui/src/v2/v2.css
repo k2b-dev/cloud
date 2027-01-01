@@ -12566,7 +12566,8 @@
   .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]):has(> .k2-input > input[type="number"]) {
     grid-template-columns: minmax(0, 1fr) 168px;
   }
-  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]) > :is(.k2-field-message, .k2-field-was) {
+  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]) > .k2-field-message,
+  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]) > .k2-field-was {
     margin-top: 4px;
   }
   .k2-ui
