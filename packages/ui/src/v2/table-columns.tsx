@@ -1,6 +1,7 @@
 import { type Accessor, createEffect, createMemo, createSignal, mergeProps, onCleanup } from "solid-js";
 import { type GripOptions, useGrip } from "./behavior/resize";
-import type { Column } from "./content";
+import { holdsActions, widthOf } from "./cell-action-width";
+import type { TableColumn } from "./cell-actions";
 import {
   hasSteps,
   LAST_MIN_PX,
@@ -12,8 +13,9 @@ import {
   tableRules,
   tableWidths,
   type Widths,
+  widestWidth,
 } from "./table-distribution";
-import { breakpoint, type TableLayout } from "./table-layout";
+import { type AnyLayoutColumn, type TableLayout, widthRange } from "./table-layout";
 import { columnPx, type Width } from "./types";
 
 type Heads = { left: HTMLTableCellElement; right: HTMLTableCellElement };
@@ -78,19 +80,30 @@ const leastOf = (head: HTMLTableCellElement, width: Width) => {
  * cells before the first of them, and `reserved` is the room of the cells that are no columns.
  */
 export function createTableColumns<T>(
-  layout: Accessor<TableLayout<T> | undefined>,
-  list: Accessor<readonly Column<T>[]>,
+  layout: Accessor<TableLayout<T, AnyLayoutColumn<T>> | undefined>,
+  list: Accessor<readonly TableColumn<T>[]>,
   lead: Accessor<number>,
   reserved: Accessor<number>,
+  /** The columns whose cells hold two texts, by index, in a table that can stand them beside each other. */
+  twoTexts: Accessor<ReadonlySet<number> | undefined>,
 ) {
   const columns = createMemo(() => {
     const model = layout();
-    return model ? model.columns().filter((column) => model.visible(column, Number.POSITIVE_INFINITY)) : list();
+    // every column the person did not hide, also one that shows only where the table is narrow
+    return model ? model.columns().filter((column) => model.from(column.id) !== undefined) : list();
   });
   /** The width below which a column leaves, by the rule of its own. A `drop` outside a personal layout has no such rule. */
-  const from = (column: Column<T>) => {
+  const from = (column: TableColumn<T>) => {
     const model = layout();
-    return model ? model.from(column.id ?? "") || undefined : column.from;
+    if (model) return model.from(column.id ?? "") || undefined;
+    // With `below`, the table's own rules show the column again in a narrow pane, so they also take over its `drop`.
+    const range = widthRange(column);
+    return (range.below === undefined ? column.from : range.from) || undefined;
+  };
+  /** The width from which a column is gone again (`Column.below`). */
+  const below = (column: TableColumn<T>) => {
+    const model = layout();
+    return model ? model.below(column.id ?? "") : widthRange(column).below;
   };
   const sized = createMemo((): SizedColumn[] => {
     const model = layout();
@@ -99,11 +112,18 @@ export function createTableColumns<T>(
     const named = all.find((column) => column.rest) ?? all.find((column) => column.wrap);
     return all.map((column, index) => ({
       id: (model && column.id) || String(index),
-      width: column.width,
+      width: widthOf(column),
       rest: column === named,
-      from: (model ? from(column) : breakpoint(column)) || undefined,
+      exact: holdsActions(column),
+      from: (model ? from(column) : widthRange(column).from) || undefined,
+      below: below(column),
     }));
   });
+  /** Read only when the widths are: the cells, which say where two texts stand, come after the columns. */
+  const filled = () => {
+    const at = twoTexts();
+    return at?.size ? sized().map((column, index) => (at.has(index) ? { ...column, pair: true } : column)) : sized();
+  };
   // The widths the lines gave the columns of a table that keeps none; they last while the table stands.
   const [moved, setMoved] = createSignal<Widths>({});
   const widths = () => {
@@ -143,7 +163,7 @@ export function createTableColumns<T>(
             },
           });
         }
-        if (!right?.from) break;
+        if (!right?.from && !right?.below) break;
       }
     });
     return { pairs, after };
@@ -152,13 +172,13 @@ export function createTableColumns<T>(
     columns,
     sized,
     from,
+    below,
     /** Whether the widths need rules of their own, because columns leave with the width. */
     ruled: () => layout() !== undefined || hasSteps(sized()),
-    /** The room the table asks for by itself, where columns without a width share it. */
-    shared: () =>
-      sharesRoom(sized()) ? `${reserved() + sized().reduce((sum, { width }) => sum + columnPx(width ?? OPEN_WIDTH), 0)}px` : undefined,
-    rules: (id: string) => tableRules(id, sized(), widths(), reserved(), layout() !== undefined),
-    widths: () => tableWidths(sized(), widths(), reserved()),
+    /** The room the table asks for by itself, where it measures its own width. */
+    shared: () => (sharesRoom(sized()) || twoTexts() ? `${reserved() + widestWidth(sized())}px` : undefined),
+    rules: (id: string) => tableRules(id, filled(), widths(), reserved(), layout() !== undefined),
+    widths: () => tableWidths(filled(), widths(), reserved()),
     pair: (i: number) => pairs().pairs.get(i),
     after: (i: number) => pairs().after.has(i),
   };

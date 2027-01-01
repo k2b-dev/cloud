@@ -18,10 +18,13 @@ export const lookupTiming = { debounce: 200, placeholder: 150 } as const;
 
 export type LookupPhase = "idle" | "waiting" | "loading" | "done" | "error";
 
+const underWay = (phase: LookupPhase) => phase === "waiting" || phase === "loading";
+
 /**
- * The search of a `Lookup` and a `Combobox`: typing waits 200 ms, then loads; a newer search and the end of its owner
- * abort the one that runs (`AbortSignal`). A load that takes longer than 150 ms is `slow`, so placeholders show. Text
- * shorter than `minChars` loads nothing and leaves the matches empty.
+ * The search of a `Lookup`, a `Combobox` and a searching `Select`: typing waits 200 ms, then loads; a newer search and the
+ * end of its owner abort the one that runs (`AbortSignal`). A load that takes longer than 150 ms is `slow`, so placeholders
+ * show. Text shorter than `minChars` loads nothing and leaves the matches empty. From the first key until the answer the
+ * list is `behind`: it still shows the matches of an earlier text, and `enter` keeps Enter from choosing one of them.
  */
 export const useLookupSearch = (options: {
   load: () => LookupLoad;
@@ -40,6 +43,8 @@ export const useLookupSearch = (options: {
   const [loadedFor, setLoadedFor] = createSignal("");
   const [answered, setAnswered] = createSignal(false);
 
+  /** The text that the matches, the failure or the search under way belong to; without one the list is empty. */
+  let wanted: string | undefined;
   let running: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let slowTimer: ReturnType<typeof setTimeout> | undefined;
@@ -53,6 +58,7 @@ export const useLookupSearch = (options: {
 
   const run = (text: string) => {
     stop();
+    wanted = text;
     const controller = new AbortController();
     running = controller;
     setPhase("loading");
@@ -89,24 +95,71 @@ export const useLookupSearch = (options: {
     setQuery(text);
     stop();
     setSlow(false);
-    if (text.trim().length < options.minChars()) {
+    const next = text.trim();
+    if (next.length < options.minChars()) {
+      wanted = undefined;
       setItems([]);
       setPhase("idle");
       return;
     }
+    wanted = next;
     setPhase("waiting");
-    timer = setTimeout(() => run(text.trim()), lookupTiming.debounce);
+    timer = setTimeout(() => run(next), lookupTiming.debounce);
   };
   /** Ends what waits or loads and forgets the matches, such as when the field is emptied. */
   const reset = () => {
     stop();
+    wanted = undefined;
     setSlow(false);
     setQuery("");
     setItems([]);
     setPhase("idle");
   };
+  /**
+   * The field holds this text now. Matches belong to the text they were searched for, so with another one they end, however it
+   * came there: a choice, a text that goes back, a value from the application. While a person types (`typing`), the search goes
+   * on for the new text, such as one that the application wrote in capitals. A failure shows no matches: it stays, with a
+   * focus on "Try again", and the next try is for the new text.
+   */
+  const follow = (text: string, typing: boolean) => {
+    const next = text.trim();
+    if (wanted === undefined || next === wanted) return;
+    if (!typing) reset();
+    else if (phase() === "error" && next.length >= options.minChars()) wanted = next;
+    else search(text);
+  };
   const now = () => ({ phase: phase(), slow: slow(), items: items(), counts: counts(), loadedFor: loadedFor(), answered: answered() });
   const seen = createMemo((before: ReturnType<typeof now>) => (options.held() ? before : now()), untrack(now));
+  /** The list does not answer the typed text yet: its search waits or loads, or the answer waits for the end of a press. */
+  const behind = createMemo(() => underWay(phase()) || underWay(seen().phase) || seen().items !== items());
+  /**
+   * Ends a search that the list does not answer yet, also one whose answer came during a press and that nobody saw. An
+   * answer or a failure that the list shows stays.
+   */
+  const cancel = () => {
+    if (behind()) reset();
+  };
+  /** Asks for the text in the field at once, without the rest of the pause and also after a failure. */
+  const ask = () => {
+    if (wanted !== undefined && (phase() === "waiting" || phase() === "error")) run(wanted);
+  };
+  /**
+   * Enter in the search field, the same in every field: it never chooses from a list that is `behind`. It asks for the typed
+   * text and chooses nothing, now or later, because the person has not seen that list yet; the next Enter chooses. After a
+   * failure it asks again. With `typed`, a field that takes any text takes the typed one instead. Held down, one Enter does
+   * no more than its first press. `true` means that the key is used up.
+   */
+  const enter = (event: KeyboardEvent, typed?: () => void): boolean => {
+    if (!event.repeat && !behind() && phase() !== "error") return false;
+    // no form around the field is sent
+    event.preventDefault();
+    if (typed && !event.repeat) typed();
+    else {
+      event.stopPropagation();
+      if (!event.repeat) ask();
+    }
+    return true;
+  };
   return {
     query,
     /** What the list shows. */
@@ -116,9 +169,13 @@ export const useLookupSearch = (options: {
     counts: () => seen().counts,
     loadedFor: () => seen().loadedFor,
     answered: () => seen().answered,
+    behind,
+    ask,
+    enter,
     run,
     search,
-    stop,
+    follow,
+    cancel,
     reset,
   };
 };

@@ -16,6 +16,10 @@ export const mailErrorMessages = i18n.define({
       lastAdministrator:
         "A mailbox needs at least one administrator with an active account. First give “Manage” access to another person with an active account, or to a group with an active member.",
       invalidInput: "Check the details, then try again.",
+      storageBucketNotText: "The value must be text: “default” or the ID of a connected storage bucket.",
+      storageBucketEmpty: "The value is empty, so give “default” or the ID of a connected storage bucket.",
+      storageBucketUnknown: "No storage bucket has this ID, so give “default” or the ID of a connected storage bucket.",
+      storageBucketDisconnected: "This storage bucket is disconnected, so reconnect it in Administration > Storage or choose another one.",
       remindersOnlyForPeople: "Personal reminders are only for people",
       acknowledgementOnlyForPeople: "Only a person can acknowledge draft consolidation",
       attachmentsBlocked:
@@ -52,6 +56,11 @@ export const mailErrorMessages = i18n.define({
       lastAdministrator:
         "Ein Postfach braucht mindestens eine Person mit Verwaltungsrechten und aktivem Konto. Gib zuerst einer anderen Person mit aktivem Konto oder einer Gruppe mit aktivem Mitglied den Zugriff „Verwalten“.",
       invalidInput: "Die Angaben sind ungültig. Prüfe sie und versuche es erneut.",
+      storageBucketNotText: "Der Wert muss Text sein: „default“ oder die ID eines verbundenen Speicher-Buckets.",
+      storageBucketEmpty: "Der Wert ist leer, gib also „default“ oder die ID eines verbundenen Speicher-Buckets an.",
+      storageBucketUnknown: "Kein Speicher-Bucket hat diese ID, gib also „default“ oder die ID eines verbundenen Speicher-Buckets an.",
+      storageBucketDisconnected:
+        "Dieser Speicher-Bucket ist getrennt, verbinde ihn also unter Administration > Speicher neu oder wähle einen anderen.",
       remindersOnlyForPeople: "Persönliche Erinnerungen gibt es nur für Personen",
       acknowledgementOnlyForPeople: "Nur eine Person kann die Zusammenführung von Entwürfen bestätigen",
       attachmentsBlocked:

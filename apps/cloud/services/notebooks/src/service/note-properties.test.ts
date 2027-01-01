@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { Lexer } from "marked";
 import { dataPropertiesForContent } from "./note-properties";
 
 describe("note data properties", () => {
@@ -36,5 +37,18 @@ nested:
 owner: Ada
 :::`),
     ).toEqual({ valid: { owner: "Ada" } });
+  });
+
+  test("a text that cannot be read as Markdown has no properties", () => {
+    const text = "@meta\n:::data\nstatus: draft\n:::";
+    const reader = spyOn(Lexer.prototype, "blockTokens").mockImplementation(() => {
+      throw new Error("Not readable");
+    });
+    try {
+      expect(dataPropertiesForContent(text)).toEqual({});
+    } finally {
+      reader.mockRestore();
+    }
+    expect(dataPropertiesForContent(text)).toEqual({ meta: { status: "draft" } });
   });
 });

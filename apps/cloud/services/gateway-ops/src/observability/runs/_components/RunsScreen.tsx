@@ -874,13 +874,17 @@ export default function RunsScreen(props: RunsScreenProps) {
             />
           </>
         }
+        above={
+          <>
+            <Notice tone="note">{t().minutesNote}</Notice>
+            <Show when={sameSource() && failed() && data() !== null}>
+              <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retry }]}>
+                {t().minutesUnavailable}
+              </Notice>
+            </Show>
+          </>
+        }
       >
-        <Notice tone="note">{t().minutesNote}</Notice>
-        <Show when={sameSource() && failed() && data() !== null}>
-          <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retry }]}>
-            {t().minutesUnavailable}
-          </Notice>
-        </Show>
         <Show
           // an empty result stays empty while another is read; a failed source's retry claims no result
           when={data() !== null && (sameSource() || (loading() && ((data()?.minutes.length ?? 0) > 0 || !failed())))}
@@ -993,8 +997,9 @@ export default function RunsScreen(props: RunsScreenProps) {
               },
               {
                 title: t().runNow,
-                // the button, and beside it what became of the start: a chip and a second button
+                // the button, and beside it what became of the start: a chip and a second button, under it without room
                 rest: true,
+                wrap: true,
                 cell: (row) =>
                   row.handlerAvailable ? (
                     <RunNow appId={row.appId} schedulerId={row.schedulerId} scheduleId={row.id} lastRunId={row.lastRunId} />
