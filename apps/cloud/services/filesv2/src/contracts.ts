@@ -294,7 +294,8 @@ export type ShareView = {
    */
   targets?: { path: string; directory: boolean }[];
   createdBy: string;
-  createdByKind?: "standalone" | "agent";
+  /** Set when a program with rights of its own made the link, not a person. */
+  createdByServiceAccount?: true;
   createdAt: string;
   expiresAt: string | null;
   state: "active" | "expired" | "revoked";

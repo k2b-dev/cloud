@@ -98,6 +98,8 @@ const spies = [
 const pages = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
 pages.use("*", async (c, next) => {
   c.set("actor", { kind: "user", user: member });
+  c.set("accessSubject", { type: "user", userId: member.id });
+  c.set("credentialKind", "session");
   c.set("user", member);
   c.set("runtime", { apps });
   await next();
@@ -319,7 +321,7 @@ test("when access to groups is lost a retry reads the list from the server again
   const { page, errors } = await open(1280, "?q=team");
   try {
     await page.route("**/api/accounts/groups?**", (route) => route.fulfill({ status: 403, json: { message: "Forbidden" } }), { times: 1 });
-    await page.locator(".k2-table-scroll:visible").evaluate((el) => {
+    await page.locator(".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)").evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
     const retry = page.getByRole("button", { name: /try again|retry/i });
