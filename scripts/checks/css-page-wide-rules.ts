@@ -90,6 +90,14 @@ const KNOWN: Known[] = [
       'packages/ui/src/v2/v2.css:.k2-ui .k2-table .k2-cell-line > .k2-cell-sign + .k2-row-open, .k2-ui .k2-table .k2-cell-line[data-cell-control] > .k2-cell-sign ~ :is(a, .k2-btn[data-variant="text"])',
     ],
   },
+  {
+    reason:
+      "Which controls stand beside each other in a row, found by their tags, because an application writes its own links and buttons there.",
+    rules: [
+      "packages/ui/src/v2/v2.css:.k2-ui .k2-row[data-select-row] a:has(~ a, ~ button, ~ label, ~ .k2-mark), .k2-ui .k2-row[data-select-row] button:has(~ a, ~ button, ~ label, ~ .k2-mark), .k2-ui .k2-row[data-select-row] label:has(~ a, ~ button, ~ label, ~ .k2-mark), .k2-ui .k2-row[data-select-row] summary:has(~ a, ~ button, ~ label, ~ .k2-mark), .k2-ui .k2-row[data-select-row] .k2-mark:has(~ a, ~ button, ~ label, ~ .k2-mark)",
+      "packages/ui/src/v2/v2.css:.k2-ui .k2-row[data-select-row] a ~ a, .k2-ui .k2-row[data-select-row] a ~ button, .k2-ui .k2-row[data-select-row] a ~ label, .k2-ui .k2-row[data-select-row] a ~ summary, .k2-ui .k2-row[data-select-row] a ~ .k2-mark, .k2-ui .k2-row[data-select-row] button ~ a, .k2-ui .k2-row[data-select-row] button ~ button, .k2-ui .k2-row[data-select-row] button ~ label, .k2-ui .k2-row[data-select-row] button ~ summary, .k2-ui .k2-row[data-select-row] button ~ .k2-mark, .k2-ui .k2-row[data-select-row] label ~ a, .k2-ui .k2-row[data-select-row] label ~ button, .k2-ui .k2-row[data-select-row] label ~ label, .k2-ui .k2-row[data-select-row] label ~ summary, .k2-ui .k2-row[data-select-row] label ~ .k2-mark, .k2-ui .k2-row[data-select-row] .k2-mark ~ a, .k2-ui .k2-row[data-select-row] .k2-mark ~ button, .k2-ui .k2-row[data-select-row] .k2-mark ~ label, .k2-ui .k2-row[data-select-row] .k2-mark ~ summary, .k2-ui .k2-row[data-select-row] .k2-mark ~ .k2-mark",
+    ],
+  },
 ];
 
 type Part = { compound: string; combinator: string };
