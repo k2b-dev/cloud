@@ -215,13 +215,15 @@ write.
 A program with all your rights and you in the browser share your work. You can
 finish a draft that the program began, take back an email that it scheduled, and
 undo a move that it made, and the program can do the same with yours. The
-activity names who did what. A service account with rights of its own has its
-own work: you cannot undo its moves, and it cannot undo yours.
+activity names who did what. You cannot undo the moves of a service account with
+rights of its own, and it cannot undo yours. Drafts and scheduled emails belong
+to everybody who may edit the mailbox.
 
 A program can order something that runs later, such as a scheduled email. Before
-it runs, Mail checks the key of the program, its account, and its access to the
-mailbox. If one of them is gone, the action fails with a reason. An email that
-was not sent goes back to the drafts with its attachments.
+it runs, Mail checks the API key or OAuth token of the program, its account, and
+its access to the mailbox. If one of them is gone or the token has expired, the
+action fails with a reason. An email that was not sent goes back to the drafts
+with its attachments.
 
 A mailbox always keeps at least one administrator with an active account: a
 person who is neither locked nor expired, an active service account of the

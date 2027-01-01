@@ -505,9 +505,12 @@ covers:
   the permanent removals that one of them confirmed
 - file uploads in Grids that are not finished yet. To go on with one, send the request again with
   the same idempotency key. The stream reference of the first sign-in does not work in another one
-- drafts and comments in Mail, the lock on a draft, scheduled emails, sent messages that
-  count as their own, and the events that concern them
-- attachments in Mail that are not uploaded completely yet. They go on like the uploads in Grids
+- comments in Mail, the lock on a draft, sent messages that count as their own, and the
+  events that concern them. Drafts and scheduled emails belong to everybody who may edit
+  the mailbox
+- attachments that an Action in Mail has not uploaded completely yet. To go on, send the request
+  again with the same idempotency key. Over the HTTP API of a draft, everybody who may edit the
+  draft can go on with an upload by its ID
 - Undo of a move in Mail. The sign-in that asks for Undo decides whether it is allowed, and the
   history names it beside the one that moved the message
 - comments on notes
@@ -515,8 +518,8 @@ covers:
 - a running SQL query in Pulse, which any of them can cancel
 
 The history still names who acted: the person or the key. An account with rights
-of its own, such as one of the organization, keeps its things to itself, also when it belongs to
-a person.
+of its own, such as one of the organization, shares none of this, also when it belongs to a
+person.
 
 "Own" gives nobody a right. An application first checks whether the caller may read
 or change the object, and only then asks whose entry it is.

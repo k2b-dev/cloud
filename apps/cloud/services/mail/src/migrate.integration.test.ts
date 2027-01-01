@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { lazySync, sql } from "@k2b/cloud";
+import { toPgTextArray } from "@k2b/cloud/services";
 import { CONCURRENT_INDEX_BUILD_MUTEX_OPTIONS } from "@k2b/cloud/services/concurrent-index";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "./lib/short-id";
@@ -1081,6 +1082,32 @@ suite("mail baseline schema", () => {
       expect(await names()).toEqual(complete);
     }
   });
+
+  test("lets an Undo name who asked after one start, and a second one does not wait for a reader", async () => {
+    const names = ["access_subject_id", "access_subject_kind", "actor_id", "actor_kind"];
+    const columns = () => sql<{ name: string; id: number }[]>`
+      SELECT attname::text AS name, attnum::int AS id FROM pg_attribute
+      WHERE attrelid = 'mail.command_undo_requests'::regclass AND attname = ANY(${toPgTextArray(names)}::text[]) AND NOT attisdropped
+      ORDER BY name`;
+    // Installed before the columns, and a start that found only a part of them.
+    for (const missing of [names, names.slice(2)]) {
+      for (const name of missing) await sql.unsafe(`ALTER TABLE mail.command_undo_requests DROP COLUMN IF EXISTS ${name}`).simple();
+      await migrate();
+      expect((await columns()).map((column) => column.name)).toEqual(names);
+    }
+    const added = await columns();
+    const reader = await sql.reserve();
+    try {
+      // A dump or a long read holds this lock. A start that wants to change the table would wait for it and fail.
+      await reader`BEGIN`.simple();
+      await reader`LOCK TABLE mail.command_undo_requests IN ACCESS SHARE MODE`.simple();
+      await migrate();
+    } finally {
+      await reader`ROLLBACK`.simple();
+      reader.release();
+    }
+    expect(await columns()).toEqual(added);
+  }, 30_000);
 
   test("adds the empty place for compact originals beside running readers, without rewriting a message", async () => {
     await migrate();

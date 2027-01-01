@@ -36,10 +36,14 @@ describe("mailDeliveryKind", () => {
 describe("deliveryExplanation", () => {
   test("says why the order of a mail no longer counted, what helps, and that the draft is there", () => {
     const explain = (lastErrorCode: string, locale: string) => deliveryExplanation(delivery({ state: "failed", lastErrorCode }), locale);
-    expect(explain("SIGN_IN_ENDED", "en")).toMatch(/^The sign-in behind .* Sign in again .* still available as a draft/);
+    expect(explain("SIGN_IN_ENDED", "en")).toMatch(
+      /^The sign-in of the program .* You can send the message now, .* still available as a draft/,
+    );
     expect(explain("ACCOUNT_BLOCKED", "en")).toMatch(/^The service account behind .* Ask an administrator, .* still available as a draft/);
     expect(explain("ACCESS_REVOKED", "en")).toMatch(/^The account behind .* manages the mailbox .* still available as a draft/);
-    expect(explain("SIGN_IN_ENDED", "de")).toMatch(/^Die Anmeldung .* neue Anmeldung .* weiterhin als Entwurf verfügbar/);
+    expect(explain("SIGN_IN_ENDED", "de")).toMatch(
+      /^Die Anmeldung des Programms, .* kann jetzt gesendet .* weiterhin als Entwurf verfügbar/,
+    );
     expect(explain("ACCOUNT_BLOCKED", "de")).toMatch(/^Das Dienstkonto .* Die Administration .* weiterhin als Entwurf verfügbar/);
     expect(explain("ACCESS_REVOKED", "de")).toMatch(/^Das Konto .* das Postfach verwaltet, .* weiterhin als Entwurf verfügbar/);
   });

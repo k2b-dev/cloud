@@ -707,13 +707,12 @@ const addCommandUndoRequests = async (tx: SqlClient): Promise<void> => {
     )
   `.simple();
   // Who asked. A request from before these columns stays empty: then whoever made the move asked, or the account of its key.
-  await tx`
-    ALTER TABLE mail.command_undo_requests
-      ADD COLUMN IF NOT EXISTS actor_kind text,
-      ADD COLUMN IF NOT EXISTS actor_id uuid,
-      ADD COLUMN IF NOT EXISTS access_subject_kind text,
-      ADD COLUMN IF NOT EXISTS access_subject_id uuid
-  `.simple();
+  await addColumns(tx, "mail.command_undo_requests", {
+    actor_kind: "text",
+    actor_id: "uuid",
+    access_subject_kind: "text",
+    access_subject_id: "uuid",
+  });
   await tx`
     CREATE INDEX IF NOT EXISTS command_undo_requests_pending_idx
     ON mail.command_undo_requests (attempted_at NULLS FIRST, requested_at, command_id) WHERE outcome IS NULL

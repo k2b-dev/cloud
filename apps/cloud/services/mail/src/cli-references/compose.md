@@ -410,7 +410,7 @@ cld --json mail scheduled cancel <scheduled-send-id> --yes
 cld --json mail scheduled cancel <scheduled-send-id> --discard --yes
 ```
 
-Before a send of a program runs, Mail checks the key that ordered it, its account, and the access to the mailbox. If one of them is gone, the send fails and the message goes back to the drafts with its attachments. `lastError` in `cld --json mail command get <command-id>` says what to do: sign in again, ask an administrator, or ask somebody who manages the mailbox for access. Then send the draft again.
+Before a send of a program runs, Mail checks the API key or OAuth token that ordered it, its account, and the access to the mailbox. If one of them is gone or the token has expired, the send fails and the message goes back to the drafts with its attachments. `lastError` in `cld --json mail command get <command-id>` says what to do: sign in again, ask an administrator, or ask somebody who manages the mailbox for access. Then send the draft again.
 
 Once processing begins, the item leaves the waiting list and can no longer be cancelled there. Successful delivery becomes normal sent mail.
 

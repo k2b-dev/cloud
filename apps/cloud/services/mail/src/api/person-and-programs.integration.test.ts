@@ -403,22 +403,32 @@ suiteFor(
     expect((await call(annas.browser, "GET", `/drafts/${other.id}`)).body).toMatchObject({ state: "draft" });
   });
 
-  test("a scheduled mail names who ordered it, and the other sign-ins of the person take it back", async () => {
-    const draft = await newDraft(annas["first program"]);
-    const command = await send(annas["first program"], draft);
+  test("a scheduled mail names who ordered it, and the other sign-ins of the person and everybody who may edit take it back", async () => {
     const Scheduled = z.looseObject({
       items: z.array(z.looseObject({ id: z.string(), commandId: z.string(), scheduledBy: z.looseObject({ displayName: z.string() }) })),
     });
-    const scheduled = Scheduled.parse((await call(annas.browser, "GET", "/scheduled-sends")).body).items.find(
-      (item) => item.commandId === command.id,
-    )!;
+    const schedule = async (by: SignIn) => {
+      const draft = await newDraft(by);
+      const command = await send(by, draft);
+      const { items } = Scheduled.parse((await call(annas.browser, "GET", "/scheduled-sends")).body);
+      return { draft, scheduled: items.find((item) => item.commandId === command.id)! };
+    };
+    const { draft, scheduled } = await schedule(annas["first program"]);
     expect(scheduled.scheduledBy).toEqual({ kind: "service_account", displayName: "Anna Example via First program" });
     const readsOnly = (await programOf(anna, "Reads", ["read"])).signIn;
-    const cancel = (by: SignIn) => call(by, "POST", `/scheduled-sends/${scheduled.id}/cancel`, { disposition: "draft" });
+    const cancel = (by: SignIn, { id } = scheduled) => call(by, "POST", `/scheduled-sends/${id}/cancel`, { disposition: "draft" });
     expect((await cancel(readsOnly)).status).toBe(403);
     for (const by of Object.values(outside)) expect((await cancel(by)).status).toBe(404);
     expect(await cancel(annas.browser)).toMatchObject({ status: 200, body: { draftId: draft.id } });
     expect((await call(annas["second program"], "GET", `/drafts/${draft.id}`)).body).toMatchObject({ state: "draft" });
+    // So does everybody else who may edit the mailbox.
+    for (const [orders, cancels] of [
+      [annas.browser, bens],
+      [annas.browser, own.signIn],
+      [annas.browser, object.signIn],
+      [own.signIn, annas.browser],
+    ] as const)
+      expect(await cancel(cancels, (await schedule(orders)).scheduled)).toMatchObject({ status: 200 });
   });
 
   test("the browser undoes the move of a program, and a program that of the browser; nobody else does", async () => {

@@ -85,7 +85,10 @@ const mapUploads = (rows: DbUpload[]): DraftAttachmentUpload[] =>
 
 const mapUpload = (row: DbUpload): DraftAttachmentUpload => mapUploads([row])[0]!;
 
-/** An upload belongs to whoever has the rights: the browser and the programs with all rights of the person continue each other's. */
+/**
+ * Who began an upload. Only the import Action asks for it: there, a person and the programs with all their rights go on with
+ * each other's upload, and nobody else. Over the routes of a draft, everybody who may edit the draft goes on by the upload's ID.
+ */
 const uploadActor = (context: MailRequestContext): UploadActor | null => {
   const actor = actorRefFromRequest(context);
   if (actor.kind === "user") return { kind: actor.kind, id: actor.userId };

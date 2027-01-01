@@ -335,7 +335,8 @@ export const mailConversationUiMessages = i18n.define({
       recipientsRejected: "The receiving server rejected the recipients.",
       authenticationFailed: "Mail could not authenticate with the sending account.",
       unsupportedDelivery: "The message or one of its requested delivery options is not supported by this sending account.",
-      sendingSignInEnded: "The sign-in behind this message ended before it was sent. Sign in again before you send it.",
+      sendingSignInEnded:
+        "The sign-in of the program that ordered this message ended before it was sent. You can send the message now, or sign the program in again.",
       sendingAccountBlocked:
         "The service account behind this message may not sign in now. Ask an administrator, or send the message with another account.",
       sendingAccessRevoked:
@@ -762,7 +763,8 @@ export const mailConversationUiMessages = i18n.define({
       recipientsRejected: "Der empfangende Server hat die Empfänger abgelehnt.",
       authenticationFailed: "Mail konnte sich nicht beim sendenden Konto anmelden.",
       unsupportedDelivery: "Das sendende Konto unterstützt die Nachricht oder eine angeforderte Zustelloption nicht.",
-      sendingSignInEnded: "Die Anmeldung für diese Nachricht endete vor dem Senden. Vor dem nächsten Senden ist eine neue Anmeldung nötig.",
+      sendingSignInEnded:
+        "Die Anmeldung des Programms, das diese Nachricht senden sollte, endete vorher. Die Nachricht kann jetzt gesendet oder das Programm neu angemeldet werden.",
       sendingAccountBlocked:
         "Das Dienstkonto für diese Nachricht darf sich gerade nicht anmelden. Die Administration kann helfen, oder ein anderes Konto sendet die Nachricht.",
       sendingAccessRevoked:
