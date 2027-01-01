@@ -26,6 +26,7 @@ import { panelContextConsent } from "../services/panel-context-consent";
 import { serviceAccounts } from "../services/service-accounts";
 import { createTestSession } from "../services/session/session.test-fixture";
 import { normalizeLocale } from "../shared/locale";
+import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
 import { reconcileAppSkills } from "./app-skill-store";
 import { type AppSkillDefinition, skill as appSkill, appSkillManifestHash, registerAppSkills } from "./app-skills";
 import { AI_WEBSITE_APPROVAL_TOOL, aiTurnAllowsRememberedApprovals, rememberAiToolApproval } from "./approvals";
@@ -3240,7 +3241,11 @@ suite("AI executor integration", () => {
     const conversation = await aiConversations.createConversation({ ownerUserId: userId });
 
     try {
-      await aiMemories.create({ userId, kind: "preference", content: "Prefers concise German answers." });
+      await aiMemories.create({
+        ...(await memoryOwnerForStoring({ agentId: null, userId })),
+        kind: "preference",
+        content: "Prefers concise German answers.",
+      });
       completionRequestCount = 0;
       nextCompletion = textCompletion("No tools needed");
       const requests: unknown[] = [];

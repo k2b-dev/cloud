@@ -1,5 +1,8 @@
 import type { CloudResourceRef } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";
+import { storedPersonChatAccessSql } from "./agents/chat-access";
+import { type AiMemoryOwner, type AiMemoryOwnerOrNewPerson, chatMemoryOwnerSql } from "./agents/chat-memory-owner";
+import type { AgentLabel } from "./agents/contracts";
 import type { AiMemoryKind } from "./memories";
 import { withAiShortId } from "./short-id";
 
@@ -47,6 +50,9 @@ export type AiMemoryLearningRunPage = {
   total: number;
   nextCursor: string | null;
 };
+
+/** A page as `/api/ai/memory-learning-runs` gives it: with the agent who learned, or `null` while the person has none. */
+export type AiMemoryLearningRunPageView = AiMemoryLearningRunPage & { agent: AgentLabel | null };
 
 type RunRow = {
   id: string;
@@ -106,53 +112,64 @@ const counts = (changes: AiMemoryLearningChange[]) => ({
   retired: changes.filter((change) => change.action === "retired").length,
 });
 
+/**
+ * What a run cost, for the budget of its person. It stands apart from the run, because the run ends with its agent and a
+ * chat must not give its budget back when somebody deletes it. A run that starts again keeps its one booking.
+ */
+const bookStartedRun = () => sql`INSERT INTO ai.memory_learning_bookings (run_id, user_id, tokens, booked_at)
+  SELECT id, user_id, accounted_tokens, created_at FROM started
+  ON CONFLICT (run_id) DO UPDATE SET tokens = EXCLUDED.tokens, booked_at = EXCLUDED.booked_at`;
+
 export const aiMemoryLearningRuns = {
-  async start(input: {
-    userId: string;
-    conversationId: string;
-    turnId: string;
-    runKind: AiMemoryLearningRunKind;
-    evidenceKey?: string;
-    modelId: string;
-    accountedTokens: number;
-  }): Promise<string | null> {
+  async start(
+    input: AiMemoryOwner & {
+      conversationId: string;
+      turnId: string;
+      runKind: AiMemoryLearningRunKind;
+      evidenceKey?: string;
+      modelId: string;
+      accountedTokens: number;
+    },
+  ): Promise<string | null> {
     if ((input.runKind === "workflow") !== Boolean(input.evidenceKey)) {
       throw new Error("Workflow learning runs require one evidence key.");
     }
     const rows = await withAiShortId("idx_ai_memory_learning_runs_short_id", (shortId) =>
       input.runKind === "turn"
         ? sql<{ id: string }[]>`
-        INSERT INTO ai.memory_learning_runs (
-          short_id, user_id, conversation_id, turn_id, conversation_title, run_kind, model_profile_id, accounted_tokens
+        WITH started AS (INSERT INTO ai.memory_learning_runs (
+          short_id, agent_id, user_id, conversation_id, turn_id, conversation_title, run_kind, model_profile_id, accounted_tokens
         )
-        SELECT ${shortId}, ${input.userId}::uuid, c.id, turn.id, c.title, ${input.runKind}, ${input.modelId}, ${input.accountedTokens}
+        SELECT ${shortId}, ${input.agentId}::uuid, ${input.userId}::uuid, c.id, turn.id, c.title, ${input.runKind}, ${input.modelId}, ${input.accountedTokens}
         FROM ai.conversations c
         JOIN ai.turns turn ON turn.conversation_id = c.id AND turn.id = ${input.turnId}::uuid
-        WHERE c.id = ${input.conversationId}::uuid AND c.created_by_user_id = ${input.userId}::uuid
+        WHERE c.id = ${input.conversationId}::uuid AND (${input.userId}::uuid, ${input.agentId}::uuid) IN ${chatMemoryOwnerSql("c")}
         ON CONFLICT (turn_id) WHERE turn_id IS NOT NULL AND run_kind = 'turn'
         DO UPDATE SET
-          status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
+          agent_id = EXCLUDED.agent_id, user_id = EXCLUDED.user_id, status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
           accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, created_at = now()
         WHERE ai.memory_learning_runs.status = 'failed'
           OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.created_at < now() - interval '30 minutes')
-        RETURNING id
+        RETURNING id, user_id, accounted_tokens, created_at), booked AS (${bookStartedRun()})
+        SELECT id FROM started
       `
         : sql<{ id: string }[]>`
-        INSERT INTO ai.memory_learning_runs (
-          short_id, user_id, conversation_id, turn_id, conversation_title, run_kind, evidence_key, model_profile_id, accounted_tokens
+        WITH started AS (INSERT INTO ai.memory_learning_runs (
+          short_id, agent_id, user_id, conversation_id, turn_id, conversation_title, run_kind, evidence_key, model_profile_id, accounted_tokens
         )
-        SELECT ${shortId}, ${input.userId}::uuid, c.id, turn.id, c.title, 'workflow', ${input.evidenceKey!},
+        SELECT ${shortId}, ${input.agentId}::uuid, ${input.userId}::uuid, c.id, turn.id, c.title, 'workflow', ${input.evidenceKey!},
                ${input.modelId}, ${input.accountedTokens}
         FROM ai.conversations c
         JOIN ai.turns turn ON turn.conversation_id = c.id AND turn.id = ${input.turnId}::uuid
-        WHERE c.id = ${input.conversationId}::uuid AND c.created_by_user_id = ${input.userId}::uuid
+        WHERE c.id = ${input.conversationId}::uuid AND (${input.userId}::uuid, ${input.agentId}::uuid) IN ${chatMemoryOwnerSql("c")}
         ON CONFLICT (evidence_key) WHERE evidence_key IS NOT NULL AND run_kind = 'workflow'
         DO UPDATE SET
-          status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
+          agent_id = EXCLUDED.agent_id, user_id = EXCLUDED.user_id, status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
           accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, created_at = now()
         WHERE ai.memory_learning_runs.status = 'failed'
           OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.created_at < now() - interval '30 minutes')
-        RETURNING id
+        RETURNING id, user_id, accounted_tokens, created_at), booked AS (${bookStartedRun()})
+        SELECT id FROM started
       `,
     );
     return rows[0]?.id ?? null;
@@ -168,7 +185,11 @@ export const aiMemoryLearningRuns = {
     accountedTokens: number;
   }): Promise<void> {
     const changeCounts = counts(input.changes);
+    // The booking is corrected also when the run is gone with its agent meanwhile.
     await sql`
+      WITH booked AS (
+        UPDATE ai.memory_learning_bookings SET tokens = ${input.accountedTokens} WHERE run_id = ${input.runId}::uuid
+      )
       UPDATE ai.memory_learning_runs
       SET status = ${input.status},
           duration_ms = ${input.durationMs},
@@ -203,19 +224,20 @@ export const aiMemoryLearningRuns = {
   },
 
   /**
-   * The person's runs, newest first: the runs after `before` (a run's public id, the `nextCursor` of the page before),
+   * What this agent learned about the person, newest run first: the runs after `before` (a run's public id, the `nextCursor` of the page before),
    * or page `page` (1 by default). `before` is a keyset over `(created_at, id)` on the index
-   * `idx_ai_memory_learning_runs_user_created`: a page costs the same at any depth, and new runs never shift it; a
-   * `before` that is not one of the person's runs gives an empty page. A run that starts again takes `created_at = now()`
+   * `idx_ai_memory_learning_runs_agent_created`: a page costs the same at any depth, and new runs never shift it; a
+   * `before` that is not one of these runs gives an empty page. A run that starts again takes `created_at = now()`
    * and moves to the top, as it runs again. `page` counts from the newest run, so a new run
-   * moves every later page by one entry. Give one of the two.
+   * moves every later page by one entry. Give one of the two. Somebody who has no agent yet has no runs.
    */
-  async list(input: { userId: string; before?: string; page?: number; perPage?: number }): Promise<AiMemoryLearningRunPage> {
+  async list(input: AiMemoryOwnerOrNewPerson & { before?: string; page?: number; perPage?: number }): Promise<AiMemoryLearningRunPage> {
     const perPage = Math.min(50, Math.max(1, input.perPage ?? 20));
     const page = input.before ? undefined : Math.max(1, input.page ?? 1);
     const after = input.before
       ? sql`AND (r.created_at, r.id) < (
-          SELECT b.created_at, b.id FROM ai.memory_learning_runs b WHERE b.short_id = ${input.before} AND b.user_id = ${input.userId}::uuid
+          SELECT b.created_at, b.id FROM ai.memory_learning_runs b WHERE b.short_id = ${input.before}
+            AND b.agent_id = ${input.agentId}::uuid AND b.user_id = ${input.userId}::uuid
         )`
       : sql``;
     const offset = page ? sql`OFFSET ${(page - 1) * perPage}` : sql``;
@@ -227,13 +249,14 @@ export const aiMemoryLearningRuns = {
           r.merged_count, r.retired_count, r.input_tokens, r.output_tokens, r.accounted_tokens,
           r.changes, r.error, r.created_at
         FROM ai.memory_learning_runs r
-        LEFT JOIN ai.conversations c ON c.id = r.conversation_id AND c.created_by_user_id = r.user_id
-        WHERE r.user_id = ${input.userId}::uuid ${after}
+        LEFT JOIN ai.conversations c ON c.id = r.conversation_id AND ${storedPersonChatAccessSql(input.userId, { atLeast: "read", alias: "c" })}
+        WHERE r.agent_id = ${input.agentId}::uuid AND r.user_id = ${input.userId}::uuid ${after}
         ORDER BY r.created_at DESC, r.id DESC
         LIMIT ${perPage + 1} ${offset}
       `,
       sql<{ total: number }[]>`
-        SELECT COUNT(*)::int AS total FROM ai.memory_learning_runs WHERE user_id = ${input.userId}::uuid
+        SELECT COUNT(*)::int AS total FROM ai.memory_learning_runs
+        WHERE agent_id = ${input.agentId}::uuid AND user_id = ${input.userId}::uuid
       `,
     ]);
     // one row more than the page tells whether older runs follow

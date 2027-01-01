@@ -13,10 +13,6 @@ packages/cloud/src/ai/files-store.ts | 6
 packages/cloud/src/ai/map-execution.ts | 1
 packages/cloud/src/ai/map-routes.ts | 3
 packages/cloud/src/ai/map-tool.ts | 4
-packages/cloud/src/ai/memories.ts | 5
-packages/cloud/src/ai/memory-learning-runs.ts | 3
-packages/cloud/src/ai/memory-learning.ts | 7
-packages/cloud/src/ai/memory-workflow-evidence.ts | 6
 packages/cloud/src/ai/message-queue.ts | 5
 packages/cloud/src/ai/open-questions.ts | 1
 packages/cloud/src/ai/place-assistant.ts | 2

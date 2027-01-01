@@ -15,6 +15,7 @@ import {
   DEFAULT_AGENT_CONSTRAINT,
 } from "./contracts";
 import { migrateAgentJobs } from "./jobs-migrate";
+import { migrateAgentMemory } from "./memory-migrate";
 
 const list = (values: readonly string[]) => values.map((value) => `'${value}'`).join(", ");
 
@@ -311,6 +312,7 @@ export const migrateCloudAgents = async (db: SQL = sql): Promise<void> => {
   await migrateAgentAccess(db);
   await migrateChatColumns(db);
   await migrateAgentJobs(db);
+  await migrateAgentMemory(db);
   // Always last. A build holds `ai.conversations` until every older transaction in the database has ended, so a step that needs
   // a lock on that table belongs above this line.
   void buildConcurrentIndexesInBackground(AGENT_CHAT_INDEXES, { db, log: logger("ai:agents"), purpose: "chats of agents" });

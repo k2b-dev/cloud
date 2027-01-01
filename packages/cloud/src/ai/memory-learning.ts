@@ -5,6 +5,8 @@ import { sql } from "../runtime/clients";
 import { coreSettings } from "../services";
 import { logger } from "../services/logging";
 import { normalizeLocale } from "../shared/locale";
+import { storedPersonChatAccessSql } from "./agents/chat-access";
+import { type AiMemoryOwner, type AiMemoryOwnerOrNewPerson, chatMemoryOwnerSql, memoryOwnerForStoring } from "./agents/chat-memory-owner";
 import { aiUserWordsForModel } from "./chat/message-utils";
 import { AiDecisionError, runAiDecision } from "./decision";
 import { AiBackgroundCostError } from "./inference-calls";
@@ -54,17 +56,17 @@ const AiWorkflowPatternSchema = z.object({
     .nullable(),
 });
 
-type Candidate = {
+/** A finished turn with the agent and the person for whom its chat stands. */
+type Candidate = AiMemoryOwnerOrNewPerson & {
   conversationId: string;
   turnId: string;
-  userId: string;
   completedAsOf: string;
   failCount: number;
   locale?: string | null;
 };
 
 type TurnEvidence = {
-  candidate: Candidate;
+  candidate: Omit<Candidate, keyof AiMemoryOwnerOrNewPerson>;
   messages: AiStoredMessage[];
   userText: string;
   finalAssistantText: string;
@@ -147,7 +149,11 @@ const reviewQuestions = {
   },
 } as const;
 
-const decideMemoryReview = async (candidate: Candidate, words: string[], signal?: AbortSignal) => {
+const decideMemoryReview = async (
+  candidate: Pick<Candidate, "userId" | "conversationId" | "turnId">,
+  words: string[],
+  signal?: AbortSignal,
+) => {
   const { userId, conversationId, turnId } = candidate;
   const result = await runAiDecision({
     task: DECISION_TASK,
@@ -160,14 +166,19 @@ const decideMemoryReview = async (candidate: Candidate, words: string[], signal?
   return result.answers.review.value;
 };
 
+// One budget for each person, over all their agents. A booking stays when its run or its chat is gone.
 // A negative decision has no learning run. Include its existing usage record exactly once.
 const monthlyLearningCharges = () => sql`
-  SELECT user_id, accounted_tokens FROM ai.memory_learning_runs WHERE created_at >= date_trunc('month', now())
+  SELECT user_id, tokens AS accounted_tokens FROM ai.memory_learning_bookings WHERE booked_at >= date_trunc('month', now())
   UNION ALL
   SELECT user_id, COALESCE(total_tokens, input_tokens + output_tokens, 0)
   FROM ai.structured_runs WHERE created_at >= date_trunc('month', now())
     AND app_id = 'ai' AND task = ${DECISION_TASK} AND mode = 'decision'
 `;
+
+/** Learning looks at a chat while it is active and its person may still open it. A locked person's turns wait. */
+const learnsFromChat = () => sql`conversation.archived_at IS NULL
+  AND ${storedPersonChatAccessSql(sql`owner.user_id`, { atLeast: "read", alias: "conversation" })}`;
 
 export const listAiMemoryLearningCandidates = async (limit: number, monthlyTokenBudget: number): Promise<Candidate[]> => {
   return sql<Candidate[]>`
@@ -179,20 +190,21 @@ export const listAiMemoryLearningCandidates = async (limit: number, monthlyToken
       SELECT
         conversation.id AS conversation_id,
         turn.id AS turn_id,
-        conversation.created_by_user_id AS user_id,
+        owner.user_id,
+        owner.agent_id,
         turn.completed_at,
         turn.memory_learn_fail_count,
         turn.run_config->>'locale' AS locale,
         row_number() OVER (
-          PARTITION BY conversation.created_by_user_id
+          PARTITION BY owner.user_id
           ORDER BY turn.completed_at ASC, turn.id ASC
         ) AS user_rank
       FROM ai.turns turn
       JOIN ai.conversations conversation ON conversation.id = turn.conversation_id
-      LEFT JOIN ai.user_prefs prefs ON prefs.user_id = conversation.created_by_user_id
-      LEFT JOIN monthly_usage usage ON usage.user_id = conversation.created_by_user_id
-      WHERE conversation.created_by_user_id IS NOT NULL
-        AND conversation.archived_at IS NULL
+      JOIN LATERAL ${chatMemoryOwnerSql("conversation")} owner ON true
+      LEFT JOIN ai.user_prefs prefs ON prefs.user_id = owner.user_id
+      LEFT JOIN monthly_usage usage ON usage.user_id = owner.user_id
+      WHERE ${learnsFromChat()}
         AND COALESCE(prefs.memory_learning_enabled, ${AI_MEMORY_LEARNING_DEFAULT_ENABLED})
         AND turn.status = 'completed'
         AND COALESCE(turn.run_config->>'kind', 'chat') = 'chat'
@@ -208,6 +220,7 @@ export const listAiMemoryLearningCandidates = async (limit: number, monthlyToken
       conversation_id AS "conversationId",
       turn_id AS "turnId",
       user_id AS "userId",
+      agent_id AS "agentId",
       completed_at::text AS "completedAsOf",
       memory_learn_fail_count AS "failCount",
       locale
@@ -240,20 +253,28 @@ const markFailed = async (candidate: Candidate): Promise<void> => {
 
 const learningEnabled = async (userId: string): Promise<boolean> => (await aiUserPrefs.get(userId)).memoryLearningEnabled;
 
-const turnEligible = async (candidate: Candidate): Promise<boolean> => {
-  const [row] = await sql<{ id: string }[]>`
-    SELECT turn.id
+/** For whom the chat of an unconsidered turn stands now, or `null` when nothing is learned from it any more. */
+const currentOwner = async (candidate: Candidate): Promise<AiMemoryOwnerOrNewPerson | null> => {
+  const [row] = await sql<AiMemoryOwnerOrNewPerson[]>`
+    SELECT owner.user_id AS "userId", owner.agent_id AS "agentId"
     FROM ai.turns turn
     JOIN ai.conversations conversation ON conversation.id = turn.conversation_id
+    JOIN LATERAL ${chatMemoryOwnerSql("conversation")} owner ON true
     WHERE turn.id = ${candidate.turnId}::uuid
       AND conversation.id = ${candidate.conversationId}::uuid
-      AND conversation.created_by_user_id = ${candidate.userId}::uuid
-      AND conversation.archived_at IS NULL
+      AND owner.user_id = ${candidate.userId}::uuid
+      AND ${learnsFromChat()}
       AND turn.status = 'completed'
       AND turn.memory_learned_at IS NULL
       AND NOT (turn.run_config ? 'inferenceBudget')
   `;
-  return Boolean(row);
+  return row ? { ...row } : null;
+};
+
+/** The turn is still to be considered, and for the same agent: its person may have chosen another default meanwhile. */
+const turnEligible = async (candidate: Candidate): Promise<boolean> => {
+  const owner = await currentOwner(candidate);
+  return owner !== null && owner.agentId === candidate.agentId;
 };
 
 const monthlyAccountedTokens = async (userId: string): Promise<number> => {
@@ -292,10 +313,10 @@ export const buildFinalAssistantMarkdown = (messages: AiStoredMessage[]): string
   return "";
 };
 
-const loadTurnEvidence = async (candidate: Candidate): Promise<TurnEvidence> => {
+const loadTurnEvidence = async (owner: AiMemoryOwnerOrNewPerson, candidate: TurnEvidence["candidate"]): Promise<TurnEvidence> => {
   const [messages, actions] = await Promise.all([
     aiConversations.listTurnMessages({ conversationId: candidate.conversationId, loopId: candidate.turnId, includeCompacted: true }),
-    listAiTurnWorkflowEvidence(candidate.userId, candidate.turnId),
+    owner.agentId ? listAiTurnWorkflowEvidence({ agentId: owner.agentId, userId: owner.userId }, candidate.turnId) : [],
   ]);
   const firstUser = messages.find(
     (message) =>
@@ -356,6 +377,7 @@ const workflowEvidenceKey = (pattern: AiMemoryWorkflowPattern): string =>
   createHash("sha256")
     .update(
       JSON.stringify([
+        pattern.agentId,
         pattern.userId,
         pattern.capabilityId,
         pattern.resourceRef.type,
@@ -374,6 +396,7 @@ const toProposal = (change: z.infer<typeof AiMemoryLearningChangeSchema>): AiBac
 });
 
 const applyChanges = async (
+  owner: AiMemoryOwner,
   evidence: TurnEvidence,
   changes: z.infer<typeof AiMemoryLearningChangeSchema>[],
   mutableMemoryIds: ReadonlySet<string>,
@@ -389,7 +412,8 @@ const applyChanges = async (
     )
       continue;
     const results = await aiMemories.applyBackgroundProposal({
-      userId: evidence.candidate.userId,
+      agentId: owner.agentId,
+      userId: owner.userId,
       sourceConversationId: evidence.candidate.conversationId,
       sourceMessageId: evidence.userMessageId,
       proposal: toProposal(change),
@@ -409,15 +433,14 @@ const workflowPatternInput = async (
         SELECT turn.conversation_id, turn.completed_at::text AS completed_as_of, turn.memory_learn_fail_count AS fail_count
         FROM ai.turns turn
         JOIN ai.conversations conversation ON conversation.id = turn.conversation_id
-        WHERE turn.id = ${turnId}::uuid AND conversation.created_by_user_id = ${pattern.userId}::uuid
-          AND conversation.archived_at IS NULL
+        WHERE turn.id = ${turnId}::uuid AND conversation.archived_at IS NULL
+          AND (${pattern.userId}::uuid, ${pattern.agentId}::uuid) IN ${chatMemoryOwnerSql("conversation")}
           AND NOT (turn.run_config ? 'inferenceBudget')
       `;
       if (!row) return null;
-      return loadTurnEvidence({
+      return loadTurnEvidence(pattern, {
         conversationId: row.conversation_id,
         turnId,
-        userId: pattern.userId,
         completedAsOf: row.completed_as_of,
         failCount: row.fail_count,
       });
@@ -426,7 +449,7 @@ const workflowPatternInput = async (
   const evidence = sources.filter((source): source is TurnEvidence => Boolean(source));
   if (evidence.length !== pattern.turnIds.length) return { input: "", words: [], source: null, mutableMemoryIds: new Set() };
   const query = evidence.map((source) => source.userText).join(" ");
-  const selected = await aiMemories.selectHot(pattern.userId, query);
+  const selected = await aiMemories.selectHot(pattern, query);
   const examples = evidence
     .map(
       (source, index) =>
@@ -499,7 +522,8 @@ export const learnAiMemoriesFromPrivateChats = async (
   };
 
   let processedCandidates = 0;
-  for (const candidate of candidates) {
+  for (const listed of candidates) {
+    let candidate = listed;
     if (processedCandidates >= batchLimit) break;
     if (input.signal?.aborted) break;
     summary.scanned += 1;
@@ -507,21 +531,25 @@ export const learnAiMemoriesFromPrivateChats = async (
     let runId: string | null = null;
     let changes: AiMemoryLearningChange[] = [];
     try {
-      if (!(await turnEligible(candidate))) {
+      // The turns before this one took their time, so the chat may stand for another agent than in the list.
+      const current = await currentOwner(candidate);
+      if (!current) {
         await markLearned(candidate);
         summary.skipped += 1;
         processedCandidates += 1;
         continue;
       }
-      const evidence = await loadTurnEvidence(candidate);
+      candidate = { ...candidate, ...current };
+      const evidence = await loadTurnEvidence(candidate, candidate);
       if (!evidence.userText) {
         await markLearned(candidate);
         summary.skipped += 1;
         processedCandidates += 1;
         continue;
       }
-      const selected = await aiMemories.selectHot(candidate.userId, evidence.userText);
-      const taskInput = learningInput(evidence, selected.memories);
+      const { agentId, userId } = candidate;
+      const memories = agentId ? (await aiMemories.selectHot({ agentId, userId }, evidence.userText)).memories : [];
+      const taskInput = learningInput(evidence, memories);
       const locale = await resolveLearningLocale(candidate.locale);
       const systemPrompt = buildAiTaskPrompt({
         baseInstructions: `${MEMORY_LEARNING_PROMPT}\nWrite new or changed memory content in the language identified by locale ${locale}.`,
@@ -548,8 +576,11 @@ export const learnAiMemoriesFromPrivateChats = async (
         continue;
       }
       if ((await readMonthlyUsage(candidate.userId)) + reservedTokens > monthlyTokenBudget) continue;
+      // The run is the first thing that is stored, so now a person without an agent gets theirs.
+      const owner = await memoryOwnerForStoring(candidate);
+      candidate = { ...candidate, ...owner };
       runId = await aiMemoryLearningRuns.start({
-        userId: candidate.userId,
+        ...owner,
         conversationId: candidate.conversationId,
         turnId: candidate.turnId,
         runKind: "turn",
@@ -589,12 +620,11 @@ export const learnAiMemoriesFromPrivateChats = async (
         await markLearned(candidate);
       } else {
         changes = await applyChanges(
+          owner,
           evidence,
           result.output.changes,
           new Set(
-            selected.memories
-              .filter((memory) => memory.source === "background" && memory.priority === "normal")
-              .map((memory) => memory.shortId),
+            memories.filter((memory) => memory.source === "background" && memory.priority === "normal").map((memory) => memory.shortId),
           ),
         );
         await markLearned(candidate);
@@ -673,7 +703,7 @@ export const learnAiMemoriesFromPrivateChats = async (
         summary.skipped += 1;
         continue;
       }
-      const review = await decide(context.source.candidate, context.words, input.signal);
+      const review = await decide({ ...context.source.candidate, userId: pattern.userId }, context.words, input.signal);
       if (!(await learningEnabled(pattern.userId)) || !(await isAiWorkflowPatternEligible(pattern))) {
         summary.skipped += 1;
         continue;
@@ -685,6 +715,7 @@ export const learnAiMemoriesFromPrivateChats = async (
       }
       if ((await readMonthlyUsage(pattern.userId)) + reservedTokens > monthlyTokenBudget) continue;
       runId = await aiMemoryLearningRuns.start({
+        agentId: pattern.agentId,
         userId: pattern.userId,
         conversationId: context.source.candidate.conversationId,
         turnId: context.source.candidate.turnId,
@@ -728,6 +759,7 @@ export const learnAiMemoriesFromPrivateChats = async (
         const memoryIds = result.output.workflow.memoryIds;
         const action = memoryIds.length > 1 ? "merge" : memoryIds.length === 1 ? "replace" : "add";
         changes = await applyChanges(
+          pattern,
           context.source,
           [
             {

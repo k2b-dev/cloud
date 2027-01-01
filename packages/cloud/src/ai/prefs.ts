@@ -2,6 +2,7 @@ import { sql } from "../runtime/clients";
 
 import type { RequestActor } from "../server";
 import { type AiModelRequest, AiModelRequestSchema } from "../shared/ai-models";
+import type { AgentLabel } from "./agents/contracts";
 
 /**
  * Learning from private chats applies to everyone who has not chosen.
@@ -28,6 +29,9 @@ export type AiUserPrefs = {
   about: AiAboutYou;
   updatedAt: string;
 };
+
+/** The settings as `/api/ai/prefs` gives them, with the default agent, or `null` while the person has none. */
+export type AiUserPrefsView = AiUserPrefs & { agent: AgentLabel | null };
 
 type PrefsRow = {
   user_id: string;

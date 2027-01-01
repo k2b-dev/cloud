@@ -216,8 +216,6 @@ const germanText: Record<string, string> = {
   "Chats stand here until you mark them as done or archive them.": "Hier stehen Chats, bis du sie als fertig markierst oder archivierst.",
   "No extra info yet": "Noch keine Zusatzinformationen",
   "If an answer fails, the chat appears here.": "Schlägt eine Antwort fehl, erscheint der Chat hier.",
-  "Once Gustav has checked a private chat, the run appears here.":
-    "Sobald Gustav einen privaten Chat geprüft hat, erscheint der Lauf hier.",
   "No matching personalization. Try a different search.": "Keine passende Personalisierung gefunden. Ändere den Suchbegriff.",
   "Chats with responses you have not read yet appear here.": "Hier erscheinen Chats mit Antworten, die du noch nicht gelesen hast.",
   "No personalization yet": "Noch keine Personalisierung",
@@ -261,8 +259,6 @@ const germanText: Record<string, string> = {
   "Search chats…": "Chats durchsuchen…",
   "Search personalization": "Personalisierung durchsuchen",
   "Search skills": "Skills durchsuchen",
-  "See when Gustav learned from completed private-chat turns, consolidated workflows, and exactly what changed.":
-    "Zeigt, wann Gustav aus abgeschlossenen privaten Chats und zusammengeführten Abläufen gelernt hat und was geändert wurde.",
   "Share this skill through Cloud permissions. At least one administrator must remain.":
     "Teile diesen Skill über Cloud-Berechtigungen. Mindestens eine Person muss Administrator bleiben.",
   Sharing: "Teilen",
@@ -281,8 +277,6 @@ const germanText: Record<string, string> = {
   "This Cloud resource has no open link.": "Für diese Cloud-Ressource ist kein Link zum Öffnen verfügbar.",
   "This Cloud resource has no reader.": "Für diese Cloud-Ressource ist keine Lese-Capability verfügbar.",
   "This Skill is read only": "Dieser Skill ist schreibgeschützt",
-  "This run found nothing that Gustav should remember for good.":
-    "Dieser Lauf hat nichts gefunden, was Gustav sich dauerhaft merken sollte.",
   Tokens: "Tokens",
   Updated: "Aktualisiert",
   "Use a short, action-oriented name with lowercase letters, numbers, and hyphens.":
@@ -618,6 +612,10 @@ const copy = i18n.define({
       appSkillOverride: ({ app }: { app: string }) => `This Skill comes from the app ${app}`,
       learningRunsPage: ({ count, page, pages }: { count: number; page: number; pages: number }) =>
         `${count === 1 ? "1 run" : `${count} runs`} · page ${page} of ${pages}`,
+      learningActivityHint: ({ agent }: { agent: string }) =>
+        `See when ${agent} learned from completed private-chat turns, consolidated workflows, and exactly what changed.`,
+      learningActivityNone: ({ agent }: { agent: string }) => `Once ${agent} has checked a private chat, the run appears here.`,
+      learningRunEmpty: ({ agent }: { agent: string }) => `This run found nothing that ${agent} should remember for good.`,
     },
     de: {
       commandModelLabel: "Modell wählen",
@@ -698,6 +696,10 @@ const copy = i18n.define({
       appSkillOverride: ({ app }: { app: string }) => `Dieser Skill kommt aus der App ${app}`,
       learningRunsPage: ({ count, page, pages }: { count: number; page: number; pages: number }) =>
         `${count === 1 ? "1 Lauf" : `${count} Läufe`} · Seite ${page} von ${pages}`,
+      learningActivityHint: ({ agent }: { agent: string }) =>
+        `Zeigt, wann ${agent} aus abgeschlossenen privaten Chats und zusammengeführten Abläufen gelernt hat und was geändert wurde.`,
+      learningActivityNone: ({ agent }: { agent: string }) => `Sobald ${agent} einen privaten Chat geprüft hat, erscheint der Lauf hier.`,
+      learningRunEmpty: ({ agent }: { agent: string }) => `Dieser Lauf hat nichts gefunden, was ${agent} sich dauerhaft merken sollte.`,
     },
   },
 });

@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import type { AiApprovalPreferenceView, AiMemory, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
+import type { AiApprovalPreferenceView, AiMemoryView, AiSkill, AiSkillSummary, AiUserPrefsView } from "@k2b/cloud/ai";
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
@@ -27,7 +27,8 @@ const waitFor = async (condition: () => boolean) => {
   throw new Error(`Condition did not settle: ${condition}`);
 };
 
-const prefs: AiUserPrefs = {
+const prefs: AiUserPrefsView = {
+  agent: { id: "aGent1", name: "Merle" },
   userId: "user",
   memoryEnabled: true,
   memoryLearningEnabled: true,
@@ -36,9 +37,10 @@ const prefs: AiUserPrefs = {
   about: { name: "", role: "", answerStyle: null },
   updatedAt: new Date(0).toISOString(),
 };
-const memory = (id: string, content: string): AiMemory => ({
+const memory = (id: string, content: string): AiMemoryView => ({
   id,
   shortId: id,
+  agent: { id: "aGent1", name: "Merle" },
   userId: "user",
   kind: "preference",
   content,
@@ -195,10 +197,19 @@ test("a full memory page is not shown as a total", async () => {
   expect(h.root.querySelector(".gp-tabs em")).toBeNull();
 });
 
+test("the memories belong to the default agent, so the page says its name", async () => {
+  const listMemories = spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  cleanups.push(() => listMemories.mockRestore());
+  const h = mount({ tab: "personalization" });
+  await waitFor(() => h.text().includes("let Merle learn from chats"));
+  expect(h.text()).toContain("What Merle remembers from chats.");
+  expect(h.text()).not.toContain("What Gustav remembers");
+});
+
 test("searching personalization keeps the field, its focus and the previous results while the next results load", async () => {
-  const pending = new Map<string, (items: AiMemory[]) => void>();
+  const pending = new Map<string, (items: AiMemoryView[]) => void>();
   const listMemories = spyOn(assistantApi, "listMemories").mockImplementation(
-    (input = {}) => new Promise<AiMemory[]>((resolve) => pending.set(input.q ?? "", resolve)),
+    (input = {}) => new Promise<AiMemoryView[]>((resolve) => pending.set(input.q ?? "", resolve)),
   );
   cleanups.push(() => listMemories.mockRestore());
   const h = mount({ tab: "personalization" });
