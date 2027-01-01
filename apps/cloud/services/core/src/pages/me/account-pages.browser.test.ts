@@ -653,6 +653,38 @@ describe("account pages on v2", () => {
     expect(html).not.toContain("Phones with the app");
   });
 
+  test("every page starts with its own name as the first heading, without the person's picture in the head", async () => {
+    // an expired account has no sign-in left, so no head says "Expired" about it
+    user = { ...localUser, accountExpires: "2026-09-01T00:00:00.000Z" };
+    const names = ["Profil", "Anmeldung und Geräte", "API-Schlüssel", "Benachrichtigungen", "Aktivität", "Aktivität", "Aktivität"];
+    for (const [index, screen] of screens.entries())
+      for (const view of [desktop, phone]) {
+        const tab = await open(view, screen.path, "de", screen.query);
+        try {
+          const head = tab.locator('.k2-ws-main > [data-slot="head"]');
+          expect(await tab.locator("h1, h2, h3").first().textContent()).toBe(names[index]!);
+          expect(await head.getByRole("heading", { level: 1 }).textContent()).toBe(names[index]!);
+          expect(await head.locator('[data-k2-part="Avatar"], .k2-av').count()).toBe(0);
+          expect(await head.getByRole("button", { name: "Profilbild ändern" }).count()).toBe(0);
+          await settled(tab);
+          // one group: the entries of the sidebar follow each other without a gap
+          const tops = await tab
+            .locator(".k2-ws-side .k2-ni[href^='/me']")
+            .evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)));
+          expect(new Set(tops.slice(1).map((top, at) => top - tops[at]!)).size).toBeLessThanOrEqual(1);
+        } finally {
+          await tab.close();
+        }
+      }
+  }, 120_000);
+
+  test("the profile keeps the picture with its change, and the name as it is shown", async () => {
+    const html = await content("/me", "en");
+    expect(html).toContain("Change avatar");
+    expect(html).toContain("Display name");
+    expect(html).not.toContain(">Expired<");
+  });
+
   test("the profile gives each provider only the edits available today", async () => {
     const local = await content("/me", "de");
     expect(local).toContain("Profil bearbeiten");
