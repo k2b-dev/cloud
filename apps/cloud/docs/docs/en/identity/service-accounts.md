@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Service accounts
@@ -101,8 +101,9 @@ with their account.
 
 An app signs in with an account of its own, `cloud.app/<appId>`. This account only
 proves which app is calling, so it gets nothing through shares. It reads and uses
-what is public. This holds for every object, for the list of who may use an app, and
-for AI models.
+what is public. This holds for the list of who may use an app, for AI models, and for the
+objects of each application whose [`binding`](/en/docs/identity/permission-context#define-a-resource-rule)
+admits it.
 
 `createAccess()`, `updateAccess()` and `renewAccess()` refuse every level except
 `none` for it with the code `ACCOUNT_ONLY_SIGNS_APP_IN` and status `403`. An entry
@@ -209,7 +210,9 @@ An account has one key at most.
 A new key opens everything that `access` allows, also when the last key of the
 account was only for AI models.
 
-The next request with an old key is refused, and its live connections close.
+The next request with an old key is refused, and its live connections close. One thing goes
+on for up to 5 minutes: in Files, a link that the program already has to a file in the folder of a
+person or a group. See [Links outside a machine storage](/en/docs/identity/files-machine-storage#links-outside-a-machine-storage).
 
 **Mandates go on.** A [mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person)
 that acts with an `owner` account does not use the key, so replacing or removing the key does
@@ -503,6 +506,8 @@ covers:
   the permanent removals that one of them confirmed
 - file uploads in Grids that are not finished yet. To go on with one, send the request again with
   the same idempotency key. The stream reference of the first sign-in does not work in another one
+- favorites and recent files in Files, and uploads that are sent again in the same way with the same
+  idempotency key, see [What each account can use](/en/docs/identity/files-machine-storage#what-each-account-can-use)
 - drafts and comments in Mail, the lock on a draft, sent messages that count as
   their own, and the events that concern them
 - comments on notes
@@ -605,15 +610,15 @@ application passes on and no order in the background works with it. Its access s
 as it is. Until a version of the application takes it over, a new key at the object works,
 because it gets an account of its own.
 
-Afterwards the old keys work again if their object is there. Every valid key has an account of
-its own at the object. The access of this account is at most what the key opened before. A key
-whose scopes did not open the object gets an account without access or ends, and an account
-without a valid key or an OAuth client is disabled.
+Afterwards the old keys work again if their object is there. Every old key that still works has
+an account of its own at the object. The access of this account is at most what the key opened
+before. A key whose scopes did not open the object gets an account without access or ends, and an
+account without a valid key or an OAuth client is disabled.
 
 Like every account of an object, it only reads what is public. So an old key that could
 write only through a public share can only read afterwards and needs a permission of its
-own. And every old key can read what is public, also one whose scopes opened nothing.
-Administrators can
+own. And an old key that still works can also read what is public, even if its scopes opened
+nothing. Administrators can
 [find the public shares that allow more](/en/docs/operations/deployment-upgrades#find-what-is-shared-publicly-with-edit-or-manage)
 before the update.
 
@@ -1042,8 +1047,8 @@ its admin grant. A personal API key creates a base for its person, who
 receives the admin grant. Cloud admins can restrict creation under
 Administration → Pulse → Bases; "people only" excludes every service account,
 personal API keys included. API keys at a resource
-cannot create bases. In Venue it lists its venues and reads
-their dashboards.
+cannot create bases. In Venue it lists the venues it was granted, reads their
+dashboards, and with an `admin` grant changes them.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
 person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, managing Pulse source tokens, personal
 views such as favorites, writing comments in Notebooks, writing contact notes, and
@@ -1054,14 +1059,62 @@ Managing the resource itself follows the grant: deleting a Space, Notebook, or
 contact book, renaming, importing, or exporting a contact book, administering a
 mailbox (its settings, access, sender identities, automations, and restoring it
 after deletion), deleting or clearing a Pulse base, changing a venue's
-settings, hours, shift templates, and page sections, listing a venue's API
-keys, and managing access in Pulse and Venue need an `admin` grant and a token
-with the `admin` scope. New clients from `cld admin service-accounts create` include
+settings, hours, shift templates, and page sections, deleting a venue, and
+managing access in Pulse and Venue need an `admin` grant. A new API key has no
+scopes, so only the grant of its account counts. A sign-in that carries scopes,
+such as an access token of an OAuth client, has them as an upper limit on top: it
+also needs the `admin` scope. In Venue this holds for a service account whoever it
+belongs to, except for
+[the account with which an app signs in](#the-account-with-which-an-app-signs-in).
+New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
-An API key at a resource keeps its binding to that resource. In Notebooks it
-also reaches the notebooks that were shared with its account. In another
-application it cannot create a resource at the top level and has no personal
-views.
+An API key at a resource belongs to that resource and ends with it. Whether its account can
+also use other resources that somebody shares with it is
+[decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
+in Grids, Mail, Notebooks and Venue it can. In these as elsewhere, it cannot create a resource at
+the top level. Only in Mail does it have personal views of its own.
+
+Mail asks only for access entries, also for the account of a mailbox and for an
+[account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).
+Pinned and hidden mailboxes, private saved views and "Mine" belong to the person
+for an account with all rights of this person, and to the account itself for every
+other one.
+
+### What belongs to a person in Dashboard, Weather, Tools and Accounts
+
+These things belong to a person:
+
+- the settings of the Dashboard
+- saved places in Weather
+- webhooks in Tools
+- the search in Accounts
+
+The person reaches them in the browser. A program with all rights of that
+person, such as one with a personal API key, reads and changes the same ones.
+The scopes still count, so a key with only `read` changes nothing.
+
+An account with rights of its own is refused, also when a person owns it. An
+HTTP API answers `403`. A capability answers `400` with the code
+`ONLY_FOR_PEOPLE`. Both say that this needs a person. Cloud checks the scopes
+first. A key of the organization or of an object with only `read` that wants to
+change something gets the `403` for its scope instead.
+
+Whatever needs no person stays open to every account that may use the
+application, as far as its scopes allow. Examples are the search for a place and
+the forecast in Weather, and the tools that store nothing.
+
+The search in Accounts finds groups, and guests cannot use it. Somebody who acts
+with the role `admin` also finds people and service accounts. Nobody finds a
+service account of another person.
+
+Below `/pwa/` only the paired phone of a person is signed in. API keys do not
+count there.
+
+The administration in Accounts, the IPA hosts, and the settings of Weather and
+Tools need the role `admin`. Only a person has this role. A program with all
+rights of an administrator acts with this role as far as its scopes allow. With
+only `read` it changes nothing. A program that signs in through OAuth needs
+`read` or `admin` to read there.
 
 ## Use a service account from the CLI
 
@@ -1109,8 +1162,8 @@ complete command list.
 
 ## Machine-owned file storage
 
-For independently owned file storage and explicit path grants, see
-[Files machine storage](/en/docs/identity/files-machine-storage).
+An account of the organization can own a storage in Files. An account of a person with rights of its own gets
+nothing there. See [Files machine storage](/en/docs/identity/files-machine-storage) for what each account can use.
 
 ## Local group management
 

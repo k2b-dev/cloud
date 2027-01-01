@@ -1,10 +1,11 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { getLocale, getTimeZone } from "@k2b/cloud/server";
 import { accountsAppService as accountsService } from "@k2b/cloud/services";
 import { isAdminUser } from "@k2b/cloud/shared";
 import { Layout } from "@k2b/cloud/ssr";
 import type { JSX } from "solid-js";
 import { ssr } from "../../config";
+import { expectPerson } from "../../shared/actor";
 import AccountsNavigation from "../AccountsNavigation.island";
 import { accountsNavigationItems } from "../accounts-nav";
 import AuditScreen from "../audit/AuditScreen.island";
@@ -26,7 +27,7 @@ import { activityMessages } from "./messages";
  */
 export default ssr<AuthContext>(async (c) => {
   // every kind was for administrators only; the route says so too, the page does not rely on it
-  if (!isAdminUser(expectUserBackedActor(c))) return ssr.error(c, 403);
+  if (!isAdminUser(expectPerson(c))) return ssr.error(c, 403);
   const locale = getLocale(c);
   const timeZone = getTimeZone(c);
   const url = new URL(c.req.url);

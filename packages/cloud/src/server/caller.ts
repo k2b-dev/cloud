@@ -105,14 +105,15 @@ export const requestCaller = (authority: RequestAuthority): RequestCaller => {
 };
 
 /**
- * The object that the calling account belongs to and never leaves, such as the mailbox of an API key. Null for a person
- * and for every other account, also for that of a Code, which reaches what was shared with it. It grants nothing: compare
- * it with the requested object in the `binding` of a grant rule.
+ * The object that the calling account belongs to and ends with, such as the mailbox of an API key. Null for a person and
+ * for every other account, also for that of a Code. It grants nothing, and it does not say whether the account may use other
+ * objects: the application decides that in the `binding` of its grant rule. To keep the account at its object, compare the
+ * two there.
  */
 export const objectOfAccount = ({ actor }: RequestAuthority): CloudResourceRef | null => {
   if (actor.kind === "user" || !isAccountOfObject(actor.serviceAccount)) return null;
   const { owner } = actor.serviceAccount;
-  // Null would say that the account may leave its object. Every account that Cloud loads names it.
+  // Null would say that the account belongs to no object. Every account that Cloud loads names it.
   if (owner?.kind !== "resource") throw new Error("The service account of an object does not name its object");
   return owner.ref;
 };

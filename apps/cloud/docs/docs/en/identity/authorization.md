@@ -5,7 +5,7 @@ section: Identity and access
 order: 320
 description: Choose resource authorization rules, request contexts, and SQL filtering for application data.
 tags: [identity, authorization, permissions, services]
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # Resource authorization
@@ -382,12 +382,12 @@ A user ID alone cannot establish authority.
 
 ## Limit resource-bound credentials
 
-A resource-bound service account must pass two checks:
+A resource-bound service account must pass three checks:
 
-1. its service-account principal has a matching access grant. An application whose accounts
-   stay at their own resource also compares `owner.ref` with the requested resource. Spaces
-   does not, so an account reaches every Space that is shared with it;
-2. its credential scope allows the operation. A new API key has no scopes, so
+1. the `binding` of your grant rule admits it, for example because its `owner.ref` names the
+   requested resource, by type and ID. Spaces admits it at every Space;
+2. a grant matches it, one to exactly this account or a public one;
+3. its credential scope allows the operation. A new API key has no scopes, so
    only the grant limits it.
 
 With scopes, the effective permission is the lower of the resource grant and the
@@ -410,12 +410,21 @@ resource-bound accounts are capped by their credential scopes, if the credential
 has any. An empty list allows them nothing. Code invocations use their verified
 mandate, exact account grants and public grants up to `read`; Code accounts have
 no credentials.
-Accounts of the organization and of Code have no resource binding; resource-bound
-accounts must match the application, resource type and exact resource ID.
+Accounts of the organization and of Code have no resource binding. For the account of an
+object, your application decides with `binding`: it can keep the account at its own object,
+then application, resource type and exact resource ID must match. Or it admits the account at all
+objects with `binding: () => true`, and the grants to exactly this account count. Venue does so: an
+account belongs to one venue, and can also use another venue that somebody shares with it. A public
+grant gives the account of an object only `read`, also when it allows `write` or `admin`.
+
+The [account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+needs the `binding` too. If that admits it, a public grant gives it the level of the grant. A grant to
+this account gives it nothing.
 Use the context's `app` option for application-qualified scopes.
 
-Collection and search endpoints must restrict a resource-bound credential's
-query to its bound resource or reject it. An account of the organization lists
+If your application keeps such accounts at their own object, collection and search
+endpoints must restrict their query to that object or reject it. Otherwise they list what the
+grants of the account cover. An account of the organization lists
 exactly what its grants cover, like a user; never reject it only because it is
 not user-backed. Authentication alone must not expose every item.
 
@@ -440,9 +449,9 @@ Do not treat a successful page login as resource authorization.
 Lists, search and discovery still apply resource permission predicates inside
 their SQL queries and counts. Do not fetch unauthorized rows and filter them in
 memory, or resolve permissions per row. Preserve the caller's subject, credential
-ceiling, exact resource binding and the application's permission precedence
-together in the query. A resource-bound credential must be restricted to its
-bound resource or rejected before a collection query.
+ceiling, the application's rule for accounts of an object and its permission precedence
+together in the query. If your application keeps an account at its own object, restrict
+the query to that object or reject it before a collection query.
 
 Use the existing `buildAccessPrincipalCondition()` predicate for canonical
 principal matching, alongside the endpoint's credential and permission filters.
@@ -642,7 +651,8 @@ const namedRecipient = sql`a.service_account_id = account.id
 
 Join only that resource's grants, require the operation's permission level,
 and keep active-state and resource-binding checks on candidates. The direct
-branch can include a resource-bound account only when its binding matches.
+branch can include a resource-bound account only when the `binding` of your application
+admits it.
 User-delegated accounts are not independent recipients. Never expand public
 or authenticated grants into assignable accounts. Spaces uses these
 named-recipient rules for both people and machines; credential scopes still
@@ -676,7 +686,9 @@ chat. It holds the chosen principals as chips, each removable by its name, with 
 (`PickedPrincipal[]`). "Add" opens the search beside the field; on the phone it is a sheet. The search is the same
 directory search with the same options (`existing`, `target`, `allowAuthenticated`, `allowPublic`,
 `allowServiceAccounts`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
-`takenReason`, `findServiceAccount`): it waits 200 ms after typing and aborts an older search. Each match shows its
+`takenReason`, `findServiceAccount`). Only this picker also has `serviceAccountOwner="organization"`, for a resource that
+accepts no account of a person or an object. It leaves these accounts out of the search. Code is still found by its exact
+handle. The search waits 200 ms after typing and aborts an older search. Each match shows its
 face (a person's avatar, a group's or a Code account's mark) and its kind. A principal already on the list stays
 dimmed with `takenReason`, or is left out without one. The keyboard moves from the search into the list, and Space
 picks. With `single`, a pick replaces the one before and closes the search; the v2 `PermissionEditor` adds this way:

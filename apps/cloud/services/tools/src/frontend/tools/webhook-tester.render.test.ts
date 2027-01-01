@@ -71,6 +71,13 @@ const load = async (address: string, actor: RequestActor = { kind: "user", user 
   const app = new Hono<AuthContext & { Variables: { settings: { app: { locale: string; timezone: string } } } }>();
   app.use("*", async (c, next) => {
     c.set("actor", actor);
+    c.set(
+      "accessSubject",
+      actor.kind === "user"
+        ? { type: "user", userId: actor.user.id }
+        : { type: "service_account", serviceAccountId: actor.serviceAccount.id },
+    );
+    c.set("credentialKind", actor.kind === "user" ? "session" : "api_key");
     c.set("settings", { app: { locale: "de", timezone: "Europe/Berlin" } });
     await next();
   });
@@ -149,7 +156,7 @@ test("endpoints that could not be read say so instead of offering the first one"
   expect(html).not.toContain("Noch kein Endpunkt.");
 });
 
-test("a service account without a person is told the tester needs one and nothing is read", async () => {
+test("a service account with rights of its own is told that webhooks need a person, and nothing is read", async () => {
   const listEndpoints = spyOn(webhookTesterService, "listEndpoints").mockResolvedValue(endpoints);
   spies.push(listEndpoints);
   const data = await load("/tools/webhooks", { kind: "service_account", serviceAccount, delegatedUser: null, scopes: [] });
@@ -157,7 +164,7 @@ test("a service account without a person is told the tester needs one and nothin
   expect(data.failed).toBe(false);
   expect(listEndpoints).not.toHaveBeenCalled();
   const html = render(data);
-  expect(html).toContain("Den Webhook-Tester gibt es für Personen, nicht für Dienstkonten.");
+  expect(html).toContain("Webhooks gehören einer Person. Melde dich als Person an");
   // no way to try again: reading again would fail the same way
   expect(html).not.toContain("Erneut versuchen");
 });

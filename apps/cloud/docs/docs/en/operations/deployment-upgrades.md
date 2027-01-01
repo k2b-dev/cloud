@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Coordinate deployment upgrades
@@ -104,7 +104,7 @@ before the update brings the accounts and keys back.
 A program that still uses such a key stops working with the update.
 
 This query lists these accounts. It only reads and runs on Cloud 0.102.0. For each
-application that never ran in your installation, remove the line that begins with `UNION ALL`
+application that never ran in your installation, remove every line that begins with `UNION ALL`
 and has its name:
 
 ```sql
@@ -122,7 +122,9 @@ LEFT JOIN (
   UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND base.deletion_started_at IS NULL
   UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
   UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue
-) object ON object.app = account.app_id AND object.id = account.resource_id
+  UNION ALL SELECT 'venue', venue.short_id FROM venue.venues venue
+) object ON object.app = account.app_id AND object.id = CASE
+  WHEN account.resource_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN lower(account.resource_id) ELSE account.resource_id END
 WHERE account.kind = 'resource_bound' AND object.id IS NULL
   AND (account.app_id, account.resource_type) IN (('contacts', 'contact_book'), ('grids', 'base'), ('mail', 'mailbox'),
     ('notebooks', 'notebook'), ('pulse', 'pulse_source'), ('spaces', 'space'), ('venue', 'venue'))
@@ -507,7 +509,7 @@ only an API key: give such a program a key instead.
 ### When an application takes over its accounts
 
 A version of an application that can do this takes over all its accounts when it starts. You do
-nothing. Its release notes say so. Afterwards every old key of an object that is there has an
+nothing. Its release notes say so. Afterwards every old key that still works has an
 account of its own. The access of this account at the object is the same as before, or less. The
 audit log says which keys ended.
 
@@ -522,8 +524,8 @@ Two more things are different from before:
 
 - An old key only reads what is public. A key that could write only through a public share
   needs a [permission of its own](#find-what-is-shared-publicly-with-edit-or-manage).
-- Every old key can read what is public, also one whose scopes opened nothing. Revoke a key
-  that must not do this.
+- An old key that still works can also read what is public, even if its scopes opened nothing.
+  Revoke a key that must not do this.
 
 An account whose object is gone or in the trash is deleted with its keys, as when somebody
 deletes an object today. This also holds for an account that is disabled, that has no valid key,
@@ -542,16 +544,22 @@ deletes the accounts earlier than the log of a later one says. The number is wro
 a table of the application is empty because its data is not restored yet. Find the cause before you
 start the application again: each container then warns again and waits another 10 minutes.
 
-Right before the deletion, the application looks once more: an account whose object is back by
+Right before the deletion, the application looks again: an account whose object is back by
 then stays, and the next start takes it over with its old keys. An object that comes back while its
 accounts are being deleted can lose them, as if it came back right after. It then works as usual
 and needs new keys.
 
-The last line in the log says how many have ended (`accounts`) and how many are left (`left`). If
-something blocks the deletion or [a grant that only the deletion
-needs](#grant-access-to-separate-database-roles) is missing, the application works all the same.
-Its log says why, and it tries again every 10 minutes. A failure does not start this time anew, so
-the next attempt can begin soon after it. A restart does no harm.
+Each pass of the deletion writes one line for each old type that still has such accounts. The line
+says how many of this type ended in this pass (`accounts`) and how many are left (`left`). So read
+all these lines in the logs of all containers, not only the last one. Together, their `accounts` say
+how many have ended.
+
+If something else holds a lock for a moment, the application tries these accounts again in the same
+pass. It makes up to 20 attempts in all. If all of them fail, or after any other error, they wait
+for a later pass, and the application works all the same. Its log says why, for example that [a
+grant that only the deletion needs](#grant-access-to-separate-database-roles) is missing. A pass
+begins every 10 minutes. A failure does not start this time anew, so the next pass can begin soon
+after it. A restart does no harm.
 
 If a takeover failed in one container and this container started all the same, it deletes nothing
 before its next start, and its log says why. Another container of the application in which all
@@ -570,7 +578,7 @@ says how long it took, how many permissions it removed (`removedGrants`), and fo
 it found no object (`objectMissing`). Not all of these end: another takeover of the application can
 know the object, and an account that was created after the update stays. [The warning after the
 start](#when-an-application-takes-over-its-accounts) says how many will end if their object is not
-back by then, and the last line of the deletion says how many have ended.
+back by then, and the lines of the deletion say how many have ended.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and
@@ -596,9 +604,9 @@ you disable an account while its application takes it over, you can get the answ
 just taken over. Then nothing is disabled. Search for the keys that you want to stop, because
 each has an account of its own now, and disable these accounts.
 
-An account that had no valid key left is disabled too, if its object is there. You can still
-[show, disable and enable](#check-the-result) all these accounts. An account without a key
-opens nothing after you enable it. Its keys do not come back, so create a new account with
+An account that had no valid key left is disabled too, if its object is there and no OAuth client
+uses it. You can still [show, disable and enable](#check-the-result) all these accounts. An account
+without a key opens nothing after you enable it. Its keys do not come back, so create a new account with
 a key at the object instead.
 
 The only way back is the backup, as for the whole changeover.

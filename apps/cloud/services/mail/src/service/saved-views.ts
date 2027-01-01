@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { isUniqueViolation } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type {
   CreateSavedConversationView,
@@ -12,9 +13,9 @@ import { withOpenWork } from "../folder-display-rules";
 import { withShortIdDb } from "../lib/short-id";
 import { MAIL_SEARCH_MATCHES_NOTHING, mailSearchReferences, replaceMailSearchReferences } from "../search-state";
 import { mailboxStillOpen, requireMailboxPermission } from "./access";
-import { type MailRequestContext, userBackedActor } from "./auth";
+import { type MailRequestContext, type PersonalPrincipal, personalPrincipal } from "./auth";
 import { lockMailboxForCollaboration } from "./collaboration";
-import { hasCurrentMailboxUserPermission } from "./collaborators";
+import { currentEligibleAssigneeIds } from "./collaborators";
 import * as messages from "./messages";
 import * as publicResources from "./public-resources";
 import * as search from "./search";
@@ -123,9 +124,6 @@ const viewColumns = () => sql`
   updated_at
 `;
 
-const isUniqueViolation = (error: unknown): boolean =>
-  typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "23505";
-
 const actorIdentity = (context: MailRequestContext): { kind: "user" | "service_account"; id: string } => {
   return context.actor.kind === "user"
     ? { kind: "user", id: context.actor.user.id }
@@ -181,23 +179,22 @@ const validateFilterReferences = async (params: {
     `;
     if (!folder) return fail(err.badInput("Saved view folder must belong to this mailbox"));
   }
-  for (const userId of userIds) {
-    const allowed = await hasCurrentMailboxUserPermission({
-      mailboxId: params.mailboxId,
-      db: params.db,
-      userId,
-      minimumPermission: "write",
-    });
-    if (!allowed) return fail(err.badInput("Saved view assignee must have current write access to this mailbox"));
-  }
-  return ok();
+  // Whoever can be assigned here can stand in a view.
+  const eligible = await currentEligibleAssigneeIds({ mailboxId: params.mailboxId, userIds: [...userIds], db: params.db });
+  return userIds.isSubsetOf(eligible)
+    ? ok()
+    : fail(err.badInput("Saved view assignee must be a person or service account that can be assigned in this mailbox"));
 };
+
+/** Views for the whole mailbox, and the private ones of this person or account. */
+const visibleTo = ({ kind, id }: PersonalPrincipal) =>
+  sql`(scope = 'mailbox' OR ${kind === "user" ? sql`owner_user_id` : sql`owner_service_account_id`} = ${id}::uuid)`;
 
 const loadVisibleView = async (params: {
   db?: SqlClient;
   mailboxId: string;
   viewId: string;
-  userId: string | null;
+  principal: PersonalPrincipal;
   forUpdate?: boolean;
 }): Promise<SavedViewRow | null> => {
   const db = params.db ?? sql;
@@ -208,7 +205,7 @@ const loadVisibleView = async (params: {
         WHERE id = ${params.viewId}::uuid
           AND mailbox_id = ${params.mailboxId}::uuid
           AND disabled_at IS NULL
-          AND (scope = 'mailbox' OR owner_user_id = ${params.userId}::uuid)
+          AND ${visibleTo(params.principal)}
         FOR UPDATE
       `
     : await db<SavedViewRow[]>`
@@ -217,7 +214,7 @@ const loadVisibleView = async (params: {
         WHERE id = ${params.viewId}::uuid
           AND mailbox_id = ${params.mailboxId}::uuid
           AND disabled_at IS NULL
-          AND (scope = 'mailbox' OR owner_user_id = ${params.userId}::uuid)
+          AND ${visibleTo(params.principal)}
       `;
   return rows[0] ?? null;
 };
@@ -231,14 +228,13 @@ export const listSavedConversationViews = async ({
 }): Promise<Result<SavedConversationView[]>> => {
   const allowed = await requireMailboxPermission(context, mailboxId, "read");
   if (!allowed.ok) return allowed;
-  const userId = userBackedActor(context)?.id ?? null;
   const rows = await sql<SavedViewRow[]>`
     SELECT ${viewColumns()}
     FROM mail.saved_conversation_views
     WHERE mailbox_id = ${mailboxId}::uuid
       AND ${mailboxStillOpen(mailboxId)}
       AND disabled_at IS NULL
-      AND (scope = 'mailbox' OR owner_user_id = ${userId}::uuid)
+      AND ${visibleTo(personalPrincipal(context))}
     ORDER BY CASE scope WHEN 'private' THEN 0 ELSE 1 END, lower(name), id
   `;
   const views: SavedConversationView[] = [];
@@ -260,7 +256,7 @@ export const getSavedConversationView = async (params: {
   const row = await loadVisibleView({
     mailboxId: params.mailboxId,
     viewId: params.viewId,
-    userId: userBackedActor(params.context)?.id ?? null,
+    principal: personalPrincipal(params.context),
   });
   return row ? mapCurrentView(row, sql) : fail(err.notFound("Saved conversation view"));
 };
@@ -270,10 +266,7 @@ export const createSavedConversationView = async (params: {
   mailboxId: string;
   input: CreateSavedConversationView;
 }): Promise<Result<SavedConversationView>> => {
-  const ownerUserId = params.input.scope === "private" ? (userBackedActor(params.context)?.id ?? null) : null;
-  if (params.input.scope === "private" && !ownerUserId) {
-    return fail(err.forbidden("Private saved views require a user-backed actor"));
-  }
+  const owner = params.input.scope === "private" ? personalPrincipal(params.context) : null;
   try {
     return await sql.begin(async (tx): Promise<Result<SavedConversationView>> => {
       const allowed = await lockMailboxForCollaboration(
@@ -291,12 +284,13 @@ export const createSavedConversationView = async (params: {
         "savedView",
         (db, shortId) => db<SavedViewRow[]>`
         INSERT INTO mail.saved_conversation_views (
-          short_id, mailbox_id, scope, owner_user_id, name, filter, created_by_kind, created_by_id
+          short_id, mailbox_id, scope, owner_user_id, owner_service_account_id, name, filter, created_by_kind, created_by_id
         ) VALUES (
           ${shortId},
           ${params.mailboxId}::uuid,
           ${params.input.scope},
-          ${ownerUserId}::uuid,
+          ${owner?.kind === "user" ? owner.id : null}::uuid,
+          ${owner?.kind === "service_account" ? owner.id : null}::uuid,
           ${params.input.name},
           ${params.input.filter}::jsonb,
           ${actor.kind},
@@ -336,12 +330,11 @@ export const updateSavedConversationView = async (params: {
     return await sql.begin(async (tx): Promise<Result<SavedConversationView>> => {
       const read = await lockMailboxForCollaboration(params.context, params.mailboxId, "read", tx);
       if (!read.ok) return read;
-      const userId = userBackedActor(params.context)?.id ?? null;
       const current = await loadVisibleView({
         db: tx,
         mailboxId: params.mailboxId,
         viewId: params.viewId,
-        userId,
+        principal: personalPrincipal(params.context),
         forUpdate: true,
       });
       if (!current) return fail(err.notFound("Saved conversation view"));
@@ -398,7 +391,7 @@ export const deleteSavedConversationView = async (params: {
         db: tx,
         mailboxId: params.mailboxId,
         viewId: params.viewId,
-        userId: userBackedActor(params.context)?.id ?? null,
+        principal: personalPrincipal(params.context),
         forUpdate: true,
       });
       if (!current) return fail(err.notFound("Saved conversation view"));

@@ -21,7 +21,7 @@ import {
   SearchQuerySchema,
   UpdateGroupSchema,
 } from "@/contracts";
-import { expectUserBackedActor, toAccountsActor } from "@/shared/actor";
+import { expectPerson, toAccountsActor } from "@/shared/actor";
 import { accountsApiMessages } from "./messages";
 
 const GroupsListResponseSchema = z.object({
@@ -57,7 +57,7 @@ const handleGroupRelation = async (
   const { type, id: principalId } = input;
   return respond(c, async () => {
     const result = await mutation({
-      actor: toAccountsActor(expectUserBackedActor(c)),
+      actor: toAccountsActor(expectPerson(c)),
       id: groupId,
       userId: type === "user" ? principalId : undefined,
       groupId: type === "group" ? principalId : undefined,
@@ -107,7 +107,7 @@ const app = new Hono<AuthContext>()
     async (c) => {
       const query = c.req.valid("query");
       const params = parsePagination(query);
-      const user = expectUserBackedActor(c);
+      const user = expectPerson(c);
 
       const groupsPage = await accountsService.group.list({
         pagination: { page: params.page, perPage: params.perPage },
@@ -172,7 +172,7 @@ const app = new Hono<AuthContext>()
       const query = c.req.valid("query");
       return respond(c, () =>
         accountsService.group.relations({
-          actor: toAccountsActor(expectUserBackedActor(c)),
+          actor: toAccountsActor(expectPerson(c)),
           focus: query.focus,
           selected: query.selected,
           depth: query.depth,
@@ -328,7 +328,7 @@ const app = new Hono<AuthContext>()
         c,
         async (): Promise<Result<BaseGroupResponse>> =>
           accountsService.group.create({
-            actor: toAccountsActor(expectUserBackedActor(c)),
+            actor: toAccountsActor(expectPerson(c)),
             provider,
             name,
             description,
@@ -360,7 +360,7 @@ const app = new Hono<AuthContext>()
 
       return respond(c, async () => {
         const result = await accountsService.group.remove({
-          actor: toAccountsActor(expectUserBackedActor(c)),
+          actor: toAccountsActor(expectPerson(c)),
           id,
           provider: group.provider,
         });
@@ -393,7 +393,7 @@ const app = new Hono<AuthContext>()
 
       return respond(c, async () => {
         const result = await accountsService.group.update({
-          actor: toAccountsActor(expectUserBackedActor(c)),
+          actor: toAccountsActor(expectPerson(c)),
           id,
           provider: group.provider,
           description,
@@ -426,7 +426,7 @@ const app = new Hono<AuthContext>()
 
       return respond(c, async () => {
         const result = await accountsService.group.makePosix({
-          actor: toAccountsActor(expectUserBackedActor(c)),
+          actor: toAccountsActor(expectPerson(c)),
           id,
           provider: group.provider,
         });

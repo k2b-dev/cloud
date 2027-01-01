@@ -30,6 +30,7 @@ import { type ActivityReadBudget, withActivityReadBudget } from "./activity-read
 import type { readConfiguration } from "./configuration";
 import { FilesError } from "./errors";
 import type { FilesFilegate } from "./filegate-facade";
+import { actingPerson } from "./machine-access";
 import { relativePath } from "./paths";
 import { storageServer } from "./s3-root";
 
@@ -537,7 +538,7 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
         const cursorActor =
           call.actor.kind === "user"
             ? { kind: call.actor.kind, userId: call.actor.user.id, sessionKind: call.actor.sessionKind }
-            : { kind: call.actor.kind, serviceAccountId: call.actor.serviceAccount.id, userId: call.actor.delegatedUser?.id ?? null };
+            : { kind: call.actor.kind, serviceAccountId: call.actor.serviceAccount.id, userId: actingPerson(call.actor)?.id ?? null };
         const scope = createHash("sha256")
           .update(JSON.stringify([cursorActor, call.accessSubject, { ...input, cursor: undefined, limit: undefined }]))
           .digest("hex");
