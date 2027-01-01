@@ -121,7 +121,7 @@ end when the base is deleted permanently: their API keys stop working, and their
 to other bases is gone. Accounts that belong elsewhere only lose their access to this base.
 
 If changes of the same base block each other, one of them answers 409 with the code
-`CONFLICT` and saves nothing. Send it again.
+`CONFLICT`. Send it again.
 
 Deleting a finalized record returns `FINAL_RECORD` (409), replacing the
 earlier `LOCKED` (400) refusal. The client directs the person to a reversal
