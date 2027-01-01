@@ -1015,6 +1015,7 @@ const runOutOfTime = async (
   source: string,
   budgetMs: number,
   command = ["test", "./made-up.test.ts"],
+  interrupt?: (run: { kill: (signal: NodeJS.Signals) => void }, ready: Promise<void>) => Promise<void>,
 ): Promise<{ code: number; output: string }> => {
   const cwd = mkdtempSync(join(tmpdir(), "run-out-of-time-"));
   try {
@@ -1031,7 +1032,22 @@ const runOutOfTime = async (
       ],
       { cwd: workspaceRoot, env: process.env, stdout: "pipe", stderr: "pipe" },
     );
-    const [code, stdout, stderr] = await Promise.all([run.exited, new Response(run.stdout).text(), new Response(run.stderr).text()]);
+    const ready = Promise.withResolvers<void>();
+    const read = async () => {
+      const decoder = new TextDecoder();
+      let text = "";
+      for await (const chunk of run.stdout) {
+        text += decoder.decode(chunk, { stream: true });
+        if (text.includes("READY")) ready.resolve();
+      }
+      return text;
+    };
+    const [code, stdout, stderr] = await Promise.all([
+      run.exited,
+      read(),
+      new Response(run.stderr).text(),
+      interrupt?.(run, ready.promise),
+    ]);
     return { code, output: stdout + stderr };
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -1154,6 +1170,69 @@ describe("a suite that ends by itself after its time was up (#7412)", () => {
     const { output, others } = await redBeside(`test("only slow", () => Bun.sleep(3_000), 60_000);`);
     expect(output).toContain("made-up suite ended by itself with exit code 1 after its time was up");
     expect(others).toEqual([]);
+  }, 60_000);
+});
+
+describe("a process that a test starts after the time was up (#7412)", () => {
+  const start = (options: string) =>
+    `const helper = Bun.spawn(["sleep", "40"], { stdin: "ignore", ${options} }); helper.unref(); console.log("HELPER=" + helper.pid);`;
+  const inherited = start('stdout: "inherit", stderr: "inherit"');
+  const ownSession = start('stdout: "ignore", stderr: "ignore", detached: true');
+  const late = (body: string) => `test("starts it", async () => { await Bun.sleep(2_500); ${body} }, 60_000);`;
+  const cases: [string, string, string[]?][] = [
+    [
+      "with the output of a test process that is killed",
+      late(`${inherited} process.kill(process.pid, "SIGKILL"); await Bun.sleep(60_000);`),
+    ],
+    ["with the output of a suite that passes", late(inherited)],
+    ["in the next test", `test("first", () => Bun.sleep(2_500), 60_000); test("starts it", () => { ${inherited} });`],
+    ["in a session of its own, right before the suite leaves", late(`${ownSession} process.exit(1);`)],
+    ["in a session of its own, below bun run", late(`${ownSession} process.exit(1);`), ["run", "inner"]],
+    [
+      "in a session of its own, by a process that is gone",
+      late(
+        `const parent = Bun.spawn([process.execPath, "--no-env-file", "-e", ${JSON.stringify(ownSession)}], { stdout: "inherit", detached: true });
+         await parent.exited; process.exit(1);`,
+      ),
+    ],
+  ];
+  const running = (pid: number) => {
+    const { stdout } = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)], { stdout: "pipe" });
+    return stdout.toString().trim() !== "" && !stdout.toString().trim().startsWith("Z");
+  };
+  const expectEnded = (output: string) => {
+    const pid = Number(/HELPER=(\d+)/.exec(output)?.[1]);
+    expect(pid).toBeGreaterThan(0);
+    const left = running(pid);
+    if (left) process.kill(pid, "SIGKILL");
+    expect(left).toBeFalse();
+  };
+  for (const [which, source, command] of cases) {
+    test.concurrent(`does not outlive the suite: ${which}`, async () => {
+      // The output closes only when the last process that holds it has ended.
+      const started = performance.now();
+      const { code, output } = await runOutOfTime(source, 1_500, command);
+      expect(code).toBe(1);
+      expect(output).toContain("made-up suite ended by itself with exit code");
+      expect(output).toContain("test run exceeded its time budget");
+      expectEnded(output);
+      expect(performance.now() - started).toBeLessThan(35_000);
+    }, 60_000);
+  }
+
+  test.concurrent("does not outlive a run that is interrupted from outside", async () => {
+    const source = `test("waits", async () => {
+      process.on("SIGTERM", () => { ${ownSession} process.exit(1); });
+      console.log("READY");
+      await Bun.sleep(60_000);
+    }, 60_000);`;
+    const { code, output } = await runOutOfTime(source, 50_000, undefined, async (run, ready) => {
+      await ready;
+      run.kill("SIGTERM");
+    });
+    expect(code).toBe(1);
+    expect(output).toContain("test run interrupted by SIGTERM");
+    expectEnded(output);
   }, 60_000);
 });
 

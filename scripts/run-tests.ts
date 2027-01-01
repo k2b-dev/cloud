@@ -41,6 +41,7 @@
  * namespaces that killed test processes left on the broker
  * (`scripts/fixtures/test-sync.ts`).
  */
+import { dlopen, FFIType } from "bun:ffi";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 import { describeDatabaseActivity } from "./fixtures/database-activity";
@@ -579,6 +580,23 @@ const isCrashing = (pid: number): boolean => {
 };
 
 /**
+ * From now on, Linux hands a process whose parent has ended to this runner and not to the init process. So whatever a suite
+ * starts stays below the runner, also in a session of its own and after the suite itself is gone.
+ */
+const adoptOrphans = (): void => {
+  if (process.platform !== "linux") return;
+  const setChildSubreaper = 36;
+  const { int, u64 } = FFIType;
+  try {
+    const libc = dlopen("libc.so.6", { prctl: { args: [int, u64, u64, u64, u64], returns: int } });
+    if (libc.symbols.prctl(setChildSubreaper, 1, 0, 0, 0) === 0) return;
+  } catch {
+    // Another C library; the message below says what is missing.
+  }
+  console.error("The runner cannot adopt processes here, so it may miss one that a test starts in a session of its own from now on.");
+};
+
+/**
  * How long a suite still runs after its time is up. A test that failed just before finishes its cleanup in this time and
  * prints its failure. Whatever is still running then is killed.
  */
@@ -612,27 +630,33 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
   // signalling the suite, since they can be reparented as soon as it exits.
   // lstart prevents a recycled PID from becoming a cleanup target.
   const descendants = new Map<number, string>();
-  /** Records what runs below the suite now, and returns every process of the machine. */
+  /** What else runs below the runner when it begins to stop the suite. Everything that comes later is of the suite. */
+  let others: Set<number> | undefined;
+  /** Records what belongs to the suite now, and returns every process of the machine. */
   const inspect = () => {
-    const result = Bun.spawnSync(["ps", "-eo", "pid=,ppid=,lstart="], { stdout: "pipe", stderr: "pipe" });
+    const result = Bun.spawnSync(["ps", "-eo", "pid=,ppid=,pgid=,stat=,lstart="], { stdout: "pipe", stderr: "pipe" });
     if (result.exitCode !== 0) throw new Error(`Cannot inspect test descendants: ${result.stderr.toString()}`);
     const processes = result.stdout
       .toString()
       .trim()
       .split("\n")
       .flatMap((line) => {
-        const match = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
-        return match ? [{ pid: Number(match[1]), parent: Number(match[2]), started: match[3]! }] : [];
+        const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(line);
+        if (!match || Number(match[1]) === result.pid) return [];
+        return [{ pid: Number(match[1]), parent: Number(match[2]), group: Number(match[3]), state: match[4]!, started: match[5]! }];
       });
+    /** These processes and everything below them, parents before their children. */
+    const below = (roots: typeof processes) => {
+      const found = [...roots];
+      for (const { pid } of found) found.push(...processes.filter((entry) => entry.parent === pid && !found.includes(entry)));
+      return found;
+    };
     const leader = processes.find((entry) => entry.pid === child.pid);
-    if (leader && (!descendants.has(child.pid) || descendants.get(child.pid) === leader.started)) {
-      const pending = [child.pid];
-      for (const pid of pending) {
-        const entry = processes.find((entry) => entry.pid === pid);
-        if (entry) descendants.set(pid, entry.started);
-        pending.push(...processes.filter((entry) => entry.parent === pid).map((entry) => entry.pid));
-      }
-    }
+    const recycled = leader !== undefined && descendants.has(child.pid) && descendants.get(child.pid) !== leader.started;
+    const ofSuite = recycled ? [] : below(processes.filter((entry) => entry.pid === child.pid || entry.group === child.pid));
+    const ofRunner = below(processes.filter((entry) => entry.parent === process.pid));
+    others ??= new Set(ofRunner.filter((entry) => !ofSuite.includes(entry)).map(({ pid }) => pid));
+    for (const { pid, started } of [...ofSuite, ...ofRunner]) if (!others.has(pid)) descendants.set(pid, started);
     return processes;
   };
   const kill = (signal: NodeJS.Signals) => {
@@ -654,28 +678,28 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
     }
   };
   /**
-   * Waits until every recorded descendant has exited (a zombie counts as gone). SIGKILL is delivered, not awaited, so
-   * a check right after kill() can still see a dying process (#2208). Returns the PIDs still running after the wait.
+   * Ends what is left of the suite. SIGKILL is delivered, not awaited, so a check right after it can still see a dying process
+   * (#2208), and a process can start another one until it is gone. So this looks again until nothing is left (a zombie counts
+   * as gone). Returns the PIDs still running after the wait.
    */
-  const descendantsGone = async (waitMs: number): Promise<number[]> => {
+  const endDescendants = async (waitMs: number): Promise<number[]> => {
     const deadline = performance.now() + waitMs;
     for (;;) {
-      const result = Bun.spawnSync(["ps", "-eo", "pid=,stat=,lstart="], { stdout: "pipe", stderr: "pipe" });
-      const running = result.stdout
-        .toString()
-        .trim()
-        .split("\n")
-        .flatMap((line) => {
-          const match = /^\s*(\d+)\s+(\S+)\s+(.+)$/.exec(line);
-          if (!match || match[2]!.startsWith("Z")) return [];
-          const pid = Number(match[1]);
-          return descendants.get(pid) === match[3] ? [pid] : [];
-        });
-      if (running.length === 0 || performance.now() > deadline) return running;
+      kill("SIGKILL");
       await Bun.sleep(descendantPollMs);
+      const running = inspect().flatMap(({ pid, state, started }) =>
+        !state.startsWith("Z") && descendants.get(pid) === started ? [pid] : [],
+      );
+      if (running.length === 0 || performance.now() > deadline) return running;
     }
   };
+  /** A parent that exits from now on must not hide what it started, before or after this moment. */
+  const beginToStop = () => {
+    inspect();
+    adoptOrphans();
+  };
   const stop = (signal: NodeJS.Signals) => {
+    if (grouped) beginToStop();
     kill(signal);
     force ??= setTimeout(() => kill("SIGKILL"), 5_000);
   };
@@ -692,8 +716,7 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
     console.error(
       `::error title=Test shard over its time limit::Time budget exhausted during ${suite.name}; stopping the suite and its descendants`,
     );
-    // A parent that exits in the meantime must not hide what it started.
-    if (grouped) inspect();
+    if (grouped) beginToStop();
     force ??= setTimeout(() => {
       killed = true;
       kill("SIGKILL");
@@ -708,8 +731,7 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
     }
     if (expired || interrupted) {
       // The direct child can exit before its descendants.
-      kill("SIGKILL");
-      const survivors = grouped ? await descendantsGone(descendantExitMs) : [];
+      const survivors = grouped ? await endDescendants(descendantExitMs) : [];
       const reason = interrupted ? `test run interrupted by ${interrupted}` : "test run exceeded its time budget";
       throw new Error(survivors.length ? `${reason}; descendants still running after SIGKILL: ${survivors.join(", ")}` : reason);
     }
