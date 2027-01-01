@@ -24,7 +24,7 @@ type FakeWorker = Worker & {
 /**
  * Behaves like a Sync 7 worker: `drain()` waits for handlers, and for the work that is still on its way, up to its
  * budget and then resolves, also when a handler ignores its abort and keeps running; `active` stays above 0 until
- * that handler really ends. `drains` lists the budgets of its drains; one without a budget only watches for the end.
+ * that handler really ends. `drains` lists the budgets of its drains.
  */
 const fakeWorker = (): FakeWorker => {
   let active = 0;
@@ -57,7 +57,7 @@ const fakeWorker = (): FakeWorker => {
     drain: async (options) => {
       worker.stopped = true;
       const timeoutMs = options?.timeoutMs ?? 30_000;
-      if (timeoutMs !== Number.POSITIVE_INFINITY) worker.drains.push(timeoutMs);
+      worker.drains.push(timeoutMs);
       const deadline = Date.now() + timeoutMs;
       while (active + expecting > 0 && Date.now() < deadline) await Bun.sleep(1);
     },
@@ -172,7 +172,7 @@ describe("quiesce controller", () => {
     expect(created).toHaveLength(1);
   });
 
-  test("a stopped handle or an aborted signal does not come back, and an aborted signal leaves the controller", async () => {
+  test("a stopped handle or an aborted signal does not come back, and a quiesce drains a worker that was only stopped", async () => {
     const controller = createQuiesceController();
     const stopped = starter();
     const handle = await quiesceWorker(stopped.start, { controller });
@@ -180,9 +180,12 @@ describe("quiesce controller", () => {
     const abort = new AbortController();
     await quiesceWorker(aborted.start, { controller, signal: abort.signal });
     abort.abort();
-    await controller.quiesce();
-    // Unregistered by the abort: quiesce no longer drains it.
+    // Only a drain tells that it has ended, so until then it counts.
     expect(aborted.created[0]?.drains).toEqual([]);
+    expect(controller.inFlight()).toBe(1);
+    expect(await controller.quiesce()).toEqual([]);
+    expect(aborted.created[0]?.drains).toEqual([30_000]);
+    expect(controller.inFlight()).toBe(0);
     handle.stop();
     await controller.resume();
     expect(stopped.created).toHaveLength(1);
@@ -827,12 +830,13 @@ describe("a stopped worker that has no handler yet", () => {
     expect(created).toHaveLength(2);
   });
 
-  test("the watch for its end leaves the budget of a later drain to the owner", async () => {
+  test("stop() alone begins no drain, so the owner's later one has its own budget", async () => {
     const controller = createQuiesceController();
     const { created, start } = starter();
     const handle = await quiesceWorker(start, { controller });
     created[0]!.hold();
     handle.stop();
+    expect(created[0]?.drains).toEqual([]);
     await handle.drain({ timeoutMs: 5 });
     expect(created[0]?.drains).toEqual([5]);
   });

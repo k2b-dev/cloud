@@ -140,6 +140,8 @@ export type QuiesceParticipant = {
   resume(): Promise<void>;
   /** Units of work still running: handlers, a worker that is stopping, tracked tasks, a lifecycle that is stopping. */
   inFlight(): number;
+  /** Drains what its owner ended with `stop()` alone: nothing else tells when such a worker has ended. */
+  drainStopped?(timeoutMs: number): Promise<void>;
   /** Names a worker in `unfinished()`. */
   name?: string;
   /** Resume retries it without a limit instead of reporting a failure (a worker inside `superviseRuntimeTask()`). */
@@ -178,7 +180,7 @@ export const createQuiesceController = ({
   if (!Number.isFinite(retryMs) || retryMs <= 0) throw new RangeError("Quiesce resume retry delay must be positive and finite");
   const stepMs = stepBudgetMs(timeoutMs);
   const participants = new Set<QuiesceParticipant>();
-  /** Unregistered with work still running: counted until it ends, never transitioned again. */
+  /** Unregistered with work still running: counted until it ends, and never started again. */
   const leaving = new Set<QuiesceParticipant>();
   const listeners = new Set<(quiesced: boolean) => void>();
   const wakers = new Set<() => void>();
@@ -221,12 +223,18 @@ export const createQuiesceController = ({
       wakers.add(done);
     });
 
+  const drainStopped = (budgetMs: number): Promise<PromiseSettledResult<void>[]> =>
+    Promise.allSettled([...leaving].map(async (participant) => participant.drainStopped?.(budgetMs)));
+
   const ofLayer = (layer: QuiesceParticipant["layer"]) => [...participants].filter((participant) => participant.layer === layer);
 
   const runQuiesce = async (mine: number): Promise<unknown[]> => {
     const errors: unknown[] = [];
-    const work = await Promise.allSettled(ofLayer("work").map((participant) => participant.quiesce(timeoutMs)));
-    for (const result of work) if (result.status === "rejected") errors.push(result.reason);
+    const [work, stopped] = await Promise.all([
+      Promise.allSettled(ofLayer("work").map((participant) => participant.quiesce(timeoutMs))),
+      drainStopped(timeoutMs),
+    ]);
+    for (const result of [...work, ...stopped]) if (result.status === "rejected") errors.push(result.reason);
     for (const runtime of ofLayer("runtime").reverse()) {
       // A resume that arrived meanwhile keeps the runtimes that still run.
       if (epoch !== mine) break;
@@ -395,6 +403,10 @@ export const createQuiesceController = ({
       for (const participant of leaving) total += participant.inFlight();
       return total;
     },
+    /** Drains the workers that their owners ended with `stop()` alone. A quiesce does it too; it never rejects. */
+    drainStopped: async (budgetMs: number): Promise<void> => {
+      await drainStopped(budgetMs);
+    },
     /** The workers that still run or stop, by name, so a shutdown that gives up can say which ones it left. */
     unfinished: (): string[] => {
       prune();
@@ -426,7 +438,12 @@ export const backgroundWork = {
 
 /**
  * A worker generation that ended (quiesce, stop, drain, abort), kept until it is `settled` and no handler runs.
- * `settled`: a drain of it ended, so it begins no further handler. `drained`: the drain with a budget, if it has one.
+ * `settled`: a drain of it ended, so it begins no further handler. `drained`: its drain, if it has one.
+ *
+ * Only a drain tells that a worker has ended, and every drain has a budget: Sync polls until the last handler ends, with
+ * a timer that keeps the process alive, so a drain without one would hold a process whose handler ignores its abort.
+ * After `stop()` alone the worker therefore has none until somebody needs to know: the next `process()`, a quiesce, or
+ * the end of the process.
  */
 type Retired = { worker: Worker; settled: boolean; drained: Promise<void> | undefined };
 
@@ -563,15 +580,19 @@ export const quiesceWorker = async (
     );
   };
 
-  /** Stops `worker` and drains it; rejects when handlers still run after the drain. */
-  const retire = async (worker: Worker, timeoutMs: number): Promise<void> => {
-    worker.stop();
-    await bounded(drainEntry(retireEntry(worker), timeoutMs), timeoutMs);
-    const left = worker.active;
+  /** Drains `entry`; rejects when handlers still run after the drain. */
+  const finish = async (entry: Retired, timeoutMs: number): Promise<void> => {
+    await bounded(drainEntry(entry, timeoutMs), timeoutMs);
+    const left = entry.worker.active;
     if (left > 0)
       throw new QuiesceTimeoutError(
         `A worker of ${lineage.name} still runs ${left} handler(s) ${timeoutMs}ms after its drain began; it counts as in flight until they end`,
       );
+  };
+
+  const retire = (worker: Worker, timeoutMs: number): Promise<void> => {
+    worker.stop();
+    return finish(retireEntry(worker), timeoutMs);
   };
 
   /** Start a worker. One that arrives after a quiesce is retired by that quiesce; one after an end is retired here. */
@@ -616,6 +637,9 @@ export const quiesceWorker = async (
       await startNext();
     },
     inFlight,
+    drainStopped: async (timeoutMs) => {
+      await Promise.all([...own].filter((entry) => entry.drained === undefined).map((entry) => finish(entry, timeoutMs)));
+    },
     name: lineage.name,
   };
 
@@ -626,19 +650,13 @@ export const quiesceWorker = async (
     closed = true;
     signal?.removeEventListener("abort", end);
     // The ended generation joins the lineage: it stays counted until it ended, and no next `process()` overlaps it.
-    // One that still starts joins with its start, which drains the worker as soon as it arrives.
-    const worker = current ?? (starting && startingWorker(starting));
-    current = undefined;
-    if (worker) {
-      worker.stop();
-      const entry = retireEntry(worker);
-      // Only watches for the end: without a budget it aborts no handler, so the owner's `drain()` keeps its own.
-      void worker
-        .drain({ timeoutMs: Number.POSITIVE_INFINITY })
-        .catch(() => undefined)
-        .finally(() => {
-          entry.settled = true;
-        });
+    if (current) {
+      current.stop();
+      retireEntry(current);
+      current = undefined;
+    } else if (starting) {
+      // One that still starts joins with its start, which drains the worker as soon as it arrives.
+      void drainEntry(retireEntry(startingWorker(starting)), controller.timeoutMs);
     }
     unregister();
   };

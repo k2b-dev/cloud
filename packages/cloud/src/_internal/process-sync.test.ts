@@ -172,6 +172,22 @@ suite("process Sync lifecycle", () => {
     }
   });
 
+  for (const mode of ["drain", "stop"]) {
+    test(`a process whose handler never ends still ends by itself after its stop (the owner calls ${mode})`, async () => {
+      await isolate();
+      const child = Bun.spawn([process.execPath, "--no-env-file", `${import.meta.dir}/process-sync-exit.test-fixture.ts`, mode], {
+        env: process.env,
+        stdout: "pipe",
+        stderr: "pipe",
+        // Far beyond the second and a half that the stop takes: only a process that hangs is killed.
+        timeout: 20_000,
+      });
+      const [, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      expect(stdout, stderr).toContain("stopped");
+      expect({ code: child.exitCode, signal: child.signalCode }).toEqual({ code: 0, signal: null });
+    }, 30_000);
+  }
+
   test("reports startup subject-index overflow without logging unrelated handler errors", async () => {
     await isolate();
     const error = spyOn(console, "error");

@@ -230,7 +230,11 @@ export const startProcessSync = async ({ application }: { application: string })
             await Promise.all([...readerStops].map((stop) => stop()));
             readerStops.clear();
             const result = await withDeadline(
-              active.drain({ timeoutMs: QUIESCE_DRAIN_TIMEOUT_MS }),
+              Promise.all([
+                active.drain({ timeoutMs: QUIESCE_DRAIN_TIMEOUT_MS }),
+                // The same drain for the workers that their owners only stopped, so `unfinished()` knows which have ended.
+                processQuiesce.drainStopped(QUIESCE_DRAIN_TIMEOUT_MS),
+              ]).then(([drained]) => drained),
               drainBoundMs(QUIESCE_DRAIN_TIMEOUT_MS),
               "Sync did not drain within its shutdown budget",
             ).catch((error: unknown) => {

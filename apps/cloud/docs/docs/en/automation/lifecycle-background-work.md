@@ -140,7 +140,8 @@ throw in a queue, and the next worker does the work.
 No worker of the same job, queue, topic consumer, scheduler or pump starts in
 the process before the drain of an earlier one has ended, also when the
 earlier handle was stopped. An earlier handle ended with `stop()` alone is
-drained first, so its handlers hear their abort. A handler that ignores its
+drained first, so its handlers hear their abort. Maintenance and the end of the
+process drain it too. A handler that ignores its
 abort signal is then the only way to stall this: when an old worker still runs twice the step budget
 (about a minute) after the new worker began to wait, the process restarts,
 supervised workers included.

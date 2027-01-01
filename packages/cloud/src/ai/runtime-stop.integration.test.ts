@@ -49,6 +49,7 @@ for (const [reason, { stop, start }] of Object.entries(stops)) {
         await enqueueExistingAiTurn(turn);
         await received.promise;
         // The stopped worker has handed the turn back once it ended.
+        await processQuiesce.drainStopped(10_000);
         while (processQuiesce.inFlight() > 0) await Bun.sleep(5);
         restarted = true;
         start(runtime);
