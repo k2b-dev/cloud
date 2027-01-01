@@ -292,7 +292,7 @@ In a form or beside other fields, use a [`Select`](/en/ui/v2/forms-and-input/sel
 - **Not available.** An item with `unavailable: "Already a member"` stays in the list with this reason and cannot be chosen.
 - **Many matches.** `limit` is 8 by default and 50 at most. When a search reaches it, a line below the list says so.
 - **First values.** An empty field already loads the first values. Set `minChars` to wait for some letters.
-- **Keyboard.** ↓ moves from the field into the list, Space chooses.
+- **Keyboard.** ↓ moves from the field into the list, Space or Enter chooses. While a search runs, Enter chooses nothing and searches for the typed text at once, and ↓ moves into the list as soon as the matches are there.
 - **In a dialog.** The list never gets lower while it is open, so the dialog around it does not move.
 
 <Props of="Lookup" />
