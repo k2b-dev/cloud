@@ -890,6 +890,22 @@ const lateViews: readonly LateCase[] = [
         </>,
       ),
   },
+  // an empty `Inline` draws nothing, so the link stands alone until the words come as a new part
+  {
+    id: "new-inline",
+    first: "none",
+    view: (words) =>
+      fact(
+        <>
+          <Inline>
+            <Show when={loaded()}>
+              <span>{words()}</span>
+            </Show>
+          </Inline>{" "}
+          {ask("new-inline")}
+        </>,
+      ),
+  },
   // one level deeper: a part that held only a link, in a place that said "alone"
   { id: "in-fact", first: "none", view: (words) => fact(within("in-fact", words)) },
   { id: "in-head", first: "none", view: (words) => <RecordHead name="Order A-1012" meta={within("in-head", words)} /> },
