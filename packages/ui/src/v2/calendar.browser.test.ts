@@ -362,3 +362,35 @@ test("controls that are no buttons keep their width and take the next line when 
     }
   });
 });
+
+test("in a touch Workspace an action keeps its word whole and a finger's width", async () => {
+  await withPage(
+    async (page) => {
+      // what `Workspace touch` puts around a page, and a second action beside the first
+      await page.evaluate(() => {
+        const root = document.getElementById("root")!;
+        root.className = "k2-ws";
+        root.dataset.k2Touch = "";
+        const action = root.querySelector(".k2-calendar-actions > .k2-btn")!;
+        action.insertAdjacentHTML("beforebegin", action.outerHTML);
+        const short = action.previousElementSibling!;
+        short.querySelector(".k2-icon")!.remove();
+        short.querySelector(".k2-btn-label")!.textContent = "Ab";
+      });
+      for (const width of [430, 412, 390, 360]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        const buttons = await page.locator(".k2-calendar-actions > .k2-btn").evaluateAll((all) =>
+          all.map((button) => {
+            const box = button.getBoundingClientRect();
+            const word = button.querySelector(".k2-btn-label")!.getBoundingClientRect();
+            return { wide: box.width >= 48, whole: word.left >= box.left && word.right <= box.right };
+          }),
+        );
+        expect({ width, buttons }).toEqual({ width, buttons: Array(2).fill({ wide: true, whole: true }) });
+      }
+    },
+    390,
+    true,
+  );
+});

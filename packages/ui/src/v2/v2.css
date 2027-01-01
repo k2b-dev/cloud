@@ -8836,7 +8836,8 @@
 }
 /* A button with words is drawn from the end, its words first: without room for both, the symbol wraps below the
    button's one line, which cuts it off, and the words stay. */
-.k2-ui .k2-calendar-actions > .k2-btn:not([data-icon-only]) {
+/* stronger than a touch Workspace's 48 px `min-width` on every button, which would let the button cut its word */
+.k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only]) {
   /* on the row as long as its words fit, and as wide as the symbol needs where there is room */
   flex: 1 1 0;
   flex-flow: row-reverse wrap;
@@ -8848,6 +8849,11 @@
 }
 .k2-ui .k2-calendar-actions > .k2-btn > .k2-btn-label {
   order: -1;
+}
+/* a finger's 48 px under a short word too: 48 less the border and the narrowest padding, 6 px a side */
+.k2-ui .k2-ws[data-k2-touch] .k2-calendar-actions > .k2-btn > .k2-btn-label {
+  min-width: 34px;
+  text-align: center;
 }
 /* the chevron of a menu or of a button that leads further stays after the words */
 .k2-ui .k2-calendar-actions > .k2-btn > .k2-icon[data-name="chevron-down"],
