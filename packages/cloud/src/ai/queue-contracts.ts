@@ -9,8 +9,9 @@ export const AI_MESSAGE_QUEUE_LIMIT = 20;
 
 /**
  * Why a message was not sent when its turn came: the person may not use Cloud now, or the account or the API key of the
- * program that sent it has ended. The message keeps its text and its files. Sending it again as the same sender does not
- * help, so the person takes it back into the field and sends it with their own sign-in, or removes it.
+ * program that sent it has ended. The message keeps its text and its files. Sending it again as the same sender helps only
+ * if this changed, for example when the account was unlocked. So the chat offers the person to take the message back into
+ * the field and send it with their own sign-in, or to remove it.
  */
 export type AiSenderRefusal = "sender_blocked" | "sender_account_ended" | "sender_key_ended";
 

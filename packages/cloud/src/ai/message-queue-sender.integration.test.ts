@@ -119,30 +119,27 @@ suiteFor(
       expect(await start(chat)).toMatchObject([{ actor: { ...answersAsAnna.actor, credentialId: key } }]);
     });
 
-    test("of the limit when it was sent and the one of the key now, the lower counts", async () => {
-      const sender = program(form);
-      if (sender.kind !== "service_account") throw new Error("fixture sender must be a program");
-      const { unscoped: _, ...limited } = { unscoped: undefined, ...sender };
-      const all = await newChat();
-      const some = await newChat();
-      await add(all, form);
-      await add(some, form, { ...limited, scopes: ["read", "write"] });
-      try {
-        await sql`UPDATE auth.service_account_credentials SET scopes = '{read}' WHERE id = ${key}::uuid`;
-        for (const chat of [all, some]) {
-          const [answer] = await start(chat);
-          expect(answer).toMatchObject({ actor: { credentialId: key, scopes: ["read"] } });
-          expect(answer!.actor).not.toHaveProperty("unscoped");
+    test.each([[["write"]], [["read", "write"]], [["core:*"]], [["core:write"]]])(
+      "a message keeps the limit that it was sent with, whatever stands at its key: %j",
+      async (scopes) => {
+        const sender = program(form);
+        if (sender.kind !== "service_account") throw new Error("fixture sender must be a program");
+        const { unscoped: _, ...limited } = { unscoped: undefined, ...sender };
+        try {
+          // Without a list, as the changeover leaves a key, and with other words.
+          for (const atKey of [null, "{read}", "{core:admin}"]) {
+            await sql`UPDATE auth.service_account_credentials SET scopes = ${atKey}::text[] WHERE id = ${key}::uuid`;
+            const chat = await newChat();
+            await add(chat, form, { ...limited, scopes });
+            const [answer] = await start(chat);
+            expect(answer).toMatchObject({ actor: { credentialId: key, scopes } });
+            expect(answer!.actor).not.toHaveProperty("unscoped");
+          }
+        } finally {
+          await sql`UPDATE auth.service_account_credentials SET scopes = NULL WHERE id = ${key}::uuid`;
         }
-      } finally {
-        await sql`UPDATE auth.service_account_credentials SET scopes = NULL WHERE id = ${key}::uuid`;
-      }
-      const later = await newChat();
-      await add(later, form, { ...limited, scopes: ["read", "write"] });
-      const [answer] = await start(later);
-      expect(answer).toMatchObject({ actor: { scopes: ["read", "write"] } });
-      expect(answer!.actor).not.toHaveProperty("unscoped");
-    });
+      },
+    );
 
     test("the origin names the program and survives a start of Cloud", async () => {
       const chat = await newChat();

@@ -42,42 +42,31 @@ const currentPerson = async (stored: Pick<User, "id" | "roles">, db: SQL): Promi
 };
 
 /**
- * The account of the program and the limit of its key now. The key or the OAuth client decides whether a program goes on,
+ * The account of the program now. The key or the OAuth client decides whether a program goes on,
  * not the account that the message names: since each key has an account of its own, a key can have moved away from that
  * account. An OAuth client passes the check of a direct request, only the end of its token does not count.
  */
-const currentSignIn = async (
-  stored: ServiceAccountRequestActor,
-  db: SQL,
-): Promise<{ account: ServiceAccount | null; limit: string[] | null }> => {
+const currentAccount = async (stored: ServiceAccountRequestActor, db: SQL): Promise<ServiceAccount | null> => {
   if (stored.credentialId) {
-    const [key] = await db<
-      { service_account_id: string; scopes: string[] | null }[]
-    >`SELECT service_account_id, scopes FROM auth.service_account_credentials
+    const [key] = await db<{ service_account_id: string }[]>`SELECT service_account_id FROM auth.service_account_credentials
       WHERE id = ${stored.credentialId}::uuid AND status = 'active' AND (expires_at IS NULL OR expires_at > now())`;
     if (!key) throw new AiSenderRefused("sender_key_ended");
-    return { account: await serviceAccounts.getActive({ id: key.service_account_id }, db), limit: key.scopes };
+    return serviceAccounts.getActive({ id: key.service_account_id }, db);
   }
-  if (!stored.oauthClientId) return { account: null, limit: null };
+  if (!stored.oauthClientId) return null;
   const signIn = await resolveOAuthTokenActor({ client_id: stored.oauthClientId, service_account_id: stored.serviceAccount.id }, db);
-  return { account: signIn?.kind === "service_account" ? signIn.serviceAccount : null, limit: null };
+  return signIn?.kind === "service_account" ? signIn.serviceAccount : null;
 };
 
 const currentProgram = async (sent: ServiceAccountRequestActor, db: SQL): Promise<ServiceAccountRequestActor> => {
   const stored = withStoredLimit(sent);
   if (!stored.delegatedUser) throw new AiSenderRefused("sender_account_ended");
   const delegatedUser = await currentPerson(stored.delegatedUser, db);
-  const { account, limit } = await currentSignIn(stored, db);
+  const account = await currentAccount(stored, db);
   if (!account || actsForPersonId(account) !== delegatedUser.id) throw new AiSenderRefused("sender_account_ended");
-  const { unscoped, ...sender } = stored;
-  return {
-    ...sender,
-    // Of the limit when it was sent and the one the key has now, the lower counts.
-    ...(unscoped && !limit ? { unscoped } : {}),
-    scopes: !limit ? stored.scopes : unscoped ? limit : stored.scopes.filter((scope) => limit.includes(scope)),
-    serviceAccount: account,
-    delegatedUser,
-  };
+  // The limit stays the one that the message was sent with. Cloud never changes the limit of a key after it was made. Only
+  // the changeover took the lists of scopes away from the keys, and a message from before keeps its own.
+  return { ...stored, serviceAccount: account, delegatedUser };
 };
 
 /**
