@@ -52,7 +52,7 @@ const column = async (page: Page, width: number) => {
 };
 
 const rows = (page: Page) =>
-  page.locator(".k2-row").evaluateAll((all) =>
+  page.locator(".k2-row[data-action]").evaluateAll((all) =>
     all.map((row) => {
       const box = (selector: string) => row.querySelector(selector)?.getBoundingClientRect();
       const [outer, name, second, button, amount] = [
@@ -196,3 +196,52 @@ test("on a touch screen the deed below the text takes a finger's 44 px", async (
     expect(hit).toEqual({ above: true, below: true });
   });
 });
+
+const below = (page: Page, list: string) =>
+  page.getByRole("list", { name: list }).locator(".k2-row").first().getAttribute("data-deed-below");
+
+test("a shorter end or a lead beside it places a deed anew at the same width", async () => {
+  await withPage({}, async (page) => {
+    await column(page, 400);
+    expect(await below(page, "Mit Ende")).not.toBeNull();
+    await page.evaluate(() => window.__k2RowEnd?.("x"));
+    await column(page, 400);
+    expect(await below(page, "Mit Ende")).toBeNull();
+    // the widest column in which the deed of the row without a lead goes below, and one pixel more
+    let narrow = 280;
+    let wide = 600;
+    while (wide - narrow > 1) {
+      const half = Math.floor((narrow + wide) / 2);
+      await column(page, half);
+      if ((await below(page, "Mit Zeichen")) === null) wide = half;
+      else narrow = half;
+    }
+    await column(page, wide);
+    expect(await below(page, "Mit Zeichen")).toBeNull();
+    // the room for another row's lead takes it from the name, while the row keeps its size
+    await page.evaluate(() => window.__k2RowLead?.());
+    await column(page, wide);
+    expect(await below(page, "Mit Zeichen")).not.toBeNull();
+  });
+}, 30_000);
+
+test("the rows are measured together, not one after the other", async () => {
+  await withPage({}, async (page) => {
+    await column(page, 900);
+    // how many deeds still stand below at each read of a name's width: none, when all marks come off before any read
+    await page.evaluate(() => {
+      const seen: number[] = [];
+      const read = window.getComputedStyle.bind(window);
+      window.getComputedStyle = (element, pseudo) => {
+        // all-forms: every mark counts, drawn or not, since each one is a layout the measurement did not batch
+        if (element.classList.contains("k2-row-l1")) seen.push(document.querySelectorAll(".k2-row[data-deed-below]").length);
+        return read(element, pseudo);
+      };
+      Object.assign(window, { __k2Reads: seen });
+    });
+    for (const width of [330, 331]) await column(page, width);
+    const reads = await page.evaluate(() => (window as Window & { __k2Reads?: number[] }).__k2Reads ?? []);
+    expect(reads.length).toBeGreaterThan(10);
+    expect(Math.max(...reads)).toBe(0);
+  });
+}, 30_000);

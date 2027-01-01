@@ -233,7 +233,15 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   onMount(() => {
     const list = root;
     if (!list) return;
-    const again = () => requestAnimationFrame(measure);
+    // once a frame, however many rows moved their deeds in it
+    let frame = 0;
+    const again = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
     list.addEventListener("k2-row-height", again);
     onCleanup(() => list.removeEventListener("k2-row-height", again));
   });

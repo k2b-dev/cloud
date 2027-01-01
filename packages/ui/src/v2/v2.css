@@ -5076,6 +5076,8 @@
 .k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]) > .k2-row-end {
   grid-area: end;
   align-self: start;
+  /* as wide as what it holds: a shorter end then changes its size, and the row is measured again */
+  justify-self: start;
   justify-content: flex-start;
   margin-block: 0;
   padding: 8px 0 4px;
