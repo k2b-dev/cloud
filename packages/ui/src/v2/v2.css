@@ -13997,12 +13997,14 @@
 /* Every handle: what it holds in a white ring. */
 .k2-ui .k2-color-thumb,
 .k2-ui .k2-color-end::before {
+  /* shadow-tokens: allow the white ring of a handle shows on white and pale colours only by this shadow */
+  --k2-color-lift: 0 1px 4px rgb(0 0 0 / 0.35);
   box-sizing: border-box;
   width: var(--k2-color-thumb);
   height: var(--k2-color-thumb);
   border: 3px solid var(--k2-white);
   border-radius: 50%;
-  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.28), 0 1px 4px rgb(0 0 0 / 0.35);
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.28), var(--k2-color-lift);
 }
 .k2-ui .k2-color-thumb {
   position: absolute;
@@ -14271,7 +14273,7 @@
   background: linear-gradient(var(--k2-color-to), var(--k2-color-to)), var(--k2-chequer);
 }
 .k2-ui .k2-color-end[aria-checked="true"]::before {
-  box-shadow: 0 0 0 2px var(--k2-blue), 0 1px 4px rgb(0 0 0 / 0.35);
+  box-shadow: 0 0 0 2px var(--k2-blue), var(--k2-color-lift);
 }
 .k2-ui .k2-color-end:focus-visible {
   outline: none;
