@@ -486,13 +486,16 @@ export const changeAppAccess = async (params: {
       resting = entries.find((entry) => samePrincipal(entry.principal, change.principal));
       if (resting && !resting.atRest) throw new AppAccessManagementError("CONFLICT", "This principal already has access.", 409);
       // The entry of a person's account with rights of its own rests on the entry through which that person manages this list.
-      const resourceAccess = { own: sql`SELECT access_id FROM auth.app_access WHERE app_id = ${app.id}`, inherited: null };
+      const ownAccount = {
+        resourceAccess: { own: sql`SELECT access_id FROM auth.app_access WHERE app_id = ${app.id}`, inherited: null },
+        requestedBy: authority.accessSubject,
+      };
       if (resting) {
-        const renewed = await renewAccess({ id: resting.id, permission: change.permission, resourceAccess }, db);
+        const renewed = await renewAccess({ id: resting.id, permission: change.permission, ...ownAccount }, db);
         if (!renewed.ok) throw new AppAccessManagementError(renewed.error.code, renewed.error.message, 400);
         changedId = resting.id;
       } else {
-        const created = await createAccess({ ...change, resourceAccess }, db);
+        const created = await createAccess({ ...change, ...ownAccount }, db);
         if (!created.ok) throw new AppAccessManagementError(created.error.code, created.error.message, 400);
         changedId = created.data.id;
         await db`INSERT INTO auth.app_access (app_id, access_id) VALUES (${app.id}, ${changedId}::uuid)`;

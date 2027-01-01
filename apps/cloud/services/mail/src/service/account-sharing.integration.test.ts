@@ -127,11 +127,18 @@ suiteFor(
     await manages(colleague, mailbox);
     const admin = await addPerson({ admin: true });
     expect(await isCurrentPlatformAdmin(admin.context)).toBe(true);
-    const own = await addCaller("own", mailbox);
+    // Her account is no exception, although she administers Cloud.
+    const own = await addCaller("own", mailbox, { person: admin });
+    const byAdmin = { context: admin.context, mailboxId: mailbox.id, principal: own.principal, permission: "read" as const };
+    const refused = async (scope?: "assigned") => {
+      expect(code(await grantMailboxAccessAsPlatformAdmin({ ...byAdmin, scope }))).toBe("ACCOUNT_OWNER_DOES_NOT_MANAGE");
+      // For somebody else it does not exist.
+      expect(code(await add(colleague, mailbox, own, "read", scope))).toBe("ACCOUNT_NOT_AVAILABLE");
+    };
     const person: Caller = { ...own, principal: { type: "user", userId: own.person.id } };
-    expect(code(await add(colleague, mailbox, own, "read"))).toBe("ACCOUNT_OWNER_DOES_NOT_MANAGE");
+    await refused();
     const levels = unwrap(await add(colleague, mailbox, person, "write", "assigned"));
-    expect(code(await add(colleague, mailbox, own, "read", "assigned"))).toBe("ACCOUNT_OWNER_DOES_NOT_MANAGE");
+    await refused("assigned");
     unwrap(
       await updateMailboxAccess({
         context: colleague.context,
@@ -141,17 +148,10 @@ suiteFor(
         scope: "mailbox",
       }),
     );
-    expect(code(await add(colleague, mailbox, own, "read"))).toBe("ACCOUNT_OWNER_DOES_NOT_MANAGE");
-    const byAdmin = { context: admin.context, mailboxId: mailbox.id, principal: own.principal, permission: "read" as const };
-    expect(code(await grantMailboxAccessAsPlatformAdmin(byAdmin))).toBe("ACCOUNT_OWNER_DOES_NOT_MANAGE");
-    // An account of a person who administers Cloud is no exception.
-    const [row] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, owned_by_user_id, account_access)
-      VALUES (${`Admin ${mailbox.shortId}`}, NULL, ${admin.id}::uuid, 'own') RETURNING id`;
-    const ofAdmin = { type: "service_account" as const, serviceAccountId: row!.id };
-    expect(code(await grantMailboxAccessAsPlatformAdmin({ ...byAdmin, principal: ofAdmin }))).toBe("ACCOUNT_OWNER_DOES_NOT_MANAGE");
-    await sql`DELETE FROM auth.service_accounts WHERE id = ${row!.id}::uuid`;
+    await refused();
 
     unwrap(await updateMailboxAccess({ context: colleague.context, mailboxId: mailbox.id, accessId: levels.id, permission: "admin" }));
+    expect(code(await add(colleague, mailbox, own, "read"))).toBe("ACCOUNT_NOT_AVAILABLE");
     expect(code(await add(own.person, mailbox, own, "admin"))).toBe("BAD_INPUT");
     expect(code(await add(own.person, mailbox, own, "read"))).toBe("ok");
   });
@@ -161,7 +161,7 @@ suiteFor(
     const granted = unwrap(await add(anna, mailbox, own, "read"));
     expect(code(await add(anna, mailbox, own, "write"))).toBe("CONFLICT");
     unwrap(await updateMailboxAccess({ context: colleague.context, mailboxId: mailbox.id, accessId: basis, permission: "write" }));
-    expect(code(await add(colleague, mailbox, own, "write"))).toBe("ACCOUNT_OWNER_DOES_NOT_MANAGE");
+    expect(code(await add(colleague, mailbox, own, "write"))).toBe("ACCOUNT_NOT_AVAILABLE");
 
     const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, provider, name)
       VALUES (${`mail-sharing-${mailbox.shortId}`}, 'local', 'Managers') RETURNING id`;
