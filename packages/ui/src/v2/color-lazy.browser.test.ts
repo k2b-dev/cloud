@@ -61,7 +61,8 @@ const withPage = async (picker: (route: Route) => Promise<void>, run: (page: Pag
   const errors = pageErrors(page);
   try {
     await page.route(`**/${pickerFile}*`, picker);
-    await page.goto(`http://localhost:${server.port}/`);
+    // not its `load`: an idle page asks for the picker by itself, in WebKit before that, and `load` then waits for the file
+    await page.goto(`http://localhost:${server.port}/`, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
     await run(page);

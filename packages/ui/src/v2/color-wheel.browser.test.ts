@@ -526,6 +526,8 @@ test("a colour the picker keeps itself: the form hears its events, sends it and 
     // a form that saves at each `change` does not save for a text that is no colour
     await page.evaluate(() => {
       document.getElementById("form")?.addEventListener("change", () => window.__k2Heard?.push("any change"));
+      // Enter in the only text field of a form sends it, which would load the page again
+      document.getElementById("form")?.addEventListener("submit", (event) => event.preventDefault());
       window.__k2Heard?.splice(0);
     });
     for (const nothing of ["nonsense", ""]) {
