@@ -18,7 +18,7 @@ import {
 } from "../src/v2";
 
 /** What the test tells the page: the error of a setting, also of a folded one, and `hold` while a save has no answer. */
-export type Told = { name?: string; hours?: string; fresh?: string; devices?: string; hold?: boolean };
+export type Told = { name?: string; hours?: string; fresh?: string; devices?: string; hold?: boolean; error?: string; was?: string };
 declare global {
   interface WindowEventMap {
     tell: CustomEvent<Told>;
@@ -31,13 +31,83 @@ const text = {
   de: { hint: "Steht auf jeder Seite.", refused: "Der Server erlaubt höchstens 20 Geräte.", nameless: "Gib einen Namen ein." },
 };
 
-/** A page of settings with every place in use: `scene` is "<locale>", then ":failed", ":side" or ":dialog". */
+/** A page of settings with every place in use: `scene` is "<locale>", then ":failed", ":side" or ":dialog"; "<locale>:kinds" is a row of every kind. */
 export const SettingsRows = (props: { scene: string }) => {
   const [locale = "en", state] = props.scene.split(":");
   return (
     <LocaleProvider locale={locale}>
-      <Rows locale={locale === "de" ? "de" : "en"} state={state} />
+      <Show when={state === "kinds"} fallback={<Rows locale={locale === "de" ? "de" : "en"} state={state} />}>
+        <Kinds />
+      </Show>
     </LocaleProvider>
+  );
+};
+
+const useTold = (start: Told) => {
+  const [told, setTold] = createSignal<Told>(start);
+  onMount(() => {
+    const listen = (event: CustomEvent<Told>) => setTold((now) => ({ ...now, ...event.detail }));
+    window.addEventListener("tell", listen);
+    onCleanup(() => window.removeEventListener("tell", listen));
+  });
+  return [told, setTold] as const;
+};
+
+const optional = ["hint", "error", "was", "default", "action"] as const;
+const names = [
+  "Alerts",
+  "Alerts for everybody who takes part, also for guests who come only once, and for people of another workspace ".repeat(3),
+];
+
+/** A row for every mix of the places it can keep, with a name of one line and of two, a switch and a field. */
+const Kinds = () => {
+  const [told] = useTold({});
+  const row = (mix: number, label: string, control: "compact" | "switch" | "field") => {
+    const has = (place: (typeof optional)[number]) => (mix & (1 << optional.indexOf(place))) > 0;
+    return (
+      <div data-kind={`${control}, ${label.length > 9 ? "two lines" : "one line"}: ${optional.filter(has).join(" ") || "only the name"}`}>
+        <Setting
+          label={label}
+          hint={has("hint") ? "Shown on every page." : undefined}
+          compact={control === "compact"}
+          {...(has("error")
+            ? {
+                get error() {
+                  return told().error;
+                },
+              }
+            : {})}
+          {...(has("was")
+            ? {
+                get was() {
+                  return told().was;
+                },
+              }
+            : {})}
+          {...(has("default") ? { default: "Off" } : {})}
+          {...(has("action")
+            ? {
+                get action() {
+                  return told().was ? { label: "Reset", onClick: () => {} } : undefined;
+                },
+              }
+            : {})}
+        >
+          {control === "field" ? <Input value="On" /> : <Check label="Alerts" labelHidden switch checked />}
+        </Setting>
+      </div>
+    );
+  };
+  return (
+    <Workspace sidebar={<Nav title="Administration" icon="adjustments" groups={[]} />}>
+      <Pane label="Kinds">
+        <SettingsCategory title="Kinds">
+          {(["compact", "switch", "field"] as const).map((control) =>
+            names.map((name) => Array.from({ length: 2 ** optional.length }, (_, mix) => row(mix, name, control))),
+          )}
+        </SettingsCategory>
+      </Pane>
+    </Workspace>
   );
 };
 
@@ -56,12 +126,7 @@ const Rows = ({ locale, state }: { locale: "en" | "de"; state?: string }) => {
     day: "",
   };
   const draft = createDraft(stored);
-  const [told, setTold] = createSignal<Told>(state === "failed" ? { devices: t.refused } : {});
-  onMount(() => {
-    const listen = (event: CustomEvent<Told>) => setTold((now) => ({ ...now, ...event.detail }));
-    window.addEventListener("tell", listen);
-    onCleanup(() => window.removeEventListener("tell", listen));
-  });
+  const [told, setTold] = useTold(state === "failed" ? { devices: t.refused } : {});
   const was = (key: keyof typeof stored, empty = "–") => (draft.changed(key) ? String(draft.stored()[key] || empty) : undefined);
   const rows = () => (
     <>

@@ -119,7 +119,10 @@ const RareSettings = (props: { children: JSX.Element }) => {
         // a picture or a group of choices marks no single control: its first one takes the focus
         const control =
           wrong?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? wrong?.querySelector<HTMLElement>("input, textarea, button");
-        control?.focus();
+        control?.focus({ preventScroll: true });
+        // the whole row, not its field alone: on a narrow column its name and its error stand above the field. In the
+        // middle neither the head nor the bar of changes covers it, which grows with the reason of the refusal.
+        wrong?.scrollIntoView({ block: "center" });
       });
     return false;
   }, true);

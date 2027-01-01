@@ -12300,9 +12300,10 @@
 .k2-ui .k2-field[data-setting] {
   --k2-spare: 0px;
   --k2-lines: 1;
+  --k2-around: auto;
   position: relative;
   grid-template-columns: minmax(0, 1fr) 300px;
-  grid-template-rows: 1fr auto auto 1fr;
+  grid-template-rows: minmax(var(--k2-around), 1fr) auto auto minmax(var(--k2-around), 1fr);
   grid-template-areas: ". control" "label control" "message control" ". control";
   column-gap: 20px;
   row-gap: 0;
@@ -12314,6 +12315,14 @@
   --k2-spare: 16px;
   min-height: 64px;
   padding-block: 12px 16px;
+}
+/* Without a hint the previous value and the error have their place in the room around the name: 8 px above and below it,
+   which an error takes for its first line. So a name of two lines keeps the row's height too, whatever its control. */
+.k2-ui .k2-field[data-setting]:not([data-place~="hint"]):is([data-place~="error"], [data-place~="was"]) {
+  --k2-around: 8px;
+}
+.k2-ui .k2-field[data-setting]:not([data-place~="hint"])[data-place~="error"]:has(> .k2-field-message) {
+  --k2-around: 0px;
 }
 .k2-ui .k2-field[data-setting] > .k2-field-label {
   grid-area: label;
@@ -12460,12 +12469,12 @@
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)),
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)):is([data-place~="default"], [data-place~="action"]) {
     grid-template-columns: minmax(0, 1fr) 208px 300px;
-    grid-template-rows: 1fr auto auto 1fr;
+    grid-template-rows: minmax(var(--k2-around), 1fr) auto auto minmax(var(--k2-around), 1fr);
     grid-template-areas: ". . control" "label beside control" "message message control" ". . control";
     padding-block: 8px;
   }
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-place]:not([data-place~="hint"]):is([data-place~="default"], [data-place~="action"]) {
-    grid-template-rows: 1fr auto auto 1fr;
+    grid-template-rows: minmax(var(--k2-around), 1fr) auto auto minmax(var(--k2-around), 1fr);
   }
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-place][data-place~="error"] {
     --k2-spare: 16px;
@@ -12548,12 +12557,13 @@
     margin: 0;
   }
   .k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"] {
+    grid-template-rows: auto minmax(16px, auto) auto;
     grid-template-areas: "label beside" "message deed" "control control";
   }
-  /* on the first line of the hint */
+  /* on the first line of the hint, and as high as that line, so its coming makes no row taller */
   .k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"] > .k2-field-action {
     align-self: start;
-    margin-top: -2px;
+    margin-block: -2px;
   }
   /* a short control keeps its place beside the name */
   .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]) {
