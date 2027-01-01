@@ -1016,7 +1016,7 @@ to one column, as in every table. A column without a width has no line to drag.
 The line between two headings changes just the two columns beside it. Both
 widths keep priority over automatic sizes until the user resets the pair
 with Enter or a double click.
-Explicit choices override `from`. A hidden sort field has a shortcut to show it.
+Explicit choices override `from` and `below`. A hidden sort field has a shortcut to show it.
 Follow [list queries](list-queries.md) for sort links. Use the same
 layout in the compact menu. See [phone rows](#table-columns).
 
@@ -1261,7 +1261,12 @@ with the quiet line, the column head with the clear one). A column: `title`, `ce
 returning one value or `{ lines: [text, quietText] }` (two texts, see below), `align: "end"` for
 numbers and amounts (their figures tabular; every other column keeps proportional figures), `width={{ min, default }}` (exactly that wide, cut text
 never widens it; the line after its heading moves it, by a drag or the keys; `{ fixed }`: one width, no line to drag), `wrap` (a text column
-breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone with its width; the other columns keep theirs), `sort` (its head is pressed to sort:
+breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone with its width; the other columns keep theirs), `from` (shows from this pane
+width in px on) and `below` (its counterpart: shows only under that width, gone
+at exactly that width, so `{ title: "Amount", below: 900 }` gives way to "We
+receive" and "We pay" with `from: 900`; both: between the two, and never when
+`below` is not larger than `from`; a table that no pane holds counts as wide;
+give both forms the same `sort`), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
