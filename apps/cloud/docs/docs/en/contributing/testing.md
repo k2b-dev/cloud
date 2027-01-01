@@ -579,13 +579,30 @@ executed in a separate process stay in that process.
 
 The same check reports a test file that loads JSX without the compiler, also
 through another file, and shows the chain of imports. Such a test stops with
-`Export named 'jsxDEV' not found` when it runs first in its process. Bun
-compiles all static imports before it runs any of them, so register first and
-load the module with `await import`, or let the `bunfig.toml` of the folder
-preload the registration. A test that needs only a calculation imports it from
-a file without JSX. The check follows `import()` inside a function only from
-tests and their helpers: when a test takes the product to a page that it loads
-on demand, register the compiler yourself.
+`Export named 'jsxDEV' not found` when it runs first in its process. Bun compiles
+all static imports before it runs any of them, so register first and load the
+module with `await import`.
+
+The rule does not follow the order in which your test runs. It accepts these
+forms and reports every other one:
+
+- The `bunfig.toml` of the folder preloads the registration. A script with
+  `--cwd` does not use it, and an integration runner of the folder gets it only
+  when it names the preload itself.
+- A statement at the top of the file registers, directly, through a function of a
+  helper, or by loading a helper that registers at its own top level. A helper is
+  a test fixture, a harness or a file in a `test` folder. The registration covers
+  what stands below it.
+- In a hook or a test, a registration covers what stands below it in the same
+  function. One in `beforeAll` or `beforeEach` also covers the hooks and tests
+  below it.
+
+`require()` counts like `await import`, and a function that loads a module counts
+where it stands, not where you call it. `mock.module` counts for what stands
+below it at the same level. A test that needs only a calculation imports it from
+a file without JSX. The rule does not look into functions of the product: when a
+test takes the product to a page that it loads on demand, register the compiler
+yourself.
 
 ## Run integration tests
 

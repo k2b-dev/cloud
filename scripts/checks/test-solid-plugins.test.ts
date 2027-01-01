@@ -214,3 +214,52 @@ test("counts a registration only when it runs before the JSX is loaded", async (
     "packages/ui/src/side-effect-first.test.ts": "packages/ui/src/side-effect-first.test.ts -> packages/ui/src/View.tsx",
   });
 });
+
+test("accepts a registration only where it covers the load at a glance", async () => {
+  const up = "../../..";
+  const named = `import { registerSsrTestPlugin } from "${up}/packages/ui/test/ssr-test-plugin";\n`;
+  const load = 'await import("./View")';
+  expect(
+    Object.keys(
+      await loadsJsx({
+        // Each of these loads the JSX where no registration above it covers the load.
+        "packages/ui/src/hook-after-load.test.ts": `${named}beforeAll(() => { registerSsrTestPlugin({}); });\nconst { View } = ${load};`,
+        "packages/ui/src/setup-fixture.ts": `${named}export const setup = () => registerSsrTestPlugin({});`,
+        "packages/ui/src/called-late.test.ts": `import { setup } from "./setup-fixture";\n${load};\ntest("a", () => setup());`,
+        "packages/ui/src/required-first.test.ts": `${named}const { View } = require("./View");\nregisterSsrTestPlugin({});`,
+        "packages/ui/src/called-first.test.ts": `${named}const load = () => import("./View");\nawait load();\nregisterSsrTestPlugin({});`,
+        "packages/ui/src/test-order.test.ts": `${named}test("a", async () => { ${load}; registerSsrTestPlugin({}); });`,
+        "packages/ui/src/mock-late.test.ts": 'await import("./middle");\nmock.module("./View", () => ({}));',
+        "packages/ui/src/conditional.test.ts": `${named}if (process.env.CI) { registerSsrTestPlugin({}); }\n${load};`,
+        "packages/ui/src/other-test.test.ts": `${named}test("a", () => { registerSsrTestPlugin({}); });\ntest("b", async () => { ${load}; });`,
+        // These stand below a registration that covers them.
+        "packages/ui/src/hook.test.ts": `${named}beforeAll(() => { registerSsrTestPlugin({}); });\ntest("a", async () => { ${load}; });\nbeforeEach(async () => { ${load}; });`,
+        "packages/ui/src/in-test.test.ts": `${named}test("a", async () => { registerSsrTestPlugin({}); ${load}; });`,
+        "packages/ui/src/in-branch.test.ts": `${named}if (process.env.CI) { registerSsrTestPlugin({}); ${load}; }`,
+        "packages/ui/src/through-function.test.ts": `import { setup } from "./setup-fixture";\nsetup();\n${load};`,
+        "packages/ui/src/mock-first.test.ts": 'test("a", async () => { mock.module("./View", () => ({})); await import("./middle"); });',
+      }),
+    ).sort(),
+  ).toEqual(
+    ["called-first", "called-late", "conditional", "hook-after-load", "mock-late", "other-test", "required-first", "test-order"]
+      .map((name) => `packages/ui/src/${name}.test.ts`)
+      .sort(),
+  );
+});
+
+test("a test that an integration runner starts elsewhere gets only the preloads the runner names", async () => {
+  const files = (runner: string) => ({
+    "packages/app/package.json": JSON.stringify({
+      name: "@demo/app",
+      scripts: { "test:integration": "bun scripts/integration.ts", "test:integration:list": "bun scripts/integration.ts --list" },
+    }),
+    "packages/app/bunfig.toml": '[test]\npreload = ["./test/solid-ssr-preload.ts"]',
+    "packages/app/test/solid-ssr-preload.ts": register("../../.."),
+    "packages/app/scripts/integration.ts": runner,
+    "packages/app/src/files.integration.test.ts":
+      'import "../../../scripts/fixtures/test-infra";\nimport { View } from "@demo/ui";\nView();',
+    "packages/app/src/files.test.ts": 'import { View } from "@demo/ui";\nView();',
+  });
+  expect(Object.keys(await loadsJsx(files('Bun.spawn(["bun", "test"]);')))).toEqual(["packages/app/src/files.integration.test.ts"]);
+  expect(await loadsJsx(files('Bun.spawn(["bun", "test", "--preload", "test/solid-ssr-preload.ts"]);'))).toEqual({});
+});

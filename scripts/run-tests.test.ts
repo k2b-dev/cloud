@@ -63,7 +63,7 @@ test("Filesv2 integration shards cover each gated file once and leave ordinary s
     expect(suite.command).toEqual(["bun", "run", "test:integration", listed[index]!]);
   }
   const command = await filesIntegrationCommand();
-  expect(command.slice(0, 8)).toEqual([
+  expect(command.slice(0, 10)).toEqual([
     process.execPath,
     "--no-env-file",
     "test",
@@ -72,10 +72,12 @@ test("Filesv2 integration shards cover each gated file once and leave ordinary s
     preload,
     "--preload",
     join(cwd, "test/integration-preload.ts"),
+    "--preload",
+    join(cwd, "test/solid-ssr-preload.ts"),
   ]);
-  expect(command.slice(8).map((file) => relative(cwd, file))).toEqual(expected);
+  expect(command.slice(10).map((file) => relative(cwd, file))).toEqual(expected);
   const file = listed[0]!;
-  expect((await filesIntegrationCommand([file, file])).slice(8)).toEqual([resolve(cwd, file)]);
+  expect((await filesIntegrationCommand([file, file])).slice(10)).toEqual([resolve(cwd, file)]);
   await expect(filesIntegrationCommand(["src/frontend/Search.browser.test.ts"])).rejects.toThrow("not a Filesv2 integration file");
   await expect(filesIntegrationCommand(["../cloud/src/index.ts.test.ts"])).rejects.toThrow("not a Filesv2 integration file");
   await expect(filesIntegrationCommand(["src"])).rejects.toThrow("not a Filesv2 integration file");
