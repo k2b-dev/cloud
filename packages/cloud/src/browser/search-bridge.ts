@@ -16,21 +16,17 @@ export type SearchScope = {
   filtersLabel?: string;
 } & ({ ref: CloudResourceRef; appId?: never; tag?: never } | { appId: string; tag?: string; ref?: never });
 export type GlobalSearchOptions = { scope?: SearchScope; query?: string };
-export type SearchNavigationTarget = { href: string; ref?: CloudResourceRef };
 type OpenRequest = { options: GlobalSearchOptions; accepted: boolean };
-type NavigationRequest = { target: SearchNavigationTarget; handled?: Promise<boolean> };
 
 declare global {
   interface WindowEventMap {
     "cloud.search.open": CustomEvent<OpenRequest>;
-    "cloud.search.navigate": CustomEvent<NavigationRequest>;
   }
 }
 
 const READY = "cloud.search.ready";
 const CANCEL_OPEN = "cloud.search.cancel-open";
 const REPLACE_HOST = "cloud.search.replace-host";
-const REPLACE_NAVIGATION = "cloud.search.replace-navigation";
 
 /** One pending request per document, shared through events even across separate bundles. */
 export const requestGlobalSearch = (options: GlobalSearchOptions): Promise<void> => {
@@ -83,31 +79,4 @@ export const registerGlobalSearchHost = (open: (options: GlobalSearchOptions) =>
   window.addEventListener(REPLACE_HOST, cleanup);
   window.dispatchEvent(new Event(READY));
   return cleanup;
-};
-
-export const registerSearchNavigation = (handler: (target: SearchNavigationTarget) => boolean | Promise<boolean>): (() => void) => {
-  window.dispatchEvent(new Event(REPLACE_NAVIGATION));
-  let active = true;
-  const listener = (event: CustomEvent<NavigationRequest>) => {
-    if (event.detail.handled) return;
-    event.detail.handled = Promise.resolve().then(async () => {
-      if (!active) return true; // An unmounted page must not start a late navigation.
-      const handled = await handler(event.detail.target);
-      return !active || handled;
-    });
-  };
-  const cleanup = () => {
-    active = false;
-    window.removeEventListener("cloud.search.navigate", listener);
-    window.removeEventListener(REPLACE_NAVIGATION, cleanup);
-  };
-  window.addEventListener("cloud.search.navigate", listener);
-  window.addEventListener(REPLACE_NAVIGATION, cleanup);
-  return cleanup;
-};
-
-export const requestSearchNavigation = async (target: SearchNavigationTarget): Promise<boolean> => {
-  const detail: NavigationRequest = { target };
-  window.dispatchEvent(new CustomEvent("cloud.search.navigate", { detail }));
-  return (await detail.handled) ?? false;
 };
