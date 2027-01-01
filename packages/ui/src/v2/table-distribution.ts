@@ -6,6 +6,8 @@ export type SizedColumn = {
   width?: ColumnWidth;
   /** The application names this column for the free width. */
   rest?: boolean;
+  /** A column of actions keeps its width: it takes the free width only where no column with text shows, and is no wider as the last one. */
+  exact?: boolean;
   /** The column leaves below this width: of the table in a personal layout, else of its pane. */
   from?: number;
   /** Its cells hold two texts, so it gets more room while they stand beside each other (cell-pairs.ts). */
@@ -33,6 +35,7 @@ type Size = {
   want?: number;
   /** Its width before anybody moved a line. */
   declared?: number;
+  exact?: boolean;
   min: number;
   saved: boolean;
   rest?: boolean;
@@ -40,9 +43,15 @@ type Size = {
   grip: boolean;
 };
 
-/** The named column takes the free width while it shows, else the first one: it opens the row. A `fixed` width stays. */
-const free = <C extends { rest?: boolean; width?: ColumnWidth }>(columns: readonly C[]) =>
-  columns.find((column) => column.rest) ?? columns.find((column) => movable(column.width, false)) ?? columns[0];
+/**
+ * The named column takes the free width while it shows, else the first one: it opens the row. A `fixed` width stays while
+ * another column with text can take the rest. A column of actions takes it only where no text shows.
+ */
+const free = <C extends { rest?: boolean; exact?: boolean; width?: ColumnWidth }>(columns: readonly C[]) => {
+  const text = columns.filter((column) => !column.exact);
+  const from = text.length ? text : columns;
+  return from.find((column) => column.rest) ?? from.find((column) => movable(column.width, false)) ?? from[0];
+};
 
 /**
  * The widths of the columns that show now, as custom properties of the table. Every column has a width of its own, and one
@@ -51,7 +60,7 @@ const free = <C extends { rest?: boolean; width?: ColumnWidth }>(columns: readon
  */
 function distribution(visible: readonly Size[], reserved: number, personal: boolean): Record<string, string> {
   const columns = visible.map((column, i) => {
-    if (i < visible.length - 1) return column;
+    if (i < visible.length - 1 || column.exact) return column;
     const least = (px: number | undefined) => px && Math.max(LAST_MIN_PX, px);
     return { ...column, min: Math.max(LAST_MIN_PX, column.min), want: least(column.want), declared: least(column.declared) };
   });
@@ -123,7 +132,7 @@ function distribution(visible: readonly Size[], reserved: number, personal: bool
 }
 
 const sizes = (columns: readonly SizedColumn[], widths: Widths, personal: boolean) =>
-  columns.map(({ id, width, rest, from, pair }, index) => {
+  columns.map(({ id, width, rest, exact, from, pair }, index) => {
     const saved = Object.hasOwn(widths, id) ? widths[id] : undefined;
     const declared = width && columnPx(width);
     const want = saved ?? declared;
@@ -137,6 +146,7 @@ const sizes = (columns: readonly SizedColumn[], widths: Widths, personal: boolea
       saved: saved !== undefined,
       grip: movable(width, personal) !== undefined,
       rest,
+      exact,
       // a width without a line to move is exact
       pair: pair && movable(width, false) !== undefined,
       from: from ?? 0,

@@ -226,9 +226,10 @@ const mapSelfServiceActivityRow = (row: DbAuditRow): SelfServiceAuditActivity =>
   ...(row.actor_account_kind === "service_account" ? accountOf(row) : {}),
 });
 
-const outcomeForError = (error: { status: number } | null | undefined): AuditOutcome => {
+const outcomeForError = (error: { code: string; status: number } | null | undefined): AuditOutcome => {
   if (!error) return "allowed";
-  return error.status === 401 || error.status === 403 ? "denied" : "failed";
+  // A capability that needs a person refuses every other account with 400 and this code. That is a refusal, too.
+  return error.status === 401 || error.status === 403 || error.code === "ONLY_FOR_PEOPLE" ? "denied" : "failed";
 };
 
 /** Sign-ins with a key name the account in their metadata, and are written before the request knows who acts. */
