@@ -1,0 +1,857 @@
+[
+ {
+  "key": "Escape",
+  "at": 0,
+  "tables": 1,
+  "how": "in another cell that is shown as chosen",
+  "wrong": [
+   "the word stands in Build/Note, which is shown as chosen; wanted Plan/Owner or Plan/Owner"
+  ],
+  "before": {
+   "drawn": [
+    [
+     "Task",
+     "Left",
+     "Owner",
+     "Right",
+     "Site",
+     "Note"
+    ],
+    [
+     "Draft",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    [
+     "Build",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6"
+    ],
+    [
+     "Test",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6"
+    ],
+    [
+     "Plan",
+     "c2",
+     "",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    [
+     "Pack",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6"
+    ],
+    [
+     "Ship",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6"
+    ]
+   ],
+   "chosen": null,
+   "state": "",
+   "focus": "k2b-ste-field"
+  },
+  "after": {
+   "drawn": [
+    [
+     "Task",
+     "Left",
+     "Owner",
+     "Right",
+     "Site",
+     "Note"
+    ],
+    [
+     "Draft",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    [
+     "Build",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6"
+    ],
+    [
+     "Test",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6"
+    ],
+    [
+     "Plan",
+     "c2",
+     "",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    [
+     "Pack",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6"
+    ],
+    [
+     "Ship",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6"
+    ]
+   ],
+   "chosen": "Build/Note",
+   "state": "open",
+   "focus": "k2b-ste-field"
+  },
+  "text": "Before\n\n| Task | Left | Owner | Right | Site | Note |\n| --- | --- | --- | --- | --- | --- |\n| Draft | a2 | a3 | a4 | a5 | a6 |\n| Build | b2 | b3 | b4 | b5 | b6uvwxy |\n| Test | d2 | d3 | d4 | d5 | d6 |\n| Plan | c2 |  | c4 | c5 | c6 |\n| Pack | e2 | e3 | e4 | e5 | e6 |\n| Ship | f2 | f3 | f4 | f5 | f6 |\n\nEnd",
+  "back": "abcdfirst",
+  "trace": [
+   "0 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | Ann | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "185 focusin  field1 of table 0 no state -,- \"\"",
+   "352 beforeinput a field1 of table 0 chosen 3,3 \"\"",
+   "411 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | a | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "416 beforeinput b field1 of table 0 over 3,3 \"a\"",
+   "456 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | ab | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "462 beforeinput c field1 of table 0 over 3,3 \"ab\"",
+   "495 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | abc | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "503 beforeinput d field1 of table 0 over 3,3 \"abc\"",
+   "544 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | abcd | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "848 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6 | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "875 keydown Tab field1 of table 0 no state -,- \"abcd\"",
+   "881 beforeinput f field1 of table 0 no state -,- \"abcd\"",
+   "892 beforeinput i field1 of table 0 no state -,- \"abcdf\"",
+   "901 beforeinput r field1 of table 0 no state -,- \"abcdfi\"",
+   "908 beforeinput s field1 of table 0 no state -,- \"abcdfir\"",
+   "913 beforeinput t field1 of table 0 no state -,- \"abcdfirs\"",
+   "2230 keydown Escape field1 of table 0 no state -,- \"\"",
+   "2240 focusout  field1 of table 0 no state -,- \"\"",
+   "2250 focusin  cm-content cm-lineWrapping",
+   "2334 focusout  cm-content cm-lineWrapping",
+   "2342 focusin  field1 of table 0 no state -,- \"\"",
+   "2408 beforeinput u field1 of table 0 open 2,5 \"b6\"",
+   "2454 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6u | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2492 beforeinput v field1 of table 0 open 2,5 \"b6u\"",
+   "2528 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uv | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2551 beforeinput w field1 of table 0 open 2,5 \"b6uv\"",
+   "2584 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvw | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2607 beforeinput x field1 of table 0 open 2,5 \"b6uvw\"",
+   "2636 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvwx | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2662 beforeinput y field1 of table 0 open 2,5 \"b6uvwx\"",
+   "2696 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvwxy | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |"
+  ]
+ },
+ {
+  "key": "Escape",
+  "at": 15,
+  "tables": 1,
+  "how": "in another cell that is shown as chosen",
+  "wrong": [
+   "the word stands in Build/Note, which is shown as chosen; wanted Plan/Owner or Plan/Owner"
+  ],
+  "before": {
+   "drawn": [
+    [
+     "Task",
+     "Left",
+     "Owner",
+     "Right",
+     "Site",
+     "Note"
+    ],
+    [
+     "Draft",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    [
+     "Build",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6"
+    ],
+    [
+     "Test",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6"
+    ],
+    [
+     "Plan",
+     "c2",
+     "",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    [
+     "Pack",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6"
+    ],
+    [
+     "Ship",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6"
+    ]
+   ],
+   "chosen": null,
+   "state": "",
+   "focus": "k2b-ste-field"
+  },
+  "after": {
+   "drawn": [
+    [
+     "Task",
+     "Left",
+     "Owner",
+     "Right",
+     "Site",
+     "Note"
+    ],
+    [
+     "Draft",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    [
+     "Build",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6"
+    ],
+    [
+     "Test",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6"
+    ],
+    [
+     "Plan",
+     "c2",
+     "",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    [
+     "Pack",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6"
+    ],
+    [
+     "Ship",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6"
+    ]
+   ],
+   "chosen": "Build/Note",
+   "state": "open",
+   "focus": "k2b-ste-field"
+  },
+  "text": "Before\n\n| Task | Left | Owner | Right | Site | Note |\n| --- | --- | --- | --- | --- | --- |\n| Draft | a2 | a3 | a4 | a5 | a6 |\n| Build | b2 | b3 | b4 | b5 | b6uvwxy |\n| Test | d2 | d3 | d4 | d5 | d6 |\n| Plan | c2 |  | c4 | c5 | c6 |\n| Pack | e2 | e3 | e4 | e5 | e6 |\n| Ship | f2 | f3 | f4 | f5 | f6 |\n\nEnd",
+  "back": "abcdfirst",
+  "trace": [
+   "0 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | Ann | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "118 focusin  field1 of table 0 no state -,- \"\"",
+   "298 beforeinput a field1 of table 0 chosen 3,3 \"\"",
+   "364 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | a | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "373 beforeinput b field1 of table 0 over 3,3 \"a\"",
+   "419 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | ab | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "427 beforeinput c field1 of table 0 over 3,3 \"ab\"",
+   "467 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | abc | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "475 beforeinput d field1 of table 0 over 3,3 \"abc\"",
+   "514 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | abcd | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "804 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6 | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "830 keydown Tab field1 of table 0 no state -,- \"abcd\"",
+   "837 beforeinput f field1 of table 0 no state -,- \"abcd\"",
+   "844 beforeinput i field1 of table 0 no state -,- \"abcdf\"",
+   "851 beforeinput r field1 of table 0 no state -,- \"abcdfi\"",
+   "862 beforeinput s field1 of table 0 no state -,- \"abcdfir\"",
+   "870 beforeinput t field1 of table 0 no state -,- \"abcdfirs\"",
+   "2184 keydown Escape field1 of table 0 no state -,- \"\"",
+   "2193 focusout  field1 of table 0 no state -,- \"\"",
+   "2201 focusin  cm-content cm-lineWrapping",
+   "2287 focusout  cm-content cm-lineWrapping",
+   "2295 focusin  field1 of table 0 no state -,- \"\"",
+   "2372 beforeinput u field1 of table 0 open 2,5 \"b6\"",
+   "2400 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6u | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2423 beforeinput v field1 of table 0 open 2,5 \"b6u\"",
+   "2458 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uv | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2484 beforeinput w field1 of table 0 open 2,5 \"b6uv\"",
+   "2518 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvw | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2545 beforeinput x field1 of table 0 open 2,5 \"b6uvw\"",
+   "2586 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvwx | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2613 beforeinput y field1 of table 0 open 2,5 \"b6uvwx\"",
+   "2648 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvwxy | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |"
+  ]
+ },
+ {
+  "key": "Escape",
+  "at": 90,
+  "tables": 2,
+  "how": "in another cell that is shown as chosen",
+  "wrong": [
+   "the word stands in Build/Note, which is shown as chosen; wanted Plan/Owner or Plan/Owner"
+  ],
+  "before": {
+   "drawn": [
+    [
+     "Task",
+     "Left",
+     "Owner",
+     "Right",
+     "Site",
+     "Note"
+    ],
+    [
+     "Draft",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    [
+     "Build",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6"
+    ],
+    [
+     "Test",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6"
+    ],
+    [
+     "Plan",
+     "c2",
+     "",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    [
+     "Pack",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6"
+    ],
+    [
+     "Ship",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6"
+    ]
+   ],
+   "chosen": null,
+   "state": "",
+   "focus": "k2b-ste-field"
+  },
+  "after": {
+   "drawn": [
+    [
+     "Task",
+     "Left",
+     "Owner",
+     "Right",
+     "Site",
+     "Note"
+    ],
+    [
+     "Draft",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    [
+     "Build",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6"
+    ],
+    [
+     "Test",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6"
+    ],
+    [
+     "Plan",
+     "c2",
+     "",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    [
+     "Pack",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6"
+    ],
+    [
+     "Ship",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6"
+    ]
+   ],
+   "chosen": "Build/Note",
+   "state": "open",
+   "focus": "k2b-ste-field"
+  },
+  "text": "Before\n\n| Task | Left | Owner | Right | Site | Note |\n| --- | --- | --- | --- | --- | --- |\n| Draft | a2 | a3 | a4 | a5 | a6 |\n| Build | b2 | b3 | b4 | b5 | b6uvwxy |\n| Test | d2 | d3 | d4 | d5 | d6 |\n| Plan | c2 |  | c4 | c5 | c6 |\n| Pack | e2 | e3 | e4 | e5 | e6 |\n| Ship | f2 | f3 | f4 | f5 | f6 |\n\nBetween\n\n| Color | Count | Size |\n| --- | --- | --- |\n| Sun | 12 | 7 |\n| Moon | 14 | 9 |\n\nEnd",
+  "back": "abcdfirst",
+  "trace": [
+   "0 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | Ann | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "148 focusin  field1 of table 0 no state -,- \"\"",
+   "318 beforeinput a field1 of table 0 chosen 3,3 \"\"",
+   "382 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | a | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "392 beforeinput b field1 of table 0 over 3,3 \"a\"",
+   "428 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | ab | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "434 beforeinput c field1 of table 0 over 3,3 \"ab\"",
+   "466 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | abc | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "474 beforeinput d field1 of table 0 over 3,3 \"abc\"",
+   "516 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | abcd | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "785 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6 | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "830 keydown Tab field1 of table 0 no state -,- \"abcd\"",
+   "838 beforeinput f field1 of table 0 no state -,- \"abcd\"",
+   "847 beforeinput i field1 of table 0 no state -,- \"abcdf\"",
+   "853 beforeinput r field1 of table 0 no state -,- \"abcdfi\"",
+   "858 beforeinput s field1 of table 0 no state -,- \"abcdfir\"",
+   "865 beforeinput t field1 of table 0 no state -,- \"abcdfirs\"",
+   "2186 keydown Escape field1 of table 0 no state -,- \"\"",
+   "2195 focusout  field1 of table 0 no state -,- \"\"",
+   "2205 focusin  cm-content cm-lineWrapping",
+   "2298 focusout  cm-content cm-lineWrapping",
+   "2310 focusin  field1 of table 0 no state -,- \"\"",
+   "2472 beforeinput u field1 of table 0 open 2,5 \"b6\"",
+   "2506 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6u | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "2529 beforeinput v field1 of table 0 open 2,5 \"b6u\"",
+   "2560 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uv | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "2586 beforeinput w field1 of table 0 open 2,5 \"b6uv\"",
+   "2615 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvw | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "2639 beforeinput x field1 of table 0 open 2,5 \"b6uvw\"",
+   "2668 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvwx | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "2693 beforeinput y field1 of table 0 open 2,5 \"b6uvwx\"",
+   "2731 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvwxy | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |"
+  ]
+ },
+ {
+  "key": "Escape",
+  "at": 120,
+  "tables": 2,
+  "how": "in another cell that is shown as chosen",
+  "wrong": [
+   "the word stands in Build/Note, which is shown as chosen; wanted Plan/Owner or Plan/Owner"
+  ],
+  "before": {
+   "drawn": [
+    [
+     "Task",
+     "Left",
+     "Owner",
+     "Right",
+     "Site",
+     "Note"
+    ],
+    [
+     "Draft",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    [
+     "Build",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6"
+    ],
+    [
+     "Test",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6"
+    ],
+    [
+     "Plan",
+     "c2",
+     "",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    [
+     "Pack",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6"
+    ],
+    [
+     "Ship",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6"
+    ]
+   ],
+   "chosen": null,
+   "state": "",
+   "focus": "k2b-ste-field"
+  },
+  "after": {
+   "drawn": [
+    [
+     "Task",
+     "Left",
+     "Owner",
+     "Right",
+     "Site",
+     "Note"
+    ],
+    [
+     "Draft",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    [
+     "Build",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6"
+    ],
+    [
+     "Test",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6"
+    ],
+    [
+     "Plan",
+     "c2",
+     "",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    [
+     "Pack",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6"
+    ],
+    [
+     "Ship",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6"
+    ]
+   ],
+   "chosen": "Build/Note",
+   "state": "open",
+   "focus": "k2b-ste-field"
+  },
+  "text": "Before\n\n| Task | Left | Owner | Right | Site | Note |\n| --- | --- | --- | --- | --- | --- |\n| Draft | a2 | a3 | a4 | a5 | a6 |\n| Build | b2 | b3 | b4 | b5 | b6uvwxy |\n| Test | d2 | d3 | d4 | d5 | d6 |\n| Plan | c2 |  | c4 | c5 | c6 |\n| Pack | e2 | e3 | e4 | e5 | e6 |\n| Ship | f2 | f3 | f4 | f5 | f6 |\n\nBetween\n\n| Color | Count | Size |\n| --- | --- | --- |\n| Sun | 12 | 7 |\n| Moon | 14 | 9 |\n\nEnd",
+  "back": "abcdfirst",
+  "trace": [
+   "1 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | Ann | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "159 focusin  field1 of table 0 no state -,- \"\"",
+   "326 beforeinput a field1 of table 0 chosen 3,3 \"\"",
+   "395 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | a | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "404 beforeinput b field1 of table 0 over 3,3 \"a\"",
+   "441 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | ab | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "448 beforeinput c field1 of table 0 over 3,3 \"ab\"",
+   "488 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | abc | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "504 beforeinput d field1 of table 0 over 3,3 \"abc\"",
+   "549 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | abcd | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "933 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6 | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "945 keydown Tab field1 of table 0 no state -,- \"abcd\"",
+   "958 beforeinput f field1 of table 0 no state -,- \"abcd\"",
+   "978 beforeinput i field1 of table 0 no state -,- \"abcdf\"",
+   "989 beforeinput r field1 of table 0 no state -,- \"abcdfi\"",
+   "1001 beforeinput s field1 of table 0 no state -,- \"abcdfir\"",
+   "1048 beforeinput t field1 of table 0 no state -,- \"abcdfirs\"",
+   "2381 keydown Escape field1 of table 0 no state -,- \"\"",
+   "2394 focusout  field1 of table 0 no state -,- \"\"",
+   "2401 focusin  cm-content cm-lineWrapping",
+   "2474 focusout  cm-content cm-lineWrapping",
+   "2481 focusin  field1 of table 0 no state -,- \"\"",
+   "2575 beforeinput u field1 of table 0 open 2,5 \"b6\"",
+   "2623 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6u | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "2653 beforeinput v field1 of table 0 open 2,5 \"b6u\"",
+   "2686 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uv | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "2713 beforeinput w field1 of table 0 open 2,5 \"b6uv\"",
+   "2752 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvw | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "2781 beforeinput x field1 of table 0 open 2,5 \"b6uvw\"",
+   "2828 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvwx | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "2853 beforeinput y field1 of table 0 open 2,5 \"b6uvwx\"",
+   "2894 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvwxy | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |"
+  ]
+ },
+ {
+  "key": "Escape",
+  "at": 35,
+  "tables": 1,
+  "how": "in another cell that is shown as chosen",
+  "wrong": [
+   "the word stands in Build/Note, which is shown as chosen; wanted Plan/Owner or Plan/Owner"
+  ],
+  "before": {
+   "drawn": [
+    [
+     "Task",
+     "Left",
+     "Owner",
+     "Right",
+     "Site",
+     "Note"
+    ],
+    [
+     "Draft",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    [
+     "Build",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6"
+    ],
+    [
+     "Test",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6"
+    ],
+    [
+     "Plan",
+     "c2",
+     "",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    [
+     "Pack",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6"
+    ],
+    [
+     "Ship",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6"
+    ]
+   ],
+   "chosen": null,
+   "state": "",
+   "focus": "k2b-ste-field"
+  },
+  "after": {
+   "drawn": [
+    [
+     "Task",
+     "Left",
+     "Owner",
+     "Right",
+     "Site",
+     "Note"
+    ],
+    [
+     "Draft",
+     "a2",
+     "a3",
+     "a4",
+     "a5",
+     "a6"
+    ],
+    [
+     "Build",
+     "b2",
+     "b3",
+     "b4",
+     "b5",
+     "b6"
+    ],
+    [
+     "Test",
+     "d2",
+     "d3",
+     "d4",
+     "d5",
+     "d6"
+    ],
+    [
+     "Plan",
+     "c2",
+     "",
+     "c4",
+     "c5",
+     "c6"
+    ],
+    [
+     "Pack",
+     "e2",
+     "e3",
+     "e4",
+     "e5",
+     "e6"
+    ],
+    [
+     "Ship",
+     "f2",
+     "f3",
+     "f4",
+     "f5",
+     "f6"
+    ]
+   ],
+   "chosen": "Build/Note",
+   "state": "open",
+   "focus": "k2b-ste-field"
+  },
+  "text": "Before\n\n| Task | Left | Owner | Right | Site | Note |\n| --- | --- | --- | --- | --- | --- |\n| Draft | a2 | a3 | a4 | a5 | a6 |\n| Build | b2 | b3 | b4 | b5 | b6uvwxy |\n| Test | d2 | d3 | d4 | d5 | d6 |\n| Plan | c2 |  | c4 | c5 | c6 |\n| Pack | e2 | e3 | e4 | e5 | e6 |\n| Ship | f2 | f3 | f4 | f5 | f6 |\n\nEnd",
+  "back": "abcdfirst",
+  "trace": [
+   "0 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | Ann | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "127 focusin  field1 of table 0 no state -,- \"\"",
+   "274 beforeinput a field1 of table 0 chosen 3,3 \"\"",
+   "358 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | a | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "369 beforeinput b field1 of table 0 over 3,3 \"a\"",
+   "422 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | ab | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "430 beforeinput c field1 of table 0 over 3,3 \"ab\"",
+   "469 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | abc | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "478 beforeinput d field1 of table 0 over 3,3 \"abc\"",
+   "540 note: | Task | Team | Left | Owner | Right | Site | Note | | Draft | a1 | a2 | a3 | a4 | a5 | a6 | | Build | b1 | b2 | b3 | b4 | b5 | b6 | | Plan | c1 | c2 | abcd | c4 | c5 | c6 | | Test | d1 | d2 | d3 | d4 | d5 | d6 | | Pack | e1 | e2 | e3 | e4 | e5 | e6 | | Ship | f1 | f2 | f3 | f4 | f5 | f6 |",
+   "906 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6 | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "920 keydown Tab field1 of table 0 no state -,- \"abcd\"",
+   "947 beforeinput f field1 of table 0 no state -,- \"abcd\"",
+   "989 beforeinput i field1 of table 0 no state -,- \"abcdf\"",
+   "1037 beforeinput r field1 of table 0 no state -,- \"abcdfi\"",
+   "1067 beforeinput s field1 of table 0 no state -,- \"abcdfir\"",
+   "1105 beforeinput t field1 of table 0 no state -,- \"abcdfirs\"",
+   "2443 keydown Escape field1 of table 0 no state -,- \"\"",
+   "2453 focusout  field1 of table 0 no state -,- \"\"",
+   "2465 focusin  cm-content cm-lineWrapping",
+   "2550 focusout  cm-content cm-lineWrapping",
+   "2557 focusin  field1 of table 0 no state -,- \"\"",
+   "2644 beforeinput u field1 of table 0 open 2,5 \"b6\"",
+   "2692 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6u | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2718 beforeinput v field1 of table 0 open 2,5 \"b6u\"",
+   "2768 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uv | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2803 beforeinput w field1 of table 0 open 2,5 \"b6uv\"",
+   "2857 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvw | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2889 beforeinput x field1 of table 0 open 2,5 \"b6uvw\"",
+   "2929 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvwx | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |",
+   "2962 beforeinput y field1 of table 0 open 2,5 \"b6uvwx\"",
+   "3009 note: | Task | Left | Owner | Right | Site | Note | | Draft | a2 | a3 | a4 | a5 | a6 | | Build | b2 | b3 | b4 | b5 | b6uvwxy | | Test | d2 | d3 | d4 | d5 | d6 | | Plan | c2 |  | c4 | c5 | c6 | | Pack | e2 | e3 | e4 | e5 | e6 | | Ship | f2 | f3 | f4 | f5 | f6 |"
+  ]
+ }
+]

@@ -1,0 +1,160 @@
+[
+ {
+  "at": 0,
+  "tables": 2,
+  "open": true,
+  "wrong": [
+   "Z of the other person is gone: \"BCDEFG\""
+  ],
+  "log": [
+   "Before\n\n| Task | Owner | Hours | Site | Note |\n| --- | --- | --- | --- | --- |\n| Build | Ben | 3 | Bonn | blue |\n| Plan | BCDEFG | xy | Ulm | red |\n| Test | Cleo | 4 | Kiel | green |\n| Pack | Dora | 5 | Rom | white |\n\nBetween\n\n| Color | Count | Size |\n| --- | --- | --- |\n| Sun | 12 | 7 |\n| Moon | 14 | 9 |\n\nEnd",
+   ""
+  ],
+  "text": "Before\n\n| Task | Owner | Hours | Site | Note |\n| --- | --- | --- | --- | --- |\n| Build | Ben | 3 | Bonn | blue |\n| Plan | BCDEFG | xy | Ulm | red |\n| Test | Cleo | 4 | Kiel | green |\n| Pack | Dora | 5 | Rom | white |\n\nBetween\n\n| Color | Count | Size |\n| --- | --- | --- |\n| Sun | 12 | 7 |\n| Moon | 14 | 9 |\n\nEnd",
+  "back": "",
+  "trace": [
+   "1 note: | Task | Owner | Hours | Site | Note | | Plan | Ann | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "1187 focusin  field1 of table 0 no state -,- \"\"",
+   "1631 keydown F2 field1 of table 0 chosen 1,1 \"\"",
+   "1739 beforeinput A field1 of table 0 open 1,1 \"Ann\"",
+   "2133 keydown Alt field1 of table 0 open 1,1 \"AnnA\"",
+   "2142 keydown ArrowDown field1 of table 0 open 1,1 \"AnnA\"",
+   "2465 beforeinput B field1 of table 0 chosen 1,1 \"\"",
+   "2502 note: | Task | Owner | Hours | Site | Note | | Plan | AnnAZ | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "2667 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | AnnAZ | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "2676 beforeinput C field1 of table 0 over 2,1 \"B\"",
+   "2784 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BC | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "2837 beforeinput D field1 of table 0 over 2,1 \"BC\"",
+   "2938 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCD | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "3027 beforeinput E field1 of table 0 over 2,1 \"BCD\"",
+   "3082 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCDE | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "3134 beforeinput F field1 of table 0 over 2,1 \"BCDE\"",
+   "3231 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCDEF | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "3266 beforeinput G field1 of table 0 over 2,1 \"BCDEF\"",
+   "3333 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCDEFG | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "3368 keydown Tab field1 of table 0 over 2,1 \"BCDEFG\"",
+   "3414 beforeinput x field1 of table 0 chosen 2,2 \"\"",
+   "3478 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCDEFG | x | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "3516 beforeinput y field1 of table 0 over 2,2 \"x\"",
+   "3576 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCDEFG | xy | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |"
+  ]
+ },
+ {
+  "at": 35,
+  "tables": 1,
+  "open": false,
+  "wrong": [
+   "Z of the other person is gone: \"BCDEFG\""
+  ],
+  "log": [
+   "Before\n\n| Task | Owner | Hours | Site | Note |\n| --- | --- | --- | --- | --- |\n| Plan | BCDEFG | xy | Ulm | red |\n| Build | Ben | 3 | Bonn | blue |\n| Test | Cleo | 4 | Kiel | green |\n| Pack | Dora | 5 | Rom | white |\n\nEnd",
+   ""
+  ],
+  "text": "Before\n\n| Task | Owner | Hours | Site | Note |\n| --- | --- | --- | --- | --- |\n| Plan | BCDEFG | xy | Ulm | red |\n| Build | Ben | 3 | Bonn | blue |\n| Test | Cleo | 4 | Kiel | green |\n| Pack | Dora | 5 | Rom | white |\n\nEnd",
+  "back": "",
+  "trace": [
+   "1 note: | Task | Owner | Hours | Site | Note | | Plan | Ann | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "295 focusin  field1 of table 0 no state -,- \"\"",
+   "538 beforeinput A field1 of table 0 chosen 1,1 \"\"",
+   "635 note: | Task | Owner | Hours | Site | Note | | Plan | A | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "696 keydown Alt field1 of table 0 over 1,1 \"A\"",
+   "725 keydown ArrowDown field1 of table 0 over 1,1 \"A\"",
+   "909 note: | Task | Owner | Hours | Site | Note | | Plan | AZ | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "945 beforeinput B field1 of table 0 chosen 1,1 \"\"",
+   "1064 note: | Task | Owner | Hours | Site | Note | | Plan | B | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "1108 beforeinput C field1 of table 0 over 1,1 \"B\"",
+   "1168 note: | Task | Owner | Hours | Site | Note | | Plan | BC | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "1243 beforeinput D field1 of table 0 over 1,1 \"BC\"",
+   "1320 note: | Task | Owner | Hours | Site | Note | | Plan | BCD | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "1354 beforeinput E field1 of table 0 over 1,1 \"BCD\"",
+   "1432 note: | Task | Owner | Hours | Site | Note | | Plan | BCDE | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "1479 beforeinput F field1 of table 0 over 1,1 \"BCDE\"",
+   "1553 note: | Task | Owner | Hours | Site | Note | | Plan | BCDEF | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "1597 beforeinput G field1 of table 0 over 1,1 \"BCDEF\"",
+   "1673 note: | Task | Owner | Hours | Site | Note | | Plan | BCDEFG | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "1713 keydown Tab field1 of table 0 over 1,1 \"BCDEFG\"",
+   "1796 beforeinput x field1 of table 0 chosen 1,2 \"\"",
+   "1847 note: | Task | Owner | Hours | Site | Note | | Plan | BCDEFG | x | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "1883 beforeinput y field1 of table 0 over 1,2 \"x\"",
+   "1929 note: | Task | Owner | Hours | Site | Note | | Plan | BCDEFG | xy | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |"
+  ]
+ },
+ {
+  "at": 240,
+  "tables": 1,
+  "open": true,
+  "wrong": [
+   "xy: 2"
+  ],
+  "log": [
+   "Before\n\n| Task | Owner | Hours | Site | Note |\n| --- | --- | --- | --- | --- |xyZ\n| Build | Ben | 3 | Bonn | blue |\n| Plan | AnnA | 2 | Ulm | red |\n| Test | Cleo | 4 | Kiel | green |\n| Pack | Dora | 5 | Rom | white |\n\nEnd",
+   "BCDEFG"
+  ],
+  "text": "Before\n\n| Task | Owner | Hours | Site | Note |\n| --- | --- | --- | --- | --- |xyZ\n| Build | Ben | 3 | Bonn | blue |\n| Plan | AnnA | 2 | Ulm | red |\n| Test | Cleo | 4 | Kiel | green |\n| Pack | Dora | 5 | Rom | white |\n\nEnd",
+  "back": "BCDEFG",
+  "trace": [
+   "0 note: | Task | Owner | Hours | Site | Note | | Plan | Ann | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "132 focusin  field1 of table 0 no state -,- \"\"",
+   "404 keydown F2 field1 of table 0 chosen 1,1 \"\"",
+   "433 beforeinput A field1 of table 0 open 1,1 \"Ann\"",
+   "511 note: | Task | Owner | Hours | Site | Note | | Plan | AnnA | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "553 keydown Alt field1 of table 0 open 1,1 \"AnnA\"",
+   "557 keydown ArrowDown field1 of table 0 open 1,1 \"AnnA\"",
+   "613 beforeinput B field1 of table 0 open 1,1 \"\"",
+   "673 beforeinput C field1 of table 0 over 1,1 \"B\"",
+   "715 beforeinput D field1 of table 0 over 1,1 \"BC\"",
+   "807 beforeinput E field1 of table 0 over 1,1 \"BCD\"",
+   "890 beforeinput F field1 of table 0 over 1,1 \"BCDE\"",
+   "1055 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | AnnA | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "1064 beforeinput G field1 of table 0 over 2,1 \"BCDEF\"",
+   "1116 focusin  field1 of table none no state -,- \"BCDEFG\"",
+   "1244 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | AnnA | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "1285 keydown Tab field1 of table none no state -,- \"BCDEFG\"",
+   "1301 focusin  cm-content cm-lineWrapping",
+   "1340 beforeinput x cm-content cm-lineWrapping",
+   "1414 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | AnnA | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |",
+   "1429 beforeinput y cm-content cm-lineWrapping",
+   "1493 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | AnnA | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white |"
+  ]
+ },
+ {
+  "at": 0,
+  "tables": 2,
+  "open": true,
+  "wrong": [
+   "Z of the other person is gone: \"BCDEFG\""
+  ],
+  "log": [
+   "Before\n\n| Task | Owner | Hours | Site | Note |\n| --- | --- | --- | --- | --- |\n| Build | Ben | 3 | Bonn | blue |\n| Plan | BCDEFG | xy | Ulm | red |\n| Test | Cleo | 4 | Kiel | green |\n| Pack | Dora | 5 | Rom | white |\n\nBetween\n\n| Color | Count | Size |\n| --- | --- | --- |\n| Sun | 12 | 7 |\n| Moon | 14 | 9 |\n\nEnd",
+   ""
+  ],
+  "text": "Before\n\n| Task | Owner | Hours | Site | Note |\n| --- | --- | --- | --- | --- |\n| Build | Ben | 3 | Bonn | blue |\n| Plan | BCDEFG | xy | Ulm | red |\n| Test | Cleo | 4 | Kiel | green |\n| Pack | Dora | 5 | Rom | white |\n\nBetween\n\n| Color | Count | Size |\n| --- | --- | --- |\n| Sun | 12 | 7 |\n| Moon | 14 | 9 |\n\nEnd",
+  "back": "",
+  "trace": [
+   "0 note: | Task | Owner | Hours | Site | Note | | Plan | Ann | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "234 focusin  field1 of table 0 no state -,- \"\"",
+   "446 keydown F2 field1 of table 0 chosen 1,1 \"\"",
+   "516 beforeinput A field1 of table 0 open 1,1 \"Ann\"",
+   "630 note: | Task | Owner | Hours | Site | Note | | Plan | AnnA | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "665 keydown Alt field1 of table 0 open 1,1 \"AnnA\"",
+   "686 keydown ArrowDown field1 of table 0 open 1,1 \"AnnA\"",
+   "845 note: | Task | Owner | Hours | Site | Note | | Plan | AnnAZ | 2 | Ulm | red | | Build | Ben | 3 | Bonn | blue | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "852 beforeinput B field1 of table 0 chosen 1,1 \"\"",
+   "933 beforeinput C field1 of table 0 over 1,1 \"B\"",
+   "1113 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | AnnAZ | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "1121 beforeinput D field1 of table 0 over 2,1 \"BC\"",
+   "1201 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCD | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "1257 beforeinput E field1 of table 0 over 2,1 \"BCD\"",
+   "1319 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCDE | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "1411 beforeinput F field1 of table 0 over 2,1 \"BCDE\"",
+   "1463 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCDEF | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "1498 beforeinput G field1 of table 0 over 2,1 \"BCDEF\"",
+   "1555 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCDEFG | 2 | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "1604 keydown Tab field1 of table 0 over 2,1 \"BCDEFG\"",
+   "1689 beforeinput x field1 of table 0 chosen 2,2 \"\"",
+   "1777 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCDEFG | x | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |",
+   "1824 beforeinput y field1 of table 0 over 2,2 \"x\"",
+   "1912 note: | Task | Owner | Hours | Site | Note | | Build | Ben | 3 | Bonn | blue | | Plan | BCDEFG | xy | Ulm | red | | Test | Cleo | 4 | Kiel | green | | Pack | Dora | 5 | Rom | white | | Color | Count | Size | | Sun | 12 | 7 | | Moon | 14 | 9 |"
+  ]
+ }
+]
