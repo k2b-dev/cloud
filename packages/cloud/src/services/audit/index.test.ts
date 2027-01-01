@@ -197,6 +197,15 @@ describe("sanitizeAuditMetadata", () => {
 
       expect(page.total).toBe(2);
       expect(page.outcomes).toEqual({ denied: 1, failed: 0 });
+      // one outcome: its entries and their total, while the counts still speak of the whole range
+      const denied = await audit.listSelfServiceActivity({ userId, days: 30, outcome: "denied", pagination: { page: 1, perPage: 20 } });
+      expect(denied.items.map((entry) => entry.action)).toEqual(["webauthn_credential.authenticate"]);
+      expect({ total: denied.total, outcomes: denied.outcomes }).toEqual({ total: 1, outcomes: { denied: 1, failed: 0 } });
+      // a page behind the last one has no entries, and still says how many there are
+      const beyond = await audit.listSelfServiceActivity({ userId, days: 30, pagination: { page: 3, perPage: 20 } });
+      expect({ ...beyond, items: beyond.items.length }).toMatchObject({ items: 0, total: 2, outcomes: { denied: 1, failed: 0 } });
+      const none = await audit.listSelfServiceActivity({ userId: crypto.randomUUID(), days: 30 });
+      expect(none).toMatchObject({ items: [], total: 0, outcomes: { denied: 0, failed: 0 } });
       expect(page.items[1]).toMatchObject({
         action: "service_account_credential.create",
         label: "API key created",
