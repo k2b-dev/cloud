@@ -8834,31 +8834,31 @@
   width: fit-content;
   max-width: 100%;
 }
-/* A button with words is drawn from the end, its words first: without room for both, the symbol wraps below the
-   button's one line, which cuts it off, and the words stay. */
+/* Only a plain button, one symbol and a word and nothing else, gives up its symbol in a narrow row. Every other control,
+   such as a menu, a button with `forward` or `reserve`, or a button of a caller's own content, keeps its width and takes
+   the next line. A plain button is drawn from the end, its word first: without room for both, the symbol wraps below the
+   button's one line, which cuts it off, and the word stays. */
 /* stronger than a touch Workspace's 48 px `min-width` on every button, which would let the button cut its word */
-.k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only]) {
-  /* on the row as long as its words fit, and as wide as the symbol needs where there is room */
+.k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) {
+  /* on the row as long as its word fits, and as wide as the symbol needs where there is room */
   flex: 1 1 0;
   flex-flow: row-reverse wrap;
   align-content: flex-start;
   min-width: min-content;
   max-width: max-content;
   overflow: hidden;
-  line-height: calc(var(--k2-h-control) - 2px);
+  line-height: calc(var(--k2-calendar-button, var(--k2-h-control)) - 2px);
 }
-.k2-ui .k2-calendar-actions > .k2-btn > .k2-btn-label {
+.k2-ui .k2-calendar-actions > .k2-btn[data-variant="text"] {
+  --k2-calendar-button: var(--k2-h-control-small);
+}
+.k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) > .k2-btn-label {
   order: -1;
 }
 /* a finger's 48 px under a short word too: 48 less the border and the narrowest padding, 6 px a side */
-.k2-ui .k2-ws[data-k2-touch] .k2-calendar-actions > .k2-btn > .k2-btn-label {
+.k2-ui .k2-ws[data-k2-touch] .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) > .k2-btn-label {
   min-width: 34px;
   text-align: center;
-}
-/* the chevron of a menu or of a button that leads further stays after the words */
-.k2-ui .k2-calendar-actions > .k2-btn > .k2-icon[data-name="chevron-down"],
-.k2-ui .k2-calendar-actions > .k2-btn > .k2-icon[data-name="chevron-right"] {
-  order: -2;
 }
 .k2-ui .k2-calendar-grid {
   display: grid;
@@ -9086,7 +9086,8 @@
   .k2-ui .k2-calendar-month {
     margin-inline: 2px -2px;
   }
-  .k2-ui .k2-calendar-tools .k2-btn:not([data-icon-only]) {
+  .k2-ui .k2-calendar-tools > .k2-btn:not([data-icon-only]),
+  .k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) {
     padding-inline: 8px;
   }
 }
@@ -9098,7 +9099,8 @@
   .k2-ui .k2-calendar-month {
     margin-inline: 0 -4px;
   }
-  .k2-ui .k2-calendar-tools .k2-btn:not([data-icon-only]) {
+  .k2-ui .k2-calendar-tools > .k2-btn:not([data-icon-only]),
+  .k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) {
     padding-inline: 6px;
   }
 }

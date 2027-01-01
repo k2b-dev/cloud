@@ -328,7 +328,7 @@ test("a line of an entry stands in the middle of its finger-high box in the list
 
 test("controls that are no buttons keep their width and take the next line when they do not fit", async () => {
   await withPage(async (page) => {
-    await page.evaluate(() => window.dispatchEvent(new Event("k2-choices")));
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("k2-tool", { detail: "choices" })));
     const controls = page.locator(".k2-calendar-actions > *:not([popover])");
     await controls.nth(1).waitFor();
     const measure = async (width: number) => {
@@ -394,3 +394,61 @@ test("in a touch Workspace an action keeps its word whole and a finger's width",
     true,
   );
 });
+
+// every edge: a word that wrapped below its button's one line is inside it left and right
+for (const touch of [false, true])
+  test(`no button of the toolbar ever cuts its word, ${touch ? "in a touch Workspace" : "with a pointer"}`, async () => {
+    await withPage(
+      async (page) => {
+        if (touch)
+          await page.evaluate(() => {
+            const root = document.getElementById("root")!;
+            root.className = "k2-ws";
+            root.dataset.k2Touch = "";
+          });
+        const cut: string[] = [];
+        // what is no plain button keeps the width it has in a roomy row
+        const widths = new Map<string, number>();
+        for (const tool of ["action", "forward", "text", "reserve", "menu", "switches", "popover", "own"]) {
+          await page.evaluate((detail) => window.dispatchEvent(new CustomEvent("k2-tool", { detail })), tool);
+          await settled(page);
+          for (const width of [700, 300, 312, 320, 328, 336, 344, 360, 368, 375, 390, 402, 412, 430]) {
+            await page.setViewportSize({ width, height: 900 });
+            await settled(page);
+            const wrong = await page.locator(".k2-calendar-actions > .k2-btn").evaluate((button) => {
+              const box = button.getBoundingClientRect();
+              // the words, as the browser drew them: a label, or the text of a caller's own content
+              const text = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+              const words: DOMRect[] = [];
+              for (let node = text.nextNode(); node; node = text.nextNode()) {
+                if (!node.textContent?.trim()) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                words.push(range.getBoundingClientRect());
+              }
+              const inside = (part: DOMRect) =>
+                part.left >= box.left - 0.5 &&
+                part.right <= box.right + 0.5 &&
+                part.top >= box.top - 0.5 &&
+                part.bottom <= box.bottom + 0.5;
+              const chevron = button.querySelector('[data-name^="chevron"], [data-name="selector"]')?.getBoundingClientRect();
+              return [
+                words.length === 0 && "no words",
+                !words.every(inside) && "word cut",
+                chevron && !inside(chevron) && "chevron cut",
+                chevron && words.some((word) => word.right > chevron.left + 0.5) && "chevron over the word",
+                box.right > button.closest(".k2-calendar-tools")!.getBoundingClientRect().right && "outside the row",
+              ].filter(Boolean);
+            });
+            const wide = await page.locator(".k2-calendar-actions > .k2-btn").evaluate((button) => button.getBoundingClientRect().width);
+            if (width === 700) widths.set(tool, wide);
+            else if (tool !== "action" && Math.abs(wide - widths.get(tool)!) > 0.5) wrong.push(`width ${widths.get(tool)} → ${wide}`);
+            if (wrong.length) cut.push(`${tool} ${width}: ${wrong.join(", ")}`);
+          }
+        }
+        expect(cut).toEqual([]);
+      },
+      390,
+      touch,
+    );
+  }, 60_000);

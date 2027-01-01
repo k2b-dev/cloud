@@ -1,6 +1,7 @@
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, type JSX, Match, onMount, Switch } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, Calendar, type CalendarEvent, SegmentedControl, Select } from "../src/v2";
+import { Button, Calendar, type CalendarEvent, Menu, PeriodPanel, Popover, SegmentedControl, Select } from "../src/v2";
+import { Icon } from "../src/v2/marks";
 
 const events: CalendarEvent[] = [
   { id: "all", start: "2026-12-17", title: "Werkstatt", icon: "tools", tone: "amber" },
@@ -16,14 +17,62 @@ const events: CalendarEvent[] = [
   })),
 ];
 
+const entries = [{ label: "Liste", onClick: () => {} }];
+
+/** Every shape a button with words takes in a toolbar. */
+const buttons: Record<string, () => JSX.Element> = {
+  forward: () => (
+    <Button icon="truck" forward>
+      Neuer Termin
+    </Button>
+  ),
+  text: () => (
+    <Button variant="text" icon="truck" forward>
+      Neuer Termin
+    </Button>
+  ),
+  reserve: () => (
+    <Button icon="truck" reserve={["Gespeichert"]}>
+      Neuer Termin
+    </Button>
+  ),
+  menu: () => (
+    <Menu icon="eye" items={entries}>
+      Ansicht
+    </Menu>
+  ),
+  switches: () => (
+    <Menu switches icon="eye" values={["Liste", "Monatsplan"]} items={entries}>
+      Liste
+    </Menu>
+  ),
+  popover: () => (
+    <Popover icon="filter" content="Alle">
+      Filter
+    </Popover>
+  ),
+  own: () => (
+    <PeriodPanel
+      label="Zeitraum"
+      onChange={() => {}}
+      trigger={(Trigger) => (
+        <Trigger>
+          <Icon name="calendar" />
+          Zeitraum wählen
+        </Trigger>
+      )}
+    />
+  ),
+};
+
 export const Fixture = () => {
   const [month, setMonth] = createSignal("2026-12");
   const [snapshot, setSnapshot] = createSignal(events);
   const [picked, setPicked] = createSignal("");
   const [selected, setSelected] = createSignal<string>();
-  // a test swaps the action for controls that are no buttons
-  const [choices, setChoices] = createSignal(false);
-  onMount(() => window.addEventListener("k2-choices", () => setChoices(true)));
+  // a test swaps the action for another content of the toolbar
+  const [tool, setTool] = createSignal("action");
+  onMount(() => window.addEventListener("k2-tool", (event) => setTool((event as CustomEvent<string>).detail)));
   return (
     <LocaleProvider locale="de">
       <Calendar
@@ -51,26 +100,28 @@ export const Fixture = () => {
           )
         }
         toolbar={
-          <Show
-            when={choices()}
+          <Switch
             fallback={
               <Button icon="truck" onClick={() => setPicked("list")}>
                 Neuer Termin
               </Button>
             }
           >
-            <Select label="Kalender" options={[{ value: "all", label: "Alle Kalender" }]} value="all" onChange={() => {}} />
-            <SegmentedControl
-              label="Art"
-              options={[
-                { value: "all", label: "Alle" },
-                { value: "deliveries", label: "Lieferungen" },
-                { value: "dates", label: "Termine" },
-              ]}
-              value="all"
-              onChange={() => {}}
-            />
-          </Show>
+            <Match when={tool() === "choices"}>
+              <Select label="Kalender" options={[{ value: "all", label: "Alle Kalender" }]} value="all" onChange={() => {}} />
+              <SegmentedControl
+                label="Art"
+                options={[
+                  { value: "all", label: "Alle" },
+                  { value: "deliveries", label: "Lieferungen" },
+                  { value: "dates", label: "Termine" },
+                ]}
+                value="all"
+                onChange={() => {}}
+              />
+            </Match>
+            <Match when={buttons[tool()]}>{(button) => button()()}</Match>
+          </Switch>
         }
       />
       <output>{picked()}</output>
