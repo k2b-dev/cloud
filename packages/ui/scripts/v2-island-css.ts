@@ -90,7 +90,7 @@ const PSEUDO_ELEMENTS = new Set([":before", ":after", ":first-line", ":first-let
 
 /**
  * `internal`: the comment before the rule begins `one primitive:`, so its `+` relates two parts of one primitive.
- * `shipped`: `:has()` in the form that costs WebKit least (`TAGGED`).
+ * `shipped`: `:has()` in the form that costs WebKit least (`TAGGED`), with last places it keeps up to date (`notedLastPlaces`).
  */
 type Context = {
   inHas: boolean;
@@ -391,9 +391,9 @@ const paths = (parsed: Parsed, context: Context): string[] => {
     .slice(0, -1)
     .map((group) => join(run(group.compounds, group.relations, context), group.compounds.at(-1)!.pseudoElement))
     .join(" ");
-  return run(subject.compounds, subject.relations, context).map(
-    (chain) => `${before ? `${before} ` : ""}${chain}${subject.compounds.at(-1)!.pseudoElement}`,
-  );
+  return run(subject.compounds, subject.relations, context)
+    .map((chain) => `${before ? `${before} ` : ""}${chain}${subject.compounds.at(-1)!.pseudoElement}`)
+    .map((selector) => (context.shipped ? notedLastPlaces(selector) : selector));
 };
 
 /** The pseudo-class whose argument holds `node`. */
@@ -419,6 +419,41 @@ const namesAround = (node: Node): string[] => {
   if (choices.length) return choices.map((choice) => String(choice).trim());
   const around = pseudoAround(node);
   return around.value === ":has" ? ["*"] : namesAround(around);
+};
+
+/** Whether an element below or beside the one that `node` asks is the subject; what stands in a `:has()` is not meant. */
+const aboveSubject = (node: Node): boolean => {
+  let above = false;
+  for (let each = node; each.parent; each = each.parent) {
+    if (each.type === "pseudo" && each.value === ":has") return false;
+    const { parent } = each;
+    if (
+      parent.type === "selector" &&
+      parent.nodes.slice(parent.nodes.indexOf(each as Selector["nodes"][number])).some(({ type }) => type === "combinator")
+    )
+      above = true;
+  }
+  return above;
+};
+
+/**
+ * A selector with a `:has()` that WebKit also asks again for what stands in an element that was or becomes the last.
+ * When something comes or goes at an end, WebKit styles the elements before it again, and what stands in them only after
+ * a note that a selector asked for their place on its behalf. `:nth-last-child(1 of S)` leaves that note, but not in a
+ * selector that holds a `:has()`, which WebKit checks in another way: a toolbar kept the look of the last one after
+ * something came behind its island (#6808). `:nth-last-child(n)`, which every element matches, leaves it there too. It
+ * stands first, because WebKit stops at the first part that does not match. `:nth-child(1 of S)` needs no help.
+ */
+const notedLastPlaces = (selector: string): string => {
+  if (!selector.includes(":has(") || !selector.includes(":nth-last-child(1 of ")) return selector;
+  const root = selectorParser().astSync(selector);
+  const asked: Pseudo[] = [];
+  root.walkPseudos((place) => {
+    if (place.value === ":nth-last-child" && aboveSubject(place)) asked.push(place);
+  });
+  const note = () => selectorParser.pseudo({ value: ":where(:nth-last-child(n))", nodes: [] });
+  for (const place of asked) (place.parent as Selector).insertBefore(place, note());
+  return String(root);
 };
 
 /** Asks the parent of `name`. `:not(*)` stands first: a browser reads a selector from its end and must come to the `:has()`. */
@@ -462,7 +497,8 @@ export const placeMarks = (css: string): string => {
 
 /**
  * v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none,
- * `:has()` stands in the form that costs WebKit least, and `placeMarks` ends the sheet.
+ * `:has()` stands in the form that costs WebKit least, `notedLastPlaces` keeps the last places beside it up to date, and
+ * `placeMarks` ends the sheet.
  */
 export const shippedV2Css = (css: string, parts = v2Parts()): string => {
   const sheet = transparentIslands(css, parts, true);

@@ -9,7 +9,8 @@ import { v2Parts } from "../../scripts/v2-parts";
 import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
 
 // The shipped sheet writes `:has()` in a form that WebKit asks less often (`TAGGED` in
-// scripts/v2-island-css.ts, #7048). That may change what a page costs, never what a rule matches. So this
+// scripts/v2-island-css.ts, #7048), and a last place beside one in a form that WebKit asks again (`notedLastPlaces`
+// there, #6808). That may change what a page costs, never what a rule matches. So this
 // builds many trees out of the rules' own selectors, puts wrappers around and between their elements at random (none,
 // one, several in a row, empty, with only a space, one in another, first, last), and asks the browser for every rule
 // that ships in another form whether both forms match the same elements. The seed is fixed: every run asks the same.
@@ -164,7 +165,10 @@ afterAll(async () => {
 /** An empty page that can build a tree (`build`). */
 const open = async (options: BrowserContextOptions = { viewport: { width: 1440, height: 900 } }) => {
   const page = await browser.newPage(options);
-  await page.setContent('<!doctype html><html><body class="k2-ui"></body></html>');
+  // without this line a phone lays a page out 980 px wide
+  await page.setContent(
+    '<!doctype html><html><head><meta name="viewport" content="width=device-width"></head><body class="k2-ui"></body></html>',
+  );
   await page.evaluate(() => {
     const build = (tree: Tree | string): Element | Text => {
       if (typeof tree === "string") return document.createTextNode(tree);
@@ -287,8 +291,11 @@ const row = '<div class="k2-row"><span class="k2-row-main">Zeile</span></div>';
 const notice = '<div class="k2-notice"><span class="k2-notice-text">Hinweis</span></div>';
 const bar = '<div class="k2-bar"><div class="k2-bar-start"><button class="k2-btn">Mehr</button></div></div>';
 const field = '<div class="k2-field"><div class="k2-flabel"><label>Feld</label></div><div class="k2-input"><input></div></div>';
-const island = (content: string) => `<solid-island>${content}</solid-island>`;
-/** What stands on the page, where something comes, and what comes. */
+const island = (content: string, tag = "solid-island") => `<${tag}>${content}</${tag}>`;
+/** A band before a table, which takes the line of the last toolbar in it. */
+const beforeTable = (content: string) =>
+  `<div class="k2-pane"><div class="k2-slot">${content}</div><div class="k2-scroll"><div class="k2-table-scroll" data-phone=""></div></div></div>`;
+/** What stands on the page, where something comes (at both ends there, and after each island), and what comes. */
 const PLACES: [name: string, html: string, into: string, added: string][] = [
   ["a row after the notice that ends a section", `<div class="k2-sec">${notice}</div>`, ".k2-sec", row],
   ["a field after the notice that ends a section", `<div class="k2-sec">${notice}</div>`, ".k2-sec", field],
@@ -310,30 +317,50 @@ const PLACES: [name: string, html: string, into: string, added: string][] = [
     "solid-island",
     row,
   ],
+  ...["k2-bar", "k2-fbar"].flatMap((name) => {
+    const alone = `<div class="${name}"></div>`;
+    return [
+      ["solid-island", island(alone)],
+      ["solid-client", island(alone, "solid-client")],
+      ["an island in another", island(island(alone, "solid-client"))],
+    ].map(([around, held]): (typeof PLACES)[number] => [
+      `something beside a ${name} before a table, in ${around}`,
+      beforeTable(held!),
+      ".k2-slot",
+      "<div></div>",
+    ]);
+  }),
 ];
 
 test.each([1440, 390])(
-  "at %d px a page shows what a fresh page shows after something comes and goes at an end",
+  "at %d px a page shows what a fresh page shows after something comes and goes at an end or after an island",
   async (width) => {
     const page = await live(width);
     try {
       // settled: nothing here moves or loads; each look comes right after its change, which is the question
       const result = await page.evaluate((places) => {
         const { look, outdated } = window as unknown as Live;
-        return places.flatMap(([name, html, into, added]) =>
-          (["prepend", "append"] as const).flatMap((end) => {
+        return places.flatMap(([name, html, into, added]) => {
+          const template = document.createElement("template");
+          template.innerHTML = html;
+          const islands = [...template.content.querySelectorAll("solid-island, solid-client")];
+          const spots = [
+            { where: "prepend", of: into, at: 0 } as const,
+            { where: "append", of: into, at: 0 } as const,
+            ...islands.map((_, at) => ({ where: "after", of: "solid-island, solid-client", at }) as const),
+          ];
+          return spots.flatMap(({ where, of, at }) => {
             document.body.innerHTML = html;
             look();
-            const template = document.createElement("template");
             template.innerHTML = added;
             const element = template.content.firstElementChild!;
-            document.querySelector(into)![end](element);
+            document.querySelectorAll(of)[at]![where](element);
             const came = outdated().rules;
             element.remove();
             const went = outdated().rules;
-            return came.length || went.length ? [{ name, end, came, went }] : [];
-          }),
-        );
+            return came.length || went.length ? [{ name, where, at, came, went }] : [];
+          });
+        });
       }, PLACES);
       expect(result.map((each) => ({ ...each, came: named(each.came), went: named(each.went) }))).toEqual([]);
     } finally {
