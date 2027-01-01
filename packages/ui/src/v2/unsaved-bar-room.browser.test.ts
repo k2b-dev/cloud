@@ -519,6 +519,7 @@ for (const width of [1440, 390])
           await (width < 1024 ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
           for (let line = 0; line < 14; line++) await page.keyboard.press("ArrowDown");
         } else
+          // settled: `scrollTo` has waited, and the tap above belongs to the other branch
           await page.evaluate(() =>
             [...document.querySelectorAll<HTMLInputElement>(".k2-field input")]
               .filter((input) => input.type === "text" && input.getBoundingClientRect().bottom < innerHeight - 100)
