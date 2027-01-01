@@ -307,6 +307,43 @@ compete with first paint.
 Rebuild affected application images when updating SSR so entry modules and lazy
 chunks come from the same build.
 
+## Know what a first visit loads
+
+A browser that opens a page for the first time does not wait for the complete
+stylesheets. The server takes the finished page, picks the rules of
+`tabler-icons.css`, the application's `app.css`, and `global.css` that can match
+something in it, and sends them inside the page. The person can read the page
+and use its links and forms at once. The complete stylesheets load together with
+the scripts. Once all of them are there, they replace the small styles in one
+step, and only then the scripts start.
+
+An application needs no code for this. Its production build writes
+`dist/first-styles.json`, which names the classes that each rule of its
+stylesheet needs. Copy this file into the image beside `server.js`; the
+Dockerfile below copies the whole `dist` directory. At startup the application
+asks Core for the same list of the shared stylesheets, at
+`/_internal/first-styles` inside the installation.
+
+The server leaves out a rule only when the page holds none of the classes that
+the rule needs. It sends the complete stylesheets first, as on every later
+visit, when it cannot know this for sure:
+
+- the application or Core was built before this existed, or runs in development;
+- the releases do not match, such as while an update rolls out;
+- the page writes a class with a character reference that the server does not
+  read, such as `&nbsp;`;
+- the application's stylesheet contains `@import` or `@namespace`;
+- the page links `v2.css` in place of `global.css`.
+
+After the switch the browser keeps Core's release in the cookie `cloud.styles`
+for a year. While the cookie names the current release, every page links its
+complete stylesheets in its head. After an update of Core, the next page is a
+first visit again. Without JavaScript a page always links them.
+
+If a complete stylesheet does not arrive, the page keeps the small styles and
+asks again, after one second at first and every 30 seconds at last. Its scripts
+wait until then.
+
 ## Build a standalone image
 
 A standalone repository can keep the dependency, build, and runtime stages in

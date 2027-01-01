@@ -1,25 +1,39 @@
 import { versionedPublicHref } from "./static-assets";
 
+type Input = {
+  appStylesheet: string;
+  appVersion: string | undefined;
+  sharedVersion: string | undefined;
+  stylesheets?: "v2";
+};
+
 /**
  * The stylesheets a page links, in cascade order: fonts and icons, the app's own sheet, then Core's shared sheet. A page
  * built only with `@k2b/ui/v2` and no Cloud shell (`MinimalLayout ui="v2"`, `page.stylesheets = "v2"`) links Core's
  * `v2.css` in place of `global.css`: v2 and Cloud's v2 additions, without v1 and the shell. Every other page is
  * unchanged.
  */
-export const pageStylesheetLinks = (input: {
-  appStylesheet: string;
-  appVersion: string | undefined;
-  sharedVersion: string | undefined;
-  stylesheets?: "v2";
-}): string =>
-  [
-    versionedPublicHref("/public/fonts.css", input.sharedVersion),
-    versionedPublicHref("/public/tabler-icons.css", input.sharedVersion),
-    versionedPublicHref(input.appStylesheet, input.appVersion),
-    versionedPublicHref(input.stylesheets === "v2" ? "/public/v2.css" : "/public/global.css", input.sharedVersion),
-  ]
-    .map((href) => `<link rel="stylesheet" href="${href}">`)
-    .join("\n    ");
+export const pageStylesheets = (input: Input) => {
+  const sheet = (path: string, version: string | undefined) => ({ path, href: versionedPublicHref(path, version) });
+  return {
+    /** A first visit links it too: whether the first frame has the fonts decides which one the page keeps. */
+    fonts: sheet("/public/fonts.css", input.sharedVersion),
+    /** What a first visit gets later, in one step (`first-styles.ts`). */
+    rest: [
+      sheet("/public/tabler-icons.css", input.sharedVersion),
+      sheet(input.appStylesheet, input.appVersion),
+      sheet(input.stylesheets === "v2" ? "/public/v2.css" : "/public/global.css", input.sharedVersion),
+    ],
+  };
+};
+
+export const stylesheetLinks = (sheets: readonly { href: string }[]): string =>
+  sheets.map(({ href }) => `<link rel="stylesheet" href="${href}">`).join("\n    ");
+
+export const pageStylesheetLinks = (input: Input): string => {
+  const { fonts, rest } = pageStylesheets(input);
+  return stylesheetLinks([fonts, ...rest]);
+};
 
 /**
  * The sheets a page gets: `v2` only when the registered Core declares `/public/v2.css`. An application on a newer

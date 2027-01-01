@@ -1,0 +1,307 @@
+import { deflateRawSync } from "node:zlib";
+import { inflate } from "./inflate";
+import { stylesheetLinks } from "./page-stylesheets";
+
+/**
+ * The first visit of a browser does not wait for the complete stylesheets (#7409). The server takes the finished page,
+ * collects the rules of the icons, the app's own sheet and Core's shared sheet that can match anything in it, and sends
+ * them inside the page. The complete sheets arrive beside the scripts and replace them in one step, before a script
+ * draws anything new.
+ *
+ * A rule is left out only when the page holds none of the classes that it needs. Which classes a rule needs is read from
+ * the finished sheets when they are built (`scripts/first-styles.ts`), so nobody keeps a list. Everything else stays:
+ * rules for tags, attributes, ids and states, variables, layers, media and container queries, in their order. When the
+ * server cannot be sure, it sends the complete sheets first, as on every later visit.
+ */
+
+/** In the top folder of a build, beside `server.js`. */
+export const FIRST_STYLES_FILE = "first-styles.json";
+/** Where an app reads the catalogs of Core's shared sheets, which Core alone builds. */
+export const FIRST_STYLES_PATH = "/_internal/first-styles";
+/** Names the release whose complete shared sheets this browser holds. Such a browser gets every page as before. */
+export const STYLES_COOKIE = "cloud.styles";
+
+/** One stylesheet, cut into its rules. Numbers are flat to keep 30,000 rules small in memory and quick to read. */
+export type FirstStylesSheet = {
+  /** The text of all rules and of the heads of their groups, such as `@media print`. */
+  text: string;
+  classes: string[];
+  /** Three numbers for each group: the group around it (or -1), and where its head starts and ends in `text`. */
+  groups: number[];
+  /** Six numbers for each rule: its group (or -1), its start and end in `text`, and three places in `lists` (or 0). */
+  rules: number[];
+  /**
+   * What the places name. Needs: how many ways there are, then for each its length and its classes. Signs: how many, then
+   * the characters that the rule draws. Ranges: how many, then the first and the last character of each.
+   */
+  lists: number[];
+};
+export type FirstStylesCatalog = { release: string; sheets: Record<string, FirstStylesSheet> };
+
+const RULE = 6;
+const GROUP = 3;
+
+export type PreparedSheet = FirstStylesSheet & { ids: Map<string, number>; always: number[]; byClass: number[][] };
+
+/** Sorts the rules by one class of each way, so a page looks only at the rules of its own classes. */
+export const prepareSheet = (sheet: FirstStylesSheet): PreparedSheet => {
+  const { lists, rules } = sheet;
+  const uses = new Uint32Array(sheet.classes.length);
+  const eachWay = (rule: number, visit: (from: number, length: number) => void) => {
+    let at = rules[rule * RULE + 3]!;
+    if (!at) return;
+    for (let left = lists[at++]!; left > 0; left--) {
+      const length = lists[at++]!;
+      visit(at, length);
+      at += length;
+    }
+  };
+  const count = rules.length / RULE;
+  for (let rule = 0; rule < count; rule++)
+    eachWay(rule, (from, length) => {
+      for (let at = from; at < from + length; at++) uses[lists[at]!]!++;
+    });
+  const byClass: number[][] = sheet.classes.map(() => []);
+  const always: number[] = [];
+  for (let rule = 0; rule < count; rule++) {
+    if (!rules[rule * RULE + 3]) always.push(rule);
+    eachWay(rule, (from, length) => {
+      let rarest = lists[from]!;
+      for (let at = from + 1; at < from + length; at++) if (uses[lists[at]!]! < uses[rarest]!) rarest = lists[at]!;
+      byClass[rarest]!.push(rule);
+    });
+  }
+  return { ...sheet, ids: new Map(sheet.classes.map((name, id) => [name, id])), always, byClass };
+};
+
+const CLASS_VALUE = /class\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+const SCRIPT = /<script(\s[^>]*)?>([\s\S]*?)<\/script/gi;
+const ENTITY = /&(?:amp|lt|gt|quot|apos|#39|#34|#x27|#x22);/gi;
+const ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&apos;": "'",
+  "&#39;": "'",
+  "&#34;": '"',
+  "&#x27;": "'",
+  "&#x22;": '"',
+};
+
+/**
+ * Every class that the page can hold before its islands start, or `undefined` when the page writes one in a way that is
+ * not read here. It rather finds too many: text that looks like an attribute counts, and so does every word of an inline
+ * script, because such a script may set a class at once.
+ */
+export const pageClasses = (html: string): Set<string> | undefined => {
+  const found = new Set<string>();
+  const values = new Set<string>();
+  for (const [, double, single, bare] of html.matchAll(CLASS_VALUE)) {
+    if (bare !== undefined && /^["']/.test(bare)) return undefined;
+    values.add(double ?? single ?? bare!);
+  }
+  for (const value of values) {
+    const read = value.includes("&") ? value.replace(ENTITY, (entity) => ENTITIES[entity.toLowerCase()]!) : value;
+    // A browser knows two thousand names of signs, also some without the last semicolon.
+    if (read !== value ? /&#/.test(read) : /&(?:#|[a-z]+;)/i.test(value)) return undefined;
+    for (const name of read.split(/[\t\n\f\r ]+/)) found.add(name);
+    if (read !== value) for (const name of value.split(/[\t\n\f\r ]+/)) found.add(name);
+  }
+  for (const [, attributes = "", text = ""] of html.matchAll(SCRIPT))
+    if (!/type\s*=\s*["']?(?:application\/json|module)/i.test(attributes)) for (const word of text.split(/[\s"'`]+/)) found.add(word);
+  return found;
+};
+
+/** From here on the icons have their characters. A font file with such a range is sent only when the page draws one. */
+export const FIRST_SIGN = 0xe000;
+const SIGN = /[\uE000-\uFFFF]|[\uD800-\uDBFF][\uDC00-\uDFFF]|&#(?:x([0-9a-f]+)|([0-9]+))/gi;
+
+/** The rules of `sheets`, in their order, that can match a page with these classes. */
+export const rulesForPage = (sheets: readonly PreparedSheet[], classes: ReadonlySet<string>, html: string): string => {
+  const chosen = sheets.map((sheet) => {
+    const { always, byClass, ids, lists, rules } = sheet;
+    const held = new Uint8Array(sheet.classes.length);
+    const here: number[] = [];
+    for (const name of classes) {
+      const id = ids.get(name);
+      if (id === undefined) continue;
+      held[id] = 1;
+      here.push(id);
+    }
+    const keep = new Uint8Array(rules.length / RULE);
+    for (const rule of always) keep[rule] = 1;
+    for (const id of here)
+      for (const rule of byClass[id]!) {
+        if (keep[rule]) continue;
+        let at = rules[rule * RULE + 3]!;
+        for (let ways = lists[at++]!; ways > 0 && !keep[rule]; ways--) {
+          const end = at + 1 + lists[at]!;
+          for (at++; at < end && held[lists[at]!]; ) at++;
+          if (at === end) keep[rule] = 1;
+          at = end;
+        }
+      }
+    return { sheet, keep };
+  });
+  const signs = new Set<number>();
+  for (const [sign, hex, decimal] of html.matchAll(SIGN))
+    signs.add(hex ? Number.parseInt(hex, 16) : decimal ? Number(decimal) : sign.codePointAt(0)!);
+  for (const { sheet, keep } of chosen)
+    for (let rule = 0; rule < keep.length; rule++) {
+      const at = keep[rule] ? sheet.rules[rule * RULE + 4]! : 0;
+      if (at) for (let index = 1; index <= sheet.lists[at]!; index++) signs.add(sheet.lists[at + index]!);
+    }
+  const drawn = [...signs];
+  let css = "";
+  for (const { sheet, keep } of chosen) {
+    const { groups, lists, rules, text } = sheet;
+    let open: number[] = [];
+    for (let rule = 0; rule < keep.length; rule++) {
+      if (!keep[rule]) continue;
+      const ranges = rules[rule * RULE + 5]!;
+      if (ranges) {
+        let needed = false;
+        for (let index = 0; index < lists[ranges]! && !needed; index++) {
+          const first = lists[ranges + 1 + index * 2]!;
+          const last = lists[ranges + 2 + index * 2]!;
+          needed = drawn.some((sign) => sign >= first && sign <= last);
+        }
+        if (!needed) continue;
+      }
+      const group = rules[rule * RULE]!;
+      if (group !== (open[open.length - 1] ?? -1)) {
+        const path: number[] = [];
+        for (let at = group; at >= 0; at = groups[at * GROUP]!) path.unshift(at);
+        let same = 0;
+        while (same < open.length && open[same] === path[same]) same++;
+        css += "}".repeat(open.length - same);
+        for (const at of path.slice(same)) css += `${text.slice(groups[at * GROUP + 1]!, groups[at * GROUP + 2]!)}{`;
+        open = path;
+      }
+      css += text.slice(rules[rule * RULE + 1]!, rules[rule * RULE + 2]!);
+    }
+    css += "}".repeat(open.length);
+  }
+  return css;
+};
+
+// The functions below run in the browser. They travel as text, so each uses only its arguments and the browser.
+
+/** Puts the small styles where its own script stands. If that fails, the browser waits for the complete ones, as without this. */
+const unpack = (packed: string, size: number, complete: string, unzip: typeof inflate) => {
+  try {
+    const style = document.createElement("style");
+    style.setAttribute("data-cloud-first-styles", "");
+    style.textContent = new TextDecoder("utf-8", { fatal: true }).decode(
+      unzip(
+        Uint8Array.from(atob(packed), (sign) => sign.charCodeAt(0)),
+        size,
+      ),
+    );
+    document.currentScript!.replaceWith(style);
+  } catch {
+    document.write(complete);
+  }
+};
+
+/**
+ * Loads the complete sheets and the scripts side by side. Once every sheet is there, all of them count from the same
+ * moment, the small styles go, and only then the scripts start. A sheet that fails is asked for again, for as long as it
+ * takes: until then the page stays as it is, readable, with working links and forms.
+ */
+const complete = (addresses: string[], cookie: string) => {
+  const small = document.querySelector("style[data-cloud-first-styles]");
+  const starter = document.querySelector<HTMLScriptElement>('script[type="text/plain"][data-ssr-assets]')!;
+  const start = () => {
+    const script = document.createElement("script");
+    for (const { name, value } of starter.attributes) script.setAttribute(name, value);
+    script.type = "module";
+    script.textContent = starter.textContent;
+    starter.replaceWith(script);
+  };
+  if (!small) return start();
+  const waiting = new Set<HTMLLinkElement>();
+  const links: HTMLLinkElement[] = [];
+  const settle = () => {
+    if (waiting.size > 0) return;
+    for (const link of links) {
+      // The list of the sheet counts at once in every browser. The attribute follows it, so that the head is the one of
+      // every other page; should a browser load the sheet again for that, the small styles stay until it is there.
+      if (link.media) {
+        if (link.sheet) link.sheet.media.mediaText = "all";
+        link.removeAttribute("media");
+      }
+      if (!link.sheet || link.sheet.media.mediaText === "not all") waiting.add(link);
+    }
+    if (waiting.size > 0) return;
+    for (const link of links) link.onload = link.onerror = null;
+    small.remove();
+    document.cookie = cookie + (location.protocol === "https:" ? "; Secure" : "");
+    start();
+  };
+  const load = (index: number, wait: number) => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.media = "not all";
+    link.fetchPriority = "high";
+    link.href = addresses[index]!;
+    link.onload = () => {
+      waiting.delete(link);
+      settle();
+    };
+    link.onerror = () => {
+      const again = () => {
+        clearTimeout(timer);
+        removeEventListener("online", again);
+        waiting.delete(link);
+        load(index, Math.min(wait * 2, 30_000));
+      };
+      const timer = setTimeout(again, wait);
+      addEventListener("online", again);
+    };
+    waiting.add(link);
+    const old = links[index];
+    links[index] = link;
+    if (old) old.replaceWith(link);
+    else (links[index - 1] ?? document.querySelector('link[rel="stylesheet"]')!).after(link);
+  };
+  addresses.forEach((_, index) => load(index, 1000));
+  const files = new Set(starter.dataset.ssrPreload?.split(" "));
+  for (const island of document.querySelectorAll<HTMLElement>("solid-island,solid-client")) files.add(`${island.dataset.id}.js`);
+  for (const file of files) {
+    const link = document.createElement("link");
+    link.rel = "modulepreload";
+    link.href = `${starter.dataset.ssrAssets}/${file}`;
+    document.head.append(link);
+  }
+};
+
+const LOADER = '<script type="module" data-ssr-assets=';
+/** Text that stays inside an inline script whatever it says. */
+const literal = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
+
+/**
+ * The parts of a page for a first visit, or `undefined` when the page gets its complete styles first. `html` is the whole
+ * page without its stylesheets; `complete` are the addresses of the sheets that `sheets` describe, in the same order.
+ */
+export const firstVisitParts = (input: {
+  html: string;
+  scripts: string;
+  sheets: readonly PreparedSheet[];
+  addresses: readonly string[];
+  release: string;
+}): { styles: string; scripts: string } | undefined => {
+  if (!input.scripts.includes(LOADER)) return undefined;
+  const classes = pageClasses(input.html);
+  if (!classes) return undefined;
+  const css = rulesForPage(input.sheets, classes, input.html);
+  // Packed on its own, also in a page that is not compressed because it holds messages of other people.
+  const packed = deflateRawSync(css).toString("base64");
+  const links = stylesheetLinks(input.addresses.map((href) => ({ href })));
+  const cookie = `${STYLES_COOKIE}=${encodeURIComponent(input.release)}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  return {
+    styles: `<script>(${unpack})(${literal(packed)},${Buffer.byteLength(css)},${literal(links)},${inflate})</script><noscript>${links}</noscript>`,
+    scripts: `${input.scripts.replace(LOADER, LOADER.replace("module", "text/plain"))}<script>(${complete})(${literal(input.addresses)},${literal(cookie)})</script>`,
+  };
+};

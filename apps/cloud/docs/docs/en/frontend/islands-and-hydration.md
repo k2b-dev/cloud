@@ -34,6 +34,11 @@ renders the component again from its serialized props. The browser does not
 hydrate the server HTML; it replaces it. A later release of the island runtime
 may hydrate islands instead.
 
+On a person's first visit the page appears before its complete stylesheets are
+there. Islands start only after them, so an island can rely on every rule of
+your stylesheet. See
+[Know what a first visit loads](/en/docs/operations/build-and-deploy#know-what-a-first-visit-loads).
+
 This has two consequences:
 
 - State that exists only in the server HTML inside an island is replaced when

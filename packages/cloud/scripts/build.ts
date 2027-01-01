@@ -18,6 +18,8 @@
  *   public/<id>/app.css  Tailwind, if the app has src/styles/app.css
  *   public/<id>/...      anything from <appDir>/public/
  *   assets/...           anything from <appDir>/src/assets/ (appAssetPath)
+ *   first-styles.json    which classes each rule of the stylesheets needs, for
+ *                        the small styles of a first visit
  *   cli/<name>/...       `cld` plugin per `defineApp({ cli })` module: cli.js,
  *                        references/*.md, manifest.json
  *
@@ -37,6 +39,7 @@ import { writeAppFavicon } from "./app-favicon";
 import { buildBrowserPerformance } from "./browser-performance";
 import { buildCanvasWorkers, CANVAS_WORKER_DEFINES } from "./build-canvas-workers";
 import { dropVendorAnyCopiesIn } from "./css-vendor-any";
+import { writeFirstStyles } from "./first-styles";
 import { writeInstallableIcons } from "./installable-assets";
 import tailwind from "./tailwind";
 
@@ -220,6 +223,8 @@ if (existsSync(extras)) {
 
 // Every stylesheet the app ships, its own and the extras: no vendor copy of an `:is()` rule that never applies.
 await dropVendorAnyCopiesIn(distPublic);
+// What a first visit gets of them, cut from the finished sheets.
+await writeFirstStyles(dist, appId, release);
 await buildBrowserPerformance(distPublic, appId);
 await precompressDistAssets(resolve(dist, "public"));
 await precompressDistAssets(resolve(dist, "_ssr"));

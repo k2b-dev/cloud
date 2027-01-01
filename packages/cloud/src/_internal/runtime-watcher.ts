@@ -26,6 +26,7 @@ let mobileBuilds: Record<string, string> = {};
 export const registeredPwaBuilds = (): Record<string, string> => mobileBuilds;
 
 let coreRelease: string | undefined;
+let coreUrl: string | undefined;
 let coreRoutes: readonly string[] = [];
 let initPromise: Promise<void> | undefined;
 let watcherTask: Promise<void> | undefined;
@@ -38,11 +39,15 @@ const refresh = async () => {
   mobileBuilds = pwaBuilds(apps);
   const core = apps.find((app) => app.id === "core");
   coreRelease = core?.runtime?.release;
+  coreUrl = core?.baseUrl;
   coreRoutes = core?.routes ?? [];
 };
 
 /** Core's release from the live registry, absent before initialization and after shutdown. */
 export const registeredCoreRelease = (): string | undefined => coreRelease;
+
+/** Core's address inside the installation, absent like its release. */
+export const registeredCoreUrl = (): string | undefined => coreUrl;
 
 /** A test's stand-in for the registered Core's routes, set only through `withCoreStylesheet` (`@k2b/cloud/ssr/testing`). */
 let testCoreRoutes: readonly string[] | undefined;
@@ -132,6 +137,7 @@ export const stopRuntimeWatcher = async (): Promise<void> => {
   initPromise = undefined;
   current = undefined;
   coreRelease = undefined;
+  coreUrl = undefined;
   coreRoutes = [];
   mobileBuilds = {};
 };

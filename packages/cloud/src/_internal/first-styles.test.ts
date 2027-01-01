@@ -1,0 +1,53 @@
+import { expect, test } from "bun:test";
+import { inflateRawSync } from "node:zlib";
+import { catalogSheet } from "../../scripts/first-styles";
+import { firstVisitParts, pageClasses, prepareSheet } from "./first-styles";
+
+const classes = (html: string) => {
+  const found = pageClasses(html);
+  return found && [...found].filter(Boolean).sort();
+};
+
+test("finds every class that a page can hold before its islands start", () => {
+  expect(classes(`<p class="a b"><p class='c'><p class=d><p CLASS = "e\n\tf">`)).toEqual(["a", "b", "c", "d", "e", "f"]);
+  expect(classes(`<p class="[&amp;&gt;svg]:size-4 a">`)).toContain("[&>svg]:size-4");
+  // A class that a script of the head sets at once, such as the theme. Scripts that start later are not asked.
+  expect(classes(`<script>document.documentElement.classList.add("dark")</script>`)).toContain("dark");
+  expect(classes(`<script type="module">x.className = "late"</script><script type="application/json">"data"</script>`)).toEqual([]);
+});
+
+test("does not answer for a page whose classes it cannot read", () => {
+  expect(pageClasses(`<p class="a&nbsp;b">`)).toBeUndefined();
+  expect(pageClasses(`<p class="a&#98;">`)).toBeUndefined();
+  expect(pageClasses(`<p class="a`)).toBeUndefined();
+  // A loose `&` is no entity.
+  expect(classes(`<p class="[&_svg]:size-4">`)).toEqual(["[&_svg]:size-4"]);
+});
+
+const sheets = [prepareSheet(catalogSheet(".a{color:red}.b{color:blue}body{margin:0}", "/public/global.css"))];
+const scripts = `<script type="module" data-ssr-assets="/_ssr">start()</script>`;
+const parts = (html: string, loader = scripts) =>
+  firstVisitParts({ html, scripts: loader, sheets, addresses: ["/public/global.css?v=sha-1&x"], release: "sha-1" });
+const smallStyles = (html: string) => {
+  const packed = /\(("[A-Za-z0-9+/=]*"),\d+,/.exec(parts(html)!.styles)![1]!;
+  return inflateRawSync(Buffer.from(JSON.parse(packed), "base64")).toString();
+};
+
+test("sends the rules of the page, and the complete styles for a browser without scripts", () => {
+  expect(smallStyles(`<body class="a">`)).toBe(".a{color:red}body{margin:0}");
+  expect(smallStyles(`<body class="b">`)).toBe(".b{color:blue}body{margin:0}");
+  expect(parts(`<body class="a">`)!.styles).toContain(`<noscript><link rel="stylesheet" href="/public/global.css?v=sha-1&x"></noscript>`);
+});
+
+test("holds the scripts of the page back until the complete styles are there", () => {
+  const page = parts(`<body class="a">`)!;
+  expect(page.scripts).toStartWith(`<script type="text/plain" data-ssr-assets="/_ssr">start()</script>`);
+  expect(page.scripts).toContain("cloud.styles=sha-1; Path=/");
+  // Nothing of the page's data can end the scripts of its head.
+  expect(page.styles.match(/<\/script/g)).toHaveLength(1);
+});
+
+test("gives up for a page whose classes or whose scripts it cannot read", () => {
+  expect(parts(`<body class="a&nbsp;b">`)).toBeUndefined();
+  expect(parts(`<body class="a">`, `<script src="/own.js"></script>`)).toBeUndefined();
+});

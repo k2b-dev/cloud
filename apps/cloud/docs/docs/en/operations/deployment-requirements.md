@@ -658,15 +658,18 @@ Every Cloud page runs these inline scripts:
 
 | Script | Place | Purpose | Content |
 | --- | --- | --- | --- |
+| First styles | Head, first visit only | Unpacks the small styles of the page. | Changes per page and per release |
 | Font fallback | Head | Uses the fallback fonts when the Onest font loads too late. | Same on every page of a release |
 | Theme bootstrap | Head | Sets light or dark before the first paint and writes the `color-scheme` cookie. | Same on every page of a release |
 | Keyboard platform | Head | Marks Apple keyboards, so shortcuts show ⌘. | Same on every page of a release |
 | Popup properties | Head | Registers the custom properties of popups and drawers before the first paint. | Same on every page of a release |
 | Typed input | Start of the body | Records the fields a person types into before the islands start. | Same on every page of a release |
 | Island loader | End of the page, module script | Loads the code of the islands on the page. | Changes per page and per release |
+| Complete styles | End of the page, first visit only | Loads the complete stylesheets and then starts the island loader. | Changes per page and per release |
 
-A hash list cannot allow the island loader, because its content names the
-release and the islands of each page. Script elements of type
+See [Know what a first visit loads](/en/docs/operations/build-and-deploy#know-what-a-first-visit-loads).
+A hash list cannot allow the scripts that change per page. The island loader,
+for example, names the release and the islands of each page. Script elements of type
 `application/json` hold page data; browsers do not run them, and a policy does
 not affect them. Pages also use `<style>` elements and `style` attributes,
 which `style-src` must allow.
