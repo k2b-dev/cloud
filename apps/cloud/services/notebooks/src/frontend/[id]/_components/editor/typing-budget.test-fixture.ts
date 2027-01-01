@@ -130,7 +130,7 @@ const measureNote = async (note: string, part: number) => {
       await caret();
       await pause(page);
       await cell(column).hover(words);
-      await measure("cellClick", '.k2b-ste-cell[data-editing="1"]:focus', press);
+      await measure("cellClick", ".k2b-ste-table[data-active-r] > .k2b-ste-field:focus", press);
       await pause(page);
       const table = page.locator(".k2b-ste-table").first();
       const grip = table.locator('.k2b-ste-columnMenu[data-c="1"]');
