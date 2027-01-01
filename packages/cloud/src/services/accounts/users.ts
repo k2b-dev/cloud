@@ -24,6 +24,7 @@ import { adminSql, type EmergencyIdentityRow, hasReservedEmergencyUid } from "./
 import { buildIpaUserData, emptyIpaUserData, userIpaDataColumns, userIpaDataJoin } from "./ipa-data";
 import {
   canPersistStoredAdmin,
+  endOfAccountDay,
   getDefaultAccountExpiry,
   parseManualAccountExpiry,
   resolveAccountExpires,
@@ -533,12 +534,14 @@ export const setProfile = async (params: { id: string; profile: UserProfile; act
     return { ok: false, error: "IPA profile is derived from IPA groups and cannot be set directly", status: 400 };
   }
 
-  const accountExpires = user.accountExpires ? new Date(user.accountExpires) : await getDefaultAccountExpiry("local", params.profile);
+  // Only a change into another kind moves the end: to the end of the day the account has, or to the preset of its new kind.
+  const current = user.accountExpires ? new Date(user.accountExpires) : null;
+  const changed = current ? endOfAccountDay(current) : await getDefaultAccountExpiry("local", params.profile);
   return providers.local.users.setProfile({
     actor: params.actor,
     id: params.id,
     profile: params.profile,
-    accountExpires,
+    accountExpires: user.profile === params.profile ? current : changed,
   });
 };
 
@@ -683,7 +686,7 @@ export const switchProvider = async (params: { actor?: AuditActor; id: string; p
 
   const currentProvider = user.provider;
   const currentProfile = user.profile;
-  const currentExpiry = user.accountExpires ? new Date(user.accountExpires) : null;
+  const currentExpiry = user.accountExpires ? endOfAccountDay(new Date(user.accountExpires)) : null;
 
   if (currentProvider === params.provider) {
     return { ok: false, error: `Account already uses provider '${params.provider}'`, status: 400 };

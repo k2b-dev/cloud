@@ -107,7 +107,8 @@ export default ssr<AuthContext>(async (c) => {
             : undefined,
           profile: user.profile === "user" ? "user" : "guest",
           provider: user.provider === "ipa" ? "ipa" : "local",
-          expires: user.accountExpires ? dates.formatDate(user.accountExpires, { locale, timeZone }) : null,
+          // the last day of an account is a day in UTC, so no time zone of the reader moves it
+          expires: user.accountExpires ? dates.formatDate(user.accountExpires, { locale }) : null,
           expired: user.accountExpires ? new Date(user.accountExpires) < now : false,
         }}
         groups={{

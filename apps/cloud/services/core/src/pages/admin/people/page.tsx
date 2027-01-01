@@ -9,7 +9,7 @@ import { peopleMessages } from "./messages";
 import PeopleScreen from "./PeopleScreen.island";
 import type { OpenPerson } from "./PersonRecordPane";
 import { parsePeople, peopleQuery, serviceQuery } from "./query";
-import { dayIn } from "./words";
+import { accountToday } from "./words";
 
 const KEYS = 50;
 
@@ -81,7 +81,7 @@ export const peoplePage = ssr<AuthContext>(async (c) => {
   const id = c.req.param("id");
   const [overview, first, groups, open, personDays, guestDays] = await Promise.all([
     accountsAppService.people
-      .overview({ actor, today: dayIn(now.toISOString(), timeZone), now })
+      .overview({ actor, today: accountToday(now.toISOString()), now })
       .then((result) => (result.ok ? result.data : null))
       .catch(() => null),
     accountsAppService.people

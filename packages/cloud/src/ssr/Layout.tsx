@@ -145,14 +145,13 @@ function ExpiryWarnings({ user, dateConfig, locale }: { user: User; dateConfig: 
   const warnThreshold = now + WARN_DAYS * 24 * 60 * 60 * 1000;
   const warnings: { message: string; expired: boolean }[] = [];
   if (user.accountExpires) {
+    // the last day of an account is a day in UTC, so no time zone of the reader moves it
+    const date = dates.formatDate(user.accountExpires, { locale });
     const expires = new Date(user.accountExpires).getTime();
     if (expires < now) warnings.push({ message: t.accountExpired, expired: true });
     else if (expires < warnThreshold)
       warnings.push({
-        message:
-          user.profile === "guest"
-            ? t.guestAccountExpires({ date: dates.formatDate(user.accountExpires, dateConfig) })
-            : t.accountExpires({ date: dates.formatDate(user.accountExpires, dateConfig) }),
+        message: user.profile === "guest" ? t.guestAccountExpires({ date }) : t.accountExpires({ date }),
         expired: false,
       });
   }

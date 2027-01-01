@@ -27,7 +27,7 @@ import { peopleMessages } from "./messages";
 import { AGENT_COLOR, avatarOf, kindWord } from "./people.port";
 import { type DefaultDays, EditPersonDialog, ExtendDialog, personDeed, TokenDialog } from "./person-deeds";
 import { Line, Lines, More, Pairs, Sec } from "./record.port";
-import { type Clock, dayIn, lastDayText, needNotice, seenWords, usedWords } from "./words";
+import { accountToday, type Clock, lastDayText, needNotice, seenWords, usedWords } from "./words";
 
 export type PersonDevice = { id: string; name: string; createdAt: string; lastUsedAt: string | null };
 export type PersonKey = {
@@ -279,7 +279,7 @@ export default function PersonRecordPane(props: {
                   t={t()}
                   record={record()}
                   timeZone={props.clock.timeZone}
-                  today={dayIn(props.clock.now, props.clock.timeZone)}
+                  today={accountToday(props.clock.now)}
                   close={changed}
                 />
               </Match>

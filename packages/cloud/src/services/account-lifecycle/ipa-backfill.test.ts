@@ -92,7 +92,8 @@ const fixture = async (scenario: string) => {
         } },
       },
     }));
-    mock.module(dir + "/../account-model.ts", () => ({ getConfiguredExpiryDays: async () => days }));
+    const { accountExpiryAfterDays } = await import(dir + "/../accounts/model.ts");
+    mock.module(dir + "/../account-model.ts", () => ({ accountExpiryAfterDays, getConfiguredExpiryDays: async () => days }));
     mock.module(dir + "/../freeipa-config.ts", () => ({ getFreeIpaConfig: async () => config }));
     // These scenarios contain ordinary accounts; policy and lock behavior have database integration coverage.
     mock.module(dir + "/../accounts/admin-guard.ts",()=>({lockAdmins:async()=>{},listUsableAdmins:async()=>[],

@@ -217,7 +217,7 @@ export const listPeople = async (query: PeopleQuery, after?: string, now: Date =
   };
 };
 
-/** The figures over the list in one statement; `today` is the reader's calendar day (`YYYY-MM-DD`). */
+/** The figures over the list in one statement; `today` is the day in UTC (`YYYY-MM-DD`), like the last day of an account. */
 export const peopleOverview = async (today: string, now: Date = new Date()): Promise<PeopleOverview> => {
   const rows = await sql<{ kind: PeopleKind; total: number; needs: number; ends: unknown }[]>`
     WITH people AS MATERIALIZED (${peopleSql(now)})

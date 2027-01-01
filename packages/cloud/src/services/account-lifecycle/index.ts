@@ -3,7 +3,7 @@ import { sql } from "../../runtime/clients";
 import { err, fail, freeipa, ok, type Result } from "../../server/services";
 import { dates } from "../../shared";
 import { accountLockedSql } from "../account-lock";
-import { getConfiguredExpiryDays, parseIpaAccountTransitionPolicy } from "../account-model";
+import { accountExpiryAfterDays, getConfiguredExpiryDays, parseIpaAccountTransitionPolicy, startOfAccountDay } from "../account-model";
 import { listUsableAdmins, withAdminTransaction } from "../accounts/admin-guard";
 import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "../accounts/identity";
 import { applyIpaAccountTransitionPolicy } from "../accounts/switching";
@@ -24,8 +24,6 @@ import type { AccountLifecycleNotificationSender } from "./notification-sender";
 const log = logger("auth:lifecycle");
 
 type DbRow = Record<string, unknown>;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 type ReminderKind = "account_expiry";
 
@@ -472,13 +470,14 @@ export const accountLifecycle = {
   },
 
   cleanupExpiredGuests: async (): Promise<LifecycleSummary> => {
+    const today = startOfAccountDay();
     const rows = await sql<DbRow[]>`
       SELECT id, uid, mail, display_name
       FROM auth.users
       WHERE provider = 'local'
         AND profile = 'guest'
         AND account_expires IS NOT NULL
-        AND account_expires <= now()
+        AND account_expires < ${today}
       ORDER BY account_expires ASC
     `;
 
@@ -497,7 +496,7 @@ export const accountLifecycle = {
           { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
           async (tx) => {
             const [expired] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='core' AND profile='guest'
-              AND account_expires<=clock_timestamp() FOR UPDATE`;
+              AND account_expires<${today} FOR UPDATE`;
             if (!expired) return false;
             await writeDeletedAccountAudit({
               db: tx,
@@ -529,13 +528,14 @@ export const accountLifecycle = {
   },
 
   cleanupExpiredLocalUsers: async (): Promise<LifecycleSummary> => {
+    const today = startOfAccountDay();
     const rows = await sql<DbRow[]>`
       SELECT id, uid, mail, display_name
       FROM auth.users
       WHERE provider = 'local'
         AND profile = 'user'
         AND account_expires IS NOT NULL
-        AND account_expires <= now()
+        AND account_expires < ${today}
       ORDER BY account_expires ASC
     `;
 
@@ -554,7 +554,7 @@ export const accountLifecycle = {
           { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
           async (tx) => {
             const [expired] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='core' AND profile='user'
-              AND account_expires<=clock_timestamp() FOR UPDATE`;
+              AND account_expires<${today} FOR UPDATE`;
             if (!expired) return false;
             await writeDeletedAccountAudit({
               db: tx,
@@ -689,7 +689,7 @@ export const accountLifecycle = {
     }
 
     const days = Math.max(configuredDays, 7);
-    const target = new Date(Date.now() + days * DAY_MS);
+    const target = accountExpiryAfterDays(days);
 
     const rows = await withAdminTransaction({ action: "accounts.lifecycle.backfill" }, async (tx) => {
       const permanent = (await listUsableAdmins(tx)).filter((row) => row.account_expires === null);
@@ -717,7 +717,7 @@ export const accountLifecycle = {
     }
 
     const days = Math.max(configuredDays, 7);
-    const target = new Date(Date.now() + days * DAY_MS);
+    const target = accountExpiryAfterDays(days);
 
     const rows = await sql<DbRow[]>`
       UPDATE auth.users
@@ -781,8 +781,7 @@ export const accountLifecycle = {
         );
       }
 
-      const expiresAt = new Date(Date.now() + configuredDays * DAY_MS);
-      expiresAt.setUTCHours(23, 59, 59, 0);
+      const expiresAt = accountExpiryAfterDays(configuredDays);
       const ipaExpiry = freeipa.util.toGeneralizedTime(expiresAt);
       const [observation] = await sql<{ at: string }[]>`SELECT clock_timestamp()::text AS at`;
 
@@ -828,7 +827,7 @@ export const accountLifecycle = {
         return recordCompletedMutation(ok({ message: "Guest account expiry is disabled." }));
       }
 
-      const expiresAt = new Date(Date.now() + guestDays * DAY_MS);
+      const expiresAt = accountExpiryAfterDays(guestDays);
       await sql`
         UPDATE auth.users
         SET account_expires = ${expiresAt}
@@ -855,7 +854,7 @@ export const accountLifecycle = {
         return recordCompletedMutation(ok({ message: "Local user account expiry is disabled." }));
       }
 
-      const expiresAt = new Date(Date.now() + localUserDays * DAY_MS);
+      const expiresAt = accountExpiryAfterDays(localUserDays);
       await sql`
         UPDATE auth.users
         SET account_expires = ${expiresAt}

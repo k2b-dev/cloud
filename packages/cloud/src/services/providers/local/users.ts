@@ -7,7 +7,7 @@ import { adminMutation } from "../../accounts/admin-guard";
 import { setAccountAdmin } from "../../accounts/admins";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../../accounts/email-write";
 import { type EmergencyIdentityRow, hasReservedEmergencyUid, ordinaryAccountIdentity } from "../../accounts/identity";
-import { resolveStoredAdminState } from "../../accounts/model";
+import { getDefaultAccountExpiry, resolveStoredAdminState } from "../../accounts/model";
 import { writeLocalAccount } from "../../accounts/posix";
 import type { AuditActor } from "../../audit";
 import { generateUniqueAbbreviation } from "../../ipa/users";
@@ -140,13 +140,6 @@ export const createGuest = async (params: {
   displayName?: string;
   accountExpires?: Date | null;
 }): Promise<MutationResult<{ id: string }>> => {
-  let accountExpires = params.accountExpires ?? null;
-  if (params.accountExpires === undefined) {
-    const configured = await settings.get<number | null>("user.account.local_guest_expires_days");
-    const days = typeof configured === "number" ? configured : 365;
-    accountExpires = days > 0 ? new Date(Date.now() + days * 24 * 60 * 60 * 1000) : null;
-  }
-
   return create({
     data: {
       email: params.email,
@@ -155,7 +148,7 @@ export const createGuest = async (params: {
       displayName: params.displayName,
     },
     profile: "guest",
-    accountExpires,
+    accountExpires: params.accountExpires === undefined ? await getDefaultAccountExpiry("local", "guest") : params.accountExpires,
   });
 };
 

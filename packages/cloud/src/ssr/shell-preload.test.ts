@@ -1,4 +1,4 @@
-import { afterAll, expect, spyOn, test } from "bun:test";
+import { afterAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { User } from "../contracts/shared";
+import { TIMEZONE_COOKIE } from "../shared/time";
 
 // The shell's data is read only for a page that shows the shell (#4889); the statement count of the same two visits
 // against a database stands in shell-preload.integration.test.ts.
@@ -112,6 +113,26 @@ test("a page in the shell reads each part of its data once and shows the page", 
   expect(response.status).toBe(200);
   expect(await response.text()).toContain("Eine Seite");
   expect(calls()).toEqual({ rail: 1, screen: 1, announcements: 1, panel: 1, approvals: 1 });
+});
+
+test("the shell names the last day of an account in UTC, whatever the time zone of the reader", async () => {
+  setSystemTime(new Date("2026-12-27T04:00:00Z"));
+  // the end of the day, and the end of an older account early on the same day
+  try {
+    for (const [zone, accountExpires] of [
+      ["Pacific/Auckland", "2026-12-27T23:59:59.000Z"],
+      ["America/Los_Angeles", "2026-12-27T05:30:00.000Z"],
+    ] as const) {
+      user.accountExpires = accountExpires;
+      const response = await server.request("/app/test/page", {
+        headers: { Cookie: `${TIMEZONE_COOKIE}=${encodeURIComponent(zone)}`, "Accept-Language": "en" },
+      });
+      expect(await response.text(), zone).toContain("Your account expires on Dec 27, 2026.");
+    }
+  } finally {
+    user.accountExpires = null;
+    setSystemTime();
+  }
 });
 
 test("the stopped first render leaves no trace: one timing per phase, no cookie twice, no log line, the page once", async () => {

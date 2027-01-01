@@ -514,6 +514,24 @@ describe("a user's record on v2", () => {
       }
     }, 60_000);
 
+  test("saving the expiry without a new day changes nothing", async () => {
+    const { context, tab, errors, seen } = await open(wide, page, "worst");
+    try {
+      await tab.getByRole("button", { name: t.userActions }).click();
+      await tab.getByRole("menuitem", { name: t.setExpiry }).click();
+      const dialog = tab.locator("[data-k2-part=Dialog]");
+      const day = dialog.getByRole("textbox", { name: t.expiryDate });
+      expect(await day.inputValue()).toMatch(/2026/);
+      await dialog.getByRole("button", { name: t.setExpiry }).click();
+      await dialog.waitFor({ state: "detached" });
+      await settled(tab);
+      expect(seen.requests).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("adding to groups searches groups the person is not in and adds each chosen one", async () => {
     const { context, tab, errors, seen } = await open(wide, `${page}?tab=groups`);
     try {

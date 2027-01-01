@@ -10,6 +10,7 @@ import { remoteAdminMutation } from "../accounts/admin-remote";
 import { resolveProviderProfile } from "../accounts/base-user";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../accounts/email-write";
 import { hasReservedEmergencyUid, ordinaryAccountIdentity } from "../accounts/identity";
+import { endOfAccountDay, getDefaultAccountExpiry } from "../accounts/model";
 import { transitionIpaUserToLocal } from "../accounts/switching";
 import type { AuditActor } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
@@ -230,20 +231,6 @@ export const generateUniqueAbbreviation = async (length: number, maxAttempts = 1
  */
 const generateFreeIpaPassword = (): string => password.random({ length: 20, uppercase: true, numbers: true, symbols: true });
 
-/** Calculate account expiration date based on config */
-const calculateAccountExpiration = async (): Promise<Date | null> => {
-  const expiresDays = await settings.get<number | null>("user.account.ipa_expires_days");
-  const days = expiresDays;
-
-  if (days && days > 0) {
-    const expiry = new Date();
-    expiry.setDate(expiry.getDate() + days);
-    return expiry;
-  }
-
-  return null;
-};
-
 export type AddIpaResult = {
   id: string;
   uid: string;
@@ -365,7 +352,8 @@ export const addIpa = async (params: {
     }
 
     const temporaryPassword = generateFreeIpaPassword();
-    const accountExpiry = params.accountExpires === undefined ? await calculateAccountExpiration() : params.accountExpires;
+    const accountExpiry =
+      params.accountExpires === undefined ? await getDefaultAccountExpiry("ipa", params.profile ?? "user") : params.accountExpires;
     const now = new Date();
 
     const ipaOpts: Record<string, unknown> = {
@@ -771,9 +759,8 @@ export const setExpiry = async (params: {
   if (unavailable) return unavailable;
   const [user] = await sql<{ uid: string; source: string }[]>`SELECT uid,source FROM auth.users WHERE id=${params.id}::uuid`;
   if (!user) return { ok: false, error: "User not found", status: 404 };
-  const expires = params.expiryDate ? new Date(params.expiryDate) : null;
+  const expires = params.expiryDate ? endOfAccountDay(new Date(params.expiryDate)) : null;
   if (expires && !Number.isFinite(expires.getTime())) return { ok: false, error: "Invalid account expiry", status: 400 };
-  expires?.setUTCHours(23, 59, 59, 0);
   if (user.source === "core")
     return adminMutation(
       { action: "accounts.user.set_expiry", actor: params.actor, target: { type: "user", id: params.id } },
@@ -858,8 +845,7 @@ export const demoteToGuest = async (params: {
   const uid = userRows[0]!.uid as string;
   const mail = (userRows[0]!.mail as string) ?? null;
   const displayName = (userRows[0]!.display_name as string) ?? null;
-  const guestExpiresDays = await settings.get<number | null>("user.account.local_guest_expires_days");
-  const accountExpires = guestExpiresDays && guestExpiresDays > 0 ? new Date(Date.now() + guestExpiresDays * 24 * 60 * 60 * 1000) : null;
+  const accountExpires = await getDefaultAccountExpiry("local", "guest");
 
   const directoryUrl = await getIpaUrl();
   let ipaDeleteNotFound = false;
