@@ -318,10 +318,12 @@ Administrator endpoints:
 - `GET /api/admin/core/ai-usage/runs/{chat|background}/{callUuid}`
 
   Each run names the service account that asked in `serviceAccountId` and `serviceAccountName`,
-  also when it counts for the person who owns the account. Both stay after the account was deleted.
-  After its person was deleted, `serviceAccountId` stays and `serviceAccountName` is `null`, like
+  also when it counts for the person who owns the account. Both are `null` for other runs.
+  After the account was deleted, only calls through the
+  [OpenAI-compatible API](/en/docs/ai/openai-compatible-api) keep both, and only those since Cloud
+  records the account that asked. After its person was deleted, they keep `serviceAccountId`, and
+  `serviceAccountName` is `null`, like
   [every name of that person's accounts](/en/docs/identity/service-accounts#after-an-account-is-deleted).
-  Both are `null` for other runs.
 - `GET|PUT /api/admin/core/ai-quotas`
 - `GET /api/admin/core/ai-quotas/models`, `/users`, `/balance`, `/report`
 - `GET /api/admin/core/ai/models` and `/models/{id}`

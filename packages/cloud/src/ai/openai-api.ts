@@ -156,7 +156,7 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
         tags: ["AI"],
         summary: "List OpenAI-compatible models",
         description:
-          "Lists the chat models that the API key may use: those of the person for an account of a person, and those shared with the account for one of the organization. The key opens nothing else of the person here.",
+          "Lists the chat models that the API key may use: those of the person for an account of a person, and those shared with the account for one of the organization.",
       }),
       async (c) => {
         const models = await listModels(callerOf(c).subject);

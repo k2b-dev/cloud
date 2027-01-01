@@ -15,9 +15,12 @@ export type AiUsageRun = {
   createdAt: string;
   userId: string | null;
   userLabel: string | null;
-  /** The service account that asked for it, also for a call that counts for the person who owns the account. */
+  /**
+   * The service account that asked for it, also for a call that counts for the person who owns the account. Only a call
+   * through the OpenAI-compatible API still has it after the account was deleted.
+   */
   serviceAccountId: string | null;
-  /** Its name, also after it was deleted. `null` once its person is deleted, because that ends the names of all their accounts. */
+  /** Its name. `null` without the ID, and once its person is deleted, because that ends the names of all their accounts. */
   serviceAccountName: string | null;
   modelId: string | null;
   providerModel: string | null;

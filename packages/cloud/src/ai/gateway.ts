@@ -1,4 +1,4 @@
-import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
+import { fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { isOwnAccountOfPerson } from "../access/service-account-facts";
 import { sql } from "../runtime/clients";
@@ -13,6 +13,7 @@ import {
 } from "../server/services/access";
 import { resolveDisplayNames } from "../server/services/access-display";
 import { serviceAccounts } from "../services/service-accounts";
+import { type AiGatewayRefusalCode, aiGatewayMessages } from "./gateway-messages";
 import { AiAccessRefusedError, type AiResourceContext, aiResourcePermissionCap } from "./projects-authorization";
 
 /**
@@ -23,22 +24,16 @@ import { AiAccessRefusedError, type AiResourceContext, aiResourcePermissionCap }
 
 const accessOf = (userId: string) => sql`SELECT access_id FROM ai.gateway_access WHERE user_id = ${userId}::uuid`;
 
+/** The routes say it in the language of the request. */
+const refusal = (code: AiGatewayRefusalCode, status: 403 | 404 | 409): ServiceError => ({
+  code,
+  status,
+  message: aiGatewayMessages("en")[code],
+});
 /** The same for every account that this person cannot add, so that nobody learns which accounts others have. */
-const accountNotAvailable: ServiceError = {
-  code: "ACCOUNT_NOT_AVAILABLE",
-  status: 403,
-  message: "This service account cannot be added. It does not exist, it is disabled, or it is not one of your own.",
-};
-const accountNeedsNoAccess: ServiceError = {
-  code: "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON",
-  status: 403,
-  message: "This service account may do everything you may do, so it can use your AI models already.",
-};
-const notTheirGateway: ServiceError = {
-  code: "FORBIDDEN",
-  status: 403,
-  message: "Only you, or a program that may do everything you may do, can change who uses your AI models.",
-};
+const accountNotAvailable = refusal("ACCOUNT_NOT_AVAILABLE", 403);
+const accountNeedsNoAccess = refusal("ACCOUNT_USES_RIGHTS_OF_ITS_PERSON", 403);
+const notTheirGateway = refusal("FORBIDDEN", 403);
 
 /** The person whose gateway this request may look after: with all rights of the person, and with a sign-in that may manage. */
 const managingPerson = (caller: AiResourceContext): string | null =>
@@ -114,7 +109,7 @@ export const aiGateway = {
       });
       const entry = (await accountEntries(userId, sql)).find((known) => known.id === id);
       // Somebody removed the account in between, so it is as if this request had come first.
-      if (!entry) return fail(err.conflict("The service account was removed at the same moment. Try again."));
+      if (!entry) return fail(refusal("CONFLICT", 409));
       return ok({ entry: (await resolveDisplayNames([entry], { locale }))[0]!, added });
     } catch (error) {
       if (error instanceof AiAccessRefusedError) return fail(error.refusal);
@@ -122,8 +117,8 @@ export const aiGateway = {
     }
   },
 
-  /** False if the gateway of this person has no such entry, also for the entry of the person. */
-  async remove(caller: AiResourceContext, accessId: string): Promise<Result<boolean>> {
+  /** Refuses an ID that is no entry of an account in the gateway of this person, also the entry of the person. */
+  async remove(caller: AiResourceContext, accessId: string): Promise<Result<void>> {
     const userId = managingPerson(caller);
     if (!userId) return fail(notTheirGateway);
     const entry = sql`(SELECT id FROM auth.access WHERE id = ${accessId}::uuid AND id IN (${accessOf(userId)}) AND service_account_id IS NOT NULL)`;
@@ -131,7 +126,7 @@ export const aiGateway = {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, accessId: entry }, tx))) return fail(notTheirGateway);
       await tx`SELECT 1 FROM ai.gateways WHERE user_id = ${userId}::uuid FOR UPDATE`;
       const [found] = await tx<{ id: string | null }[]>`SELECT ${entry} AS id`;
-      return ok(found?.id ? (await deleteAccess({ id: found.id }, tx)).ok : false);
+      return found?.id && (await deleteAccess({ id: found.id }, tx)).ok ? ok() : fail(refusal("NOT_FOUND", 404));
     });
   },
 };

@@ -101,8 +101,8 @@ access was changed at the same moment: send the request again.
 An entry with `atRest: true` is [at rest](/en/docs/identity/service-accounts#show-what-is-at-rest):
 it stays in the list, but the key of its account gets `401` until the entry counts again.
 
-The entry opens your models and nothing else. The account does not see your chats, drafts,
-files, memories or Skills.
+The entry opens your models and nothing more. What is shared with the account elsewhere counts
+on its own.
 
 ## Connect a machine account
 

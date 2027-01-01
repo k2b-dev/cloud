@@ -134,7 +134,7 @@ const rawEntries = (state: string, locale: "de" | "en"): SettingFieldDef[] => {
       "ai.openai_api_max_concurrent_requests",
       "number",
       4,
-      de ? "Gleichzeitige Anfragen pro Konto (OpenAI-API)" : "OpenAI API concurrent requests per account",
+      de ? "Gleichzeitige Anfragen (OpenAI-API)" : "OpenAI API concurrent requests",
       { min: 1, max: 64 },
     ),
   ];

@@ -22,6 +22,7 @@ import { session } from "../services/session";
 import { createTestSession } from "../services/session/session.test-fixture";
 import * as settings from "../services/settings";
 import { useTestSettings } from "../services/settings/settings.test-fixture";
+import { checkAiGatewayMessages } from "./gateway-messages";
 import { migrateAiGateways } from "./gateway-migrate";
 import { aiModelCatalog } from "./model-catalog";
 import { createAiOpenAiRoutes } from "./openai-api";
@@ -60,7 +61,7 @@ const { api } = createCoreApiRouter({
   notifications: { sendMagicLink: unused, sendIpaLoginHint: unused, sendPasswordReset: unused, sendNewBrowserSignIn: async () => {} },
 });
 const router = new Hono().route("/ai/openai/v1", createAiOpenAiRoutes()).route("/", api);
-const send = async (token: string | null, method: string, path: string, body?: unknown) =>
+const send = async (token: string | null, method: string, path: string, body?: unknown, locale = "en") =>
   router.request(path, {
     method,
     headers: {
@@ -68,6 +69,7 @@ const send = async (token: string | null, method: string, path: string, body?: u
       ...(path.startsWith("/mcp/") ? { accept: "application/json, text/event-stream" } : {}),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(body === undefined ? {} : { "content-type": "application/json" }),
+      "x-cloud-locale": locale,
       "x-forwarded-for": uniqueCallerAddress(),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -456,6 +458,88 @@ suiteFor(
       await add(token, own.id);
       expect(await chat(own.token)).toBe(ANSWERED);
     }
+  });
+
+  test("every refusal is in the language of the request, with the same code and status", async () => {
+    expect(checkAiGatewayMessages()).toEqual([]);
+    const [own, owner, other] = [await programOf(anna, "own"), await programOf(anna, "owner"), await programOf(anna, "own", "Other")];
+    const entry = await add(anna.token, own.id);
+    const busy = (request: () => Promise<Response>) =>
+      sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM auth.service_accounts WHERE id = ${own.id}::uuid FOR UPDATE`;
+        return request();
+      });
+    // Removes the new entry in the moment in which it is saved.
+    await sql`CREATE OR REPLACE FUNCTION ai.remove_entry_in_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      DELETE FROM auth.access WHERE id = NEW.access_id AND service_account_id IS NOT NULL; RETURN NULL; END $$`;
+    const removed = async (request: () => Promise<Response>) => {
+      await sql`CREATE CONSTRAINT TRIGGER remove_entry AFTER INSERT ON ai.gateway_access DEFERRABLE INITIALLY DEFERRED
+        FOR EACH ROW EXECUTE FUNCTION ai.remove_entry_in_test()`;
+      try {
+        return await request();
+      } finally {
+        await sql`DROP TRIGGER remove_entry ON ai.gateway_access`;
+      }
+    };
+    const only = [
+      "Only you, or a program that may do everything you may do, can change who uses your AI models.",
+      "Nur du selbst oder ein Programm, das alles darf, was du darfst, kann ändern, wer deine KI-Modelle nutzt.",
+    ] as const;
+    const changed = [
+      "Access was changed at the same moment. Try again.",
+      "Im selben Moment wurde ein Zugriff geändert. Versuche es noch einmal.",
+    ] as const;
+    type Refusal = [status: number, code: string, en: string, de: string];
+    type Request = [token: string, method: string, path: string, body?: unknown];
+    const table: [request: Request, refusal: Refusal, around?: typeof busy][] = [
+      [
+        [own.token, "GET", GATEWAY],
+        [403, "FORBIDDEN", ...only],
+      ],
+      [
+        [own.token, "POST", GATEWAY, toAdd(other.id)],
+        [403, "FORBIDDEN", ...only],
+      ],
+      [
+        [own.token, "DELETE", `${GATEWAY}/${entry}`],
+        [403, "FORBIDDEN", ...only],
+      ],
+      [
+        [anna.token, "POST", GATEWAY, toAdd(crypto.randomUUID())],
+        [
+          403,
+          "ACCOUNT_NOT_AVAILABLE",
+          "This service account cannot be added. It does not exist, it is disabled, or it is not one of your own.",
+          "Dieses Dienstkonto lässt sich nicht hinzufügen. Es existiert nicht, es ist deaktiviert oder es ist keines von deinen.",
+        ],
+      ],
+      [
+        [anna.token, "POST", GATEWAY, toAdd(owner.id)],
+        [
+          403,
+          "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON",
+          "This service account may do everything you may do, so it can use your AI models already.",
+          "Dieses Dienstkonto darf alles, was du darfst. Es kann deine KI-Modelle deshalb schon nutzen.",
+        ],
+      ],
+      [
+        [anna.token, "DELETE", `${GATEWAY}/${crypto.randomUUID()}`],
+        [404, "NOT_FOUND", "You have no such entry. Load the list again.", "Du hast keinen solchen Eintrag. Lade die Liste neu."],
+      ],
+      [[anna.token, "POST", GATEWAY, toAdd(own.id)], [409, "CONFLICT", ...changed], busy],
+      [[anna.token, "DELETE", `${GATEWAY}/${entry}`], [409, "CONFLICT", ...changed], busy],
+      [[anna.token, "POST", GATEWAY, toAdd(other.id)], [409, "CONFLICT", ...changed], removed],
+    ];
+    for (const [[token, method, path, body], [status, code, en, de], around] of table)
+      for (const [locale, message] of [
+        ["en", en],
+        ["de", de],
+      ] as const) {
+        const request = async () => send(token, method, path, body, locale);
+        const response = await (around ? around(request) : request());
+        expect([response.status, await response.json()], `${method} ${code} ${locale}`).toMatchObject([status, { code, message }]);
+      }
+    expect(await added(anna.token)).toMatchObject([{ id: entry }]);
   });
 
   test("two programs that add the first account at the same moment both succeed, with one gateway", async () => {
