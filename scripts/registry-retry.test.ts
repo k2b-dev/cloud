@@ -1,20 +1,30 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
 import { workspaceRoot } from "./workspace";
 
 const script = join(workspaceRoot, ".github/registry-retry.sh");
+const workflow = z.object({
+  jobs: z.object({ merge: z.object({ steps: z.array(z.object({ id: z.string().optional(), run: z.string().optional() })) }) }),
+});
 
 const bash = (args: string[], input = "") => {
   const run = Bun.spawnSync(["bash", script, ...args], {
     stdin: Buffer.from(input),
-    env: { ...process.env, REGISTRY_HOST: "ghcr.io", REGISTRY_RETRY_PAUSE: "0" },
+    env: { ...process.env, REGISTRY_RETRY_PAUSE: "0" },
   });
   return { status: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 };
 
+const manifest = "sha256:cad2d9cafd90137d8bde885209d36e04f3bd2fabf1ba32bd1f6796f232008988";
 const layer = "sha256:e5816a81675e3ff54be30c4bd0268490cbe525cc63df6124e837d17ff00d70b2";
+const manifestGone =
+  "copy sha256:cad2d9cafd90137d8bde885209d36e04f3bd2fabf1ba32bd1f6796f232008988 from ghcr.io/k2b-dev/cloud-app-dashboard@sha256:c4203ce2b1b3c877332934cd25d8abe1579250c1c87c455a017acafbdb8f7ab1 to ghcr.io/k2b-dev/cloud-app-dashboard:sha-fe313838f3e6: httpReadSeeker: failed open: content at https://ghcr.io/v2/k2b-dev/cloud-app-dashboard/manifests/sha256:cad2d9cafd90137d8bde885209d36e04f3bd2fabf1ba32bd1f6796f232008988 not found: not found";
+const authzd =
+  'failed to push ghcr.io/k2b-dev/cloud-app-quotes: denied: permission_denied: unable to connect to authzd server: twirp error internal: failed to do request: Post "https://authzd-production.service.iad.github.net/twirp/authorizer.Authorizer/Authorize": gave up on retries after 2 attempt(s), status code: -1: Post "https://authzd-production.service.iad.github.net/twirp/authorizer.Authorizer/Authorize": attempt timeout: context deadline exceeded';
+const layerHost = `failed to copy: httpReadSeeker: failed open: unexpected status from GET request to https://pkg-containers.githubusercontent.com/ghcrblobs03/blobs/${layer}: 503 Service Unavailable`;
 
 // The answers as the tools printed them: the first three in Main on 2026-12-31, the others against a stand-in
 // for the registry on a CI machine, written here with the address of the registry.
@@ -54,6 +64,25 @@ unknown: blob unknown to registry - sha256:d578f9b706c9d51dbc55231149df048646a54
   ],
   ["a pull got 503", "registry", "Error response from daemon: received unexpected HTTP status: 503 Service Unavailable"],
   ["a push got 503 from BuildKit", "registry", "failed to push ghcr.io/k2b-dev/cloud-core: unavailable: unavailable"],
+  // Each of the next three lines was seen, the first two in older runs of Main (47324511368 and 47110414953),
+  // the third with a registry that sends the download of a layer to a second address. Behind each stands one
+  // that looks alike and must not run again.
+  ["a manifest that was resolved by its digest is gone", "registry", manifestGone],
+  ["a tag is not found", "none", manifestGone.replace(/manifests\/sha256:[0-9a-f]+/, "manifests/v1.0.0")],
+  ["an unknown name is not found", "none", `ghcr.io/k2b-dev/cloud-app-nothing@${manifest}: not found`],
+  ["GHCR cannot ask its permission service in time", "registry", authzd],
+  ["the permission service refuses", "none", authzd.replaceAll("context deadline exceeded", "permission denied")],
+  ["a refusal beside that line", "none", `${authzd}\nfailed to push ghcr.io/k2b-dev/cloud-core: denied: permission_denied: write_package`],
+  ["a 403 beside that line", "none", `${authzd}\nunexpected status from HEAD request to https://ghcr.io/v2/x: 403 Forbidden`],
+  ["the host of the layers got 503", "registry", layerHost],
+  ["the host of the layers refuses", "none", layerHost.replace("503 Service Unavailable", "403 Forbidden")],
+  ["the host of the layers has no such file", "none", layerHost.replace("503 Service Unavailable", "404 Not Found")],
+  ["another host got 503", "none", layerHost.replace("pkg-containers.githubusercontent.com", "objects.githubusercontent.com")],
+  [
+    "the host of the layers ran into a time limit",
+    "registry",
+    'Get "https://pkg-containers.githubusercontent.com/ghcrblobs03/blobs": net/http: TLS handshake timeout',
+  ],
 ];
 
 for (const [name, kind, answer] of answers)
@@ -68,7 +97,7 @@ const flaky = (answer: string, failures: number) => {
   const result = bash([
     "bash",
     "-c",
-    `echo x >> "$0"; if (( $(wc -l < "$0") <= $1 )); then echo "$2" >&2; exit 7; fi; echo done`,
+    `echo x >> "$0"; if (( $(wc -l < "$0") <= $1 )); then echo partial; echo "$2" >&2; exit 7; fi; echo done`,
     runs,
     String(failures),
     answer,
@@ -82,14 +111,53 @@ const unavailable = answers[1]![2];
 
 test("a command runs once more after an error of the registry, and the first answer stays", () => {
   const run = flaky(unavailable, 1);
-  expect([run.status, run.count, run.stdout.includes("done")]).toEqual([0, 2, true]);
+  // A caller reads stdout: nothing of the first attempt and no message of the script may be in it.
+  expect([run.status, run.count, run.stdout]).toEqual([0, 2, "done\n"]);
   expect(run.stderr).toContain(unavailable);
-  expect(run.stdout).toContain("Attempt 2 of 2");
+  expect(run.stderr).toContain("Attempt 2 of 2");
 });
 
 test("there is never a third attempt", () => {
   const run = flaky(unavailable, 5);
   expect([run.status, run.count]).toEqual([7, 2]);
+});
+
+test("the step of the job merge reads its index also when the registry failed first", () => {
+  const steps = workflow.parse(Bun.YAML.parse(readFileSync(join(workspaceRoot, ".github/workflows/build-images.yml"), "utf8")));
+  const merge = steps.jobs.merge.steps.find((step) => step.id === "merge")!.run!;
+  const dir = mkdtempSync(join(tmpdir(), "registry-retry-"));
+  const digest = `sha256:${"a".repeat(64)}`;
+  // The dry run, which the step captures, fails once. Then come the index and the upload.
+  writeFileSync(
+    join(dir, "docker"),
+    `#!/bin/bash
+echo "$*" >> "${dir}/calls"
+if [[ $(wc -l < "${dir}/calls") == 1 ]]; then echo 'ERROR: unexpected status from HEAD request to https://ghcr.io/v2/x: 503 Service Unavailable' >&2; exit 1; fi
+if [[ "$*" == *--dry-run* ]]; then echo '{"manifests":[{"platform":{"os":"linux","architecture":"amd64"}}]}'; exit 0; fi
+while [[ "$1" != --metadata-file ]]; do shift; done
+echo '{"containerimage.descriptor":{"digest":"${digest}"}}' > "$2"
+`,
+    { mode: 0o755 },
+  );
+  mkdirSync(join(dir, "digests"));
+  writeFileSync(join(dir, "digests/amd64"), digest);
+  const output = join(dir, "output");
+  const run = Bun.spawnSync(["bash", "-c", merge.replaceAll("${{ matrix.image.image }}", "cloud-core")], {
+    env: {
+      ...process.env,
+      PATH: `${dir}:${process.env.PATH}`,
+      RUNNER_TEMP: dir,
+      GITHUB_WORKSPACE: workspaceRoot,
+      GITHUB_OUTPUT: output,
+      IMAGE: "ghcr.io/k2b-dev/cloud-core",
+      RELEASE: "sha-000000000000",
+      EXTRA_TAGS: "[]",
+      REGISTRY_RETRY_PAUSE: "0",
+    },
+  });
+  const result = [run.exitCode, readFileSync(output, "utf8").split("\n")[0], run.stderr.toString().includes("Attempt 2 of 2")];
+  rmSync(dir, { recursive: true, force: true });
+  expect(result).toEqual([0, `digest=${digest}`, true]);
 });
 
 test("any other error ends the command at the first attempt with its own status", () => {
