@@ -74,7 +74,7 @@ test("a v2 table with a phone form holds each row once", async () => {
         rows={[{ id: "1" }, { id: "2" }]}
         rowKey={(row) => row.id}
         columns={[{ title: "Order", cell: (row) => `Order ${row.id}` }]}
-        phone={(row) => ({ lines: [`Order ${row.id}`] })}
+        phone={(row) => ({ lines: [`Order ${row.id}`, "Paid"] })}
       />
     ),
     dom.root,
@@ -82,7 +82,7 @@ test("a v2 table with a phone form holds each row once", async () => {
   try {
     await settle();
     // no layout says which form shows, so a test that looks for a row finds it in the wide form alone
-    expect(dom.root.textContent?.match(/Order \d/g)).toEqual(["Order 1", "Order 2"]);
+    expect([...(dom.root.textContent ?? "").matchAll(/Order \d/g)].map(([row]) => row)).toEqual(["Order 1", "Order 2"]);
   } finally {
     dispose();
     await dom.cleanup();
