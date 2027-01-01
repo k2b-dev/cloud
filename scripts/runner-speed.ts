@@ -13,13 +13,14 @@
 import { availableParallelism } from "node:os";
 
 /**
- * The median of the fastest round in the jobs `unit`, `webkit`, `integration` and `grids` on GitHub's `ubuntu-24.04`. A new Bun
- * version or other machines can change it: take the median of the milliseconds that the jobs print, and write it here.
+ * The median of the fastest round in the jobs `unit`, `webkit`, `integration` and `grids` on GitHub's `ubuntu-24.04`. In the
+ * 167 jobs of run 53215080653 it was about 197 ms, and the slowest took 340 ms. A new Bun version or other machines can change
+ * it: take the median of the milliseconds that the jobs print, and write it here.
  */
-export const usualMs = 400;
+export const usualMs = 200;
 const slowFactor = 3;
 const rounds = 5;
-/** For all rounds together. They take about 2 s on a usual machine, so only one that is 30 times slower is not measured. */
+/** For all rounds together. They take about 1 s on a usual machine, so only one that is 60 times slower is not measured. */
 const limitMs = 60_000;
 
 /** What one processor does in a round: start a process, then parse, translate and minify the same 1,500 components. */
@@ -35,7 +36,10 @@ const work = () => {
   for (let pass = 0; pass < 8; pass += 1) transpiler.transformSync(source);
 };
 
-/** The time of each round in milliseconds. Throws when a round fails or the time is up. */
+/**
+ * The time of each round in milliseconds: the mean of its processes, so a program beside them that keeps one processor busy
+ * counts for that processor only. Throws when a round fails or the time is up.
+ */
 export const measure = async (
   command = [process.execPath, "--no-env-file", import.meta.path, "--work"],
   ms = limitMs,
@@ -48,11 +52,19 @@ export const measure = async (
     const processes = Array.from({ length: availableParallelism() }, () =>
       Bun.spawn(command, { stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: left, killSignal: "SIGKILL" }),
     );
-    const codes = await Promise.all(processes.map((process) => process.exited));
+    const ends = processes.map(async (process) => ({ code: await process.exited, ms: performance.now() - roundBegan }));
+    const results = await Promise.all(ends);
+    const codes = results.map(({ code }) => code);
     if (performance.now() - began >= ms) throw new Error(`round ${times.length + 1} of ${rounds} did not end within ${ms / 1000} s`);
     if (codes.some((code) => code !== 0))
       throw new Error(`round ${times.length + 1} of ${rounds} ended with exit codes ${codes.join(", ")}`);
-    times.push(performance.now() - roundBegan);
+    times.push(results.reduce((sum, { ms }) => sum + ms, 0) / results.length);
+    // TEMPORARY: which part of the calculation follows the speed of the tests best.
+    const cpu = processes.map((process) => process.resourceUsage()?.cpuTime);
+    const list = (values: (number | bigint | undefined)[]) => values.map((value) => Math.round(Number(value ?? 0))).join("/");
+    console.log(
+      `Runner speed part: wall ${list(results.map(({ ms }) => ms))} user ${list(cpu.map((time) => Number(time?.user ?? 0) / 1000))} system ${list(cpu.map((time) => Number(time?.system ?? 0) / 1000))}`,
+    );
   }
   return times;
 };
@@ -83,7 +95,7 @@ if (import.meta.main) {
     console.log(`Usage: bun scripts/runner-speed.ts
 
 Measures this machine with a fixed calculation on every processor. Ends with exit code 1 when it is at least
-${slowFactor} times slower than a usual CI runner. Takes about 2 seconds, at most ${limitMs / 1000}.`);
+${slowFactor} times slower than a usual CI runner. Takes about a second, at most ${limitMs / 1000}.`);
   } else if (Bun.argv.includes("--work")) work();
   else process.exitCode = await check();
 }

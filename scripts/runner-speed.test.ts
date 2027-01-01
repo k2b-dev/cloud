@@ -10,7 +10,7 @@ const judge = async (times: () => Promise<number[]>) => {
 };
 
 // The setup of a job is no input: a slow checkout or download can reach the verdict only if it also slows the calculation.
-const cases: [string, number[], number, string][] = [
+const cases: [string, number[], 0 | 1, string][] = [
   ["only the network is slow", [1.1, 1, 1, 1.05, 1], 0, "Runner speed: 1.00 times the usual time"],
   ["one round stalls", [1, 1, 40, 1, 1], 0, "Runner speed: 1.00 times the usual time"],
   ["every round but one stalls", [9, 9, 1.4, 9, 9], 0, "Runner speed: 1.40 times the usual time"],
@@ -21,7 +21,7 @@ const cases: [string, number[], number, string][] = [
 for (const [name, factors, code, line] of cases) {
   test(`${name}: ${code ? "the job stops" : "the tests run"}`, async () => {
     const result = await judge(async () => factors.map((factor) => factor * usualMs));
-    expect(result.code).toBe(code as 0);
+    expect(result.code).toBe(code);
     expect(result.output).toContain(line);
     expect(result.output).toStartWith("Runner speed: ");
     expect(result.output.includes("::error")).toBe(code === 1);
