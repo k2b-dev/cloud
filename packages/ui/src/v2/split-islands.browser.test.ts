@@ -200,11 +200,14 @@ test("a line moves before its columns are alive, while they come and after, and 
     expect(await widths(page)).toEqual([350, 777, 309]);
     await page.reload();
     await page.addScriptTag({ content: built.script });
+    await settled(page);
     expect(await widths(page)).toEqual([350, 777, 309]);
     // islands that come before the page's frame stand the same
     await wakeAll(page);
+    await settled(page);
     expect(await widths(page)).toEqual([350, 777, 309]);
     await attach(page);
+    await settled(page);
     await drag(page, 0, 10);
     expect(await widths(page)).toEqual([360, 767, 309]);
   });
@@ -259,11 +262,13 @@ test("a column that its island draws anew or later: the grip holds on to it, and
       await settled(page);
       expect((await widths(page))[0]).toBe(430);
       await page.mouse.up();
+      await settled(page);
       await drag(page, 0, 10);
       expect((await widths(page))[0]).toBe(440);
       // while it loads, while it is empty and while it has no width of its own there is nothing to move
       for (const state of ["loading", "empty", "no-width"] as const) {
         await grip.focus();
+        await settled(page);
         await record(page);
         await change(page, { label: "List", state });
         await settled(page);
