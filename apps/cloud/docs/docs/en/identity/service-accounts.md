@@ -1078,6 +1078,42 @@ Pinned and hidden mailboxes, private saved views and "Mine" belong to the person
 for an account with all rights of this person, and to the account itself for every
 other one.
 
+### What belongs to a person in Dashboard, Weather, Tools and Accounts
+
+These things belong to a person:
+
+- the settings of the Dashboard
+- saved places in Weather
+- webhooks in Tools
+- the search in Accounts
+
+The person reaches them in the browser. A program with all rights of that
+person, such as one with a personal API key, reads and changes the same ones.
+The scopes still count, so a key with only `read` changes nothing.
+
+An account with rights of its own is refused, also when a person owns it. An
+HTTP API answers `403`. A capability answers `400` with the code
+`ONLY_FOR_PEOPLE`. Both say that this needs a person. Cloud checks the scopes
+first. A key of the organization or of an object with only `read` that wants to
+change something gets the `403` for its scope instead.
+
+Whatever needs no person stays open to every account that may use the
+application, as far as its scopes allow. Examples are the search for a place and
+the forecast in Weather, and the tools that store nothing.
+
+The search in Accounts finds groups, and guests cannot use it. Somebody who acts
+with the role `admin` also finds people and service accounts. Nobody finds a
+service account of another person.
+
+Below `/pwa/` only the paired phone of a person is signed in. API keys do not
+count there.
+
+The administration in Accounts, the IPA hosts, and the settings of Weather and
+Tools need the role `admin`. Only a person has this role. A program with all
+rights of an administrator acts with this role as far as its scopes allow. With
+only `read` it changes nothing. A program that signs in through OAuth needs
+`read` or `admin` to read there.
+
 ## Use a service account from the CLI
 
 Clients can read the server-verified account with

@@ -15,7 +15,7 @@ import {
   parsePagination,
 } from "@/contracts";
 import { createAccountsNotificationSender } from "@/notifications";
-import { expectUserBackedActor, toAccountsActor } from "@/shared/actor";
+import { expectPerson, toAccountsActor } from "@/shared/actor";
 import { accountsApiMessages } from "./messages";
 
 const notificationSender = createAccountsNotificationSender(accountsApp.notifications);
@@ -72,7 +72,7 @@ const app = new Hono<AuthContext>()
       }),
     ),
     async (c) => {
-      const user = expectUserBackedActor(c);
+      const user = expectPerson(c);
       const query = c.req.valid("query");
       const pagination = parsePagination(query);
       const requestsPage = await accountsService.accountRequest.list({
@@ -109,7 +109,7 @@ const app = new Hono<AuthContext>()
     }),
     v("param", AccountRequestIdParamSchema),
     async (c) => {
-      const user = expectUserBackedActor(c);
+      const user = expectPerson(c);
       const { id } = c.req.valid("param");
 
       return respond(
@@ -143,7 +143,7 @@ const app = new Hono<AuthContext>()
     v("param", AccountRequestIdParamSchema),
     v("json", DenyRequestSchema),
     async (c) => {
-      const user = expectUserBackedActor(c);
+      const user = expectPerson(c);
       const { id } = c.req.valid("param");
       const { reason } = c.req.valid("json");
 

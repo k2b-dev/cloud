@@ -1,31 +1,38 @@
-import type { CapabilityExecutionContext, CloudResourceView, UniversalSearchInput } from "@k2b/cloud/contracts";
+import {
+  type CapabilityExecutionContext,
+  type CloudResourceView,
+  PERSON_SERVICE_ACCOUNTS_PAGE,
+  type ServiceAccountKind,
+  type UniversalSearchInput,
+} from "@k2b/cloud/contracts";
+import { requestCaller } from "@k2b/cloud/server";
 import type { accountsAppService } from "@k2b/cloud/services";
 import { err, fail, ok } from "@k2b/stdlib";
 
 import { accountsSearchMessages } from "./search-messages";
 
-type FoundServiceAccount = { id: string; name: string; kind: string | null };
+type FoundServiceAccount = { id: string; kind: ServiceAccountKind | null };
 
 /**
- * Where a found service account opens: one of the organization or of an object in its record, any other kind (such as a Code
- * account) in the account list searched by its name. The directory never returns the account of a personal key here.
+ * Where a found service account opens. An administrator finds only their own accounts among those of people, and these
+ * have no stored kind and no record in the administration: they are on the person's own page. Every other account that this
+ * search finds has a record. An account of Code has none, and the directory never returns one here. The directory does not
+ * say who owns an account, so the missing kind is what tells an own account apart.
  */
-export const serviceAccountHref = (account: FoundServiceAccount): string => {
-  if (account.kind === "agent" || account.kind === "standalone" || account.kind === "resource_bound")
-    return `/app/accounts/users/${encodeURIComponent(account.id)}`;
-  const params = new URLSearchParams({ q: account.name });
-  return `/app/accounts/users?${params}`;
-};
+export const serviceAccountHref = (account: FoundServiceAccount): string =>
+  account.kind === null ? PERSON_SERVICE_ACCOUNTS_PAGE : `/app/accounts/users/${encodeURIComponent(account.id)}`;
 
 export const searchAccounts = async (
   input: UniversalSearchInput,
-  context: Pick<CapabilityExecutionContext, "actor" | "locale">,
+  context: Pick<CapabilityExecutionContext, "authority" | "locale">,
   list: typeof accountsAppService.entity.list,
 ) => {
   const t = accountsSearchMessages.resolve([context.locale]).t;
-  if (context.actor.kind !== "user" || !context.actor.user.roles.includes("user")) return fail(err.forbidden(t.unavailable));
+  const user = context.authority && requestCaller(context.authority).person;
+  // A service account with rights of its own finds nothing here, and hears so before anything is looked up.
+  if (!user) return fail({ code: "ONLY_FOR_PEOPLE" as const, message: t.needsPerson, status: 400 as const });
+  if (!user.roles.includes("user")) return fail(err.forbidden(t.unavailable));
   if (input.scope) return fail(err.badInput("Unsupported account search context"));
-  const user = context.actor.user;
   const page = await list({
     actor: { userId: user.id, uid: user.uid, roles: user.roles, provider: user.provider },
     search: input.query,

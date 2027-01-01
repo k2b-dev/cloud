@@ -1,5 +1,5 @@
 import { PWA_SCOPE } from "@k2b/cloud/contracts";
-import { type AuthContext, buildMetadata, expectUserBackedActor, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, buildMetadata, getLocale } from "@k2b/cloud/server";
 import { pwaDevices } from "@k2b/cloud/services";
 import { readThemePreferenceFromCookieHeader } from "@k2b/cloud/shared";
 import { PwaLayout } from "@k2b/cloud/ssr";
@@ -10,7 +10,8 @@ import PhoneSettings from "./_components/PhoneSettings.island";
 /** `/pwa/settings`: the account, language and appearance, this phone's name, and signing out of the app. */
 export default ssr<AuthContext>(async (c) => {
   c.header("Cache-Control", "private, no-store");
-  const user = expectUserBackedActor(c);
+  const { person: user } = auth.getCaller(c);
+  if (!user) throw new Error("Only a person opens this page");
   const locale = getLocale(c);
   const { t } = shellMessages.resolve([locale]);
   const cloud = c.get("settings")?.app?.name || "Cloud";
