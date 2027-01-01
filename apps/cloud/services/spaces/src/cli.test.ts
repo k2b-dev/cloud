@@ -204,6 +204,8 @@ beforeAll(async () => {
       if (path === "/api/spaces/items/Event1") return json(event);
       if (path === "/api/spaces/items/Block1") return json(blocker);
       if (path === "/api/spaces/items/Serie1") return json(series);
+      if (path === "/api/spaces/items/Moved1")
+        return json({ ...series, id: "Moved1", recurrence: null, recurringEventId: "Serie1", recurrenceId: "2026-10-21T08:00:00.000Z" });
       if (path === "/api/spaces/Space1/items/Serie1/recurrence/remove") return json({ removed: true, seriesDeleted: false });
       if (path === "/api/spaces/Space1/items/Serie1") return json({ message: "Item deleted" });
       if (path.startsWith("/api/spaces/items/")) return Response.json({ message: "Item not found" }, { status: 404 });
@@ -607,7 +609,35 @@ describe("changes", () => {
       {
         method: "POST",
         path: "/api/spaces/Space1/items/Serie1/recurrence/remove",
-        body: { recurrenceId: "2026-10-21T08:00:00.000Z", scope: "following" },
+        body: {
+          recurrenceId: "2026-10-21T08:00:00.000Z",
+          scope: "following",
+          expectedRecurrence: { rrule: "FREQ=WEEKLY", dtstart: "2026-10-14T08:00:00Z", exdate: [] },
+        },
+      },
+    ]);
+    const expected = async (...args: string[]) =>
+      (writes((await run(["rm", "Serie1", ...occurrence, "--yes", ...args])).requests)[0]?.body as { expectedRecurrence?: unknown })
+        .expectedRecurrence;
+    const read = ["--expected-recurrence", "FREQ=DAILY", "--expected-start", "2026-10-01T10:00:00+02:00"];
+    expect(await expected(...read)).toEqual({ rrule: "FREQ=DAILY", dtstart: "2026-10-01T08:00:00.000Z" });
+    expect(await expected(...read.slice(0, 2))).toEqual({ rrule: "FREQ=DAILY" });
+    expect(await expected(...read.slice(2))).toEqual({ rrule: "FREQ=WEEKLY", dtstart: "2026-10-01T08:00:00.000Z" });
+    expect((await failing(["rm", "Serie1", ...read, "--yes"])).stderr).toContain("need --occurrence");
+    expect((await failing(["rm", "Serie1", ...occurrence, "--expected-start", "soon", "--yes"])).requests).toEqual([]);
+  });
+
+  test("rm of an event that was changed on its own compares with its series", async () => {
+    const removed = await run(["rm", "Moved1", "--occurrence", "2026-10-21T08:00:00Z", "--yes"]);
+    expect(writes(removed.requests)).toEqual([
+      {
+        method: "POST",
+        path: "/api/spaces/Space1/items/Serie1/recurrence/remove",
+        body: {
+          recurrenceId: "2026-10-21T08:00:00.000Z",
+          scope: "this",
+          expectedRecurrence: { rrule: "FREQ=WEEKLY", dtstart: "2026-10-14T08:00:00Z", exdate: [] },
+        },
       },
     ]);
   });

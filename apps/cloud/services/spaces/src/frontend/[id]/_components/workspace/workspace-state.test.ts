@@ -251,6 +251,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
           return { ...loadedItem, spaceId: itemSpaceId };
         },
         getRecurringOverride: async () => loadedOverride,
+        seriesOfOverride: async (params: { id: string }) => (params.id === loadedOverride?.id ? loadedItem.recurrence : null),
         references: { list: async () => referencesPending ?? [] },
         links: { listWithPreviews: async () => [] },
         work: { read: async () => ({ claim: null, progress: null, result: null }) },
@@ -264,7 +265,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
             readCompleted.push(params.includeCompleted);
             return [];
           },
-          // The month's and the week's overdue line: one read with the calendar's filter.
+          // The overdue line above the calendar: one read with the calendar's filter.
           overdue: async (params: { spaceId?: string; type?: string }) => {
             readOverdue.push({ spaceId: params.spaceId, type: params.type });
             return { total: 2, firstTitle: "Countersign the contract" };
@@ -362,12 +363,11 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       // The cookie is the person's own input: a view or calendar view it does not know opens the default.
       ["", { view: "gallery", calendarView: "decade" }, "list", "month"],
       ["?view=calendar", { view: "list", calendarView: "decade" }, "calendar", "month"],
-      // The page's calendar draws no weeks between a week and a month and no list, so those open the month.
-      ["?view=calendar&cv=2weeks", { view: "list", calendarView: "week" }, "calendar", "month"],
-      ["?view=calendar&cv=3weeks", { view: "list", calendarView: "week" }, "calendar", "month"],
-      ["?view=calendar&cv=4weeks", { view: "list", calendarView: "week" }, "calendar", "month"],
-      ["?view=calendar&cv=list", { view: "list", calendarView: "week" }, "calendar", "month"],
-      ["", { view: "calendar", calendarView: "3weeks" }, "calendar", "month"],
+      ["?view=calendar&cv=2weeks", { view: "list", calendarView: "week" }, "calendar", "2weeks"],
+      ["?view=calendar&cv=3weeks", { view: "list", calendarView: "week" }, "calendar", "3weeks"],
+      ["?view=calendar&cv=4weeks", { view: "list", calendarView: "week" }, "calendar", "4weeks"],
+      ["?view=calendar&cv=list", { view: "list", calendarView: "week" }, "calendar", "list"],
+      ["", { view: "calendar", calendarView: "3weeks" }, "calendar", "3weeks"],
     ] as const)("%s with %o remembered opens %s (calendar at %s)", async (query, settings, currentView, calendarView) => {
       const state = await loadSpacesWorkspaceState({
         request: testRequest(USER_ID),
@@ -675,11 +675,12 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       const day = await loadSpacesViewSnapshot({ ...request, request: testRequest(USER_ID) });
       expect(listedFilters.map((filter) => filter.deadlineFilter)).toEqual(["overdue", "none"]);
       expect(day).toMatchObject({ kind: "calendar", view: "day", tray: { overdue: { total: 1 }, undated: { total: 1 } } });
-      // The day has its tray; the overdue line is the month's and the week's.
-      expect(readOverdue).toEqual([]);
-      expect(day).not.toHaveProperty("overdue");
+      // The line above the calendar names what is overdue in every step, because it stays while the step changes.
+      expect(day).toMatchObject({ overdue: { total: 2, firstTitle: "Countersign the contract" } });
+      expect(readOverdue).toEqual([{ spaceId: SPACE_ID, type: "all" }]);
 
       listedFilters = [];
+      readOverdue = [];
       const week = await loadSpacesViewSnapshot({
         request: testRequest(USER_ID),
         ...request,
@@ -778,6 +779,8 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       expect(referenceCalls.at(-1)).toEqual({ caller: { cookie: "session=test", authorization: "Bearer test" }, authority });
       expect(detail.detail.item.reactions).toEqual([{ emoji: "❤️", count: 1, own: true, people: [] }]);
       expect(detail.detail.item.id).toBe(OVERRIDE_SHORT_ID);
+      // The details name the event by its date, so they also say how its series repeats.
+      expect(detail.detail.seriesRecurrence).toEqual(loadedItem.recurrence);
       expect(detail.detail.recurringContext).toEqual({
         seriesItemId: ITEM_SHORT_ID,
         recurrenceId,

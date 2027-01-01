@@ -3,7 +3,8 @@
  * a row that is gone means that row. Only the lists import this, so a page loads it with its first list.
  */
 import { type Accessor, createSignal, onCleanup } from "solid-js";
-import { afterPress, CONTROLS, closest, inside, listen, type Place, POPUPS, paneOf, placesIn, recent, type Taken, taken } from "./presses";
+import { afterPress } from "../../internal/after-press";
+import { CONTROLS, closest, inside, listen, type Place, POPUPS, paneOf, placesIn, recent, type Taken, taken } from "./presses";
 
 /** Nobody sees a row that just came and presses it sooner than this, so such a press was meant for the one before. */
 const SEEN_MS = 200;
@@ -27,8 +28,9 @@ const missed = (x: number, y: number, target: Element | null, row: HTMLElement |
   if (!row || before?.text === row.textContent || !recent(left.since, SEEN_MS)) return false;
   if (left.chosen) return true;
   if (!before) return false;
-  // After typing, a row that is gone did not fit the text, so nobody meant it. One that moved up, because the text left out
-  // others, may be meant. A row that moved down belongs to a text that the person took back.
+  // After typing, a row that is gone did not fit the text, so nobody meant it, nor one that moved to the chosen ones above
+  // the results. One that moved up among them, because the text left out others, may be meant. A row that moved down
+  // belongs to a text that the person took back.
   let above = row.previousElementSibling;
   while (above && above.textContent !== before.text) above = above.previousElementSibling;
   return !!above;

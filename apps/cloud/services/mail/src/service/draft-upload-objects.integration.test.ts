@@ -26,6 +26,8 @@ import { createDraft } from "./drafts";
 import { createMailbox } from "./mailboxes";
 import { getStoredBlob, readStoredBlobPrefix } from "./message-blobs";
 import { hydrateMessageFromSource } from "./message-hydration";
+import { requireLoadedAttachments } from "./message-text-state";
+import { getMessage, openAttachment } from "./messages";
 
 suiteFor(
   "s3",
@@ -218,6 +220,12 @@ suiteFor(
     const first = unwrap(await enqueue());
     expect(unwrap(await enqueue()).id).toBe(first.id);
     expect(await sql`SELECT 1 FROM mail.outbox_submissions WHERE draft_id=${draft.id}::uuid AND preflight_byte_length>11`).toHaveLength(1);
+    // Mail has the file of its own message from the start, long before a copy comes back from the server.
+    const [sent] = await sql<{ message_id: string }[]>`SELECT message_id FROM mail.outbox_submissions WHERE draft_id=${draft.id}::uuid`;
+    const message = unwrap(await getMessage({ context, mailboxId, messageId: sent!.message_id }));
+    expect(message).toMatchObject({ hydrationStatus: "body", attachmentsState: "complete", attachments: [{ filename: "draft.bin" }] });
+    unwrap(await openAttachment({ context, mailboxId, messageId: message.id, attachmentId: message.attachments[0]!.id }));
+    unwrap(await requireLoadedAttachments({ mailboxId, messageId: message.id }));
   });
 
   test("a signature keeps its sanitized bytes and version without a database copy", async () => {

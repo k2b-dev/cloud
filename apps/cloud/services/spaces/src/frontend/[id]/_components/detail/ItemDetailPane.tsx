@@ -46,12 +46,13 @@ import {
   type WormholeTransferResult,
 } from "@/contracts";
 import { daysUntilDeadline, deadlineDayKey, formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
-import { summarizeRecurrence } from "@/presentation/recurrence";
+import { type Repetition, repetitionOf, summarizeRecurrence } from "@/presentation/recurrence";
 import { spaceCommandMessages } from "../../../../commands";
 import { createRetryToasts } from "../../../lib/feedback";
 import { ChangedMeanwhileError, readResponseError, readSaveError } from "../../../lib/response";
 import { sendPastPage } from "../../../lib/send-past-page";
 import { useSpaceMessages } from "../../messages";
+import { askRemovalScope } from "../calendar/RecurringScope";
 import { openTemplateDialog } from "../edit/TemplateDialog";
 import { templateFromItem } from "../edit/template-from-item";
 import { formatEstimate } from "../list/ItemRow";
@@ -66,10 +67,15 @@ import {
   takeOverTask,
 } from "../shared/claim/claim";
 import { setItemCompleted } from "../shared/completion";
+import { type CreateOnce, createOnce } from "../shared/create-once";
+import { deleteEvents } from "../shared/delete-events";
 import { openEditItemDialog } from "../shared/editItem";
 import { assigneeChoice } from "../shared/item-form/assignee-choice";
 import { dateOnlyRange, datePart, instantFromLocalDateTime } from "../shared/item-form/date";
 import { priorityChoices } from "../shared/item-form/options";
+import type { ItemFormData } from "../shared/item-form/types";
+import { snapshotOf } from "../shared/leaving";
+import { ownChange, ownChangesRead } from "../shared/own-changes";
 import ItemReactions from "../shared/reactions/ItemReactions.port";
 import { createReactionToasts } from "../shared/reactions/reaction-toasts";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
@@ -221,7 +227,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const spaceId = props.space.id;
   const baseHref = () => props.route.baseHref();
   const recurring = () => props.detail.recurringContext;
-  const reconcileAfterWrite = (): void => void invalidateSpacesData().catch(() => retryToast(t.itemRefreshFailed, reconcileAfterWrite));
+  const reconcileAfterWrite = (): void =>
+    void ownChange(invalidateSpacesData()).catch(() => retryToast(t.itemRefreshFailed, reconcileAfterWrite));
   const failed = (error: Error) => toast(error.message, { status: "bad" });
 
   /**
@@ -515,64 +522,135 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     onError: failed,
   });
 
-  const duplicateMutation = mutations.create<SpaceItem, void>({
-    mutation: async () => {
-      const source = item();
-      const res = await apiClient[":id"].items.$post({
-        param: { id: spaceId },
-        json: {
-          requestKey: crypto.randomUUID(),
-          columnId: source.columnId,
-          title: `${source.title} (Copy)`,
-          description: source.description ?? undefined,
-          startsAt: source.startsAt ?? undefined,
-          endsAt: source.endsAt ?? undefined,
-          deadline: source.deadline ?? undefined,
-          estimatedDurationMinutes: source.estimatedDurationMinutes ?? undefined,
-          priority: source.priority ?? undefined,
-          assigneeIds: source.assignees?.map((assignee) => assignee.id),
-          tagIds: source.tags?.map((tag) => tag.id),
-        },
-      });
-      if (!res.ok) throw new Error(await readResponseError(res, t.duplicateItemFailed));
-      return res.json();
-    },
+  type Duplicate = { copy: ItemFormData; create: CreateOnce };
+  const duplicateMutation = mutations.create<SpaceItem, Duplicate, Duplicate>({
+    onBefore: (duplicate) => duplicate,
+    mutation: ({ copy, create }) => create(copy, t.duplicateItemFailed),
     onSuccess: () => {
       toast(t.itemDuplicated, { status: "ok" });
       reconcileAfterWrite();
     },
-    onError: failed,
+    onError: (error, duplicate) => {
+      retryToast(error.message, () => duplicate && duplicateMutation.mutate(duplicate));
+      // The copy can be there although its answer was lost.
+      reconcileAfterWrite();
+    },
   });
+  /** Every press makes another copy. Only "Try again" is another try for the same one. */
+  const duplicate = () => {
+    const source = item();
+    return duplicateMutation.mutate({
+      create: createOnce(spaceId, t),
+      copy: {
+        columnId: source.columnId,
+        title: `${source.title} (Copy)`,
+        description: source.description ?? undefined,
+        startsAt: source.startsAt ?? undefined,
+        endsAt: source.endsAt ?? undefined,
+        deadline: source.deadline ?? undefined,
+        estimatedDurationMinutes: source.estimatedDurationMinutes ?? undefined,
+        priority: source.priority ?? undefined,
+        assigneeIds: source.assignees?.map((assignee) => assignee.id),
+        tagIds: source.tags?.map((tag) => tag.id),
+      },
+    });
+  };
 
-  type DeleteIntent = { itemId: string };
+  /** `from` is the item and the event that the detail showed. */
+  type DeleteIntent = { target: Parameters<typeof deleteEvents>[1]; from: string; isRetry?: boolean };
+  const shownNow = () => [item().id, recurring()?.recurrenceId].join(" ");
+  let isGone = false;
+  onCleanup(() => {
+    isGone = true;
+  });
+  /** What was pressed and waits until this person's last change is saved. It says so where it was pressed. */
+  const [waits, setWaits] = createSignal<string>();
+  const waitWords = (pressed: string) => (waits() === pressed ? t.savesLastChange : undefined);
+  /**
+   * Waits until the detail shows what this person changed before, here or in the calendar: only then does it name an event
+   * of a series by what the series is now. `false` when that closed the detail or brought another event into it.
+   */
+  const isUpToDate = async (): Promise<boolean> => {
+    const seriesId = () => recurring()?.seriesItemId ?? item().recurringEventId ?? (item().recurrence && item().id);
+    const shown = () => [seriesId(), recurring()?.recurrenceId ?? item().recurrenceId].join(" ");
+    const [series, before] = [seriesId(), shown()];
+    if (!series) return true;
+    await ownChangesRead(series);
+    return !isGone && before === shown();
+  };
+  /** The question or the form that this person opened here; it resolves when the wait before it is over. */
+  let opened: Promise<void> | undefined;
+  /**
+   * Opens a question or the form once the detail is up to date. One at a time: until it is closed, no other press opens
+   * one, whatever it is pressed with. Resolves when the wait is over, so an entry of a menu stays in view until then.
+   */
+  const openUpToDate = (pressed: string, open: () => Promise<void>): Promise<void> => {
+    if (opened) return opened;
+    const closed = () => {
+      opened = undefined;
+    };
+    setWaits(pressed);
+    opened = isUpToDate().then((isReady) => {
+      setWaits(undefined);
+      if (isReady) void open().finally(closed);
+      else closed();
+    });
+    return opened;
+  };
+  /** How the series repeats that the shown event belongs to. */
+  const seenRepetition = (): Repetition => {
+    const seen = item().recurringEventId ? props.detail.seriesRecurrence : repetitionOf(item());
+    return seen ? snapshotOf(seen) : null;
+  };
   const deleteMutation = mutations.create<void, DeleteIntent, { intent: DeleteIntent }>({
     onBefore: (intent) => ({ intent }),
-    mutation: async ({ itemId }) => {
-      const res = await apiClient[":id"].items[":itemId"].$delete({ param: { id: spaceId, itemId } });
-      if (!res.ok) throw new Error(await readResponseError(res, t.deleteItemFailed));
+    mutation: async ({ target, isRetry }) => {
+      const removed = await deleteEvents(spaceId, target, { failed: t.deleteItemFailed, changed: t.repetitionChangedNotMoved });
+      // The answer to the first try can be lost, and then it is gone at the next one.
+      if (removed === "unknown" && !isRetry) throw new Error(t.entryNotFound);
     },
     onSuccess: (_, context) => {
       toast(t.itemDeleted, { status: "ok" });
       // A retry can succeed after the person opened another item; only the deleted item's detail closes.
-      if (context?.intent.itemId === item().id) open(baseHref());
+      if (context?.intent.from === shownNow()) open(baseHref());
       // Closing the detail reads nothing, so the view beside it hears of the change here, not only from a live update.
       reconcileAfterWrite();
     },
-    onError: (err, context) => retryToast(err.message, () => context && deleteMutation.mutate(context.intent)),
+    onError: (err, context) =>
+      // Another try would name the same series, which is another one now.
+      err instanceof ChangedMeanwhileError
+        ? failed(readChanged(err))
+        : retryToast(err.message, () => context && deleteMutation.mutate({ ...context.intent, isRetry: true })),
   });
-  const handleDelete = async () => {
-    if (deleteMutation.loading()) return;
-    const itemId = item().id;
-    // A series goes with all its events; an event with a row of its own goes alone.
-    const scope = item().recurrence ? t.allSeriesEventsGo : item().recurringEventId ? t.onlyThisEventGoes : null;
-    const question = t.deleteItemQuestion({ title: item().title });
+  const handleDelete = async (): Promise<void> => {
+    if (!deleteMutation.loading()) await openUpToDate(t.deleteItem, askToDelete);
+  };
+  const askToDelete = async () => {
+    const from = shownNow();
+    const { id: itemId, title } = item();
+    const seriesId = recurring()?.seriesItemId ?? item().recurringEventId;
+    const recurrenceId = recurring()?.recurrenceId ?? item().recurrenceId;
+    if (seriesId && recurrenceId) {
+      const [seen, isAlone] = [seenRepetition(), Boolean(item().recurringEventId)];
+      const scope = await askRemovalScope(locale(), { title, startsAt: scheduleStart() ?? recurrenceId, dateConfig: props.dateConfig });
+      if (!scope) return;
+      // Its series was changed while the detail was read, so nobody knows which event the date is.
+      if (scope === "future" && !seen)
+        return void failed(readChanged(new ChangedMeanwhileError(t.repetitionChangedNotMoved, "RECURRENCE_CONFLICT")));
+      // An event with an item of its own goes by that, whatever became of its date.
+      const target = scope === "occurrence" && isAlone ? { itemId } : { seriesId, recurrenceId, scope, seen };
+      void deleteMutation.mutate({ target, from });
+      return;
+    }
+    const question = t.deleteItemQuestion({ title });
     const confirmed = await confirm({
       title: t.deleteItem,
-      description: scope ? `${question} ${scope}` : question,
+      // The series itself is open, so there is no event to choose.
+      description: item().recurrence ? `${question} ${t.allSeriesEventsGo}` : question,
       confirm: t.delete,
       danger: true,
     });
-    if (confirmed) void deleteMutation.mutate({ itemId });
+    if (confirmed) void deleteMutation.mutate({ target: { itemId }, from });
   };
 
   const transferMutation = mutations.create<WormholeTransferResult, { itemId: string; wormholeId: string; claim: ClaimFields }>({
@@ -595,11 +673,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   };
 
   // The dialog stays open until the save answers, so a failure shows in it with the input still there.
-  let editing = false;
-  const handleEdit = async () => {
-    if (editing) return;
-    editing = true;
-    try {
+  const handleEdit = (pressed: string = t.when) =>
+    openUpToDate(pressed, async () => {
       const saved = await openEditItemDialog({
         space: props.space,
         item: item(),
@@ -609,17 +684,13 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         currentUserId: props.currentUserId,
       });
       if (saved) reconcileAfterWrite();
-    } finally {
-      editing = false;
-    }
-  };
+    });
 
   /** One generated event of the series, changed on its own: the dialog stores it as an override of this event. */
-  const editOccurrence = async () => {
-    const occurrence = recurring();
-    if (editing || !occurrence) return;
-    editing = true;
-    try {
+  const editOccurrence = () =>
+    openUpToDate(t.onlyThisEvent, async () => {
+      const occurrence = recurring();
+      if (!occurrence) return;
       const saved = await openEditItemDialog({
         space: props.space,
         item: { ...item(), startsAt: occurrence.startsAt, endsAt: occurrence.endsAt, allDay: occurrence.allDay, recurrence: null },
@@ -627,19 +698,21 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         tags: props.space.tags,
         dateConfig: props.dateConfig,
         currentUserId: props.currentUserId,
-        occurrence: { seriesItemId: occurrence.seriesItemId, recurrenceId: occurrence.recurrenceId },
+        occurrence: { seriesItemId: occurrence.seriesItemId, recurrenceId: occurrence.recurrenceId, seen: seenRepetition() },
       });
       if (saved) reconcileAfterWrite();
-    } finally {
-      editing = false;
-    }
-  };
+    });
   /** Whether a writer may change what is shown: the item, or for a generated event this one or its whole series. */
   const canEditShown = () => canEditItem() || (props.canWrite && isGeneratedOccurrence());
   /** For a generated event of a series: only this event changes, or every event of the series. */
   const seriesChoice = (): MenuEntry[] => [
-    { label: t.onlyThisEvent, icon: "calendar-event", onClick: () => void editOccurrence() },
-    { label: t.allEventsInSeries, icon: "repeat", onClick: () => void handleEdit() },
+    { label: t.onlyThisEvent, icon: "calendar-event", description: waitWords(t.onlyThisEvent), onClick: editOccurrence },
+    {
+      label: t.allEventsInSeries,
+      icon: "repeat",
+      description: waitWords(t.allEventsInSeries),
+      onClick: () => handleEdit(t.allEventsInSeries),
+    },
   ];
 
   /** Which assignees can still reach the Space; a template keeps only those. Unknown when the check fails. */
@@ -777,8 +850,14 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       : []),
     ...(canEditItem()
       ? [
-          { label: t.editItem, icon: "pencil", keys: menuKeys("e"), onClick: () => void handleEdit() },
-          { label: t.duplicateItem, icon: "copy", onClick: () => void duplicateMutation.mutate() },
+          {
+            label: t.editItem,
+            icon: "pencil",
+            keys: menuKeys("e"),
+            description: waitWords(t.editItem),
+            onClick: () => handleEdit(t.editItem),
+          },
+          { label: t.duplicateItem, icon: "copy", onClick: () => void duplicate() },
           { label: t.saveAsTemplate, icon: "template", onClick: () => void saveAsTemplate() },
         ]
       : []),
@@ -804,7 +883,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           },
         ]
       : []),
-    ...(canEditItem() ? [{ label: t.deleteItem, icon: "trash", danger: true, onClick: () => void handleDelete() }] : []),
+    ...(canEditShown()
+      ? [{ label: t.deleteItem, icon: "trash", danger: true, description: waitWords(t.deleteItem), onClick: handleDelete }]
+      : []),
   ];
 
   // The snapshot's time on the server and in the first browser picture, then the browser's clock.
@@ -1028,13 +1109,16 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       {fact.children}
     </Show>
   );
-  /** What the form changes (when, where, how often): a press opens it, for one event of a series after its choice. */
-  const InForm = (fact: { children: JSXElement }) => (
+  /**
+   * What the form changes (when, where, how often): a press opens it, for one event of a series after its choice. The
+   * key "e" has no place of its own, so its wait shows at the time.
+   */
+  const InForm = (fact: { label: string; children: JSXElement }) => (
     <Show when={canEditShown()} fallback={<span class="it-plain">{fact.children}</span>}>
       <Show
         when={isGeneratedOccurrence()}
         fallback={
-          <Button variant="text" onClick={() => void handleEdit()}>
+          <Button variant="text" busy={waits() === fact.label} onClick={() => void handleEdit(fact.label)}>
             {fact.children}
           </Button>
         }
@@ -1269,12 +1353,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 </Editable>
               </Fact>
               <Fact label={t.when} start when={isEvent()}>
-                <InForm>
+                <InForm label={t.when}>
                   <Face sign={sign("calendar-event")}>{eventWhen()}</Face>
                 </InForm>
               </Fact>
               <Fact label={t.location} when={isEvent() && item().location}>
-                <InForm>
+                <InForm label={t.location}>
                   <Face sign={sign("map-pin")}>{item().location}</Face>
                 </InForm>
               </Fact>
@@ -1286,7 +1370,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 </span>
               </Fact>
               <Fact label={t.repeatTerm} wide when={isEvent() && recurrenceSummary()}>
-                <InForm>
+                <InForm label={t.repeatTerm}>
                   <Face sign={sign("repeat")}>{recurrenceSummary()}</Face>
                 </InForm>
               </Fact>

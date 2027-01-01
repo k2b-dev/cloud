@@ -267,7 +267,7 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .k2-ui .k2-composer-tools .k2-btn:not([data-icon-only]) > .k2-btn-label ~ * {
+  .k2-ui .k2-composer-tools .k2-btn:not([data-icon-only]) > .k2-btn-label ~ :where(.k2-btn > *) {
     display: none;
   }
 }

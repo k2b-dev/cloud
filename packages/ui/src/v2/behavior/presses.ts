@@ -1,6 +1,6 @@
 /**
- * The presses on lists whose rows change while a person chooses (`Select` with a search, `Picker`, `TagsInput`,
- * `Combobox`) and on the crosses of chips. A press means the row that the person sees under it:
+ * The presses on lists whose rows change while a person chooses (`Select` with a search, `Picker`, `Lookup`,
+ * `TagsInput`, `Combobox`) and on the crosses of chips. A press means the row that the person sees under it:
  * - One double click or double tap has the effect of one press. So for a moment a press in the place of the row just
  *   taken still means that row, whatever stands there by then, and does nothing.
  * - A press on any other row counts at once, unless that row came there so short a time ago that nobody can have seen it.
@@ -165,28 +165,3 @@ if (typeof window !== "undefined") {
   for (const type of ["keydown", "input", "wheel", "pointercancel"])
     window.addEventListener(type, moveOn, { capture: true, passive: true });
 }
-
-/**
- * Runs `end` once the press of this `pointerdown` is over, wherever it ends. A mouse's `click` comes with `pointerup`, a
- * finger's later, so the timer after it outlasts both. A press that sends none ends with that timer (a finger that rested
- * or moved a little), or at once with `pointercancel` (a scroll, a drag), a menu or another window. A mouse that moves
- * with no button down was let go where the page did not hear of it. Aborting the result stops waiting.
- */
-export const afterPress = (event: PointerEvent, end: () => void): AbortController => {
-  const press = new AbortController();
-  const over = () => {
-    if (press.signal.aborted) return;
-    press.abort();
-    end();
-  };
-  const lifted = (last: Event) => {
-    if (last instanceof PointerEvent && last.type === "pointermove" && last.buttons) return;
-    setTimeout(over, last.type === "pointerup" && event.pointerType !== "mouse" ? 500 : 0);
-    // typing can come before the timer, and it asks for other rows
-    window.addEventListener("input", over, { capture: true, signal: press.signal });
-  };
-  // the window's own `blur` alone: not captured
-  for (const type of ["pointerup", "click", "pointercancel", "contextmenu", "pointermove", "blur"])
-    window.addEventListener(type, lifted, { capture: type !== "blur", signal: press.signal });
-  return press;
-};

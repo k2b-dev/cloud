@@ -1,31 +1,18 @@
-import { createEffect, createSignal, createUniqueId, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { noteTouch, touchedLast } from "../internal/last-touch";
 import type { PartProps } from "./behavior/adapter";
-import { usePopover } from "./behavior/overlays";
-import { showStep, unfold } from "./behavior/steps";
+import { usePopover } from "./behavior/popover";
+import { showStep } from "./behavior/steps";
 import { Icon } from "./icon";
 import { alignTo } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { usePhone } from "./phone";
 
-/**
- * Where the picker of a control opens, so no window ever opens above another one:
- * - `beside`: on a page, in a panel at its button;
- * - `step`: in a panel, or its sheet on the phone, in the place of the content, with the way back above it;
- * - `below`: in a dialog and in any other window, under its control.
- */
-type Place = "beside" | "step" | "below";
-
-const windowOf = (button: HTMLElement) => button.closest<HTMLElement>('.k2-pop, .k2-dialog, dialog, [role="dialog"], [popover]');
-
-const placeOf = (button: HTMLElement): Place => {
-  const surface = windowOf(button);
-  if (!surface) return "beside";
-  if (surface.matches(".k2-pop")) return "step";
-  // a large dialog in columns (`Dialog stage`) is as good as a page: its bars have no room under a button; as the
-  // phone's sheet it is a window as any other, and so are the settings, which are a form
-  return surface.matches('[data-stage]:not(.k2-settings-dialog, [data-presentation="sheet"])') ? "beside" : "below";
+/** The panel (`Popover`) a button stands in, unless another window stands in between, such as a dialog opened from it. */
+const panelOf = (button: HTMLElement) => {
+  const surface = button.closest<HTMLElement>('.k2-pop, .k2-dialog, dialog, [role="dialog"], [popover]');
+  return surface?.matches(".k2-pop") ? surface : undefined;
 };
 
 /** The words of a field's label, without what stands beside them ("optional"), by the id of its line. */
@@ -53,7 +40,7 @@ const Step = (props: {
   children: JSX.Element;
 }) => {
   const t = useOverlayMessages();
-  const surface = windowOf(props.button);
+  const surface = panelOf(props.button);
   if (!surface) return;
   let step!: HTMLDivElement;
   const portal = (
@@ -83,46 +70,16 @@ const Step = (props: {
   return portal;
 };
 
-/** The picker under its control. It stays until it has folded, and unfolds again from where it is. */
-const Unfolded = (props: {
-  button: HTMLElement;
-  open: boolean;
-  id: string;
-  name: string;
-  class: string;
-  back: () => void;
-  folded: () => void;
-  children: JSX.Element;
-}) => {
-  let panel!: HTMLDivElement;
-  let fold: ReturnType<typeof unfold> | undefined;
-  // moving the focus runs what others do as it leaves them, which is nothing this effect follows
-  createEffect(
-    on(
-      () => props.open,
-      (open) => {
-        const surface = windowOf(props.button);
-        if (open && surface) fold = unfold(surface, panel, props.button, firstIn(panel), props.back);
-        else fold?.(props.folded);
-      },
-    ),
-  );
-  onCleanup(() => fold?.());
-  return (
-    <div ref={panel} id={props.id} class={`k2-below ${props.class}`} role="group" aria-label={props.name} tabIndex={-1}>
-      {props.children}
-    </div>
-  );
-};
-
 /**
- * The button and the picker of a control that offers a further choice, such as the icons of an `IconInput`. The picker
- * finds its own place (`Place`) at the press, so nobody who uses the control says anything about it.
+ * The button and the picker of a control that offers a further choice, such as the icons of an `IconInput`. In a panel, or
+ * its sheet on the phone, the picker is a step: it takes the place of the content, with the way back above it. Anywhere
+ * else it opens in a panel of its own at the button. It finds that out by itself at the press, so nobody who uses the
+ * control says anything about it.
  */
 export const usePickerPanel = (options: {
-  /** Heads the picker inside a panel and names it there and in a dialog. */
+  /** Heads and names the step. */
   name: () => string;
-  /** On a page the picker is a sheet on the phone, and else lines up with the nearer end of its button. */
+  /** In a panel of its own the picker is a sheet on the phone, and else lines up with the nearer end of its button. */
   sheet?: boolean;
   /** The class of the picker, wherever it opens. */
   class: string;
@@ -130,24 +87,19 @@ export const usePickerPanel = (options: {
 }) => {
   noteTouch();
   const phone = usePhone();
-  const id = createUniqueId();
   const [open, setOpen] = createSignal(false);
-  const [place, setPlace] = createSignal<Place>("beside");
+  const [step, setStep] = createSignal(false);
   const [align, setAlign] = createSignal<"start" | "end">("start");
-  /** Under its control the picker stays until it has folded. */
-  const [below, setBelow] = createSignal(false);
   let button: HTMLElement | undefined;
   let leaveStep: (() => void) | undefined;
+  const find = () => button && setStep(!!panelOf(button));
   const popover = usePopover(() => ({
-    open: open() && place() === "beside",
+    open: open() && !step(),
     presentation: options.sheet && phone() ? "sheet" : "popover",
-    // core's popover stays shut anywhere but on a page, so every press there asks to open it
     onOpenChange: (next) => {
-      if (!next || !button) return setOpen(false);
-      if (open()) return close();
-      setPlace(placeOf(button));
+      if (!next) return setOpen(false);
+      find();
       if (options.sheet) setAlign(alignTo(button));
-      setBelow(place() === "below");
       setOpen(true);
     },
   }));
@@ -160,18 +112,9 @@ export const usePickerPanel = (options: {
 
   const Trigger = (props: PartProps) => {
     // known before the first press for a screen reader, and found again at each press
-    onMount(() => button && setPlace(placeOf(button)));
-    // core says these for its own popover, which stays shut anywhere but on a page
-    createEffect(() => {
-      if (!button) return;
-      if (place() === "beside") return button.setAttribute("aria-haspopup", "dialog");
-      button.removeAttribute("aria-haspopup");
-      button.setAttribute("aria-expanded", String(open()));
-      if (place() === "below" && open()) button.setAttribute("aria-controls", id);
-      else button.removeAttribute("aria-controls");
-    });
-    // a button that goes takes its picker along
-    onCleanup(close);
+    onMount(find);
+    // core says this for its own popover, which a step has none of
+    createEffect(() => step() && button?.removeAttribute("aria-haspopup"));
     return (
       <popover.Trigger
         {...props}
@@ -183,7 +126,7 @@ export const usePickerPanel = (options: {
     );
   };
 
-  /** Stands with the control: its panel on a page, its step in a panel. */
+  /** Stands with the control and shows its picker while it is open. */
   const Panel = () => (
     <>
       <popover.Popup
@@ -196,7 +139,7 @@ export const usePickerPanel = (options: {
       >
         {options.content()}
       </popover.Popup>
-      <Show when={open() && place() === "step" && button}>
+      <Show when={open() && step() && button}>
         {(from) => (
           <Step button={from()} name={options.name()} class={options.class} back={close} shown={(leave) => (leaveStep = leave)}>
             {options.content()}
@@ -205,24 +148,5 @@ export const usePickerPanel = (options: {
       </Show>
     </>
   );
-
-  /** Stands after the control, in the flow of its field: its picker in a dialog. */
-  const Below = () => (
-    <Show when={below() && button}>
-      {(from) => (
-        <Unfolded
-          button={from()}
-          open={open()}
-          id={id}
-          name={options.name()}
-          class={options.class}
-          back={close}
-          folded={() => setBelow(false)}
-        >
-          {options.content()}
-        </Unfolded>
-      )}
-    </Show>
-  );
-  return { Trigger, Panel, Below, Title: popover.Title, Close: popover.Close, open, place, close };
+  return { Trigger, Panel, Title: popover.Title, Close: popover.Close, step, close };
 };

@@ -1,11 +1,11 @@
 /**
  * A floating panel shows one thing at a time. A further choice in it, such as the icons of an `IconInput`, takes the
- * place of what the panel showed, which waits unseen as it was: never a second window over the first. In a dialog the
- * choice unfolds under its control instead. This is the DOM side of `picker-panel.tsx`.
+ * place of what the panel showed, which waits unseen as it was: never a second window over the first. This is the DOM
+ * side of `picker-panel.tsx`; it knows nothing of what the step shows.
  */
 import { bindLayer } from "@ui-sdk/core";
-import { dialogRooms } from "./dialog-room";
-import { STEP_MOVE, type Stand, standing } from "./overlays";
+import { STEP_MOVE } from "./overlays";
+import { type Stand, standing } from "./popover";
 
 const TIMING: KeyframeAnimationOptions = { id: STEP_MOVE, duration: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: "both" };
 /** How far a step comes from the side, in px. */
@@ -241,7 +241,24 @@ const whenScrolled = (scroller: HTMLElement, answer: (event: Event) => void) => 
   return () => listening.abort();
 };
 
-const stepIn = new WeakMap<Element, HTMLElement>();
+/** The nearest scroller around a control, up to the panel it stands in. */
+const scrollerOf = (control: HTMLElement, surface: HTMLElement) => {
+  let element = control.parentElement;
+  while (element && element !== surface && !/auto|scroll/.test(getComputedStyle(element).overflowY)) element = element.parentElement;
+  return element ?? surface;
+};
+
+/** How far the content has to scroll, and no further, to show the whole control; 0 where it shows. */
+const away = (scroller: HTMLElement, control: HTMLElement) => {
+  const shown = scroller.getBoundingClientRect();
+  const { top, bottom } = control.getBoundingClientRect();
+  const below = bottom - shown.top - scroller.clientHeight;
+  return below > 0 ? Math.min(below, top - shown.top) : Math.min(0, top - shown.top);
+};
+const show = (scroller: HTMLElement, control: HTMLElement) => {
+  scroller.scrollTop += away(scroller, control);
+};
+
 /** Where the content of a panel that glides back from a step is scrolled to: the glide itself may cut that short. */
 const comingBack = new WeakMap<Element, number>();
 
@@ -253,14 +270,16 @@ const comingBack = new WeakMap<Element, number>();
 export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElement, first: HTMLElement, back: () => void) => {
   step.style.display = "none";
   const stood = settle(surface);
-  const scrolled = comingBack.get(surface) ?? surface.scrollTop;
+  let scrolled = comingBack.get(surface) ?? surface.scrollTop;
   comingBack.delete(surface);
+  scrollTo(surface, scrolled);
+  const scroller = scrollerOf(from, surface);
+  const cut = Math.abs(away(scroller, from));
   hold(surface);
   step.style.display = "";
   // the focus moves before the content goes, so it is never lost
   first.focus({ preventScroll: true });
   surface.setAttribute("data-step", "");
-  stepIn.set(surface, step);
   surface.scrollTop = 0;
   glide(surface, stood, [step]);
   slide([step], surface, SLIDE);
@@ -274,11 +293,15 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
     const active = document.activeElement;
     const inside = step.contains(active) || active === document.body;
     surface.removeAttribute("data-step");
-    stepIn.delete(surface);
     if (inside) focusIn(surface, from);
     step.style.display = "none";
     held.get(surface)?.rest();
     surface.scrollTop = scrolled;
+    // what came or went above the button meanwhile may have moved it out of sight
+    if (document.activeElement === from && Math.abs(away(scroller, from)) > cut + 1) {
+      show(scroller, from);
+      scrolled = surface.scrollTop;
+    }
     comingBack.set(surface, scrolled);
     const parts = shownIn(surface);
     const moving = glide(surface, height, parts);
@@ -286,13 +309,13 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
     let quit: (() => void) | undefined;
     const end = () => {
       quit?.();
-      if (stepIn.has(surface)) return;
+      if (surface.hasAttribute("data-step")) return;
       comingBack.delete(surface);
       held.get(surface)?.release();
       scrollTo(surface, scrolled);
       // a person may have gone to another control meanwhile
       const now = document.activeElement;
-      if (now instanceof HTMLElement && now !== from && now !== surface && surface.contains(now)) show(surface, now);
+      if (now instanceof HTMLElement && now !== from && now !== surface && surface.contains(now)) show(scrollerOf(now, surface), now);
     };
     if (moving) {
       // a person who scrolls does not wait for the height, and scrolls on from where the content was
@@ -307,317 +330,5 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
       moving.finished.then(end, () => quit?.());
     } else end();
     if (inside) keepFocus(surface);
-  };
-};
-
-/** What scrolls the panel under its control: the nearest scroller up to the window it stands in. */
-const scrollerOf = (panel: HTMLElement, surface: HTMLElement) => {
-  for (let element = panel.parentElement; element; element = element.parentElement) {
-    if (/auto|scroll/.test(getComputedStyle(element).overflowY)) return element;
-    if (element === surface) return;
-  }
-};
-
-/** The unfolded pickers of one scroller, in the order they came, and where the person was before the first of them. */
-type Trip = {
-  start: number;
-  /** Where the pickers have scrolled the content to. Anywhere else, the person has scrolled. */
-  along: number;
-  /** `need` is how far the content scrolls for a picker; one that folds needs `folds` for each px it still has. */
-  stops: Map<HTMLElement, { from: HTMLElement; need: number; folds?: number; hurry?: () => void }>;
-  /** Ends the listening to the person. */
-  quit: () => void;
-};
-const trips = new WeakMap<Element, Trip>();
-const endTrip = (scroller: HTMLElement) => {
-  trips.get(scroller)?.quit();
-  trips.delete(scroller);
-  scroller.style.overflowAnchor = "";
-};
-
-/**
- * Starts at `start`. A person who scrolls while a picker glides has the content to themselves: one that folds is gone at
- * once (`hurry`), so the scroll starts from where they were before it, and one that unfolds takes the content no further.
- */
-const startTrip = (scroller: HTMLElement, start: number) => {
-  const stops: Trip["stops"] = new Map();
-  const quit = whenScrolled(scroller, (event) => {
-    const gliding = [...stops].filter(([panel]) => glides.has(panel));
-    // Tab goes on to the next control of the picker itself
-    if (event instanceof KeyboardEvent && event.key === "Tab" && gliding.some(([panel]) => panel.contains(document.activeElement))) return;
-    for (const [, { hurry }] of gliding) hurry?.();
-    if (gliding.some(([, { hurry }]) => !hurry)) endTrip(scroller);
-  });
-  const trip: Trip = { start, along: start, stops, quit };
-  trips.set(scroller, trip);
-  // Chromium keeps in mind a place that folding has cut short, and would scroll there as the next picker comes
-  scroller.style.overflowAnchor = "none";
-  return trip;
-};
-
-/** The trip that still goes on: a person who has scrolled since stays where they are. */
-const tripOf = (scroller: HTMLElement | undefined) => {
-  const trip = scroller && trips.get(scroller);
-  if (!trip) return;
-  if (Math.abs(scroller.scrollTop - trip.along) < 1) return trip;
-  endTrip(scroller);
-};
-
-/**
- * Scrolls the content from where the person was, down only as far as shows its pickers, and never past their controls.
- * The place follows from what shows, so in whatever order pickers come and go, the last one leaves the content where it
- * was. The browser may have a part in it: under a last field a picker covers what stood out of that, so the content has
- * less to scroll.
- */
-const travel = (scroller: HTMLElement) => {
-  const trip = trips.get(scroller);
-  if (!trip) return;
-  const { top } = scroller.getBoundingClientRect();
-  let place = trip.start;
-  for (const [panel, stop] of trip.stops) {
-    const lower = scroller.scrollTop - place - top;
-    const below = panel.getBoundingClientRect().bottom + EDGE + lower - scroller.clientHeight;
-    const room = stop.from.getBoundingClientRect().top - EDGE + lower;
-    const need = Math.max(0, Math.min(below, room));
-    if (stop.folds !== undefined) stop.need = stop.folds * panel.offsetHeight;
-    // one that unfolds again on its way back has not reached yet what it needs
-    else stop.need = glides.has(panel) ? Math.max(stop.need, need) : need;
-    place += stop.need;
-  }
-  scrollTo(scroller, place);
-  trip.along = scroller.scrollTop;
-};
-
-/** Scrolls the content as little as shows the whole control: what came above it meanwhile has moved it down. */
-const show = (scroller: HTMLElement, from: HTMLElement) => {
-  const shown = scroller.getBoundingClientRect();
-  const { top, bottom } = from.getBoundingClientRect();
-  const below = bottom - shown.top - scroller.clientHeight;
-  scroller.scrollTop += below > 0 ? Math.min(below, top - shown.top) : Math.min(0, top - shown.top);
-};
-
-/** The control outside the pickers a person has gone to: it stays in sight while they come and go. */
-const goneTo = (scroller: HTMLElement) => {
-  const now = document.activeElement;
-  const picks = [...(trips.get(scroller)?.stops.values() ?? [])].some(({ from }) => from === now);
-  if (now instanceof HTMLElement && now !== scroller && scroller.contains(now) && !now.closest(".k2-below") && !picks) return now;
-};
-
-const inSight = (scroller: HTMLElement, control: HTMLElement) => {
-  const shown = scroller.getBoundingClientRect();
-  const { top, bottom } = control.getBoundingClientRect();
-  return bottom > shown.top && top < shown.top + scroller.clientHeight;
-};
-
-type Room = {
-  /** How high the dialog may get for its own content, unless the window has changed since. */
-  most?: number;
-  /** The pickers that are unfolded, with how high each needs the dialog. */
-  needs: Map<HTMLElement, number>;
-  /** Lets a height the dialog has given its content follow the pickers. */
-  grow: () => void;
-  /**
-   * Gives the dialog back what it had. `back` scrolls its content, before the dialog shows the field in use for a status
-   * that has changed. Says whether the content or the window has changed.
-   */
-  close: (back: () => void) => boolean;
-};
-const opened = new WeakMap<Element, Room>();
-
-/** Opens a dialog for pickers, until `close`. A status that takes room of the content has given that a height of its own. */
-const openRoom = (dialog: HTMLElement, content: HTMLElement, tell: NonNullable<ReturnType<typeof dialogRooms.get>>): Room => {
-  const words = () => dialog.querySelector(".k2-dialog-status")?.textContent;
-  const stood = dialog.offsetHeight;
-  tell(true);
-  const most = isSheet(dialog) ? stood : window.innerHeight - 32 - Number.parseFloat(getComputedStyle(dialog).marginTop);
-  let { height } = content.style;
-  const said = words();
-  let full = content.scrollHeight;
-  // a window of another size lays the dialog out anew, and so does the keyboard of a phone
-  const turned = () => {
-    full = Number.NaN;
-    height = content.style.height = "";
-  };
-  const resized = () => {
-    turned();
-    room.most = undefined;
-    dialog.style.maxHeight = "";
-  };
-  addEventListener("resize", resized);
-  window.visualViewport?.addEventListener("resize", turned);
-  const room: Room = {
-    most,
-    needs: new Map(),
-    grow: () => {
-      if (height)
-        content.style.height = `calc(${height} + ${[...room.needs.keys()].reduce((sum, panel) => sum + panel.offsetHeight, 0)}px)`;
-    },
-    close: (back) => {
-      removeEventListener("resize", resized);
-      window.visualViewport?.removeEventListener("resize", turned);
-      dialog.style.maxHeight = "";
-      content.style.height = height;
-      back();
-      const same = Math.abs(content.scrollHeight - full) <= 1;
-      tell(false, !same || (words() === said ? undefined : false));
-      return !same;
-    },
-  };
-  return room;
-};
-
-/**
- * A dialog that a picker unfolds in keeps its top, and the phone's sheet its height, so the field stays where the person
- * pressed it: a dialog grows down as far as its air allows, and then what stands under the picker scrolls out of sight.
- * Only a picker that does not fit even then makes it higher, as far as that needs. This says how high the dialog may get;
- * where it stands is its own (`dialogRooms`). A `stage`, a drawer and settings have one size and no such room. Returns
- * what gives the room of the picker back, and says as `Room.close` whether something has changed.
- */
-const limit = (dialog: HTMLElement, panel: HTMLElement, from: HTMLElement, scroller: HTMLElement | undefined) => {
-  const tell = scroller && !dialog.matches("[data-stage]") && dialogRooms.get(scroller);
-  if (!tell)
-    return (back: () => void) => {
-      back();
-      return false;
-    };
-  let room = opened.get(dialog);
-  if (!room) {
-    // the dialog as it is without the picker
-    panel.hidden = true;
-    room = openRoom(dialog, scroller, tell);
-    panel.hidden = false;
-    opened.set(dialog, room);
-  }
-  const { needs, grow, close } = room;
-  const apply = () => {
-    if (room.most) dialog.style.maxHeight = `${Math.max(room.most, ...needs.values())}px`;
-  };
-  const need = panel.getBoundingClientRect().bottom - from.getBoundingClientRect().top + 2 * EDGE;
-  const air = isSheet(dialog) ? 48 : 64;
-  needs.set(panel, Math.min(need + dialog.offsetHeight - scroller.offsetHeight, window.innerHeight - air));
-  apply();
-  return (back: () => void) => {
-    needs.delete(panel);
-    if (needs.size) {
-      grow();
-      apply();
-      back();
-      return false;
-    }
-    opened.delete(dialog);
-    return close(back);
-  };
-};
-
-/**
- * The row whose lines the field of a picker shares: name, control and message. While a picker shows in it, it has one
- * more, or the picker would lie on the message.
- */
-const rowOf = (panel: HTMLElement) => {
-  const field = panel.parentElement;
-  if (!field || !getComputedStyle(field).gridTemplateRows.startsWith("subgrid")) return;
-  let row = field.closest(".k2-frow");
-  while (row?.parentElement?.matches(".k2-frow")) row = row.parentElement;
-  return row;
-};
-
-/**
- * Lets a panel unfold under its control, `from`, and gives the focus to `first`; the content scrolls along (`travel`).
- * Returns what folds it; `gone` runs once it has no height, unless it unfolds again before.
- */
-export const unfold = (surface: HTMLElement, panel: HTMLElement, from: HTMLElement, first: HTMLElement, back: () => void) => {
-  const scroller = scrollerOf(panel, surface);
-  const at = scroller?.scrollTop ?? 0;
-  const trip = scroller && (tripOf(scroller) ?? startTrip(scroller, at));
-  trip?.stops.set(panel, { from, need: trip.stops.get(panel)?.need ?? 0 });
-  const folding = glides.has(panel);
-  const stood = folding ? settle(panel) : 0;
-  panel.inert = false;
-  const drop = limit(surface, panel, from, scroller);
-  const row = rowOf(panel);
-  row?.setAttribute("data-unfolded", "");
-  const unfolding = glide(panel, stood, shownIn(panel));
-  let left = false;
-  /** The control the person has gone to and then scrolled away from. */
-  let leftAlone: HTMLElement | undefined;
-  const stay = () => {
-    const other = scroller && goneTo(scroller);
-    if (other && other !== leftAlone && other !== from) show(scroller, other);
-  };
-  const follow = () => {
-    opened.get(surface)?.grow();
-    // unfolding, a person who scrolls ends the trip
-    if (!scroller || !(left || trips.has(scroller))) return;
-    travel(scroller);
-    stay();
-  };
-  /** On every frame while the picker glides, either way. */
-  const along = () => {
-    follow();
-    if (glides.has(panel)) requestAnimationFrame(along);
-  };
-  opened.get(surface)?.grow();
-  first.focus({ preventScroll: true });
-  // Chromium on a phone scrolls to it all the same, and past what `travel` allows
-  if (scroller) scrollTo(scroller, at);
-  // one that was folding has its frames already
-  if (folding) follow();
-  else along();
-  unfolding?.finished.then(follow, () => undefined);
-  const unanswer = answersBack(panel, back);
-  return (gone?: () => void) => {
-    if (left) return;
-    left = true;
-    unanswer();
-    const stop = tripOf(scroller)?.stops.get(panel);
-    const other = scroller && goneTo(scroller);
-    // where nobody has scrolled, the browser has yet to bring it into sight: WebKit does that a moment after the focus
-    if (other && !stop && !inSight(scroller, other)) leftAlone = other;
-    if (panel.contains(document.activeElement)) {
-      const place = scroller?.scrollTop ?? 0;
-      focusIn(surface, from);
-      if (scroller) scrollTo(scroller, place);
-      keepFocus(surface);
-    }
-    const end = () => {
-      glides.get(panel)?.();
-      const place = scroller?.scrollTop ?? 0;
-      panel.hidden = true;
-      const others = row?.querySelectorAll(".k2-below").length ?? 0;
-      if (others < 2) row?.removeAttribute("data-unfolded");
-      const goes = scroller && trips.get(scroller);
-      goes?.stops.delete(panel);
-      const changed = drop(() => {
-        if (!scroller) return;
-        scrollTo(scroller, place);
-        travel(scroller);
-      });
-      if (changed && scroller && goes) show(scroller, from);
-      stay();
-      if (scroller && !goes?.stops.size) endTrip(scroller);
-      gone?.();
-    };
-    if (!gone) return end();
-    const gliding = glides.has(panel);
-    const height = settle(panel);
-    const parts = shownIn(panel);
-    panel.inert = true;
-    if (stop) {
-      stop.folds = stop.need / Math.max(1, height);
-      stop.hurry = () => {
-        settle(panel);
-        end();
-      };
-    }
-    const away = move(panel, { height: [`${height}px`, "0px"], overflow: ["hidden", "hidden"] });
-    if (!away) return end();
-    for (const part of parts) part.style.flex = "none";
-    glides.set(panel, () => {
-      glides.delete(panel);
-      for (const part of parts) part.style.flex = "";
-    });
-    if (gliding) follow();
-    else along();
-    away.finished.then(end, () => undefined);
   };
 };

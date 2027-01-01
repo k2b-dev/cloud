@@ -874,13 +874,17 @@ export default function RunsScreen(props: RunsScreenProps) {
             />
           </>
         }
+        above={
+          <>
+            <Notice tone="note">{t().minutesNote}</Notice>
+            <Show when={sameSource() && failed() && data() !== null}>
+              <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retry }]}>
+                {t().minutesUnavailable}
+              </Notice>
+            </Show>
+          </>
+        }
       >
-        <Notice tone="note">{t().minutesNote}</Notice>
-        <Show when={sameSource() && failed() && data() !== null}>
-          <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retry }]}>
-            {t().minutesUnavailable}
-          </Notice>
-        </Show>
         <Show
           // an empty result stays empty while another is read; a failed source's retry claims no result
           when={data() !== null && (sameSource() || (loading() && ((data()?.minutes.length ?? 0) > 0 || !failed())))}
@@ -921,13 +925,14 @@ export default function RunsScreen(props: RunsScreenProps) {
               marks: <Chip status="ok">{number(row.count)}</Chip>,
             })}
             columns={[
-              { title: t().minute, width: { min: 110, default: 120 }, cell: (row) => minuteAt(row.at) },
-              { title: t().name, width: { min: 220, default: 340 }, cell: (row) => ({ lines: [row.name, row.source] }) },
+              { title: t().minute, width: { min: 110, default: 145 }, cell: (row) => minuteAt(row.at) },
+              { title: t().name, width: { min: 220, default: 277 }, rest: true, cell: (row) => ({ lines: [row.name, row.source] }) },
               { title: t().app, width: { min: 100, default: 130 }, cell: (row) => appChip(row.appId), drop: true },
-              { title: t().count, width: { min: 80, default: 90 }, align: "end", cell: (row) => number(row.count) },
-              { title: t().average, width: { min: 100, default: 110 }, align: "end", cell: (row) => ms(row.avgDurationMs), drop: true },
-              { title: "P95", width: { min: 90, default: 100 }, align: "end", cell: (row) => ms(row.p95DurationMs), drop: true },
-              { title: t().longest, width: { min: 100, default: 110 }, align: "end", cell: (row) => ms(row.maxDurationMs), drop: true },
+              { title: t().count, width: { min: 80, default: 96 }, align: "end", cell: (row) => number(row.count) },
+              // a run of minutes or hours says two units ("17 Min. 3 Sek.")
+              { title: t().average, width: { min: 100, default: 125 }, align: "end", cell: (row) => ms(row.avgDurationMs), drop: true },
+              { title: "P95", width: { min: 90, default: 119 }, align: "end", cell: (row) => ms(row.p95DurationMs), drop: true },
+              { title: t().longest, width: { min: 100, default: 133 }, align: "end", cell: (row) => ms(row.maxDurationMs), drop: true },
             ]}
           />
         </Show>
@@ -992,6 +997,9 @@ export default function RunsScreen(props: RunsScreenProps) {
               },
               {
                 title: t().runNow,
+                // the button, and beside it what became of the start: a chip and a second button, under it without room
+                rest: true,
+                wrap: true,
                 cell: (row) =>
                   row.handlerAvailable ? (
                     <RunNow appId={row.appId} schedulerId={row.schedulerId} scheduleId={row.id} lastRunId={row.lastRunId} />

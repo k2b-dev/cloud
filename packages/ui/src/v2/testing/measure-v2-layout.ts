@@ -45,8 +45,8 @@
  * - **heads:** panes (`.k2-pane`) that stand side by side from the same top draw their first line, under the head or
  *   under the status row of a pane without a head, at the same height (K1). A head that grew for a title of two lines
  *   is left out. A head row never carries only actions: a head bar with nothing in sight at its start and no toolbar
- *   in its row, whose end shows a control, is a finding (the action belongs at the end of the title row, "5 Buckets …
- *   +"); so is such a bar with nothing in sight at all. A quiet FilterBar ("+ Filter", nothing set) in a row of its
+ *   in its row, whose end shows a control, is a finding (the action belongs at the end of the title row, "Synced
+ *   09:42 … +"); so is such a bar with nothing in sight at all. A quiet FilterBar ("+ Filter", nothing set) in a row of its
  *   own above the status or title row after it is one too: while nothing is set it ends that row.
  * - **pixel:** no box is moved by a transform by a fraction of a device pixel, such as a bar or a toast centred with
  *   `translate: -50%` at a width with a fraction: its frame and its words would smear over two pixels. Layout places
@@ -510,6 +510,15 @@ function measureInPage(options: InPage): DomResult {
       const over = element.closest("[popover]");
       return !!over && !over.contains(root) && !over.matches(dialogs);
     };
+    // A row scrolled behind a table's column heads or the head of its group is out of sight, and so are its lines.
+    const behindHead = (element: Element, y0: number, y1: number) => {
+      const row = element.closest(".k2-table-scroll tbody > tr:not([data-group]), .k2-table-phone .k2-row");
+      const table = row?.closest(".k2-table-scroll, .k2-table-phone");
+      return Array.from(table?.querySelectorAll("thead, tr[data-group] > td, .k2-bar[data-group]") ?? []).some((head) => {
+        const box = head.getBoundingClientRect();
+        return y0 >= box.top - 0.5 && y1 <= box.bottom + 0.5;
+      });
+    };
     const add = (
       element: Element,
       how: string,
@@ -524,7 +533,7 @@ function measureInPage(options: InPage): DomResult {
       // Lines inside a figure (the track of steps, a progress bar) are marks, not dividers; lines inside reading text
       // (the rows of a table in Prose) belong to the text, which keeps its own measure, not to the layout.
       if (element.closest(options.figure) || element.closest(options.prose)) return;
-      if (overPage(element)) return;
+      if (overPage(element) || behindHead(element, y0, y1)) return;
       const clip = clipOf(element);
       const [cx0, cx1, cy0, cy1] = [Math.max(x0, clip.left), Math.min(x1, clip.right), Math.max(y0, clip.top), Math.min(y1, clip.bottom)];
       if (cx1 - cx0 <= 0.25 || cy1 - cy0 <= 0.25) return;
@@ -1118,7 +1127,7 @@ function measureInPage(options: InPage): DomResult {
       }
     // A head row that carries only actions (Valentin 05.12.): a bar in a head with no start, no toolbar in its row and
     // a control in sight at its end takes a row of its own for a "+" and leaves its top left empty. The action belongs
-    // at the end of the title row: the head of the pane whose status row then joins it ("5 Buckets … +").
+    // at the end of the title row: the head of the pane whose status row then joins it ("Synced 09:42 … +").
     // What counts is what the start holds, not that its slot exists: a start whose parts are all switched off leaves the
     // same empty top left (sol review of #5791). A start the layout hides on one width (a workspace's path under a
     // host's phone bar, which names the place there) still holds its place.

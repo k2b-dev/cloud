@@ -4,7 +4,6 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, 
 import { isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../../content/MarkdownView";
 import { Tooltip } from "../../feedback/Tooltip";
-import { createFieldMeta, Field, fieldControlAria } from "../../internal/field";
 import { standAbovePopover } from "../../internal/open-layers";
 import { useLocale } from "../../intl/locale";
 import { useUiMessages } from "../../intl/messages";
@@ -22,46 +21,12 @@ import {
   type Suggestion,
 } from "../completion";
 import { useCompletionMessages } from "../completion-messages";
-import type { ValueFieldProps } from "../field-contract";
-import { resolveMaybeAccessor } from "../field-contract";
 import { computeActiveFormats } from "./active-formats";
 import { handleListContinuation, handleShortcut, handleSmartPaste } from "./behaviors";
 import { isInCodeZone } from "./code-zone";
 import { useMarkdownEditorMessages } from "./editor-messages";
+import { type MarkdownEditorProps, MarkdownFrame, type StartMarkdownEditing } from "./MarkdownFrame";
 import Toolbar from "./Toolbar";
-
-export type MarkdownEditorProps = ValueFieldProps<string> & {
-  onSubmit?: () => void;
-  placeholder?: string;
-  lines?: number;
-  noToolbar?: boolean;
-  spellcheck?: boolean;
-  name?: string;
-  maxLength?: number;
-  textareaRef?: (element: HTMLTextAreaElement) => void;
-  abbreviations?: Record<string, string>;
-  completions?: readonly Completion[];
-  showStats?: boolean;
-  /**
-   * Subtle shows formatted text until focus and writes in the type it reads in. Its parent can limit the height with
-   * --k2b-markdown-height.
-   */
-  variant?: "default" | "paper" | "embedded" | "subtle";
-  /**
-   * The font of the text, its highlighting, and the placeholder together: `mono` (default) for Markdown source,
-   * `sans` for a message composer whose text later shows in the interface font. A subtle editor ignores it.
-   */
-  font?: "mono" | "sans";
-  fill?: boolean;
-  /** Groups save and close at the end of the toolbar. The caller owns navigation and unsaved-change confirmation. */
-  onClose?: () => void;
-  onSave?: () => void;
-  saveDisabled?: boolean;
-  saving?: boolean;
-  /** Shows a successful-save check. The caller clears it after a brief delay or the next edit. */
-  saved?: boolean;
-  toolbarTrailing?: JSX.Element;
-};
 
 type CompletionState = {
   context: QueryContext;
@@ -80,13 +45,14 @@ const sourceOffset = (event: MouseEvent, read: HTMLElement, value: string) => {
   return start + (caret?.offset ?? range?.startOffset ?? 0);
 };
 
-export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
+/** Turns the plain field of the frame into the editor, with the field itself or later in a field that already stands. */
+export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
   const messages = useUiMessages();
   const markdownEditorMessages = useMarkdownEditorMessages();
   const completionMessages = useCompletionMessages();
   const locale = useLocale();
   const formatCount = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const meta = createFieldMeta(props.id);
+  const { meta, value: localValue, setValue: setLocalValue } = frame;
   let textarea: HTMLTextAreaElement | undefined;
   let preview: HTMLDivElement | undefined;
   let dropdown: HTMLDivElement | undefined;
@@ -97,14 +63,16 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
   let renderPendingOverlay: (() => void) | undefined;
   const completionBehavior = createCompletionBehaviorState();
 
+  // First of the effects: with a new field, its elements come after this call.
+  createEffect(() => {
+    textarea = frame.textarea;
+  });
+
   const [textareaSignal, setTextareaSignal] = createSignal<HTMLTextAreaElement | null>(null);
   const [activeFormats, setActiveFormats] = createSignal<Set<string>>(new Set());
-  const [composing, setComposing] = createSignal(false);
-  const [localValue, setLocalValue] = createSignal(resolveMaybeAccessor(props.value) ?? "");
   const [editing, setEditing] = createSignal(false);
   const subtle = () => props.variant === "subtle";
-  const reading = () => subtle() && (!editing() || props.disabled);
-  let editor!: HTMLDivElement;
+  const reading = () => subtle() && (!editing() || Boolean(props.disabled));
   let read: HTMLDivElement | undefined;
   const startEdit = (event: MouseEvent) => {
     if (!textarea || !read || props.disabled) return;
@@ -118,15 +86,16 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
   // Keep the field's height through a pointer click outside. Collapsing on mousedown
   // would move the next field out from under the pointer before it receives the click.
   createEffect(() => {
-    if (!subtle() || !editing()) return;
+    const root = frame.root;
+    if (!root || !subtle() || !editing()) return;
     if (props.disabled) {
       setEditing(false);
       return;
     }
     let pointing = false;
-    let frame: number | undefined;
+    let leaving: number | undefined;
     const leave = () => {
-      if (pointing || editor.contains(document.activeElement)) return;
+      if (pointing || root.contains(document.activeElement)) return;
       const readScroll = textarea?.scrollTop ?? 0;
       setEditing(false);
       if (read) read.scrollTop = readScroll;
@@ -136,24 +105,23 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
     };
     const up = () => {
       pointing = false;
-      frame = requestAnimationFrame(leave);
+      leaving = requestAnimationFrame(leave);
     };
     const blur = (event: FocusEvent) => {
-      if (event.relatedTarget instanceof Node && editor.contains(event.relatedTarget)) return;
+      if (event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) return;
       queueMicrotask(leave);
     };
     // On touch, pointerup precedes the synthetic mousedown which actually moves focus.
     document.addEventListener("mousedown", down, true);
     document.addEventListener("mouseup", up, true);
-    editor.addEventListener("focusout", blur);
+    root.addEventListener("focusout", blur);
     onCleanup(() => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (leaving !== undefined) cancelAnimationFrame(leaving);
       document.removeEventListener("mousedown", down, true);
       document.removeEventListener("mouseup", up, true);
-      editor.removeEventListener("focusout", blur);
+      root.removeEventListener("focusout", blur);
     });
   });
-  const error = () => resolveMaybeAccessor(props.error);
   const [state, setState] = createSignal<CompletionState | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [completionError, setCompletionError] = createSignal<string | null>(null);
@@ -175,20 +143,6 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
     return merged.length > 0 ? merged : undefined;
   });
   const knownLabels = createMemo(() => collectKnownLabels(mergedCompletions()));
-
-  createEffect(() => {
-    const incoming = resolveMaybeAccessor(props.value);
-    if (incoming !== undefined && incoming !== null && incoming !== untrack(localValue)) {
-      setLocalValue(incoming);
-    }
-  });
-
-  createEffect(() => {
-    const target = localValue();
-    if (!composing() && textarea && textarea.value !== target) {
-      textarea.value = target;
-    }
-  });
 
   createEffect(() => {
     if (!preview || reading()) return;
@@ -571,145 +525,115 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
     </>
   );
 
-  return (
-    <Field
-      class={props.class}
-      label={props.label}
-      description={props.description}
-      error={props.error}
-      fill={props.fill}
-      meta={meta}
-      required={props.required}
-      disabled={props.disabled}
-    >
-      <div
-        ref={editor}
-        class="k2b-markdown-editor"
-        role="group"
-        aria-labelledby={props.label ? meta.labelId : undefined}
-        aria-label={!props.label ? props["aria-label"] : undefined}
-        data-disabled={props.disabled ? "true" : undefined}
-        data-invalid={error() ? "true" : undefined}
-        data-variant={props.variant === "default" ? undefined : props.variant}
-        data-reading={reading() ? "" : undefined}
-        data-blank={reading() && !props.placeholder && !localValue().trim() ? "" : undefined}
-        data-font={props.font === "sans" ? "sans" : undefined}
-        data-fill={props.fill ? "true" : undefined}
-        style={{
-          "--k2b-editor-lines": String(props.lines ?? 6),
-        }}
-        onFocusIn={() => {
-          if (subtle() && !props.disabled) setEditing(true);
-        }}
-        onKeyDown={(event) => {
-          if (props.onSave && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-            event.preventDefault();
-            if (!props.disabled && !props.saveDisabled && !props.saving) props.onSave();
+  return {
+    root: {
+      get "data-reading"() {
+        return reading() ? "" : undefined;
+      },
+      get "data-blank"() {
+        return reading() && !props.placeholder && !localValue().trim() ? "" : undefined;
+      },
+      onFocusIn: () => {
+        if (subtle() && !props.disabled) setEditing(true);
+      },
+      onKeyDown: (event) => {
+        if (props.onSave && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+          event.preventDefault();
+          if (!props.disabled && !props.saveDisabled && !props.saving) props.onSave();
+        }
+      },
+    },
+    control: {
+      get placeholder() {
+        return reading() ? props.placeholder : undefined;
+      },
+      get "aria-controls"() {
+        return dropdownOpen() ? listboxId : undefined;
+      },
+      get "aria-activedescendant"() {
+        return dropdownOpen() && state() ? optionId(state()!.selectedIndex) : undefined;
+      },
+      onInput,
+      onKeyDown,
+      onPaste: (event) => {
+        if (textarea && handleSmartPaste(event, textarea)) event.preventDefault();
+      },
+      onScroll: (event) => {
+        if (!preview) return;
+        preview.scrollTop = event.currentTarget.scrollTop;
+        preview.scrollLeft = event.currentTarget.scrollLeft;
+      },
+      onBlur: (event) => {
+        const next = event.relatedTarget as HTMLElement | null;
+        if (next && dropdown?.contains(next)) return;
+        completionBehavior.reset();
+        clearCompletion();
+      },
+    },
+    toolbar: () => (
+      <Show when={!props.noToolbar && !reading()}>
+        <Toolbar
+          textarea={textareaSignal}
+          activeFormats={activeFormats}
+          disabled={props.disabled}
+          trailing={
+            <>
+              {props.toolbarTrailing}
+              {saveControls()}
+              <Show when={props.onClose}>
+                <Tooltip.Trigger
+                  type="button"
+                  class="k2b-markdown-editor__tool"
+                  content={messages().close}
+                  aria-label={messages().close}
+                  tabIndex={props.disabled ? 0 : -1}
+                  onClick={() => props.onClose?.()}
+                >
+                  <i class="ti ti-x" aria-hidden="true" />
+                </Tooltip.Trigger>
+              </Show>
+            </>
           }
-        }}
-      >
-        <Show when={!props.noToolbar && !reading()}>
-          <Toolbar
-            textarea={textareaSignal}
-            activeFormats={activeFormats}
-            disabled={props.disabled}
-            trailing={
-              <>
-                {props.toolbarTrailing}
-                {saveControls()}
-                <Show when={props.onClose}>
-                  <Tooltip.Trigger
-                    type="button"
-                    class="k2b-markdown-editor__tool"
-                    content={messages().close}
-                    aria-label={messages().close}
-                    tabIndex={props.disabled ? 0 : -1}
-                    onClick={() => props.onClose?.()}
-                  >
-                    <i class="ti ti-x" aria-hidden="true" />
-                  </Tooltip.Trigger>
-                </Show>
-              </>
-            }
-          />
-        </Show>
-        <div class="k2b-markdown-editor__surface">
-          <Show when={reading()}>
-            {/* The real textarea remains the only control. Tab, the label and focus() all enter it directly. */}
-            <div
-              ref={read}
-              class="k2b-markdown-editor__read"
-              data-placeholder={props.placeholder}
-              aria-hidden="true"
-              on:click={startEdit}
-              innerHTML={renderSafeMarkdown(localValue(), { allowImages: false, allowTables: false, linkProtocols: [], locale: locale() })}
-            />
-            <Show when={!props.disabled}>
-              <i class="ti ti-pencil k2b-markdown-editor__pencil" aria-hidden="true" />
-            </Show>
-          </Show>
-          <Show when={!localValue() && props.placeholder && !reading()}>
-            <div class="k2b-markdown-editor__placeholder" aria-hidden="true">
-              {props.placeholder}
-            </div>
-          </Show>
-          {/* The text shows through the highlighted layer (the textarea's own glyphs are transparent): the server sends
-              both, so the first picture already shows the text; in the browser the effects above keep them. HTML drops
-              one newline at the start of a textarea's text, so the server sends one before the value. */}
+        />
+      </Show>
+    ),
+    layers: () => (
+      <>
+        <Show when={reading()}>
+          {/* The real textarea remains the only control. Tab, the label and focus() all enter it directly. */}
           <div
-            ref={preview}
-            class="k2b-markdown-editor__preview"
+            ref={read}
+            class="k2b-markdown-editor__read"
+            data-placeholder={props.placeholder}
             aria-hidden="true"
-            innerHTML={
-              isServer && !reading()
-                ? renderWithOverlay(untrack(localValue), (text) => highlight.markdown(text, { knownLabels: untrack(knownLabels) }), {})
-                : undefined
-            }
+            on:click={startEdit}
+            innerHTML={renderSafeMarkdown(localValue(), { allowImages: false, allowTables: false, linkProtocols: [], locale: locale() })}
           />
-          <textarea
-            ref={(element) => {
-              textarea = element;
-              props.textareaRef?.(element);
-            }}
-            id={meta.controlId}
-            name={props.name}
-            class="k2b-markdown-editor__input"
-            placeholder={reading() ? props.placeholder : undefined}
-            onInput={onInput}
-            onChange={(event) => props.onValueCommit?.(event.currentTarget.value)}
-            onKeyDown={onKeyDown}
-            onPaste={(event) => {
-              if (textarea && handleSmartPaste(event, textarea)) {
-                event.preventDefault();
-              }
-            }}
-            onScroll={(event) => {
-              if (preview) {
-                preview.scrollTop = event.currentTarget.scrollTop;
-                preview.scrollLeft = event.currentTarget.scrollLeft;
-              }
-            }}
-            onCompositionStart={() => setComposing(true)}
-            onCompositionEnd={() => setComposing(false)}
-            onBlur={(event) => {
-              const next = event.relatedTarget as HTMLElement | null;
-              if (next && dropdown?.contains(next)) return;
-              completionBehavior.reset();
-              clearCompletion();
-            }}
-            disabled={props.disabled}
-            required={props.required}
-            spellcheck={props.spellcheck ?? true}
-            maxLength={props.maxLength}
-            {...fieldControlAria(meta, props)}
-            aria-haspopup="listbox"
-            aria-autocomplete="list"
-            aria-controls={dropdownOpen() ? listboxId : undefined}
-            aria-activedescendant={dropdownOpen() && state() ? optionId(state()!.selectedIndex) : undefined}
-          >
-            {isServer ? `\n${untrack(localValue)}` : undefined}
-          </textarea>
-        </div>
+          <Show when={!props.disabled}>
+            <i class="ti ti-pencil k2b-markdown-editor__pencil" aria-hidden="true" />
+          </Show>
+        </Show>
+        <Show when={!localValue() && props.placeholder && !reading()}>
+          <div class="k2b-markdown-editor__placeholder" aria-hidden="true">
+            {props.placeholder}
+          </div>
+        </Show>
+        {/* The text shows through the highlighted layer (the textarea's own glyphs are transparent): the server sends
+            both, so the first picture already shows the text; in the browser the effects above keep them. */}
+        <div
+          ref={preview}
+          class="k2b-markdown-editor__preview"
+          aria-hidden="true"
+          innerHTML={
+            isServer && !reading()
+              ? renderWithOverlay(untrack(localValue), (text) => highlight.markdown(text, { knownLabels: untrack(knownLabels) }), {})
+              : undefined
+          }
+        />
+      </>
+    ),
+    after: () => (
+      <>
         <Show when={(props.showStats ?? !subtle()) && !props.disabled && !reading()}>
           <div class="k2b-markdown-editor__stats" aria-hidden="true" data-empty={stats().chars === 0 ? "true" : undefined}>
             <span>{markdownEditorMessages().editorLines({ count: stats().lines, value: formatCount(stats().lines) })}</span>
@@ -773,10 +697,15 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
             </div>
           </div>
         </Show>
-      </div>
-    </Field>
-  );
+      </>
+    ),
+  };
+};
+
+export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
+  return <MarkdownFrame {...props} start={startMarkdownEditing} />;
 }
 
 export type { Completion, SuggestContext, Suggestion } from "../completion";
 export { abbreviations } from "../completion";
+export type { MarkdownEditorProps } from "./MarkdownFrame";

@@ -125,6 +125,7 @@ const MailComposerHistoryBody = (props: {
                       html={message().sanitizedHtml}
                       plainText={message().plainText}
                       attachments={message().attachments}
+                      attachmentsLoaded={message().attachmentsState === "complete"}
                       remoteContent={message().remoteContent}
                       linksDisabled={linksDisabled()}
                       onSelectionChange={() => undefined}
@@ -133,12 +134,14 @@ const MailComposerHistoryBody = (props: {
                 </Show>
                 <Show when={message().attachments.length > 0 && !linksDisabled()}>
                   <Show
-                    when={props.onAttach}
+                    // Only a file that Mail has can be attached; until then the list says what is missing.
+                    when={message().attachmentsState === "complete" && props.onAttach}
                     fallback={
                       <MailMessageAttachments
                         mailboxId={props.mailboxId}
                         messageId={message().id}
                         attachments={message().attachments}
+                        state={message().attachmentsState}
                         canShare={false}
                       />
                     }

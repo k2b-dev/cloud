@@ -22,6 +22,7 @@ import { useSegmented } from "./behavior/segmented";
 import { Button } from "./button";
 import { FieldContext, Input, useField } from "./controls";
 import { Icon } from "./icon";
+import { usePhone } from "./phone";
 import { labelWords, usePickerPanel } from "./picker-panel";
 import { safeProps } from "./safe-props";
 import { tipText } from "./tips";
@@ -45,7 +46,7 @@ export type IconInputProps = {
   options?: readonly { value: string; label: string; icon?: string; keywords?: readonly string[] }[];
 };
 
-/** The least width of a cell in px: the longest name of one word, "Presentation", is 72 px wide and stays whole. */
+/** The least width of a cell in a panel, in px: the longest name of one word, "Presentation", is 72 px wide and stays whole. */
 const CELL = 76;
 
 // Only the glyph needs a bare name. The form and the caller always get the original value.
@@ -59,6 +60,7 @@ export const IconInput = (incoming: IconInputProps) => {
   const iconLocale = useIconLocale();
   const t = useIconMessages();
   const words = useUiMessages();
+  const phone = usePhone();
   const initial = props.value ?? null;
   const [own, setOwn] = createSignal(initial);
   const value = () => (props.onChange ? props.value : own()) || "";
@@ -108,15 +110,20 @@ export const IconInput = (incoming: IconInputProps) => {
   // An explicit filter survives a search and reopening. The initial recommendation is only a starting view.
   const [filter, setFilter] = createSignal<string>();
   const Picker = () => {
-    // As many as the picker has room for, wherever it stands, found once per opening before it is drawn; until then none.
-    const [columns, setColumns] = createSignal(0);
+    // Chosen once per opening, like the popover's presentation. Leave room for labels on a narrow sheet. In a panel, which
+    // has any width, as many as fit: found before the picker is drawn, and until then none.
+    const [columns, setColumns] = createSignal(picker.step() ? 0 : phone() ? 4 : 5);
     const rowStyle = () => ({ "grid-template-columns": `repeat(${columns()}, minmax(0, 1fr))` });
-    const width = new ResizeObserver(([head]) => {
-      if (!head?.contentRect.width) return;
-      width.disconnect();
-      setColumns(Math.max(1, Math.floor(head.contentRect.width / CELL)));
-    });
-    onCleanup(() => width.disconnect());
+    const fit = (head: HTMLElement) => {
+      if (!picker.step()) return;
+      const width = new ResizeObserver(([entry]) => {
+        if (!entry?.contentRect.width) return;
+        width.disconnect();
+        setColumns(Math.max(1, Math.floor(entry.contentRect.width / CELL)));
+      });
+      width.observe(head);
+      onCleanup(() => width.disconnect());
+    };
     const [query, setQuery] = createSignal("");
     const group = () => filter() ?? (query().trim() ? "all" : "recommended");
     const groups = useSegmented(() => ({
@@ -203,10 +210,10 @@ export const IconInput = (incoming: IconInputProps) => {
     };
     return (
       <>
-        <Show when={picker.place() === "beside"}>
+        <Show when={!picker.step()}>
           <picker.Title class="k2-pop-title k2-hidden-text">{t().pickIcon}</picker.Title>
         </Show>
-        <div class="k2-icons-head" ref={(element) => width.observe(element)}>
+        <div class="k2-icons-head" ref={fit}>
           <Input
             ref={(element) => {
               search = element;
@@ -231,8 +238,8 @@ export const IconInput = (incoming: IconInputProps) => {
               }
             }}
           />
-          {/* in a panel the way back closes it, under its field its button */}
-          <Show when={picker.place() === "beside"}>
+          {/* in a panel the way back closes it */}
+          <Show when={!picker.step()}>
             <picker.Close class="k2-btn" data-variant="ghost" data-icon-only="" aria-label={words().close} data-k2-tip={tipText()}>
               <Icon name="x" />
             </picker.Close>
@@ -347,7 +354,7 @@ export const IconInput = (incoming: IconInputProps) => {
         onKeyDown={(event: KeyboardEvent) => {
           if (isComposingKey(event) || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
           event.preventDefault();
-          if (!picker.open()) trigger?.click();
+          trigger?.click();
         }}
       >
         <Icon name={symbol()} />
@@ -381,7 +388,6 @@ export const IconInput = (incoming: IconInputProps) => {
         onFocus={() => trigger?.focus()}
       />
       <picker.Panel />
-      <picker.Below />
     </>
   );
 };

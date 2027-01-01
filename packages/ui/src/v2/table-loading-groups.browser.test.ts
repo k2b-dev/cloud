@@ -77,7 +77,7 @@ for (const width of [1440, 390])
           expect(loaded.groups).toHaveLength(plain ? 0 : 2);
           for (const group of loaded.groups) {
             expect(group.height).toBe(36);
-            expect(group.line).toBe("rgba(0, 0, 0, 0)");
+            expect(group.line).toBe("rgb(232, 234, 237)");
           }
           expect(loading.groups).toEqual(loaded.groups);
           expect(loading.height).toBe(loaded.height);

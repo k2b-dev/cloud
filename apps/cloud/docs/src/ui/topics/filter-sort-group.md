@@ -8,13 +8,13 @@ Search, filters, order and grouping share one query. A link, reload or history s
 
 ## A table people filter
 
-The two starting filters match three of 34 orders. Remove both to see the full list, search for “Winter”, or select several rows to calculate their sum. Switch to Three columns and hide the active sort column to see how to bring it back. Pending adds work above the table: press a tile to filter by it, and press it again to clear the filter.
+The two starting filters match three of 34 orders. Remove both to see the full list, search for “Winter”, or select several rows to calculate their sum. Switch to Three columns and hide the active sort column to see how to bring it back. Pending adds work above the search: press a tile to filter by it, and press it again to clear the filter.
 
 <Example recipe="filtered-table" height="520" default="Filtered" />
 
 ## Invoices in a period
 
-Choose a preset and watch the total when you press Apply. In Column, try
+Choose a preset and watch the rows when you press Apply. In Column, try
 opening the filter beside the date heading, then edit the same period in
 the filter bar. Report uses a custom button and limits the span to 92 days.
 
@@ -63,6 +63,32 @@ A standalone filter bar directly above a table shares the line below its column 
 - The state belongs in the address, shared by a link.
 - Sort and grouping are choices people make.
 - Keep the controls quiet and place a count on the tab for the current view.
+
+#### The search above its table
+
+Above a table or a list, a page shows its tabs, then what needs attention, then the search with its filters, then the rows:
+
+```tsx
+<Pane
+  head={<Bar start={<Tabs label="Views" items={views} />} />}
+  above={<Pending label="Waiting work" items={waiting()} />}
+  status={<FilterBar statements="below" search={search} query={orderQuery} state={state()} onChange={change} />}
+>
+  <Table label="Orders" rows={rows()} columns={columns} />
+</Pane>
+```
+
+One exception: a filter or a search that also changes the figures or the chart above the list, such as a period, stands above them. Leave it in `status`, and put the figures at the start of the content instead of in `above`.
+
+`Pane` decides what stays in view. You set nothing for it:
+
+- **Nothing set.** The tiles, the notices and the empty search scroll away with the rows. The column headings stay.
+- **A word or a filter.** The search and the filters stay in view above the headings. A word leads to the first row, and a filter keeps the place: no row moves when a filter is set or removed further down in the list.
+- **In use.** The search also stays while it has the focus, or while a menu or the sheet of its filters is open. Later it leaves with the next scroll. Press `/` to reach it from anywhere in the list.
+- **A preset.** The filters in `base` count as empty until the person changes them. Order and grouping never count, because they leave no row out.
+- **Late tiles.** Tiles that arrive, change or leave never move the search while somebody uses it.
+
+This holds for a `FilterBar` with a `search` in the `status` of a pane. A bar without a search, and a search in a head, stay with the head.
 
 ### Search field
 
@@ -117,11 +143,12 @@ Use a `FilterBar` when people narrow a list by several fields. It shows every ac
 - Give it the `query` from [`defineListQuery`](/en/ui/v2/filter-sort-group#definelistquery) and the current `state`. Load the rows in `onChange`.
 - When the rows come from the server, set `history="manual"`, here and on `ListOrder`. Your code then writes the address once the new rows are there, and handles Back and Forward.
 
-**Three layouts**
+**Four layouts**
 
 - By default the bar shows the filters, then “+ Filter”.
 - With `search` and `statements="below"`, the search field and the filter button share one line. Active filters get a line of their own below it.
 - With `search` and `fields`, the named fields are always visible as buttons. Use either `fields` or `statements="below"`.
+- With `statements="only"`, the bar shows only the filters that are set, “Reset” and the number of results. Use it when the page offers its filters elsewhere, such as in the [`headControls` of a `TimeCalendar`](/en/ui/v2/content/time-calendar).
 
 #### Details
 
@@ -151,14 +178,14 @@ Use a `FilterBar` when people narrow a list by several fields. It shows every ac
 
 - **History.** Without `history`, each change replaces the current entry in the browser history. `"push"` adds one, so Back undoes the last filter.
 - **Narrow panes.** Below 768 px of its own width, the bar shows a filter button that opens everything in one place, including the order and the grouping. `end` is not shown there. Pass choices such as the layout or the period as `display`, so they appear there as well.
-- **Number of results.** `results` is a finished text such as “12 orders”, also for zero. If the number is already on a tab or in a [`StatusRow`](/en/ui/v2/lists-and-tables/status-row), use `sheetResults` instead. Set `resultsState` while rows load or after an error, so no old number is shown. With `statements="below"` the bar shows no number outside the sheet behind the filter button, so this state is not visible in the bar either. Let the list show that new rows are loading, with `loading` on its [`Table`](/en/ui/v2/lists-and-tables/table) and on its [`StatusRow`](/en/ui/v2/lists-and-tables/status-row).
+- **Number of results.** `results` is a finished text such as “12 orders”, also for zero. If the number is already [on a tab or in the sidebar](/en/ui/v2/rules#numbers), use `sheetResults` instead. Set `resultsState` while rows load or after an error, so no old number is shown. With `statements="below"` the bar shows no number outside the sheet behind the filter button, so this state is not visible in the bar either. Let the list show that new rows are loading, with `loading` on its [`Table`](/en/ui/v2/lists-and-tables/table) and on its [`StatusRow`](/en/ui/v2/lists-and-tables/status-row).
 - **Quick filter.** `quick` is for one filter that matters now, such as a pressable [`Chip`](/en/ui/v2/identity/chip) “2 failed”. With `search` and `statements="below"` it is in sight at every width. In every other layout it can be hidden, depending on the width of the window, so use this one when it must stay in sight on a phone. Where it stands:
   - With `search` and `statements="below"`, in the search line. Below 768 px of the bar's own width it follows the filter button. There the search field gets shorter first, then the words of the quick filter are cut with “…”. Screen readers still hear them in full.
   - With `search` alone or with `fields`, after the search field. On a wide window, active filters stand in a row below it.
   - Without `search`, at the start of the bar's end.
   - In a toolbar, in front of the other controls.
 - **Order.** Sort a table by its column headings with `tableOrder`. For tiles or a list, put a [`ListOrder`](/en/ui/v2/filter-sort-group/list-order) into `end`.
-- **With a summary.** Put a `StatusRow` and the bar into the same `status`. The summary stands above the search.
+- **Only what is set.** Put a bar with `statements="only"` into a row of your own that wraps (`display: flex; flex-wrap: wrap`), and show the row while a filter is set. Keep it while `onOpenChange` says that an editor is open, so the last filter can still be changed. The bar does not tell screen readers how many results there are, because the row comes and goes. Do that with [`announce`](/en/ui/v2/dialogs-and-overlays/toast). Pass `results=""` while the number is not known, so nothing in the row moves. In the menu that offers the filters, `choiceWords(field, values, locale)` names the chosen values in the words of the bar, such as “Open, Paid or 3 more”.
 - **In a toolbar of your own.** `variant="toolbar"` leaves out the frame and the padding. It has no search. Add `compact` when the toolbar stands in a narrow column on a wide screen.
 
 <Props of="FilterBar" />

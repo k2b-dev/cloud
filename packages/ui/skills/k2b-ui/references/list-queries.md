@@ -25,16 +25,59 @@ with shared selection and group links, see `recipes/article-table.tsx`.
 ## Search above a list or table
 
 Put `FilterBar` in `Pane status`. Use `search` and `statements="below"`.
-Give search its own row below tabs. Keep the field prominent on phones.
+The search stands directly above its table. Keep this order in every pane:
+
+| Order | Content | Where |
+| --- | --- | --- |
+| 1 | tabs and actions | `Pane head` |
+| 2 | `Pending`, a `Notice` | `Pane above` |
+| 3 | search and filters | `Pane status` |
+| 4 | the table or list | `children` |
+
+```tsx
+<Pane
+  head={<Bar start={<Tabs label="Views" items={views} />} />}
+  above={<Pending label="Upcoming work" items={pending()} />}
+  status={<FilterBar statements="below" search={search} query={query} state={state()} onChange={change} />}
+>
+  <Table label="Orders" rows={rows()} columns={columns} />
+</Pane>
+```
+
+One exception: a filter or a search that also changes the figures or the chart
+above the list, such as a period, stands above them, in the same `status`, with
+the figures at the start of `children`.
+
+`Pane` does the scrolling, so set nothing for it:
+
+- Rows 2 and 3 scroll away with the list while the search is empty. The column
+  headings stay in view.
+- A word or a filter keeps the search in view, above the headings. So does the
+  focus in the search, or an open menu or sheet of its filters. No row moves
+  when this begins or ends. Later the search leaves with the next scroll.
+- A word leads to the first row, a filter keeps the place.
+- The preset in `base` counts as empty until a person changes it. Clearing it
+  counts as a filter. Sort and group never count, because they leave no row out.
+- Late or changing content in `above` never moves the search while somebody
+  uses it, and never moves the rows somebody reads.
+
+Put a failure that replaces the list in `children`. `FilterBar` without
+`search` stays with the head. So does `HeadSearch`.
+
+Keep the search field prominent on phones.
 See [spacing](look.md#6-two-line-weights). While inactive show only a named
 funnel icon. Omit plus signs, button text and empty filter rows. The first active condition
 opens a row of removable statements and Reset. Only that row wraps.
 Clearing the last condition removes it.
+A calendar offers its filters in `TimeCalendar headControls` instead. There
+`FilterBar statements="only"` shows what is set, in a row above the calendar.
+`choiceWords(field, values, locale)` gives the menu the same shortened words.
 
-Show the count on the active tab when present. Otherwise use `results`
-or a short count in `quick`. Show it once. Omit unknown counts.
-Pass `sheetResults` when another part already gives the count. Include
-zero. Use `resultsState` to suppress stale numbers during loading or failure.
+Show the count on the active tab or the [sidebar entry](rules.md#numbers-above-a-list).
+Where neither has it, use `results` or a short count in `quick`.
+Show it once. Omit unknown counts. Pass `sheetResults` when another part
+already gives the count. Include zero. Use `resultsState` to suppress stale
+numbers during loading or failure.
 For no matches follow [screen states](rules.md#before-building-a-screen).
 
 The available bar width determines the layout from first paint. At 768 px

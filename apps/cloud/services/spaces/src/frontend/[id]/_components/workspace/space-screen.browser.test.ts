@@ -30,9 +30,11 @@ describe("a Space on v2", () => {
           const scroll = state.closest(".k2-scroll")!.getBoundingClientRect();
           const icon = state.querySelector(".k2-ill")!.getBoundingClientRect();
           const text = state.querySelector(".k2-state-text")!.getBoundingClientRect();
+          // the pane below its search
+          const top = state.closest(".k2-scroll")!.querySelector(":scope > .k2-filters")!.getBoundingClientRect().bottom;
           return {
             x: (icon.left + icon.right - scroll.left - scroll.right) / 2,
-            y: (icon.top + text.bottom - scroll.top - scroll.bottom) / 2,
+            y: (icon.top + text.bottom - top - scroll.bottom) / 2,
             line: getComputedStyle(button).textDecorationLine,
             motif: state.querySelector<SVGElement>(".k2-ill")!.dataset.name,
             words: state.textContent,
@@ -297,7 +299,7 @@ describe("a Space on v2", () => {
       try {
         const main = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first();
         const bar = main.locator(':scope > [data-slot="head"] > [data-k2-part="Bar"]');
-        const status = main.locator(':scope > [data-slot="status"]');
+        const status = main.locator(":scope > .k2-scroll > .k2-filters");
         await settled(tab);
         const box = await main.boundingBox();
         const views = await bar.locator('[data-k2-part="Tabs"]').boundingBox();
@@ -325,7 +327,7 @@ describe("a Space on v2", () => {
     test(`1440 ${address}: the grouping shows its words, ${words}`, async () => {
       const { context, tab, errors } = await open(wide, `/app/spaces/Space1?${address}`);
       try {
-        const filters = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="status"]');
+        const filters = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(":scope > .k2-scroll > .k2-filters");
         // the group menu shows its words (its name may say what it chooses)
         const button = filters.getByRole("button").filter({ hasText: new RegExp(`^\\s*${words}\\s*$`) });
         await button.waitFor();
@@ -343,7 +345,7 @@ describe("a Space on v2", () => {
   test("1440 view=list: the grouping is a quiet word beside the order, and choosing Status writes groupBy=column", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list");
     try {
-      const filters = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="status"]');
+      const filters = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(":scope > .k2-scroll > .k2-filters");
       const group = filters.getByRole("button").filter({ hasText: /^\s*By day\s*$/ });
       await group.waitFor();
       expect(await group.getAttribute("data-variant")).toBe("text");
@@ -526,11 +528,11 @@ describe("a Space on v2", () => {
         expect(await problem.textContent()).toContain("Service unavailable");
         expect(await problem.getByRole("button", { name: "Retry" }).count()).toBe(1);
         expect(await rows.count()).toBe(0);
-        // One statement of the problem, directly under the pane's filter row, not a second block above the rows.
+        // One statement of the problem, directly above the pane's filter row, not a second block above the rows.
         expect(await pane.locator('[data-k2-part="Failed"]').count()).toBe(0);
         const bar = await pane.locator('[data-k2-part="FilterBar"]').first().boundingBox();
         const box = await problem.boundingBox();
-        expect(bar && box && box.y >= bar.y + bar.height - 1 && box.y - (bar.y + bar.height) < 32).toBe(true);
+        expect(bar && box && box.y + box.height <= bar.y + 1 && bar.y - (box.y + box.height) < 32).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -1138,7 +1140,7 @@ describe("a Space on v2", () => {
       const head = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="head"]');
       await head.locator('[data-k2-part="Tabs"]').waitFor();
       expect(await head.locator('.k2-fbar input[type="search"]').count()).toBe(0);
-      expect(await tab.locator('[data-slot="status"] .k2-fbar input[type="search"]').count()).toBe(1);
+      expect(await tab.locator('.k2-filters .k2-fbar input[type="search"]').count()).toBe(1);
       expect(await head.locator('[aria-label="New task"]').count()).toBe(0);
       expect(await head.getByText("New task").count()).toBe(0);
       await head.getByRole("button", { name: "Space menu" }).click();
@@ -1319,31 +1321,36 @@ describe("a Space on v2", () => {
       }, 60_000);
 });
 
-// The month's grid is hidden on the phone and stands months away, so its own "shown day" says nothing about the day the
-// person tapped. The week has the same hidden grid.
+// "New event" in the list of a day and the page's own key create in the calendar's small window, at the day the person
+// tapped last.
 for (const calendarView of ["month", "week"])
   test(`390 ${calendarView}: New event starts on the day chosen in the phone's calendar, also after another one`, async () => {
     const { tab, context, errors } = await open(phone, `/app/spaces/Space1?view=calendar&cv=${calendarView}&cd=2026-10-15`);
     try {
       for (const [day, start] of [
-        ["2026-10-13", "10/13/2026"],
-        ["2026-10-16", "10/16/2026"],
+        ["2026-10-13", "October 13"],
+        ["2026-10-16", "October 16"],
       ] as const) {
-        await tab.locator(`.sp-cal-phone .sp-cal-pd[href*="cd=${day}"]`).tap();
+        await tab
+          .locator(`.k2-tcal-area [data-day="${day}"]`)
+          .filter({ visible: true })
+          .first()
+          .tap({ position: { x: 12, y: 8 } });
         await tab.waitForURL(new RegExp(`cd=${day}`));
-        await tab.getByRole("link", { name: "New event" }).tap();
-        const dialog = tab.getByRole("dialog");
-        await dialog.waitFor();
+        // the button in the list of the day is the only one on the page
+        expect(await tab.locator(".k2-fab").filter({ visible: true }).count()).toBe(0);
+        await tab.getByRole("button", { name: "New event" }).tap();
+        const window = tab.locator('.k2-tcal-window[data-kind="new"]');
+        await window.getByText(start).waitFor();
         await shoot(tab, `new-event-390-${calendarView}-${day}.png`);
-        expect(await dialog.getByRole("group", { name: "Start" }).getByRole("textbox").first().inputValue()).toBe(start);
-        await dialog.getByRole("button", { name: "Cancel" }).tap();
-        await dialog.waitFor({ state: "detached" });
+        await tab.keyboard.press("Escape");
+        await window.waitFor({ state: "detached" });
         // the command for a task with a due date asks the same day
         await tab.keyboard.press("Shift+N");
-        await dialog.waitFor();
-        expect(await dialog.getByRole("group", { name: "Due" }).getByRole("textbox").first().inputValue()).toBe(start);
-        await dialog.getByRole("button", { name: "Cancel" }).tap();
-        await dialog.waitFor({ state: "detached" });
+        await window.getByText(start).waitFor();
+        expect(await window.getByRole("radio", { name: "Task" }).getAttribute("aria-checked")).toBe("true");
+        await tab.keyboard.press("Escape");
+        await window.waitFor({ state: "detached" });
       }
       expect(errors).toEqual([]);
     } finally {

@@ -2,6 +2,7 @@ import { decimalFormat, decimalFromScaled } from "@k2b/stdlib";
 import type { Accessor } from "solid-js";
 import { formatDateInput } from "../inputs/date-input";
 import { isCalendarDay } from "../inputs/date-picker";
+import type { TableColumn } from "./cell-actions";
 import type { Column } from "./content";
 import { type TableEditor, validTableNumber } from "./table-draft";
 
@@ -9,8 +10,8 @@ export type Field<T> = Column<T> & { id: string; editor: TableEditor<T> };
 export type Cell = { rowId: string; columnId: string };
 export type Editing<T> = {
   keyed: Accessor<boolean>;
-  columns: Accessor<readonly Column<T>[]>;
-  schema: Accessor<readonly Column<T>[]>;
+  columns: Accessor<readonly TableColumn<T>[]>;
+  schema: Accessor<readonly TableColumn<T>[]>;
   row: (id: string) => T | undefined;
   readOnlyReason: (row: T) => string | undefined;
   rowIds: () => string[];
@@ -19,7 +20,7 @@ export type Editing<T> = {
   reveal: (id: string, phone: boolean) => void;
 };
 
-export const hasEditor = <T>(column: Column<T>): column is Field<T> => "editor" in column && !!column.editor;
+export const hasEditor = <T>(column: TableColumn<T>): column is Field<T> => "editor" in column && !!column.editor;
 export const dateText = (value: string, locale: string) => (isCalendarDay(value) ? formatDateInput(value, locale) : value);
 
 export function described<T>(field: TableEditor<T>, row: T, locale: string, words: { empty: string; invalidStoredNumber: string }) {

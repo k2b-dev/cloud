@@ -14,7 +14,7 @@ import type {
   SpaceWormhole,
 } from "@/contracts";
 import type { EventInvitationContext } from "@/integration";
-import { defaultCalendarFilter, drawnCalendarView, parseCalendarRoute } from "../calendar/filter";
+import { type CalendarFilter, parseCalendarRoute } from "../calendar/filter";
 import { calendarWindow } from "../calendar/range";
 import type { KanbanBucketInitial } from "../kanban/types";
 import type { SpaceScreenProps } from "./SpaceScreen";
@@ -34,6 +34,28 @@ const tags: SpaceTag[] = [
   { id: "Tag001", spaceId: "Space1", name: "Warehouse", color: "#f59e0b" },
   { id: "Tag002", spaceId: "Space1", name: "Purchasing", color: "#8b5cf6" },
   { id: "Tag003", spaceId: "Space1", name: "Routes", color: "#0ea5e9" },
+];
+/** For an address with `many`: more tags and statuses than a line holds, the last two of each with long names. */
+const manyTags: SpaceTag[] = [
+  ...tags,
+  ...[
+    "Customer visit",
+    "Maintenance",
+    "Safety",
+    "Accounting",
+    "Training",
+    "Deliveries that need a signature from the customer",
+    "Returns that wait for an answer from the supplier",
+  ].map((name, index) => ({ id: `Tag${String(index + 4).padStart(3, "0")}`, spaceId: "Space1", name, color: "#64748b" })),
+];
+const manyColumns: SpaceColumn[] = [
+  ...columns,
+  ...[
+    "Ordered",
+    "On the way",
+    "Waits for a second offer from another supplier",
+    "Returned because something in the delivery was missing",
+  ].map((name, index) => ({ id: `Col00${index + 5}`, spaceId: "Space1", name, color: null, rank: String(index + 5), isDone: false })),
 ];
 const robin = { id: SPACE_USER, kind: "user" as const, displayName: "Robin Example", avatarHash: null };
 const kim = { id: "22222222-2222-4222-8222-222222222222", kind: "user" as const, displayName: "Kim Example", avatarHash: null };
@@ -298,6 +320,13 @@ const calendarItemOf = (space: Pick<SpaceDetail, "id" | "name" | "color">, sourc
   activeBlockerCount: source.activeBlockerCount,
 });
 
+/** What the server leaves of the entries under a filter of the calendar; whose they are is not told apart here. */
+export const keptByCalendarFilter = (entry: CalendarItem, { type, priorities, columnIds, tagIds }: CalendarFilter): boolean =>
+  (type === "all" || (type === "event") === (entry.startsAt !== null)) &&
+  (priorities.length === 0 || (entry.priority !== null && priorities.includes(entry.priority))) &&
+  (columnIds.length === 0 || columnIds.includes(entry.columnId)) &&
+  (tagIds.length === 0 || (entry.tags ?? []).some((tag) => tagIds.includes(tag.id)));
+
 /** What `GET …/items/:id/invitation-context` answers: verified senders, earlier attendees and the last draft. */
 export const invitationContext = (state: SpaceFixtureState = "usual"): EventInvitationContext => {
   const worst = state === "worst";
@@ -490,8 +519,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     state === "worst" ? worstCalendar : state === "usual" ? [...usualItems, ...usualCalendar] : items.filter((entry) => entry.startsAt);
   const open = (state === "huge" ? hugeItems : [...items, ...calendarSource]).find((entry) => entry.id === url.searchParams.get("item"));
   const calendarRoute = parseCalendarRoute(url, SPACE_DATES);
-  const drawnView = drawnCalendarView(calendarRoute.view);
-  const calendarView = drawnView === "year" ? "month" : drawnView;
+  const calendarView = calendarRoute.view === "year" ? "month" : calendarRoute.view;
   const calendarRange = calendarWindow(calendarView, new Date(calendarRoute.date), SPACE_DATES);
   const space: SpaceDetail = {
     id: "Space1",
@@ -501,9 +529,9 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     icalToken: "calendar-token",
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
-    columns,
+    columns: url.searchParams.has("many") ? manyColumns : columns,
     virtualColumns: [],
-    tags,
+    tags: url.searchParams.has("many") ? manyTags : tags,
     templates: url.searchParams.has("templates") ? fixtureTemplates : [],
   };
   const okState: Extract<SpacesWorkspaceState, { kind: "ok" }> = {
@@ -520,15 +548,23 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     icalBaseUrl: "https://cloud.example.test",
     // The live cursor the page was rendered at, as the server sends it: a page without one refreshes when it starts.
     eventCursor: "7-1",
+    snapshotAt: SPACE_NOW,
     snapshotDay: "2026-10-15",
     itemsResult: { ...result(items, state === "huge" ? hugeItems.length : items.length), page },
     kanbanBuckets: buckets(items),
     calendarView,
     calendarDate: calendarRoute.date,
-    calendarFilter: defaultCalendarFilter,
+    calendarFilter: calendarRoute.filter,
     calendarRange,
-    calendarItems: calendarSource.filter((entry) => entry.startsAt ?? entry.deadline).map((entry) => calendarItemOf(space, entry)),
+    calendarItems: calendarSource
+      .filter((entry) => entry.startsAt ?? entry.deadline)
+      .map((entry) => calendarItemOf(space, entry))
+      .filter((entry) => keptByCalendarFilter(entry, calendarRoute.filter)),
     calendarTray: null,
+    // `?overdue=3` for a Space with so many overdue tasks; a calendar of events alone counts none.
+    ...(url.searchParams.has("overdue") && calendarRoute.filter.type !== "event"
+      ? { calendarOverdue: { total: Number(url.searchParams.get("overdue")), firstTitle: "Ask the film supplier for a quote" } }
+      : {}),
     selectedItemDetail: open
       ? {
           ...itemDetail({

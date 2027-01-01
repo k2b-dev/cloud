@@ -56,7 +56,7 @@ Keep the camera and its controls in place when a scan fails. Pass a short correc
 
 ## A settings page
 
-Sign-in of an administration: the state first as key numbers with colour, symbol and word, then the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
+Sign-in of an administration: the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
 
 <Example recipe="settings-page" height="720" default="Changed" />
 
@@ -506,13 +506,7 @@ The value is always a code such as `#2563eb`.
 
 **Typing.** The code field takes any CSS colour, such as `teal` or `rgb(0 128 128)`, and turns it into a code on Enter or on leaving the field.
 
-**Where the picker opens.** It finds its own place, and you set nothing for it. The nearest window around the field decides:
-
-- **On a page** it opens in a panel at the field.
-- **In a `Popover`**, or its sheet on the phone, it takes the place of the content. An arrow leads back.
-- **In a `Dialog`**, a settings dialog or any other window it unfolds under the field. A `Dialog` with `stage` counts as a page while it is not a sheet on the phone.
-
-Escape first leads back or folds the picker, and only the next one closes the window. A `Popover` keeps its content while the picker shows, so nothing people typed is lost.
+**Where the picker opens.** It finds its own place, and you set nothing for it. It opens in a panel at the field. In a `Popover`, or its sheet on the phone, it takes the place of the content instead. An arrow or Escape leads back, and only the next Escape closes the `Popover`. The content waits meanwhile, so nothing people typed is lost.
 
 <Props of="ColorInput" />
 
@@ -527,9 +521,8 @@ The value is a full class such as `ti ti-book`, but `Icon` and most other compon
 - **Own icons.** An option has a `value`, a `label` and an `icon`. You get back exactly its `value`, so it can be a word of your app such as `meeting`. The groups disappear.
 - **No icon.** People can clear the choice, and `onChange` then gets `null`. Set `clearable={false}` when there must always be one.
 - **Search.** The names follow the language of the page. English words find an icon in every language.
-- **Phone.** On a page the catalogue opens as a sheet from the bottom.
-- **In a panel or a dialog** no second window opens: the catalogue shows inside it, as the picker of a [`ColorInput`](/en/ui/v2/forms-and-input/color-input) does.
-- **Width.** The icons stand in as many columns as fit, so their names stay readable in half of a `Field.Row` or a narrow panel too.
+- **Phone.** The catalogue opens as a sheet from the bottom.
+- **In a `Popover`** no second window opens. The catalogue takes the place of the content, as the picker of a [`ColorInput`](/en/ui/v2/forms-and-input/color-input) does, with as many columns as fit.
 
 <Props of="IconInput" />
 

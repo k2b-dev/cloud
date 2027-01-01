@@ -107,8 +107,7 @@ existing screen. A draft can start from the nearest [recipe](recipes.md).
   and children) `data-v2="Nav.Item"`; an optional `"Nav.Label"` wraps its
   name. A short hint uses `Nav.Hint`. Supply navigation through `Nav`
   items. `Nav.Item`, `Nav.Count` and `Nav.Hint` are measurement roles.
-  The shooter warns on visible `Nav.Count` and repeated names, even
-  when a duplicate is hidden.
+  The shooter warns on repeated names, even when a duplicate is hidden.
   Mark an amount chip `data-v2="Chip amount=in"` or `"Chip amount=out"`:
   inside a `tr` or `data-v2="Row"` in a `table` / `data-v2="Table"` it
   warns; table amounts default to plain tabular numbers. An app with an
@@ -116,7 +115,8 @@ existing screen. A draft can start from the nearest [recipe](recipes.md).
   type and weight, never larger. Silence this warning only for that exception with
   `data-v2="Chip amount=out direction-language"` (also `in`) on the chip,
   or `data-v2="Table direction-language"` on its enclosing table. The
-  mockup sets `--k2-amount-in` / `--k2-amount-out` and draws out as a mark;
+  mockup sets `--k2-amount-in` / `--k2-amount-out` and draws out as a mark (in a
+  table, both directions as a bare arrow and figure);
   a port uses `Chip amount variant="mark"` and sets no token: the host
   sets them on its v2 scope (look rule 4). The
   opt-in records approval; it does not grant

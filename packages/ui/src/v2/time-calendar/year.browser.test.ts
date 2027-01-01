@@ -513,9 +513,11 @@ test("rolling to a year that is ready and data that arrive again draw nothing", 
       });
     };
     expect(await page.locator(".k2-tcal-year-page").evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.year))).toEqual([
+      "2025",
       "2026",
       "2027",
       "2028",
+      "2029",
     ]);
     await hoverInPlace(day(page, "2027-06-15"));
     const rolled = await work(async () => {
@@ -526,6 +528,12 @@ test("rolling to a year that is ready and data that arrive again draw nothing", 
     expect(rolled.years.filter((year) => year === "2028" || year === "2027")).toEqual([]);
     expect(rolled.changed).toEqual([]);
     await rested(page);
+    // Each stands alone in its place, and its months are there from the start: the browser styles everything beside
+    // what comes or goes again.
+    const beside = await page
+      .locator(".k2-tcal-year-page")
+      .evaluateAll((all) => all.map((one) => [one.parentElement!.childElementCount - 1, one.childElementCount]));
+    expect(beside).toEqual(beside.map(() => [0, 12]));
     const again = await work(async () => {
       await page.evaluate((events) => window.calendarPage.setEvents(events), manyEvents(600));
       await page.waitForTimeout(100);
@@ -785,3 +793,28 @@ test("a year that gets another size on its way to another one still shows the ch
     expect(await stands(page)).toEqual({ chosen: "2028-08-31", focus: "2028-08-31", shows: true });
   });
 }, 20_000);
+
+test("free years that were rolled by a single px at last stay where they are when the calendar gets another height", async () => {
+  await pages.open(scene(), { width: 700, height: 420 }, async (page) => {
+    const top = () => page.locator(".k2-tcal-year").evaluate((root) => root.scrollTop);
+    const setHeight = (height: string) =>
+      page.evaluate((value) => {
+        document.querySelector<HTMLElement>("#root")!.style.height = value;
+      }, height);
+    await hoverInPlace(day(page, "2027-03-10"));
+    // The browser may end a longer way with a single px as well. So each roll is looked at, and not only the short ones.
+    for (const by of [40, 1, -40, -1]) {
+      const before = await top();
+      await page.mouse.wheel(0, by);
+      await rested(page);
+      const at = await top();
+      expect(at - before).toBe(by);
+      // A line comes above the calendar and goes again.
+      for (const height of ["calc(100% - 44px)", ""]) {
+        await setHeight(height);
+        await rested(page);
+        expect({ by, height, top: await top() }).toEqual({ by, height, top: at });
+      }
+    }
+  });
+}, 30_000);

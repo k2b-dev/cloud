@@ -95,6 +95,14 @@ const holdAnswers = async (page: Page) => {
 
 const row = (page: Page, chat: Chat) => page.locator(`a[href$="/chat/c/${chat.id}"]`).first();
 const feed = (page: Page) => page.locator(".chat-conversation .k2b-virtual-feed__viewport");
+/**
+ * Settled, with the pointer off every row: a click leaves it where it was, and a row that then comes to stand under it
+ * would start its hover color while the page settles.
+ */
+const settledAway = async (page: Page) => {
+  await page.mouse.move(0, 0);
+  await settled(page);
+};
 const composer = (page: Page) => page.locator('.chat-conversation__composer textarea:not([aria-hidden="true"])');
 const shown = (page: Page, chat: Chat) => page.locator(`.k2b-virtual-feed__item[data-key^="${chat.id}"]`).last().waitFor();
 const open = async (page: Page, chat: Chat) => {
@@ -151,12 +159,12 @@ test("back to a chat shows its last messages in the first frame, and the answer 
   expect(frames[0]!.length).toBeGreaterThan(5);
   for (const keys of frames) expect(keys.every((key) => key.startsWith(a.id))).toBe(true);
   // The rows stand where they stood, and the head names the chat; the address follows with the answer.
-  await settled(page);
+  await settledAway(page);
   expect(await places(page)).toEqual(before);
   expect(new URL(page.url()).pathname).toBe(`/app/chat/c/${b.id}`);
   await answers.answer(a.id);
   await page.waitForURL(`**/c/${a.id}`);
-  await settled(page);
+  await settledAway(page);
   expect(await places(page)).toEqual(before);
   await answers.release();
   // Written while the chat was closed: it comes with the answer, under the line for new messages.
@@ -214,6 +222,142 @@ test("nothing counts as read or new before the answer", async () => {
   await answers.answer(a.id);
   await feed(page).locator(".k2b-virtual-feed__marker").waitFor();
   await answers.release();
+  await close();
+}, 60_000);
+
+/** The chats in the order in which the list shows them. */
+const listed = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].flatMap((link) => /\/chat\/c\/([^/?]+)$/.exec(link.href)?.[1] ?? []),
+  );
+/** A press of the mouse or of a finger in its two halves. Only Chromium lets a test hold a finger down. */
+const presser = async (page: Page, by: "mouse" | "finger") => {
+  if (by === "mouse")
+    return {
+      down: async (x: number, y: number) => {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+      },
+      up: () => page.mouse.up(),
+    };
+  const touch = await page.context().newCDPSession(page);
+  return {
+    down: async (x: number, y: number) => {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    },
+    up: async () => {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    },
+  };
+};
+
+for (const [form, path] of [
+  ["the page", "/app/chat"],
+  ["the phone app", "/pwa/chat"],
+] as const)
+  for (const by of browserName === "chromium" ? (["mouse", "finger"] as const) : (["mouse"] as const))
+    for (const news of ["the reader's own message goes out", "somebody starts a new chat"] as const)
+      test(`a chat opens although the list sorts itself between press and release: ${form}, ${by}, ${news}`, async () => {
+        harness.reset();
+        const chats = addChats(5);
+        const [a, , c] = chats as [Chat, Chat, Chat];
+        const { page, errors, close } = await load(path, { hasTouch: by === "finger" });
+        await open(page, c);
+        const own = news === "the reader's own message goes out";
+        const held = harness.holdSends();
+        if (own) {
+          // Enter makes a new line where the page has a touch screen.
+          await composer(page).fill("on its way");
+          await send(page).click();
+          await sent(1);
+        }
+        const before = await listed(page);
+        expect(before).toEqual(chats.map((chat) => chat.id));
+        await settledAway(page);
+        const box = (await row(page, a).boundingBox())!;
+        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+        const press = await presser(page, by);
+        await press.down(x, y);
+        // The news arrives while the row is down, and the page has had time to draw it.
+        const arrived = page.waitForResponse((response) =>
+          own
+            ? response.request().method() === "POST" && response.url().endsWith("/messages")
+            : /\/conversations\/[^/]+$/.test(response.url()),
+        );
+        let top = c.id;
+        if (own) held.answer();
+        else {
+          top = harness.addChat({ members: [nora, tobias], name: "Team New", count: 1, end: harness.now() });
+          harness.receive(top, nora, "Welcome");
+        }
+        await (await arrived).finished();
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        const during = await listed(page);
+        await press.up();
+        await page.waitForURL(`**/c/${a.id}`);
+        await shown(page, a);
+        expect(during).toEqual(before);
+        // The press is over, so the list sorts itself.
+        await page.waitForFunction((id) => document.querySelector<HTMLAnchorElement>('a[href*="/chat/c/"]')?.href.endsWith(id), top);
+        expect(await listed(page)).toEqual([top, ...before.filter((id) => id !== top)]);
+        expect(errors).toEqual([]);
+        await close();
+      }, 60_000);
+
+// A row is a link, so the browser drags it. WebKit then sends no `pointerup`, `click` or `pointercancel`, only `dragend`.
+test("the list goes on after a chat was dragged with the mouse and let go, though the mouse rests", async () => {
+  harness.reset();
+  const chats = addChats(5);
+  const [, , c, d] = chats as [Chat, Chat, Chat, Chat];
+  const { page, errors, close } = await load("/app/chat");
+  await settledAway(page);
+  const box = (await row(page, c).boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.evaluate(() => {
+    for (const type of ["dragstart", "dragend"])
+      window.addEventListener(type, () => document.documentElement.setAttribute(`data-${type}`, ""));
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 6 });
+  await page.mouse.up();
+  await page.locator("html[data-dragstart][data-dragend]").waitFor();
+  harness.receive(d.id, nora, "Written after the drag");
+  const top = harness.addChat({ members: [nora, tobias], name: "Team New", count: 1, end: harness.now() });
+  harness.receive(top, nora, "Welcome");
+  await row(page, { id: top, name: "Team New" }).waitFor();
+  await page
+    .locator('[data-k2-part="Row"]')
+    .filter({ has: row(page, d) })
+    .getByText("Written after the drag")
+    .waitFor();
+  expect((await listed(page)).toSorted()).toEqual([top, ...chats.map((chat) => chat.id)].toSorted());
+  expect(errors).toEqual([]);
+  await close();
+}, 60_000);
+
+test("in the phone app a chat opens although the threads of the one before it unfold above it between press and release", async () => {
+  harness.reset();
+  const [a, b, c] = addChats(3) as [Chat, Chat, Chat];
+  harness.addThread(a.id, { name: "Harvest", count: 3 });
+  const { page, errors, close } = await load("/pwa/chat");
+  // Its thread is newer than the other chats, so this chat is the first in the list.
+  await open(page, c);
+  const answers = await holdAnswers(page);
+  await row(page, a).click();
+  await answers.asked(a.id);
+  await settled(page);
+  const box = (await row(page, b).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await answers.answer(a.id);
+  await page.waitForURL(`**/c/${a.id}`);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await answers.release();
+  await page.mouse.up();
+  await page.waitForURL(`**/c/${b.id}`);
+  await shown(page, b);
+  expect(errors).toEqual([]);
   await close();
 }, 60_000);
 
@@ -335,12 +479,12 @@ test("a reader who scrolled up before the answer keeps their place", async () =>
   await feed(page).hover();
   await page.mouse.wheel(0, -500);
   await page.evaluate(() => new Promise((done) => setTimeout(done, 500)));
-  await settled(page);
+  await settledAway(page);
   const before = await places(page);
   await answers.answer(a.id);
   await page.waitForURL(`**/c/${a.id}`);
   await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
-  await settled(page);
+  await settledAway(page);
   const after = new Map((await places(page)).map((item) => [item.key, item.top]));
   for (const item of before) expect(after.get(item.key)).toBe(item.top);
   await answers.release();
@@ -399,7 +543,7 @@ test("while a chat that nobody knows yet opens, the one on screen takes nothing,
   await paste(page, "for-c.txt");
   // A's own answer comes too late and changes nothing.
   await answers.answer(a.id);
-  await settled(page);
+  await settledAway(page);
   expect(await composer(page).isDisabled()).toBe(true);
   await answers.answer(c.id);
   await page.waitForURL(`**/c/${c.id}`);
@@ -429,7 +573,7 @@ for (const way of ["a click that fails", "a second click, back before the answer
     await page.mouse.wheel(0, -900);
     await page.waitForFunction(() => document.querySelector(".chat-conversation .k2b-virtual-feed__end"));
     await page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
-    await settled(page);
+    await settledAway(page);
     // Which rows are on screen depends on the browser, and a person's own message has no "Mark unread from here".
     const own = await feed(page)
       .locator(".k2b-virtual-feed__item:has(.k2b-message-row[data-own])")
@@ -445,7 +589,7 @@ for (const way of ["a click that fails", "a second click, back before the answer
     page.on("request", (request) => {
       if (request.method() === "POST" && request.url().endsWith(`/${b.id}/read`)) reads.push(request.url());
     });
-    await settled(page);
+    await settledAway(page);
     const before = await places(page);
     const answers = await holdAnswers(page);
     await row(page, a).click();
@@ -458,7 +602,7 @@ for (const way of ["a click that fails", "a second click, back before the answer
       await answers.answer(a.id);
     }
     await shown(page, b);
-    await settled(page);
+    await settledAway(page);
     expect(await places(page)).toEqual(before);
     expect(await marker.count()).toBe(1);
     expect(await composer(page).isDisabled()).toBe(false);
@@ -492,7 +636,7 @@ test("a file attached before the answer stays with its chat, whether the answer 
   await attach(page, "second.txt");
   await answers.answer(a.id);
   await page.waitForURL(`**/c/${a.id}`);
-  await settled(page);
+  await settledAway(page);
   await chip(page, "first.txt").waitFor();
   await chip(page, "second.txt").waitFor();
   expect(harness.discarded).toEqual([]);
@@ -528,8 +672,7 @@ test("a thread that fails leads back to the place and the files in the chat it b
   await page.mouse.wheel(0, -900);
   await page.locator(".chat-conversation .k2b-virtual-feed__end").waitFor();
   await page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
-  await page.mouse.move(0, 0);
-  await settled(page);
+  await settledAway(page);
   const before = await places(page);
   const answers = await holdAnswers(page);
   await chooseThread(page, "All threads", "Harvest");
@@ -540,7 +683,7 @@ test("a thread that fails leads back to the place and the files in the chat it b
   expect(await visibleCount(chip(page, "notes.txt"))).toBe(0);
   await answers.fail(a.id);
   await chip(page, "notes.txt").waitFor();
-  await settled(page);
+  await settledAway(page);
   expect(await places(page)).toEqual(before);
   expect(harness.discarded).toEqual([]);
   await answers.release();
@@ -560,9 +703,7 @@ test("what is attached stays while others write, react, join and share in the ch
   await attach(page, "notes.txt");
   await share(page, "Inventory hall 3");
   const stays = async () => {
-    // Off the messages, so no row under the pointer changes its colour while the page settles.
-    await page.mouse.move(0, 0);
-    await settled(page);
+    await settledAway(page);
     expect(await visibleCount(chip(page, "notes.txt"))).toBe(1);
     expect(await visibleCount(chip(page, "Inventory hall 3"))).toBe(1);
     expect(harness.discarded).toEqual([]);
@@ -593,7 +734,7 @@ test("what is attached stays while others write, react, join and share in the ch
   // Files picked for one thread are not sent to another.
   await chooseThread(page, "All threads", "Harvest");
   await page.waitForURL(`**/t/${thread}`);
-  await settled(page);
+  await settledAway(page);
   expect(await visibleCount(chip(page, "notes.txt"))).toBe(0);
   expect(harness.discarded).toEqual(["A00001"]);
   await close();
@@ -616,15 +757,16 @@ test("back in a chat with many unread, Jump to latest shows no number until some
   const number = jump.locator(".k2b-virtual-feed__count");
   await jump.waitFor();
   // Down through the news until all of them are loaded, but not to the end.
-  await feed(page).hover();
   while ((await visibleCount(feed(page).locator(".k2b-virtual-feed__item").getByText("News 70", { exact: true }))) === 0) {
     expect(await number.count()).toBe(0);
+    await feed(page).hover();
     await page.mouse.wheel(0, 400);
-    await settled(page);
+    await settledAway(page);
   }
+  await feed(page).hover();
   await page.mouse.wheel(0, -1_500);
   await page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
-  await settled(page);
+  await settledAway(page);
   expect(await jump.count()).toBe(1);
   expect(await number.count()).toBe(0);
   harness.receive(a.id, nora, "Written just now");
@@ -821,7 +963,7 @@ for (const viewport of sizes)
     expect(await visibleCount(chip(page, "plan.txt"))).toBe(0);
     await newest.fail();
     await stands(page, { files: ["plan.txt"] });
-    await settled(page);
+    await settledAway(page);
     expect(await visibleCount(notices(page))).toBe(0);
     // Gone again before it fails: nothing on the screen shows the message, so the notice comes.
     await say(page, "for Harvest only");
@@ -1319,7 +1461,7 @@ for (const way of ["a chat the page knows", "a chat it does not know"] as const)
       [b, "still-open.txt"],
     ] as const) {
       await open(page, chat);
-      await settled(page);
+      await settledAway(page);
       expect(await visibleCount(chip(page, name))).toBe(0);
     }
     await close();
@@ -1368,7 +1510,7 @@ test("quick clicks through ten chats end in the last one, with every draft in it
   for (const chat of [...clicked].reverse()) await (chat === chats[3] ? answers.fail(chat.id) : answers.answer(chat.id));
   await page.waitForURL(`**/c/${last.id}`);
   await answers.release();
-  await settled(page);
+  await settledAway(page);
   const keys = (await places(page)).map((item) => item.key!);
   expect(keys.length).toBeGreaterThan(5);
   expect(keys.every((key) => key.startsWith(last.id))).toBe(true);

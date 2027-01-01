@@ -740,6 +740,7 @@ describe("deleting an event of a series", () => {
     spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
     return {
       remove: spyOn(spacesService.item, "remove").mockResolvedValue({ ok: true, data: undefined }),
+      isRemovalOutdated: spyOn(spacesService.item, "isRemovalOutdated").mockResolvedValue(false),
       removeRecurrence: spyOn(spacesService.item, "removeRecurrence").mockResolvedValue({
         ok: true,
         data: { removed: true, seriesDeleted: false },
@@ -770,6 +771,26 @@ describe("deleting an event of a series", () => {
     expect(calls.remove).not.toHaveBeenCalled();
     const whole = await action.run(action.input.parse({ itemId }), userContext);
     expect(whole).toMatchObject({ ok: true, data: { summary: expect.stringContaining("with all its events") } });
+  });
+
+  test("names the series the event was read from, and refuses another one before anybody approves", async () => {
+    const calls = prepare(series);
+    const seen = { rrule: series.recurrence!.rrule, dtstart: series.recurrence!.dtstart };
+    const named = { ...occurrence, expectedRecurrence: seen };
+    expect((await action.review({ itemId, occurrence: named }, userContext)).ok).toBeTrue();
+    expect((await action.run(action.input.parse({ itemId, occurrence: named }), userContext)).ok).toBeTrue();
+    expect(calls.removeRecurrence).toHaveBeenCalledWith(expect.objectContaining({ data: named }));
+    expect(calls.isRemovalOutdated).toHaveBeenCalledWith({ id: itemUuid, data: named });
+    const conflict = { ok: false, error: { code: "RECURRENCE_CONFLICT", status: 409 } };
+    calls.isRemovalOutdated.mockResolvedValue(true);
+    expect(await action.review({ itemId, occurrence: named }, userContext)).toMatchObject(conflict);
+    const refused = { ok: false as const, status: 409 as const, code: "RECURRENCE_CONFLICT" as const, error: "Repetition changed" };
+    calls.removeRecurrence.mockResolvedValue(refused);
+    expect(await action.run(action.input.parse({ itemId, occurrence: named }), userContext)).toMatchObject(conflict);
+    // The series stopped since: the item is a single event now.
+    prepare(event);
+    expect(await action.review({ itemId, occurrence: named }, userContext)).toMatchObject(conflict);
+    expect(await action.run(action.input.parse({ itemId, occurrence: named }), userContext)).toMatchObject(conflict);
   });
 
   test("refuses an occurrence for an item that is not part of a series", async () => {

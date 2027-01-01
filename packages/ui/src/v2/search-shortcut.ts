@@ -34,7 +34,10 @@ const openSearch = (event: KeyboardEvent) => {
   ].find((input) => !input.disabled && !input.closest("[inert]") && input.getClientRects().length > 0);
   if (!field) return;
   event.preventDefault();
-  field.focus();
+  // The search of a list comes into view over the rows (filter-hold.ts), so they stay where they are. Only a search
+  // further down than the view, under tall tiles, is scrolled to.
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({ block: "nearest", inline: "nearest" });
 };
 let slashSearches = 0;
 

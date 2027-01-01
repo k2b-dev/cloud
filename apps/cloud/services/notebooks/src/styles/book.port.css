@@ -99,7 +99,7 @@
 .nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__body > * {
   margin-block: 0;
 }
-.nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__body > * + * {
+.nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__body > :where(:not(:first-child)) {
   margin-top: 26px;
 }
 /* A quote as the editor shows it: its mark before every line and its words in the quote's colour, no line beside it. The
@@ -345,21 +345,22 @@
 .nb-book .notebook-book-content li > p {
   color: inherit;
 }
-/* in a loose list the entries stand a blank line apart, also after what is nested in one */
+/* In a loose list the entries stand a blank line apart, also after what is nested in one. The blocks are named: with
+   `~ :not(p)` every element that comes or goes would style the page after it again. */
 .nb-book .notebook-book-content li > p,
-.nb-book .notebook-book-content li > p:first-child ~ :not(p) {
+.nb-book .notebook-book-content li > p:first-child ~ :is(ul, ol, dl, blockquote, pre, div, figure, table, hr, h1, h2, h3, h4, h5, h6, nav, section, article, aside, details) {
   margin-block: 0 1.6rem;
 }
 .nb-book .notebook-book-content li > p:has(+ :is(ul, ol)) {
   margin-bottom: 0;
 }
 .nb-book .notebook-book-content li > input[type="checkbox"]:checked ~ :is(ul, ol, blockquote, pre, div, figure, table),
-.nb-book .notebook-book-content .notebook-book-task-done > p:first-child ~ :not(p) {
+.nb-book .notebook-book-content .notebook-book-task-done > p:first-child ~ :is(ul, ol, dl, blockquote, pre, div, figure, table, hr, h1, h2, h3, h4, h5, h6, nav, section, article, aside, details) {
   display: inline-block;
   width: 100%;
   vertical-align: top;
 }
-.nb-book .notebook-book-content .notebook-book-task-done:last-child > p:first-child ~ :not(p):last-child {
+.nb-book .notebook-book-content .notebook-book-task-done:last-child > p:first-child ~ :is(ul, ol, dl, blockquote, pre, div, figure, table, hr, h1, h2, h3, h4, h5, h6, nav, section, article, aside, details):last-child {
   margin-bottom: 0;
 }
 /* what is nested in a numbered task starts one step in, not two */
