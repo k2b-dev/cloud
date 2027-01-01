@@ -1,6 +1,6 @@
 /**
  * A record's head over a large table on the phone (`RecordHead` as a pane's head, a `Table virtual` or `Table sticky`
- * as its column): the head, its tabs, the pane's status and its way back scroll away with the rows, pixel for pixel, as
+ * in its column): the head, its tabs, the pane's status and its way back scroll away with the rows, pixel for pixel, as
  * if they stood first in the rows' scroller; scrolled back, they come back. The rows get the whole screen.
  *
  * Nothing moves but what scrolls: the column reaches up under the head by as much as stands above it
@@ -10,15 +10,17 @@
  * (`data-head-away`). On a wide screen `pane-head-shrink.ts` takes over.
  */
 
+import { scrollsItself } from "./pane-table-share";
+
 const phoneQuery = "(max-width: 1023.98px)";
 const names = ["--k2-away-stack", "--k2-away"];
 
-const scrolls = (element: HTMLElement) => {
-  const style = getComputedStyle(element);
-  return style.display !== "none" && /^(auto|scroll)$/.test(style.overflowY);
-};
-
-export const watchHeadAway = (pane: HTMLElement, rows: HTMLElement): (() => void) => {
+/**
+ * `leads`: the table scrolls its rows from the column's top (pane-table-share.ts). Under other content a table that scrolls
+ * itself keeps the head, since the room it gives back inside its scroller would open below that content. Where the column
+ * scrolls, all of its content starts that far down, so the head goes with it.
+ */
+export const watchHeadAway = (pane: HTMLElement, rows: HTMLElement, leads: boolean): (() => void) => {
   const column = pane.querySelector<HTMLElement>(":scope > .k2-scroll");
   // a phone's sheet keeps its head with its grip and its way back, which close it
   if (!column || pane.hasAttribute("data-head-away") || pane.getAttribute("data-phone") === "sheet") return () => {};
@@ -47,7 +49,8 @@ export const watchHeadAway = (pane: HTMLElement, rows: HTMLElement): (() => void
   // rows stand where they stand whatever `stack` is, since their scroller starts that much further down.
   const measure = () => {
     if (!phone.matches) return clear();
-    const next = scrolls(rows) ? rows : column;
+    const next = scrollsItself(rows) ? rows : column;
+    if (next === rows && !leads) return clear();
     if (next !== scroller) clear();
     const above = Math.round(column.getBoundingClientRect().top - pane.getBoundingClientRect().top) + stack;
     if (above <= 0) return clear();

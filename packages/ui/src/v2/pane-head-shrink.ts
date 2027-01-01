@@ -1,7 +1,8 @@
 /**
- * A record's head over a large table (`RecordHead` as a pane's head, a `Table virtual` or `Table sticky` as its column,
- * which scrolls itself): on a wide screen the head gives way to the rows as they scroll, pixel for pixel, down to one line of 60 px
- * with its sign, its name and its deeds. Its tabs, the pane's status and the table's column head stand under it.
+ * A record's head over a large table (`RecordHead` as a pane's head, a `Table virtual` or `Table sticky` that fills its
+ * column alone, pane-table-share.ts, and scrolls itself): on a wide screen the head gives way to the rows as they
+ * scroll, pixel for pixel, down to one line of 60 px with its sign, its name and its deeds. Its tabs, the pane's status
+ * and the table's column head stand under it.
  *
  * The rows go with the finger and nothing jumps: the column reaches up under the head by as much as stands above it
  * (`--k2-shrink-stack`) and the table starts that far down, so every row stands where it stood. As the rows scroll by

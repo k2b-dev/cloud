@@ -1229,6 +1229,16 @@ export const useVirtualRows = (options: {
         if (!visible()) measureWindow?.();
       });
     },
+    /** The offset that is set again once the rows that change now have settled. */
+    pending: () => (recycling ? retainedOffset : undefined),
+    /**
+     * The list stands elsewhere in its column, or another box scrolls it, now at `offset`. It takes its place from there at
+     * once: until the next frame it would draw the rows of the place before.
+     */
+    moved: (offset: number) => {
+      measureWindow?.();
+      if (recycling) retainedOffset = offset;
+    },
     startsAt: () => view().top,
     approaching: () => view().top + view().height + VIRTUAL_PREFETCH_PX,
     gap: (index: number) => (hasGap(index) ? (gaps().get(index) ?? 0) : 0),
