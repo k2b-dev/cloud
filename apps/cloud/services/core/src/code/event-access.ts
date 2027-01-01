@@ -24,10 +24,10 @@ export class CodeEventPlaceError extends CodeDataError {
   }
 }
 
-/** Nobody can say right now whether the account may read this place, for example while its application restarts. */
+/** Nobody can say right now whether the account may read these places, for example while its application restarts. */
 export class CodeEventPlaceUnavailableError extends CodeDataError {
   constructor(
-    readonly place: CloudResourceRef,
+    readonly places: readonly CloudResourceRef[],
     options?: ErrorOptions,
   ) {
     super("CONFLICT", "The event place's read access cannot be checked. Try again when its app is available.");
@@ -85,7 +85,7 @@ async function askEventPlace(
   const result = await readResourcePrincipals({ ref: place, principals: [principal], signal, eventPlace: true });
   if (result.state === "not_configured" && result.reason === "no_readable")
     throw new CodeDataError("BAD_INPUT", "This event place has no supported read-access check.");
-  if (result.state !== "checked") throw new CodeEventPlaceUnavailableError(place);
+  if (result.state !== "checked") throw new CodeEventPlaceUnavailableError([place]);
   const readable = result.readable.some((value) =>
     principal.type === "user"
       ? value.type === "user" && value.userId === principal.userId
@@ -122,17 +122,23 @@ export async function requireCodeEventAccess(code: Code, versionId: string, sign
   const budget = AbortSignal.timeout(await codeSettings.get("core.code.wall_clock_ms"));
   signal = signal ? AbortSignal.any([signal, budget]) : budget;
   const checked = new Set<string>();
+  const silent: CloudResourceRef[] = [];
+  let cause: unknown;
   for (const entry of entries) {
     const place = entry.event!.place;
     const key = JSON.stringify([place.type, place.id]);
     if (checked.has(key)) continue;
     checked.add(key);
     const answer = await askEventPlace(code, place, signal).catch((error: unknown) => {
-      throw error instanceof CodeDataError ? error : new CodeEventPlaceUnavailableError(place, { cause: error });
+      if (error instanceof CodeDataError && !(error instanceof CodeEventPlaceUnavailableError)) throw error;
+      cause ??= error;
+      return "absent" as const;
     });
-    if (answer === "absent") throw new CodeEventPlaceUnavailableError(place);
     if (answer === "refused") throw new CodeEventPlaceError(place);
+    if (answer === "absent") silent.push(place);
   }
+  // A clear no at any place counts before a place for which nobody answers.
+  if (silent.length) throw new CodeEventPlaceUnavailableError(silent, { cause });
 }
 
 /** Run this for every attempt, including catch-up and explicit reruns, before issuing a Runner token. */

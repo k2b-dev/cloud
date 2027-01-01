@@ -43,26 +43,26 @@ export const getCapabilityCatalogApp = async (
 ): Promise<CapabilityCatalogAppClientResult> => {
   try {
     const [capability, registeredApp] = await Promise.all([getCapability(appId), getApp(appId)]);
-    const presentedApp = registeredApp && locale ? resolveAppPresentation(registeredApp, locale) : registeredApp;
-    const manifest =
-      capability &&
-      (locale ? resolveCapabilityManifestPresentation(capability.manifest, capability.presentation, locale) : capability.manifest);
+    if (!capability || !registeredApp) return { ok: true, data: null, absent: true };
+    const presentedApp = locale ? resolveAppPresentation(registeredApp, locale) : registeredApp;
+    const manifest = locale
+      ? resolveCapabilityManifestPresentation(capability.manifest, capability.presentation, locale)
+      : capability.manifest;
     return {
       ok: true,
-      data:
-        capability && registeredApp && manifest && (await canUseApp(authority, registeredApp))
-          ? {
-              appId: capability.appId,
-              appName: presentedApp?.name ?? capability.appName,
-              appIcon: capability.appIcon,
-              appDescription: presentedApp?.description ?? capability.appDescription,
-              manifest: {
-                ...manifest,
-                queries: manifest.queries.filter(isPersonVisibleCapabilityQuery),
-                actions: manifest.actions.filter(isPersonVisibleCapabilityAction),
-              },
-            }
-          : null,
+      data: (await canUseApp(authority, registeredApp))
+        ? {
+            appId: capability.appId,
+            appName: presentedApp.name ?? capability.appName,
+            appIcon: capability.appIcon,
+            appDescription: presentedApp.description ?? capability.appDescription,
+            manifest: {
+              ...manifest,
+              queries: manifest.queries.filter(isPersonVisibleCapabilityQuery),
+              actions: manifest.actions.filter(isPersonVisibleCapabilityAction),
+            },
+          }
+        : null,
     };
   } catch {
     return { ok: false, error: { code: "APP_UNAVAILABLE", message: capabilityMessages(locale).cloudUnavailable, status: 503 } };

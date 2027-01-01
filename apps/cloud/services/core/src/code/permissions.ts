@@ -44,6 +44,8 @@ type OwnerFacts = {
   manager: boolean;
   title: string | null;
   unavailable: string | null;
+  /** The Code belongs to an application that is not registered right now. */
+  absent: boolean;
   ownerReaderAnswer: CodeContext["ownerReaderAnswer"];
 };
 type CodeFacts = OwnerFacts & { editor: boolean; reader: boolean };
@@ -160,7 +162,8 @@ function ownerFacts(mode: "ordinary" | "administrative" | "preview") {
             unavailable = error.message;
           }
         }
-        result.set(id, { personal: owner.kind === "person", manager, title, unavailable, ownerReaderAnswer });
+        const absent = owner.kind === "app" && appTitle === null;
+        result.set(id, { personal: owner.kind === "person", manager, title, unavailable, absent, ownerReaderAnswer });
       }
       return result;
     },
@@ -303,6 +306,7 @@ export async function requireCodeOwner(id: string, context: CodeResourceContext)
   if (!proof.ok) {
     const facts = await context.permissions.facts(administrative, id);
     if (facts?.unavailable != null) throw new CodeOwnerUnavailableError(facts.unavailable);
+    if (facts?.absent) throw new CodeOwnerUnavailableError("Code owner application is not registered");
   }
   return proof;
 }

@@ -1,5 +1,4 @@
 import { getApp, sql } from "@k2b/cloud";
-import { getCapabilityCodeReadFacts } from "@k2b/cloud/capabilities/server";
 import { type CodeCheckedVersionManifest, CodeCheckedVersionManifestSchema, cloudResourceRefAppId } from "@k2b/cloud/contracts";
 import { authorizedId, isAppSessionActor, type RequestAuthority, requestCaller } from "@k2b/cloud/server";
 import { accounts, audit, canRepairAppAccess, coreSettings, isAccountAllowed } from "@k2b/cloud/services";
@@ -9,7 +8,15 @@ import { catalogCache, describeOperations, describeTarget } from "@k2b/cloud/ssr
 import { codeActivationRows, codeDynamicOperations } from "@k2b/cloud/ssr/code-page/targets";
 import type { SQL } from "bun";
 import { z } from "zod";
-import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codeAuditActor, codePerson, readCodeOwner } from "./access";
+import {
+  type CodeContext,
+  CodeDataError,
+  CodeOwnerUnavailableError,
+  codeAuditActor,
+  codePerson,
+  readAnsweringCodeOwner,
+  type readCodeOwner,
+} from "./access";
 import {
   type CodeActivation,
   type CodeActivationFailure,
@@ -128,7 +135,7 @@ export type CodeActivationDependencies = {
   restoreAuthority: typeof restoreAuthority;
   readOwner: typeof readCodeOwner;
 };
-const defaults: CodeActivationDependencies = { restoreAuthority, readOwner: readCodeOwner };
+const defaults: CodeActivationDependencies = { restoreAuthority, readOwner: readAnsweringCodeOwner };
 
 function activationPerson(context: CodeContext) {
   const person = codePerson(context, true),
@@ -435,23 +442,18 @@ function refuse(target: CodeActivationFailure["target"], code: string): never {
   throw new ActivationRefused({ target, code, reason: activationReason({ target, code, reason: code }, "en") });
 }
 /** An application that restarts leaves the registry for a moment. That says nothing about rights, unlike its removal. */
-async function requireOwnerAppPresent(code: Code) {
-  if (code.owner.kind === "person") return;
-  const appId = code.owner.kind === "app" ? code.owner.appId : cloudResourceRefAppId(code.owner.ref);
-  if ((await getApp(appId)) && (code.owner.kind === "app" || (await getCapabilityCodeReadFacts(appId)))) return;
-  const returns =
-    code.owner.kind === "app"
-      ? (await sql`SELECT id FROM core.known_apps WHERE id=${appId} AND hidden_at IS NULL`).length > 0
-      : !(await wasAppRemoved(appId));
-  if (returns) throw new CodeOwnerUnavailableError("Code owner provider unavailable");
+async function wasOwnerAppRemoved(code: Code): Promise<boolean> {
+  if (code.owner.kind === "resource") return wasAppRemoved(cloudResourceRefAppId(code.owner.ref));
+  if (code.owner.kind === "person" || (await getApp(code.owner.appId))) return false;
+  return !(await sql`SELECT id FROM core.known_apps WHERE id=${code.owner.appId} AND hidden_at IS NULL`).length;
 }
 /** The first answer counts. Only a no of the application, or its removal, stops the activation; without an answer it waits. */
 async function requireEventPlaces(code: Code, versionId: string): Promise<void> {
   try {
     await requireCodeEventAccess(code, versionId);
   } catch (error) {
-    if (error instanceof CodeEventPlaceUnavailableError && (await wasAppRemoved(cloudResourceRefAppId(error.place))))
-      refuse(null, "event_app_removed");
+    if (error instanceof CodeEventPlaceUnavailableError)
+      for (const place of error.places) if (await wasAppRemoved(cloudResourceRefAppId(place))) refuse(null, "event_app_removed");
     throw error;
   }
 }
@@ -461,9 +463,12 @@ async function requireActivator(row: ActivationRow, context: CodeResourceContext
   if (!code || code.state === "deleting") refuse(null, "code_unavailable");
   try {
     // Editing the Code is not enough when a resource or an application owns it.
-    if (code.owner.kind !== "person" && !canRepairAppAccess(context.authority) && !(await requireCodeOwner(code.id, context)).ok) {
-      if (db === sql) await requireOwnerAppPresent(code);
-      refuse(null, "not_owner_manager");
+    if (code.owner.kind !== "person" && !canRepairAppAccess(context.authority)) {
+      const managed = await requireCodeOwner(code.id, context).catch(async (error: unknown) => {
+        if (error instanceof CodeOwnerUnavailableError && (await wasOwnerAppRemoved(code))) refuse(null, "not_owner_manager");
+        throw error;
+      });
+      if (!managed.ok) refuse(null, "not_owner_manager");
     }
     const { person } = await requireActivation(code.id, context);
     if (code.owner.kind === "person" && code.owner.userId !== person.id) refuse(null, "access_lost");
@@ -491,12 +496,49 @@ async function checkpoint(
     return answer;
   });
   const code = await requireActivator(row, context);
+  return { code, context, ownerAnsweredAt };
+}
+function requireExpectedVersion(code: Code, row: ActivationRow) {
+  const { replaceVersionId } = savedAuthoritySchema.parse(row.authority);
+  if (replaceVersionId && !isRunning(code, replaceVersionId)) refuse(null, "running_version_changed");
+}
+const mandateSubject = (code: Code) =>
+  code.owner.kind === "person"
+    ? { type: "user" as const, id: code.owner.userId }
+    : { type: "service_account" as const, id: code.serviceAccountId! };
+/** The mandate under which this version already ran, or null. One that is paused or has ended is never used again. */
+async function priorMandate(code: Code, row: ActivationRow, db: SQL, lock = false) {
+  const [prior] = await db<
+    { id: string }[]
+  >`SELECT id FROM auth.mandates WHERE owner_app_id IN ('core','runner') AND workload_type='code.version'
+    AND workload_id=${row.version_id} AND state IN ('active','paused') AND confirmed_at IS NOT NULL ${lock ? db`FOR UPDATE` : db``}`;
+  const mandate = prior ? await mandates.get(prior.id, { db }) : null;
+  const subject = mandateSubject(code);
+  if (
+    mandate &&
+    (mandate.state !== "active" ||
+      (mandate.expiresAt !== null && Date.parse(mandate.expiresAt) <= Date.now()) ||
+      mandate.subject.type !== subject.type ||
+      mandate.subject.id !== subject.id)
+  )
+    refuse(null, "mandate_inactive");
+  return mandate;
+}
+/** What Core knows without another application. The switch asks all of it again under its locks. */
+async function requireSwitchable(code: Code, row: ActivationRow): Promise<void> {
+  requireExpectedVersion(code, row);
   await sql.begin(async (tx) => {
     await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
     await requireCodeVersionApproval(code, row.version_id, tx);
+    await priorMandate(code, row, tx);
   });
-  return { code, context, ownerAnsweredAt };
 }
+/** Whether this ends the activation. Anything else makes it wait for its next attempt. */
+const stops = (error: unknown): error is ActivationRefused | CodeDataError | CodeVersionError | z.ZodError =>
+  error instanceof ActivationRefused ||
+  (error instanceof CodeDataError && !(error instanceof CodeEventPlaceUnavailableError)) ||
+  error instanceof CodeVersionError ||
+  error instanceof z.ZodError;
 /**
  * Asks once more inside the switch, which may have waited for a lock. The row of the person stays locked until the switch
  * commits, so locking or deleting them, or signing them out, comes either before it and stops it, or after it.
@@ -549,11 +591,14 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
     }
     try {
       const subscriber = await findCode(row.code_id);
-      // Other applications answer here and may take long. Who activates is asked after that, right before the switch, and
-      // their answer counts first: a person who may no longer activate does not wait for a missing application.
+      // Other applications answer here and may take long. Who activates is asked after that, right before the switch.
       const [places] = await Promise.allSettled([subscriber && requireEventPlaces(subscriber, row.version_id)]);
-      const { code, context, ownerAnsweredAt } = await checkpoint(current, deps);
-      if (places.status === "rejected") throw places.reason;
+      const [stored] = await Promise.allSettled([subscriber && requireSwitchable(subscriber, current)]);
+      const [activator] = await Promise.allSettled([checkpoint(current, deps)]);
+      // What stops the activation counts before what only makes it wait. The person who activates counts first.
+      const reasons = [activator, stored, places].flatMap((check) => (check.status === "rejected" ? [check.reason] : []));
+      if (activator.status === "rejected" || reasons.length) throw reasons.find(stops) ?? reasons[0];
+      const { code, context, ownerAnsweredAt } = activator.value;
       await sql.begin(async (tx) => {
         // Deleting a person locks them before their Code, so the switch does too.
         await tx`SELECT id FROM auth.users WHERE id=${current.activating_person}::uuid FOR SHARE`;
@@ -561,34 +606,17 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
         await tx`SELECT id FROM code.codes WHERE id=${code.id} FOR UPDATE`;
         const locked = await findCode(code.id, tx);
         if (!locked || locked.state === "deleting") refuse(null, "code_unavailable");
-        const { replaceVersionId } = savedAuthoritySchema.parse(current.authority);
-        if (replaceVersionId && !isRunning(locked, replaceVersionId)) refuse(null, "running_version_changed");
+        requireExpectedVersion(locked, current);
         await requireCodeVersionApproval(locked, row.version_id, tx);
         const [saved] = await tx<ActivationRow[]>`SELECT * FROM code.activations WHERE id=${row.id}::uuid FOR UPDATE`;
         if (!saved || saved.cancel_requested) refuse(null, "cancelled");
         await requireActivatorInTransaction(saved, context, deps, tx);
-        const [priorMandate] = await tx<
-          { id: string }[]
-        >`SELECT id FROM auth.mandates WHERE owner_app_id IN ('core','runner') AND workload_type='code.version'
-          AND workload_id=${row.version_id} AND state IN ('active','paused') AND confirmed_at IS NOT NULL FOR UPDATE`;
-        let mandate = priorMandate ? await mandates.get(priorMandate.id, { db: tx }) : null;
-        const subject =
-          code.owner.kind === "person"
-            ? { type: "user" as const, id: code.owner.userId }
-            : { type: "service_account" as const, id: code.serviceAccountId! };
-        if (
-          mandate &&
-          (mandate.state !== "active" ||
-            (mandate.expiresAt !== null && Date.parse(mandate.expiresAt) <= Date.now()) ||
-            mandate.subject.type !== subject.type ||
-            mandate.subject.id !== subject.id)
-        )
-          refuse(null, "mandate_inactive");
+        let mandate = await priorMandate(code, row, tx, true);
         if (!mandate) {
           const created = await mandates.createPending(
             {
               authority: { kind: code.owner.kind === "person" ? "interactive" : "admin", userId: row.activating_person! },
-              subject,
+              subject: mandateSubject(code),
               ownerAppId: "runner",
               workloadType: "code.version",
               workloadId: row.version_id,
@@ -647,12 +675,7 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
           throw new Error("The switch waited too long after the owner application answered; the activation asks again");
       });
     } catch (error) {
-      if (
-        error instanceof ActivationRefused ||
-        (error instanceof CodeDataError && !(error instanceof CodeEventPlaceUnavailableError)) ||
-        error instanceof CodeVersionError ||
-        error instanceof z.ZodError
-      ) {
+      if (stops(error)) {
         const failure =
           error instanceof ActivationRefused
             ? error.failure

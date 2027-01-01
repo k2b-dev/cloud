@@ -14,7 +14,11 @@ export type CapabilityClientResult<T> = CapabilityResultState<CapabilityResult<T
 export type CapabilityReviewClientResult = CapabilityResultState<CapabilityActionReviewData>;
 export type CapabilityCatalogClientResult = CapabilityResultState<CapabilityCatalog>;
 export type CapabilityCatalogApp = CapabilityCatalog["apps"][number];
-export type CapabilityCatalogAppClientResult = CapabilityResultState<CapabilityCatalogApp | null>;
+/**
+ * `data` is null when the person may not use the application, and when it is not registered. `absent` marks the second
+ * case, for example while the application restarts: then nobody decided anything about the person.
+ */
+export type CapabilityCatalogAppClientResult = CapabilityResultState<CapabilityCatalogApp | null> & { absent?: true };
 
 export type CapabilityInvocation<TInput = unknown> = {
   appId: string;

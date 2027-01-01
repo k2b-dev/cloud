@@ -145,18 +145,17 @@ const ownerApp = grantRule({
     WHERE aa.app_id = ${id} AND a.permission = 'admin'`,
 });
 
-/** Resolve the resource's current title and permission through its canonical reader under this exact authority. */
-export const readCodeOwner = async (
-  owner: CodeOwner,
-  context: CodeContext,
-): Promise<{ title: string; admin: boolean; href?: string } | null> => {
+type CodeOwnerAnswer = { title: string; admin: boolean; href?: string } | null;
+
+/** `absent`: the application of the owner is not registered, so nobody was asked. */
+const askCodeOwner = async (owner: CodeOwner, context: CodeContext): Promise<CodeOwnerAnswer | "absent"> => {
   if (owner.kind === "person") {
     const user = codePerson(context);
     return user.id === owner.userId ? { title: user.displayName || user.uid, admin: true } : null;
   }
   if (owner.kind === "app") {
     const app = await getApp(owner.appId);
-    if (!app) return null;
+    if (!app) return "absent";
     const admin =
       app.access?.kind === "grants" &&
       (await createPermissionContext(context.authority, { app: "core", signal: context.signal }).require(ownerApp, app.id, "read")).ok;
@@ -176,6 +175,7 @@ export const readCodeOwner = async (
     if (["FORBIDDEN", "NOT_FOUND", "APP_ACCESS_DENIED"].includes(catalog.error.code)) return null;
     throw new CodeOwnerUnavailableError("Code owner provider unavailable");
   }
+  if (catalog.absent) return "absent";
   const reader = catalog.data && resolveCapabilityResourceReader(catalog.data.manifest, owner.ref);
   if (!reader) return null;
   const schema = z.object({ view: CloudResourceReaderViewSchema });
@@ -201,6 +201,19 @@ export const readCodeOwner = async (
       ...(href ? { href } : {}),
     };
   return { title: result.data.data.view.title, admin: result.data.data.view.permission === "admin", ...(href ? { href } : {}) };
+};
+
+/** Resolve the resource's current title and permission through its canonical reader under this exact authority. */
+export const readCodeOwner = async (owner: CodeOwner, context: CodeContext): Promise<CodeOwnerAnswer> => {
+  const answer = await askCodeOwner(owner, context);
+  return answer === "absent" ? null : answer;
+};
+
+/** For a decision that is kept: an application that is not registered did not say no, so this throws like any outage. */
+export const readAnsweringCodeOwner = async (owner: CodeOwner, context: CodeContext): Promise<CodeOwnerAnswer> => {
+  const answer = await askCodeOwner(owner, context);
+  if (answer === "absent") throw new CodeOwnerUnavailableError("Code owner application is not registered");
+  return answer;
 };
 
 /** Who looks at a Code page, as hosting resolved the request; any part is missing for a visitor without an account. */
