@@ -53,6 +53,7 @@ import { ActionCell, type TableColumn } from "./cell-actions";
 import { pairRules, watchPairs } from "./cell-pairs";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
+import { GroupSums, type SumColumn, sumIds, sumPlace, sumRules } from "./group-sums";
 import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { type MenuEntry, RowDeedsButton, RowsMenu, rowFocus } from "./menu";
@@ -1600,7 +1601,7 @@ const holdsName = (words: string, name: string): boolean => {
   return false;
 };
 
-export type Column<T> = {
+export type Column<T, Id extends string = string> = {
   /** A required column stays visible even in a narrow personal layout. */
   hideable?: boolean;
   /** The head of the column. */
@@ -1683,12 +1684,12 @@ export type Column<T> = {
   (
     | {
         /** One field of a keyed row. Give this column a stable id. */
-        id: string;
+        id: Id;
         editor: TableEditor<T>;
         readOnlyReason?: never;
       }
     // Keep the named read branch free of an editor key for contextual typing of number callbacks.
-    | (({ id: string } | { id?: never; editor?: never }) & {
+    | (({ id: Id } | { id?: never; editor?: never }) & {
         /** Why this entire column is read only, for example a computed value. The explanation appears once in its head. */
         readOnlyReason?: string;
       })
@@ -1708,14 +1709,14 @@ export type OpenTarget =
   | { href: string; onNavigate?: OnNavigate; onOpen?: () => void }
   | { href?: undefined; onNavigate?: undefined; onOpen: () => void };
 
-type TableBase<T> = {
+type TableBase<T, Id extends string> = {
   /** A unique history key for the table’s own scroller. Use a different Pane.scrollKey for its surrounding column. */
   scrollKey?: string;
   /**
    * Declare columns in order, or share a personal layout with ColumnMenu. A column holds text (`cell`) or actions
    * (`actions`), never both. An action fills its part of the cell, and a click there never opens the row.
    */
-  columns: readonly TableColumn<T>[] | TableLayout<T, AnyLayoutColumn<T>>;
+  columns: readonly TableColumn<T, Id>[] | TableLayout<T, AnyLayoutColumn<T>>;
   /** Bind column filter buttons to the visible list with tableFilters({ query, state, onChange }). */
   filters?: (field: string) => JSX.Element;
   /**
@@ -1809,7 +1810,7 @@ type TableBase<T> = {
 };
 
 /** A table whose rows are told apart: selection, the open row and groups need the stable key of a row. */
-type KeyedTable<T> = {
+type KeyedTable<T, Id extends string> = {
   /** A reason locks the whole row and remains visible even if no column has an editor. Links remain accessible. */
   readOnlyReason?: (row: T) => string | undefined;
   /** The stable key of a row. Matching rows keep their elements and row actions; changed objects rebuild cell contents. */
@@ -1832,7 +1833,7 @@ type KeyedTable<T> = {
   /** The key of the open row, in the tint of the app. */
   current?: string;
   /** Rows of a group follow one another under a head of 36 px, the same in every table (no frame: it would cut the columns). */
-  group?: (row: T) => TableGroup;
+  group?: (row: T) => TableGroup<NoInfer<Id>>;
   /**
    * `false`: the groups are only headings, such as the days of a list, and never fold. Their heads show the name, count,
    * summary and action without the arrow, the name on the text edge, and `collapsed` of a group has no effect. By
@@ -1901,7 +1902,8 @@ export type TableTree<T> = {
   loadMore?: (row: T, context: { signal: AbortSignal }) => Promise<unknown>;
 };
 
-export type TableProps<T> = TableBase<T> & (KeyedTable<T> | PlainTable);
+/** `Id` holds the ids of the columns, for the sums of a group. The table reads them from `columns`. */
+export type TableProps<T, Id extends string = string> = TableBase<T, Id> & (KeyedTable<T, Id> | PlainTable);
 
 /** Only sortable headings advertise a change of order. The current column shows its direction. */
 const SortArrow = (props: { sorted?: "ascending" | "descending"; sortable?: boolean }) => (
@@ -2041,7 +2043,8 @@ const DetailChevron = (props: {
  * with it (#5767). With `select` or `sticky` it is the large table of Grids: one scroller for head and rows, and a sticky
  * first column.
  */
-export const Table = <T,>(incoming: TableProps<T>) => {
+export function Table<T, Id extends string = string>(incoming: TableProps<T, Id>): JSX.Element;
+export function Table<T>(incoming: TableProps<T>) {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const virtualWords = useVirtualMessages();
@@ -3415,6 +3418,19 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         )
       : undefined,
   );
+  // The sums that heads of groups show below their columns, in the columns of this table now.
+  const summed = createMemo(() => {
+    const ids = new Set([...groupsByKey().values()].flatMap(sumIds));
+    return new Set(
+      ids.size ? columns().flatMap((column, index) => (!holdsActions(column) && column.id && ids.has(column.id) ? [index] : [])) : [],
+    );
+  });
+  const sumRule = createMemo(() => {
+    const places = summed();
+    if (!places.size) return undefined;
+    return sumRules(fitId, personal.sized(), places, selectionWidth(), reserved() - selectionWidth(), layout() !== undefined);
+  });
+  const sumColumns = createMemo((): SumColumn[] => columns().map((column) => (holdsActions(column) ? { title: column.title } : column)));
   // Keep the first sticky column clear of the select-all target, including its touch padding.
   const stickyLeft = () => `${selectionWidth()}px`;
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
@@ -3746,6 +3762,25 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     });
   });
 
+  /** The one cell of a group's head: its name, and its sums below the columns they belong to. */
+  const GroupHead = (head: { group: TableGroup }) => {
+    const place = createMemo(() => (summed().size ? sumPlace(head.group, sumColumns()) : undefined));
+    return (
+      <td colSpan={span()} data-sums={place() ? "" : undefined}>
+        <TableGroupRow group={head.group} folds={folds} held={retainingRows()} place={place()} />
+        <Show when={place()}>
+          <GroupSums
+            group={head.group}
+            columns={sumColumns()}
+            before={selection() ? [selectionWidth()] : []}
+            after={[...(actions().length ? [actionWidth()] : []), ...(props.menu ? [ROW_MENU_PX] : [])]}
+            held={retainingRows()}
+          />
+        </Show>
+      </td>
+    );
+  };
+
   const table = () => (
     <>
       <div
@@ -3782,6 +3817,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           data-preferences={layout() ? JSON.stringify(layout()?.value()) : undefined}
           data-lines={lines()}
           data-pairs={pairable() ? fitId : undefined}
+          data-sums={sumRule() ? fitId : undefined}
           data-select-row={selectRow() ? "" : undefined}
           data-sized={sized() ? "" : undefined}
           data-grid={grid() ? "" : undefined}
@@ -3968,11 +4004,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         data-virtual-index={itemPositions().get(item)}
                         aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
                       >
-                        <td colSpan={span()}>
-                          {/* while the rows load again the head is the old result's: its place stays, its words go
-                              under a bar and out of reach */}
-                          <TableGroupRow group={item.group} folds={folds} held={retainingRows()} />
-                        </td>
+                        {/* while the rows load again the head is the old result's: its place stays, its words go
+                            under a bar and out of reach */}
+                        <GroupHead group={item.group} />
                       </tr>
                     ) : "detail" in item ? (
                       (() => {
@@ -4249,6 +4283,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         </Show>
         <Show when={fitPx()}>{(px) => <style data-k2-rule="">{fitRule(px())}</style>}</Show>
         <Show when={pairRule()}>{(rule) => <style data-k2-rule="">{rule()}</style>}</Show>
+        <Show when={sumRule()}>{(rule) => <style data-k2-rule="">{rule()}</style>}</Show>
       </div>
       <Show when={props.phone}>
         {(phone) => (
@@ -4552,4 +4587,4 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       }}
     </Show>
   );
-};
+}

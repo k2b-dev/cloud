@@ -558,6 +558,30 @@ One to three symbols, one function for each place:
 
 **Groups.** `group(row)` returns `{ key, head, count, meta, action }`. Rows with the same `key` must follow each other, also across pages. `count` is the number for the whole group, including rows that are not loaded. When `head` is text, a press on it folds the group. When `head` is a link, only the arrow folds. Pass `collapsed` and `onCollapsedChange` to keep the state yourself. If the groups are only headings, such as days, set `groupsFold={false}` on the table. The heads then have no arrow, and every row stays in view.
 
+**Sums of a group.** `sums` in the result of `group(row)` shows a sum below the figures of its column, by the `id` of the column:
+
+```tsx
+<Table
+  columns={[
+    { id: "customer", title: "Customer", cell: (row) => row.customer },
+    { id: "receive", title: "We receive", align: "end", cell: (row) => row.receive },
+    { id: "pay", title: "We pay", align: "end", cell: (row) => row.pay },
+  ]}
+  group={(row) => ({
+    key: row.status,
+    head: () => row.status,
+    sums: { receive: totals[row.status].receive, pay: totals[row.status].pay },
+  })}
+  // rows, rowKey, …
+/>
+```
+
+- Give each sum as finished text, or as a function that returns an element, such as `() => <Text>€1,240.00</Text>`. The table calculates nothing.
+- A sum moves with its column when people drag a line, scroll sideways or change the columns. Where the column is hidden, so is its sum.
+- If you also give `meta`, it shows only where no sum does. That includes the phone form, which has no columns.
+- The first column with text holds the name of the group, so a sum for it never shows. A long name ends before the first sum, and its full text shows on hover and keyboard focus.
+- `action` stands after the name and the count.
+
 **Long tables.** `virtual={{ restoreKey }}` draws only the rows in view. `restoreKey`, `initialKey`, `paging` and `ref` work as in [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list).
 
 - Add `lines: 2` to `virtual` when cells have two texts, and `initialKey` to open at one row.

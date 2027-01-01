@@ -1,0 +1,508 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-table-group-sums.client";
+import type { SumsOptions } from "../../test/v2-table-group-sums.fixture";
+
+// The sums of a group stand below the figures of their columns (#7587), to the pixel, in the server's picture already and
+// while a person drags a column, scrolls or changes the order. `GROUP_SUMS_SHOTS=<dir>` keeps pictures.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const dist = resolve(import.meta.dir, "../../dist");
+const shots = process.env.GROUP_SUMS_SHOTS;
+const root = mkdtempSync(join(tmpdir(), "group-sums-"));
+let browser: Browser;
+let client: string;
+let render: typeof import("../../test/v2-table-group-sums.server").render;
+beforeAll(async () => {
+  const file = join(root, "render.js");
+  await Bun.write(file, await bundleV2Entry("v2-table-group-sums.server.tsx", "ssr"));
+  ({ render } = await import(file));
+  [browser, client] = await Promise.all([launchBrowser(), bundleV2Entry("v2-table-group-sums.client.tsx", "dom")]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+// Each test steps through several widths, which takes longer than the 5 s of a plain test on a busy machine.
+const stepsMs = 30_000;
+
+/** The width of the pane itself, to half a pixel. */
+const pane = async (page: Page, px: number) => {
+  await page.evaluate((width) => {
+    document.querySelector<HTMLElement>(".k2-pane")!.style.cssText = `flex:none;width:${width}px`;
+  }, px);
+  await settled(page);
+};
+
+/**
+ * Per head of a group what a person sees: the sums by the name of the column they stand below, the one text at its end and
+ * the name. `off` holds the largest distance between the end of a sum and the end of the figures in its column, `wrong`
+ * every sum and name out of place.
+ */
+const read = (page: Page) =>
+  page.evaluate(() => {
+    const shows = (element: Element) => element.getClientRects().length > 0;
+    /** Where the words a person reads in there end, without those for assistive technology and without signs. */
+    const words = (element: Element) => {
+      const range = document.createRange();
+      const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      let end: number | undefined;
+      while (texts.nextNode()) {
+        const text = texts.currentNode;
+        if (!text.textContent?.trim() || text.parentElement?.closest(".k2-hidden-text, .k2-icon")) continue;
+        range.selectNodeContents(text);
+        end = range.getBoundingClientRect().right;
+      }
+      // a text that is cut ends where its cell has no more room
+      const style = getComputedStyle(element);
+      const room = element.getBoundingClientRect().right - Number.parseFloat(style.paddingRight);
+      return end === undefined ? undefined : Math.min(end, room);
+    };
+    const table = document.querySelector("table.k2-table")!;
+    const columns = [...table.querySelectorAll<HTMLTableCellElement>("thead th")].filter(shows);
+    const rows = [...table.querySelectorAll<HTMLTableRowElement>("tbody > tr:not([data-group], .k2-virtual-gap)")];
+    let off = 0;
+    const wrong: string[] = [];
+    const heads = [...table.querySelectorAll<HTMLElement>("tbody > tr[data-group]")].filter(shows).map((head) => {
+      const sums: Record<string, string> = {};
+      let first = Number.POSITIVE_INFINITY;
+      for (const sum of [...head.querySelectorAll<HTMLElement>(".k2-group-sum")].filter(shows)) {
+        const title = sum.querySelector(".k2-hidden-text")!.textContent!.replace(/: $/, "");
+        sums[title] = sum.innerText.replace(`${title}:`, "").trim();
+        const column = columns.find((column) => column.textContent === title);
+        if (!column) {
+          wrong.push(`${title} has no column`);
+          continue;
+        }
+        const place = sum.parentElement!.getBoundingClientRect();
+        const cell = column.getBoundingClientRect();
+        off = Math.max(off, Math.abs(place.left - cell.left), Math.abs(place.right - cell.right));
+        const end = words(sum)!;
+        for (const row of rows) {
+          const figure = words(row.cells[column.cellIndex]!);
+          if (figure !== undefined) off = Math.max(off, Math.abs(figure - end));
+        }
+        first = Math.min(first, cell.left);
+      }
+      const label = head.querySelector(".k2-group-label")!.getBoundingClientRect();
+      for (const part of head.querySelectorAll(".k2-group-row > *"))
+        if (shows(part) && part.getBoundingClientRect().right > first + 0.5) wrong.push(`${part.textContent} reaches into a sum`);
+      if (label.width < 8) wrong.push("no room for the name");
+      const meta = head.querySelector(".k2-group-row-meta");
+      return { sums, meta: meta && shows(meta) ? meta.textContent : undefined };
+    });
+    return { heads, off, wrong };
+  });
+
+const withPage = async (options: SumsOptions, run: (page: Page) => Promise<void>, width = 1600, dark = false) => {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  page.setDefaultTimeout(4000);
+  const errors = pageErrors(page);
+  try {
+    const sent = render(options);
+    await page.route("http://sums.test/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8">${sent.script}<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex;flex-direction:column}#root>.k2-ws{flex:1;min-height:0}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__sumsOptions=${JSON.stringify(options)}</script></body></html>`,
+      });
+    });
+    await page.goto("http://sums.test/");
+    await page.evaluate(() => document.fonts.ready);
+    await settled(page);
+    const before = await read(page);
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__sums !== undefined);
+    await settled(page);
+    // nothing jumps when the script arrives; a long list then draws the rows its window needs
+    const after = await read(page);
+    expect(after.heads.slice(0, 3)).toEqual(before.heads.slice(0, 3));
+    expect([before.wrong, before.off <= 0.1 || before.off]).toEqual([[], true]);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+/** Every sum ends where the figures of its column end, and no name reaches into one. */
+const inPlace = async (page: Page, where: unknown) => {
+  const { heads, off, wrong } = await read(page);
+  expect({ where, wrong, near: off <= 0.1 || off }).toEqual({ where, wrong: [], near: true });
+  return heads;
+};
+
+const titles = (heads: Awaited<ReturnType<typeof inPlace>>) =>
+  heads.map(({ sums, meta }) => [...Object.keys(sums), ...(meta ? ["meta"] : [])]);
+
+const ways: [string, SumsOptions][] = [
+  ["a plain table", {}],
+  ["columns that share the room", { shares: true }],
+  ["personal columns", { personal: true }],
+  ["check boxes, a menu and a shortcut", { select: true, ends: true }],
+  ["a first column that stays", { sticky: true, select: true }],
+  ["signs and an editor in the cells, symbols beside them", { cells: true, actions: true }],
+  ["a long list", { virtual: true, rows: 300 }],
+  ["a long list with personal columns", { virtual: true, personal: true, rows: 300 }],
+  ["a column that drops, groups as headings", { drop: true, headings: true }],
+  ["symbols before the name", { first: true }],
+];
+for (const [name, options] of ways)
+  test(
+    `${name}: each sum ends with the figures of its column, at every width`,
+    () =>
+      withPage(options, async (page) => {
+        for (const px of [1533, 1200.5, 901, 900, 899, 701, 699, 620]) {
+          await pane(page, px);
+          const heads = await inPlace(page, px);
+          const wide = px >= 900;
+          expect([px, titles(heads).slice(0, 3)]).toEqual([
+            px,
+            wide ? [["We receive", "We pay"], ["We receive", "We pay"], ["We receive"]] : [["Amount"], ["Amount"], ["Amount"]],
+          ]);
+        }
+      }),
+    stepsMs,
+  );
+
+const line = (page: Page, after: string) => page.locator("thead th", { hasText: after }).locator(".k2-cgrip");
+const drag = async (page: Page, after: string, by: number) => {
+  const box = (await line(page, after).boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + by / 2, y, { steps: 3 });
+  await page.mouse.move(x + by, y, { steps: 3 });
+  await settled(page);
+};
+const columnWidths = (page: Page) =>
+  page.evaluate(() => [...document.querySelectorAll("thead th")].map((head) => Math.round(head.getBoundingClientRect().width)));
+
+for (const [name, options] of [
+  ["a table that keeps no widths", {}],
+  ["columns that share the room", { shares: true }],
+  ["personal columns in a long list", { personal: true, virtual: true, rows: 300 }],
+] as [string, SumsOptions][])
+  test(
+    `${name}: the sums follow a line while it moves, after it, and back with Escape`,
+    () =>
+      withPage(options, async (page) => {
+        await pane(page, 1300.5);
+        const before = await columnWidths(page);
+        for (const [after, by] of [
+          ["We receive", 45],
+          ["We receive", -60],
+          // the line before the first sum: the name of the group gets the room, or gives it
+          ["Due", 50],
+          ["Due", -70],
+          ["Number", 40],
+        ] as const) {
+          const start = await columnWidths(page);
+          await drag(page, after, by);
+          await inPlace(page, `${after} ${by}, held`);
+          expect(await columnWidths(page)).not.toEqual(start);
+          await page.mouse.up();
+          await settled(page);
+          await inPlace(page, `${after} ${by}, let go`);
+        }
+        const kept = await columnWidths(page);
+        expect(kept).not.toEqual(before);
+        await drag(page, "We pay", -40);
+        if (options.virtual) {
+          // new heads come into the window while the line is held
+          await page.locator(".k2-table-scroll").evaluate((area) => {
+            area.scrollTop = 3000;
+          });
+          await settled(page);
+          await inPlace(page, "scrolled while held");
+        }
+        await page.keyboard.press("Escape");
+        await page.mouse.up();
+        await settled(page);
+        await inPlace(page, "Escape");
+        expect(await columnWidths(page)).toEqual(kept);
+        await line(page, "We receive").focus();
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("ArrowRight");
+        await settled(page);
+        await inPlace(page, "arrow keys");
+        expect(await columnWidths(page)).not.toEqual(kept);
+      }),
+    stepsMs,
+  );
+
+test(
+  "the sums go with their columns into another order, and the column that opens the row holds the name alone",
+  () =>
+    withPage({}, async (page) => {
+      const order = async (...ids: string[]) => {
+        await page.evaluate((ids) => window.__sums!.order(ids), ids);
+        await settled(page);
+        return titles(await inPlace(page, ids)).slice(0, 3);
+      };
+      expect(await order("number", "pay", "partner", "receive", "due")).toEqual([
+        ["We pay", "We receive"],
+        ["We pay", "We receive"],
+        ["We receive"],
+      ]);
+      // two of them stand first and last
+      expect(await order("receive", "partner", "pay")).toEqual([["We pay"], ["We pay"], ["meta"]]);
+      // a column that is not there takes its sum along, and the one text is back where no sum shows
+      expect(await order("number", "partner", "pay")).toEqual([["We pay"], ["We pay"], ["meta"]]);
+      expect(await order("number", "partner", "due", "tax")).toEqual([["meta"], ["meta"], ["meta"]]);
+      expect(await order("number", "partner", "tax", "receive", "pay")).toEqual([
+        ["We receive", "We pay"],
+        ["We receive", "We pay"],
+        ["We receive"],
+      ]);
+    }),
+  stepsMs,
+);
+
+test(
+  "a person who hides columns in the menu hides their sums, and the one text comes back with the last of them",
+  () =>
+    withPage({ personal: true }, async (page) => {
+      await pane(page, 1200);
+      await page.getByRole("button", { name: "Columns" }).click();
+      await page.getByRole("checkbox", { name: "We receive" }).uncheck();
+      await settled(page);
+      expect(titles(await inPlace(page, "one hidden"))).toEqual([["We pay"], ["We pay"], ["meta"]]);
+      await page.getByRole("checkbox", { name: "We pay" }).uncheck();
+      await settled(page);
+      expect(titles(await inPlace(page, "both hidden"))).toEqual([["meta"], ["meta"], ["meta"]]);
+      await page.getByRole("checkbox", { name: "Amount" }).check();
+      await settled(page);
+      expect(titles(await inPlace(page, "the other form"))).toEqual([["Amount"], ["Amount"], ["Amount"]]);
+    }),
+  stepsMs,
+);
+
+for (const [name, options, px] of [
+  ["a small table", {}, 420],
+  ["a table that holds its first column", { sticky: true, select: true }, 420],
+  ["personal columns in a long list", { personal: true, virtual: true, rows: 300 }, 280],
+] as [string, SumsOptions, number][])
+  test(
+    `${name}: the sums stay below their columns while it scrolls sideways`,
+    () =>
+      withPage(options, async (page) => {
+        await pane(page, px);
+        const moved = await page.evaluate(() => {
+          const table = document.querySelector("table.k2-table")!;
+          const before = table.getBoundingClientRect().left;
+          for (let at = table.parentElement; at; at = at.parentElement) at.scrollLeft = 140;
+          return before - table.getBoundingClientRect().left;
+        });
+        await settled(page);
+        expect(moved).toBeGreaterThan(40);
+        const { off, heads } = await read(page);
+        expect([off <= 0.1, titles(heads)[0]]).toEqual([true, ["Amount"]]);
+        if (!options.sticky) return;
+        // the name stays, and a sum passes under it: what stands at the end of the name is the name's own ground
+        const over = await page.evaluate(() => {
+          const row = document.querySelector("tr[data-group] .k2-group-row")!;
+          const box = row.getBoundingClientRect();
+          return [
+            Math.round(box.left - row.closest(".k2-pane")!.getBoundingClientRect().left),
+            row.contains(document.elementFromPoint(box.right - 2, box.top + box.height / 2)),
+          ];
+        });
+        expect(over).toEqual([0, true]);
+      }),
+    stepsMs,
+  );
+
+for (const [name, options, px] of [
+  ["headings that stick in the column", { rows: 120 }, 1200],
+  ["headings of a long list", { rows: 300, virtual: true }, 1200],
+  ["headings of a table that scrolls sideways", { rows: 120, select: true }, 420],
+] as [string, SumsOptions, number][])
+  test(
+    `${name}: the sums stay at the top with their name, and the next head pushes both out together`,
+    () =>
+      withPage(options, async (page) => {
+        await pane(page, px);
+        for (const top of [0, 300, 319, 331, 343, 355, 700]) {
+          await page.locator(".k2-pane > .k2-scroll").evaluate((area, top) => {
+            for (const each of [area, ...area.querySelectorAll(".k2-table-scroll")]) each.scrollTop = top;
+          }, top);
+          await settled(page);
+          const { off } = await read(page);
+          const apart = await page.evaluate(() =>
+            [...document.querySelectorAll("tr[data-group]")].map((head) => {
+              const middle = (element: Element) => {
+                const box = element.getBoundingClientRect();
+                return box.top + box.height / 2;
+              };
+              const sum = [...head.querySelectorAll(".k2-group-sum")].find((sum) => sum.getClientRects().length)!;
+              return Math.abs(middle(head.querySelector(".k2-group-label")!) - middle(sum));
+            }),
+          );
+          expect({ top, off: off <= 0.1, apart: Math.max(...apart) <= 1 }).toEqual({ top, off: true, apart: true });
+        }
+      }),
+    stepsMs,
+  );
+
+for (const linked of [false, true])
+  test(
+    `a ${linked ? "linked" : "plain"} name that is too long ends before the first sum, and a hint shows it in full, also with the keyboard`,
+    () =>
+      withPage({ linked }, async (page) => {
+        const full = "Due this week, with every partner who asked for more time in writing and has not sent an answer since then";
+        await pane(page, 920);
+        const head = page.locator("tr[data-group]").nth(1);
+        const label = head.locator(".k2-group-label");
+        expect(await label.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+        await inPlace(page, "cut");
+        const tip = page.locator(".k2-tip");
+        const hinted = linked ? label : head.locator(".k2-group-toggle");
+        await hoverInPlace(hinted);
+        await tip.waitFor({ state: "visible" });
+        expect(await tip.innerText()).toBe(full);
+        await page.mouse.move(5, 5);
+        await tip.waitFor({ state: "hidden" });
+        const control = linked ? head.getByRole("link", { name: full }) : head.getByRole("button", { name: full });
+        await page
+          .locator("tr[data-group]")
+          .first()
+          .locator(linked ? "a" : ".k2-group-toggle")
+          .focus();
+        for (let step = 0; step < 12 && !(await control.evaluate((element) => element === document.activeElement)); step++)
+          await page.keyboard.press("Tab");
+        await tip.waitFor({ state: "visible" });
+        expect(await tip.innerText()).toBe(full);
+        // the whole name folds the group, as in a head without sums
+        if (!linked) {
+          await settled(page);
+          const box = (await label.boundingBox())!;
+          await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
+          await settled(page);
+          expect(await control.getAttribute("aria-expanded")).toBe("false");
+          expect(titles(await inPlace(page, "folded"))[1]).toEqual(["We receive", "We pay"]);
+        }
+        // a name that fits says nothing twice
+        await pane(page, 1500);
+        await page.mouse.move(5, 5);
+        await hoverInPlace(hinted);
+        await page.waitForTimeout(700); // test-waits: nothing may open, so there is nothing to wait for
+        expect(await tip.isVisible()).toBe(false);
+      }),
+    stepsMs,
+  );
+
+test(
+  "the action stands after the name and the count, before the sums and before the one text",
+  () =>
+    withPage({}, async (page) => {
+      const parts = () =>
+        page
+          .locator("tr[data-group]")
+          .first()
+          .evaluate((head) => {
+            const left = (selector: string) =>
+              [...head.querySelectorAll(selector)]
+                .filter((part) => part.getClientRects().length)
+                .map((part) => part.getBoundingClientRect().left)[0];
+            return [".k2-group-label", ".k2-group-row-count", ".k2-btn", ".k2-group-sum, .k2-group-row-meta"].map(left);
+          });
+      for (const px of [1200, 800]) {
+        await pane(page, px);
+        const found = await parts();
+        expect([px, ...found]).toEqual([px, ...found.toSorted((a, b) => a! - b!)]);
+      }
+    }),
+  stepsMs,
+);
+
+test(
+  "assistive technology hears the name of the column with each sum, and the same amount once",
+  () =>
+    withPage({}, async (page) => {
+      const head = page.locator("tr[data-group]").first().getByRole("cell");
+      expect(await head.count()).toBe(1);
+      await pane(page, 1200);
+      expect((await head.innerText()).replace(/\s+/g, " ")).toMatch(/^Overdue 3 Remind all We receive: ?474.00 € We pay: ?237.00 € ?$/);
+      await pane(page, 800);
+      expect((await head.innerText()).replace(/\s+/g, " ")).toMatch(/^Overdue 3 Remind all Amount: ?237.00 € ?$/);
+      // no amount of a column that does not show
+      expect(await page.getByText("We receive:").filter({ visible: true }).count()).toBe(0);
+    }),
+  stepsMs,
+);
+
+test(
+  "while the rows load again the sums keep their place under a bar, and new rows bring new elements nowhere else",
+  () =>
+    withPage({ virtual: true }, async (page) => {
+      await pane(page, 1200);
+      const places = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll(".k2-group-sum")].map((sum) => {
+            const box = sum.getBoundingClientRect();
+            return [box.left, box.top, box.right];
+          }),
+        );
+      const before = await places();
+      await page.evaluate(() => window.__sums!.load(true));
+      await settled(page);
+      expect(await places()).toEqual(before);
+      const held = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".k2-group-sum")]
+          .filter((sum) => sum.getClientRects().length)
+          .map((sum) => [getComputedStyle(sum).visibility, getComputedStyle(sum.querySelector(".k2-skel")!).visibility]),
+      );
+      expect(held).toEqual(held.map(() => ["hidden", "visible"]));
+      expect(held.length).toBeGreaterThan(0);
+      await page.evaluate(() => window.__sums!.load(false));
+      await page.evaluate(() => window.__sums!.refresh());
+      await settled(page);
+      await inPlace(page, "loaded");
+    }),
+  stepsMs,
+);
+
+test(
+  "the phone form shows the one text at the end and no sum",
+  () =>
+    withPage(
+      { phone: true },
+      async (page) => {
+        const heads = page.locator(".k2-table-phone .k2-bar[data-group]");
+        expect(await heads.count()).toBe(3);
+        expect(await heads.first().innerText()).toContain("237.00 € together");
+        expect(await page.locator(".k2-group-sum:visible").count()).toBe(0);
+      },
+      390,
+    ),
+  stepsMs,
+);
+
+if (shots)
+  for (const dark of [false, true])
+    for (const width of [1920, 1440, 390])
+      test(
+        `picture ${width}, ${dark ? "dark" : "light"}`,
+        () =>
+          withPage(
+            { phone: true },
+            async (page) => {
+              mkdirSync(shots, { recursive: true });
+              await page.screenshot({
+                path: join(shots, `sums-${width}-${dark ? "dark" : "light"}.png`),
+                clip: { x: 0, y: 0, width, height: 560 },
+              });
+            },
+            width,
+            dark,
+          ),
+        stepsMs,
+      );

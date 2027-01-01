@@ -1,16 +1,27 @@
 import { createEffect, createMemo, createSignal, createUniqueId, type JSX, onCleanup, Show } from "solid-js";
 import { ActionButton } from "./button";
+import { sumIds } from "./group-sums";
 import { Icon } from "./marks";
 import { controlsOf, nameOf, uniqueName } from "./row-focus";
+import { tipText } from "./tips";
 import type { Action } from "./types";
 
 /** A run of adjacent items. Count describes the whole group, including any pages still to load. */
-export type TableGroup = {
+export type TableGroup<Id extends string = string> = {
   key: string;
   /** A plain title toggles the group. A linked title keeps its own destination next to the toggle. */
   head: () => JSX.Element;
   count?: string;
+  /** One text at the end of the head. Where a sum shows, it gives way to the sums. */
   meta?: string;
+  /**
+   * Sums of a `Table`, by the `id` of a column with text. Each stands below the figures of its column, aligned as they are,
+   * and goes with that column: with its width, its place, and where the column is hidden. Give a finished text, or a
+   * function for an element, as `cell` does; the table calculates nothing. The first column holds the name of the group and
+   * shows no sum. The phone form and tiles have no columns and show `meta`.
+   */
+  sums?: { readonly [Column in Id]?: string | (() => JSX.Element) };
+  /** One quiet action. It stands at the end, and after the name and the count in a group with `sums`. */
   action?: Action;
   /** Supply both to share the folded state across presentations. */
   collapsed?: boolean;
@@ -41,6 +52,8 @@ export function watchGroupHeads(root: HTMLElement, grouped: () => boolean, drawn
     if (!grouped()) return;
     let bands: NodeListOf<HTMLElement>;
     let leaving: HTMLElement | undefined;
+    // the words of a band and the sums beside them leave together
+    const parts = (band: HTMLElement | undefined) => band?.querySelectorAll<HTMLElement>(".k2-group-row, .k2-group-sums") ?? [];
     const move = () => {
       let next: HTMLElement | undefined;
       let shift = 0;
@@ -57,12 +70,12 @@ export function watchGroupHeads(root: HTMLElement, grouped: () => boolean, drawn
         if (high < bands.length) {
           const band = bands[low]!;
           shift = bands[high]!.getBoundingClientRect().top - band.getBoundingClientRect().bottom;
-          if (shift < 0) next = band.querySelector<HTMLElement>(".k2-group-row") ?? undefined;
+          if (shift < 0) next = band;
         }
       }
-      if (leaving && leaving !== next) leaving.style.removeProperty("translate");
+      if (leaving !== next) for (const part of parts(leaving)) part.style.removeProperty("translate");
       leaving = next;
-      if (next) next.style.translate = `0 ${shift}px`;
+      for (const part of parts(next)) part.style.translate = `0 ${shift}px`;
     };
     createEffect(() => {
       drawn();
@@ -81,7 +94,7 @@ export function watchGroupHeads(root: HTMLElement, grouped: () => boolean, drawn
       document.removeEventListener("scroll", scroll, true);
       cancelAnimationFrame(frame);
       resize.disconnect();
-      leaving?.style.removeProperty("translate");
+      for (const part of parts(leaving)) part.style.removeProperty("translate");
     });
   });
 }
@@ -108,7 +121,13 @@ function revealGroup(event: FocusEvent & { currentTarget: HTMLSpanElement }) {
 }
 
 /** Shared by the table, its phone rows and the tile grid. Never put a link inside the button. */
-export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<typeof createGroupFolds>; held?: boolean }) => {
+export const TableGroupRow = (props: {
+  group: TableGroup;
+  folds: ReturnType<typeof createGroupFolds>;
+  held?: boolean;
+  /** Where sums below columns leave room for the name and for the one text at the end (group-sums.tsx). */
+  place?: { room: string; meta: string };
+}) => {
   const id = createUniqueId();
   let label: HTMLSpanElement | undefined;
   let refocusing = false;
@@ -139,10 +158,14 @@ export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<type
   const plain = () => typeof head() === "string" || typeof head() === "number";
   const collapsed = () => props.folds.collapsed(props.group);
   const summary = () => props.group.meta !== props.group.count && props.group.meta;
+  const summed = createMemo(() => sumIds(props.group).length > 0);
+  const action = () => <Show when={props.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>;
   return (
     <span
       class="k2-group-row"
       data-summary={summary() ? "" : undefined}
+      data-sums={props.place ? "" : undefined}
+      style={props.place ? { "--k2-group-room": props.place.room } : undefined}
       data-held={props.held ? "" : undefined}
       inert={props.held}
       // the person may have scrolled on since they put the focus there: getting it back does not bring them back
@@ -154,6 +177,8 @@ export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<type
           class="k2-group-toggle"
           aria-expanded={!collapsed()}
           aria-labelledby={plain() ? undefined : id}
+          // the name in full, while it is cut
+          data-k2-tip={plain() ? tipText(String(head())) : undefined}
           onClick={() => props.folds.toggle(props.group)}
         >
           <Icon name={collapsed() ? "chevron-right" : "chevron-down"} />
@@ -163,17 +188,20 @@ export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<type
         </button>
       </Show>
       <Show when={!plain() || !props.folds.folding()}>
-        <span class="k2-group-label" id={id} ref={label}>
+        <span class="k2-group-label" id={id} ref={label} data-k2-tip={tipText()}>
           {head()}
         </span>
       </Show>
       <Show when={props.group.count}>
         <span class="k2-group-row-count">{props.group.count}</span>
       </Show>
+      <Show when={summed()}>{action()}</Show>
       <Show when={summary()}>
-        <span class="k2-group-row-meta">{summary()}</span>
+        <span class="k2-group-row-meta" style={props.place ? { display: props.place.meta } : undefined}>
+          {summary()}
+        </span>
       </Show>
-      <Show when={props.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
+      <Show when={!summed()}>{action()}</Show>
       <Show when={props.held}>
         <span class="k2-skel" data-over="" aria-hidden="true" />
       </Show>

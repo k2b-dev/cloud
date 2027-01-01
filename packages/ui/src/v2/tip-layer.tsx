@@ -3,10 +3,7 @@ import { render } from "solid-js/web";
 import { watchGone } from "../internal/watch-gone";
 import { hasTip, useTip } from "./behavior/tip";
 import { PageLayer } from "./page-layer";
-import { hintPair } from "./pair-hint";
-
-/** The two texts of a table's cell, whose tip has words only while one of them is cut (`hintPair`). */
-const PAIR = ".k2-cell-lines[data-pair]";
+import { CUT, hintCut } from "./pair-hint";
 
 /** How long the pointer rests on a symbol before it says its name; a neighbour says it at once while one is open. */
 const DELAY = 500;
@@ -51,7 +48,7 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
     !element.hasAttribute("data-k2-tip") ||
     !words() ||
     element.matches('[aria-haspopup][aria-expanded="true"]') ||
-    (!element.matches(PAIR) && shows(element, words()));
+    (!element.matches(CUT) && shows(element, words()));
   /** Words that are no name, such as "Double-click to edit" on every cell of a table. */
   const hint = (element: HTMLElement | undefined) => !nameOf(element).includes(words());
   // Such a hint does not run along with the pointer: after it closed, the same words wait the whole delay on the next
@@ -252,13 +249,13 @@ const takeHint = (element: HTMLElement) => {
 let hints: MutationObserver | undefined;
 
 /**
- * What has a tip at or around `element`. A cell with two texts gets its words now, as they depend on its room; with none
+ * What has a tip at or around `element`. A text that can be cut (`CUT`) gets its words now, as they depend on its room; with none
  * of its own it leaves the tip to what stands around it, such as a cell that says how to edit it.
  */
 const tipAt = (element: HTMLElement): HTMLElement | null => {
   const found = element.closest<HTMLElement>("[data-k2-tip]");
-  if (!found?.matches(PAIR)) return found;
-  hintPair(found);
+  if (!found?.matches(CUT)) return found;
+  hintCut(found);
   return found.dataset.k2Tip ? found : (found.parentElement?.closest<HTMLElement>("[data-k2-tip]") ?? found);
 };
 
@@ -274,6 +271,10 @@ const tipped = (element: HTMLElement): HTMLElement | null => {
   return tipAt(element);
 };
 
+/** The keyboard is on this control, or on a link inside a text that can be cut, which has no tip of its own. */
+const onKeyboard = (element: HTMLElement) =>
+  element.matches(":focus-visible") || (element.matches(CUT) && element.matches(":has(:focus-visible)"));
+
 /**
  * The pointer or the focus is about to enter this control. Untracked: `focus()` in an effect of a screen comes here
  * before it returns, and an effect that read the tip would take the focus back with the next hover.
@@ -281,7 +282,12 @@ const tipped = (element: HTMLElement): HTMLElement | null => {
 export const aimTip = (element: HTMLElement) =>
   untrack(() => {
     const found = tipAt(element);
-    if (found) mounted()?.aim(found);
+    if (found) {
+      const layer = mounted();
+      layer?.aim(found);
+      // the focus of a link inside a text does not reach the text, the tip's trigger
+      if (found.matches(CUT) && !found.matches(":focus") && onKeyboard(found)) layer?.open(found);
+    }
     // a control that brings its own tip drops its `title` as the pointer enters: only what is still there after that counts
     if (found !== element) setTimeout(() => element.title && tipped(element) === element && wakeTip(element));
   });
@@ -292,7 +298,7 @@ export const wakeTip = (element: HTMLElement) => {
   const layer = found && mounted();
   if (!layer || hasTip(found)) return;
   layer.aim(found);
-  if (found.matches(":focus-visible")) layer.open(found);
+  if (onKeyboard(found)) layer.open(found);
   // the browser told it before the tip listened: say it again to the control alone, so the delay runs from here
   else if (found.matches(":hover")) found.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
 };

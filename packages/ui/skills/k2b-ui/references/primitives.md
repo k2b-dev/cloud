@@ -1335,9 +1335,11 @@ identity-dependent features. `sticky` works independently.
 Options include `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
-=> { key, head: () => JSX, meta?, count?, action? }` (group heads of 36 px on a light ground with a line under them, as wide as the columns that show;
+=> { key, head: () => JSX, meta?, sums?, count?, action? }` (group heads of 36 px on a light ground with a line under them, as wide as the columns that show;
 `action` is one quiet text action after the head and figures, also on the phone; `groupsFold={false}` for groups that are
-only headings, such as days: no arrow, the name on the text edge, always open), `sort: { column,
+only headings, such as days: no arrow, the name on the text edge, always open;
+`sums: { receive: "€1,240.00", pay: () => <Text>…</Text> }` puts finished sums below the figures of the columns with these `id`s, where
+those columns show; `meta` shows only where no sum does, also on the phone; none below the first text column), `sort: { column,
 direction }` (the column sorted now: an arrow and darker words in its head,
 `aria-sort` on it), `phone(row) => { lines, avatar?, mark?, time?, marks?
 }` (on the phone each row becomes a two-line row instead: `time` top right,

@@ -5172,7 +5172,8 @@
     }
     /* the next heading pushes the words of this one out, on the same timeline as both headings: a script (table-group.tsx,
        for headings that stick) would read where they stood before the scroll */
-    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td > .k2-group-row {
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td > .k2-group-row,
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td > .k2-group-sums {
       --k2-table-push: calc(var(--k2-table-group-next, 10000000px) - var(--k2-table-head, var(--k2-h-columns)));
       animation: k2-table-push linear both;
       animation-name: var(--k2-table-words, none);
@@ -7038,6 +7039,93 @@
 .k2-ui .k2-group-row > .k2-group-row-meta {
   font-weight: 400;
   color: var(--k2-subtle);
+}
+/* Sums below the columns of a table (group-sums.tsx). The head stays one cell. A layer over it is laid out as a table of its
+   own from the widths of the real columns, so the browser shares out and rounds both alike, and a sum ends where the
+   figures above and below it end. The name ends where the first sum's column starts. */
+.k2-ui .k2-table tr[data-group] > td[data-sums] {
+  padding-inline: 0;
+}
+.k2-ui .k2-table tr[data-group] > td[data-sums] > .k2-group-row {
+  /* the group says where its first sum starts */
+  --k2-group-room: 100%;
+  box-sizing: border-box;
+  max-width: var(--k2-group-room);
+  /* a sum keeps room before itself, so the name needs little after it */
+  padding-inline: var(--k2-edge) 4px;
+  /* in a table that holds it while the columns scroll sideways, the sums pass under it */
+  z-index: 1;
+  background: var(--k2-group-ground);
+}
+.k2-ui .k2-table[data-layout] tr[data-group] > td[data-sums] > .k2-group-row[data-summary] {
+  max-width: min(var(--k2-group-room), 100cqi);
+}
+/* The name gives way first, down to its first letter; then the action does. The count stays whole. */
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-toggle:has(> .k2-group-label) {
+  flex: 0 1000 auto;
+  min-width: 40px;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-label {
+  flex: 0 1000 auto;
+  min-width: 14px;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-toggle:not(:has(> .k2-group-label)),
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-row-count {
+  flex: none;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-btn {
+  flex: 0 1 auto;
+  min-width: 24px;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-btn > .k2-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* the one text, where no sum shows, ends on the text edge */
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-row-meta {
+  margin-inline-end: calc(var(--k2-edge) - 4px);
+}
+.k2-ui .k2-group-sums {
+  position: absolute;
+  inset: 0;
+  display: table;
+  table-layout: fixed;
+  width: 100%;
+  height: 100%;
+  border-spacing: 0;
+  /* the fold's target reaches around the name, under this layer */
+  pointer-events: none;
+}
+.k2-ui .k2-group-sums > span {
+  display: table-cell;
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+/* the room beside the text is the cell's, so both end at the same place */
+.k2-ui .k2-group-sum {
+  position: relative;
+  overflow: hidden;
+  padding-inline: 12px;
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+}
+.k2-ui .k2-group-sums > :first-child > .k2-group-sum {
+  padding-inline-start: var(--k2-edge);
+}
+.k2-ui .k2-group-sums > :last-child > .k2-group-sum {
+  padding-inline-end: var(--k2-edge);
+}
+.k2-ui .k2-group-sums[data-held] {
+  visibility: hidden;
+}
+.k2-ui .k2-group-sums[data-held] .k2-skel {
+  --k2-skel-ink: var(--k2-n200);
+  visibility: visible;
+  inset-inline: 12px;
+  width: auto;
 }
 /* A group head kept while its rows load again belongs to the old result: its words, count and action keep their
    place unseen and out of reach, under one bar as wide as they are, so nothing moves and nothing old is read. A
