@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Continuous integration checks
@@ -177,7 +177,7 @@ workflows.
 ### When a job may be started again
 
 Sometimes the machine fails, not the change. A job may be started again only in
-these four cases:
+these five cases:
 
 - **GitHub lost the machine.** The job ran past its limit, it has no log at all,
   and every step that finished is green.
@@ -224,12 +224,28 @@ these four cases:
   run that becomes green this way counts for a release, because no test of the
   job had run before.
 
-In all four cases, start the job again once, on the same commit. Putting the
+- **The image registry did not answer.** A job of `Main` stopped because the
+  registry answered with an error of its own, ran into a time limit, or did not
+  find a layer that it had. Nothing else in the run is red. Start the red jobs
+  again once, on the same commit, with the answer of the registry as proof in
+  [#6685](https://github.com/k2b-dev/cloud/issues/6685).
+
+  The case holds only for jobs of `Main` that do nothing but build, upload, or
+  download, or that failed at the registry before their first test. As soon as a
+  test or a check of the job has run and is red, it does not apply.
+
+  When the job fails again after this one start, nobody starts it a second time.
+  The project lead gets the answer of the registry.
+
+In all five cases, start the job again once, on the same commit. Putting the
 pull request into the merge queue again after such a run is this one start; there
 is no second one behind it. If the job fails a second time, find out why before
 you start anything. A job that ran into its limit but has a log is not a lost
 machine: the log says where it stopped, and only the third case can fit it. A red
-test is never repeated. Nothing starts a job again by itself.
+test is never repeated. Nothing starts a job again by itself. Inside a job of `Main`, a
+login, a pull, a push, or a build does run once more by itself when the registry
+failed, after a pause and never a third time. That repeats only the fetching or
+the upload, never a test or a check, and the log says `Attempt 2 of 2`.
 
 ### Only reviewed commits land
 
