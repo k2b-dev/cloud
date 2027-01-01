@@ -30,7 +30,7 @@ type Before = {
   entry?: Level;
   entryAt?: string;
   keys: { name: string; scopes: string[]; usedAt?: string }[];
-  client?: true;
+  clients?: number;
 };
 type Made = { id: string; tokens: string[] };
 
@@ -64,7 +64,7 @@ suiteFor(
   const made: Record<string, Made> = {};
 
   /** Writes like the release before, which knew only these columns. */
-  const add = async ({ name, at, entry, entryAt = harbour.id, keys, client }: Before): Promise<Made> => {
+  const add = async ({ name, at, entry, entryAt = harbour.id, keys, clients = 0 }: Before): Promise<Made> => {
     const [account] = await sql<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, status, app_id, resource_type, resource_id, created_by)
       VALUES (${name}, 'resource_bound', 'active', 'venue', 'venue', ${at}, ${manager.user.id}::uuid) RETURNING id`;
@@ -80,7 +80,8 @@ suiteFor(
           ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(key.scopes)}::text::jsonb)), 'active', ${key.usedAt ?? null}::timestamptz, ${manager.user.id}::uuid)`;
       tokens.push(`cld_${prefix}_${secret}`);
     }
-    if (client) await sql`INSERT INTO oauth.clients (name, redirect_uris, service_account_id) VALUES (${name}, '{}', ${id}::uuid)`;
+    for (let client = 1; client <= clients; client++)
+      await sql`INSERT INTO oauth.clients (name, redirect_uris, service_account_id) VALUES (${`${name} ${client}`}, '{}', ${id}::uuid)`;
     if (entry) {
       const [access] = await sql<{ id: string }[]>`
         INSERT INTO auth.access (service_account_id, permission) VALUES (${id}::uuid, ${entry}) RETURNING id`;
@@ -123,8 +124,8 @@ suiteFor(
       manages: { name: own("Backup"), at, entry: "admin", keys: [{ name: "Backup", scopes: ["admin"] }] },
       withoutEntry: { name: own("Old display"), at, keys: [{ name: "Old display", scopes: ["admin"] }] },
       publicId: { name: own("Import"), at: harbour.shortId, entry: "write", keys: [{ name: "Import", scopes: ["write"] }] },
-      program: { name: own("Till software"), at, entry: "write", keys: [], client: true },
-      keyAndProgram: { name: own("Shop"), at, entry: "write", keys: [{ name: "Shop", scopes: ["read"] }], client: true },
+      program: { name: own("Till software"), at, entry: "write", keys: [], clients: 1 },
+      keyAndProgram: { name: own("Shop"), at, entry: "write", keys: [{ name: "Shop", scopes: ["read"] }], clients: 2 },
       twoKeys: {
         name: own("Kitchen"),
         at,
@@ -148,7 +149,7 @@ suiteFor(
     await changeOver();
   }, 120_000);
 
-  test("every valid key works on with the lower one of its two levels, and only one sign-in of a shared account keeps its ID", async () => {
+  test("every valid key works on with the lower one of its two levels, and a shared account stays with its OAuth clients or else with the key used last", async () => {
     // Until Venue starts, the keys wait.
     expect(await levelOf(made.same!.tokens[0]!)).toBe(401);
     // Two containers start at the same time.
@@ -177,7 +178,8 @@ suiteFor(
         SELECT id FROM auth.service_account_credentials WHERE token_prefix = ${token.split("_")[1]!}`;
       return items.find(({ key }) => key?.id === stored!.id)!.id;
     };
-    // The client keeps the account with its ID. Without a client, the key that was used last keeps it.
+    // Both clients keep the account with its ID. Without a client, the key that was used last keeps it.
+    expect(await sql`SELECT id FROM oauth.clients WHERE service_account_id = ${made.keyAndProgram!.id}::uuid`).toHaveLength(2);
     const besideProgram = await accountOf(made.keyAndProgram!.tokens[0]!);
     expect(besideProgram).not.toBe(made.keyAndProgram!.id);
     const [counter, kitchen] = [await accountOf(made.twoKeys!.tokens[0]!), await accountOf(made.twoKeys!.tokens[1]!)];

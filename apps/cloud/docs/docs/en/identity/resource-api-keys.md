@@ -669,8 +669,10 @@ sends nothing to the database for five seconds, but not a slow query, so keep th
 
 ### What happens to each account
 
-- **Every old key that still works** gets an account of its own at the object, with the name of the
-  key. The key that was used last keeps the old account with its ID.
+- **The OAuth clients** of an old account keep it with its ID and its grant at the object. Without
+  a client, the valid key that was used last keeps it.
+- **Every other valid key** gets a new account at the object. The account of a key has the name of
+  the key.
 - **The access of a key** is the lower of the old grant and the old scopes. The key
   then has no scopes, so people see and change its access at the object. A key whose
   scopes gave nothing keeps an account without a grant. Without `grants` such a key ends.
@@ -682,8 +684,6 @@ sends nothing to the database for five seconds, but not a slow query, so keep th
   and Skills. If one key opened several objects in your application, somebody gives its
   account this access again afterwards. Say so in your release notes, and link to
   [where that is done](/en/docs/operations/deployment-upgrades#give-an-account-other-access-again).
-- **An OAuth client** keeps the old account with its grant at the object, and every key gets
-  a new one.
 - **An account that an administrator disabled** stays disabled. An account without a
   valid key and without an OAuth client becomes disabled.
 - **An account of an object that is gone or in the trash** is deleted with its keys after the

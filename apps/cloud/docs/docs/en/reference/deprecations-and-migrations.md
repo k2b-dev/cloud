@@ -68,9 +68,10 @@ What else changes:
   when it starts. A key keeps the lower of its two levels, the one of its access and the one of
   its scopes, and its account gets the name of the key. The takeover leaves an account its grant at
   its own venue and its entry to Venue, and removes every other grant.
-- **A key can have a new account.** If several keys, or a key and an OAuth client, used the same
-  account, only one of them keeps its ID. Find the account of a key by the ID of the key:
-  `cld service-accounts ls --json` shows it in `key.id`.
+- **A key can have a new account.** If several keys, or keys and OAuth clients, used the same
+  account, the OAuth clients keep it with its ID. Without a client, the valid key that was used last
+  keeps it. Every other valid key gets a new account. Find the account of a key by the ID of the
+  key: `cld service-accounts ls --json` shows it in `key.id`.
 - **A service account sees the venues that are shared with it,** whoever it belongs to. Before,
   the service account of a venue saw no other venue. One account is an exception:
   [the account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
