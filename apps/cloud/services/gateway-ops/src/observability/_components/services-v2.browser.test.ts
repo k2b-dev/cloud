@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { paneStartsAtTop } from "./head-rule.test-fixture";
 
 // The service pages of Observability on v2, from invented fixtures: each keeps the v2 layout rules at desktop, tablet
@@ -48,14 +49,8 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 beforeAll(async () => {
   harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const styles = [
     resolve(import.meta.dir, "../../styles/app.css"),
     resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"),
@@ -100,8 +95,8 @@ const open = async (view: View, screen: string, address: string, options: { wors
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     if (url.pathname.startsWith("/api/"))
       return options.api ? options.api(route, url) : route.fulfill({ status: 404, json: { message: "Not found" } });
     return route.fulfill({ contentType: "text/html; charset=utf-8", body: html(screen, options.worst ?? false) });
@@ -1033,8 +1028,8 @@ describe("the service pages of Observability on v2", () => {
         .getByText(/0\.0\.0\.0\/0 is forbidden/)
         .first()
         .waitFor();
-      // k2b-ui gap: a control outside Field cannot say aria-invalid; the reason stands as an alert in the field's row
-      expect(await tab.locator(".gw-gs-set", { has: targets }).getByRole("alert").innerText()).toContain("0.0.0.0/0 is forbidden");
+      expect(await targets.getAttribute("aria-invalid")).toBe("true");
+      expect(await tab.locator("[data-k2-part=Setting]", { has: targets }).innerText()).toContain("0.0.0.0/0 is forbidden");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -1062,8 +1057,8 @@ describe("the service pages of Observability on v2", () => {
       const text = await tab.locator('[data-k2-part="Notice"]', { hasText: "Teilweise gespeichert." }).innerText();
       expect(text).toContain("Gespeichert: Prüfplan.");
       expect(text).toContain("Noch offen: Logs.");
-      // k2b-ui gap: a control outside Field cannot say aria-invalid; the reason stands as an alert in the field's row
-      expect(await tab.locator(".gw-gs-set", { has: logs }).getByRole("alert").count()).toBe(1);
+      expect(await logs.getAttribute("aria-invalid")).toBe("true");
+      expect(await tab.locator("[data-k2-part=Setting]", { has: logs }).innerText()).toContain("mindestens 7 Tage");
       expect(await tab.getByText("Logs müssen mindestens 7 Tage bleiben.").count()).toBeGreaterThan(0);
       expect(puts.map((put) => put.path)).toEqual([
         "/api/gateway/settings/gateway.health_check_schedule",

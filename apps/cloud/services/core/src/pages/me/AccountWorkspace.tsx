@@ -1,4 +1,5 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
+import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import {
   type Action,
@@ -6,23 +7,17 @@ import {
   Bar,
   Button,
   Canvas,
-  Dialog,
-  Empty,
-  Illustration,
-  Input,
-  List,
   Nav,
   type NavGroup,
   RecordHead,
-  Row,
   type TwoActions,
   useLocale,
   Workspace,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, type JSX } from "solid-js";
 import type { AccountUserView } from "./account-view";
 import { type AccountMessages, accountMessages } from "./messages";
-import { ACCOUNT_ACTIVITY_PATH, ACCOUNT_KEYS_PATH } from "./paths";
+import { ACCOUNT_ACTIVITY_PATH, ACCOUNT_KEYS_PATH, ACCOUNT_SEARCH_TAG } from "./paths";
 
 export const changeAccountPicture = async (name: string, t: AccountMessages) => {
   const picture = await importOnDemand(() => import("./change-account-picture"));
@@ -52,24 +47,20 @@ export default function AccountWorkspace(props: {
   children: JSX.Element;
 }) {
   const t = useAccountMessages();
-  const [searching, setSearching] = createSignal(false);
-  const [query, setQuery] = createSignal("");
   const find = {
     get label() {
       return t().settingsSearch;
     },
     icon: "search",
-    onClick: () => {
-      setQuery("");
-      setSearching(true);
-    },
+    onClick: () =>
+      openGlobalSearch({ query: "", scope: { appId: "core", tag: ACCOUNT_SEARCH_TAG, label: t().account, icon: "ti ti-user-circle" } }),
   };
   const areas = createMemo(() => [
-    { id: "profile", icon: "user", label: t().profile, href: "/me", terms: t().searchProfile },
-    { id: "security", icon: "shield-lock", label: t().securityAndDevices, href: "/me/security", terms: t().searchSecurity },
-    { id: "notifications", icon: "bell", label: t().notifications, href: "/me/notifications", terms: t().searchNotifications },
-    { id: "activity", icon: "history", label: t().activity, href: ACCOUNT_ACTIVITY_PATH, terms: t().openApprovals },
-    { id: "keys", icon: "key", label: t().apiKeys, href: ACCOUNT_KEYS_PATH, terms: t().searchKeys },
+    { id: "profile", icon: "user", label: t().profile, href: "/me" },
+    { id: "security", icon: "shield-lock", label: t().securityAndDevices, href: "/me/security" },
+    { id: "notifications", icon: "bell", label: t().notifications, href: "/me/notifications" },
+    { id: "activity", icon: "history", label: t().activity, href: ACCOUNT_ACTIVITY_PATH },
+    { id: "keys", icon: "key", label: t().apiKeys, href: ACCOUNT_KEYS_PATH },
   ]);
   const groups = createMemo<NavGroup[]>(() => {
     const items = areas().map(({ label, icon, href, id }) => ({
@@ -81,18 +72,6 @@ export default function AccountWorkspace(props: {
     }));
     return [{ items: items.slice(0, -1) }, { items: items.slice(-1) }];
   });
-  const results = createMemo(() =>
-    [
-      ...areas(),
-      { icon: "users-group", label: t().groups, href: "/me?groups=all#groups", terms: "" },
-      {
-        icon: "device-desktop",
-        label: t().screenTitle,
-        href: "/me#screen",
-        terms: [t().appearance, t().hideScreen, t().sharedPC].join(" "),
-      },
-    ].filter((item) => (item.label + " " + item.terms).toLowerCase().includes(query().trim().toLowerCase())),
-  );
   return (
     <>
       <V2WorkspaceNavigation
@@ -131,21 +110,6 @@ export default function AccountWorkspace(props: {
       >
         {props.children}
       </Workspace>
-      <Dialog
-        title={t().settingsSearch}
-        open={searching()}
-        onOpenChange={setSearching}
-        foot={<Button onClick={() => setSearching(false)}>{t().close}</Button>}
-      >
-        <Input type="search" icon="search" label={t().settingsSearch} placeholder={t().settingsSearch} value={query()} onInput={setQuery} />
-        <Show when={results().length} fallback={<Empty illustration={<Illustration name="search" />} text={t().noSettings} />}>
-          <List label={t().accountSections}>
-            <For each={results()}>
-              {(item) => <Row icon={item.icon} lines={[item.label]} href={item.href} onOpen={() => setSearching(false)} />}
-            </For>
-          </List>
-        </Show>
-      </Dialog>
     </>
   );
 }

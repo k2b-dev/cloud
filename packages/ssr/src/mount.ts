@@ -237,17 +237,38 @@ const letGo = (): void => {
   shared.scrolled = undefined;
 };
 
-type ScrollPlace = { area: Element; top: number; left: number; focus: boolean; back?: boolean };
-/** The places to go back to once these islands have drawn: the areas around the focus, and those in the islands themselves. */
+/** The element that a hash such as `#quiet-hours` names. */
+export const hashTarget = (hash: string): HTMLElement | null => {
+  let id = hash.slice(1);
+  try {
+    id = decodeURIComponent(id);
+  } catch {
+    // A malformed escape stays as written, as the browser treats it.
+  }
+  return id ? document.getElementById(id) : null;
+};
+const addressed = (): HTMLElement | null => hashTarget(globalThis.location?.hash ?? "");
+
+/** An area to scroll back once these islands have drawn. `depth`: how far above the element that the address names it stands. */
+type ScrollPlace = { area: Element; top: number; left: number; focus: boolean; depth?: number; back?: boolean };
+/** The areas around the focus and around the element that the address names, and those in the islands that have a scroll key. */
 const scrollPlaces = (islands: Element[]): ScrollPlace[] => {
   const places = new Map<Element, ScrollPlace>();
   const active = document.activeElement;
   if (active !== document.body)
     for (let area = active?.parentElement; area; area = area.parentElement)
       places.set(area, { area, top: area.scrollTop, left: area.scrollLeft, focus: true });
-  if (!islands.length) return [...places.values()];
-  for (const [area, { top, left }] of holdLines())
-    if ((top || left) && islands.some((island) => island.contains(area))) places.set(area, { area, top, left, focus: places.has(area) });
+  const areas = islands.length ? holdLines() : undefined;
+  for (let area = addressed()?.parentElement, depth = 0; area; area = area.parentElement, depth++) {
+    const place = places.get(area);
+    if (place) place.depth = depth;
+    // One around the islands is held, and asking would lay out the page again.
+    else if (!areas || islands.some((island) => island.contains(area)))
+      places.set(area, { area, top: area.scrollTop, left: area.scrollLeft, focus: false, depth });
+  }
+  for (const [area, { top, left }] of areas ?? [])
+    if ((top || left) && islands.some((island) => island.contains(area)))
+      places.set(area, { focus: false, ...places.get(area), area, top, left });
   return [...places.values()];
 };
 
@@ -309,11 +330,14 @@ const mountElement = <Props extends object>(
         createEffect(() => {
           kept = [];
           for (const held of places) {
-            const { area: before, top, left, focus } = held;
+            const { area: before, top, left, focus, depth } = held;
             const place = server.indexOf(before);
             // The key first: the browser may draw fewer elements before the area than the server.
             const key = place < 0 ? null : before.getAttribute("data-scroll-preserve");
-            const area = (key && element.querySelector(`[data-scroll-preserve="${CSS.escape(key)}"]`)) || all[place] || before;
+            // Then the new element that the address names, which stands as deep in its area as the one before.
+            let named = place < 0 || depth === undefined ? null : addressed()?.parentElement;
+            for (let up = depth ?? 0; named && up; up--) named = named.parentElement;
+            const area = (key && element.querySelector(`[data-scroll-preserve="${CSS.escape(key)}"]`)) || named || all[place] || before;
             // Once: another instance may have scrolled the area itself since.
             if (!held.back) {
               held.back = before.isConnected;

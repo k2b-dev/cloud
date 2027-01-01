@@ -360,8 +360,8 @@
 .k2b-ui.k2b-dark .k2b-dialog--question,
 .dark .k2b-ui .k2b-dialog--question {
   --k2b-question-ink: var(--k2b-text);
-  /* shadow-tokens: allow the same shadow in dark */
-  --k2b-question-shadow: 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 64px -16px rgb(0 0 0 / 0.75);
+  /* shadow-tokens: allow the same shadow in dark, behind v2's hairline around a dialog (--k2-line, which is --k2b-border) */
+  --k2b-question-shadow: 0 0 0 1px var(--k2b-border), 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 64px -16px rgb(0 0 0 / 0.75);
 }
 
 .k2b-ui .k2b-dialog--question:not(.k2b-bottom-sheet-frame) {
@@ -372,6 +372,13 @@
   border-radius: 8px;
   background: var(--k2b-surface);
   box-shadow: var(--k2b-question-shadow);
+}
+
+/* forced colours drop the shadow: the one outline of v2's dialog */
+@media (forced-colors: active) {
+  .k2b-ui .k2b-dialog--question:not(.k2b-bottom-sheet-frame) {
+    outline: 1px solid CanvasText;
+  }
 }
 
 .k2b-ui .k2b-dialog--question::backdrop,

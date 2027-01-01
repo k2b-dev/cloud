@@ -86,7 +86,7 @@ test("a scroll restored immediately after the table updates survives its queued 
   }
 });
 
-test("the server draws the rows of a first view and one spacer for the rest of its page, without the window's marks", () => {
+test("the server draws the rows of a first view and one spacer for the rest of its page, each row with its key and without its place", () => {
   // the page: the group head before the first thousand (34 px) and 100 records (44 px). The first view holds the rows
   // that start within FIRST_VIEW_PX, and hydration draws the same (#4942: a page drew each of
   // its 100 rows before it knew its view).
@@ -99,6 +99,10 @@ test("the server draws the rows of a first view and one spacer for the rest of i
   expect(markup).not.toContain(`href="#r${first - 1}"`);
   // the spacer keeps the page's whole scroll height: the estimated rows after the first view
   expect(markup).toContain(`height:${34 + 44 * 100 - starts[first]!}px`);
+  // what a page keeps from the server's picture finds its row by the key; the window gives the places
+  expect(body.match(/<tr data-virtual-key="/g)?.length).toBe(first);
+  expect(body).toContain('<tr data-virtual-key="g0" class="vt-group">');
+  expect(body).toContain('<tr data-virtual-key="r7 &quot;&amp;<$&amp;"');
   expect(markup).not.toContain("data-virtual-index");
 });
 

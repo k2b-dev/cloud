@@ -847,6 +847,32 @@ suite("global AI conversation boundaries", () => {
     }
   });
 
+  test("a file of a chat with a name outside Latin-1 is downloaded under this name", async () => {
+    const userId = await insertUser();
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const token = await createTestSession(userId);
+    try {
+      const headers = { Authorization: `Bearer ${token}` };
+      const bytes = new TextEncoder().encode("%PDF-1.4 made-up offer");
+      const form = new FormData();
+      form.set("file", new File([bytes], "Offer – March 📄.pdf", { type: "application/pdf" }));
+      const uploaded = await aiRoutes.request(`/conversations/${chat.shortId}/files`, { method: "POST", headers, body: form });
+      expect(uploaded.status).toBe(200);
+      const { file } = await uploaded.json();
+      const download = await aiRoutes.request(`/conversations/${chat.shortId}/files/content?path=${encodeURIComponent(file.path)}`, {
+        headers,
+      });
+      expect(download.status).toBe(200);
+      expect(download.headers.get("Content-Disposition")).toBe(
+        `attachment; filename="Offer _ March __.pdf"; filename*=UTF-8''Offer%20%E2%80%93%20March%20%F0%9F%93%84.pdf`,
+      );
+      expect(new Uint8Array(await download.arrayBuffer())).toEqual(bytes);
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
+
   test("image upload API sanitizes stored bytes and reports malformed images as 422", async () => {
     const userId = await insertUser();
     const chat = await aiConversations.createConversation({ ownerUserId: userId });

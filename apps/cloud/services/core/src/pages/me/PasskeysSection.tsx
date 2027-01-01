@@ -186,7 +186,7 @@ export const usePasskeys = (props: {
     ].join(" · ");
 
   const section = () => (
-    <Section title={t().passkeys} summary={words().passkeyIntro}>
+    <Section id="passkeys" title={t().passkeys} summary={words().passkeyIntro}>
       <Show when={deleteError()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
 
       <Show
