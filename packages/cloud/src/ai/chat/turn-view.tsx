@@ -656,22 +656,22 @@ function AiTurnStopNotice(props: {
   continuable: boolean;
   answerAgain?: () => void;
   trying: boolean;
-  /** Why the message could not be answered again. */
+  /** Why the newest press of a button in this notice did not work. */
   refused: string | null;
+  setRefused: (reason: string | null) => void;
 }) {
   const locale = useLocale();
   const t = () => aiChatMessages(locale());
   const actions = useAiChatActions();
   const [continuing, setContinuing] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
   const continueAnswer = async () => {
     if (continuing()) return;
     setContinuing(true);
-    setFailed(false);
+    props.setRefused(null);
     try {
       await actions.onContinueTurn?.(t().continueTurnMessage);
     } catch {
-      setFailed(true);
+      props.setRefused(t().continueAnswerFailed);
     } finally {
       setContinuing(false);
     }
@@ -730,7 +730,7 @@ function AiTurnStopNotice(props: {
         </>
       }
     >
-      <AiTurnRefusal reason={failed() ? t().continueAnswerFailed : props.refused} />
+      <AiTurnRefusal reason={props.refused} />
     </NoticeCard>
   );
 }
@@ -746,23 +746,23 @@ function AiTurnErrorNotice(props: {
   kept: boolean;
   tryAgain?: () => void;
   trying: boolean;
-  /** Why the message could not be answered again. */
+  /** Why the newest press of a button in this notice did not work. */
   refused: string | null;
+  setRefused: (reason: string | null) => void;
 }) {
   const locale = useLocale();
   const t = () => aiChatMessages(locale());
   const actions = useAiChatActions();
   const [continuing, setContinuing] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
   const canContinue = () => props.continuable && aiTurnErrorCanContinue(props.error) && Boolean(actions.onContinueTurn);
   const continueTurn = async () => {
     if (continuing()) return;
     setContinuing(true);
-    setFailed(false);
+    props.setRefused(null);
     try {
       await actions.onContinueTurn?.(t().continueTurnMessage);
     } catch {
-      setFailed(true);
+      props.setRefused(t().continueAnswerFailed);
     } finally {
       setContinuing(false);
     }
@@ -801,7 +801,7 @@ function AiTurnErrorNotice(props: {
         </>
       }
     >
-      <AiTurnRefusal reason={failed() ? t().continueAnswerFailed : props.refused} />
+      <AiTurnRefusal reason={props.refused} />
     </NoticeCard>
   );
 }
@@ -937,7 +937,7 @@ export function AiTurnView(props: { segment: Accessor<AiTurnSegment>; disclosure
   const live = () => isLive(props.segment().phase);
   // One "Answer again" at a time: a second click while the first is on its way would ask the controller to stop it.
   const [answering, setAnswering] = createSignal(false);
-  // Why Cloud did not answer again, as the host says it; it stands at the button that the person pressed.
+  // Why the newest press of a button did not work; it stands at the button that the person pressed.
   const [refused, setRefused] = createSignal<string | null>(null);
   const answerAgain = async (run: () => unknown) => {
     if (answering()) return;
@@ -1090,6 +1090,7 @@ export function AiTurnView(props: { segment: Accessor<AiTurnSegment>; disclosure
                 tryAgain={tryAgain()}
                 trying={answering()}
                 refused={refused()}
+                setRefused={setRefused}
               />
             )}
           </Show>
@@ -1104,6 +1105,7 @@ export function AiTurnView(props: { segment: Accessor<AiTurnSegment>; disclosure
                     answerAgain={tryAgain()}
                     trying={answering()}
                     refused={refused()}
+                    setRefused={setRefused}
                   />
                 }
               >

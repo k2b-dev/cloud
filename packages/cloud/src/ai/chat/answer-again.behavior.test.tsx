@@ -100,13 +100,37 @@ for (const [name, history, labels] of [
       }
     });
 
+const notSent = "Die Anfrage konnte nicht gesendet werden. Bitte erneut versuchen.";
+const waiting = "In diesem Chat warten noch andere Nachrichten. Sende oder entferne sie zuerst.";
+const again = { label: "Noch einmal versuchen", refusal: waiting, shown: waiting };
+const goOn = { label: "Weiterarbeiten", refusal: "offline", shown: notSent };
+for (const [name, presses] of [
+  ["Continue, then Try again", [goOn, again]],
+  ["Try again, then Continue", [again, goOn]],
+] as const)
+  domTest(`the notice shows only why the newest press did not work: ${name}`, async () => {
+    const view = await mount([question, answer("I check", { meta: interrupted })], "de");
+    try {
+      for (const press of presses) {
+        view.refusals.push(press.refusal);
+        await view.press(press.label);
+        expect(view.alerts()).toEqual([press.shown]);
+      }
+      // A press that works takes the reason of the other button away too.
+      await view.press(presses[0].label);
+      expect(view.alerts()).toEqual([]);
+    } finally {
+      view.cleanup();
+    }
+  });
+
 domTest("Continue after an interrupted answer says at its button that it was not sent", async () => {
   const view = await mount([question, answer("I check", { meta: interrupted })], "de");
   try {
     view.refusals.push("offline");
     await view.press("Weiterarbeiten");
     expect(view.pressed).toEqual(["continue"]);
-    expect(view.alerts()).toEqual(["Die Anfrage konnte nicht gesendet werden. Bitte erneut versuchen."]);
+    expect(view.alerts()).toEqual([notSent]);
   } finally {
     view.cleanup();
   }
