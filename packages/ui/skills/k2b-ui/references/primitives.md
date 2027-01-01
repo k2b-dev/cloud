@@ -197,6 +197,8 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 - `head` (a `Bar` or `Tabs`), `status` (what stays under the head while
   the column scrolls: a `StatusRow` of 52 px above a list, or a `Bar` of 40 px
   with the state of an open entry above a reader), `label`.
+- `above`: `Pending` or a `Notice` between the head and the search of the
+  list. See the [order above a table](list-queries.md#search-above-a-list-or-table).
 - `width={{ min, default }}`: only inside `Pane.Split`; puts a grip on its
   line. A drag or the keys (arrows 8 px, Shift 64 px, Home and End to the
   limits, Enter or a double click back to the default) move the width.
@@ -944,7 +946,8 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Pending
 
-Use `Pending` above a list in the same scrolling pane. Supply a `label`,
+Use `Pending` in `Pane above`. See the
+[order above a table](list-queries.md#search-above-a-list-or-table). Supply a `label`,
 which names the section for screen readers, and one item per kind of work.
 Each item is a tile with `label`, optional `mark`, `count`, `detail`,
 `amount`, `due`, `end` and a destination (`href` or `onOpen`). An empty array
@@ -1058,8 +1061,8 @@ to supply the target and current direction together. For manual sorting,
 `Table sort` takes the active column and direction for `aria-sort`. Use
 `columns[].sort.pending` for the requested direction during a
 [server sort](list-queries.md). Column titles stay in view when the pane
-scrolls. The `sticky` option pins the first column horizontally. A preceding
-`Pending` scrolls out of view above the pinned titles and group.
+scrolls. The `sticky` option pins the first column horizontally. What scrolls
+away above them is in the [order above a table](list-queries.md#search-above-a-list-or-table).
 
 Give supplementary columns a minimum pane width with `from: 900` (CSS pixels).
 Keep the opening column and the column that takes the rest visible. A hidden
@@ -1140,7 +1143,9 @@ one-line mark/avatar; each row is exactly its slot, every line cut to one with "
 (accessors; a row stays by its `rowKey` with its focus and an open menu, recommended for focus, menus and live data) or
 `children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
-changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
+changed label, count or action. `head` is the line with the column names that a screen ported from a mockup draws above its own rows: it stays in
+view, group heads and revealed rows stand below it, and its height is measured (hidden on the phone counts as 0). Never
+make that line sticky yourself; for columns of data use `Table`. Every entry, a group head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
 A windowed `Table` (`virtual` or `paging`) that fills its pane alone scrolls itself. Beside other content, such as an
 admin page's sections or a notice over the list, it flows with the pane as they do, and the pane's column scrolls it.
 Use `lines` for standard rows, a numeric `rowHeight` for a fixed custom
@@ -2590,8 +2595,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
 ### FilterBar
 
 Use `query` from `defineListQuery` in `@k2b/ui/v2/list-query`, `state` and
-`onChange`. See [list queries](list-queries.md) for search, counts, statement
-placement, ordering, history and view choices. `fields` and
+`onChange`. See [list queries](list-queries.md) for the order above a table,
+search, counts, statement placement, ordering, history and view choices. `fields` and
 `statements="below"` are mutually exclusive. `statements="only"` shows what
 is set, Reset and `results` for a page that offers its filters elsewhere:
 its parts stand in the page's own wrapping flex row. Keep that row while

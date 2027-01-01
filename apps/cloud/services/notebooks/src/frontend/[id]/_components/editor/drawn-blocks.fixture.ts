@@ -54,8 +54,7 @@ const input = (page: Page) => {
   inputs.set(page, known);
   return known;
 };
-const frames = (page: Page) =>
-  page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+const drawn = (page: Page) => page.evaluate(() => window.noteHarness.drawn());
 const command = (name: string) => (page: Page) => page.evaluate((name) => void document.execCommand(name), name);
 const press = (key: string) => (page: Page) => page.keyboard.press(key);
 const held = (key: string) => async (page: Page) => {
@@ -66,7 +65,7 @@ const then =
   (...steps: ((page: Page) => Promise<unknown>)[]) =>
   async (page: Page) => {
     for (const [index, step] of steps.entries()) {
-      if (index > 0) await frames(page);
+      if (index > 0) await drawn(page);
       await step(page);
     }
   };
@@ -134,7 +133,7 @@ export const EDITS: Record<string, (page: Page) => Promise<unknown>> = {
         "a composed word": async (page: Page) => {
           for (const text of ["に", "にほ", "日本"]) {
             await (await input(page)).send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
-            await frames(page);
+            await drawn(page);
           }
           await (await input(page)).send("Input.insertText", { text: "日本" });
         },
@@ -161,12 +160,11 @@ export const play = async (page: Page, { block, place, edit, theirs }: { block: 
   const before = await page.evaluate(
     async ([note, anchor, head, theirs]) => {
       const { noteHarness } = window;
-      const drawn = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
       noteHarness.reset(note);
       noteHarness.caret(anchor, head);
-      await drawn();
+      await noteHarness.drawn();
       if (theirs) noteHarness.edit(theirs.from, theirs.to, theirs.insert, "peer");
-      if (theirs) await drawn();
+      if (theirs) await noteHarness.drawn();
       return { text: noteHarness.editorText(), drawn: noteHarness.blocks().drawn.length };
     },
     [block.note, ...selectionOf(block, place), theirs ? THEIRS[theirs]!(block) : null] as const,
@@ -174,7 +172,7 @@ export const play = async (page: Page, { block, place, edit, theirs }: { block: 
   await EDITS[edit]!(page);
   const after = await page.evaluate(async () => {
     const { noteHarness } = window;
-    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    await noteHarness.drawn();
     const text = noteHarness.editorText();
     const { drawn, head } = noteHarness.blocks();
     // Tab leads out of the text, and then every source closes.

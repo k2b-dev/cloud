@@ -217,24 +217,28 @@ export default function SyncScreen(props: SyncScreenProps) {
               />
             </>
           }
+          above={
+            <>
+              <Show when={props.ignored}>
+                {(text) => (
+                  <Notice tone="warn" title={t().ignoredParts}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              <For each={props.unavailable}>
+                {(app) => (
+                  <Notice tone="bad" title={t().syncAppUnavailable({ app: app.name })}>
+                    {app.error}
+                  </Notice>
+                )}
+              </For>
+              <Notice tone="note" title={t().syncLayersTitle}>
+                {t().syncLayersNotice}
+              </Notice>
+            </>
+          }
         >
-          <Show when={props.ignored}>
-            {(text) => (
-              <Notice tone="warn" title={t().ignoredParts}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-          <For each={props.unavailable}>
-            {(app) => (
-              <Notice tone="bad" title={t().syncAppUnavailable({ app: app.name })}>
-                {app.error}
-              </Notice>
-            )}
-          </For>
-          <Notice tone="note" title={t().syncLayersTitle}>
-            {t().syncLayersNotice}
-          </Notice>
           <Section
             icon="mail-x"
             title={t().syncDeadLetters}

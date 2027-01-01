@@ -27,7 +27,12 @@ const CELL = "td[data-actions]";
 export type RowsOf = { of: (element: Element) => string | undefined; has: (row: string) => boolean };
 type Seen = { part: Element | null; row: string | undefined; sign: string };
 /** What the pointer stands on, the room around it, and where the table stood then. */
-type Place = Seen & { box: DOMRect; table: DOMRect };
+type Place = Seen & {
+  box: DOMRect;
+  table: DOMRect;
+  /** The place before this one, while the pointer stands on no action, such as on the line between two rows. */
+  before?: Place;
+};
 type Held = Seen & { cell: Element | null };
 
 /** What a part offers now. Its name holds the action, its state and the row; a switch is one thing in both positions. */
@@ -97,13 +102,14 @@ export function restPresses(table: HTMLElement, rows: RowsOf): () => void {
       const now = seen(mine(document.elementFromPoint(at.x, at.y)));
       const stood = table.getBoundingClientRect();
       if (now.sign !== place.sign || now.row !== place.row) {
-        const before = place;
+        // Where a scroll stops between two rows on its way, the row from before the stop is still the one to ask about.
+        const before = (!place.part && place.before) || place;
         // The answer to a click changes the row itself, or takes it out of the list. Where a scroll carried the row away
         // from the pointer, the one that came has nothing to do with the click.
         const [dx, dy] = [stood.left - before.table.left, stood.top - before.table.top];
         const scrolled = before.row !== undefined && rows.has(before.row) && !within(before.box, at.x - dx, at.y - dy);
-        const own = now.row === before.row || (resting?.ms === REST_MS && !scrolled);
-        place = { ...now, box: now.part ? roomOf(now.part) : before.box, table: stood };
+        const own = now.row === place.row || (resting?.ms === REST_MS && !scrolled);
+        place = { ...now, box: now.part ? roomOf(now.part) : before.box, table: stood, before: now.part ? undefined : before };
         rest(own ? REST_MS : ARRIVED_MS);
       } else if (now.part && (now.part !== place.part || stood.top !== place.table.top || stood.left !== place.table.left)) {
         place = { ...now, box: resting ? roomOf(now.part) : now.part.getBoundingClientRect(), table: stood };
