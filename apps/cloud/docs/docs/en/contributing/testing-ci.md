@@ -291,11 +291,18 @@ Only the package of a test and its declared dependencies decide whether the
 change can reach it. A changed file outside every package can reach every test,
 except a release entry and `scripts/test-weights.json`. For a red or stopped
 test of a suite that belongs to no package, there is no answer, and the time of
-such a suite does not count. Some packages also read the source of others
-without declaring it. If the change is in one of those, the script prints a
-`Note`. Look whether the red or stopped test, or a slow test in the lost time,
-is the one that reads it. If it is, the change can reach this test after all,
-and the job does not start again.
+such a suite does not count.
+
+Some packages also read the source of others without declaring it. The script
+prints a `Note` when the change is in such a package or in anything that package
+depends on or reads, over any number of steps. The note names the way to the
+changed package. The point stays met, because the log does not show which test
+uses the other package.
+
+Whoever starts the job again answers each note in the comment in #6685: does the
+red or stopped test, or a slow test in the lost time, use the changed package this
+way? If it does, the change can reach this test after all, and the job does not
+start again. Without that answer it does not start again either.
 
 #### Start it once
 

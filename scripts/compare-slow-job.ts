@@ -7,7 +7,9 @@
  * comment in #6685. A person decides: nothing is started and nothing is written on GitHub.
  *
  * A point that the logs do not show is not met. A test that found a real fault must never come out as met, so every
- * doubt ends as "not met" or "no answer".
+ * doubt ends as "not met" or "no answer". There is one exception: a changed package that a suite reaches only because some
+ * package reads another one without declaring it. The log does not show which test does that, so the point stays "met" with
+ * a `Note`, and a person has to look.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -349,6 +351,23 @@ const packageOf = (suite: string, graph: Graph): string | undefined =>
 const folderOf = (file: string, graph: Graph): string | undefined =>
   [...graph.keys()].toSorted((a, b) => b.length - a.length).find((dir) => file.startsWith(`${dir}/`));
 
+/** The step that first led to a package, and whether declared dependencies alone lead there. */
+type Way = { from?: string; by: "dependsOn" | "references"; declared: boolean };
+
+/**
+ * Every package that this one uses over any number of steps: first what declared dependencies alone lead to, then what is
+ * reached only because some package on the way reads another one without declaring it.
+ */
+const waysFrom = (own: string, graph: Graph): Map<string, Way> => {
+  const ways = new Map<string, Way>([[own, { by: "dependsOn", declared: true }]]);
+  // A map hands out the entries that are added while it is read, so each pass follows every step.
+  for (const edges of [["dependsOn"], ["dependsOn", "references"]] as const)
+    for (const [from] of ways)
+      for (const by of edges)
+        for (const dir of graph.get(from)?.[by] ?? []) if (!ways.has(dir)) ways.set(dir, { from, by, declared: edges.length === 1 });
+  return ways;
+};
+
 /**
  * How the change reaches a suite, or `undefined` when it cannot: the suite's own package, and what that package declares as
  * a dependency over any number of steps.
@@ -357,31 +376,34 @@ export const reachedBy = (suite: string, changed: readonly string[], graph: Grap
   const files = changed.filter((file) => !unread.test(file));
   const own = packageOf(suite, graph);
   if (!own) return changed.length > 0 ? `${suite} belongs to no package, so it can read every file` : undefined;
-  const reached = new Map([[own, "is its own package"]]);
-  const add = (dir: string, how: string) => {
-    if (reached.has(dir)) return;
-    reached.set(dir, how);
-    for (const target of graph.get(dir)?.dependsOn ?? []) add(target, `is a dependency of ${dir}`);
-  };
-  for (const target of graph.get(own)!.dependsOn) add(target, "is a dependency of its package");
+  const ways = waysFrom(own, graph);
   for (const file of files) {
     const dir = folderOf(file, graph);
     if (!dir) return `${file} lies outside every package, so it can reach each of them`;
-    const how = reached.get(dir);
-    if (how) return `${file} is changed, and ${dir} ${how}`;
+    const way = ways.get(dir);
+    if (!way?.declared) continue;
+    const how = !way.from ? "is its own package" : `is a dependency of ${way.from === own ? "its package" : way.from}`;
+    return `${file} is changed, and ${dir} ${how}`;
   }
   return undefined;
 };
 
 /**
- * For the person who decides: the packages of these suites whose source reads a changed package without declaring it. This
- * decides nothing. Mostly a single test of the package reads the other one, and the log does not show which.
+ * For the person who decides: the changed packages that the packages of these suites use, but not through declared
+ * dependencies alone, each with the way to it. This decides nothing. Mostly a single test reads the other package, and the
+ * log does not show which.
  */
 export const alsoRead = (suites: readonly string[], changed: readonly string[], graph: Graph): string[] => {
   const touched = new Set(changed.flatMap((file) => folderOf(file, graph) ?? []));
   return [...new Set(suites.flatMap((suite) => packageOf(suite, graph) ?? []))].flatMap((own) => {
-    const read = graph.get(own)!.references.filter((dir) => touched.has(dir));
-    return read.length > 0 ? [`${own} also reads ${read.toSorted().join(", ")} without declaring it, and the change is there`] : [];
+    const ways = waysFrom(own, graph);
+    return [...touched].toSorted().flatMap((dir) => {
+      if (ways.get(dir)?.declared !== false) return [];
+      const steps: string[] = [];
+      for (let to = dir, way = ways.get(to); way?.from; to = way.from, way = ways.get(to))
+        steps.unshift(way.by === "dependsOn" ? `${way.from} depends on ${to}` : `${way.from} reads ${to} without declaring it`);
+      return [`${dir} is changed, and ${steps.join(", ")}`];
+    });
   });
 };
 
@@ -624,7 +646,7 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
         return how ? [`${suite}: ${how}.`] : [];
       });
       const notes = alsoRead(undecided, change.files, change.graph).map(
-        (note) => `Note: ${note}. Look whether the red or stopped test is the one that reads it.`,
+        (note) => `Note: ${note}. Look whether the red or stopped test uses it this way.`,
       );
       // Without a package it is not known what the test uses.
       const known = undecided.some((suite) => packageOf(suite, change.graph) !== undefined && reach(suite) !== undefined);
@@ -748,7 +770,9 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
   if (reachable.length > 3) details.push(`${reachable.length - 3} more suites are not counted, because the change can reach them too.`);
   if (typeof change !== "string")
     details.push(
-      ...alsoRead(counted, change.files, change.graph).map((note) => `Note: ${note}. Look whether a test that reads it took the time.`),
+      ...alsoRead(counted, change.files, change.graph).map(
+        (note) => `Note: ${note}. Look whether a test that uses it this way took the time.`,
+      ),
     );
   const together = usualJob + lost / 60;
   details.push(

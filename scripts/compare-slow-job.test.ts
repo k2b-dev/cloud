@@ -3,7 +3,7 @@ import { alsoRead, type Comparison, compare, formatReport, type Graph, parseJobL
 import { stoppedNotice, type TestWeights } from "./run-tests";
 import { parseCutSuites } from "./test-weights";
 
-// Made-up packages: a depends on b, b on c. A test of a reads d without declaring it, and d depends on e. f has no tie to a.
+// Made-up packages: a depends on b, b on c. A test of a reads d without declaring it, and d depends on e. A test of b reads f.
 const pack = (name: string, dependsOn: string[] = [], references: string[] = []) => ({ name, dependsOn, references });
 const graph: Graph = new Map([
   ["packages/a", pack("@x/a", ["packages/b"], ["packages/d"])],
@@ -313,7 +313,7 @@ describe("the change", () => {
     ["a package that is only read", "packages/d/x.ts", undefined],
     ["a dependency of a package that is only read", "packages/e/x.ts", undefined],
     ["a file outside every package", "bun.lock", "outside every package"],
-    ["a package without a tie", "packages/f/src/x.ts", undefined],
+    ["a package that only a dependency reads", "packages/f/src/x.ts", undefined],
     ["a release entry", ".changeset/quiet-cat.md", undefined],
     ["the plan of the shards", "scripts/test-weights.json", undefined],
   ];
@@ -325,15 +325,42 @@ describe("the change", () => {
     expect(report.verdict).toBe(reason === undefined ? "met" : "not met");
   });
 
-  test("a package that is only read decides nothing, and the person is told to look", () => {
-    const files = ["packages/d/x.ts", "packages/f/x.ts"];
-    const own = "packages/a also reads packages/d without declaring it, and the change is there";
-    expect(alsoRead(["@x/a one", "@x/a two"], files, graph)).toEqual([own]);
-    // What a dependency reads is the matter of its own tests.
-    expect(alsoRead(["@x/a one"], ["packages/f/x.ts"], graph)).toEqual([]);
-    const reach = point(judge(slow(), [green()], { change: { files, graph } }), "The change touches neither");
+  const reads = "packages/a reads packages/d without declaring it";
+  const noted: [string, string, string][] = [
+    ["a package that is only read", "packages/d", reads],
+    // As in the repository: tests of packages/ssr load packages/ui without declaring it, and that uses packages/stdlib.
+    ["a dependency of a package that is only read", "packages/e", `${reads}, packages/d depends on packages/e`],
+    [
+      "a package that only a dependency reads",
+      "packages/f",
+      "packages/a depends on packages/b, packages/b reads packages/f without declaring it",
+    ],
+  ];
+  test.each(noted)("%s decides nothing, and the person is told the way to it", (_, dir, way) => {
+    const note = `${dir} is changed, and ${way}`;
+    expect(alsoRead(["@x/a one", "@x/a two"], [`${dir}/x.ts`, `${dir}/y.ts`], graph)).toEqual([note]);
+    const reach = point(judge(slow(), [green()], { change: { files: [`${dir}/x.ts`], graph } }), "The change touches neither");
     expect(reach.verdict).toBe("met");
-    expect(reach.details).toEqual([`Note: ${own}. Look whether the red or stopped test is the one that reads it.`]);
+    expect(reach.details).toEqual([`Note: ${note}. Look whether the red or stopped test uses it this way.`]);
+  });
+
+  test("packages that use each other in a circle end the way, and what is declared gives no note", () => {
+    const circle: Graph = new Map([
+      ["packages/a", pack("@x/a", ["packages/b"], ["packages/b", "packages/d"])],
+      ["packages/b", pack("@x/b", ["packages/a"])],
+      ["packages/d", pack("@x/d", ["packages/e"], ["packages/a", "packages/b"])],
+      ["packages/e", pack("@x/e", ["packages/d"], ["packages/g"])],
+      ["packages/g", pack("@x/g", [], ["packages/d"])],
+      ["packages/h", pack("@x/h", ["packages/a"])],
+    ]);
+    const all = [...circle.keys()].map((dir) => `${dir}/x.ts`);
+    const toE = `${reads}, packages/d depends on packages/e`;
+    expect(alsoRead(["@x/a one"], all, circle)).toEqual([
+      `packages/d is changed, and ${reads}`,
+      `packages/e is changed, and ${toE}`,
+      `packages/g is changed, and ${toE}, packages/e reads packages/g without declaring it`,
+    ]);
+    expect(reachedBy("@x/a one", ["packages/h/x.ts", "packages/b/x.ts"], circle)).toContain("packages/b is a dependency of its package");
   });
 
   test("a suite of the workspace root can read every file", () => {
@@ -485,7 +512,7 @@ describe("a job that reached its limit", () => {
     const report = judge(cutJob(30), greens, { change: { files: ["packages/d/src/x.ts"], graph } });
     expect(report.verdict).toBe("met");
     expect(point(report, lostTitle).details.at(-2)).toBe(
-      "Note: packages/a also reads packages/d without declaring it, and the change is there. Look whether a test that reads it took the time.",
+      "Note: packages/d is changed, and packages/a reads packages/d without declaring it. Look whether a test that uses it this way took the time.",
     );
   });
 
