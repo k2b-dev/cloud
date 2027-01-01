@@ -11,7 +11,6 @@ export const userView: AccountUserView = {
   name: "Jonas Beispiel",
   uid: "jbeispiel",
   image: undefined,
-  kinds: ["FreeIPA", "Admin"],
 };
 
 export const passkeys: WebAuthnPasskey[] = [
@@ -67,7 +66,6 @@ export const profileProps = (): ProfileScreenProps => ({
 });
 
 export const securityProps = (): SecurityScreenProps => ({
-  user: userView,
   userId: USER_ID,
   provider: "ipa",
   profile: "user",
