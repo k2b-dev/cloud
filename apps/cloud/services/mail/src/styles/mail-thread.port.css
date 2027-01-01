@@ -313,7 +313,7 @@
   .mail-write .mail-post:has(> [data-mail-save-status="reading"]) {flex-basis:100%}
   /* A change of the kind of reply is over in a moment: its words stand in the place of the tools, which take no press
      meanwhile, so nothing below the reply moves twice. The menu stays: the change can come from it. */
-  .mail-write .mail-foot:has([data-mail-save-status="changing"]) .mail-tools > :not([aria-haspopup="menu"]) {display:none}
+  .mail-reply-frame[aria-busy="true"] .mail-foot .mail-tools > :not([aria-haspopup="menu"]) {display:none}
 }
 .mail-rp[data-chat] .mail-write .mail-address-toggle {flex:1}
 .mail-rp.thread .mail-write .mail-reply-frame-body .mail-inline-draft-signature {margin-top:0;font:400 13px/20px var(--k2-font)}
