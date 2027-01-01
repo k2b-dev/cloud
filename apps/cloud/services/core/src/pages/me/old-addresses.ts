@@ -8,7 +8,7 @@ import { type ActivityKind, activityHref } from "./activity-query";
  */
 const search = (c: Context) => new URL(c.req.url).search;
 
-/** `/me/access` (groups and the FreeIPA request) is part of the profile now, `?groups=all` included. */
+/** `/me/access` (groups and the FreeIPA request) is part of the profile now. */
 export const toGroups = (c: Context) => c.redirect(`/me${search(c)}#groups`, 302);
 
 /** Paired phones from `/me/app` now appear in Sign-in and devices. */
