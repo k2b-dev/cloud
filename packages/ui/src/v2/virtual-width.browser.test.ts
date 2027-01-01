@@ -117,7 +117,8 @@ for (const scene of kinds) {
           const after = await look(page);
           const by = shift(before, after);
           const note = `${JSON.stringify(place)}: by ${by}, ${[before, between, after].map(brief).join(" -> ")}`;
-          if (!near(by)) moved.push(note);
+          // two changes of the width, and the browser rounds the offset to a whole pixel in each
+          if (by === undefined || Math.abs(by) > 2) moved.push(note);
         }
         expect(moved).toEqual([]);
       }),

@@ -577,12 +577,20 @@ test(
       async (page) => {
         await loadAll(page);
         // a scroll beside the open receipt, with its row in view and far out of it
+        const moved: string[] = [];
         for (const by of [-150, -900, 1200]) {
           await goTo(page, { end: 1500 });
           const id = Object.keys((await seen(page)).rows).at(4)!;
           await open(page, id);
           await hoverInPlace(viewport(page, 1440));
+          await settled(page);
+          const from = (await seen(page)).at;
           await page.mouse.wheel(0, by);
+          // WebKit scrolls a while after the wheel turned
+          await page.waitForFunction(([view, to]) => view instanceof Element && Math.abs(view.scrollTop - Number(to)) <= 1, [
+            await viewport(page, 1440).elementHandle(),
+            from + by,
+          ] as const);
           await settled(page);
           const beside = await seen(page);
           await goBack(page, id);
@@ -591,8 +599,10 @@ test(
           // the headings and take one line less now.
           const inView = id in beside.rows;
           const row = inView ? id : Object.keys(beside.rows)[1]!;
-          expect({ by, kept: Math.abs(after.rows[row]! - beside.rows[row]!) <= (inView ? 1 : 24) }).toEqual({ by, kept: true });
+          const note = `${by}, ${row}: ${beside.rows[row]} -> ${after.rows[row]}, offset ${beside.at} -> ${after.at}`;
+          if (!(Math.abs(after.rows[row]! - beside.rows[row]!) <= (inView ? 1 : 24))) moved.push(note);
         }
+        expect(moved).toEqual([]);
         // scrolled to the end beside the receipt: the list stands at its end, as the rows in view need less room now
         await goTo(page, { end: 1500 });
         const id = Object.keys((await seen(page)).rows).at(4)!;
