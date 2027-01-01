@@ -72,9 +72,6 @@ export type DialogOptions = OverlayOptions & {
  */
 const moves = (element: Element) => element.getAnimations().filter((animation) => animation.timeline === element.ownerDocument.timeline);
 
-/** Names the moves of a step in a popover (`steps.ts`), so `holdSheetBottom` tells them from core's spring. */
-export const STEP_MOVE = "k2-step";
-
 /**
  * A sheet (a dialog's, or a popover's on the phone) stands on the bottom of the screen. Core answers a change of its
  * content's height with a spring that starts at the old height and moves the whole sheet: for a moment it stands off
@@ -91,7 +88,8 @@ export const holdSheetBottom = (element: HTMLElement) => {
   let height: number | undefined;
   const after = new ResizeObserver(() => {
     after.disconnect();
-    for (const animation of moves(element)) if (animation.id !== STEP_MOVE) animation.finish();
+    // core's spring has no name; a move that has one, such as that of a step in a popover (`steps.ts`), goes on
+    for (const animation of moves(element)) if (!animation.id) animation.finish();
   });
   const sizes = new ResizeObserver(() => {
     const now = element.offsetHeight;

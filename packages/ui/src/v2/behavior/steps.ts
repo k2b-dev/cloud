@@ -4,9 +4,10 @@
  * side of `picker-panel.tsx`; it knows nothing of what the step shows.
  */
 import { bindLayer } from "@ui-sdk/core";
-import { STEP_MOVE } from "./overlays";
 import { type Stand, standing } from "./popover";
 
+/** Names the moves of a step. A sheet whose height changes ends every move without a name (`holdSheetBottom`). */
+const STEP_MOVE = "k2-step";
 const TIMING: KeyframeAnimationOptions = { id: STEP_MOVE, duration: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: "both" };
 /** How far a step comes from the side, in px. */
 const SLIDE = 28;
@@ -185,19 +186,9 @@ const hold = (surface: HTMLElement) => {
   });
 };
 
-/**
- * Gives the focus to `target`, or to the surface around it where it takes none (gone or disabled), never to the page.
- *
- * Nothing scrolls for it. Core's sheet scrolls what gets the focus into sight and measures that at once, while the sheet
- * still stands between two heights, so it moved a control that shows (#7405). It passes over what does not scroll.
- */
+/** Gives the focus to `target`, or to the surface around it where it takes none (gone or disabled), never to the page. */
 const focusIn = (surface: HTMLElement, target: HTMLElement) => {
-  const around: [HTMLElement, string][] = [];
-  for (let part = isSheet(surface) ? target : null; part && surface.contains(part); part = part.parentElement)
-    around.push([part, part.style.overflow]);
-  for (const [part] of around) part.style.overflow = "hidden";
   target.focus({ preventScroll: true });
-  for (const [part, overflow] of around) part.style.overflow = overflow;
   if (document.activeElement !== target) surface.focus({ preventScroll: true });
 };
 
@@ -275,6 +266,60 @@ const show = (scroller: HTMLElement, control: HTMLElement) => {
   scroller.scrollTop += away(scroller, control);
 };
 
+/** What scrolls around a control, up to the panel it stands in, each with its scroll place. */
+type Places = readonly (readonly [HTMLElement, number])[];
+const placesAround = (control: HTMLElement, surface: HTMLElement): Places => {
+  const scroller = scrollerOf(control, surface);
+  return [[scroller, scroller.scrollTop], ...(scroller === surface ? [] : placesAround(scroller, surface))];
+};
+/** Writes the places, the ones that are right too: that ends a smooth scroll which has only just begun. */
+const putBack = (places: Places) => {
+  for (const [part, place] of places) part.scrollTop = place;
+};
+/** How far down in the content a control stands, wherever that is scrolled to. */
+const depth = (control: HTMLElement, surface: HTMLElement) =>
+  placesAround(control, surface).reduce(
+    (sum, [, place]) => sum + place,
+    control.getBoundingClientRect().top - surface.getBoundingClientRect().top,
+  );
+
+/** Whether an on-screen keyboard covers a part of the sheet, as core says it. */
+const typing = (surface: HTMLElement) => !!surface.closest("[data-keyboard]");
+/** How long the content is held, in ms: until the glide is over, or as long as a keyboard may take to go and to say so. */
+const STAY = { still: 300, keyboard: 1000 };
+/** What lets go of the content of a sheet that is held at its place. */
+const stays = new WeakMap<Element, () => void>();
+
+/**
+ * Keeps the content of a sheet at `places` once `control` has the focus. Core scrolls the control with the focus into
+ * sight: as it gets the focus, when the sheet comes to rest and when the on-screen keyboard goes. It measures that while
+ * the sheet stands between two heights, so it moved a control that shows (#7405). Each of these scrolls is taken back as
+ * it begins. The content is free again as soon as a person scrolls or goes to another control, when it changes above the
+ * control, and soon after by itself, so an application can scroll it too.
+ */
+const stay = (surface: HTMLElement, control: HTMLElement, places: Places) => {
+  stays.get(surface)?.();
+  if (!isSheet(surface)) return;
+  const listening = new AbortController();
+  const { signal } = listening;
+  const stood = depth(control, surface);
+  const free = () => {
+    listening.abort();
+    clearTimeout(timer);
+    for (const quit of quits) quit();
+    stays.delete(surface);
+  };
+  const keep = () => (Math.abs(depth(control, surface) - stood) > 1 ? free() : putBack(places));
+  const timer = setTimeout(free, typing(surface) ? STAY.keyboard : STAY.still);
+  const quits = places.map(([part]) => whenScrolled(part, free));
+  stays.set(surface, free);
+  // after core, which listens to the keyboard since the sheet opened
+  for (const change of ["resize", "scroll"]) window.visualViewport?.addEventListener(change, keep, { signal });
+  surface.addEventListener("scroll", keep, { capture: true, signal });
+  control.addEventListener("focusout", free, { signal });
+  putBack(places);
+};
+
 /** Where the content of a panel that glides back from a step is scrolled to: the glide itself may cut that short. */
 const comingBack = new WeakMap<Element, number>();
 
@@ -290,6 +335,8 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
   comingBack.delete(surface);
   scrollTo(surface, scrolled);
   const scroller = scrollerOf(from, surface);
+  let places: Places = placesAround(from, surface).map(([part, place]) => [part, part === surface ? scrolled : place] as const);
+  const deep = depth(from, surface);
   const cut = Math.abs(away(scroller, from));
   hold(surface);
   step.style.display = "";
@@ -299,6 +346,7 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
   surface.scrollTop = 0;
   glide(surface, stood, [step]);
   slide([step], surface, SLIDE);
+  stay(surface, first, placesAround(first, surface));
   const unanswer = answersBack(step, back);
   let left = false;
   return () => {
@@ -312,16 +360,20 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
     if (inside) focusIn(surface, from);
     step.style.display = "none";
     held.get(surface)?.rest();
-    surface.scrollTop = scrolled;
-    // what came or went above the button meanwhile may have moved it out of sight
-    if (document.activeElement === from && Math.abs(away(scroller, from)) > cut + 1) {
+    putBack(places);
+    // What came or went above the button meanwhile may have moved it out of sight. Behind a keyboard it is only for now.
+    const covered = typing(surface) && Math.abs(depth(from, surface) - deep) <= 1;
+    if (document.activeElement === from && !covered && Math.abs(away(scroller, from)) > cut + 1) {
       show(scroller, from);
+      places = placesAround(from, surface);
       scrolled = surface.scrollTop;
     }
     comingBack.set(surface, scrolled);
     const parts = shownIn(surface);
     const moving = glide(surface, height, parts);
     slide(parts, surface, -SLIDE);
+    if (document.activeElement === from) stay(surface, from, places);
+    else stays.get(surface)?.();
     let quit: (() => void) | undefined;
     const end = () => {
       quit?.();

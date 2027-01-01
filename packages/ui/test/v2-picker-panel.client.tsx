@@ -17,6 +17,10 @@ declare global {
     __k2Built?: number;
     /** Fields that come or go above the pickers, in a panel and in the dialog. */
     __k2Above?: (more: boolean) => void;
+    /** How long the stand-in for an on-screen keyboard takes to come or go, in ms. */
+    __k2Keyboard?: number;
+    /** Every place the content of a panel was scrolled to, as the browser says it. */
+    __k2Places?: number[];
   }
 }
 
@@ -42,7 +46,10 @@ const Loaded = () => (
   </Show>
 );
 
-const Look = (props: { fill?: boolean }) => {
+const names = (word: string) => Array.from({ length: 12 }, (_, index) => `${word} ${index + 1}`);
+
+/** `deep`: lines above the pickers too, so they can stand anywhere in an area that scrolls. */
+const Look = (props: { fill?: boolean; deep?: boolean }) => {
   window.__k2Built = (window.__k2Built ?? 0) + 1;
   const [fill, setFill] = createSignal("#2563eb");
   const [icon, setIcon] = createSignal<string | null>("ti ti-book");
@@ -52,6 +59,9 @@ const Look = (props: { fill?: boolean }) => {
   window.__k2Busy = setBusy;
   return (
     <>
+      <Show when={props.deep}>
+        <Lines names={names("Before")} />
+      </Show>
       <Loaded />
       <Field label="Title" optional="optional">
         <Input value="" />
@@ -81,7 +91,7 @@ const Look = (props: { fill?: boolean }) => {
       </Show>
       <Check label="For every box" />
       <Show when={props.fill}>
-        <Lines names={Array.from({ length: 12 }, (_, index) => `Line ${index + 1}`)} />
+        <Lines names={names("Line")} />
       </Show>
     </>
   );
@@ -118,6 +128,21 @@ const App = () => {
       </div>
       <div style={at({ top: "8px", right: "16px" })}>
         <Popover label="Long" title="Long" foot={<Button>Done</Button>} content={<Look fill />} />
+      </div>
+      {/* one that scrolls itself, one whose body scrolls, and one with an area of the application that scrolls */}
+      <div style={{ ...at({ bottom: "16px", left: "16px" }), display: "flex" }}>
+        <Popover label="Deep" title="Deep" content={<Look deep fill />} />
+        <Popover label="Foot" title="Foot" foot={<Button>Done</Button>} content={<Look deep fill />} />
+        <Popover
+          label="Own"
+          title="Own"
+          foot={<Button>Done</Button>}
+          content={
+            <div class="own-area" style={{ "max-height": "260px", "overflow-y": "auto" }}>
+              <Look deep fill />
+            </div>
+          }
+        />
       </div>
       <Dialog title="New label" open={dialog()} onOpenChange={setDialog} foot={<Button onClick={() => setDialog(false)}>Save</Button>}>
         <Loaded />

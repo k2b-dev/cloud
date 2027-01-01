@@ -557,60 +557,198 @@ test("the covered content is out of reach and keeps its scroll place", async () 
   });
 }, 60_000);
 
+/** The panels whose content is long above and below the pickers, and what scrolls in each. */
+const deepPanels = [
+  ["Deep", ".k2-pop"],
+  ["Foot", ".k2-pop-body"],
+  ["Own", ".own-area"],
+] as const;
+/**
+ * Scrolls the area around a control until the control stands in its middle, or 4 px above its lower edge, where core
+ * would make room for it, and says where both stand then.
+ */
+const putAt = async (target: Locator, area: string, place: "middle" | "low") => {
+  const stood = await target.evaluate(
+    (element, [within, where]) => {
+      const around = element.closest<HTMLElement>(within!)!;
+      const room = () => around.getBoundingClientRect().top + around.clientHeight - element.getBoundingClientRect().bottom;
+      around.scrollTop += (where === "low" ? 4 : around.clientHeight / 2) - room();
+      return { room: room(), scrolled: around.scrollTop };
+    },
+    [area, place],
+  );
+  expect(stood.scrolled).toBeGreaterThan(0);
+  near(stood.room, place === "low" ? 4 : await target.evaluate((element, within) => element.closest(within)!.clientHeight / 2, area));
+  return standing(target, area);
+};
+const standing = async (target: Locator, area: string) => ({
+  scrolled: await target.evaluate((element, within) => element.closest(within)!.scrollTop, area),
+  y: (await box(target)).y,
+});
+/** Notes from now on where the area around a control is each time the browser says that something scrolled. */
+const notePlaces = (target: Locator, area: string) =>
+  target.evaluate((element, within) => {
+    const around = element.closest(within)!;
+    const places: number[] = [];
+    window.__k2Places = places;
+    window.addEventListener("scroll", () => places.push(around.scrollTop), { capture: true });
+  }, area);
+/** The content stands where it stood, and stood nowhere else in between. */
+const stoodStill = async (target: Locator, area: string, before: { scrolled: number; y: number }) => {
+  const after = await standing(target, area);
+  near(after.scrolled, before.scrolled);
+  near(after.y, before.y);
+  for (const place of (await target.page().evaluate(() => window.__k2Places)) ?? []) near(place, before.scrolled);
+  expect(await focused(target)).toBe(true);
+};
+/** What an application wrote into the style of the area around a control. */
+const styleOf = (target: Locator, area: string) =>
+  target.evaluate((element, within) => element.closest(within)!.getAttribute("style") ?? "", area);
+const stepBack = async (page: Page, back: "arrow" | "Escape") => {
+  if (back === "arrow") await page.locator(".k2-pop-step .k2-panel-back").tap();
+  else await page.keyboard.press("Escape");
+  await stepOf(page).waitFor({ state: "detached" });
+};
+const openDeep = async (page: Page, name: string) => {
+  await button(page, name).tap();
+  await windows(page).waitFor();
+  await settled(page);
+};
+const closeDeep = async (page: Page) => {
+  await page.keyboard.press("Escape");
+  await windows(page).waitFor({ state: "hidden" });
+};
+
 // A sheet of core scrolls what gets the focus into sight. On the way back that is the button, which shows already.
-for (const [width, height] of [
-  [390, 844],
-  [390, 664],
-  [820, 1180],
+for (const [width, height, still] of [
+  [390, 844, false],
+  [390, 844, true],
+  [390, 664, false],
+  [820, 1180, false],
 ] as const)
-  test(`${width} x ${height}: the content of a sheet stands still on the way to a picker and back`, async () => {
-    for (const still of height === 844 ? [false, true] : [false])
-      await withPage({ width, height, still }, async (page) => {
-        for (const name of ["Middle", "Long"]) {
-          await page.evaluate(() => window.__k2Above?.(true));
-          await button(page, name).tap();
-          const panel = windows(page);
-          await panel.waitFor();
+  test(`${width} x ${height}${still ? ", less motion" : ""}: the content of a sheet stands still on the way to a picker and back`, async () => {
+    await withPage({ width, height, still }, async (page) => {
+      for (const [name, area] of deepPanels) {
+        await openDeep(page, name);
+        for (const [target, way, back] of [
+          [colour(page, "Fill"), "tap", "arrow"],
+          [icon(page, "Icon"), "key", "Escape"],
+        ] as const)
+          for (const place of ["middle", "low"] as const) {
+            // With less motion core makes its room at once, as the press gives the focus: there the button has it before.
+            await (still || way === "key" ? target : windows(page)).focus();
+            await settled(page);
+            const before = await putAt(target, area, place);
+            const style = await styleOf(target, area);
+            if (way === "tap") await target.tap();
+            else await page.keyboard.press("Enter");
+            await stepOf(page).waitFor();
+            await settled(page);
+            expect(await stepOf(page).evaluate((element) => element.scrollTop)).toBe(0);
+            await notePlaces(target, area);
+            await stepBack(page, back);
+            // as long as a smooth scroll takes
+            await page.waitForTimeout(400);
+            await settled(page);
+            await stoodStill(target, area, before);
+            expect(await styleOf(target, area)).toBe(style);
+          }
+        await closeDeep(page);
+      }
+    });
+  }, 60_000);
+
+/** A stand-in for an on-screen keyboard: 320 px less of the window show while a text field has the focus. */
+const keyboard = () => {
+  const real = window.visualViewport!;
+  const seen = new EventTarget();
+  let up = false;
+  for (const name of ["width", "offsetLeft", "offsetTop", "pageLeft", "pageTop", "scale"] as const)
+    Object.defineProperty(seen, name, { get: () => real[name] });
+  Object.defineProperty(seen, "height", { get: () => real.height - (up ? 320 : 0) });
+  Object.defineProperty(window, "visualViewport", { value: seen });
+  const follow = () =>
+    setTimeout(() => {
+      const typing = !!document.activeElement?.matches("input:not([type=checkbox]), textarea");
+      if (typing === up) return;
+      up = typing;
+      seen.dispatchEvent(new Event("resize"));
+    }, window.__k2Keyboard);
+  document.addEventListener("focusin", follow);
+  document.addEventListener("focusout", follow);
+};
+
+// Once the keyboard is gone, core scrolls what has the focus into sight again.
+for (const delay of [0, 30, 80, 160])
+  test(`the content of a sheet stands still when the keyboard goes ${delay} ms after the way back`, async () => {
+    await withPage({ width: 390, height: 844, before: keyboard }, async (page) => {
+      await page.evaluate((ms) => {
+        window.__k2Keyboard = ms;
+      }, delay);
+      const target = colour(page, "Fill");
+      const up = page.locator("[data-keyboard]");
+      for (const [name, area] of deepPanels) {
+        await openDeep(page, name);
+        for (const [place, back] of [
+          ["middle", "arrow"],
+          ["low", "Escape"],
+        ] as const) {
+          await windows(page).focus();
           await settled(page);
-          const scroller = name === "Long" ? panel.locator(".k2-pop-body") : panel;
-          // where the panel opens, and with the button just above the lower edge, where core would make room for it
-          for (const [target, back] of [
-            [colour(page, "Fill"), "arrow"],
-            [icon(page, "Icon"), "arrow"],
-            [icon(page, "Icon"), "Escape"],
-          ] as const)
-            for (const low of [false, true]) {
-              await scroller.evaluate((element) => {
-                element.scrollTop = 0;
-              });
-              if (low)
-                await target.evaluate(
-                  (element, within) => {
-                    const around = element.closest<HTMLElement>(within)!;
-                    around.scrollTop += element.getBoundingClientRect().bottom - around.getBoundingClientRect().bottom + 4;
-                  },
-                  name === "Long" ? ".k2-pop-body" : ".k2-pop",
-                );
-              const stand = async () => [await scroller.evaluate((element) => element.scrollTop), (await box(target)).y];
-              const before = await stand();
-              await target.tap();
-              await stepOf(page).waitFor();
-              await settled(page);
-              expect(await stepOf(page).evaluate((element) => element.scrollTop)).toBe(0);
-              if (back === "arrow") await page.locator(".k2-pop-step .k2-panel-back").tap();
-              else await page.keyboard.press("Escape");
-              await stepOf(page).waitFor({ state: "detached" });
-              // as long as a smooth scroll takes
-              await page.waitForTimeout(400);
-              await settled(page);
-              expect(await stand()).toEqual(before);
-              expect(await focused(target)).toBe(true);
-            }
-          await page.keyboard.press("Escape");
-          await panel.waitFor({ state: "hidden" });
+          const before = await putAt(target, area, place);
+          await target.tap();
+          await stepOf(page).getByRole("textbox").tap();
+          await up.waitFor({ state: "attached" });
+          await settled(page);
+          await notePlaces(target, area);
+          await stepBack(page, back);
+          await up.waitFor({ state: "detached" });
+          // as long as a smooth scroll takes
+          await page.waitForTimeout(400);
+          await settled(page);
+          await stoodStill(target, area, before);
         }
-      });
-  }, 110_000);
+        await closeDeep(page);
+      }
+    });
+  }, 60_000);
+
+test("the content of a sheet is free as soon as a person scrolls or goes to a text field", async () => {
+  await withPage({ width: 390, height: 844, before: keyboard }, async (page) => {
+    await page.evaluate(() => {
+      window.__k2Keyboard = 30;
+    });
+    await openDeep(page, "Foot");
+    const area = ".k2-pop-body";
+    const target = colour(page, "Fill");
+    const before = await putAt(target, area, "middle");
+    await target.tap();
+    await stepOf(page).waitFor();
+    await settled(page);
+    await stepBack(page, "arrow");
+    // a finger, as the browser reports it, and the scroll that it makes
+    await target.evaluate((element, within) => {
+      const around = element.closest(within)!;
+      around.dispatchEvent(new Event("touchmove", { bubbles: true }));
+      around.scrollTop -= 60;
+    }, area);
+    await settled(page);
+    near((await standing(target, area)).scrolled, before.scrolled - 60);
+
+    await target.tap();
+    await stepOf(page).waitFor();
+    await settled(page);
+    await stepBack(page, "arrow");
+    const line = field(page, "Line 1").getByRole("textbox");
+    await line.tap();
+    await page.locator("[data-keyboard]").waitFor({ state: "attached" });
+    await page.waitForTimeout(400);
+    await settled(page);
+    // core brought the field above the keyboard
+    const { y, height } = await box(line);
+    expect(y + height).toBeLessThanOrEqual(844 - 320);
+  });
+}, 60_000);
 
 test("the content keeps its scroll place when a step comes back before the panel has its height again", async () => {
   await withPage({ height: 400 }, async (page) => {
