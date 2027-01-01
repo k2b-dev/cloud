@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { bindPlatformClients, createSql, redis, sql } from "../runtime/clients";
+import { deletePerson } from "../services/account-lifecycle/delete-person";
 import { settleBackgroundIndexBuilds } from "../services/concurrent-index";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
 import { createTestSession } from "../services/session/session.test-fixture";
@@ -10,6 +12,7 @@ import { publicCloudOrigin } from "../shared/app-url";
 import { prepareAgents } from "./agents/agents.test-fixture";
 import { addChat } from "./agents/chat-access.test-fixture";
 import { launchAssistant } from "./browser";
+import { aiConversationStoredBytes } from "./conversation-storage";
 import { type AiFileStat, aiFileStore, createAiConversationArtifact, writeAiConversationFile } from "./files-store";
 import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT, AI_FILES_MAX_FILE_BYTES_DEFAULT } from "./limits";
 import { AI_DRAFT_FILE_RETENTION_DAYS, pruneDraftFiles } from "./message-draft-files";
@@ -823,6 +826,49 @@ suiteFor(
     await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
     expect(await names()).toEqual([]);
   });
+
+  for (const action of ["upload", "upload into a full chat", "take back"] as const)
+    for (const first of [action, "removal"] as const)
+      test(`a person is removed from a chat that stays (${action}), the ${first} first: neither blocks the other`, async () => {
+        const person = await agents.addPerson("Example leaving");
+        sessions.set(person, await createTestSession(person));
+        const chat = await newChat(person);
+        const [removed, kept, waiting] = [
+          await attach(chat.id, person, "removed.txt", "1"),
+          await attach(chat.id, person, "kept.txt", "2"),
+          await attach(chat.id, person, "waiting.txt", "3"),
+        ];
+        await writeDraft(chat.id, person, [removed, kept]);
+        await writeDraft(chat.id, person, [kept]);
+        const message = { key: crypto.randomUUID(), content: [kept, waiting], queue: true };
+        const queued = await ask("POST", `/${chat.shortId}/turns`, message, person);
+        expect(queued.status).toBe(200);
+        // No page opens such a chat yet: the person uses a shared agent, and somebody else started it.
+        const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: person }, level: "read" }] });
+        await sql`UPDATE ai.conversations SET agent_id = ${team.id}::uuid, private_to = NULL, created_by_user_id = NULL WHERE id = ${chat.id}::uuid`;
+        if (action === "upload into a full chat")
+          await fill(chat, AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT - (await aiConversationStoredBytes(sql, chat.id)));
+        const files = `/${chat.shortId}/draft/files`;
+        const upload = async () => (await ask("PUT", `${files}/${crypto.randomUUID()}`, fileForm("new.txt", "4"), person)).status;
+        const actions = {
+          upload,
+          "upload into a full chat": upload,
+          "take back": async () => (await ask("POST", `/${chat.shortId}/queue/${queued.json().id}/take-back`, undefined, person)).status,
+          removal: () =>
+            sql.begin(async (tx) => {
+              await tx`SELECT 1 FROM auth.users WHERE id = ${person}::uuid FOR NO KEY UPDATE`;
+              await deletePerson(tx, person);
+              return 0;
+            }),
+        };
+        const [won, second] = await inLockOrder(
+          (holder) => holder`SELECT 1 FROM ai.message_draft_files WHERE conversation_id = ${chat.id}::uuid FOR UPDATE`,
+          [actions[first], actions[first === action ? "removal" : action]],
+        );
+        expect(first === action ? won : second).toBe(first === action ? 200 : 404);
+        expect(await sql`SELECT 1 FROM auth.users WHERE id = ${person}::uuid`).toHaveLength(0);
+        expect(await sql`SELECT 1 FROM ai.message_draft_files WHERE user_id = ${person}::uuid`).toHaveLength(0);
+      });
 
   test("everything that touches the files at the same moment comes to an end, in both orders", async () => {
     type Scene = { chat: AiConversation; person: string; parts: AiDraftContentPart[]; revision: number; queued: string };
