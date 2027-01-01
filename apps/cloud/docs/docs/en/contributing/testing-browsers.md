@@ -5,7 +5,7 @@ section: Contributing
 order: 1307
 description: Run Chromium and WebKit suites, diagnose browser failures, and verify page swaps.
 tags: [contributing, testing, ci]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Browser testing
@@ -70,7 +70,7 @@ exit and waits up to 2 s, then kills its process group and waits up to 2 s until
 no living member remains. Zombies and dead processes awaiting reaping count
 as exited; signal 0 alone cannot distinguish them from living members. A
 living child still counts after its group leader exits. This keeps `afterAll`
-inside Bun's 5 s hook timeout even when exit hangs, so the next file never
+inside a hook of 5 s even when exit hangs, so the next file never
 starts beside a browser still shutting down
 ([#1473](https://github.com/k2b-dev/cloud/issues/1473)). A
 browser from `TEST_BROWSER_ENDPOINT` runs elsewhere and only gets the 2 s
@@ -80,10 +80,10 @@ A launch has its own budget of 20 s (`launchBudgetMs`), which
 sets `timeout`. In CI from 6 to 20 November 2026, a launch took at most
 0.4 s in Chromium and 1.2 s in WebKit for files whose only setup is the
 launch; the slowest launch of about 25,000 took 4.9 s on a stalled runner.
-The budget is four times that. Bun's 5 s hook default is the close budget
-above, so a hook that calls `launchBrowser()` passes at least `launchHookMs`
-(30 s) as its timeout: `}, 30_000);`. The launch's own error then reports
-before the hook times out. Code at the top level of a test file has no
+The budget is four times that. A hook that calls `launchBrowser()` still passes
+at least `launchHookMs` (30 s) as its timeout: `}, 30_000);`. That is also what
+it gets without a number, but the check below asks for the number. The launch's
+own error then reports before the hook times out. Code at the top level of a test file has no
 timeout. `bun run check` (`browser-launch`) fails such a hook in a test file
 or browser suite that keeps a shorter or an unreadable timeout. It checks
 calls lexically inside the hook, including its nested callbacks, not a helper
@@ -104,7 +104,7 @@ and living orphans with real Linux processes.
 draws real `@k2b/ui` surfaces once, so a fresh engine's one-time costs, such as
 WebKit's shader compile in a new Playwright container
 ([#2149](https://github.com/k2b-dev/cloud/issues/2149)), do not fall inside the
-first test's 5 s. It starts its own browser, shares only on-disk caches with the
+first test's limit. It starts its own browser, shares only on-disk caches with the
 suites, and has its own bounded budget. The scenes include a real MapView tile
 and dialog on local GeoJSON: ordinary dialogs do not exercise WebGL, so warming
 them alone left the first map test paying the cold render cost (#5276). The map
@@ -113,9 +113,9 @@ It uses the existing `packages/ui/dist` build, including the map worker, and
 requires WebGL 2, as the live-map browser tests do.
 Its cold duration is excluded from the ordinary scenes' runner-speed check.
 When the warm-up fails, no suite runs. It also
-fails when even its fastest scene after the first takes half of a test's 5 s,
-against about 1 s on a normal runner: such a runner makes the tests fail one by
-one at their limit, and they read as hangs in the code they cover
+fails when even its fastest scene after the first takes 2.5 s or more, against
+about 1 s on a normal runner: such a runner makes the tests fail one by one at
+the limits of their steps, and they read as hangs in the code they cover
 ([#3526](https://github.com/k2b-dev/cloud/issues/3526)).
 
 When a test fails with `did not arrive (net::ERR_NETWORK_CHANGED)`, the
@@ -142,8 +142,8 @@ inside the page share one page per test. Open the page at the start of the
 test, change the state inside it, and close the page at the end. Each new page
 and each new document has a fixed cost. On a busy machine, a WebKit page takes
 about 300 ms to open. Each `setContent` parses an inlined `dist/styles.css`
-(857 KB) again, and each document runs its `addScriptTag` bundle again. These
-costs fit the 5 s test timeout on an idle machine, but not under three heavy
+(857 KB) again, and each document runs its `addScriptTag` bundle again. On an
+idle machine that stays below 5 s, but not under three heavy
 slots ([#1485](https://github.com/k2b-dev/cloud/issues/1485),
 [#1497](https://github.com/k2b-dev/cloud/issues/1497)). When many states use
 one stylesheet, load it once and replace the body for each state, as `show()`
@@ -311,6 +311,36 @@ every page that it leaves again. Many parts of `@k2b/ui` import code only after
 they mount. A `goto` that cancels such an import makes WebKit report
 "Importing a module script failed." as an unhandled rejection, and that counts
 as an error of the page.
+
+### Time limits
+
+In a file that starts a browser, each test and hook has 30 s unless it names a
+limit itself. Every other test has Bun's 5 s, except in the browser and the
+integration run of `bun run test`, which give every test 30 s. The launcher sets the 30 s
+(`slowTestMs`) as Bun loads the file, so they hold in every package and for
+every command, with or without `--isolate`. A helper that calls
+`launchBrowser()` for the test counts too. Import the launcher at the top of the
+file or helper: inside a test, it comes too late for the limit of that test. A
+limit at a test or hook wins, and so does `setDefaultTimeout()` in the file.
+
+Name a limit yourself only when a test needs more than 30 s, or when the limit
+is what the test checks. A longer limit never replaces the cause of a slow step:
+find out what the test waits for, or divide it. Keep the page's shorter limit for
+each step, such as `page.setDefaultTimeout(5_000)`, because it names the step
+that hangs.
+
+The `browser-test-limit` check starts a few probe tests in each way in which the
+packages start their tests, and measures their limits. It fails when a browser
+test does not get the 30 s, or when a test without a browser has more or less than
+5 s, for example because a package script passes `--timeout`. It reads the ways from the `test` and `test:part:*` scripts
+and from the test runner, so a new package needs no entry. A script that starts
+Bun through a file of its own, such as
+`apps/cloud/services/assistant/scripts/test.ts`, has to run the test files that it
+is given.
+
+When a run is stopped because its time budget is over, the log names the browser
+test that was still running, with the message `The run was stopped (SIGTERM)
+while this test was still running.`
 
 ### Run WebKit locally
 

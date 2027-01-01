@@ -5,7 +5,7 @@ section: Contributing
 order: 1304
 description: Run unit, render, and integration tests locally, and understand what the pull request gate and nightly run check.
 tags: [contributing, testing, ci]
-updated: 2026-12-26
+updated: 2027-01-01
 ---
 
 # Testing
@@ -169,8 +169,8 @@ const load = async () => {
 const RecordsView = isServer ? undefined : await load();
 ```
 
-A browser test has the same 5 s budget for its pages, documents, and scans;
-see [Test in Chromium and WebKit](#test-in-chromium-and-webkit).
+A test that starts a browser has 30 s instead; see
+[Time limits](/en/docs/contributing/testing-browsers#time-limits).
 
 Solid attaches its delegated event listeners, such as the one for `click`, to
 the document that exists while a module evaluates, here the temporary one. A
@@ -179,7 +179,8 @@ its own document.
 
 ## Build shared fixtures outside test deadlines
 
-Bun gives each test 5 s unless the test sets its own timeout. A fixture that
+Bun gives each test 5 s unless the test sets its own timeout; a test that
+starts a browser [has 30 s](/en/docs/contributing/testing-browsers#time-limits). A fixture that
 several tests share and that starts its own process, such as a packed CLI
 plugin or a bundle, is built once at module scope. Its cost then stays
 outside every test's deadline, and the deadline covers only the steps the
@@ -438,10 +439,9 @@ and after it in the same flow. Helpers of the same file count. A line comment
 `// hover: <reason>` on the same line or directly above allows a hover whose
 reads do not depend on the scroll position.
 
-A browser test that opens its own context or page gives itself a budget, as
-the Chat suites do (`test(name, run, 30_000)`), and keeps the page's shorter
-limit for each step (`page.setDefaultTimeout(5_000)`). Bun's default of 5 s
-is meant for one step, not for a page load, a mount, and a flow.
+A browser test has 30 s for its page load, its mount, and its flow, and keeps
+the page's shorter limit for each step (`page.setDefaultTimeout(5_000)`); see
+[Time limits](/en/docs/contributing/testing-browsers#time-limits).
 
 Before a test reads styles or geometry after an action, it awaits
 `settled(page)` from `packages/ui/test/browser.ts` or waits for its own
