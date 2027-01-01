@@ -57,14 +57,18 @@ export const ColorField = (props: {
     document.addEventListener("reset", onReset);
     onCleanup(() => document.removeEventListener("reset", onReset));
   });
+  /** Whether the text became the colour. */
   const take = () => {
     const text = draft()?.trim();
     // a disabled <fieldset> around the field disables it too
-    if (text === undefined || props.disabled || input?.matches(":disabled")) return;
+    if (text === undefined || props.disabled || input?.matches(":disabled")) return false;
     const reason = text ? props.take(text) : undefined;
     if (reason) refuse(reason);
     else drop();
+    return !!text && !reason;
   };
+  /** Enter took nothing: the browser's `change` after it would make a form around the field save the same colour again. */
+  let unheard = false;
   return (
     <span class={`k2-input ${props.class ?? ""}`} data-disabled={props.disabled ? "" : undefined} data-invalid={refused() ? "" : undefined}>
       {props.start}
@@ -87,12 +91,14 @@ export const ColorField = (props: {
         onInput={(event) => {
           setDraft(event.currentTarget.value);
           refuse(undefined);
+          unheard = false;
         }}
+        on:change={(event: Event) => unheard && event.stopPropagation()}
         // on the field itself, not delegated: an overlay hears Escape on its own element, before the document
         on:keydown={(event: KeyboardEvent) => {
           // the keys that end a composition (an IME's Enter) belong to the composition
           if (isComposingKey(event)) return;
-          if (event.key === "Enter") take();
+          if (event.key === "Enter") unheard = !take();
           else if (event.key === "Escape" && draft() !== undefined) {
             event.preventDefault();
             event.stopPropagation();

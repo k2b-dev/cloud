@@ -518,7 +518,19 @@ test("a colour the picker keeps itself: the form hears its events, sends it and 
     await page.locator("#form").evaluate((form: HTMLFormElement) => form.reset());
     await settled(page);
     expect(await sent()).toEqual(["#0f766e"]);
-    expect(await field(page, "Own").getByRole("textbox").inputValue()).toBe("#0f766e");
+    const code = field(page, "Own").getByRole("textbox");
+    expect(await code.inputValue()).toBe("#0f766e");
+    // a form that saves at each `change` does not save for a text that is no colour
+    await page.evaluate(() => {
+      document.getElementById("form")?.addEventListener("change", () => window.__k2Heard?.push("any change"));
+      window.__k2Heard?.splice(0);
+    });
+    for (const nothing of ["nonsense", ""]) {
+      await code.fill(nothing);
+      await code.press("Enter");
+      await settled(page);
+      expect(await heard(page)).toEqual([]);
+    }
   });
 });
 

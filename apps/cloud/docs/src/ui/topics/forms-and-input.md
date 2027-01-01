@@ -576,7 +576,7 @@ Some changes touch both colours, such as swapping them. Then `onChange` and `onG
 
 **Typing.** The code field takes any CSS colour, such as `teal` or `rgb(0 128 128)`, and turns it into a code on Enter or on leaving the field. Text that is no colour stays in the field with the reason below it, and the value keeps the last colour.
 
-**Keyboard.** The arrow keys move every handle by 1, and by 10 with Shift. The direction of a gradient catches every 45 degrees with the pointer, and the arrow keys reach every degree between.
+**Keyboard.** The arrow keys move every handle by 1. With Shift they move it by 10, and the direction by 15. The direction of a gradient catches every 45 degrees with the pointer, and the arrow keys reach every degree between.
 
 **Where the picker opens.** It finds its own place, and you set nothing for it. It opens in a panel at the field. In a `Popover`, or its sheet on the phone, it takes the place of the content instead. An arrow or Escape leads back, and only the next Escape closes the `Popover`. The content waits meanwhile, so nothing people typed is lost.
 
