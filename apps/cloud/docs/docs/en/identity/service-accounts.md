@@ -1073,8 +1073,10 @@ belongs to, except for
 [the account with which an app signs in](#the-account-with-which-an-app-signs-in).
 New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
-In Chat a service account reads the chats of which it is a member. To write there it needs
-**Edit**; see
+In an ordinary chat a service account needs an entry in the chat: **View** to read and
+**Edit** to write. Only an account
+[with all rights of its person](#an-account-with-all-rights-of-its-person) uses the
+entries of this person instead; see
 [Service accounts in ordinary chats](/en/docs/operations/chat-system-chats#service-accounts-in-ordinary-chats).
 An API key at a resource belongs to that resource and ends with it. Whether its account can
 also use other resources that somebody shares with it is
