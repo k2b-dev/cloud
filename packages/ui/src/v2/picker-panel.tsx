@@ -3,6 +3,7 @@ import { Portal } from "solid-js/web";
 import { noteTouch, touchedLast } from "../internal/last-touch";
 import type { PartProps } from "./behavior/adapter";
 import { usePopover } from "./behavior/popover";
+import { replaced } from "./behavior/presses";
 import { showStep } from "./behavior/steps";
 import { Icon } from "./icon";
 import { alignTo } from "./menu";
@@ -114,6 +115,7 @@ export const usePickerPanel = (options: {
     presentation: options.sheet && phone() ? "sheet" : "popover",
     onOpenChange: (next) => {
       if (!next) return setOpen(false);
+      replaced();
       find();
       if (options.sheet) setAlign(alignTo(button));
       setOpen(true);

@@ -968,6 +968,8 @@ test("the focus stays in the panel when the button is gone or takes none", async
     await page.waitForTimeout(100);
     expect(await inFocus(panel)).toBe(true);
     await page.evaluate(() => window.__k2Busy?.(false));
+    // sooner it is the second press of a double click
+    await page.waitForTimeout(560);
     await icon(page, "Icon").click();
     await stepOf(page).waitFor();
     await page.evaluate(() => window.__k2Hide?.(true));

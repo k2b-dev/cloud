@@ -4,6 +4,7 @@ import type { Browser, Locator, Page } from "playwright";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { hoverInPlace, launchBrowser, launchHookMs, missedByFinger, pageErrors, settled } from "../../test/browser";
 import { iconFontFile, iconSheet } from "../../test/icon-font";
+import { pressTwice } from "../../test/press-twice";
 import { splitV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-icon-picker.client";
 
@@ -105,6 +106,25 @@ const cell = (page: Page, name: string) => page.getByRole("gridcell", { name, ex
 const names = (page: Page) => page.getByRole("gridcell").allTextContents();
 const focused = (target: Locator) => target.evaluate((element) => element === document.activeElement);
 const press = async (page: Page, target: Locator) => ((page.viewportSize()?.width ?? 0) < 1024 ? target.tap() : target.click());
+/** A double click, or a double tap of a finger, at the place where the target stands. Whatever comes there gets the second. */
+const twice = async (page: Page, target: Locator) => {
+  await target.scrollIntoViewIfNeeded();
+  // sooner it could be the second press of the one before
+  await page.waitForTimeout(560);
+  await settled(page);
+  const box = (await target.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  if ((page.viewportSize()?.width ?? 0) < 1024) await pressTwice(page, () => page.touchscreen.tap(x, y), 120);
+  else await page.mouse.dblclick(x, y);
+  await settled(page);
+};
+/** Enter stays down: the browser sends it again and again. */
+const holdEnter = async (page: Page) => {
+  for (let times = 0; times < 6; times++) await page.keyboard.down("Enter");
+  await settled(page);
+  for (let times = 0; times < 3; times++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+};
 const shoot = async (page: Page, name: string) => {
   if (!shots) return;
   await settled(page);
@@ -425,12 +445,121 @@ for (const width of [1440, 390, 320])
       expect(await window.boundingBox()).toEqual(before);
       await press(page, allIcons(page));
       await press(page, back(page));
+      // the two arrows stand in one place: sooner it is the second press of a double click
+      await page.waitForTimeout(560);
       await press(page, page.getByRole("button", { name: "Zurück zu Kopf" }));
       await page.locator(".k2-icons-grid").first().waitFor({ state: "detached" });
       expect(await window.count()).toBe(1);
       expect(await focused(page.getByRole("button", { name: /^Kopf / }))).toBe(true);
     });
   }, 40_000);
+
+for (const width of [1440, 390]) {
+  const press2 = width === 390 ? "double tap" : "double click";
+  test(`${width}: a ${press2} at a field does what one press does, on every way through the picker`, async () => {
+    await withPage({ width }, async (page) => {
+      await twice(page, symbol(page));
+      await allIcons(page).waitFor();
+      await twice(page, allIcons(page));
+      await everything(page).waitFor();
+      expect(await symbol(page).textContent()).toBe("Buch");
+      await twice(page, back(page));
+      await everything(page).waitFor({ state: "detached" });
+      await panel(page).waitFor();
+      // the bar brings the chosen group into sight, and another one under the pointer
+      const group = page.getByRole("radio", { name: "Arbeit" });
+      await twice(page, group);
+      expect(await group.getAttribute("aria-checked")).toBe("true");
+      const target = page.getByRole("gridcell").nth(6);
+      const chosen = await target.textContent();
+      await twice(page, target);
+      await panel(page).waitFor({ state: "hidden" });
+      expect(await symbol(page).textContent()).toBe(chosen!);
+      // what lies below the panel got no press of it
+      expect(await page.locator('.k2-pop:visible, [role="dialog"]:visible').count()).toBe(0);
+      await symbol(page).focus();
+      await page.keyboard.press("Enter");
+      await twice(page, page.getByRole("button", { name: "Auswahl löschen" }));
+      await panel(page).waitFor({ state: "hidden" });
+      expect(await page.locator("form").evaluate((form: HTMLFormElement) => new FormData(form).get("symbol"))).toBe("");
+    });
+  }, 40_000);
+
+  test(`${width}: a ${press2} in a panel leads one step on or back`, async () => {
+    await withPage({ width, still: false }, async (page) => {
+      const head = page.getByRole("button", { name: /^Kopf / });
+      await press(page, page.getByRole("button", { name: "Aussehen", exact: true }));
+      await head.waitFor();
+      await twice(page, head);
+      await allIcons(page).waitFor();
+      await twice(page, allIcons(page));
+      await everything(page).waitFor();
+      await twice(page, back(page));
+      await everything(page).waitFor({ state: "detached" });
+      // the arrow of this step stands where the one before stood
+      const out = page.getByRole("button", { name: "Zurück zu Kopf" });
+      await out.waitFor();
+      await twice(page, out);
+      await out.waitFor({ state: "detached" });
+      expect(await head.textContent()).toBe("Buch");
+      expect(await page.locator(".k2-pop:visible").count()).toBe(1);
+    });
+  }, 40_000);
+
+  test(`${width}: a ${press2} in a picker without a field chooses at most the icon that was pressed`, async () => {
+    await withPage({ width, query: "show=own&width=100%25" }, async (page) => {
+      const picked = () => page.evaluate(() => window.__k2IconsPicked);
+      await twice(page, allIcons(page));
+      await everything(page).waitFor();
+      await twice(page, back(page));
+      await everything(page).waitFor({ state: "detached" });
+      expect(await picked()).toEqual([]);
+      // the chosen icon goes to the front of the ones used last, and another one comes to its place
+      await twice(page, page.getByRole("rowgroup", { name: "Zuletzt benutzt" }).getByRole("gridcell").nth(2));
+      expect(await picked()).toEqual(["ti ti-zodiac-leo"]);
+    });
+  }, 40_000);
+
+  test(`${width}: a ${press2} on "Retry" chooses nothing of what comes`, async () => {
+    await withPage({ width, late: "failed", locale: "en" }, async (page, chunk) => {
+      await press(page, symbol(page));
+      await allIcons(page).waitFor();
+      await settled(page);
+      await press(page, allIcons(page));
+      const again = page.getByRole("button", { name: "Retry" }).filter({ visible: true });
+      await again.waitFor();
+      chunk.works();
+      await twice(page, again);
+      await cell(page, "Book").waitFor();
+      await panel(page).waitFor();
+      expect(await symbol(page).textContent()).toBe("Book");
+    });
+  }, 30_000);
+}
+
+test("Enter that stays down opens one thing and chooses nothing", async () => {
+  await withPage({}, async (page) => {
+    await symbol(page).focus();
+    await holdEnter(page);
+    await panel(page).waitFor();
+    expect(await focused(search(page))).toBe(true);
+    await allIcons(page).focus();
+    await holdEnter(page);
+    await everything(page).waitFor();
+    expect(await focused(search(page))).toBe(true);
+    await back(page).focus();
+    await holdEnter(page);
+    await everything(page).waitFor({ state: "detached" });
+    expect(await focused(allIcons(page))).toBe(true);
+    await search(page).fill("lkw");
+    await cell(page, "Lastwagen").waitFor();
+    await search(page).focus();
+    await holdEnter(page);
+    await panel(page).waitFor({ state: "hidden" });
+    expect(await focused(symbol(page))).toBe(true);
+    expect(await symbol(page).textContent()).toBe("Lastwagen");
+  });
+}, 30_000);
 
 test("390: the sheet of a field keeps its height for all icons", async () => {
   await withPage({ width: 390, height: 844, dark: true }, async (page) => {

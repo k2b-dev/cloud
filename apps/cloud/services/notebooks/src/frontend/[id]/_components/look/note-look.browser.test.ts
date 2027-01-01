@@ -232,6 +232,22 @@ test("the sign picker works by keyboard: search, arrows, Enter; Escape closes an
   }
 });
 
+test("a double click on all signs and a held Enter leave the symbol of the note as it is", async () => {
+  const { page, sent, close } = await open({ icon: "ti:truck", cover: null });
+  try {
+    await page.getByRole("button", { name: "Symbol ändern" }).focus();
+    for (let times = 0; times < 6; times++) await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    const dialog = page.getByRole("dialog", { name: "Symbol wählen" });
+    await dialog.getByRole("button", { name: "Alle Symbole" }).dblclick();
+    await dialog.getByRole("grid", { name: "Alle Symbole" }).waitFor();
+    await settled(page);
+    expect(sent).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
 test("the cover picker offers the colours, the note's images and an upload; arrows move between the colours", async () => {
   const { page, sent, close } = await open({ icon: "emoji:📦", cover: null });
   try {

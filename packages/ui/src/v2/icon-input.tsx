@@ -2,6 +2,7 @@ import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createRenderEffect, createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { useIconLocale, useIconMessages } from "../inputs/icon-messages";
 import { useUiMessages } from "../intl/messages";
+import { replaced } from "./behavior/presses";
 import { Button } from "./button";
 import { FieldContext, useField } from "./controls";
 import { Icon } from "./icon";
@@ -103,7 +104,14 @@ export const IconInput = (incoming: IconInputProps) => {
         end={() => (
           // in a panel the way back closes it
           <Show when={!picker.step()}>
-            <picker.Close class="k2-btn" data-variant="ghost" data-icon-only="" aria-label={words().close} data-k2-tip={tipText()}>
+            <picker.Close
+              class="k2-btn"
+              data-variant="ghost"
+              data-icon-only=""
+              aria-label={words().close}
+              data-k2-tip={tipText()}
+              onClick={replaced}
+            >
               <Icon name="x" />
             </picker.Close>
           </Show>
@@ -114,7 +122,13 @@ export const IconInput = (incoming: IconInputProps) => {
               <Icon name={symbol()} />
               <span class="k2-input-value">{label()}</span>
               <Show when={props.clearable !== false}>
-                <Button variant="ghost" onClick={() => choose(null)}>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    replaced();
+                    choose(null);
+                  }}
+                >
                   {words().clearSelection}
                 </Button>
               </Show>

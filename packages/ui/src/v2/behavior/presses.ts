@@ -9,6 +9,9 @@
  *   what a click is and whom it takes.
  * - The rows stay on the screen where they were when a choice makes the field higher, so the next press can follow at once.
  *
+ * The first point also holds for a button that puts something else in its own place, such as "All icons" of an icon
+ * picker: it calls `replaced`.
+ *
  * There is one pointer on a page, so there is one state for all lists. It outlives the list that was pressed, because a
  * choice can close it, and what lies below must not get the second press either.
  *
@@ -63,6 +66,10 @@ type Lists = {
   forget: () => void;
 };
 let lists: Lists | undefined;
+/** The button whose click the page hears right now: where it stood, and where on it the press was. */
+let pressed: Pick<Taken, "box" | "x" | "y"> | undefined;
+/** What the key that is down did put something else under the focus. */
+let turned = false;
 export const listen = (heard: Lists) => {
   lists = heard;
 };
@@ -136,6 +143,14 @@ const hear = (event: Event) => {
   if (event.detail && (again || (taken && ((event.detail > 1 && !finger) || (taken !== compared && meansTaken(event))))))
     return swallow(event);
   forget();
+  const button = event.detail ? closest(event.target, "button") : undefined;
+  if (button) {
+    pressed = { box: button.getBoundingClientRect(), x: event.clientX, y: event.clientY };
+    // what an application changes later by itself is no answer to this press
+    setTimeout(() => {
+      pressed = undefined;
+    });
+  }
   const row = closest(event.target, '[role="option"]:not([aria-disabled="true"]), .k2-chip-x');
   if (!row) return;
   const chip = row.matches(".k2-chip-x");
@@ -151,6 +166,20 @@ const hear = (event: Event) => {
   };
   lists?.follow();
 };
+/**
+ * Say so, before the click is over, when the button that a person presses puts something else in its place, goes away or
+ * moves. The second press of a double click or double tap then still means that button, and Enter that is held down does
+ * nothing more.
+ */
+export const replaced = () => {
+  turned = true;
+  // the row of a list or the cross of a chip knows more about its place
+  if (pressed && !taken?.rows.length) taken = { ...pressed, rows: [], form: [], since: performance.now() };
+};
+const hold = (event: KeyboardEvent) => {
+  if (!event.repeat) turned = false;
+  else if (turned && event.key === "Enter") swallow(event);
+};
 /** Shift, Ctrl, Alt or Cmd by itself. It repeats while a person holds it during their presses, and does nothing yet. */
 export const isModifier = (event: KeyboardEvent): boolean => ["Shift", "Control", "Alt", "Meta"].includes(event.key);
 /** The person types, goes on with the keys or scrolls: what they press next is new to them. */
@@ -162,6 +191,7 @@ const moveOn = (event: Event) => {
 // and would take a second press beside it as the wish to close.
 if (typeof window !== "undefined") {
   for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) window.addEventListener(type, hear, true);
+  window.addEventListener("keydown", hold, true);
   for (const type of ["keydown", "input", "wheel", "pointercancel"])
     window.addEventListener(type, moveOn, { capture: true, passive: true });
 }

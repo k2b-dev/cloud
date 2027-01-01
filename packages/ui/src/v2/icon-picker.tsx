@@ -8,6 +8,7 @@ import { revealInScroller } from "../internal/reveal-in-scroller";
 import { segmentedGlide } from "../internal/segmented-glide";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
+import { replaced } from "./behavior/presses";
 import { useSegmented } from "./behavior/segmented";
 import { FieldContext, Input } from "./controls";
 import { Failed } from "./failed";
@@ -200,6 +201,11 @@ export const IconPickerBody = (
   const [query, setQuery] = createSignal("");
   const text = createMemo(() => query().trim());
   const group = () => filter() ?? (text() ? "all" : "recommended");
+  /** The panel may close or its icons change, so a second press in the same place must not take what comes there. */
+  const pick = (value: string) => {
+    replaced();
+    props.onPick(value);
+  };
   const chosen = () => (props.options ? props.value : props.value && iconOf(props.value, language()).value) || undefined;
 
   // The names of all icons come once the picker is open: the suggestions stand there already, and a page whose picker
@@ -252,8 +258,10 @@ export const IconPickerBody = (
           if (isComposingKey(event) || event.altKey || event.ctrlKey || event.metaKey) return;
           if (event.key === "Enter") {
             event.preventDefault();
+            // still held down since it opened the picker
+            if (event.repeat) return;
             const option = view.found(view.grid.active());
-            if (option) props.onPick(option.value);
+            if (option) pick(option.value);
           }
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
@@ -287,7 +295,7 @@ export const IconPickerBody = (
               data-k2-tip={tipText(option().label)}
               tabIndex={row.grid.active() === at() ? 0 : -1}
               onFocus={() => row.grid.setActive(at())}
-              onClick={() => props.onPick(option().value)}
+              onClick={() => pick(option().value)}
             >
               <Icon name={iconName(option().icon ?? option().value)} />
               <span>{option().label}</span>
@@ -326,6 +334,7 @@ export const IconPickerBody = (
         quiet
         text={own().iconsFailed}
         onRetry={() => {
+          replaced();
           // the pressed button goes, and a popover closes when the focus is lost
           view.grid.scroller()?.focus({ preventScroll: true });
           load();
@@ -537,7 +546,11 @@ export const IconPickerBody = (
               <groups.Item
                 class="k2-seg-item"
                 value={id}
-                onClick={() => setFilter(id)}
+                onClick={() => {
+                  // the bar scrolls the chosen group into sight, and another one comes under the pointer
+                  replaced();
+                  setFilter(id);
+                }}
                 onKeyDown={(event: KeyboardEvent) => {
                   // Enter must never send the surrounding form from a filter.
                   if (event.key !== "Home" && event.key !== "End" && event.key !== "Enter") return;
