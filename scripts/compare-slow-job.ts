@@ -36,9 +36,18 @@ type Suite = {
   /** The first command that the suite printed, which names the files of a part, and the test files that it ran, in order. */
   command?: string;
   files: string[];
+  /** What the summaries of its test processes count, and the sum of their "Ran … tests". */
+  passes: number;
   fails: number;
+  others: number;
+  ran: number;
   errors: number;
   followUps: number;
+  /** Test processes that started, and those that printed their summary. One that breaks off prints none. */
+  started: number;
+  finished: number;
+  /** A summary did not count what the log holds up to there. */
+  mismatch?: string;
 };
 
 export type JobLog = {
@@ -64,18 +73,60 @@ export type JobLog = {
   complete: boolean;
 };
 
-const resultLine = /^\((pass|fail|skip|todo)\) (.+?)(?: \[([\d.]+)ms\])?$/;
+/** With the flag `s`, because the name of a test can hold U+2028 or U+2029, which a dot alone does not match. */
+const resultLine = /^\((pass|fail|skip|todo)\) (.+?)(?: \[([\d.]+)ms\])?$/s;
 const errorHead = /^(?:[\w.]*(?:Error|Exception)|error|panic)\b/;
 /** Deliberately wide: a harmless line that matches only costs a second start. */
 const suspicious = /\berror\b|\w+Error\b|exception|panic|crash|has been closed|disconnect|\bsignal\b|abort/i;
 const crash = /^panic\b|Bun has crashed|Segmentation fault|core dumped|terminated by signal/i;
+
+/** What the runner does before the first suite. It prints the same kind of heading, but runs no tests. */
+const preparations = ["integration NATS housekeeping", "integration database bootstrap", "browser warm-up"];
+
+/** Whether the summaries of a suite count other results than the log holds so far. */
+const miscount = (job: JobLog, suite: Suite): string | undefined => {
+  const results = job.results.filter((result) => result.suite === suite.name);
+  const failed = results.filter((result) => result.status === "fail").length;
+  const passed = results.length - failed;
+  if (suite.passes === passed && suite.fails === failed && suite.ran === passed + failed + suite.others) return undefined;
+  return `The suite ${suite.name} counts ${suite.passes} passed and ${suite.fails} failed of ${suite.ran} tests, but the log holds ${passed} passed and ${failed} failed.`;
+};
+
+/**
+ * Why a suite did not end in one of the two ways that a comparison can rely on, or `undefined` when it did:
+ *
+ * - It ended by itself, before or after its time was up. Each of its test processes printed a summary, the summaries count
+ *   what the log holds, and they explain the exit code.
+ * - The runner stopped it and said so. Then one test process at most has no summary.
+ *
+ * Every other end may hide a failure: a test that ends its process has no result, and the tests behind it never run.
+ */
+const unknownEnd = (job: JobLog, suite: Suite, failedSuites: ReadonlySet<string>): string | undefined => {
+  if (preparations.includes(suite.name)) return undefined;
+  const budget = job.budget?.suite === suite.name ? job.budget : undefined;
+  const open = suite.started - suite.finished;
+  const brokeOff = `The suite ${suite.name} broke off: ${suite.started} test processes started and ${suite.finished} printed a summary, so results are missing.`;
+  if (budget?.stoppedAt !== undefined) return open === 0 || open === 1 ? suite.mismatch : brokeOff;
+  // The point about the stopped test has no answer then: the runner did not say what became of this suite.
+  if (budget && !budget.endedItself) return undefined;
+  if (!budget && suite.seconds === undefined) return `The log does not show how the suite ${suite.name} ended.`;
+  if (open !== 0 || suite.finished === 0) return brokeOff;
+  const wrong = suite.mismatch ?? miscount(job, suite);
+  if (wrong) return wrong;
+  const red = suite.fails + suite.errors > 0;
+  if (failedSuites.has(suite.name) && !red) return `The suite ${suite.name} failed without a red test.`;
+  // A runner that reached its limit without saying what became of the suite did not name the failed ones either.
+  const named = !job.budget || job.budget.endedItself || job.budget.stoppedAt !== undefined;
+  if (named && red && !failedSuites.has(suite.name)) return `The suite ${suite.name} passed, but its summary counts failures.`;
+  return undefined;
+};
 
 /** Reads what GitHub logged for one job of `scripts/run-tests.ts`. */
 export const parseJobLog = (text: string): JobLog => {
   const job: JobLog = { suites: [], results: [], red: [], others: [], green: false, complete: false };
   // Lines without a time continue an annotation, which repeats what the test already printed.
   const lines = text.split(/\r?\n/).flatMap((raw) => {
-    const match = /^\uFEFF?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) ?(.*)$/.exec(raw);
+    const match = /^\uFEFF?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) ?(.*)$/s.exec(raw);
     return match ? [{ at: Date.parse(match[1]!), text: match[2]!.replace(/\u001B\[[0-9;]*m/g, ""), raw }] : [];
   });
   let running = false;
@@ -149,7 +200,20 @@ export const parseJobLog = (text: string): JobLog => {
     const start = /^=== (.+) ===$/.exec(line);
     const end = /^=== (.+): (\d+(?:\.\d+)?)s$/.exec(line);
     if (start || end) {
-      if (start) job.suites.push({ name: start[1]!, at, files: [], fails: 0, errors: 0, followUps: 0 });
+      if (start)
+        job.suites.push({
+          name: start[1]!,
+          at,
+          files: [],
+          passes: 0,
+          fails: 0,
+          others: 0,
+          ran: 0,
+          errors: 0,
+          followUps: 0,
+          started: 0,
+          finished: 0,
+        });
       else if (suite && suite.name === end![1]) suite.seconds = Number(end![2]);
       dropEarly();
       file = "";
@@ -192,8 +256,15 @@ export const parseJobLog = (text: string): JobLog => {
     }
     if (line.startsWith("$ ") && suite.files.length === 0) suite.command ??= line;
     if (line.startsWith("##[")) continue;
-    const fails = /^ (\d+) fail$/.exec(line);
-    if (fails) suite.fails += Number(fails[1]);
+    if (/^bun test v\d/.test(line)) suite.started += 1;
+    const counted = /^ (\d+) (pass|fail|skip|todo)$/.exec(line);
+    if (counted) suite[counted[2] === "pass" ? "passes" : counted[2] === "fail" ? "fails" : "others"] += Number(counted[1]);
+    const summary = /^Ran (\d+) tests? across \d+ files?\./.exec(line);
+    if (summary) {
+      suite.finished += 1;
+      suite.ran += Number(summary[1]);
+      suite.mismatch ??= miscount(job, suite);
+    }
     const errors = /^ (\d+) errors?$/.exec(line);
     if (errors) suite.errors += Number(errors[1]);
 
@@ -253,14 +324,10 @@ export const parseJobLog = (text: string): JobLog => {
   // The job reported its end only when the step ended too.
   job.complete &&= job.green || ended;
 
-  for (const name of failedSuites) {
-    if (!job.red.some((test) => test.suite === name)) job.others.push(`The suite ${name} failed without a red test.`);
-  }
   for (const suite of job.suites) {
     const tests = job.red.filter((test) => test.suite === suite.name);
-    if (suite.seconds === undefined) continue;
-    if (suite.fails !== tests.length)
-      job.others.push(`The suite ${suite.name} counts ${suite.fails} failed tests, but ${tests.length} are in the log.`);
+    const unknown = unknownEnd(job, suite, failedSuites);
+    if (unknown) job.others.push(unknown);
     const known = suite.followUps + tests.filter((test) => test.errors.length > 0).length;
     if (suite.errors > known) job.others.push(`The suite ${suite.name} counts ${suite.errors} errors beside its tests.`);
   }
@@ -401,15 +468,17 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
     const began = log.suites[0]?.at ?? 0;
     const reason = !log.green
       ? "it is not green, or its log is cut off"
-      : !log.results.some((result) => result.ms > 0)
-        ? "it holds no times of tests"
-        : day(log) !== day(red)
-          ? `it is of another day, ${day(log)}`
-          : starts.has(began)
-            ? "it is the same run a second time"
-            : !sameCut(red, log)
-              ? "its parts were cut in another way, or it is another job"
-              : undefined;
+      : log.others.length > 0
+        ? `something in it is red or missing: ${log.others[0]}`
+        : !log.results.some((result) => result.ms > 0)
+          ? "it holds no times of tests"
+          : day(log) !== day(red)
+            ? `it is of another day, ${day(log)}`
+            : starts.has(began)
+              ? "it is the same run a second time"
+              : !sameCut(red, log)
+                ? "its parts were cut in another way, or it is another job"
+                : undefined;
     starts.add(began);
     if (!reason) {
       const otherFiles = red.suites.filter((suite, index) => !sameFiles(suite, log.suites[index]!)).map(({ name }) => name);

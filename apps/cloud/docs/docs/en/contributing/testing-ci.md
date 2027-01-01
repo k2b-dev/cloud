@@ -274,6 +274,10 @@ The script is strict where the logs leave a doubt:
   was waiting for it fails right after. A hook at its limit is always not met.
 - Fewer than 20 tests to compare give no answer. Neither does a quarter of the job
   in which no measured test ended, or a red test without a usual time.
+- The log must show how each suite ended. Either it ended by itself, with a summary
+  that counts the same results as the log and explains the exit code, or the runner
+  says that it stopped the suite. Any other end is not met, for example when a test
+  ends its own process. A green run with such a suite does not count.
 - A green run that ran other test files in a suite does not count for this suite.
 - The test that was stopped must not have printed an error. It must not have run
   longer than its usual time multiplied by the slowdown, but one second is always

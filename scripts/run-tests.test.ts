@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { filesIntegrationCommand } from "../apps/cloud/services/filesv2/scripts/test-integration";
 import { testShardCounts } from "./affected-workspaces";
+import { parseJobLog } from "./compare-slow-job";
 import { hasIntegrationTarget } from "./fixtures/test-infra-env";
 import {
   behaviorIgnore,
@@ -1117,6 +1118,43 @@ describe("a suite whose time is up (#7412)", () => {
       expect(output).not.toContain("(stopped)");
     }, 60_000);
   }
+});
+
+/** The output of a made-up suite as the log of its job, in which one test reached its own limit before. */
+const beforeBreakOff = `test("at its limit", () => Bun.sleep(300_000), 1_000);`;
+const redBeside = async (source: string, command?: string[]) => {
+  const { output } = await runOutOfTime(`${beforeBreakOff}\n${source}`, 2_500, command);
+  const log = output.replace(outOfTime, `##[error]${outOfTime.split("::").at(-1)}`);
+  const lines = ['$ bun --no-env-file scripts/run-tests.ts --shard "1/1"', "=== made-up suite ===", ...log.split("\n")];
+  return { output, others: parseJobLog(lines.map((line) => `2026-12-30T03:00:00Z ${line}`).join("\n")).others };
+};
+
+describe("a suite that ends by itself after its time was up (#7412)", () => {
+  const leaves: [string, number, string[] | undefined][] = [
+    ["exit code 1", 1, undefined],
+    ["exit code 1 below bun run", 1, ["run", "inner"]],
+    ["exit code 0", 0, undefined],
+  ];
+  for (const [which, code, command] of leaves) {
+    test.concurrent(`a test that ends the process with ${which} leaves results out, and the log shows it`, async () => {
+      const { output, others } = await redBeside(
+        `test("leaves", async () => { await Bun.sleep(3_000); process.exit(${code}); }, 60_000);
+         test("never runs", () => expect(1).toBe(2));`,
+        command,
+      );
+      expect(output).toContain(`made-up suite ended by itself with exit code ${code} after its time was up`);
+      expect(output).not.toContain("never runs");
+      expect(others).toEqual([
+        "The suite made-up suite broke off: 1 test processes started and 0 printed a summary, so results are missing.",
+      ]);
+    }, 60_000);
+  }
+
+  test.concurrent("a suite that finishes in this time has a summary that explains its end", async () => {
+    const { output, others } = await redBeside(`test("only slow", () => Bun.sleep(3_000), 60_000);`);
+    expect(output).toContain("made-up suite ended by itself with exit code 1 after its time was up");
+    expect(others).toEqual([]);
+  }, 60_000);
 });
 
 test("deadline cleanup also stops descendants that start a separate session", async () => {

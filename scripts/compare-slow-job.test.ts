@@ -25,12 +25,15 @@ type Job = {
   start?: string;
   shard?: string;
   workspaces?: string;
-  suites: { name: string; tests: Entry[]; summary?: string[] }[];
+  suites: { name: string; tests: Entry[]; summary?: string[]; brokeOff?: boolean }[];
   /** The time budget runs out while the last suite runs, this long after its last result. */
   cut?: { after: number; ending?: string[] };
   ending?: string[];
   checkout?: string[];
 };
+
+/** The last line that Bun prints for a test process, unless the process breaks off. */
+const ran = (tests: number) => `Ran ${tests} tests across 1 file. [200.00s]`;
 
 const pullRequest = [
   `[command]/usr/bin/git -c protocol.version=2 fetch --depth=1 origin +${tested}:refs/remotes/pull/7/merge`,
@@ -57,7 +60,7 @@ const jobLog = ({
   const failed: string[] = [];
   for (const [index, suite] of suites.entries()) {
     const from = at;
-    print(`=== ${suite.name} ===`, "$ bun test --timeout 30000", "##[group]src/x.test.ts:");
+    print(`=== ${suite.name} ===`, "$ bun test --timeout 30000", "bun test v1.4.4 (38afee6c8)", "##[group]src/x.test.ts:");
     let current = "src/x.test.ts";
     for (const { name, seconds, red, file = "src/x.test.ts" } of suite.tests) {
       if (file !== current) print(`##[group]${file}:`);
@@ -78,6 +81,7 @@ const jobLog = ({
     if (reds.length > 0) failed.push(suite.name);
     print(...reds.map((entry) => `(fail) ${entry.name} [${(entry.seconds * 1000).toFixed(2)}ms]`));
     print(...(suite.summary ?? [` ${suite.tests.length - reds.length} pass`, ` ${reds.length} fail`]));
+    if (!suite.brokeOff) print(ran(suite.tests.length));
     print(`=== ${suite.name}: ${((at - from) / 1000).toFixed(1)}s`);
   }
   print(`shard ${shard} took ${((at - began) / 60_000).toFixed(1)} min (limit 20 min)`);
@@ -279,6 +283,17 @@ describe("something red beside the tests", () => {
     expect(point(judge(text, [green()]), "Nothing is red beside").details).toEqual(["The suite @x/a two failed without a red test."]);
   });
 
+  test("a red test whose name holds a line separator is not lost", () => {
+    const name = 'unsafe "\u2028"';
+    const text = jobLog({
+      suites: [
+        { name: "@x/a one", tests: [...usualTests(0, 3), { name, seconds: 1, red: { before: ["error: expect(received)"] } }] },
+        { name: "@x/a two", tests: usualTests(20, 3) },
+      ],
+    });
+    expect(point(judge(text, [green()]), name).verdict).toBe("not met");
+  });
+
   test("a second failed step is not met", () => {
     const text = `${slow()}\n2026-12-30T03:30:00.0000000Z ##[error]Process completed with exit code 1.`;
     expect(point(judge(text, [green()]), "Nothing is red beside").verdict).toBe("not met");
@@ -417,22 +432,29 @@ describe("a job that reached its limit", () => {
   });
 
   test("a run of only some workspaces shows no new cut, so the weights do not count", () => {
-    // Lines of https://github.com/k2b-dev/cloud/actions/runs/53105803076/job/164448830080, most results left out.
+    // Lines of https://github.com/k2b-dev/cloud/actions/runs/53105803076/job/164448830080, most results left out and the summaries counted again.
     const workspaces = '"apps/cloud/docs apps/cloud/services/notebooks packages/editor"';
     const part = `
 2027-01-01T07:18:15.6071749Z HEAD is now at b7ac2485 Merge dbfc46ac1b28e43ad225e19a186e00993a5ad633 into ae4ae20d34559dd9413ec4b9cd888c015557807f
 2027-01-01T07:18:35.0377874Z $ bun --no-env-file scripts/run-tests.ts --shard "1/7" --workspaces ${workspaces} --max-minutes "20"
 2027-01-01T07:18:35.1015768Z shard 1/7: 2 suites, about 12.4 min by scripts/test-weights.json
 2027-01-01T07:18:35.1016552Z === @k2b/cloud-app-notebooks note-change ===
+2027-01-01T07:18:35.1072208Z bun test v1.4.4 (38afee6c8)
 2027-01-01T07:18:35.1108251Z ##[group]src/frontend/[id]/_components/editor/note-change.browser.test.ts:
 2027-01-01T07:18:53.6839304Z (pass) one picture replaces the other, whatever the notes hold (1440px) [9899.79ms]
 2027-01-01T07:19:02.3776441Z (pass) one picture replaces the other, whatever the notes hold (390px) [8693.97ms]
+2027-01-01T07:28:50.5381129Z  2 pass
+2027-01-01T07:28:50.5383572Z  0 fail
+2027-01-01T07:28:50.5385851Z Ran 2 tests across 2 files. [615.43s]
 2027-01-01T07:28:50.5968325Z === @k2b/cloud-app-notebooks note-change: 615.5s
 2027-01-01T07:28:50.5968951Z === workspace root scripts ===
+2027-01-01T07:28:50.5983458Z bun test v1.4.4 (38afee6c8)
+2027-01-01T07:30:56.8259997Z  0 fail
+2027-01-01T07:30:56.8260439Z Ran 0 tests across 224 files. [126.23s]
 2027-01-01T07:30:56.9389111Z === workspace root scripts: 126.3s
 2027-01-01T07:30:56.9390902Z shard 1/7 took 12.4 min (limit 20 min)
 2027-01-01T07:30:56.9391725Z All 2 test suites passed.`.trim();
-    expect(parseJobLog(part)).toMatchObject({ green: true, shard: { index: 1, total: 7 }, minutes: 12.4 });
+    expect(parseJobLog(part)).toMatchObject({ green: true, others: [], shard: { index: 1, total: 7 }, minutes: 12.4 });
     const red = (job: Partial<Job>) =>
       jobLog({
         start: "2027-01-01T03:00:00Z",
@@ -592,7 +614,9 @@ describe("a job that reached its limit", () => {
   test("a suite that crashed after its time was up is not stopped", () => {
     const report = judge(cutJob(30, [stoppedNotice("@x/a two", 134)]), greens);
     expect(report.verdict).toBe("not met");
-    expect(point(report, "Nothing is red beside").details).toContain("The suite @x/a two failed without a red test.");
+    expect(point(report, "Nothing is red beside").details).toContain(
+      `The suite @x/a two broke off: 1 test processes started and 0 printed a summary, so results are missing.`,
+    );
   });
 
   test("a suite that was crashing when it was stopped is not stopped", () => {
@@ -600,6 +624,83 @@ describe("a job that reached its limit", () => {
     const report = judge(cutJob(30, [line]), greens);
     expect(report.verdict).toBe("not met");
     expect(point(report, "Nothing is red beside").details[0]).toEndWith(line);
+  });
+
+  // The running test ends the whole process: it has no result, and the tests behind it never run.
+  describe("a suite that breaks off", () => {
+    const waits: Entry = { name: "waits", seconds: 2 };
+    const suites = (factor: number, first: Entry, count = 20) => [
+      { name: "@x/a one", tests: usualTests(0, factor) },
+      { name: "@x/a two", tests: [first, ...usualTests(20, factor).slice(0, count)] },
+    ];
+    const runs = ["2026-12-30T01:00:00Z", "2026-12-30T02:00:00Z"].map((start) => jobLog({ start, suites: suites(1, waits) }));
+    const cutWith = (...ending: string[]) => jobLog({ suites: suites(4, atLimit, 9), cut: { after: 30, ending } });
+    const others = (text: string) => point(judge(text, runs), "Nothing is red beside");
+    const none = "1 test processes started and 0 printed a summary, so results are missing.";
+
+    const forms: [string, string[]][] = [
+      ["exit code 1", [stoppedNotice("@x/a two", 1)]],
+      ["exit code 1 below bun run", ['error: script "test:part:two" exited with code 1', stoppedNotice("@x/a two", 1)]],
+      ["exit code 0", [stoppedNotice("@x/a two", 0)]],
+    ];
+    test.each(forms)("after its time was up, with %s, is not met beside a test at its own limit", (_, ending) => {
+      const report = judge(cutWith(...ending), runs);
+      expect(report.verdict).toBe("not met");
+      expect(point(report, '"waits"').verdict).toBe("met");
+      expect(others(cutWith(...ending)).details).toEqual([`The suite @x/a two broke off: ${none}`]);
+    });
+
+    test("is told apart from one that ends by itself after its time was up, and from one that is stopped", () => {
+      expect(judge(cutWith(" 9 pass", " 1 fail", ran(10), stoppedNotice("@x/a two", 1)), runs).verdict).toBe("met");
+      expect(judge(cutWith(stoppedNotice("@x/a two", "stopped")), runs).verdict).toBe("met");
+    });
+
+    const summaries: [string, string[], string][] = [
+      [
+        "a failure that the log does not show",
+        [" 8 pass", " 2 fail", ran(10), stoppedNotice("@x/a two", 1)],
+        "The suite @x/a two counts 8 passed and 2 failed of 10 tests, but the log holds 9 passed and 1 failed.",
+      ],
+      [
+        "more tests than it counts",
+        [" 9 pass", " 1 fail", ran(11), stoppedNotice("@x/a two", 1)],
+        "The suite @x/a two counts 9 passed and 1 failed of 11 tests, but the log holds 9 passed and 1 failed.",
+      ],
+      [
+        "a failure, and exit code 0",
+        [" 9 pass", " 1 fail", ran(10), stoppedNotice("@x/a two", 0)],
+        "The suite @x/a two passed, but its summary counts failures.",
+      ],
+    ];
+    test.each(summaries)("and prints a summary with %s is not met", (_, ending, reason) => {
+      expect(others(cutWith(...ending)).details).toEqual([reason]);
+    });
+
+    test("without a line about its end is not met", () => {
+      const text = slow().replace(/^.*=== @x\/a one: .*\n/m, "");
+      expect(point(judge(text, [green()]), "Nothing is red beside").details).toEqual([
+        "The log does not show how the suite @x/a one ended.",
+      ]);
+    });
+
+    test("before the time was up, with exit code 0 and nothing red in it, is not met", () => {
+      const [one, two] = suites(3, atLimit);
+      const text = jobLog({ suites: [{ ...one!, summary: [], brokeOff: true }, two!] });
+      expect(others(text).details).toEqual([`The suite @x/a one broke off: ${none}`]);
+    });
+
+    test("in its first process is not met, also when the runner stops a later one", () => {
+      const text = cutWith("bun test v1.4.4 (38afee6c8)", stoppedNotice("@x/a two", "stopped"));
+      expect(others(text).details[0]).toContain("2 test processes started and 0 printed a summary");
+    });
+
+    test("makes a green run useless, because its usual time is too short", () => {
+      const [one, two] = suites(1, waits);
+      const short = jobLog({ start: "2026-12-30T02:00:00Z", suites: [{ ...one!, summary: [], brokeOff: true }, two!] });
+      const report = judge(cutWith(stoppedNotice("@x/a two", "stopped")), [runs[0]!, short]);
+      expect(report.facts[0]).toBe(`Left out run 2: something in it is red or missing: The suite @x/a one broke off: ${none}.`);
+      expect(point(report, lostTitle).verdict).toBe("no answer");
+    });
   });
 
   test("a test that failed before the end stays red", () => {
