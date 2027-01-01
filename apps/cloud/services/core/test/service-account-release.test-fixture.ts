@@ -92,8 +92,10 @@ export const toReleaseSchema = async () => {
       WHERE kind = 'user_delegated' AND delegated_user_id IS NOT NULL`.simple();
   await withoutFacts();
   // The text in the input of a chat stood at the chat itself, and its files were files of the chat.
-  await sql`DROP TABLE ai.message_drafts, ai.message_sends, ai.message_draft_files;
-    DROP FUNCTION ai.live_message_draft_changed()`.simple();
+  await sql`DROP TRIGGER ai_former_chat_draft_written ON ai.conversations;
+    DROP TRIGGER ai_former_chat_draft_created ON ai.conversations;
+    DROP TABLE ai.message_drafts, ai.message_sends, ai.message_draft_files;
+    DROP FUNCTION ai.carry_former_chat_draft(), ai.former_chat_draft_parts(jsonb), ai.live_message_draft_changed()`.simple();
   // The news of a recording went to everybody who acts for the person, and its sound was a file of the chat.
   await sql`DROP TRIGGER ai_live_dictations_changed ON ai.dictations;
     DROP TRIGGER ai_live_dictations_state_changed ON ai.dictations;
