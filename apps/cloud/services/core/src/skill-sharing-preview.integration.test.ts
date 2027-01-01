@@ -126,6 +126,14 @@ suiteFor(
         for (const written of [id, id.toUpperCase()])
           expect(await both(ben, skill, accountPrincipal(written), permission)).toEqual({ preview: answer, share: answer });
     expect(await both(anna, skill, accountPrincipal(disabled.id), "read")).toEqual({ preview: answer, share: answer });
+    for (const change of [
+      (tx: typeof sql) => tx`UPDATE auth.users SET display_name = display_name WHERE id = ${anna.id}::uuid`,
+      (tx: typeof sql) => tx`UPDATE auth.service_accounts SET name = name WHERE id = ${own.id}::uuid`,
+    ])
+      await sql.begin(async (tx) => {
+        await change(tx);
+        expect(await both(ben, skill, accountPrincipal(own.id), "read")).toEqual({ preview: answer, share: answer });
+      });
     expect((await readAccess(anna, skill)).grants).toHaveLength(2);
   });
 

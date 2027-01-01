@@ -10,8 +10,10 @@ import { sql } from "../../runtime/clients";
 import { ACCESS_BASIS_INHERITED_ROWS_SETTING, ACCESS_BASIS_ROWS_SETTING } from "../../services/access-basis";
 import { resolveResourceReaders } from "../../services/identity/resource-readers";
 import { toPgUuidArray } from "../../services/postgres";
+import { lockAccountChange } from "../../services/service-account-credentials";
 import { serviceAccounts } from "../../services/service-accounts";
 import {
+  AccessMutationBusyError,
   type AccessSubject,
   accessAtRest,
   buildAccessPrincipalCondition,
@@ -251,12 +253,42 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       expect(await ask(organization, null)).toMatchObject({ ok: true });
     });
 
+    test("gives the same answer as for an account that does not exist", async () => {
+      const { anna, ben, thing } = await shared(false);
+      const account = await addAccount(anna);
+      const grant = (serviceAccountId: string, person: string) =>
+        sql.begin(async (tx) => {
+          await tx`SET LOCAL lock_timeout = '2s'`;
+          const principal = { type: "service_account" as const, serviceAccountId };
+          if (!(await lockAccessMutationAuthority({ subject: byPerson(person), principal }, tx))) throw new Error("Not allowed to act");
+          return createAccess({ principal, permission: "read", ...askedBy(person, thing) }, tx);
+        });
+      const answer = await grant(crypto.randomUUID(), ben);
+      expect(answer).toMatchObject(notAvailable);
+      for (const change of [
+        (tx: SQL) => tx`UPDATE auth.users SET display_name = display_name WHERE id = ${anna}::uuid`,
+        (tx: SQL) => tx`UPDATE auth.service_accounts SET name = name WHERE id = ${account}::uuid`,
+      ])
+        await sql.begin(async (changing) => {
+          await change(changing);
+          for (const id of [account, account.toUpperCase(), crypto.randomUUID()]) expect(await grant(id, ben)).toEqual(answer);
+          await expect(grant(account, anna)).rejects.toBeInstanceOf(AccessMutationBusyError);
+          // A change of the account itself keeps it, whoever makes the change.
+          for (const deletes of [false, true])
+            for (const person of [anna, ben])
+              await expect(sql.begin((tx) => lockAccountChange(tx, byPerson(person), account, { deletes }))).rejects.toBeInstanceOf(
+                AccessMutationBusyError,
+              );
+        });
+      expect(await grant(account, anna)).toMatchObject({ ok: true });
+    });
+
     test("an entry at rest is renewed only by the person who owns the account; others change or remove it", async () => {
       const { anna, ben, thing } = await shared(false);
       const account = await addAccount(anna);
       const id = await added(thing, account, "write");
-      const renew = (requestedBy: AccessSubject | null) =>
-        renewAccess({ id, permission: "read", resourceAccess: resourceOf(thing), requestedBy });
+      const renew = (requestedBy: AccessSubject | null, db: SQL = sql) =>
+        renewAccess({ id, permission: "read", resourceAccess: resourceOf(thing), requestedBy }, db);
       // Whoever reads the list sees that it counts, so this says nothing new.
       expect(await renew(byPerson(ben))).toMatchObject({ ok: false, error: { status: 409 } });
       const entry = idOf(
@@ -270,6 +302,14 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       const answer = await renew(byPerson(ben));
       expect(answer).toMatchObject(notAvailable);
       for (const nobody of [subjectOf(account), null]) expect(await renew(nobody)).toEqual(answer);
+      await sql.begin(async (changing) => {
+        await changing`UPDATE auth.service_accounts SET name = name WHERE id = ${account}::uuid`;
+        const renewed = sql.begin(async (tx) => {
+          await tx`SET LOCAL lock_timeout = '2s'`;
+          return renew(byPerson(ben), tx);
+        });
+        expect(await renewed).toEqual(answer);
+      });
       expect(await getAccess({ id })).toMatchObject({ permission: "write", atRest: true });
       expect(await updateAccess({ id, permission: "read" })).toMatchObject({ ok: true });
       expect(await getAccess({ id })).toMatchObject({ permission: "read", atRest: true });

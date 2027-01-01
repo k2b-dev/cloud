@@ -205,6 +205,34 @@ suiteFor(
     expect(await grant(ben.session, account)).toEqual(answer);
   });
 
+  test("gives the same answer as for an account that does not exist", async () => {
+    const { anna, ben } = people();
+    await startList([anna, ben]);
+    const account = await addAccount(anna, "Evening script");
+    const answer = await grant(ben.session, crypto.randomUUID());
+    expect(answer).toMatchObject({ status: 400, body: { code: "ACCOUNT_NOT_AVAILABLE" } });
+    for (const change of [
+      (tx: typeof sql) => tx`UPDATE auth.users SET display_name = display_name WHERE id = ${anna.id}::uuid`,
+      (tx: typeof sql) => tx`UPDATE auth.service_accounts SET name = name WHERE id = ${account}::uuid`,
+    ])
+      await sql.begin(async (tx) => {
+        await change(tx);
+        for (const id of [account, crypto.randomUUID()]) expect(await grant(ben.session, id)).toEqual(answer);
+        expect(await grant(anna.session, account)).toMatchObject({ status: 409, body: { code: "CONFLICT" } });
+      });
+    expect(await grant(anna.session, account)).toMatchObject({ status: 200 });
+
+    // While its owner does not manage the list, the entry of the account is paused.
+    const own = await entryOf(ben.session, anna.id);
+    expect((await change(ben.session, { action: "update", accessId: own?.id, permission: "read" })).status).toBe(200);
+    expect(await entryOf(ben.session, account)).toMatchObject({ atRest: true });
+    await sql.begin(async (tx) => {
+      await tx`UPDATE auth.service_accounts SET name = name WHERE id = ${account}::uuid`;
+      expect(await grant(ben.session, account)).toEqual(answer);
+    });
+    expect(await entryOf(ben.session, account)).toMatchObject({ atRest: true });
+  });
+
   test("a program with all rights of the person adds it, and no program with rights of its own does", async () => {
     const { anna, ben } = people();
     await startList([anna, ben]);

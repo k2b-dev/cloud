@@ -270,11 +270,15 @@ const accountOwnerSql = () => sql`account.owned_by_user_id, ${signInAccountOfApp
   account.managed_by_app IS NOT NULL AS managed,
   account.owned_by_user_id IS NOT NULL AND account.account_access = 'own' AS own_of_person, account.owned_by_type, account.owned_by_id`;
 
-/** The account, kept as it is until the grant is written. Undefined for one that does not exist or is disabled. */
-const lockActiveAccount = async (serviceAccountId: string, db: AccessDb): Promise<AccountOwnerRow | undefined> => {
+/** An account that `requestedBy` may add: one that belongs to no person, or to exactly the person who asks. */
+const addableBy = (requestedBy: AccessSubject | null | undefined) =>
+  sql`(account.owned_by_user_id IS NULL OR account.owned_by_user_id = ${requestedBy?.type === "user" ? requestedBy.userId : null}::uuid)`;
+
+/** The account, kept as it is until the grant is written. Undefined for one that does not exist, is disabled, or is not `among`. */
+const lockActiveAccount = async (serviceAccountId: string, db: AccessDb, among: SQLQuery): Promise<AccountOwnerRow | undefined> => {
   const [account] = await db<AccountOwnerRow[]>`
     SELECT ${accountOwnerSql()} FROM auth.service_accounts account
-    WHERE account.id = ${serviceAccountId}::uuid AND account.status = 'active' FOR SHARE
+    WHERE account.id = ${serviceAccountId}::uuid AND account.status = 'active' AND ${among} FOR SHARE
   `;
   return account;
 };
@@ -379,7 +383,7 @@ export const checkNewAccess = async (params: NewAccess, db: AccessDb = sql): Pro
     return group ? ok(null) : fail(err.notFound("Group"));
   }
   if (principal.type !== "service_account") return ok(null);
-  const account = await lockActiveAccount(principal.serviceAccountId, db);
+  const account = await lockActiveAccount(principal.serviceAccountId, db, addableBy(params.requestedBy));
   if (!account) return accountNotAvailable();
   // Before every other answer about the account, because those say something about it.
   const refusal = ownerRefusal(account, params.requestedBy) ?? grantRefusal(account, permission, params.object);
@@ -463,7 +467,7 @@ export const renewAccess = async (
   if (entry?.signs_app_in) return params.permission === "none" ? updateAccess({ id: params.id, permission: "none" }, db) : onlySignsAppIn();
   if (!entry) return fail(err.notFound("Access entry"));
   if (!entry.at_rest || !entry.service_account_id) return fail(err.conflict("This account already has access"));
-  const account = await lockActiveAccount(entry.service_account_id, db);
+  const account = await lockActiveAccount(entry.service_account_id, db, addableBy(params.requestedBy));
   const notByThisPerson = account ? ownerRefusal(account, params.requestedBy) : accountNotAvailable();
   if (notByThisPerson) return notByThisPerson;
   if (params.permission === "admin") return fail(ownAccountCannotManage());
@@ -614,16 +618,28 @@ export class AccessMutationBusyError extends HTTPException {
  * ordinary request budget (or the caller's shorter timeout). Identity row
  * contention still aborts immediately to avoid account-deletion cascade inversions.
  */
-export const lockAccessMutationAuthority = (params: AccessMutation, db: AccessDb): Promise<boolean> => retainAuthority(params, db, false);
+export const lockAccessMutationAuthority = (params: AccessMutation, db: AccessDb): Promise<boolean> =>
+  retainAuthority(params, db, { recipients: addableBy(params.subject) });
+
+/** The same for a change of this service account itself, such as its name or its key. */
+export const lockAccountChangeAuthority = (
+  { subject, serviceAccountId }: { subject: AccessSubject; serviceAccountId: string },
+  db: AccessDb,
+): Promise<boolean> => retainAuthority({ subject, principal: { type: "service_account", serviceAccountId } }, db);
 
 /** The same for a person who deletes this service account in the transaction. */
 export const lockAccountDeletionAuthority = (
   { subject, serviceAccountId }: { subject: Extract<AccessSubject, { type: "user" }>; serviceAccountId: string },
   db: AccessDb,
-): Promise<boolean> => retainAuthority({ subject, principal: { type: "service_account", serviceAccountId } }, db, true);
+): Promise<boolean> => retainAuthority({ subject, principal: { type: "service_account", serviceAccountId } }, db, { deletesAccount: true });
 
 type AccessMutation = { subject: AccessSubject | null; principal?: Principal; accessId?: string | SQLQuery };
-const retainAuthority = async (params: AccessMutation, db: AccessDb, deletesAccount: boolean): Promise<boolean> => {
+const retainAuthority = async (
+  params: AccessMutation,
+  db: AccessDb,
+  /** `recipients`: which accounts `principal` may name. */
+  { deletesAccount = false, recipients = sql`TRUE` }: { deletesAccount?: boolean; recipients?: SQLQuery } = {},
+): Promise<boolean> => {
   try {
     await lockAccessDirectory(db, deletesAccount);
 
@@ -633,17 +649,16 @@ const retainAuthority = async (params: AccessMutation, db: AccessDb, deletesAcco
           { service_account_id: string | null; user_id: string | null }[]
         >`SELECT service_account_id, user_id FROM auth.access WHERE id = ${accessId}::uuid`
       : [];
-    const accountIds = uniqueIds([
-      subject?.type === "service_account" ? subject.serviceAccountId : (subject?.delegatedByServiceAccountId ?? ""),
-      principal?.type === "service_account" ? principal.serviceAccountId : (entry?.service_account_id ?? ""),
-    ]);
-    const accounts = accountIds.length
-      ? await db<
-          { id: string; status: string; owned_by_user_id: string | null; account_access: string }[]
-        >`SELECT id, status, owned_by_user_id, account_access FROM auth.service_accounts
-          WHERE id = ANY(${toPgUuidArray(accountIds)}::uuid[]) ORDER BY id FOR SHARE NOWAIT`
-      : [];
     const subjectAccountId = subject?.type === "service_account" ? subject.serviceAccountId : subject?.delegatedByServiceAccountId;
+    const recipientId = principal?.type === "service_account" ? principal.serviceAccountId : null;
+    const kept = uniqueIds([subjectAccountId ?? "", recipientId ? "" : (entry?.service_account_id ?? "")]);
+    const accounts =
+      kept.length || recipientId
+        ? await db<
+            { id: string; status: string; owned_by_user_id: string | null; account_access: string }[]
+          >`SELECT id, status, owned_by_user_id, account_access FROM auth.service_accounts account
+          WHERE id = ANY(${toPgUuidArray(kept)}::uuid[]) OR (id = ${recipientId}::uuid AND ${recipients}) ORDER BY id FOR SHARE NOWAIT`
+        : [];
     if (subjectAccountId && !accounts.some((account) => account.id === subjectAccountId && account.status === "active")) return false;
     const userIds = uniqueIds([
       subject?.type === "user" ? subject.userId : "",
