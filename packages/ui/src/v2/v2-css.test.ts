@@ -323,8 +323,6 @@ const foreignVariables = new Set([
   "--k2-amount-in",
   "--k2-amount-out",
   "--color-picker-color",
-  "--color-area-background",
-  "--color-slider-background",
   "--tree-level",
   "--rating-fill",
   "--k2-quiet-least",

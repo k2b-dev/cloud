@@ -26,9 +26,10 @@ const controlMessages = i18n.define({
       pickColor: "Pick a colour",
       customColor: "Custom colour",
       noColor: "No colour",
-      colorArea: "Saturation and brightness",
-      hue: "Hue",
       colorCode: "Colour code",
+      notAColor: "This is no colour code. Example: #2563eb",
+      colorPickerFailed: "The colour picker could not be loaded. Press again to try once more.",
+      gradientValue: ({ from, to }: { from: string; to: string }) => `Gradient from ${from} to ${to}`,
       color: ({ value }: { value: string }) => `Colour ${value}`,
       /** A colour of the named data palette (palette.ts). */
       dataColor: ({ color }: { color: string }) =>
@@ -43,9 +44,6 @@ const controlMessages = i18n.define({
           cyan: "Cyan",
           rose: "Rose",
         })[color] ?? color,
-      hueValue: ({ degrees }: { degrees: number }) => `${degrees} degrees`,
-      areaValue: ({ saturation, brightness }: { saturation: number; brightness: number }) =>
-        `Saturation ${saturation} %, brightness ${brightness} %`,
       imageChosen: "Image chosen",
       stars: ({ value, max }: { value: string; max: number }) => `${value} of ${max} stars`,
       listFailed: "The list could not be loaded. Press again to try once more.",
@@ -81,9 +79,10 @@ const controlMessages = i18n.define({
       pickColor: "Farbe wählen",
       customColor: "Eigene Farbe",
       noColor: "Keine Farbe",
-      colorArea: "Sättigung und Helligkeit",
-      hue: "Farbton",
       colorCode: "Farbcode",
+      notAColor: "Das ist kein Farbcode. Beispiel: #2563eb",
+      colorPickerFailed: "Die Farbauswahl konnte nicht geladen werden. Zum erneuten Laden noch einmal drücken.",
+      gradientValue: ({ from, to }: { from: string; to: string }) => `Verlauf von ${from} zu ${to}`,
       color: ({ value }: { value: string }) => `Farbe ${value}`,
       dataColor: ({ color }: { color: string }) =>
         ({
@@ -97,9 +96,6 @@ const controlMessages = i18n.define({
           cyan: "Cyan",
           rose: "Rosa",
         })[color] ?? color,
-      hueValue: ({ degrees }: { degrees: number }) => `${degrees} Grad`,
-      areaValue: ({ saturation, brightness }: { saturation: number; brightness: number }) =>
-        `Sättigung ${saturation} %, Helligkeit ${brightness} %`,
       imageChosen: "Bild gewählt",
       stars: ({ value, max }: { value: string; max: number }) => `${value} von ${max} Sternen`,
       listFailed: "Die Liste konnte nicht geladen werden. Zum erneuten Laden noch einmal drücken.",

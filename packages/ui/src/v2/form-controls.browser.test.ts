@@ -915,34 +915,32 @@ test("slider: double-click accepts zero for an uncontrolled slider and leaves it
   }, 390);
 });
 
-test("colour: a swatch press sets it, a typed CSS colour becomes its code, the hue thumb is named and steps", async () => {
+test("colour: a swatch press sets it, a typed CSS colour becomes its code, the hue handle is named and steps", async () => {
   await withPage(async (page) => {
     const accent = field(page, "Akzentfarbe");
-    const code = accent.getByRole("textbox", { name: "Farbcode" });
-    expect(await code.inputValue()).toBe("#b45309");
+    const own = accent.getByRole("button", { name: "Eigene Farbe" });
+    // the button says which colour the field holds
+    expect(await own.getAttribute("aria-description")).toBe("Farbe #b45309");
     await accent.getByRole("option", { name: "Farbe #1d4ed8" }).click();
+    expect(await own.getAttribute("aria-description")).toBe("Farbe #1d4ed8");
+    // the code, the wheel and the values stand on a panel behind the button, so a settings row stays one line
+    await own.click();
+    const code = page.locator(".k2-color-pop").getByRole("textbox", { name: "Farbcode" });
     expect(await code.inputValue()).toBe("#1d4ed8");
     await code.fill("rgb(15, 118, 110)");
     await code.press("Enter");
     await page.waitForFunction(() => (window.__deeds ?? []).includes("accent:#0f766e"));
     expect(await accent.getByRole("option", { name: "Farbe #0f766e" }).getAttribute("aria-selected")).toBe("true");
-    // the swatch is named for its deed and described by the code beside it, so it says which colour it holds
-    const described = await accent.getByRole("button", { name: "Farbe wählen" }).getAttribute("aria-describedby");
-    expect(described).toBeTruthy();
-    expect(await code.getAttribute("id")).toBe(described);
-    // area and hue stand on a panel behind the swatch, so a settings row stays one line
-    await accent.getByRole("button", { name: "Farbe wählen" }).click();
     const hue = page.getByRole("slider", { name: "Farbton" });
     const before = await hue.getAttribute("aria-valuenow");
     await hue.focus();
     await page.keyboard.press("ArrowRight");
     expect(await hue.getAttribute("aria-valuenow")).not.toBe(before);
-    expect(await accent.getByRole("slider", { name: "Sättigung und Helligkeit" }).count()).toBe(1);
+    const area = page.getByRole("slider", { name: "Sättigung und Helligkeit" });
+    expect(await area.count()).toBe(1);
     // the values are said in the page's language
-    expect(await hue.getAttribute("aria-valuetext")).toMatch(/^\d+ Grad$/);
-    expect(await accent.getByRole("slider", { name: "Sättigung und Helligkeit" }).getAttribute("aria-valuetext")).toMatch(
-      /^Sättigung \d+ %, Helligkeit \d+ %$/,
-    );
+    expect(await hue.getAttribute("aria-valuetext")).toMatch(/^\d+ Grad, (Türkis|Cyan)$/);
+    expect(await area.getAttribute("aria-valuetext")).toMatch(/^Sättigung \d+ %, Helligkeit \d+ %$/);
   });
 });
 
@@ -1320,33 +1318,36 @@ test("slider held by the page: after a form reset the input, the number shown an
   });
 });
 
-test("colour on black: a hue step says the hue core holds, not the black of the code", async () => {
+test("colour on black: a hue step says the hue the wheel holds, not the black of the code", async () => {
   await withPage(async (page) => {
-    await field(page, "Ton").getByRole("button", { name: "Farbe wählen" }).click();
+    // the swatch is named for its deed and described by the code beside it, so it says which colour it holds
+    const swatch = field(page, "Ton").getByRole("button", { name: "Farbe wählen" });
+    const described = await swatch.getAttribute("aria-describedby");
+    expect(described).toBeTruthy();
+    expect(await field(page, "Ton").getByRole("textbox", { name: "Farbcode" }).getAttribute("id")).toBe(described);
+    await swatch.click();
     const hue = page.getByRole("slider", { name: "Farbton" });
     await hue.focus();
     await page.keyboard.press("ArrowRight");
-    await page.waitForFunction(() =>
-      [...document.querySelectorAll('#sent [aria-label="Farbton"]')].some((thumb) => thumb.getAttribute("aria-valuenow") === "1"),
-    );
-    expect(await hue.getAttribute("aria-valuetext")).toBe("1 Grad");
+    await page.waitForFunction(() => document.querySelector('[aria-label="Farbton"]')?.getAttribute("aria-valuenow") === "1");
+    expect(await hue.getAttribute("aria-valuetext")).toBe("1 Grad, Rot");
   });
 });
 
-test("colour: the swatch opens area and hue on a panel and says so; Escape closes it and gives the swatch the focus", async () => {
+test("colour: the button opens the wheel on a panel and says so; Escape closes it and gives the button the focus", async () => {
   await withPage(async (page) => {
     const accent = field(page, "Akzentfarbe");
-    const swatch = accent.getByRole("button", { name: "Farbe wählen" });
-    // closed, the row is one line: swatch and code, no area and no hue in the page
+    const own = accent.getByRole("button", { name: "Eigene Farbe" });
+    // closed, the row is one line: the swatches and the button, no wheel in the page
     expect(await page.getByRole("slider", { name: "Farbton" }).count()).toBe(0);
-    expect(await swatch.getAttribute("aria-expanded")).toBe("false");
-    await swatch.click();
+    expect(await own.getAttribute("aria-expanded")).toBe("false");
+    await own.click();
     await page.getByRole("slider", { name: "Farbton" }).waitFor();
-    expect(await swatch.getAttribute("aria-expanded")).toBe("true");
+    expect(await own.getAttribute("aria-expanded")).toBe("true");
     await page.getByRole("slider", { name: "Farbton" }).focus();
     await page.keyboard.press("Escape");
     await page.getByRole("slider", { name: "Farbton" }).waitFor({ state: "detached" });
-    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Farbe wählen");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Eigene Farbe");
   });
 });
 

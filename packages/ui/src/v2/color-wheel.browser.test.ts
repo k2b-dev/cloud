@@ -1,0 +1,649 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Locator, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-color-wheel.client";
+
+// The picker of a `ColorInput` (test/v2-color-wheel.client.tsx): the wheel, the codes, the opacity and the gradient. What an
+// application hears counts: each step at once, and one save for one change of a person.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss = "body { margin: 0; height: 100vh; } .ti { display: inline-block; width: 1em; height: 1em; }";
+
+let browser: Browser;
+let bundle: string;
+beforeAll(async () => {
+  [browser, bundle] = await Promise.all([launchBrowser(), bundleV2Entry("v2-color-wheel.client.tsx", "dom")]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+type Setup = { width?: number; dark?: boolean; lang?: "en" | "de"; before?: () => void };
+const withPage = async ({ width = 1440, dark, lang = "en", before }: Setup, run: (page: Page) => Promise<void>) => {
+  const phone = width < 1024;
+  const context = await browser.newContext({
+    viewport: { width, height: 900 },
+    isMobile: phone,
+    hasTouch: phone,
+    reducedMotion: "reduce",
+  });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = pageErrors(page);
+    await page.setContent(
+      `<!doctype html><html lang="${lang}" class="${dark ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    if (dark) await page.evaluate(() => history.replaceState(null, "", "#theme=dark"));
+    await page.evaluate(before ?? (() => Reflect.deleteProperty(window, "EyeDropper")));
+    await page.addScriptTag({ content: bundle });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+};
+
+const field = (page: Page, name: string) =>
+  page.locator(".k2-field", { has: page.locator(".k2-field-name", { hasText: new RegExp(`^${name}$`) }) });
+const panel = (page: Page) => page.locator(".k2-color-pick");
+const press = (page: Page, target: Locator) => ((page.viewportSize()?.width ?? 0) < 1024 ? target.tap() : target.click());
+const open = async (page: Page, target: Locator) => {
+  await press(page, target);
+  await panel(page).waitFor();
+  await settled(page);
+};
+const openPlain = (page: Page) => open(page, field(page, "Plain").getByRole("button", { name: "Pick a colour" }));
+const openFill = (page: Page) => open(page, field(page, "Fill").getByRole("button", { name: "Custom colour" }));
+const openRow = (page: Page) => open(page, field(page, "Row").getByRole("button", { name: "Custom colour" }));
+const heard = (page: Page) => page.evaluate(() => window.__k2Heard?.splice(0) ?? []);
+const saves = (all: string[]) => all.filter((what) => what.includes(" save "));
+const slider = (page: Page, name: string) => panel(page).getByRole("slider", { name, exact: true });
+const text = (page: Page, name: string) => panel(page).getByRole("textbox", { name, exact: true });
+const give = (page: Page, name: string, value: string) => page.evaluate(([to, next]) => window.__k2Set?.(to!, next!), [name, value]);
+
+/** A place on the wheel: degrees with the clock from the right, and the share of its radius. */
+const onWheel = async (page: Page, degrees: number, far: number) => {
+  const box = await page.locator(".k2-color-wheel").boundingBox();
+  if (!box) throw new Error("no wheel");
+  const angle = (degrees * Math.PI) / 180;
+  const radius = box.width / 2;
+  return [box.x + radius + Math.cos(angle) * radius * far, box.y + radius + Math.sin(angle) * radius * far] as const;
+};
+const drag = async (page: Page, places: readonly (readonly [number, number])[], lift = true) => {
+  const [first, ...rest] = places;
+  await page.mouse.move(...first!);
+  await page.mouse.down();
+  for (const place of rest) await page.mouse.move(...place, { steps: 4 });
+  // the steps of a drag arrive with the next frame
+  await settled(page);
+  if (lift) await page.mouse.up();
+  await settled(page);
+};
+
+test("looking at a colour changes nothing: opening, a press on a handle, switching the numbers, closing", async () => {
+  await withPage({}, async (page) => {
+    await openPlain(page);
+    for (const name of ["Hue", "Saturation and brightness"]) {
+      await slider(page, name).click();
+      expect(await slider(page, name).evaluate((handle) => handle === document.activeElement)).toBe(true);
+    }
+    for (const space of ["RGB", "HSL"]) await panel(page).getByRole("button", { name: space }).click();
+    for (const name of ["Red", "Green", "Blue", "Colour code"]) {
+      await text(page, name).focus();
+      await page.keyboard.press("Enter");
+    }
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+    expect(await heard(page)).toEqual([]);
+  });
+});
+
+test("a drag shows every step and is saved once, a press on the wheel too", async () => {
+  await withPage({}, async (page) => {
+    await openPlain(page);
+    await drag(page, [await onWheel(page, 0, 0.93), await onWheel(page, 60, 0.93), await onWheel(page, 120, 0.93)]);
+    let all = await heard(page);
+    expect(all.length).toBeGreaterThan(3);
+    expect(saves(all)).toHaveLength(1);
+    expect(all.at(-1)).toBe(all.at(-2)!.replace("change", "save"));
+    expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("120");
+    // into the triangle and far out of it: the handle stays at its edge
+    await drag(page, [await onWheel(page, 120, 0.1), await onWheel(page, 120, 0.4), await onWheel(page, 120, 1.6)]);
+    all = await heard(page);
+    expect(saves(all)).toEqual(["plain save #00ff00"]);
+    // a press on a place of the ring: one change, one save
+    await page.mouse.click(...(await onWheel(page, 240, 0.93)));
+    await settled(page);
+    expect(await heard(page)).toEqual(["plain change #0000ff", "plain save #0000ff"]);
+    expect(await text(page, "Colour code").inputValue()).toBe("#0000ff");
+  });
+});
+
+test("Escape takes a drag back and the picker stays open; the next Escape closes it", async () => {
+  await withPage({}, async (page) => {
+    await openPlain(page);
+    await drag(page, [await onWheel(page, 0, 0.93), await onWheel(page, 90, 0.93)], false);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await settled(page);
+    const all = await heard(page);
+    expect(saves(all)).toEqual([]);
+    expect(all.at(-1)).toBe("plain change #1d4ed8");
+    expect(await panel(page).count()).toBe(1);
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+    expect(await heard(page)).toEqual([]);
+  });
+});
+
+test("a drag that ends without a lifted button is saved once: the picker goes, the control is locked, the pointer is taken away", async () => {
+  for (const [name, end] of [
+    ["gone", (page: Page) => page.evaluate(() => window.__k2ShowPage?.(false))],
+    ["locked", (page: Page) => page.evaluate(() => window.__k2Lock?.(true))],
+    [
+      "taken",
+      (page: Page) =>
+        page.evaluate(() => {
+          const wheel = document.querySelector(".k2-color-wheel");
+          // the pointer of a mouse has the id 1
+          wheel?.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true }));
+        }),
+    ],
+  ] as const)
+    await withPage({}, async (page) => {
+      await openPlain(page);
+      await drag(page, [await onWheel(page, 0, 0.93), await onWheel(page, 90, 0.93)], false);
+      await end(page);
+      await page.mouse.move(10, 10);
+      await page.mouse.up();
+      await settled(page);
+      const all = await heard(page);
+      expect([name, saves(all).length, all.at(-1)]).toEqual([name, 1, all.at(-2)!.replace("change", "save")]);
+    });
+});
+
+test("a second finger leaves the drag of the first alone", async () => {
+  await withPage({}, async (page) => {
+    await openPlain(page);
+    await drag(page, [await onWheel(page, 0, 0.93), await onWheel(page, 90, 0.93)], false);
+    const place = await onWheel(page, 270, 0.93);
+    await page.evaluate(([clientX, clientY]) => {
+      const init = { pointerId: 7, pointerType: "touch", isPrimary: false, bubbles: true, cancelable: true, clientX, clientY };
+      const wheel = document.querySelector(".k2-color-wheel");
+      for (const type of ["pointerdown", "pointermove", "pointerup"]) wheel?.dispatchEvent(new PointerEvent(type, init));
+    }, place);
+    await settled(page);
+    expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("90");
+    await page.mouse.up();
+    await settled(page);
+    expect(saves(await heard(page))).toHaveLength(1);
+  });
+});
+
+test("the arrows move every handle; a key that is held is one save, when it is let go", async () => {
+  await withPage({}, async (page) => {
+    await openFill(page);
+    for (const name of ["Hue", "Saturation and brightness", "Opacity", "Direction"]) {
+      await slider(page, name).focus();
+      const key = name === "Opacity" ? "ArrowLeft" : "ArrowUp";
+      for (let step = 0; step < 5; step++) await page.keyboard.down(key);
+      expect([name, saves(await heard(page))]).toEqual([name, []]);
+      await page.keyboard.up(key);
+      expect([name, saves(await heard(page)).length]).toEqual([name, 1]);
+    }
+    // the focus that leaves ends it as well
+    await slider(page, "Hue").focus();
+    await page.keyboard.down("ArrowRight");
+    await text(page, "Colour code").focus();
+    expect(saves(await heard(page))).toHaveLength(1);
+    await page.keyboard.up("ArrowRight");
+    // and the numbers, where up and down step
+    await text(page, "Opacity").focus();
+    for (let step = 0; step < 3; step++) await page.keyboard.down("ArrowDown");
+    await page.keyboard.up("ArrowDown");
+    expect(await text(page, "Opacity").inputValue()).toBe("92");
+    expect(saves(await heard(page))).toHaveLength(1);
+  });
+});
+
+test("a grey keeps the hue somebody chose, also after the picker was closed", async () => {
+  await withPage({}, async (page) => {
+    await give(page, "plain", "#808080");
+    await openPlain(page);
+    await slider(page, "Hue").focus();
+    await page.keyboard.press("PageUp");
+    await page.keyboard.press("PageUp");
+    expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("72");
+    // the code of a grey has no hue: there is nothing to save
+    expect(await heard(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+    await openPlain(page);
+    expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("72");
+    await slider(page, "Saturation and brightness").focus();
+    await page.keyboard.press("End");
+    expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("72");
+    expect(await heard(page)).toEqual(["plain change #668000", "plain save #668000"]);
+  });
+});
+
+test("RGB and HSL: a number typed is that number, and the other two stay", async () => {
+  await withPage({}, async (page) => {
+    await openPlain(page);
+    const numbers = async (...names: string[]) => Promise.all(names.map((name) => text(page, name).inputValue()));
+    expect(await numbers("Red", "Green", "Blue")).toEqual(["29", "78", "216"]);
+    await text(page, "Green").fill("200");
+    await page.keyboard.press("Enter");
+    expect(await heard(page)).toEqual(["plain change #1dc8d8", "plain save #1dc8d8"]);
+    await panel(page).getByRole("button", { name: "RGB" }).click();
+    expect(await panel(page).getByRole("button", { name: "HSL" }).count()).toBe(1);
+    const [, saturation] = await numbers("Hue", "Saturation", "Lightness");
+    // black and white do not lose the hue and the saturation on the way
+    for (const lightness of ["0", "100", "50"]) {
+      await text(page, "Lightness").fill(lightness);
+      await page.keyboard.press("Enter");
+      expect(await numbers("Hue", "Saturation", "Lightness")).toEqual(["185", saturation!, lightness]);
+    }
+    await heard(page);
+    // a number out of its range stays with its reason, and the colour stays too
+    await text(page, "Saturation").fill("101");
+    await page.keyboard.press("Enter");
+    expect(await panel(page).getByRole("alert").innerText()).toBe("Saturation goes from 0 to 100.");
+    expect(await text(page, "Saturation").inputValue()).toBe("101");
+    expect(await text(page, "Saturation").getAttribute("aria-invalid")).toBe("true");
+    expect(await heard(page)).toEqual([]);
+    await text(page, "Saturation").fill("10");
+    expect(await panel(page).getByRole("alert").count()).toBe(0);
+  });
+});
+
+const codes: [typed: string, value: string | undefined][] = [
+  ["#0F766E", "#0f766e"],
+  ["0f766e", "#0f766e"],
+  [" # 0f 76 6e ", "#0f766e"],
+  ["#abc", "#aabbcc"],
+  ["teal", "#008080"],
+  ["rgb(15 118 110)", "#0f766e"],
+  ["#0f766e80", "#0f766e"],
+  ["#12345", undefined],
+  ["blueish", undefined],
+  ["the colour is #0f766e, please", undefined],
+];
+for (const place of ["beside the swatch", "in the picker"])
+  test(`a code ${place}: any way to write a colour is taken, other text stays with its reason`, async () => {
+    await withPage({}, async (page) => {
+      const inPicker = place === "in the picker";
+      if (inPicker) await openPlain(page);
+      const code = inPicker ? text(page, "Colour code") : field(page, "Plain").getByRole("textbox", { name: "Colour code" });
+      const reason = (inPicker ? panel(page) : field(page, "Plain")).locator(".k2-field-message[data-error]");
+      for (const [typed, value] of codes) {
+        await give(page, "plain", "#1d4ed8");
+        await code.fill(typed);
+        await page.keyboard.press("Enter");
+        await settled(page);
+        expect([typed, await heard(page)]).toEqual([typed, value ? [`plain change ${value}`, `plain save ${value}`] : []]);
+        expect([typed, await code.inputValue()]).toEqual([typed, value ?? typed]);
+        expect([typed, await code.getAttribute("aria-invalid")]).toEqual([typed, value ? null : "true"]);
+        if (!value) {
+          expect(await reason.innerText()).toBe("This is no colour code. Example: #2563eb");
+          const described = await code.getAttribute("aria-describedby");
+          expect(described?.split(" ")).toContain((await reason.getAttribute("id"))!);
+          // Escape gives the last colour back, and only then belongs to the picker around the field
+          await page.keyboard.press("Escape");
+          expect(await code.inputValue()).toBe("#1d4ed8");
+          expect(await code.getAttribute("aria-invalid")).toBeNull();
+        }
+      }
+      // the colour it already has, written another way, is no change
+      await give(page, "plain", "#1d4ed8");
+      await code.fill("#1D4ED8");
+      await page.keyboard.press("Enter");
+      expect(await code.inputValue()).toBe("#1d4ed8");
+      expect(await heard(page)).toEqual([]);
+    });
+  });
+
+test("a colour from elsewhere: it shows at once, leaves a typed text alone, and waits for a drag", async () => {
+  await withPage({}, async (page) => {
+    await openPlain(page);
+    await give(page, "plain", "#ff0000");
+    expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("0");
+    expect(await text(page, "Colour code").inputValue()).toBe("#ff0000");
+    const code = text(page, "Colour code");
+    await code.focus();
+    await code.fill("#00f");
+    await give(page, "plain", "#00ff00");
+    expect(await code.inputValue()).toBe("#00f");
+    await page.keyboard.press("Enter");
+    expect(await heard(page)).toEqual(["plain change #0000ff", "plain save #0000ff"]);
+    await drag(page, [await onWheel(page, 300, 0.93), await onWheel(page, 30, 0.93)], false);
+    await give(page, "plain", "#00ff00");
+    expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("30");
+    // taken back, the drag returns to what came meanwhile
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await code.inputValue()).toBe("#00ff00");
+    expect(saves(await heard(page))).toEqual([]);
+  });
+});
+
+test("without a colour the wheel starts at blue, its first press changes something, and the fields are empty", async () => {
+  await withPage({}, async (page) => {
+    await openRow(page);
+    expect(await text(page, "Colour code").inputValue()).toBe("");
+    expect(await text(page, "Red").inputValue()).toBe("");
+    expect(await slider(page, "Hue").getAttribute("aria-valuetext")).toBe("221 degrees, sky blue");
+    // even where the handle stands: the blue it shows becomes the colour
+    await slider(page, "Saturation and brightness").click();
+    expect(await heard(page)).toEqual(["row change #2563eb", "row save #2563eb"]);
+    expect(await text(page, "Colour code").inputValue()).toBe("#2563eb");
+    expect(await field(page, "Row").getByRole("option", { selected: true }).getAttribute("aria-label")).toBe("Blue");
+    await page.mouse.click(...(await onWheel(page, 300, 0.93)));
+    await settled(page);
+    expect(saves(await heard(page))).toHaveLength(1);
+    await page.keyboard.press("Escape");
+    // an own colour stands on the palette button, and a swatch takes its place
+    const button = field(page, "Row").getByRole("button", { name: "Custom colour" });
+    expect(await button.getAttribute("data-own")).toBe("");
+    await field(page, "Row").getByRole("option", { name: "Ink" }).click();
+    expect(await button.getAttribute("data-own")).toBeNull();
+    expect(await button.getAttribute("aria-description")).toBe("Colour #111827");
+    expect(await heard(page)).toEqual(["row change #111827", "row save #111827"]);
+  });
+});
+
+test("the opacity stands in the value below 100 %, and a code typed without one keeps it", async () => {
+  await withPage({}, async (page) => {
+    await open(page, page.getByRole("button", { name: "Line of the box" }));
+    expect(await slider(page, "Opacity").getAttribute("aria-valuetext")).toBe("50 %");
+    await text(page, "Colour code").fill("#dc2626");
+    await page.keyboard.press("Enter");
+    expect(await heard(page)).toEqual(["line change #dc262680", "line save #dc262680"]);
+    // the same percent is no change, although 0x7f and 0x80 both read 50
+    await give(page, "line", "#dc26267f");
+    await text(page, "Opacity").fill("50 %");
+    await page.keyboard.press("Enter");
+    expect(await heard(page)).toEqual([]);
+    await panel(page).getByRole("option", { name: "Ink" }).click();
+    expect(await heard(page)).toEqual(["line change #1118277f", "line save #1118277f"]);
+    for (const [key, value] of [
+      ["Home", "#11182700"],
+      ["End", "#111827"],
+    ] as const) {
+      await slider(page, "Opacity").focus();
+      await page.keyboard.press(key);
+      expect(await heard(page)).toEqual([`line change ${value}`, `line save ${value}`]);
+    }
+    const track = (await page.locator(".k2-color-alpha").boundingBox())!;
+    const middle = track.y + track.height / 2;
+    await drag(page, [
+      [track.x + track.width - 2, middle],
+      [track.x + track.width / 2, middle],
+      [track.x - 60, middle],
+    ]);
+    const all = await heard(page);
+    expect(saves(all)).toEqual(["line save #11182700"]);
+    // no colour is the first of the swatches in the picker
+    await panel(page).getByRole("option", { name: "No colour" }).click();
+    expect(await heard(page)).toEqual(["line change ", "line save "]);
+  });
+});
+
+test("a gradient: each of its colours, its direction and the swap are one save each", async () => {
+  await withPage({}, async (page) => {
+    await openFill(page);
+    const first = panel(page).getByRole("radio", { name: "First colour" });
+    const second = panel(page).getByRole("radio", { name: "Second colour" });
+    expect(await first.getAttribute("aria-checked")).toBe("true");
+    await second.click();
+    expect(await text(page, "Colour code").inputValue()).toBe("#e0b100");
+    await text(page, "Colour code").fill("#1e3a8a");
+    await page.keyboard.press("Enter");
+    // `value` is the first colour, and stays it
+    expect(await heard(page)).toEqual(["fill gradient #1e3a8a 130", "fill save #c2410c"]);
+    await panel(page).getByRole("button", { name: "Swap colours" }).click();
+    expect(await heard(page)).toEqual(["fill change #1e3a8a", "fill gradient #c2410c 130", "fill save #1e3a8a"]);
+    // the dial: a drag rests at the eighths, a key and the field reach each degree
+    const dial = slider(page, "Direction");
+    const box = (await dial.boundingBox())!;
+    const at = (degrees: number) => {
+      const angle = ((degrees - 90) * Math.PI) / 180;
+      return [box.x + box.width / 2 + Math.cos(angle) * 15, box.y + box.height / 2 + Math.sin(angle) * 15] as const;
+    };
+    await drag(page, [at(200), at(230), at(268)]);
+    expect(await dial.getAttribute("aria-valuetext")).toBe("270 degrees, to the left");
+    expect(saves(await heard(page))).toEqual(["fill save #1e3a8a"]);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Shift+ArrowRight");
+    expect(await text(page, "Direction in degrees").inputValue()).toBe("286");
+    await text(page, "Direction in degrees").fill("360");
+    await page.keyboard.press("Enter");
+    expect(await panel(page).getByRole("alert").innerText()).toBe("Direction goes from 0 to 359.");
+    await text(page, "Direction in degrees").fill("359");
+    await page.keyboard.press("Enter");
+    await dial.focus();
+    await page.keyboard.press("ArrowRight");
+    expect(await dial.getAttribute("aria-valuenow")).toBe("0");
+    await heard(page);
+    // one colour and a gradient again: the second colour and the direction are back
+    await panel(page).getByRole("radio", { name: "Solid" }).click();
+    expect(await heard(page)).toEqual(["fill gradient none", "fill save #1e3a8a"]);
+    expect(await dial.count()).toBe(0);
+    await panel(page).getByRole("radio", { name: "Gradient" }).click();
+    expect(await heard(page)).toEqual(["fill gradient #c2410c 0", "fill save #1e3a8a"]);
+    expect(await second.getAttribute("aria-checked")).toBe("true");
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+    // a swatch of the row is one colour
+    await field(page, "Fill").getByRole("option", { name: "Ink" }).click();
+    expect(await heard(page)).toEqual(["fill change #111827", "fill gradient none", "fill save #111827"]);
+  });
+});
+
+test("no colour becomes one with the first gradient, and the two are not the same", async () => {
+  await withPage({}, async (page) => {
+    await give(page, "fill", "");
+    await openFill(page);
+    await panel(page).getByRole("radio", { name: "Gradient" }).click();
+    const all = await heard(page);
+    expect(all[0]).toBe("fill change #2563eb");
+    expect(all[1]).toMatch(/^fill gradient #[0-9a-f]{6} 135$/);
+    expect(all[1]).not.toContain("#2563eb");
+    expect(all[2]).toBe("fill save #2563eb");
+  });
+});
+
+test("the eyedropper: no button where the browser has none, its colour is one save, leaving it changes nothing, a failure is said", async () => {
+  await withPage({}, async (page) => {
+    await openPlain(page);
+    expect(await panel(page).getByRole("button", { name: "Pick from the screen" }).count()).toBe(0);
+  });
+  await withPage(
+    {
+      before: () => {
+        const answers = [
+          () => Promise.resolve({ sRGBHex: "#ff8800" }),
+          () => Promise.reject(new DOMException("left", "AbortError")),
+          () => Promise.reject(new DOMException("no", "OperationError")),
+        ];
+        Reflect.set(
+          window,
+          "EyeDropper",
+          class {
+            open = () => answers.shift()?.();
+          },
+        );
+      },
+    },
+    async (page) => {
+      await openPlain(page);
+      const button = panel(page).getByRole("button", { name: "Pick from the screen" });
+      await button.click();
+      await settled(page);
+      expect(await heard(page)).toEqual(["plain change #ff8800", "plain save #ff8800"]);
+      await button.click();
+      await settled(page);
+      expect(await panel(page).getByRole("alert").count()).toBe(0);
+      await button.click();
+      expect(await panel(page).getByRole("alert").innerText()).toBe("No colour could be picked from the screen.");
+      expect(await heard(page)).toEqual([]);
+    },
+  );
+});
+
+test("a colour the picker keeps itself: the form hears its events, sends it and resets it", async () => {
+  await withPage({}, async (page) => {
+    await page.evaluate(() => {
+      for (const type of ["input", "change"])
+        document.getElementById("form")?.addEventListener(type, (event) => {
+          if (event.target instanceof HTMLInputElement && event.target.type === "hidden") window.__k2Heard?.push(type);
+        });
+    });
+    const sent = () => page.locator("#form").evaluate((form: HTMLFormElement) => new FormData(form).getAll("own"));
+    await open(page, field(page, "Own").getByRole("button", { name: "Pick a colour" }));
+    await page.mouse.click(...(await onWheel(page, 240, 0.93)));
+    await settled(page);
+    expect(await heard(page)).toEqual(["input", "change"]);
+    expect(await sent()).not.toEqual(["#0f766e"]);
+    await page.keyboard.press("Escape");
+    await page.locator("#form").evaluate((form: HTMLFormElement) => form.reset());
+    await settled(page);
+    expect(await sent()).toEqual(["#0f766e"]);
+    expect(await field(page, "Own").getByRole("textbox").inputValue()).toBe("#0f766e");
+  });
+});
+
+for (const width of [1440, 390, 320])
+  test(`${width}: the fields and the bars of the picker share one left and one right edge, and nothing runs out of it`, async () => {
+    await withPage({ width }, async (page) => {
+      await openFill(page);
+      const shape = await panel(page).evaluate((picker) => {
+        const box = picker.getBoundingClientRect();
+        const edges = (selector: string) => {
+          const part = picker.querySelector(selector)?.getBoundingClientRect();
+          return part && [Math.round(part.left - box.left), Math.round(box.right - part.right)];
+        };
+        const around = picker.closest(".k2-pop");
+        return {
+          kind: edges(".k2-seg"),
+          gradient: edges(".k2-color-gradient"),
+          ends: edges(".k2-color-ends")?.[0],
+          opacity: edges(".k2-color-opacity"),
+          alpha: edges(".k2-color-alpha")?.[0],
+          values: edges(".k2-color-values")?.[1],
+          code: edges(".k2-color-code")?.[1],
+          over: [picker, around].map((part) => (part ? part.scrollWidth - part.clientWidth : 0)),
+          page: document.documentElement.scrollWidth - innerWidth,
+          // the two fields with a unit stand under one another
+          numbers: new Set([...picker.querySelectorAll(".k2-color-number")].map((number) => number.getBoundingClientRect().left)).size,
+        };
+      });
+      expect(shape).toEqual({
+        kind: [0, 0],
+        gradient: [0, 0],
+        ends: 0,
+        opacity: [0, 0],
+        alpha: 0,
+        values: 0,
+        code: 0,
+        over: [0, 0],
+        page: 0,
+        numbers: 1,
+      });
+    });
+  });
+
+test("a finger on the ring, in the triangle or at a handle drags, and beside them it scrolls", async () => {
+  await withPage({ width: 390 }, async (page) => {
+    await openFill(page);
+    await page.locator(".k2-color-wheel").scrollIntoViewIfNeeded();
+    await settled(page);
+    const hue = Number(await slider(page, "Hue").getAttribute("aria-valuenow"));
+    const kept = async (degrees: number, far: number) => {
+      const place = await onWheel(page, hue + degrees, far);
+      return page.evaluate(([x, y]) => {
+        const hit = document.elementFromPoint(x!, y!);
+        return [getComputedStyle(hit!).touchAction, !!hit?.closest("[data-drawer-no-drag]")];
+      }, place);
+    };
+    for (const [what, degrees, far] of [
+      ["ring", 180, 0.93],
+      ["triangle", 180, 0.2],
+      ["handle of the ring", 0, 0.93],
+    ] as const)
+      expect([what, ...(await kept(degrees, far))]).toEqual([what, "none", true]);
+    for (const [what, degrees, far] of [
+      ["between ring and triangle", 180, 0.65],
+      ["a corner of the square", 45 - hue, 1.3],
+    ] as const)
+      expect([what, ...(await kept(degrees, far))]).toEqual([what, "auto", false]);
+  });
+});
+
+test("each handle says its value in words, in German too", async () => {
+  await withPage({ lang: "de" }, async (page) => {
+    await open(page, field(page, "Fill").getByRole("button", { name: "Eigene Farbe" }));
+    const words = await panel(page)
+      .getByRole("slider")
+      .evaluateAll((handles) => handles.map((handle) => [handle.getAttribute("aria-label"), handle.getAttribute("aria-valuetext")]));
+    expect(words).toEqual([
+      ["Richtung", "130 Grad, nach rechts unten"],
+      ["Farbton", "17 Grad, Orange"],
+      ["Sättigung und Helligkeit", "Sättigung 94 %, Helligkeit 76 %"],
+      ["Deckkraft", "100 %"],
+    ]);
+    expect(await field(page, "Fill").getByRole("button", { name: "Eigene Farbe" }).getAttribute("aria-description")).toBe(
+      "Verlauf von #c2410c zu #e0b100",
+    );
+  });
+});
+
+for (const dark of [false, true])
+  test(`${dark ? "dark" : "light"}: the words of every tag and the title of every box reach 4.5 to 1`, async () => {
+    await withPage({ dark }, async (page) => {
+      const pairs = await page.evaluate(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const pen = canvas.getContext("2d", { willReadFrequently: true });
+        const drawn = (colour: string) => {
+          if (!pen) throw new Error("no canvas");
+          pen.clearRect(0, 0, 1, 1);
+          pen.fillStyle = colour;
+          pen.fillRect(0, 0, 1, 1);
+          return [...pen.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        };
+        const light = (rgb: number[]) => {
+          const [r, g, b] = rgb.map((channel) => {
+            const share = channel / 255;
+            return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+        };
+        const ratio = (a: number[], b: number[]) => {
+          const [more, less] = [light(a), light(b)].sort((x, y) => y - x);
+          return (more! + 0.05) / (less! + 0.05);
+        };
+        const tags = [...document.querySelectorAll(".k2-chip[data-kind=tag]")].map((tag) => {
+          const style = getComputedStyle(tag);
+          return [`${tag.textContent} ${tag.getAttribute("style")?.slice(0, 16)}`, ratio(drawn(style.color), drawn(style.backgroundColor))];
+        });
+        const boxes = [...document.querySelectorAll(".box")].map((box) => {
+          const style = getComputedStyle(box);
+          // the two ends of the ground and the steps between them, as the browser mixes them
+          const ends = style.backgroundImage.match(/rgba?\([^)]*\)/g) ?? [];
+          const grounds = [0, 25, 50, 75, 100].map((share) => drawn(`color-mix(in srgb, ${ends[1]} ${share}%, ${ends[0]})`));
+          return [style.backgroundImage, Math.min(...grounds.map((ground) => ratio(drawn(style.color), ground)))];
+        });
+        return { tags, boxes };
+      });
+      // two in the text and one in the field, for each colour
+      expect(pairs.tags).toHaveLength(24);
+      expect(pairs.boxes).toHaveLength(5);
+      for (const [what, ratio] of [...pairs.tags, ...pairs.boxes]) expect([what, Number(ratio) >= 4.5]).toEqual([what, true]);
+    });
+  });

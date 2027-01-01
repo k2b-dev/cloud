@@ -1,10 +1,10 @@
 /**
  * Slider and colour picker for v2, each one core primitive through the adapter: dragging, keys, a native range input
- * per thumb for screen readers on phones and the form value from core's `slider`; the colour area, the hue slider,
- * the text input that reads any CSS colour and preset swatches from core's `colorPicker`. The v2 primitives add the
- * look; no ui-sdk type crosses these exports.
+ * per thumb for screen readers on phones and the form value from core's `slider`; the preset swatches, the form value and
+ * the reading of any CSS colour from core's `colorPicker`. The v2 primitives add the look and the wheel
+ * (`color-panel.tsx`); no ui-sdk type crosses these exports.
  */
-import { formatColor, parseColor } from "@ui-sdk/core/color";
+import { formatColor, isInGamut, parseColor, toGamut } from "@ui-sdk/core/color";
 import { colorPicker } from "@ui-sdk/core/color-picker";
 import { slider } from "@ui-sdk/core/slider";
 import { mergeProps, onCleanup, onMount } from "solid-js";
@@ -105,64 +105,46 @@ export function useRange(options: () => RangeOptions): RangeParts {
 }
 
 export type ColorOptions = {
-  value?: string;
-  defaultValue?: string;
-  onValueChange?: (value: string) => void;
-  onValueCommit?: (value: string) => void;
+  value: string;
+  /** A swatch or a code was chosen: `#rrggbb`, or `#rrggbbaa` where the picker has an opacity. */
+  onValueChange: (value: string) => void;
+  onValueCommit: (value: string) => void;
   disabled?: boolean;
   name?: string;
 };
 
 export type ColorParts = {
+  /** Takes a colour as one whole choice, as a press on a swatch does. */
+  choose: (code: string) => void;
   Root: SlotComponent;
-  /** Saturation across, brightness up. */
-  Area: SlotComponent;
-  AreaThumb: SlotComponent;
-  /** The hue: pass `channel="hue"`. */
-  Slider: SlotComponent;
-  SliderThumb: SlotComponent;
-  /** A text input that reads any CSS colour on Enter or blur. */
-  Input: SlotComponent;
-  /** The colour itself. */
-  Swatch: SlotComponent;
   Swatches: SlotComponent;
   /** A preset colour: pass its `value`. */
   SwatchItem: SlotComponent;
   HiddenInput: SlotComponent;
 };
 
-/** The picker has no control for transparency: `#rrggbbaa`, as core writes a colour that has some, without it. */
-const opaque = (hex: string) => hex.slice(0, 7);
+/** `#rrggbb` of a code that may have an opacity. */
+export const opaque = (hex: string) => hex.slice(0, 7);
 
-/** A CSS colour typed in, written as the picker writes its value (`#rrggbb`); null for text that is no colour. */
-export const colorCode = (text: string) => {
-  const color = parseColor(text.trim());
-  return color ? opaque(formatColor(color, "hex")) : null;
+/**
+ * A colour as a person types or pastes it, written as the picker writes its value: any CSS colour, and a code also
+ * without its `#` or with spaces in it. `#rrggbb`, or with `opacity` `#rrggbbaa` below 100 %; nothing for other text.
+ */
+export const colorCode = (text: string, opacity = false): string | undefined => {
+  const typed = text.trim();
+  const code = typed.startsWith("#") ? typed.replace(/\s+/g, "") : /^[\da-f]{3,8}$/i.test(typed) ? `#${typed}` : typed;
+  const color = parseColor(code);
+  if (!color) return;
+  const hex = formatColor(isInGamut(color, "srgb") ? color : toGamut(color, "srgb"), "hex");
+  return opacity ? hex : opaque(hex);
 };
 
+/** The colour of a `ColorInput` as its swatches, its form value and a form's events have it; the wheel sets it from outside. */
 export function useColor(options: () => ColorOptions): ColorParts {
-  const handle = usePrimitive(colorPicker, () => {
-    const { onValueChange, ...rest } = options();
-    return {
-      format: "hex",
-      ...rest,
-      onValueChange: (value: string, details: { cancel: () => void }) => {
-        if (value === opaque(value)) return onValueChange?.(value);
-        // Refused and set again without it, so neither core nor the caller ever holds transparency. Core undoes a
-        // refused change after this returns, so the opaque colour follows it.
-        details.cancel();
-        queueMicrotask(() => handle.api.setValue(opaque(value)));
-      },
-    };
-  });
+  const handle = usePrimitive(colorPicker, () => ({ format: "hex", ...options() }));
   return {
+    choose: (code) => void handle.api.internal.choose(code, { reason: "input-commit" }),
     Root: slotComponent(handle, "root", "div"),
-    Area: slotComponent(handle, "area", "div"),
-    AreaThumb: slotComponent(handle, "area-thumb", "div"),
-    Slider: slotComponent(handle, "slider", "div"),
-    SliderThumb: slotComponent(handle, "slider-thumb", "div"),
-    Input: slotComponent(handle, "input", "input"),
-    Swatch: slotComponent(handle, "swatch", "span"),
     Swatches: slotComponent(handle, "swatches", "div"),
     SwatchItem: slotComponent(handle, "swatch-item", "button"),
     HiddenInput: slotComponent(handle, "hidden-input", "input"),

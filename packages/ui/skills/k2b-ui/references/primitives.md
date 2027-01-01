@@ -2093,12 +2093,23 @@ For mutation outcomes follow [Changes](data.md#changes).
   In a `Popover` the picker takes the place of the content, with an arrow
   back, and no second window opens. Set nothing for it.
 - `ColorInput`: a colour as `#rrggbb`: `value`, `onChange`, `onCommit`,
-  `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
-  in), a surface of saturation and brightness, a hue slider, the presets.
+  `swatches` (presets), `disabled`. Without `swatches`: a round swatch and
+  the code. With them: the row, and a palette button at its end. The picker
+  has a wheel, the code (any CSS colour typed in), RGB or HSL, and the
+  eyedropper where the browser has one. `onChange` on every step,
+  `onCommit` once per drag, held key or typed colour: save there.
   In a `Popover` the picker behaves as that of `IconInput`.
-  In a narrow inspector, `compact` puts a custom colour button after
-  the presets and moves the code into its panel. Add `none` for an
-  empty swatch that sends `""`. Use `custom={false}` to omit the button.
+  In a narrow inspector, `compact` makes the swatches smaller. Add `none`
+  for an empty swatch that sends `""`. Use `custom={false}` to omit the
+  palette button.
+  `opacity`: the picker sets it too, and the value is `#rrggbbaa` below
+  100 %. `onGradientChange` with `gradient={{ to, angle }}`: the colour may
+  be a gradient; `value` stays its first colour, and `undefined` means one
+  colour. `button="dot"`, or `"ring"` for the colour of a line: one round
+  button for a toolbar or a cell; `label` names it, a word as its content
+  stands beside it.
+  A box of your own in a chosen colour: `boxTones(color, gradient)` gives
+  `{ light, dark }`, each `{ background, text }` with 4.5:1.
   `custom={false}`: the colour is one of `swatches` (a space's colour):
   only the row of square swatches (22 px, 6 px apart), after `preview` (what the colour marks,
   tinted by the caller: `<Mark icon="folder" color={value} />`), named by its field, one Tab stop, the arrows

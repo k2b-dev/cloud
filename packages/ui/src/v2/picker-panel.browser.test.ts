@@ -62,7 +62,7 @@ const icon = (page: Page, name: string) => field(page, name).locator('[data-k2-p
 /** The windows a person sees, without the page's tip. */
 const windows = (page: Page) => page.locator(".k2-pop:visible, .k2-dialog:visible");
 const stepOf = (page: Page) => page.locator(".k2-pop-step");
-/** The picker where it opens in a panel of its own, or as the icons' sheet on the phone. */
+/** The picker where it opens in a panel of its own, or as a sheet on the phone. */
 const ownPicker = (page: Page) => page.locator(".k2-pop.k2-icons:visible, .k2-pop.k2-color-pop:visible");
 const focused = (target: Locator) => target.evaluate((element) => element === document.activeElement);
 const inFocus = (target: Locator) => target.evaluate((element) => element.contains(document.activeElement));
@@ -139,7 +139,7 @@ for (const width of [1440, 390])
       await dialog.waitFor();
       await settled(page);
       for (const [target, sheet] of [
-        [colour(page, "Colour"), false],
+        [colour(page, "Colour"), width === 390],
         [icon(page, "Label icon"), width === 390],
       ] as const)
         for (const above of ["as it was", "fields came", "fields went"]) {
@@ -698,7 +698,7 @@ for (const delay of [0, 30, 80, 160])
           await settled(page);
           const before = await putAt(target, area, place);
           await target.tap();
-          await stepOf(page).getByRole("textbox").tap();
+          await stepOf(page).getByRole("textbox", { name: "Colour code" }).tap();
           await up.waitFor({ state: "attached" });
           await settled(page);
           await notePlaces(target, area);
@@ -983,7 +983,7 @@ test("the focus stays in the panel when the button is gone or takes none", async
   });
 }, 60_000);
 
-test("on a page a picker opens at its field, on the phone the icons are one sheet", async () => {
+test("on a page a picker opens at its field, on the phone in one sheet", async () => {
   for (const width of [1440, 390])
     await withPage({ width }, async (page) => {
       await press(page, icon(page, "Page icon"));
@@ -998,7 +998,7 @@ test("on a page a picker opens at its field, on the phone the icons are one shee
       expect(await focused(icon(page, "Page icon"))).toBe(true);
       await press(page, colour(page, "Page colour"));
       await panel.waitFor();
-      expect(await panel.getAttribute("data-presentation")).toBe("popover");
+      expect(await panel.getAttribute("data-presentation")).toBe(width === 390 ? "sheet" : "popover");
     });
 }, 60_000);
 

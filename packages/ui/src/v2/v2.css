@@ -399,6 +399,16 @@
   --k2-c-soft-dark: initial;
   --k2-c-ink: initial;
   --k2-c-ink-dark: initial;
+  --k2-c-words: initial;
+  --k2-c-words-dark: initial;
+  --k2-color-ground: initial;
+  --k2-color-sign: initial;
+  --k2-color-edge: initial;
+  --k2-color-solid: initial;
+  --k2-color-now: initial;
+  --k2-color-at: initial;
+  --k2-color-from: initial;
+  --k2-color-to: initial;
   --k2-accent-ink-light: initial;
   --k2-accent-ink-dark: initial;
   --k2-accent-soft-light: initial;
@@ -8636,7 +8646,17 @@
 .k2-ui .k2-chip[data-kind="tag"] {
   font-weight: 400;
   background: color-mix(in srgb, var(--k2-c, var(--k2-n500)) 12%, var(--k2-surface));
-  color: color-mix(in srgb, var(--k2-c, var(--k2-n500)) 78%, var(--k2-ink-mix));
+  --k2-chip-ink: color-mix(in srgb, var(--k2-c, var(--k2-n500)) 78%, var(--k2-ink-mix));
+  /* a hex colour brings words that are readable whatever it is, on each tint a tag stands on (colors.ts) */
+  --k2-chip-words: var(--k2-c-words, var(--k2-chip-ink));
+  color: var(--k2-chip-words);
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-chip[data-kind="tag"],
+  .k2-ui.dark .k2-chip[data-kind="tag"],
+  .k2-ui[data-theme="dark"] .k2-chip[data-kind="tag"] {
+    --k2-chip-words: var(--k2-c-words-dark, var(--k2-chip-ink));
+  }
 }
 /* a chip you press is a control: a round frame, like a filter */
 .k2-ui .k2-chip[data-kind="control"] {
@@ -13529,7 +13549,12 @@
 .k2-ui .k2-pop-step.k2-icons > .k2-icons-choice {
   margin-inline: 0;
 }
-/* a colour: its swatch and code in one line, the surface and the hue under it, the presets last */
+/* A colour: its swatch and its code in one line, or a row of swatches with the palette button at its end, or one round
+   button. What has an opacity stands on a chequered ground, which shows how much of it comes through. */
+.k2-ui .k2-color,
+.k2-ui .k2-color-pick {
+  --k2-chequer: repeating-conic-gradient(#d4d4d8 0 25%, #ffffff 0 50%) 0 0 / 8px 8px;
+}
 .k2-ui .k2-color {
   display: flex;
   flex-direction: column;
@@ -13539,13 +13564,16 @@
 }
 /* in a form's field the swatch and the code end where the other controls end; a row of a few swatches and the compact
    picker keep their own width */
-.k2-ui .k2-field:not([data-setting]) > .k2-color:not([data-compact], [data-swatches-only]) {
+.k2-ui .k2-field:not([data-setting]) > .k2-color:not([data-compact], [data-swatches-only], [data-button]) {
   max-width: none;
 }
 .k2-ui .k2-color-head {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.k2-ui .k2-color-head > .k2-input {
+  flex: 1;
 }
 .k2-ui .k2-color-swatch {
   flex: none;
@@ -13566,55 +13594,33 @@
   width: 100%;
   height: 100%;
   border-radius: calc(var(--k2-r-control) - 3px);
-  background: var(--color-picker-color);
 }
-/* the picker on its panel: area over hue, as wide as the panel */
-.k2-ui .k2-color-parts {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.k2-ui .k2-color-fill,
+.k2-ui .k2-color-dot,
+.k2-ui .k2-color-swatch[data-own] {
+  background: var(--k2-color-ground), var(--k2-chequer);
 }
-.k2-ui .k2-pop.k2-color-pop {
-  padding: 12px;
+/* what shows a colour keeps it where the system sets the colours */
+.k2-ui .k2-color-fill,
+.k2-ui .k2-color-dot,
+.k2-ui .k2-color-swatch[data-own],
+.k2-ui .k2-color-preset,
+.k2-ui .k2-color-chip,
+.k2-ui .k2-color-wheel,
+.k2-ui .k2-color-alpha,
+.k2-ui .k2-color-ends,
+.k2-ui .k2-color-dial {
+  forced-color-adjust: none;
 }
-.k2-ui .k2-pop-step > .k2-color-parts {
-  margin-inline: var(--k2-edge);
-}
-.k2-ui .k2-color-head > .k2-input {
-  flex: 1;
-}
-.k2-ui .k2-color-area {
-  height: 144px;
-  border-radius: var(--k2-r-control);
-  background: var(--color-area-background);
-}
-.k2-ui .k2-color-hue {
-  height: 12px;
-  border-radius: var(--k2-r-round);
-  background: var(--color-slider-background);
-}
-.k2-ui .k2-color-thumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 2px solid var(--k2-white);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3);
-  background: var(--color-picker-color);
-  translate: -50% -50%;
-}
-.k2-ui .k2-color-hue > .k2-color-thumb {
-  top: 50%;
-}
-.k2-ui .k2-color-thumb:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.3), 0 0 0 4px var(--k2-blue-ring);
-}
+/* The swatches are a row, and the palette button, as large as they are, stands at its end: more of them wrap within
+   their part of the row, so the button stays in reach. */
 .k2-ui .k2-color-swatches {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 .k2-ui .k2-color-preset {
+  position: relative;
   width: 28px;
   height: 28px;
   border-radius: 50%;
@@ -13652,6 +13658,64 @@
 .k2-ui .k2-color-preset[data-selected] {
   box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue);
 }
+.k2-ui .k2-color[data-row] {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  max-width: none;
+  min-height: var(--k2-h-control);
+}
+.k2-ui .k2-color[data-row] > .k2-color-swatches {
+  min-width: 0;
+  align-items: center;
+}
+.k2-ui .k2-color[data-row] > .k2-color-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--k2-muted);
+  font-size: 16px;
+}
+.k2-ui .k2-color[data-row] > .k2-color-swatch:disabled {
+  opacity: 0.5;
+}
+/* an own colour fills the button and takes the ring of the chosen one; its sign is white or black, with an edge of the
+   other one where a gradient holds both (colors.ts) */
+.k2-ui .k2-color[data-row] > .k2-color-swatch[data-own] {
+  border: 0;
+  color: var(--k2-color-sign);
+  box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue);
+}
+.k2-ui .k2-color-swatch[data-own] > .k2-icon {
+  text-shadow: 0 0 1px var(--k2-color-edge, transparent), 0 0 2px var(--k2-color-edge, transparent);
+}
+.k2-ui .k2-color[data-row] > .k2-color-swatch[data-own]:focus-visible {
+  box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue-ring);
+}
+/* One round button: the colour on a button of its place, a ring for the colour of a line. */
+.k2-ui .k2-color[data-button] {
+  display: inline-flex;
+  gap: 0;
+  width: fit-content;
+  max-width: 100%;
+}
+.k2-ui .k2-color-dot {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+.k2-ui .k2-color-dot[data-ring]:not([data-none]) {
+  box-shadow: none;
+  mask: radial-gradient(closest-side, transparent calc(56% - 0.5px), #000000 calc(56% + 0.5px));
+}
 /* a colour that is one of a few (ColorInput custom={false}), such as a space's: smaller square swatches, as the colours
    of a thing are, so ten stand in a field's row, after what they mark in the chosen colour (`preview`) */
 .k2-ui .k2-color[data-swatches-only] {
@@ -13682,92 +13746,528 @@
 .k2-ui .k2-color-preview > .k2-mk > .k2-icon {
   font-size: 18px;
 }
-/* "no colour" (ColorInput `none`): an empty swatch of the same size and shape, a slash from corner to corner; the swatch
-   that opens the picker shows the same while there is no colour */
+/* "No colour" (ColorInput `none`): the same empty place with a thin line through it, drawn like a line of a sign, in
+   everything that shows a colour: a swatch, the round button and the sample before the code. */
 .k2-ui .k2-color-preset[data-none],
-.k2-ui .k2-color-fill[data-none] {
-  background: linear-gradient(
-    to top right,
-    transparent calc(50% - 0.75px),
-    var(--k2-muted) calc(50% - 0.75px),
-    var(--k2-muted) calc(50% + 0.75px),
-    transparent calc(50% + 0.75px)
-  );
+.k2-ui .k2-color-chip[data-none],
+.k2-ui .k2-color-dot[data-none] {
+  background: none;
+}
+.k2-ui .k2-color-chip[data-none],
+.k2-ui .k2-color-dot[data-none] {
+  box-shadow: inset 0 0 0 1px var(--k2-line-control);
+}
+.k2-ui .k2-color-preset[data-none]::before,
+.k2-ui .k2-color-chip[data-none]::before,
+.k2-ui .k2-color-dot[data-none]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 56%;
+  /* a browser puts a height like 1.3 px on whole pixels, one here and two there; what the transform makes of 2 px it smooths */
+  height: 2px;
+  border-radius: 1px;
+  background: var(--k2-muted);
+  transform: translate(-50%, -50%) rotate(-45deg) scaleY(0.65);
 }
 .k2-ui .k2-color-preset:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue-ring);
 }
-.k2-ui .k2-color[data-disabled] .k2-color-area,
-.k2-ui .k2-color[data-disabled] .k2-color-hue,
 .k2-ui .k2-color[data-disabled] .k2-color-swatches,
-.k2-ui .k2-color-parts[data-disabled] > .k2-color-area,
-.k2-ui .k2-color-parts[data-disabled] > .k2-color-hue {
+.k2-ui .k2-color-pick[data-disabled] .k2-color-swatches,
+.k2-ui .k2-color-pick[data-disabled] .k2-color-wheel,
+.k2-ui .k2-color-pick[data-disabled] .k2-color-alpha,
+.k2-ui .k2-color-pick[data-disabled] .k2-color-ends,
+.k2-ui .k2-color-pick[data-disabled] .k2-color-dial {
   opacity: 0.5;
 }
-/* A preset row in an inspector. Seven choices and the picker fit in 240 px. More choices
-   can wrap within their row, keeping the custom colour button in reach. */
+/* A row in an inspector: seven swatches and the palette button fit in 240 px. */
 .k2-ui .k2-color[data-compact] {
-  flex-direction: row;
-  align-items: center;
   gap: 6px;
-  min-height: var(--k2-h-control);
 }
 .k2-ui .k2-color[data-compact] > .k2-color-swatches {
-  min-width: 0;
   gap: 8px 6px;
-  align-items: center;
-  padding: 0;
 }
 .k2-ui .k2-color[data-compact] .k2-color-preset {
-  position: relative;
   flex: 1 1 24px;
   min-width: 24px;
   max-width: 28px;
   height: auto;
   aspect-ratio: 1;
-  border-radius: 50%;
 }
-.k2-ui .k2-color[data-compact] > .k2-color-swatch {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 50%;
-}
-.k2-ui .k2-color[data-compact] > .k2-color-swatch:disabled {
-  opacity: 0.5;
-}
-.k2-ui .k2-color[data-compact] .k2-color-fill {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-}
-.k2-ui .k2-color[data-compact] > .k2-color-swatch > .k2-icon {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--k2-surface);
-  color: var(--k2-text);
-  font-size: 15px;
-}
+/* a finger gets 44 px in height, so two lines stand that far apart */
 @media (any-pointer: coarse) {
-  .k2-ui .k2-color[data-compact] > .k2-color-swatches {
+  .k2-ui .k2-color[data-row] > .k2-color-swatches {
     row-gap: 20px;
   }
-  .k2-ui .k2-color[data-compact] .k2-color-preset::after,
-  .k2-ui .k2-color[data-compact] .k2-color-swatch::after {
+  .k2-ui .k2-color[data-row] .k2-color-preset::after,
+  .k2-ui .k2-color[data-row] .k2-color-swatch::after {
     content: "";
     position: absolute;
     inset-inline: -4px;
     top: 50%;
     height: 44px;
     transform: translateY(-50%);
+  }
+}
+
+/* The picker of a colour: a gradient's two colours, the swatches of a round button, the wheel and its fields, between one
+   left and one right edge, 12 px apart. In a wide panel the fields stand beside the wheel, in a narrow one under it. */
+.k2-ui .k2-color-pop[data-presentation="popover"] {
+  --k2-pop-w: 372px;
+  padding: 16px;
+}
+.k2-ui .k2-color-pop[data-presentation="sheet"] {
+  padding-inline: 16px;
+}
+.k2-ui .k2-pop-step > .k2-color-pick {
+  margin-inline: var(--k2-edge);
+}
+.k2-ui .k2-color-pick {
+  --k2-color-thumb: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  container: k2-color / inline-size;
+  /* the fields of a wide dialog end there too */
+  max-width: 440px;
+  font-variant-numeric: tabular-nums;
+}
+/* on the phone one column in the middle of the sheet, its wheel as large as a finger wants it */
+.k2-ui [data-presentation="sheet"] .k2-color-pick {
+  --k2-color-thumb: 28px;
+  align-self: center;
+  width: min(288px, 100%);
+}
+.k2-ui [data-presentation="sheet"] > .k2-pop-step > .k2-color-pick {
+  width: min(288px, calc(100% - 2 * var(--k2-edge)));
+}
+/* the swatches in the picker share one line where they fit */
+.k2-ui .k2-color-pick > .k2-color-swatches > .k2-color-preset {
+  flex: 1 1 20px;
+  min-width: 20px;
+  max-width: 28px;
+  height: auto;
+  aspect-ratio: 1;
+}
+.k2-ui .k2-color-grid,
+.k2-ui .k2-color-gradient {
+  display: grid;
+  gap: 12px;
+}
+.k2-ui .k2-color-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+/* why a field refuses its text, close below it */
+.k2-ui .k2-color-pick .k2-field-message {
+  margin-top: -4px;
+}
+/* Every handle: what it holds in a white ring. */
+.k2-ui .k2-color-thumb,
+.k2-ui .k2-color-end::before {
+  box-sizing: border-box;
+  width: var(--k2-color-thumb);
+  height: var(--k2-color-thumb);
+  border: 3px solid var(--k2-white);
+  border-radius: 50%;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.28), 0 1px 4px rgb(0 0 0 / 0.35);
+}
+.k2-ui .k2-color-thumb {
+  position: absolute;
+  translate: -50% -50%;
+  touch-action: none;
+  cursor: grab;
+}
+.k2-ui .k2-color-thumb:active {
+  cursor: grabbing;
+}
+.k2-ui .k2-color-thumb[aria-disabled] {
+  cursor: default;
+}
+.k2-ui .k2-color-thumb:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.28), 0 0 0 4px var(--k2-blue-ring);
+}
+/* The wheel. Every length is a share of its size, as in color-math.ts, so it is sharp at every size and pixel density. The
+   ring starts with red at the right and turns with the clock. Only the ring, the triangle and the handles keep a finger
+   to themselves: beside them it scrolls. */
+.k2-ui .k2-color-wheel {
+  --k2-wheel-hue: 0;
+  position: relative;
+  align-self: start;
+  aspect-ratio: 1;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.k2-ui .k2-color-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  touch-action: none;
+}
+.k2-ui .k2-color-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+  mask: radial-gradient(closest-side, transparent calc(86% - 0.5px), #000000 calc(86% + 0.5px));
+}
+/* what the ring surrounds, from just inside it */
+.k2-ui .k2-color-hub {
+  position: absolute;
+  inset: 8%;
+  /* what turns in it makes nothing around it scroll */
+  overflow: clip;
+  clip-path: circle(50%);
+}
+/* where a press means the triangle: a little beyond its edges */
+.k2-ui .k2-color-grip {
+  position: absolute;
+  inset: 0;
+  rotate: calc(var(--k2-wheel-hue) * 1deg);
+  clip-path: polygon(110.7% 50%, 19.6% 102.6%, 19.6% -2.6%);
+  touch-action: none;
+}
+/* The triangle: from white to the pure hue around the black corner, and black over it by the distance from that corner.
+   The steps of the first gradient are the shares of the hue on the side opposite the corner, every 10 degrees. */
+.k2-ui .k2-color-triangle {
+  --k2-hue: hsl(var(--k2-wheel-hue) 100% 50%);
+  position: absolute;
+  /* 9 % inside the wheel. The colours end 4 px before the box and its mask do: where both ended on one line, a trace of
+     them would stay along it */
+  inset: calc(100% / 84 - 4px);
+  padding: 4px;
+  rotate: calc(var(--k2-wheel-hue) * 1deg);
+  /* Its three edges, a quarter of the coloured square from the middle (so the padding takes 2 px off each) and half a pixel
+     soft on both sides. A clip-path would smooth the two layers of the background one by one, and the lower one would
+     shine through at the dark edge. */
+  mask:
+    linear-gradient(270deg, #000000 calc(75% - 2.5px), transparent calc(75% - 1.5px)),
+    linear-gradient(30deg, #000000 calc(68.301% - 2.5px), transparent calc(68.301% - 1.5px)),
+    linear-gradient(150deg, #000000 calc(68.301% - 2.5px), transparent calc(68.301% - 1.5px));
+  mask-composite: intersect;
+  background:
+    linear-gradient(330deg, transparent 31.699%, #000000 86.603%),
+    conic-gradient(
+      from 90deg at 25% 6.699%,
+      var(--k2-hue) 30deg,
+      color-mix(in srgb, var(--k2-hue) 81.52%, #ffffff) 40deg,
+      color-mix(in srgb, var(--k2-hue) 65.27%, #ffffff) 50deg,
+      color-mix(in srgb, var(--k2-hue) 50%, #ffffff) 60deg,
+      color-mix(in srgb, var(--k2-hue) 34.73%, #ffffff) 70deg,
+      color-mix(in srgb, var(--k2-hue) 18.48%, #ffffff) 80deg,
+      #ffffff 90deg
+    );
+  background-origin: content-box;
+  background-clip: content-box;
+}
+.k2-ui .k2-color-wheel > .k2-color-thumb {
+  background: hsl(var(--k2-wheel-hue) 100% 50%);
+}
+.k2-ui .k2-color-wheel > .k2-color-thumb[data-area] {
+  background: var(--k2-color-solid);
+}
+/* while there is no colour the handles only say where a change starts */
+.k2-ui .k2-color-wheel[data-none] > .k2-color-thumb {
+  background: transparent;
+}
+/* The code is the main field: the colour before it, the eyedropper in it. */
+.k2-ui .k2-color-code {
+  padding: 0 7px;
+}
+.k2-ui .k2-color-code > .k2-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-inline-end: -4px;
+}
+.k2-ui .k2-color-chip {
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: linear-gradient(var(--k2-color-now), var(--k2-color-now)), var(--k2-chequer);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+/* The three numbers share one frame as high as the code: what they are at its start, then three cells of one width. */
+.k2-ui .k2-color-values {
+  display: flex;
+  height: var(--k2-h-control);
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  overflow: hidden;
+}
+.k2-ui .k2-color-space {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 8px;
+  border: 0;
+  background: var(--k2-n50);
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+.k2-ui .k2-color-space > .k2-icon {
+  font-size: 12px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-color-space:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.k2-ui .k2-color-values > .k2-color-channel.k2-input {
+  position: relative;
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-inline-start: var(--k2-hairline);
+  border-radius: 0;
+}
+.k2-ui .k2-color-channel > input {
+  text-align: center;
+}
+.k2-ui .k2-color-channel > .k2-color-word {
+  display: none;
+}
+.k2-ui .k2-color-word {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+/* a cell has its neighbours at its edge, so its focus and its refusal stand inside */
+.k2-ui .k2-color-values > .k2-color-channel.k2-input[data-invalid] {
+  box-shadow: inset 0 0 0 1px var(--k2-bad);
+}
+.k2-ui .k2-color-values > .k2-color-channel.k2-input:focus-within {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+/* The opacity: a track from edge to edge and its number. The handle moves inside the track, and the colour goes from
+   nothing to all between the two places its middle can reach. */
+.k2-ui .k2-color-opacity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.k2-ui .k2-color-number {
+  flex: none;
+  gap: 2px;
+  width: 70px;
+  padding: 0 10px;
+}
+.k2-ui .k2-color-number > input {
+  text-align: end;
+}
+.k2-ui .k2-color-alpha {
+  direction: ltr;
+  position: relative;
+  flex: 1;
+  height: 44px;
+  margin-block: -4px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.k2-ui .k2-color-alpha::before {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 6px) 0;
+  border-radius: var(--k2-r-round);
+  background:
+    linear-gradient(90deg, transparent calc(var(--k2-color-thumb) / 2), var(--k2-color-solid) calc(100% - var(--k2-color-thumb) / 2)),
+    var(--k2-chequer);
+}
+/* at an end the track stops under the middle of the handle: both ending at one point, its edge would shine through there */
+.k2-ui .k2-color-alpha[data-at="start"]::before {
+  clip-path: inset(0 0 0 calc(var(--k2-color-thumb) / 2));
+}
+.k2-ui .k2-color-alpha[data-at="end"]::before {
+  clip-path: inset(0 calc(var(--k2-color-thumb) / 2) 0 0);
+}
+.k2-ui .k2-color-alpha > .k2-color-thumb {
+  top: 50%;
+  left: calc(var(--k2-color-thumb) / 2 + (100% - var(--k2-color-thumb)) * var(--k2-color-at));
+  background: linear-gradient(var(--k2-color-now), var(--k2-color-now)), var(--k2-chequer);
+}
+/* A gradient: its two colours, swapped by the button between them and the direction. In a wide panel they share one line,
+   in a narrow one the direction has its own. Both ends of the bar are handles of one size, the chosen one in a blue ring;
+   the middle of a handle is the end of the gradient, and beyond it there is no bar. */
+.k2-ui .k2-color-gradient {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.k2-ui .k2-color-gradient > .k2-color-direction,
+.k2-ui .k2-color-gradient > .k2-field-message {
+  grid-column: 1 / -1;
+}
+.k2-ui .k2-color-ends {
+  direction: ltr;
+  position: relative;
+  display: flex;
+  height: var(--k2-h-control);
+}
+.k2-ui .k2-color-ends::before {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 6px) calc(var(--k2-color-thumb) / 2);
+  background: linear-gradient(90deg, var(--k2-color-from), var(--k2-color-to)), var(--k2-chequer);
+}
+.k2-ui .k2-color-end {
+  position: relative;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.k2-ui .k2-color-end::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  translate: 0 -50%;
+  background: linear-gradient(var(--k2-color-from), var(--k2-color-from)), var(--k2-chequer);
+}
+.k2-ui .k2-color-end:last-child::before {
+  left: auto;
+  right: 0;
+  background: linear-gradient(var(--k2-color-to), var(--k2-color-to)), var(--k2-chequer);
+}
+.k2-ui .k2-color-end[aria-checked="true"]::before {
+  box-shadow: 0 0 0 2px var(--k2-blue), 0 1px 4px rgb(0 0 0 / 0.35);
+}
+.k2-ui .k2-color-end:focus-visible {
+  outline: none;
+}
+.k2-ui .k2-color-end:focus-visible::before {
+  box-shadow: 0 0 0 4px var(--k2-blue-ring);
+}
+.k2-ui .k2-color-direction {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.k2-ui .k2-color-direction > .k2-color-word {
+  flex: 1;
+}
+/* The dial: a mark at every eighth, where a turn rests, and a hand to the second colour. */
+.k2-ui .k2-color-dial {
+  --k2-turn: 0deg;
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--k2-surface);
+  box-shadow: inset 0 0 0 1px var(--k2-line-control);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: grab;
+}
+.k2-ui .k2-color-dial:active {
+  cursor: grabbing;
+}
+.k2-ui .k2-color-dial[aria-disabled] {
+  cursor: default;
+}
+.k2-ui .k2-color-dial::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from -4deg, var(--k2-line-control) 0 8deg, transparent 8deg 45deg);
+  mask: radial-gradient(closest-side, transparent calc(100% - 3.5px), #000000 calc(100% - 3px));
+}
+.k2-ui .k2-color-dial::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  rotate: var(--k2-turn);
+  background:
+    radial-gradient(circle at 50% 9px, var(--k2-text) 3.5px, transparent 4px),
+    linear-gradient(var(--k2-text), var(--k2-text)) 50% 9px / 2px calc(50% - 8px) no-repeat;
+}
+.k2-ui .k2-color-dial:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+@container k2-color (min-width: 320px) {
+  .k2-ui .k2-color-grid {
+    --k2-color-thumb: 22px;
+    grid-template-columns: 180px minmax(0, 1fr);
+    column-gap: 16px;
+  }
+  .k2-ui .k2-color-grid > .k2-color-opacity,
+  .k2-ui .k2-color-grid > .k2-field-message {
+    grid-column: 1 / -1;
+  }
+  /* beside the wheel there is room for words: the same cells one under the other, the whole line is the field */
+  .k2-ui .k2-color-values {
+    flex: 1;
+    flex-direction: column;
+    height: auto;
+  }
+  .k2-ui .k2-color-values > .k2-color-space,
+  .k2-ui .k2-color-values > .k2-color-channel.k2-input {
+    flex: 1 1 0;
+    min-height: 32px;
+  }
+  .k2-ui .k2-color-space {
+    padding: 0 10px;
+  }
+  .k2-ui .k2-color-values > .k2-color-channel.k2-input {
+    border-inline-start: 0;
+    border-top: var(--k2-hairline);
+  }
+  .k2-ui .k2-color-channel > .k2-color-word {
+    display: block;
+    position: absolute;
+    inset-inline-start: 10px;
+    pointer-events: none;
+  }
+  .k2-ui .k2-color-channel > input {
+    padding-inline: 80px 10px;
+    text-align: end;
+  }
+  .k2-ui .k2-color-gradient {
+    --k2-color-thumb: 22px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .k2-ui .k2-color-gradient > .k2-color-direction {
+    grid-column: auto;
+  }
+  .k2-ui .k2-color-direction > .k2-color-word {
+    display: none;
+  }
+  .k2-ui .k2-color-dial {
+    width: 36px;
+    height: 36px;
+  }
+}
+/* as high as the fields beside it, which take a finger there */
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-color-values,
+  .k2-ui .k2-color-ends {
+    --k2-h-control: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-color-values > .k2-color-channel.k2-input:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 /* SettingsCategory: the title and its sentence beside the card with the settings; above it where the column has less
@@ -20608,7 +21108,7 @@
 .k2-ui .k2-picker-field > .k2-chip[data-kind="tag"] {
   padding-inline-start: 8px;
   background: color-mix(in srgb, var(--k2-c) 14%, var(--k2-surface));
-  color: color-mix(in srgb, var(--k2-c) 78%, var(--k2-text));
+  color: var(--k2-chip-words);
 }
 .k2-ui .k2-picker-field > .k2-chip > .k2-av,
 .k2-ui .k2-picker-field > .k2-chip > .k2-mk {

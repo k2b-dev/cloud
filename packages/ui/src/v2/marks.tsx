@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { personColor } from "../surfaces/person-color";
-import { colorStyle, safeColor, safeValue } from "./colors";
+import { chipStyle, colorStyle, safeColor, safeValue } from "./colors";
 import { useControlMessages } from "./control-messages";
 import { Icon } from "./icon";
 import { linkOr } from "./link";
@@ -593,7 +593,7 @@ export const Chip = (props: ChipProps) => {
       // a link that is on (a filter set by its address) is the current one of its kind; a link has no pressed state
       aria-current={props.href !== undefined && !props.onClick && props.pressed ? "true" : undefined}
       data-pressed={props.pressed ? "" : undefined}
-      style={custom({ "--k2-c": "color" in props ? props.color : undefined })}
+      style={chipStyle("color" in props ? props.color : undefined)}
     >
       {/* a symbol says the state in its place: one mark before the word, never a dot beside a symbol */}
       <Show when={!props.icon && props.status}>{(status) => <span class="k2-dot" data-status={status()} />}</Show>

@@ -94,6 +94,7 @@ const catalogs = {
   Setting: (await import("../v2/setting-messages")).checkSettingMessages,
   V2Tree: (await import("../v2/tree-messages")).checkTreeMessages,
   V2Controls: (await import("../v2/control-messages")).checkControlMessages,
+  V2Color: (await import("../v2/color-messages")).checkColorMessages,
   V2Now: (await import("../v2/now-line")).checkNowMessages,
   V2Unsaved: (await import("../v2/unsaved-messages")).checkUnsavedMessages,
   V2Selection: (await import("../v2/selection-messages")).checkSelectionMessages,
