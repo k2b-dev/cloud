@@ -25,7 +25,7 @@
     "@k2b/cloud": "workspace:*",
     "hono": "catalog:",
     "hono-openapi": "catalog:",
-    "ibantools": "4.5.4",
+    "ibantools": "4.5.7",
     "libxml2-wasm": "0.7.2",
     "pdf-lib": "1.17.1",
     "postcss": "catalog:",
