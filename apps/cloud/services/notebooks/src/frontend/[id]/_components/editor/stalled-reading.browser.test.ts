@@ -220,16 +220,22 @@ test("code gets its colors after a freeze, also when its language comes later", 
       window.noteHarness.reset(note);
     }, `# Title\n\n${KIND_SAMPLES.code}\n\nBelow the block.`);
     await page.waitForFunction(() => window.stalls.frozen === 1);
-    const line = page.locator(".cm-line", { hasText: "const team" });
-    const colors = () =>
-      line.evaluate((line) => new Set([...line.querySelectorAll("span")].map((part) => getComputedStyle(part).color)).size);
-    await page.waitForTimeout(700);
-    expect(await colors()).toBe(1);
-    for (const load of loads) load();
-    await page.waitForFunction(() => {
+    /** Whether the code stands there in the colors of its language. */
+    const colored = () => {
       const line = [...document.querySelectorAll(".cm-line")].find((line) => line.textContent?.startsWith("const team"));
-      return new Set([...line!.querySelectorAll("span")].map((part) => getComputedStyle(part).color)).size > 2;
-    });
+      return new Set([...(line?.querySelectorAll("span") ?? [])].map((part) => getComputedStyle(part).color)).size > 2;
+    };
+    // Longer than CodeMirror waits before it reads on.
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(colored)).toBe(false);
+    for (const load of loads) load();
+    const comes = page.waitForFunction(colored, undefined, { timeout: 4000 });
+    expect(
+      await comes.then(
+        () => "colored",
+        () => "plain",
+      ),
+    ).toBe("colored");
     expect(loads.length).toBeGreaterThan(0);
   });
 }, 20_000);
