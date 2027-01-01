@@ -627,7 +627,7 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
   await tx`ALTER TABLE mail.remote_message_refs ADD COLUMN IF NOT EXISTS remote_id text`.simple();
   // Whether the message.received event of this copy has started, see received-event.ts. Mail from
   // before the column keeps NULL, and no stored row is rewritten.
-  await tx`ALTER TABLE mail.remote_message_refs ADD COLUMN IF NOT EXISTS received_event_started boolean`.simple();
+  await addColumns(tx, "mail.remote_message_refs", { received_event_started: "boolean" });
   await tx`ALTER TABLE mail.draft_provider_snapshots ADD COLUMN IF NOT EXISTS remote_id text`.simple();
   await tx`DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint
