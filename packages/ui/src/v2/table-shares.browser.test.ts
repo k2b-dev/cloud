@@ -55,7 +55,7 @@ const place = (page: Page) =>
       search: box(":scope > .k2-scroll > .k2-input, :scope > .k2-scroll > :has(> input)"),
       notice: box(":scope > .k2-scroll > .k2-notice"),
       totals: box('.k2-table[aria-label="Totals"]'),
-      table: box(`${large} thead`)!.top,
+      table: box(`${large} thead`)?.top ?? 0,
       sideways: Math.max(document.documentElement.scrollWidth - innerWidth, column.scrollWidth - column.clientWidth),
     };
   }, large);
@@ -68,8 +68,8 @@ const top = (page: Page) =>
   page.evaluate((large) => {
     const pane = document.querySelector<HTMLElement>(".k2-pane")!;
     const beside = [...pane.querySelectorAll(":scope > .k2-scroll > :is(.k2-notice, .k2-input, :has(> input))")];
-    // what ends above the column head: the pane's own head, and the content that stays as the table scrolls itself
-    const ends = [pane.querySelector(".k2-ohead")!, ...beside].map((element) => element.getBoundingClientRect().bottom);
+    // what ends above the column head: the pane's own head with its status, and the content that stays as the table scrolls itself
+    const ends = [...pane.querySelectorAll(":scope > [data-slot] > *"), ...beside].map((element) => element.getBoundingClientRect().bottom);
     const at = (y: number) => document.elementFromPoint(60, y);
     const heads = pane.querySelector(`${large} thead`)!.getBoundingClientRect();
     const away = heads.top - Math.max(pane.getBoundingClientRect().top, ...ends);
