@@ -460,17 +460,28 @@ async function requireActivator(row: ActivationRow, context: CodeResourceContext
   }
   return code;
 }
-async function checkpoint(row: ActivationRow, deps: CodeActivationDependencies): Promise<{ code: Code; context: CodeResourceContext }> {
+/** How long a switch may rely on what the application of the owner answered, counted from the moment the answer arrived. */
+const OWNER_ANSWER_MAX_AGE_MS = 5_000;
+/** `ownerAnsweredAt` is null when no application was asked: for Code of a person or an app, and for a Cloud administrator. */
+async function checkpoint(
+  row: ActivationRow,
+  deps: CodeActivationDependencies,
+): Promise<{ code: Code; context: CodeResourceContext; ownerAnsweredAt: number | null }> {
   if ((await load(row.id))?.cancel_requested) refuse(null, "cancelled");
   const restored = await deps.restoreAuthority(row);
   if (!restored) refuse(null, "authority_revoked");
-  const context = createCodeResourceContext(restored, deps.readOwner);
+  let ownerAnsweredAt: number | null = null;
+  const context = createCodeResourceContext(restored, async (owner, reader) => {
+    const answer = await deps.readOwner(owner, reader);
+    ownerAnsweredAt = Date.now();
+    return answer;
+  });
   const code = await requireActivator(row, context);
   await sql.begin(async (tx) => {
     await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
     await requireCodeVersionApproval(code, row.version_id, tx);
   });
-  return { code, context };
+  return { code, context, ownerAnsweredAt };
 }
 /**
  * Asks once more inside the switch, which may have waited for a lock. The row of the person stays locked until the switch
@@ -527,7 +538,7 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
       // Other applications answer here and may take long. Who activates is asked after that, right before the switch, and
       // their answer counts first: a person who may no longer activate does not wait for a missing application.
       const [places] = await Promise.allSettled([subscriber && requireCodeEventAccess(subscriber, row.version_id)]);
-      const { code, context } = await checkpoint(current, deps);
+      const { code, context, ownerAnsweredAt } = await checkpoint(current, deps);
       if (places.status === "rejected") throw places.reason;
       await sql.begin(async (tx) => {
         // Deleting a person locks them before their Code, so the switch does too.
@@ -614,6 +625,10 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
           },
           tx,
         );
+        // Stays the last step: every statement above may wait for a lock. The rollback takes all of them back, and the
+        // activation waits for its next attempt, which asks everything again.
+        if (ownerAnsweredAt !== null && Date.now() - ownerAnsweredAt > OWNER_ANSWER_MAX_AGE_MS)
+          throw new Error("The switch waited too long after the owner application answered; the activation asks again");
       });
     } catch (error) {
       if (

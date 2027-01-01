@@ -816,6 +816,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     await migrateCloudCapabilities();
   });
   beforeEach(() => {
+    setSystemTime(fixed);
     ownerAdministrator = ownerId;
     revoked = false;
     ownerChecks.length = 0;
@@ -1575,6 +1576,117 @@ suiteFor("database", "nats")("durable Code activation", () => {
     await inLockOrder((holder) => holder`UPDATE auth.users SET status='locked' WHERE id=${id}::uuid`, [() => work(waiting.id)]);
     expect(await status(code, waiting.id)).toMatchObject({ state: "failed", failure: { code: "person_inactive" } });
     await nothingChanged(code, submitted.version.id);
+  });
+  /** Moves the clock once the switch waits for what `lock` holds, past the time for which an answer of the owner counts. */
+  const waitTooLong = async (lock: Parameters<typeof inLockOrder>[0], attempt: () => Promise<void>, meanwhile = () => {}) => {
+    const [outcome] = await inLockOrder(lock, [
+      () =>
+        attempt().then(
+          () => null,
+          (error: unknown) => error,
+        ),
+      async () => {
+        setSystemTime(new Date(fixed.getTime() + 5_001));
+        meanwhile();
+        return null;
+      },
+    ]);
+    return outcome;
+  };
+  const switchLocks: { what: string; lock: (holder: typeof sql, person: string, versionId: string) => Promise<unknown> }[] = [
+    { what: "the person", lock: (holder, id) => holder`SELECT id FROM auth.users WHERE id=${id}::uuid FOR UPDATE` },
+    {
+      what: "the mandate",
+      lock: (holder, _id, versionId) => holder`SELECT id FROM auth.mandates WHERE workload_id=${versionId} FOR UPDATE`,
+    },
+    { what: "its last entry", lock: (holder) => holder`LOCK TABLE audit.events IN SHARE ROW EXCLUSIVE MODE` },
+  ];
+  for (const { what, lock } of switchLocks)
+    test.each(["keeps", "loses"])(`a switch that waited too long for ${what} asks again, and the person %s Manage`, async (how) => {
+      const code = await newCode(),
+        first = await version(code),
+        second = await version(code, ["C"], first.version.id),
+        { id, signed } = await signedIn("Activator");
+      await share(code.id, id);
+      ownerAdministrator = id;
+      // Going back to the first version finds its mandate, so the switch waits for that row as well.
+      for (const { version: saved } of [first, second]) await work((await start(code, saved.id, signed)).id);
+      const waiting = await start(code, first.version.id, signed);
+      const stored = async () => ({
+        active: (await findCode(code.id))?.activeVersionId,
+        mandates: [
+          ...(await sql`SELECT id,state,revision::int FROM auth.mandates
+            WHERE workload_id IN (${first.version.id},${second.version.id}) ORDER BY id`),
+        ],
+        entries: [...(await sql`SELECT action FROM audit.events WHERE request_id=${waiting.id} AND action='core.code.activated'`)],
+      });
+      const before = await stored();
+      expect(before).toMatchObject({ active: second.version.id, mandates: [{ state: "active" }, { state: "active" }], entries: [] });
+      ownerChecks.length = 0;
+      const outcome = await waitTooLong(
+        (holder) => lock(holder, id, first.version.id),
+        () => work(waiting.id),
+        () => {
+          if (how === "loses") ownerAdministrator = ownerId;
+        },
+      );
+      // The outbox runs an attempt again after an error, without a person.
+      expect(outcome).toBeInstanceOf(Error);
+      expect(await status(code, waiting.id)).toMatchObject({ state: "waiting", failure: { code: "activation_retry" } });
+      expect(await stored()).toEqual(before);
+      await work(waiting.id);
+      expect(ownerChecks).toEqual([id, id]);
+      if (how === "loses") {
+        expect(await status(code, waiting.id)).toMatchObject({ state: "failed", failure: { code: "not_owner_manager" } });
+        expect(await stored()).toEqual(before);
+      } else {
+        expect(await status(code, waiting.id)).toMatchObject({ state: "active", failure: null });
+        expect((await findCode(code.id))?.activeVersionId).toBe(first.version.id);
+      }
+    });
+  test("a person who is locked while the switch waits too long is refused, not asked again", async () => {
+    const code = await newCode(),
+      submitted = await version(code),
+      { id, signed } = await signedIn("Activator");
+    await share(code.id, id);
+    ownerAdministrator = id;
+    const waiting = await start(code, submitted.version.id, signed);
+    const outcome = await waitTooLong(
+      (holder) => holder`UPDATE auth.users SET status='locked' WHERE id=${id}::uuid`,
+      () => work(waiting.id),
+    );
+    expect(outcome).toBeNull();
+    expect(await status(code, waiting.id)).toMatchObject({ state: "failed", failure: { code: "person_inactive" } });
+    await nothingChanged(code, submitted.version.id);
+  });
+  test.each([
+    { who: "a Cloud administrator", kind: "resource" as const, by: administrator, id: adminId },
+    { who: "the owner of personal Code", kind: "person" as const, by: owner, id: ownerId },
+  ])("the switch of $who waits just as long and goes on at once", async ({ kind, by, id }) => {
+    const code = await newCode(kind),
+      submitted = await version(code),
+      waiting = await start(code, submitted.version.id, by);
+    const outcome = await waitTooLong(
+      (holder) => holder`SELECT id FROM auth.users WHERE id=${id}::uuid FOR UPDATE`,
+      () => run(waiting.id),
+    );
+    expect(outcome).toBeNull();
+    expect(ownerChecks).toEqual([]);
+    const [stored] = await sql`SELECT state FROM code.activations WHERE id=${waiting.id}::uuid`;
+    expect(stored).toEqual({ state: "active" });
+  });
+  test("an owner application that needs long for its answer does not hold up the switch", async () => {
+    const code = await newCode(),
+      submitted = await version(code),
+      activation = await start(code, submitted.version.id);
+    await processCodeActivation(activation.id, {
+      ...deps,
+      readOwner: async (...args) => {
+        setSystemTime(new Date(fixed.getTime() + 60_000));
+        return deps.readOwner(...args);
+      },
+    });
+    expect((await status(code, activation.id)).state).toBe("active");
   });
   test("two people who activate at the same moment each use only their own rights", async () => {
     const code = await newCode(),

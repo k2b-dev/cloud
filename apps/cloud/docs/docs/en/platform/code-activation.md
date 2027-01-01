@@ -173,7 +173,8 @@ An activation can wait, for example while an application restarts. When it goes
 on, the worker checks the person who started it again: their sign-in is still
 valid, their account is active, they manage the owner of the Code or are a
 Cloud administrator, and they may still change the Code. In the transaction that switches the version it checks
-the sign-in, the account and the shares once more. A lost connection or a
+the sign-in, the account and the shares once more. An activation that had to
+wait too long asks again before it switches anything on. A lost connection or a
 restart of Core does not stop an activation; it goes on by itself.
 
 If one of these checks fails, Core switches nothing on and stops the attempt.
