@@ -358,6 +358,7 @@ export default function FilteredOrders(props: Props) {
               }
             />
           }
+          above={<Pending label="Upcoming work" items={props.pending ? pending() : []} />}
           status={
             <FilterBar
               statements="below"
@@ -390,7 +391,6 @@ export default function FilteredOrders(props: Props) {
             />
           }
         >
-          <Pending label="Upcoming work" items={props.pending ? pending() : []} />
           <Show
             when={rows().length}
             fallback={

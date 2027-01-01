@@ -42,6 +42,7 @@ render(
             { title: "Tag", width: { min: 64, default: 80 }, cell: (row) => row.day },
             {
               title: "Temperatur",
+              rest: true,
               cell: (row) => <RangeBar from={row.low} to={row.high} domain={domain} stops={stops} label={words(row)} />,
             },
           ]}

@@ -235,7 +235,7 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
                 cell: (slot) => aiSlotLabel(t(), slot),
               },
               // "Model · Provider" is one value: the provider quiet, a provider problem in red, a missing class in orange
-              { title: t().modelLabel, rest: true, width: { min: 320, default: 340 }, cell: (slot) => modelCell(slot, true) },
+              { title: t().modelLabel, rest: true, width: { min: 320, default: 334 }, cell: (slot) => modelCell(slot, true) },
               ...((open()
                 ? []
                 : [
@@ -265,7 +265,7 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
                 title: t().colCost14,
                 align: "end",
                 drop: true,
-                width: { min: 110, default: 120 },
+                width: { min: 110, default: 126 },
                 cell: cost,
               },
             ]}

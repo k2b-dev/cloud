@@ -1,9 +1,9 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createRenderEffect, createSignal, mergeProps, onCleanup, onMount, Show, splitProps } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { afterPress } from "../internal/after-press";
 import { announce } from "./announce";
 import type { Props, SlotComponent } from "./behavior/adapter";
-import { afterPress } from "./behavior/presses";
 import { useControlMessages } from "./control-messages";
 import type { FieldIds, SelectOption, SelectSearchProps } from "./controls";
 import { useLookupNames } from "./lookup-search";

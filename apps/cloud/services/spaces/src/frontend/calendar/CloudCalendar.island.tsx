@@ -1,7 +1,7 @@
 import { listenPopState, navigate, trackNavigation } from "@k2b/ssr/nav";
-import { type DateContext, dates } from "@k2b/stdlib";
+import type { DateContext } from "@k2b/stdlib";
 import {
-  Bar,
+  announce,
   Canvas,
   Empty,
   Failed,
@@ -11,7 +11,6 @@ import {
   type MenuEntry,
   Notice,
   Pane,
-  StatusRow,
   TimeCalendar,
   type TimeCalendarLoad,
   type TimeCalendarPlace,
@@ -20,7 +19,7 @@ import {
   type TimeCalendarStep,
   Workspace,
 } from "@k2b/ui/v2";
-import { batch, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import SpacesNav, { useSpacesNav } from "../_components/spaces-nav";
 import { createCalendarCommands } from "../[id]/_components/calendar/commands";
 import { rememberCalendarHourHeight } from "../[id]/_components/settings/SpaceSettingsStore";
@@ -56,7 +55,6 @@ import {
   itemKey,
   itemRange,
   mergeItems,
-  nextTodayItem,
   normalizeSelection,
   parseCloudCalendarRoute,
   placeOf,
@@ -88,9 +86,7 @@ export type CloudCalendarProps = {
   /** What the month's first picture left out on its crowded days, counted for their "+N" (#6092). */
   omittedByDay?: Record<string, number>;
   reads: CalendarSourceRead[];
-  /** Today in the person's date settings, as the server saw it. */
-  today: string;
-  /** The server's time of the page, so the first row names the same next entry on the server and in the browser. */
+  /** The server's time of the page, so the server and the browser draw the same today. */
   now: string;
   canCreateSpace: boolean;
   dateConfig?: DateContext;
@@ -104,7 +100,6 @@ const HELD_DAYS = 366;
 /** Every calendar a person can see in Cloud, in one view: all their Spaces and the calendars other apps offer. */
 export default function CloudCalendar(props: CloudCalendarProps) {
   const t = useCalendarViewMessages();
-  const [now, setNow] = createSignal(props.now);
   const [sources, setSources] = createSignal(props.sources ?? []);
   const [catalogFailed, setCatalogFailed] = createSignal(props.sources === null);
   const [selection, setSelection] = createSignal<string[]>(props.route.selection ?? defaultSelection(props.sources ?? []));
@@ -137,11 +132,6 @@ export default function CloudCalendar(props: CloudCalendarProps) {
       gaps().flatMap((gap) => (gap.read.state === "failed" && chosen().has(gap.key) ? [daysOfRange(gap, props.dateConfig)] : [])),
     ).flatMap((days) => missingDays(days, known));
   });
-  const load = createMemo((): readonly TimeCalendarLoad[] => [
-    ...loaded().map((days): TimeCalendarLoad => ({ ...days, state: "loaded" })),
-    ...asked().map((days): TimeCalendarLoad => ({ ...days, state: "loading" })),
-    ...failedDays().map((days): TimeCalendarLoad => ({ ...days, state: "failed" })),
-  ]);
   /** How each chosen calendar answered for the days in view, by calendar key. */
   const reads = createMemo((): ReadonlyMap<string, CalendarSourceRead> => {
     const worst = worstIn(gaps(), instantsOf(visible(), props.dateConfig));
@@ -172,6 +162,14 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   const events = createMemo(() => shownItems().map((item) => toCalendarEvent(item, lookup(), t)));
   const itemsByKey = createMemo(() => new Map(shownItems().map((item) => [itemKey(item), item])));
   const status = createMemo(() => calendarStatus(selection(), sources(), reads()));
+  /** The app of a chosen calendar has not answered yet. */
+  const loading = () => status()?.kind === "loading";
+  const load = createMemo((): readonly TimeCalendarLoad[] => [
+    // While a chosen calendar is on its way, no day says that it is free, and the head says that they load.
+    ...loaded().map((days): TimeCalendarLoad => ({ ...days, state: loading() ? "loading" : "loaded" })),
+    ...asked().map((days): TimeCalendarLoad => ({ ...days, state: "loading" })),
+    ...failedDays().map((days): TimeCalendarLoad => ({ ...days, state: "failed" })),
+  ]);
   const route = () => routeAt(place(), normalizeSelection(selection(), sources()));
 
   // ---------------------------------------------------------------- reading
@@ -408,7 +406,6 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     let last = Date.now();
     const refresh = () => {
       if (document.visibilityState !== "visible") return;
-      setNow(new Date().toISOString());
       if (Date.now() - last < CALENDAR_REFRESH_MS) return;
       last = Date.now();
       void readAll(() => selection(), false);
@@ -444,12 +441,13 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   };
   const defaults = createMemo(() => defaultSelection(sources()));
   const changed = () => normalizeSelection(selection(), sources()) !== null;
-  /** What a chosen calendar's row says beside its name: busy times only, loading, or not answering. */
+  /** Whether any app offers a calendar, so that there is something to choose. */
+  const offered = () => sources().some((source) => source.calendars.length > 0);
+  /** What a chosen calendar's row says beside its name: busy times only, loading, not answering, or cut short. */
   const chooserNote = (key: string, busy: boolean) => {
     const state = chosen().has(key) ? reads().get(key)?.state : undefined;
-    return [busy ? t.busyNote : undefined, state === "failed" ? t.unreachable : state === "pending" ? t.loadingState : undefined]
-      .filter(Boolean)
-      .join(" · ");
+    const said = state && { ok: undefined, pending: t.loadingState, failed: t.unreachable, truncated: t.cutShort }[state];
+    return [busy ? t.busyNote : undefined, said].filter(Boolean).join(" · ");
   };
   /**
    * The calendars by app as ticked entries, each app with "All" first; "Restore default" returns to the calendars Cloud
@@ -487,7 +485,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   // ---------------------------------------------------------------- detail
   /** The open entry, in a dialog (a sheet on the phone); closing it hands the focus back to the entry. */
   const [detail, setDetail] = createSignal<string | null>(null);
-  /** The entry whose detail was read on opening, also when that read failed; the status line then names the source. */
+  /** The entry whose detail was read on opening, also when that read failed; the warning then names the source. */
   const [detailRead, setDetailRead] = createSignal<string | null>(null);
   const openDetail = (item: ShownCalendarItem) => {
     const key = itemKey(item);
@@ -506,7 +504,6 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   };
 
   // ---------------------------------------------------------------- what is in view
-  const todayKey = () => (now() === props.now ? props.today : dates.formatDateKey(now(), props.dateConfig));
   const isLoaded = (days: TimeCalendarRange) => loaded().some(({ from, to }) => from <= days.from && to >= days.to);
   /** Whether the days in view are known to be free. */
   const free = () => {
@@ -514,61 +511,34 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     const range = instantsOf(visible(), props.dateConfig);
     return !shownItems().some((item) => itemInRange(item, range, props.dateConfig));
   };
-  /**
-   * The statement of the row: the next timed entry of today in the chosen calendars, when the visible day has a complete answer. A count of
-   * the days in view tells nothing to act on, so the row has none (review 26.11., "say it once").
-   */
-  const nextToday = () => nextTodayItem(shownItems(), now(), todayKey(), props.dateConfig);
-  // A compact month snapshot explicitly carries the server's next appointment. Its guarantee ends when
-  // the selection changes, the day changes or that appointment starts.
-  const initialSelection = selection();
-  const pinnedNext = omitted()?.[props.today] ? nextToday()?.start : undefined;
-  const lead = () => {
-    const today = todayKey();
-    if (
-      today < visible().from ||
-      today >= visible().to ||
-      !isLoaded({ from: today, to: addDaysToKey(today, 1) }) ||
-      !selection().length ||
-      catalogFailed() ||
-      (omitted()?.[today] &&
-        (selection() !== initialSelection || today !== props.today || !pinnedNext || pinnedNext !== nextToday()?.start)) ||
-      !selection().every((key) => reads().get(key)?.state === "ok") ||
-      status()?.kind === "failed"
-    )
-      return "";
-    const next = nextToday();
-    return next
-      ? // The entry itself stands in the calendar; the row says only when it starts, so its title is not said twice.
-        t.nextAt({ time: dates.formatTime(new Date(next.start), props.dateConfig) })
-      : t.nothingLaterToday;
-  };
-  const loading = () => status()?.kind === "loading";
   const readProblem = createMemo<ReturnType<typeof status>>((failed) => {
     const current = status();
     return current?.kind === "failed" || current?.kind === "truncated" ? current : loading() ? failed : null;
   }, null);
+  /** The choice is open. Its entries say by themselves what does not answer, and the warning waits, so nothing moves under it. */
+  const [chooserOpen, setChooserOpen] = createSignal(false);
+  const warning = createMemo<ReturnType<typeof status>>((shown) => (chooserOpen() ? shown : readProblem()), null);
   const empty = (): "sources" | "selection" | "events" | null => {
-    // Without any calendar the page says why: none exist yet, or the status line names the apps that failed.
-    if (!sources().some((source) => source.calendars.length > 0))
-      return sources().some((source) => source.state === "failed") ? null : "sources";
+    // Without any calendar the page says why: none exist yet, or the warning names the apps that failed.
+    if (!offered()) return sources().some((source) => source.state === "failed") ? null : "sources";
     if (selection().length === 0) return "selection";
-    // A source that failed may have events here; the status line says so instead of claiming there are none.
+    // A source that failed may have events here; the warning says so instead of claiming there are none.
     if (loading() || status()?.kind === "failed" || status()?.kind === "truncated" || !free()) return null;
     return "events";
   };
   /**
-   * Free days keep their place, which goes on in every direction. Their sentence stands in the row above them, which is
-   * always there, so the days never move. The list says by itself that nothing is ahead.
+   * The days in view while none of them holds an event. The picture shows that by itself, except to a screen reader, and
+   * the list says it in words.
    */
-  const statement = () => {
-    const { step } = place();
-    if (step === "list" || empty() !== "events") return lead();
-    if (step === "day") return t.noEventsDay;
-    if (step === "week") return t.noEventsWeek;
-    // A month rolled on is no month: only the days in view were counted.
-    return step === "month" && !place().from ? t.noEventsMonth : t.noEventsDays;
-  };
+  const freeDays = createMemo(() => (place().step !== "list" && empty() === "events" ? `${visible().from} ${visible().to}` : undefined));
+  onMount(() =>
+    createEffect(() => {
+      if (!freeDays()) return;
+      // The calendar tells of its days once it rests, and reads its new title out after that. This comes behind the title.
+      const timer = window.setTimeout(() => announce(t.noEvents), 1_000);
+      onCleanup(() => window.clearTimeout(timer));
+    }),
+  );
 
   // ---------------------------------------------------------------- navigation
   const nav = useSpacesNav({ ...props.sidebar, current: { kind: "calendar" }, canCreate: props.canCreateSpace });
@@ -576,13 +546,6 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   const setCommands = createCalendarCommands();
 
   // ---------------------------------------------------------------- rendering
-  /** What the status row says beside the count: what still loads, which calendars show busy times only. */
-  const statusFacts = () => {
-    const current = status();
-    if (current?.kind === "loading") return [{ after: t.loading({ count: current.count, total: current.total }) }];
-    if (current?.kind === "busy") return [{ after: t.busyOnly({ names: current.names.join(", ") }) }];
-    return [];
-  };
   /** Apps that did not answer, or a range cut short: the sentence of the warning above the calendar. */
   const problem = (current: NonNullable<ReturnType<typeof status>>) =>
     current.kind === "failed"
@@ -590,82 +553,74 @@ export default function CloudCalendar(props: CloudCalendarProps) {
       : t.truncated;
 
   return (
-    <Workspace
-      sidebar={<SpacesNav nav={nav} />}
-      head={
-        <Bar
-          end={
-            <>
-              <Show when={!catalogFailed() && sources().some((source) => source.calendars.length > 0)}>
-                <Menu icon="calendar" items={chooserMenu()}>
-                  {t.calendarsChip({ count: selection().length })}
-                </Menu>
-              </Show>
-            </>
-          }
-        />
-      }
-    >
-      <Pane label={t.calendar} status={<StatusRow lead={statement()} loading={loading() || retrying()} facts={statusFacts()} />}>
-        <Show
-          when={!catalogFailed()}
-          fallback={
-            <Show when={!retrying()} fallback={<Loading />}>
-              <Failed text={`${t.catalogFailed}.`} onRetry={() => void retryCatalog()} />
-            </Show>
-          }
-        >
-          {/* Apps that did not answer are named above every state, also above an empty choice, with their retry. */}
-          <Show when={readProblem()}>
-            {(current) => (
-              <Notice
-                tone={current().kind === "failed" ? "bad" : "warn"}
-                actions={[{ label: t.retry, icon: "refresh", busy: retrying(), onClick: () => void retry() }]}
-              >
-                {problem(current())}
-              </Notice>
-            )}
-          </Show>
-          {/* No calendar at all, or none chosen: nothing could stand in the days, so the picture takes their place. */}
-          <Switch>
-            <Match when={empty() === "sources"}>
-              <Empty fill illustration={<Illustration name="calendar" />} text={`${t.noSources}.`} />
-            </Match>
-            <Match when={empty() === "selection"}>
-              <Empty
-                fill
-                illustration={<Illustration name="preview" />}
-                text={`${t.noCalendarChosen}.`}
-                inlineAction={defaults().length > 0 ? { label: t.restoreDefault, onClick: () => choose(defaults()) } : undefined}
-              />
-            </Match>
-          </Switch>
-          <Show when={empty() !== "sources" && empty() !== "selection"}>
-            <Canvas label={t.calendar} height="fill">
-              <TimeCalendar
-                label={t.calendar}
-                events={events()}
-                steps={STEPS}
-                timeZone={props.dateConfig?.timeZone ?? "UTC"}
-                weekStart={props.dateConfig?.firstDayOfWeek ?? props.dateConfig?.weekStartsOn}
-                now={props.now}
-                place={place()}
-                onPlaceChange={moved}
-                onVisibleChange={setVisible}
-                load={load()}
-                onNeed={ask}
-                omitted={omitted()}
-                loadDay={loadDay}
-                open={detail() ?? undefined}
-                onOpen={(event) => {
-                  const item = itemsByKey().get(event.id);
-                  if (item) openDetail(item);
-                }}
-                onCommandsChange={setCommands}
-              />
-            </Canvas>
-          </Show>
+    <Workspace sidebar={<SpacesNav nav={nav} />}>
+      <Pane label={t.calendar}>
+        {/* Apps that did not answer are named above every state, also above an empty choice, with their retry. */}
+        <Show when={!catalogFailed() && warning()}>
+          {(current) => (
+            <Notice
+              tone={current().kind === "failed" ? "bad" : "warn"}
+              actions={[{ label: t.retry, icon: "refresh", busy: retrying(), onClick: () => void retry() }]}
+            >
+              {problem(current())}
+            </Notice>
+          )}
         </Show>
+        <Canvas label={t.calendar} height="fill">
+          <TimeCalendar
+            label={t.calendar}
+            events={events()}
+            steps={STEPS}
+            timeZone={props.dateConfig?.timeZone ?? "UTC"}
+            weekStart={props.dateConfig?.firstDayOfWeek ?? props.dateConfig?.weekStartsOn}
+            now={props.now}
+            place={place()}
+            onPlaceChange={moved}
+            onVisibleChange={setVisible}
+            load={load()}
+            onNeed={ask}
+            omitted={omitted()}
+            loadDay={loadDay}
+            open={detail() ?? undefined}
+            onOpen={(event) => {
+              const item = itemsByKey().get(event.id);
+              if (item) openDetail(item);
+            }}
+            onCommandsChange={setCommands}
+            headControls={
+              // Without a calendar to choose the button keeps its place, so nothing moves once the apps answer.
+              <Menu
+                icon="filter"
+                label={offered() ? t.chooseCalendars({ count: known(selection()).length }) : t.chooseNone}
+                marked={offered() && changed()}
+                disabled={!offered()}
+                items={chooserMenu()}
+                onOpenChange={setChooserOpen}
+              />
+            }
+            instead={
+              // No calendar at all, or none chosen: nothing could stand in the days, so the picture takes their place.
+              <Switch>
+                <Match when={catalogFailed()}>
+                  <Show when={!retrying()} fallback={<Loading />}>
+                    <Failed fill text={`${t.catalogFailed}.`} onRetry={() => void retryCatalog()} />
+                  </Show>
+                </Match>
+                <Match when={empty() === "sources"}>
+                  <Empty fill illustration={<Illustration name="calendar" />} text={`${t.noSources}.`} />
+                </Match>
+                <Match when={empty() === "selection"}>
+                  <Empty
+                    fill
+                    illustration={<Illustration name="preview" />}
+                    text={`${t.noCalendarChosen}.`}
+                    inlineAction={defaults().length > 0 ? { label: t.restoreDefault, onClick: () => choose(defaults()) } : undefined}
+                  />
+                </Match>
+              </Switch>
+            }
+          />
+        </Canvas>
       </Pane>
       <Show when={detailItem()}>
         {(item) => {

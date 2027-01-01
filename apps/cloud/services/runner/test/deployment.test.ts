@@ -111,7 +111,8 @@ test("hostile runner CI is path-filtered and required by the gate", async () => 
   expect(commands).toContain("--kill-after=5s");
   const changes = workflow.jobs.changes!.steps!.map((step) => step.run ?? "").join("\n");
   const pattern = /shared='([^']+)'/.exec(changes)?.[1];
-  const own = /echo "runner=\$\(match "\$shared\|([^"]+)"\)"/.exec(changes)?.[1];
+  // The merge queue filters by these paths; a pull request follows its test selection (scripts/affected-workspaces.test.ts).
+  const own = /runner=\$\(match "\$shared\|([^"]+)"\)/.exec(changes)?.[1];
   expect(pattern).toBeDefined();
   expect(own).toContain("^apps/cloud/services/runner/");
   const affected = new RegExp(`${pattern!}|${own!}`);

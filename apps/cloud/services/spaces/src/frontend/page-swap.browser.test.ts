@@ -183,7 +183,8 @@ for (const width of [1440, 390]) {
       const tabs = page.locator('[data-k2-part="Tabs"][aria-label="Views"]').first();
       const held = await tabs.evaluateHandle((element) => element);
       const key = (view: string) => {
-        const region = width === 390 ? "stack-" + view : view === "table" ? "table-rows" : "list";
+        // under its search the table scrolls with its column, as the list does
+        const region = width === 390 ? "stack-" + view : view;
         return `[data-scroll-preserve="spaces-${region}-Space1"]`;
       };
       const scroll = (view: string, y: number) =>

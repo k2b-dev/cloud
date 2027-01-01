@@ -230,6 +230,80 @@ suiteFor(
     if (!row) throw new Error("Missing fixture run");
     return row;
   }
+  /** A run that writes a file for a person: the header is stored, the person's download is open. */
+  async function openDownload() {
+    const code = await fixture();
+    await enqueueMany(code, 1);
+    const lease = await take();
+    await sql`UPDATE code.runs SET trigger='path' WHERE id=${lease.runId}::uuid`;
+    const proof = { runId: lease.runId, generation: lease.generation, token: lease.token };
+    await receiveCodeFile(
+      { ...proof, seq: 0, calls: 0, head: { kind: "file", status: 200, name: "x.csv", type: "text/csv", body: "" } },
+      AbortSignal.timeout(2000),
+    );
+    const body = codeFileBody({
+      file: { runId: lease.runId, deadlineAt: lease.deadlineAt, calls: 0, idleMs: 2000 },
+      signal: AbortSignal.timeout(2000),
+      authorize: async () => {},
+      settled: async () => {},
+      finish: (status, code) => finishCodeRequest(lease.runId, status, code),
+    });
+    return {
+      lease,
+      send: () => receiveCodeFile({ ...proof, seq: 1, calls: 0, chunk: "YQ==" }, AbortSignal.timeout(2000)),
+      cancel: async () => (await Promise.allSettled([body.cancel()]))[0],
+    };
+  }
+  /** Sends a part and returns once it waits in the channel, past the lease check. `ended` keeps the error and the state stored then. */
+  async function waitingPart(runId: string, send: () => Promise<void>) {
+    const published = Promise.withResolvers<void>();
+    const publish = connection.publish.bind(connection);
+    const publishing = spyOn(connection, "publish").mockImplementation((subject, payload, options) => {
+      publish(subject, payload, options);
+      if (typeof payload === "string" && payload.startsWith('{"op":"part"')) published.resolve();
+    });
+    try {
+      const ended = send().then(
+        () => ({ error: null, state: null }),
+        async (error: unknown) => ({ error: error instanceof Error ? error.message : error, state: (await state(runId)).state }),
+      );
+      await Promise.race([published.promise, ended]);
+      await connection.flush();
+      return { ended };
+    } finally {
+      publishing.mockRestore();
+    }
+  }
+  /** Stops whoever ends the run just before the commit: the run is locked and its lease closed, only its open call is held here. */
+  async function holdRunEnd(runId: string) {
+    await sql.begin((db) =>
+      appendCodeCall({ runId, kind: "query", call: { capability: "example.read", target: null, refs: {}, input: {} } }, db),
+    );
+    const held = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const holder = sql.begin(async (db) => {
+      await db`SELECT ordinal FROM code.calls WHERE run_id=${runId}::uuid FOR UPDATE`;
+      held.resolve();
+      await release.promise;
+    });
+    await Promise.race([held.promise, holder]);
+    return async () => {
+      release.resolve();
+      await holder;
+    };
+  }
+  /** Returns once `count` sessions wait for a lock, or `change` ended without waiting. */
+  async function waitForLock(count: number, change: Promise<unknown>) {
+    let ended = false;
+    void change.finally(() => {
+      ended = true;
+    });
+    while (!ended) {
+      const [row] = await sql<{ waiting: number }[]>`SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0`;
+      if (row!.waiting >= count) return;
+    }
+  }
   beforeAll(async () => {
     database = await useFreshDatabase("code_c13");
     await migrateAuth();
@@ -467,31 +541,78 @@ suiteFor(
   });
 
   test("file client cancellation commits before releasing its producer", async () => {
-    const code = await fixture();
-    await enqueueMany(code, 1);
-    const lease = await take();
-    const proof = { runId: lease.runId, generation: lease.generation, token: lease.token };
-    await receiveCodeFile(
-      { ...proof, seq: 0, calls: 0, head: { kind: "file", status: 200, name: "x.csv", type: "text/csv", body: "" } },
-      AbortSignal.timeout(2000),
-    );
-    const sending = receiveCodeFile({ ...proof, seq: 1, calls: 0, chunk: "YQ==" }, AbortSignal.timeout(2000)).catch(
-      async (error: unknown) => {
-        expect((await state(lease.runId)).state).toBe("cancelled");
-        return error;
-      },
-    );
-    await connection.flush();
-    const body = codeFileBody({
-      file: { runId: lease.runId, deadlineAt: lease.deadlineAt, calls: 0, idleMs: 2000 },
-      signal: AbortSignal.timeout(2000),
-      authorize: async () => {},
-      settled: async () => {},
-      finish: (status, code) => finishCodeRequest(lease.runId, status, code),
+    const { lease, send, cancel } = await openDownload();
+    const part = await waitingPart(lease.runId, send);
+    const commit = await holdRunEnd(lease.runId);
+    let producer: unknown = "waiting";
+    void part.ended.then((ended) => {
+      producer = ended;
     });
-    await body.cancel();
-    expect(await sending).toBeInstanceOf(Error);
+    const cancelling = cancel();
+    try {
+      await waitForLock(1, cancelling);
+      await connection.flush();
+      const stored = (await state(lease.runId)).state;
+      expect({ producer, stored }).toEqual({ producer: "waiting", stored: "running" });
+    } finally {
+      await commit();
+    }
+    expect({ cancelled: await cancelling, producer: await part.ended }).toEqual({
+      cancelled: { status: "fulfilled", value: undefined },
+      producer: { error: "code_file_transfer_failed", state: "cancelled" },
+    });
   });
+
+  // The cancellation closes the lease before it commits, so a part sent in between is refused while the run still counts as running.
+  test("file producer refused during a cancellation cannot report its failure first", async () => {
+    const { lease, send, cancel } = await openDownload();
+    const proof = await claims(lease);
+    const commit = await holdRunEnd(lease.runId);
+    const cancelling = cancel();
+    let reporting: Promise<PromiseSettledResult<void>[]>;
+    try {
+      await waitForLock(1, cancelling);
+      await expect(send()).rejects.toBeInstanceOf(RunnerLeaseLostError);
+      expect((await state(lease.runId)).state).toBe("running");
+      reporting = Promise.allSettled([completeCodeRun(proof, "failed")]);
+      await waitForLock(2, reporting);
+    } finally {
+      await commit();
+    }
+    const cancelled = await cancelling;
+    const reported = await reporting;
+    const run = await state(lease.runId);
+    expect({ cancelled, reported, state: run.state, outcome: run.outcome }).toMatchObject({
+      cancelled: { status: "fulfilled" },
+      reported: [{ status: "rejected", reason: { message: "runner_lease_lost" } }],
+      state: "cancelled",
+      outcome: "code_request_cancelled",
+    });
+  });
+
+  for (const end of ["failed", "lease_lost"] as const)
+    test(`file cancellation the database refuses still ends its run: ${end}`, async () => {
+      const { lease, send, cancel } = await openDownload();
+      const part = await waitingPart(lease.runId, send);
+      await sql.unsafe(`CREATE FUNCTION code.refuse_cancellation() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'fixture_database_refused'; END $$`);
+      await sql.unsafe(`CREATE TRIGGER refuse_cancellation BEFORE UPDATE ON code.runs
+        FOR EACH ROW WHEN (NEW.state='cancelled') EXECUTE FUNCTION code.refuse_cancellation()`);
+      try {
+        expect({ cancelled: await cancel(), producer: await part.ended }).toMatchObject({
+          cancelled: { status: "rejected", reason: { message: "fixture_database_refused" } },
+          producer: { error: "code_file_transfer_failed", state: "running" },
+        });
+      } finally {
+        await sql.unsafe("DROP FUNCTION code.refuse_cancellation() CASCADE");
+      }
+      if (end === "failed") await completeCodeRun(await claims(lease), "failed");
+      else {
+        await sql`UPDATE code.runs SET lease_expires_at=clock_timestamp() WHERE id=${lease.runId}::uuid`;
+        await reconcileCodeRuns();
+      }
+      expect(await state(lease.runId)).toMatchObject({ state: "failed", outcome: end });
+    });
 
   test("file transport serves another replica and survives the initial answer signal", async () => {
     const code = await fixture();
@@ -583,14 +704,10 @@ suiteFor(
     await openCodeFile(lease.runId, lease.deadlineAt, 1024);
     await receiveCodeFile({ ...proof, seq: 0, calls: 0, head }, AbortSignal.timeout(2000));
     await sql`UPDATE code.runs SET input='{"visitor":"transient"}'::jsonb WHERE id=${lease.runId}::uuid`;
-    const sending = receiveCodeFile(
-      { ...proof, seq: 1, calls: 0, chunk: Buffer.from("one chunk").toString("base64") },
-      AbortSignal.timeout(2000),
-    ).catch(async (error: unknown) => {
-      // Expiry must commit cancellation before the producer can report its failed acknowledgement.
-      expect((await state(lease.runId)).state).toBe("cancelled");
-      return error;
-    });
+    // Expiry must commit cancellation before the producer can report its failed acknowledgement.
+    const part = await waitingPart(lease.runId, () =>
+      receiveCodeFile({ ...proof, seq: 1, calls: 0, chunk: Buffer.from("one chunk").toString("base64") }, AbortSignal.timeout(2000)),
+    );
     const ticket = {
       codeId: code.codeId,
       binding: codeDownloadBinding("owner-session", owner),
@@ -615,7 +732,7 @@ suiteFor(
     >`SELECT state,input,console_output FROM code.runs WHERE id=${lease.runId}::uuid`;
     expect(run).toMatchObject({ state: "cancelled", input: null });
     expect(run?.console_output).not.toBeNull();
-    expect(await sending).toMatchObject({ message: "code_download_expired" });
+    expect(await part.ended).toEqual({ error: "code_download_expired", state: "cancelled" });
   });
 
   test("SQL budget of runner job setup and heartbeat", async () => {
