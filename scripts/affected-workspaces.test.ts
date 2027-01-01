@@ -688,11 +688,11 @@ test("the command lists and compares one pair of commits, and runs the full set 
     ]);
     expect(right).toEqual({ code: 0, workspaces: "packages/cloud packages/ui", warned: false });
     expect(tip).toEqual(everything);
-    // Another commit of the pull request as the base is another list too: what came before it is in neither.
+    // From a later commit of the pull request, the list and the lines both begin there.
     expect(step).toEqual({ code: 0, workspaces: "packages/ui", warned: false });
     expect(move).toEqual({ code: 0, workspaces: "packages/luma packages/stdlib", warned: false });
     expect(same).toEqual({ ...everything, warned: false });
-    expect(missing).toEqual(missing.map(() => everything));
+    expect(missing).toEqual([everything, everything, everything, everything]);
     // Without the two commits there is no answer, and the changes job then runs everything.
     expect((await run(...command)).code).toBe(2);
   } finally {
