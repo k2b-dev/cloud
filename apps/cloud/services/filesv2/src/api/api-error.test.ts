@@ -23,6 +23,17 @@ test("a refused share speaks about who should get it, not about the storage or a
   }
 });
 
+test("an ended key and the account of a person get an answer of their own that names nobody", () => {
+  expect(apiError(new FilesError("key_ended", 403))).toEqual({ code: "key_ended", status: 403 });
+  expect(errorMessage("key_ended", "en")).toBe("The key behind this no longer works here. Start again with a key that works.");
+  expect(errorMessage("key_ended", "de")).toContain("Schlüssel");
+  // The words of the platform for the same refusal.
+  expect(errorMessage("account_owner_does_not_manage", "en")).toBe(
+    "This account belongs to a person who does not manage this through a share, so it cannot be added. Administering Cloud does not count.",
+  );
+  expect(errorMessage("account_owner_does_not_manage", "de")).toContain("gehört einer Person");
+});
+
 test("storage deadlines are unavailable while other aborts remain internal", () => {
   expect(apiError(new DOMException("The operation timed out.", "TimeoutError"))).toEqual({ code: "unavailable", status: 503 });
   expect(apiError(new DOMException("The operation was aborted.", "AbortError"))).toEqual({ code: "internal", status: 500 });

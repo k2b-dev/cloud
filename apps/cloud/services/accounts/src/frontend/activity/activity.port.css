@@ -125,15 +125,3 @@
     padding-top: 12px;
   }
 }
-
-/* the log scrolls inside its Canvas; the filter row stays on top of it */
-.acp-fill {
-  height: 100%;
-  overflow: auto;
-}
-.acp-fill > .acp-tool {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--k2-surface);
-}

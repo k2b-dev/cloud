@@ -149,11 +149,11 @@ test("notes and attachments keep the document and restore the scrolled table on 
     expect(panes).toEqual([]);
     const sidebar = page.locator(".notebook-sidebar-frame");
     await sidebar.evaluate((element) => element.setAttribute("data-kept", "yes"));
-    const list = page.locator(".nb-notes");
+    const list = page.locator(".k2-pane > .k2-scroll:has(.nb-notes)");
     await list.evaluate((element) => {
       element.scrollTop = element.scrollHeight;
     });
-    await page.waitForFunction(() => document.querySelector(".nb-notes")!.scrollHeight > 4000);
+    await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll:has(.nb-notes)")!.scrollHeight > 4000);
     await list.evaluate((element) => {
       element.scrollTop = 3400;
     });
@@ -175,7 +175,7 @@ test("notes and attachments keep the document and restore the scrolled table on 
     await page.goBack();
     await page.locator(".nb-tbl").waitFor();
     expect(page.url()).toBe(app.origin + first);
-    await page.waitForFunction(() => document.querySelector(".nb-notes")?.scrollTop === 3400);
+    await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll:has(.nb-notes)")?.scrollTop === 3400);
     await deepRow.waitFor();
     expect(await deepRow.boundingBox()).toEqual(position);
     expect(await sidebar.getAttribute("data-kept")).toBe("yes");
@@ -189,7 +189,7 @@ test("notes and attachments keep the document and restore the scrolled table on 
     await columnMounted(page);
     expect(panes).toEqual([second, first, second, first].map((path) => app.origin + path));
     // A real wheel movement takes over from the virtualizer while it is still settling the restored rows.
-    await page.waitForFunction(() => document.querySelector(".nb-notes")?.scrollTop === 3400);
+    await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll:has(.nb-notes)")?.scrollTop === 3400);
     await list.hover();
     // Engines apply different distances for one wheel event. Back must restore the distance actually travelled.
     await list.evaluate((area) => {
@@ -202,7 +202,7 @@ test("notes and attachments keep the document and restore the scrolled table on 
       );
     });
     await page.mouse.wheel(0, -150);
-    await page.waitForSelector(".nb-notes[data-moved]");
+    await page.waitForSelector(".k2-scroll:has(.nb-notes)[data-moved]");
     const moved = Number(await list.getAttribute("data-moved"));
     expect(moved).toBeGreaterThan(0);
     expect(moved).toBeLessThan(3400);
@@ -210,7 +210,7 @@ test("notes and attachments keep the document and restore the scrolled table on 
     await page.locator('.nb-tbl th[aria-sort="ascending"]').waitFor();
     expect(await list.evaluate((element) => element.scrollTop)).toBe(0);
     await page.goBack();
-    await page.waitForFunction((top) => document.querySelector(".nb-notes")?.scrollTop === top, moved);
+    await page.waitForFunction((top) => document.querySelector(".k2-pane > .k2-scroll:has(.nb-notes)")?.scrollTop === top, moved);
     await columnMounted(page);
     expect(await list.evaluate((area) => area.scrollTop)).toBe(moved);
     expect(await page.locator("html").getAttribute("data-kept")).toBe("yes");

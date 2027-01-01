@@ -164,7 +164,7 @@ export default function WebhookTester(props: { data: WebhookTesterData }) {
   );
 }
 
-/** A service account has no endpoints and no requests of its own: the page says so and reads nothing (it would fail). */
+/** Webhooks belong to a person. Without one, such as before the sign-in, the page says so and reads nothing. */
 function NeedsPerson() {
   const locale = useLocale();
   const t = () => webhookMessages.resolve([locale()]).t;

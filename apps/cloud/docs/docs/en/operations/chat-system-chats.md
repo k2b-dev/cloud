@@ -367,19 +367,20 @@ account with all their rights.
 Only people and accounts of the organization count as managers. So the last person
 who manages a chat cannot leave it to another sort of account.
 
-Only the account of a person with rights of its own depends on somebody. It works
-only while this person, its owner, manages the chat:
+Only the account of a person with rights of its own depends on somebody. It rests on
+one entry through which this person, its owner, manages the chat: their own entry, or
+that of a group.
 
-- If the owner loses **Manage** or leaves the group through which they manage the
-  chat, the account pauses. The list of members shows it with `atRest: true`. It keeps
-  its place and its level and counts as a member. It reads nothing, gets no live
-  update and no unread number, and nobody can mention it.
-- If the owner manages the chat again in the same way, the account goes on. Messages
+- While this entry does not give the owner **Manage**, such as after somebody lowers it
+  or the owner leaves the group, the account pauses. The list of members shows it with
+  `atRest: true`. It keeps its place and its level and counts as a member. It reads
+  nothing, gets no live update and no unread number, and nobody can mention it.
+- When the entry gives the owner **Manage** again, the account goes on. Messages
   from the time in between are unread.
-- If the owner manages the chat in another way, they add the account again. It keeps
-  its place.
-- If the entry through which the owner manages the chat is removed, such as when they
-  leave, the account is no longer a member.
+- If the owner then manages the chat through another entry, they add the account again.
+  It keeps its place.
+- If the entry is removed, such as when the owner leaves the chat, the account is no
+  longer a member.
 
 What a person reads, pins, mutes or sends through an account with all their rights is
 theirs, in the browser too. If one of them repeats a request of the other, such as

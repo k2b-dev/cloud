@@ -7,9 +7,10 @@ import { weatherCapabilities } from "../capabilities";
 // budget (scripts/fixtures/widget-timing.ts prints p50 and p95 into the CI log).
 testFor("database")("weather/current is timed over 20 calls in its largest size", async () => {
   const user = await timingUser({ admin: false });
+  const signIn = { actor: { kind: "user" as const, user }, accessSubject: { type: "user" as const, userId: user.id } };
   const context: CapabilityExecutionContext = {
-    actor: { kind: "user", user },
-    accessSubject: { type: "user", userId: user.id },
+    ...signIn,
+    authority: { ...signIn, credentialKind: "session", scopes: [] },
     user,
     locale: "de",
     requestId: "widget-timing",

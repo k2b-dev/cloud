@@ -403,7 +403,7 @@ suite("service accounts in Chat", () => {
       expect(await statusOf(["read"], "nochat")).toBe(403);
     });
 
-    test("an account of a person or an object starts no chat", async () => {
+    test("an account with rights of its own starts no chat", async () => {
       const anna = await f.person("Anna");
       const chat = await f.fixture(anna);
       const scopes = ["openid", "read", "write", "admin"];
@@ -421,7 +421,7 @@ suite("service accounts in Chat", () => {
   });
 
   describe("who can become a member", () => {
-    test("only its owner adds an own account, and any other answer is the one for an unknown account", async () => {
+    test("only its owner makes the own account of a person a member, and others get the answer for an unknown one", async () => {
       const anna = await f.person("Anna");
       const ben = await f.person("Ben");
       const chat = await f.fixture(anna, [{ person: ben, permission: "admin" }]);
@@ -471,7 +471,7 @@ suite("service accounts in Chat", () => {
       );
     });
 
-    test("an own account can be there from the start, and an editor adds nobody", async () => {
+    test("the own account of a person can be there from the start, and an editor adds nobody", async () => {
       const anna = await f.person("Anna");
       const ben = await f.person("Ben");
       const hers = await own(anna);
@@ -498,6 +498,21 @@ suite("service accounts in Chat", () => {
       const chat = await f.fixture(anna, [{ person: guest, permission: "admin" }]);
       for (const account of [await own(guest), await organization()]) expect((await add(guest, chat, account)).status).toBe(400);
       expect((await members(anna, chat)).items).toHaveLength(2);
+    });
+
+    test("an account with Manage adds accounts like a person, but not the own account of a person", async () => {
+      const anna = await f.person("Anna");
+      const chat = await f.fixture(anna);
+      for (const manager of [await organization(), await ofObject("chat", "conversation", chat.shortId)]) {
+        expect((await add(anna, chat, manager)).status).toBe(200);
+        const { accessId } = await entryOf(anna, chat, manager);
+        const raised = await f.request(anna.headers, `/${chat.shortId}/members/${accessId}`, "PATCH", { permission: "admin" });
+        expect(raised.status).toBe(200);
+        const by = { headers: await token(manager, ["openid", "read", "write", "admin"]) };
+        for (const account of [await organization(), await ofObject("inventory", "item", crypto.randomUUID())])
+          expect((await add(by, chat, account)).status).toBe(200);
+        expect((await add(by, chat, await own(anna))).status).toBe(400);
+      }
     });
 
     test("two people who add the same account at once leave one entry", async () => {
@@ -785,7 +800,7 @@ suite("service accounts in Chat", () => {
     });
   });
 
-  test("own accounts and accounts of objects never hold a chat; every account of the organization does", async () => {
+  test("the accounts of people and objects never hold a chat; every account of the organization can", async () => {
     for (const kind of ["standalone", "agent"] as const) {
       const anna = await f.person("Anna");
       const chat = await f.fixture(anna);
@@ -816,7 +831,7 @@ suite("service accounts in Chat", () => {
     }
   });
 
-  test("an own account is suggested to its owner only, and a mention shows its name to every reader", async () => {
+  test("the own account of a person is suggested to its owner only, and a mention shows its name to every reader", async () => {
     const anna = await f.person("Anna");
     const ben = await f.person("Ben");
     const chat = await f.fixture(anna, [{ person: ben, permission: "admin" }]);
@@ -1014,7 +1029,7 @@ suite("service accounts in Chat", () => {
     expect(items.find((item) => item.system?.code === "members_added")?.systemText).not.toContain(hers.name);
   });
 
-  test("the level of an own account changes with updateAccess() like any other", async () => {
+  test("updateAccess() gives the own account of a person no Manage, and the account loses the chat with its entry", async () => {
     const anna = await f.person("Anna");
     const chat = await f.fixture(anna);
     const hers = await own(anna);
