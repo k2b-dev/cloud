@@ -28,6 +28,7 @@ import { requestMessageBody } from "./message-body-request";
 import { hydrateMessageFromSource, JMAP_HYDRATION_INTERRUPTED } from "./message-hydration";
 import { type JmapScopeEvidence, jmapScopeFingerprint } from "./provider-identity";
 import { providerBreakerOpenForMs } from "./provider-operation-lock";
+import * as receivedEvent from "./received-event";
 import * as syncRuntime from "./sync-runtime";
 
 const suite = suiteFor("database", "nats", "valkey");
@@ -270,6 +271,31 @@ suite("JMAP body hydration", () => {
       expect(await s.messageOf(first), `${label}: refs keep their message`).toBe(firstId);
       expect(await s.messageOf(second), `${label}: refs keep their message`).toBe(secondId);
     }
+  }, 30_000);
+
+  test("events: each Email starts one event as it appears, also when Mail stops right after its text is stored", async () => {
+    const s = await setup("events");
+    s.account.captureWorkflowTriggers = true;
+    const source = rfc822(`event-${suffix}`);
+    await s.arrive([s.email("event-a", source), s.email("event-b", source), s.email("event-c", rfc822(`event-c-${suffix}`))]);
+    const named = async () =>
+      (
+        await sql<{ id: string }[]>`SELECT content.id FROM events.outbox event
+          JOIN mail.message_contents content ON content.short_id = event.payload->'subject'->>'id'
+          WHERE content.mailbox_id = ${s.mailboxId}::uuid AND event.app_id = 'mail' AND event.payload->>'type' = 'mail.message.received'`
+      ).map((row) => row.id);
+    const messages = [await s.messageOf("event-a"), await s.messageOf("event-b"), await s.messageOf("event-c")];
+    expect((await named()).toSorted(), "one event each, before any text").toEqual(messages.toSorted());
+    // The process stops after the commit of a text, and only the database is left for the next one.
+    const stopped = spyOn(receivedEvent, "startWaitingReceivedEvents").mockResolvedValue(undefined);
+    try {
+      expect(await s.hydrate({ mailboxId: s.mailboxId })).toEqual({ hydrated: true });
+    } finally {
+      stopped.mockRestore();
+    }
+    for (const id of messages) expect((await stateOf(id))?.hydration_status).toBe("complete");
+    await receivedEvent.startWaitingReceivedEvents();
+    expect((await named()).toSorted(), "no second event").toEqual(messages.toSorted());
   }, 30_000);
 
   test("candidate window: direct requests and mailbox continuations reach old readable bodies across folders", async () => {

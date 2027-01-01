@@ -3832,7 +3832,7 @@ const storeFirstTexts = async (params: {
             return waiting ? storeMessageText(tx, { messageId: candidate.id, mailboxId: params.mailboxId, text, tooLarge }) : null;
           });
           if (!result) continue;
-          if (result.mayStartEvents) await startWaitingReceivedEvents(params.mailboxId, result.canonicalMessageId ?? candidate.id);
+          if (result.mayStartEvents) await startWaitingReceivedEvents(params.mailboxId);
           settled.add(candidate.id);
           if (tooLarge) texts.tooLarge.add(candidate.id);
           activity ||= result.activity;

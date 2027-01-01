@@ -1492,7 +1492,7 @@ export const hydrateMessageFromSource = async (params: {
           });
         });
         if (stored.activity) mailLive.wake();
-        if (stored.mayStartEvents) await startWaitingReceivedEvents(claimed.mailbox_id, stored.canonicalMessageId ?? params.messageId);
+        if (stored.mayStartEvents) await startWaitingReceivedEvents(claimed.mailbox_id);
         if (stored.canonicalMessageId) return { status: "deduplicated", sourceHash, canonicalMessageId: stored.canonicalMessageId };
         if (stored.hasAttachments) {
           await enqueueAttachmentExtractionsForMessage(params.messageId).catch((error) => {

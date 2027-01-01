@@ -15,6 +15,9 @@ import { isMessageTextStored, MAX_HYDRATION_ATTEMPTS } from "./message-text-stat
  * merged, also when a process of an earlier release merges them, so the remaining message has
  * every mark of both.
  *
+ * Ask for a waiting mark with `IS FALSE`. Almost every copy has NULL, and only for this form does
+ * Postgres count those out. With `= false` it expects the whole table and leaves the index aside.
+ *
  * `message_contents.receipt_pending` is something else: the message is only in All Mail so far, and
  * its first copy in another folder will receive it.
  */
@@ -23,8 +26,8 @@ type SqlFragment = Bun.SQL.Query<unknown>;
 
 const log = logger("mail:received-event");
 
-/** A sweep starts at most this many events. The next one goes on. */
-const EVENTS_PER_SWEEP = 500;
+/** How many waiting messages one query looks at. */
+const WAITING_PER_PAGE = 500;
 /** No event waits longer than this, also when Mail cannot even try to load a text, such as in a paused mailbox. */
 const LONGEST_WAIT = "1 hour";
 
@@ -103,8 +106,9 @@ const mayStillLoad = (message: SqlFragment): SqlFragment => sql`(
 
 /**
  * Whether another message of the mailbox could have the same source, by what the server said about
- * both, and `condition` holds for it. Each branch has its own index; only mail without a Message-ID
- * and without a subject has none.
+ * both, and `condition` holds for it. Each branch has its own index. Mail without a Message-ID and
+ * without a subject has none: nothing tells its copies apart from other mail, and Mail never merges
+ * them, because each has a conversation of its own.
  */
 const hasPossibleCopy = (message: SqlFragment, condition: SqlFragment): SqlFragment => {
   const other = (sameIdentity: SqlFragment): SqlFragment => sql`EXISTS (
@@ -117,7 +121,7 @@ const hasPossibleCopy = (message: SqlFragment, condition: SqlFragment): SqlFragm
       THEN ${other(sql`other.message_id IS NOT NULL AND lower(other.message_id) = lower(${message}.message_id)`)}
     WHEN ${message}.normalized_subject <> ''
       THEN ${other(sql`other.message_id IS NULL AND other.normalized_subject <> '' AND other.normalized_subject = ${message}.normalized_subject`)}
-    ELSE ${other(sql`other.message_id IS NULL AND other.normalized_subject = ''`)}
+    ELSE false
   END)`;
 };
 
@@ -133,13 +137,13 @@ const hasPossibleCopy = (message: SqlFragment, condition: SqlFragment): SqlFragm
 const hasToWait = (message: SqlFragment): SqlFragment => sql`(
   NOT ${isJmap(message)} AND EXISTS (
     SELECT 1 FROM mail.remote_message_refs received
-    WHERE received.message_id = ${message}.id AND received.received_event_started = false
+    WHERE received.message_id = ${message}.id AND received.received_event_started IS FALSE
       AND received.first_seen_at > now() - ${LONGEST_WAIT}::interval
   ) AND (
     (${mayStillLoad(message)} AND (
       (NOT ${isMessageTextStored(message)} AND (${message}.hydration_status = 'hydrating' OR EXISTS (
         SELECT 1 FROM mail.remote_message_refs received
-        WHERE received.message_id = ${message}.id AND received.received_event_started = false AND ${isLiveCopy(sql`received`)}
+        WHERE received.message_id = ${message}.id AND received.received_event_started IS FALSE AND ${isLiveCopy(sql`received`)}
       )))
       OR (
         ${hasLiveCopy(message)}
@@ -156,7 +160,7 @@ const hasToWait = (message: SqlFragment): SqlFragment => sql`(
 /** After a merge: no copy of a message waits for an event that has started. */
 export const settleReceivedEvent = (db: typeof sql, messageId: string) => db`
   UPDATE mail.remote_message_refs SET received_event_started = true
-  WHERE message_id = ${messageId}::uuid AND received_event_started = false
+  WHERE message_id = ${messageId}::uuid AND received_event_started IS FALSE
 `;
 
 /** What a merge has to know about the two messages before their copies become those of one. */
@@ -215,19 +219,22 @@ export const receiveWaitingMessage = async (
 };
 
 const isWaiting = (message: SqlFragment): SqlFragment =>
-  sql`EXISTS (SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${message}.id AND copy.received_event_started = false)`;
+  sql`EXISTS (SELECT 1 FROM mail.remote_message_refs copy WHERE copy.message_id = ${message}.id AND copy.received_event_started IS FALSE)`;
 
-/** Whether the event of another message can wait for this one. Nothing waits for mail without a mark. */
-const isWaitedFor = (message: SqlFragment): SqlFragment => sql`(CASE WHEN ${hasReceivedCopy(message)} THEN EXISTS (
-  SELECT 1 FROM mail.remote_message_refs waiting JOIN mail.message_contents other ON other.id = waiting.message_id
-  WHERE waiting.received_event_started = false AND other.id <> ${message}.id
-    AND other.mailbox_id = ${message}.mailbox_id AND other.size_bytes = ${message}.size_bytes
-) ELSE false END)`;
+/** Whether the event of a possible copy waits for this message. Nothing waits for mail without a mark. */
+const isWaitedFor = (message: SqlFragment): SqlFragment =>
+  sql`(CASE WHEN ${hasReceivedCopy(message)} THEN ${hasPossibleCopy(message, isWaiting(sql`other`))} ELSE false END)`;
 
 /** After a merge: whether `startWaitingReceivedEvents` can find something to start. */
 export const mayStartReceivedEvents = (message: SqlFragment): SqlFragment => sql`(${isWaiting(message)} OR ${isWaitedFor(message)})`;
 
-export type DecidedReceivedEvent = { message: string; mailbox: string; announced: boolean; receipt_id: string | null; look_again: boolean };
+export type DecidedReceivedEvent = {
+  message: string;
+  mailbox: string;
+  state: "announced" | "waits" | "starts" | null;
+  receipt_id: string | null;
+  look_again: boolean;
+};
 
 /**
  * Decides on the event of one message and marks its copy, as part of the caller's statement: `found`
@@ -236,18 +243,18 @@ export type DecidedReceivedEvent = { message: string; mailbox: string; announced
  */
 export const decideReceivedEvent = (found: (columns: SqlFragment) => SqlFragment): SqlFragment => {
   const message = sql`message`;
-  const columns = sql`message.id, message.mailbox_id, message.short_id, ${isWaiting(message)} AS waiting, ${isWaitedFor(message)} AS waited_for,
-    (CASE WHEN ${isWaiting(message)} THEN ${isAnnounced(message)} ELSE false END) AS announced,
-    (CASE WHEN ${isWaiting(message)} THEN ${isAnnounced(message)} OR NOT ${hasToWait(message)} ELSE false END) AS settles`;
+  const columns = sql`message.id, message.mailbox_id, message.short_id, ${isWaitedFor(message)} AS waited_for,
+    (CASE WHEN NOT ${isWaiting(message)} THEN NULL WHEN ${isAnnounced(message)} THEN 'announced'
+      WHEN ${hasToWait(message)} THEN 'waits' ELSE 'starts' END) AS state`;
   return sql`
     WITH found AS (${found(columns)}), marked AS (
       UPDATE mail.remote_message_refs copy SET received_event_started = true
-      FROM found WHERE found.settles AND copy.message_id = found.id AND copy.received_event_started = false
+      FROM found WHERE found.state IN ('announced', 'starts') AND copy.message_id = found.id AND copy.received_event_started IS FALSE
       RETURNING copy.id, copy.first_seen_at
     )
-    SELECT found.short_id AS message, mailbox.short_id AS mailbox, found.announced,
+    SELECT found.short_id AS message, mailbox.short_id AS mailbox, found.state,
       (SELECT marked.id FROM marked ORDER BY marked.first_seen_at, marked.id LIMIT 1) AS receipt_id,
-      ((found.waiting AND NOT found.settles) OR found.waited_for) AS look_again
+      (found.state IS NOT DISTINCT FROM 'waits' OR found.waited_for) AS look_again
     FROM found JOIN mail.mailboxes mailbox ON mailbox.id = found.mailbox_id
   `;
 };
@@ -259,7 +266,7 @@ export const decideReceivedEvent = (found: (columns: SqlFragment) => SqlFragment
  * this message. Two messages that load at the same time do not see each other before that.
  */
 export const publishDecidedEvent = async (tx: typeof sql, decided: DecidedReceivedEvent | undefined): Promise<boolean> => {
-  if (decided?.receipt_id && !decided.announced)
+  if (decided?.receipt_id && decided.state === "starts")
     await publishMessageReceived(tx, { message: decided.message, mailbox: decided.mailbox, receiptId: decided.receipt_id });
   return decided?.look_again === true;
 };
@@ -272,34 +279,48 @@ export const startReceivedEvent = async (tx: typeof sql, messageId: string): Pro
   await publishDecidedEvent(tx, decided);
 };
 
+type WaitingMessage = { id: string; mailbox_id: string; source_hash: string | null; received_at: Date; is_candidate: boolean };
+
+/**
+ * One page of the messages whose event waits, in the order of their IDs. `is_candidate` leaves out
+ * most of them at little cost: the text of a message that lies where it arrived is still to come.
+ * `decideReceivedEvent` looks at the others one by one. It is too large a question for many rows:
+ * Postgres then compiles it first, which takes seconds.
+ */
+export const waitingMessagesPage = (after: string | null): SqlFragment => {
+  const message = sql`message`;
+  return sql`
+    SELECT message.id, message.mailbox_id, message.source_hash, waiting.first_seen_at AS received_at,
+      (${isMessageTextStored(message)} OR NOT ${mayStillLoad(message)} OR NOT ${isLiveCopy(sql`waiting`)}
+        OR waiting.first_seen_at <= now() - ${LONGEST_WAIT}::interval) AS is_candidate
+    FROM (
+      SELECT copy.id, copy.message_id, copy.first_seen_at, copy.stale_at FROM mail.remote_message_refs copy
+      WHERE copy.received_event_started IS FALSE AND (${after}::uuid IS NULL OR copy.message_id > ${after}::uuid)
+      ORDER BY copy.message_id LIMIT ${WAITING_PER_PAGE}
+    ) waiting JOIN mail.message_contents message ON message.id = waiting.message_id
+    ORDER BY message.id
+  `;
+};
+
 /**
  * Starts every event that waits for nothing any more, of one mailbox or of all. What the database
  * holds is enough to find them: callers ask for it after they committed a text, a failure or a move,
  * and a regular pass finds what a stopped process or one of an earlier release left. Never throws.
- *
- * `textOf` names the message whose text was stored. Only that message and its possible copies, which
- * have the same size, can have waited for it, so a mailbox with many waiting messages stays fast.
  */
-export const startWaitingReceivedEvents = async (mailboxId: string | null = null, textOf: string | null = null): Promise<void> => {
-  const message = sql`message`;
+export const startWaitingReceivedEvents = async (mailboxId: string | null = null): Promise<void> => {
   try {
-    const ready = await sql<{ id: string; mailbox_id: string; source_hash: string | null }[]>`
-      WITH waiting AS MATERIALIZED (
-        SELECT copy.message_id, min(copy.first_seen_at) AS received_at
-        FROM mail.remote_message_refs copy
-        WHERE copy.received_event_started = false
-        GROUP BY copy.message_id
-      )
-      SELECT message.id, message.mailbox_id, message.source_hash
-      FROM waiting JOIN mail.message_contents message ON message.id = waiting.message_id
-      WHERE (${mailboxId}::uuid IS NULL OR message.mailbox_id = ${mailboxId}::uuid)
-        AND (${textOf}::uuid IS NULL OR message.id = ${textOf}::uuid
-          OR message.size_bytes = (SELECT loaded.size_bytes FROM mail.message_contents loaded WHERE loaded.id = ${textOf}::uuid))
-        AND (${isAnnounced(message)} OR NOT ${hasToWait(message)})
-      ORDER BY waiting.received_at, message.id
-      LIMIT ${EVENTS_PER_SWEEP}
-    `;
-    for (const { id, mailbox_id, source_hash } of ready) {
+    const ready = new Map<string, WaitingMessage>();
+    for (let after: string | null = null; ; ) {
+      const page: WaitingMessage[] = await sql<WaitingMessage[]>`${waitingMessagesPage(after)}`;
+      for (const message of page)
+        if (message.is_candidate && (mailboxId === null || message.mailbox_id === mailboxId) && !ready.has(message.id))
+          ready.set(message.id, message);
+      const last: string | undefined = page.at(-1)?.id;
+      if (!last || page.length < WAITING_PER_PAGE) break;
+      after = last;
+    }
+    const inOrder = [...ready.values()].sort((left, right) => left.received_at.getTime() - right.received_at.getTime());
+    for (const { id, mailbox_id, source_hash } of inOrder) {
       try {
         await sql.begin(async (tx) => {
           // In the order of `storeMessageText`, and one message at a time.

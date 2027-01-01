@@ -1236,7 +1236,7 @@ export const buildFolderIdentityIndexes = async (pool: SqlClient = sql): Promise
 const waitingReceivedEventIndex: ConcurrentIndex = {
   name: "remote_message_refs_waiting_event_idx",
   table: "mail.remote_message_refs",
-  definition: "(message_id) WHERE received_event_started = false",
+  definition: "(message_id) WHERE received_event_started IS FALSE",
 };
 
 export const buildBackfillActivityIndex = (pool: SqlClient = sql) => buildBackgroundIndex(backfillActivityIndex, pool);
@@ -1257,6 +1257,7 @@ const draftRemoteIdIndex: ConcurrentIndex = {
   definition: "(folder_id, remote_id, created_at DESC) WHERE remote_id IS NOT NULL",
 };
 export const buildDraftRemoteIdIndex = (pool: SqlClient = sql) => buildBackgroundIndex(draftRemoteIdIndex, pool);
+export const buildWaitingReceivedEventIndex = (pool: SqlClient = sql) => buildBackgroundIndex(waitingReceivedEventIndex, pool);
 export const buildProviderMessageIndex = (pool: SqlClient = sql) => buildBackgroundIndex(providerMessageIndex, pool);
 
 let runtimeHistoryBuild: Promise<void> | undefined;

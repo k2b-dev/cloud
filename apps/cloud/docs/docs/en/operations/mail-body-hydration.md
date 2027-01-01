@@ -174,7 +174,8 @@ a message again that Mail had given up on, and it turns out to be a copy.
 Above 1 MB, only the whole message shows that it is a copy. Its event still starts
 with its text, unless the mailbox has another message of the same size with the
 same Message-ID, or with the same subject if neither has a Message-ID. Then it
-waits for the whole message.
+waits for the whole message. A message with neither a Message-ID nor a subject
+does not wait, because nothing points to its copy.
 
 The database keeps which events still wait, so a restart loses none. A Mail
 process also looks for waiting events once a minute. During an update from a

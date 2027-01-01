@@ -1752,7 +1752,7 @@ suiteFor(
       const events = await noteEvents();
       const waiting = await sql`
         SELECT 1 FROM mail.remote_message_refs copy JOIN mail.folders folder ON folder.id = copy.folder_id
-        WHERE folder.remote_resource_id = ${fixture.resourceId}::uuid AND copy.received_event_started = false
+        WHERE folder.remote_resource_id = ${fixture.resourceId}::uuid AND copy.received_event_started IS FALSE
       `;
       expect({ sequence, waiting: waiting.length }).toEqual({ sequence, waiting: 0 });
       // The first folder outside All Mail decides for all copies that Mail recognizes.
