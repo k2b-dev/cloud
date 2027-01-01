@@ -6,8 +6,9 @@
  * Nothing moves but what scrolls: the column reaches up under the head by as much as stands above it
  * (`--k2-away-stack`) and its scroller (the table, or the column for the phone's list) starts that far down, so every
  * row stands where it stood. As the rows scroll by `by`, what stands above goes up by `by` (`--k2-away`), down to
- * nothing, and so does content that stands above the table in the column (pane-table-share.ts). The server draws the page as it was; this module measures what stands above the column and marks the pane
- * (`data-head-away`). On a wide screen `pane-head-shrink.ts` takes over.
+ * nothing, and so does content that stands above the table in the column (pane-table-share.ts). The server draws the
+ * page as it was; this module measures what stands above the column and marks the pane (`data-head-away`). On a wide
+ * screen `pane-head-shrink.ts` takes over.
  */
 
 import { scrollsItself } from "./pane-table-share";

@@ -7,9 +7,10 @@
  * The rows go with the finger and nothing jumps: the column reaches up under the head by as much as stands above it
  * (`--k2-shrink-stack`) and the table starts that far down, so every row stands where it stood. As the rows scroll by
  * `c`, the head is `c` lower (`--k2-shrink-c`) and the column reaches up `c` less, so the column stays where it is, and
- * content above the table goes up with the head's lower edge. The server draws the page as it was; this module measures the head once it is at the top and marks the pane
- * (`data-head-shrinks`, `data-head-shrunk` while the head gives way). Where a person asks for less motion, and in a
- * narrow pane that shows the phone's list, nothing changes; on the phone `pane-head-away.ts` takes over.
+ * content above the table goes up with the head's lower edge. The server draws the page as it was; this module measures
+ * the head once it is at the top and marks the pane (`data-head-shrinks`, `data-head-shrunk` while the head gives way).
+ * Where a person asks for less motion, and in a narrow pane that shows the phone's list, nothing changes; on the phone
+ * `pane-head-away.ts` takes over.
  */
 
 /** The head's least height: its line of sign, name and deeds. */

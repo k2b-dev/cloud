@@ -277,23 +277,24 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   stays with its grip. Recipe: `record-scroll.tsx`.
   A `Table sticky`, or a `Table virtual` alone in the column, under a
   `RecordHead` scrolls itself and needs no prop: on a wide screen the
-  head gives way to the rows as they scroll, pixel for pixel, down to its
-  line of 60 px (sign, name, deeds; the quiet line, facts, problem and note
-  fade out, the sign goes to 32 px, the name to 16 px). Its `tabs`, the
-  pane's `status` and the column head stand under it. The server's page and
-  the first frame keep the whole head; with less motion a wide screen keeps
-  it. On the phone the head, its tabs, the `status` and the way back scroll
-  away with the rows, pixel for pixel, and come back (also with less
-  motion: it follows the finger). Other content in the column, such as a
-  search field or a notice above a `Table sticky`, moves up with the
-  head's lower edge and stays, so the rows can be read in a low window
-  too. A `Table virtual` beside other content scrolls with the column: the
-  head stays whole on a wide screen and scrolls away on the phone. Two
-  large tables in one column each scroll in their part, and the head stays
-  whole. The pane reads that from the layout
-  while the page is open: what is hidden or has no height does not count.
-  The column head and the group's row stay in view either way, and content
-  that comes or goes above scrolled rows moves none of them.
+  head gives way to the rows as they scroll, pixel for pixel, down to
+  its line of 60 px (sign, name, deeds; the quiet line, facts, problem
+  and note fade out, the sign goes to 32 px, the name to 16 px). Its
+  `tabs`, the pane's `status` and the column head stand under it. The
+  server's page and the first frame keep the whole head; with less
+  motion a wide screen keeps it. On the phone the head, its tabs, the
+  `status` and the way back scroll away with the rows, pixel for pixel,
+  and come back (also with less motion: it follows the finger). Other
+  content in the column, such as a search field or a notice above a
+  `Table sticky`, moves up with the head's lower edge and stays, so the
+  rows can be read in a low window too. A `Table virtual` beside other
+  content scrolls with the column: the head stays whole on a wide screen
+  and scrolls away on the phone. Two large tables in one column each
+  scroll in their part, and the head stays whole. The pane reads that
+  from the layout while the page is open: what is hidden or has no
+  height does not count. The column head and the group's row stay in
+  view either way, and content that comes or goes above scrolled rows
+  moves none of them.
 - `scrollKey` (such as "mail-list"): back and forward bring the column
   back to where it was scrolled.
 - `side`: the context column (the info column of a record, what a form
