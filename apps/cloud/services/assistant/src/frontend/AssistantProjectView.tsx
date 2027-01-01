@@ -54,7 +54,7 @@ type Props = {
   onOpenConversation: (conversationId: string) => Promise<boolean>;
   /** Opens a chat's settings from its row, as the sidebar's "…" does: a save or an archive there takes effect alike. */
   editChat: (chat: AiConversation) => void;
-  /** v2's page draws the Project as its own panes from the view's parts (`v2/AssistantProjectV2`). */
+  /** v2's page draws the Project as its own panes from the view's parts (`v2/AssistantProjectV2.port`). */
   v2?: (parts: ProjectParts) => JSX.Element;
 };
 

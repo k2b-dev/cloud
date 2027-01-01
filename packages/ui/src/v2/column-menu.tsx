@@ -4,10 +4,10 @@ import { useUiMessages } from "../intl/messages";
 import { Button } from "./button";
 import { Check } from "./controls";
 import { Popover } from "./popover";
-import type { TableLayout } from "./table-layout";
+import type { AnyLayoutColumn, TableLayout } from "./table-layout";
 import { layoutWords } from "./table-layout-messages";
 
-export type ColumnMenuProps<T> = { layout: TableLayout<T> };
+export type ColumnMenuProps<T> = { layout: TableLayout<T, AnyLayoutColumn<T>> };
 
 /** Use in the list bar with the same layout as the table. The app supplies only columns the person may read. */
 export function ColumnMenu<T>(props: ColumnMenuProps<T>) {
@@ -58,13 +58,15 @@ export function ColumnMenu<T>(props: ColumnMenuProps<T>) {
             <For each={model().columns()}>
               {(column) => {
                 const shown = () => model().visible(column);
+                // why the width leaves it out: too little room for it, or so much that it gives way to other columns
+                const room = () => ((model().space() ?? 0) < (model().below(column.id) ?? Infinity) ? t().space : t().narrow);
                 return (
                   <Check
                     label={
                       <>
                         {column.title}
                         <Show when={column.hideable === false || (!shown() && !model().value().hidden?.includes(column.id))}>
-                          <span aria-hidden="true">{column.hideable === false ? t().always : t().space}</span>
+                          <span aria-hidden="true">{column.hideable === false ? t().always : room()}</span>
                         </Show>
                       </>
                     }

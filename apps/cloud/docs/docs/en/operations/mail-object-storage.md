@@ -5,7 +5,7 @@ section: Operations
 order: 1164
 description: Check the target bucket, move Mail files, verify every copy and rehearse a restore before reclaiming disk space.
 tags: [mail, operations, storage, database]
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # Move Mail files to object storage
@@ -51,8 +51,18 @@ Moving message files does not shrink that relation.
 ## Prepare a bucket
 
 1. Configure the private bucket and its backup. Set `mail.storage_bucket`
-   to `default` or the bucket ID. Check the effective destination and retain
-   access to it across configuration changes. Do not repoint the bucket.
+   to `default` or the ID of a connected bucket. Administration > Storage
+   shows the ID of each bucket. The value is JSON, so keep the double quotes:
+
+   ```sh
+   cld --profile "$PROFILE" admin settings set mail.storage_bucket --app mail --value '"default"' --yes
+   ```
+
+   This stores the setting and nothing else. It moves no file and does not
+   activate the bucket. After [activation](#activate-new-writes), Mail keeps
+   writing to the active bucket, also when you choose another one here.
+   Check the effective destination and retain access to it across
+   configuration changes. Do not repoint the bucket.
 2. Compare `maxBytes` with `requiredBytes`. Mail needs the larger of the
    biggest existing file and the 512 MiB import limit. The installation-wide
    `storage.max_object_bytes` default of 32 MiB can even be smaller than a

@@ -31,7 +31,7 @@ const { default: handler } = await import("./page");
 const cloudSsr = await import("@k2b/cloud/ssr");
 const { codePageFixture } = await import("@k2b/cloud/ssr/code-page/code-page.fixture");
 const { LocaleProvider } = await import("@k2b/ui");
-const { default: AssistantAppsV2 } = await import("./v2/AssistantAppsV2");
+const { default: AssistantAppsV2 } = await import("./v2/AssistantAppsV2.port");
 
 /** Only for parsing the HTML: the SSR render itself runs without browser globals. */
 const parser = (() => {

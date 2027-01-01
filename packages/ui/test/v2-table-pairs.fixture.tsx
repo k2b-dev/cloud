@@ -11,6 +11,7 @@ import {
   Mark,
   Pane,
   Table,
+  type TableColumn,
   type TableProps,
   Text,
   Workspace,
@@ -36,7 +37,7 @@ export const bookings = (count: number): Booking[] =>
     price: `${(index + 1) * 12}.50`,
   }));
 
-const name: Column<Booking> = { title: "Booking", width: { min: 160, default: 240 }, cell: (row) => row.name };
+const name = { title: "Booking", width: { min: 160, default: 240 }, cell: (row: Booking) => row.name } satisfies Column<Booking>;
 const person: Column<Booking> = {
   title: "Person",
   width: { min: 140, default: 200 },
@@ -55,11 +56,24 @@ const price: Column<Booking> = {
   cell: (row) => (row.note ? { lines: [row.price, "net"] } : row.price),
 };
 const day: Column<Booking> = { title: "Day", cell: () => "Monday" };
+// columns of actions hold no text, and their width counts as any other
+const answer: TableColumn<Booking> = {
+  title: "Answer",
+  width: { min: 120, default: 200 },
+  actions: { name: (row) => row.name, words: () => [{ label: "Confirm", icon: "check", onClick: () => {} }] },
+};
+const tools: TableColumn<Booking> = {
+  title: "Tools",
+  actions: {
+    name: (row) => row.name,
+    symbols: [() => ({ label: "Print", icon: "printer", onClick: () => {} }), () => ({ label: "Copy", icon: "copy", onClick: () => {} })],
+  },
+};
 const mark = () => ({ icon: "calendar" }) as const;
 
 type Options = Partial<TableProps<Booking>>;
 /** Every way to declare columns, with the width of the table from which on two texts stand beside each other. */
-export const forms: Record<string, { from: number; high?: 40 | 44; columns: Column<Booking>[]; table?: Options }> = {
+export const forms: Record<string, { from: number; high?: 40 | 44; columns: TableColumn<Booking>[]; table?: Options }> = {
   plain: { from: 240 + 200 + 160 + 120 + 80, columns: [name, person, state, price] },
   "some rows": { from: 240 + 160 + 80, columns: [name, state] },
   "without a width": { from: 240 + 200 + 160 + 80, columns: [name, person, day] },
@@ -72,6 +86,11 @@ export const forms: Record<string, { from: number; high?: 40 | 44; columns: Colu
     table: { select: { selected: ["B-2"], onChange: () => {}, all: "Select all", row: (row) => `Select ${row.name}` } },
   },
   menu: { from: 240 + 200 + 44 + 80, columns: [name, person], table: { menu: () => [{ label: "Cancel booking", onClick: () => {} }] } },
+  actions: {
+    from: 240 + 200 + 200 + (2 * 44 + 1) + 44 + 80,
+    columns: [name, person, answer, tools],
+    table: { menu: () => [{ label: "Cancel booking", onClick: () => {} }] },
+  },
   sticky: { from: 240 + 200 + 80, columns: [name, person], table: { sticky: true } },
   window: { from: 240 + 200 + 80, columns: [name, person], table: { virtual: { lines: 2 } } },
   loading: { from: 240 + 200 + 80, columns: [name, person], table: { loading: { rows: 3, lines: 2 } } },
@@ -102,7 +121,7 @@ export const kept: Record<string, { high: number | undefined; columns: Column<Bo
   "one text": { high: 40, columns: [name, day] },
 };
 
-const Bookings = (props: { label: string; rows: Booking[]; columns: Column<Booking>[]; table?: Options }) => (
+const Bookings = (props: { label: string; rows: Booking[]; columns: TableColumn<Booking>[]; table?: Options }) => (
   <Table
     label={props.label}
     rowKey={(row) => row.id}

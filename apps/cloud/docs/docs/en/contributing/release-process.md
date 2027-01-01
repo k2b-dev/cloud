@@ -5,7 +5,7 @@ section: Contributing
 order: 1302
 description: How a change on a feature branch becomes a versioned Cloud release with images, CLI, website, PWA, and npm packages.
 tags: [contributing, release, versioning, ci]
-updated: 2026-12-25
+updated: 2026-12-31
 ---
 
 # Release process
@@ -25,7 +25,9 @@ commit. The maintainers take care of it.
 lists the steps, and the
 [software factory](https://github.com/k2b-dev/software-factory) defines the
 roles. The maintainers put the pull request into the merge queue, which runs the
-gate once more on the exact merge result, lets only
+gate on the exact merge result, often with
+[more tests than the pull request](/en/docs/contributing/testing-ci#which-tests-run-when),
+lets only
 [reviewed commits](/en/docs/contributing/testing-ci#only-reviewed-commits-land)
 pass, and squash-merges the pull request, so the PR title
 becomes the commit on `main`. `main` itself is not verified again; `main.yml`

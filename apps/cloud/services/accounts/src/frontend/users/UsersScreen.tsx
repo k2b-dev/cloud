@@ -452,14 +452,16 @@ export default function UsersScreen(props: UsersScreenProps) {
             />
           </>
         }
+        above={
+          <Show when={ignored()}>
+            {(text) => (
+              <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
+                {text()}
+              </Notice>
+            )}
+          </Show>
+        }
       >
-        <Show when={ignored()}>
-          {(text) => (
-            <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
-              {text()}
-            </Notice>
-          )}
-        </Show>
         <Show when={shownPage() > 1}>
           <Bar
             start={

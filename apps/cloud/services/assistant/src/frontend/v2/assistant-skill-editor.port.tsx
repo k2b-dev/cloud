@@ -591,7 +591,7 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                 <ul class="gs-rows">
                   <For each={references()}>
                     {(reference) => (
-                      <li class="gs-r">
+                      <li class="gs-r" data-virtual-key={reference.path}>
                         <span class="gs-mark" aria-hidden="true">
                           <i class="ti ti-file-text" />
                         </span>
