@@ -127,7 +127,7 @@ describe("the list of settings", () => {
     for (const [page, words] of Object.entries(before))
       for (const word of words.split(" ")) {
         const found = await searchAccountSettings(browser({ provider: "ipa" }), { query: word, tags: ["profile"], limit: 31 });
-        const places = found.map((item) => item.links[0]!.href.replace(/#.*/, "").replace(/\?kind=[a-z-]+$/, ""));
+        const places = found.map((item) => item.links[0]!.href.replace(/#.*/, ""));
         expect(places, `${word} → ${page}`).toContain(page);
       }
   });

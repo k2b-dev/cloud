@@ -327,6 +327,16 @@ const placeOf = async (tab: Page, id: string) => {
   }, id);
 };
 
+/** What the page marks as open, without the numbers beside it: the area in the navigation, then the tab if it has tabs. */
+const opened = (tab: Page) =>
+  tab.locator('main [aria-current="page"]').evaluateAll((marked) =>
+    marked.map((entry) => {
+      const name = entry.cloneNode(true) as Element;
+      for (const count of name.querySelectorAll(".k2-ni-count, .k2-tab-count")) count.remove();
+      return name.textContent?.trim();
+    }),
+  );
+
 describe("the settings of the account in the Cloud search", () => {
   const people: { name: string; user: User; freeIpa?: boolean; requests?: boolean }[] = [
     { name: "FreeIPA account", user: ipaUser, freeIpa: true },
@@ -365,12 +375,15 @@ describe("the settings of the account in the Cloud search", () => {
           const { pathname, search } = new URL(address, origin);
           const tab = await open(view, pathname as Path, locale, search);
           try {
-            for (const { ref, title, links } of settings) {
+            const marked = await opened(tab);
+            for (const { ref, title, context, links } of settings) {
               seen.add(ref.id);
               const id = new URL(links[0]!.href, origin).hash.slice(1);
               const say = (what: string) => findings.push(`${view.name} ${locale} ${title} (${links[0]!.href}): ${what}`);
+              if (context?.split(" · ").at(-1) !== marked[0]) say(`${marked[0]} is open, not its page`);
+              // without a place, the setting is the open area or the open tab itself: the others are named there as well
               if (!id) {
-                if (!(await tab.locator("main").textContent())?.includes(title)) say("the page does not name it");
+                if (marked.at(-1) !== title) say(`${marked.at(-1)} is open`);
                 continue;
               }
               const place = await placeOf(tab, id);
@@ -382,7 +395,9 @@ describe("the settings of the account in the Cloud search", () => {
             const shown = await tab.evaluate(() =>
               [...document.querySelectorAll("section[id]")].filter((section) => section.checkVisibility()).map((section) => section.id),
             );
-            const places = items.map((item) => new URL(item.links[0]!.href, origin)).filter((place) => place.pathname === pathname);
+            const places = items
+              .map((item) => new URL(item.links[0]!.href, origin))
+              .filter((place) => place.pathname + place.search === address);
             for (const id of shown)
               if (!places.some((place) => place.hash === `#${id}`))
                 findings.push(`${view.name} ${address}: the search finds nothing at #${id}`);
