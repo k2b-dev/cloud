@@ -30,9 +30,11 @@ describe("a Space on v2", () => {
           const scroll = state.closest(".k2-scroll")!.getBoundingClientRect();
           const icon = state.querySelector(".k2-ill")!.getBoundingClientRect();
           const text = state.querySelector(".k2-state-text")!.getBoundingClientRect();
+          // the pane below its search
+          const top = state.closest(".k2-scroll")!.querySelector(":scope > .k2-filters")!.getBoundingClientRect().bottom;
           return {
             x: (icon.left + icon.right - scroll.left - scroll.right) / 2,
-            y: (icon.top + text.bottom - scroll.top - scroll.bottom) / 2,
+            y: (icon.top + text.bottom - top - scroll.bottom) / 2,
             line: getComputedStyle(button).textDecorationLine,
             motif: state.querySelector<SVGElement>(".k2-ill")!.dataset.name,
             words: state.textContent,
@@ -297,7 +299,7 @@ describe("a Space on v2", () => {
       try {
         const main = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first();
         const bar = main.locator(':scope > [data-slot="head"] > [data-k2-part="Bar"]');
-        const status = main.locator(':scope > [data-slot="status"]');
+        const status = main.locator(":scope > .k2-scroll > .k2-filters");
         await settled(tab);
         const box = await main.boundingBox();
         const views = await bar.locator('[data-k2-part="Tabs"]').boundingBox();
@@ -325,7 +327,7 @@ describe("a Space on v2", () => {
     test(`1440 ${address}: the grouping shows its words, ${words}`, async () => {
       const { context, tab, errors } = await open(wide, `/app/spaces/Space1?${address}`);
       try {
-        const filters = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="status"]');
+        const filters = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(":scope > .k2-scroll > .k2-filters");
         // the group menu shows its words (its name may say what it chooses)
         const button = filters.getByRole("button").filter({ hasText: new RegExp(`^\\s*${words}\\s*$`) });
         await button.waitFor();
@@ -343,7 +345,7 @@ describe("a Space on v2", () => {
   test("1440 view=list: the grouping is a quiet word beside the order, and choosing Status writes groupBy=column", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list");
     try {
-      const filters = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="status"]');
+      const filters = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(":scope > .k2-scroll > .k2-filters");
       const group = filters.getByRole("button").filter({ hasText: /^\s*By day\s*$/ });
       await group.waitFor();
       expect(await group.getAttribute("data-variant")).toBe("text");
@@ -526,11 +528,11 @@ describe("a Space on v2", () => {
         expect(await problem.textContent()).toContain("Service unavailable");
         expect(await problem.getByRole("button", { name: "Retry" }).count()).toBe(1);
         expect(await rows.count()).toBe(0);
-        // One statement of the problem, directly under the pane's filter row, not a second block above the rows.
+        // One statement of the problem, directly above the pane's filter row, not a second block above the rows.
         expect(await pane.locator('[data-k2-part="Failed"]').count()).toBe(0);
         const bar = await pane.locator('[data-k2-part="FilterBar"]').first().boundingBox();
         const box = await problem.boundingBox();
-        expect(bar && box && box.y >= bar.y + bar.height - 1 && box.y - (bar.y + bar.height) < 32).toBe(true);
+        expect(bar && box && box.y + box.height <= bar.y + 1 && bar.y - (box.y + box.height) < 32).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -1138,7 +1140,7 @@ describe("a Space on v2", () => {
       const head = tab.locator('[data-k2-part="Pane"]:not([data-detail])').first().locator(':scope > [data-slot="head"]');
       await head.locator('[data-k2-part="Tabs"]').waitFor();
       expect(await head.locator('.k2-fbar input[type="search"]').count()).toBe(0);
-      expect(await tab.locator('[data-slot="status"] .k2-fbar input[type="search"]').count()).toBe(1);
+      expect(await tab.locator('.k2-filters .k2-fbar input[type="search"]').count()).toBe(1);
       expect(await head.locator('[aria-label="New task"]').count()).toBe(0);
       expect(await head.getByText("New task").count()).toBe(0);
       await head.getByRole("button", { name: "Space menu" }).click();

@@ -343,119 +343,115 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               />
             </>
           }
+          // neither a search nor a filter changes these figures
+          above={<Show when={props.registry ?? props.legacy}>{(list) => <KeyCells cells={list().cells} />}</Show>}
         >
           <Show when={props.registry}>
             {(registry) => (
-              <>
-                <KeyCells cells={registry().cells} />
-                <Table
-                  virtual={{ lines: 2 }}
-                  label={t().registeredNotificationKinds}
-                  rows={rows().registry}
-                  paging={paging}
-                  rowKey={(row) => row.id}
-                  sticky
-                  empty={
-                    registry().state.search
-                      ? {
-                          illustration: <Illustration name="filter" />,
-                          text: t().noMatchingRegisteredNotifications,
-                          inlineAction: {
-                            label: t().clear,
-                            href: notificationsHref("registry", new URLSearchParams()),
-                            onNavigate: () => goRegistry(definitions().reset()),
-                          },
-                        }
-                      : { illustration: <Illustration name="welcome" />, text: t().noRegisteredDefinitions }
-                  }
-                  phone={(row) => ({
-                    lines: [row.label, [row.app.label, row.kind].join(" · ")],
-                    time: row.lastSeen,
-                    marks: row.active ? <Chip status="ok">{t().active}</Chip> : <Chip icon="archive">{t().inactive}</Chip>,
-                  })}
-                  columns={[
-                    {
-                      title: t().notification,
-                      width: { min: 240, default: 360 },
-                      cell: (row) => ({ lines: [row.label, row.description || row.kind] }),
-                    },
-                    {
-                      title: t().app,
-                      width: { min: 110, default: 150 },
-                      // k2b-ui gap: a table cell has no mark (object symbol in its colour) beside text that may be cut
-                      cell: (row) => (
-                        <>
-                          <Icon name={row.app.icon} /> {row.app.label}
-                        </>
-                      ),
-                      drop: true,
-                    },
-                    {
-                      title: t().recommended,
-                      width: { min: 140, default: 200 },
-                      cell: (row) => (
-                        <>
-                          {row.required.map((name) => channel(name, true))}
-                          {row.recommended.filter((name) => !row.required.includes(name)).map((name) => channel(name, false))}
-                          {row.recommended.length + row.required.length === 0 ? "—" : null}
-                        </>
-                      ),
-                      drop: true,
-                    },
-                    { title: t().events7d, width: { min: 100, default: 131 }, align: "end", cell: (row) => row.events },
-                    {
-                      title: t().failures7d,
-                      width: { min: 100, default: 110 },
-                      align: "end",
-                      cell: (row) => (row.failures > 0 ? <Chip status="bad">{number(row.failures)}</Chip> : "—"),
-                      drop: true,
-                    },
-                    { title: t().lastSeenLabel, width: { min: 120, default: 140 }, cell: (row) => row.lastSeen, drop: true },
-                    {
-                      title: t().state,
-                      width: { min: 110, default: 120 },
-                      cell: (row) => (row.active ? <Chip status="ok">{t().active}</Chip> : <Chip icon="archive">{t().inactive}</Chip>),
-                    },
-                  ]}
-                />
-              </>
+              <Table
+                virtual={{ lines: 2 }}
+                label={t().registeredNotificationKinds}
+                rows={rows().registry}
+                paging={paging}
+                rowKey={(row) => row.id}
+                sticky
+                empty={
+                  registry().state.search
+                    ? {
+                        illustration: <Illustration name="filter" />,
+                        text: t().noMatchingRegisteredNotifications,
+                        inlineAction: {
+                          label: t().clear,
+                          href: notificationsHref("registry", new URLSearchParams()),
+                          onNavigate: () => goRegistry(definitions().reset()),
+                        },
+                      }
+                    : { illustration: <Illustration name="welcome" />, text: t().noRegisteredDefinitions }
+                }
+                phone={(row) => ({
+                  lines: [row.label, [row.app.label, row.kind].join(" · ")],
+                  time: row.lastSeen,
+                  marks: row.active ? <Chip status="ok">{t().active}</Chip> : <Chip icon="archive">{t().inactive}</Chip>,
+                })}
+                columns={[
+                  {
+                    title: t().notification,
+                    width: { min: 240, default: 360 },
+                    cell: (row) => ({ lines: [row.label, row.description || row.kind] }),
+                  },
+                  {
+                    title: t().app,
+                    width: { min: 110, default: 150 },
+                    // k2b-ui gap: a table cell has no mark (object symbol in its colour) beside text that may be cut
+                    cell: (row) => (
+                      <>
+                        <Icon name={row.app.icon} /> {row.app.label}
+                      </>
+                    ),
+                    drop: true,
+                  },
+                  {
+                    title: t().recommended,
+                    width: { min: 140, default: 200 },
+                    cell: (row) => (
+                      <>
+                        {row.required.map((name) => channel(name, true))}
+                        {row.recommended.filter((name) => !row.required.includes(name)).map((name) => channel(name, false))}
+                        {row.recommended.length + row.required.length === 0 ? "—" : null}
+                      </>
+                    ),
+                    drop: true,
+                  },
+                  { title: t().events7d, width: { min: 100, default: 131 }, align: "end", cell: (row) => row.events },
+                  {
+                    title: t().failures7d,
+                    width: { min: 100, default: 110 },
+                    align: "end",
+                    cell: (row) => (row.failures > 0 ? <Chip status="bad">{number(row.failures)}</Chip> : "—"),
+                    drop: true,
+                  },
+                  { title: t().lastSeenLabel, width: { min: 120, default: 140 }, cell: (row) => row.lastSeen, drop: true },
+                  {
+                    title: t().state,
+                    width: { min: 110, default: 120 },
+                    cell: (row) => (row.active ? <Chip status="ok">{t().active}</Chip> : <Chip icon="archive">{t().inactive}</Chip>),
+                  },
+                ]}
+              />
             )}
           </Show>
           <Show when={props.legacy}>
             {(legacy) => (
-              <>
-                <KeyCells cells={legacy().cells} />
-                <Table
-                  virtual={{ lines: 2 }}
-                  label={t().legacyEmailEntries}
-                  rows={rows().legacy}
-                  paging={paging}
-                  rowKey={(row) => row.id}
-                  sticky
-                  current={props.open ?? undefined}
-                  open={(row) => ({ href: legacyHref({ open: row.id, page: row.page }) })}
-                  empty={
-                    legacy().state.search || legacy().state.filters.status
-                      ? {
-                          illustration: <Illustration name="filter" />,
-                          text: t().noMatchingLegacyNotifications,
-                          inlineAction: {
-                            label: t().clear,
-                            href: notificationsHref("legacy", new URLSearchParams()),
-                            onNavigate: () => goLegacy(earlier().reset()),
-                          },
-                        }
-                      : { illustration: <Illustration name="inbox" />, text: t().noLegacyNotifications }
-                  }
-                  phone={(row) => ({ lines: [row.subject, row.recipient], time: row.created, marks: statusChip(row.status) })}
-                  columns={[
-                    { title: t().subject, width: { min: 240, default: 380 }, cell: (row) => ({ lines: [row.subject, row.recipient] }) },
-                    { title: t().status, width: { min: 130, default: 153 }, cell: (row) => statusChip(row.status) },
-                    { title: t().sentBy, width: { min: 120, default: 160 }, cell: (row) => row.sentBy ?? t().system, drop: true },
-                    { title: t().created, width: { min: 130, default: 168 }, cell: (row) => row.created },
-                  ]}
-                />
-              </>
+              <Table
+                virtual={{ lines: 2 }}
+                label={t().legacyEmailEntries}
+                rows={rows().legacy}
+                paging={paging}
+                rowKey={(row) => row.id}
+                sticky
+                current={props.open ?? undefined}
+                open={(row) => ({ href: legacyHref({ open: row.id, page: row.page }) })}
+                empty={
+                  legacy().state.search || legacy().state.filters.status
+                    ? {
+                        illustration: <Illustration name="filter" />,
+                        text: t().noMatchingLegacyNotifications,
+                        inlineAction: {
+                          label: t().clear,
+                          href: notificationsHref("legacy", new URLSearchParams()),
+                          onNavigate: () => goLegacy(earlier().reset()),
+                        },
+                      }
+                    : { illustration: <Illustration name="inbox" />, text: t().noLegacyNotifications }
+                }
+                phone={(row) => ({ lines: [row.subject, row.recipient], time: row.created, marks: statusChip(row.status) })}
+                columns={[
+                  { title: t().subject, width: { min: 240, default: 380 }, cell: (row) => ({ lines: [row.subject, row.recipient] }) },
+                  { title: t().status, width: { min: 130, default: 153 }, cell: (row) => statusChip(row.status) },
+                  { title: t().sentBy, width: { min: 120, default: 160 }, cell: (row) => row.sentBy ?? t().system, drop: true },
+                  { title: t().created, width: { min: 130, default: 168 }, cell: (row) => row.created },
+                ]}
+              />
             )}
           </Show>
         </Pane>
