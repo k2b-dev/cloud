@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions } from "playwright";
 import { buildChunked } from "../../editor/test/field-chunks";
 import { pageErrors } from "../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../ui/test/icon-font";
 import { logo, photo } from "./files";
 
 const here = (path: string) => resolve(import.meta.dir, path);
 const css = [here("../../ui/src/v2/v2.css"), here("../src/editor/editor.css")].map((path) => readFileSync(path, "utf8")).join("\n");
-const icons = dirname(Bun.resolveSync("@tabler/icons-webfont/package.json", here("../../ui")));
 const entry = "editor.browser-fixture";
 
 /** What the server of a page says about a file: its bytes, or nothing for a failure. It may answer late. */
@@ -47,13 +47,14 @@ export const buildEditorPage = async () => {
       const name = path.startsWith("files/") && path.slice("files/".length);
       const file = name && (served[name] ?? (await serve?.(name)));
       if (file) return route.fulfill({ body: Buffer.from(file) });
-      if (path.startsWith("icons/")) return route.fulfill({ path: `${icons}/dist/${path.slice("icons/".length)}` });
+      if (path === "tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+      if (path.startsWith("icon-font/")) return route.fulfill({ path: iconFontFile(path) });
       if (path && path !== "elsewhere") return route.fulfill({ status: 404 });
       return route.fulfill({
         contentType: "text/html",
         ...(policy ? { headers: { "content-security-policy": policy } } : {}),
         body: `<!doctype html><html lang="${lang}"${dark ? ' class="dark" style="color-scheme: dark"' : ""}><head><meta charset="utf-8">
-          <meta name="viewport" content="width=device-width"><title>Luma</title><link rel="stylesheet" href="/icons/tabler-icons.min.css"><style>${css}
+          <meta name="viewport" content="width=device-width"><title>Luma</title><link rel="stylesheet" href="/tabler-icons.css"><style>${css}
           html, body, main, [data-nav-shell], #root { height: 100%; margin: 0; } .host-page { height: 100%; } .host-dialog { height: 100%; }</style></head>
           <body class="k2-ui"><div data-nav-shell="luma" data-nav-scope="/">${"nav" in query ? '<a href="/elsewhere">Elsewhere</a>' : ""}<main data-nav-root><div id="root"></div></main></div><script type="module" src="/${entry}.js"></script></body></html>`,
       });

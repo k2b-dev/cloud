@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../../packages/ui/test/icon-font";
 import { renderCloudShell } from "../../../../../../../../tests/fixtures/cloud-shell";
 
 // The page of a browser test of lane B's Grids v2 screens: the real Cloud shell (icon rail, page title, phone bar)
@@ -75,7 +76,6 @@ type Setup = {
   shell: Awaited<ReturnType<typeof renderCloudShell>>;
   css: string;
   harness: Awaited<ReturnType<typeof buildHarness>>;
-  icons: { css: string; font: string };
   plex: { css: string; dir: string };
 };
 
@@ -85,11 +85,6 @@ let setup: Setup | undefined;
 export const start = async (pictures?: string) => {
   shots = pictures || undefined;
   const harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   const plex = { css: (await Bun.file(plexCss).text()).replaceAll("./fonts/", "/fonts/"), dir: join(plexCss, "..", "fonts") };
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
@@ -105,7 +100,7 @@ export const start = async (pictures?: string) => {
     renderCloudShell({ id: "grids", name: "Grids", icon: "table", appearance: { accent: "#008f4c" } }),
     launchBrowser(),
   ]);
-  setup = { browser, shell, css, harness, icons, plex };
+  setup = { browser, shell, css, harness, plex };
 };
 
 export const stop = async () => {
@@ -160,7 +155,7 @@ const pinPageClock = (at: number) => {
  */
 export const open = async (view: View, address: string, prepare?: (tab: Page) => Promise<unknown>) => {
   if (!setup) throw new Error("start() first");
-  const { browser, harness, icons, plex } = setup;
+  const { browser, harness, plex } = setup;
   const context: BrowserContext = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
@@ -181,10 +176,10 @@ export const open = async (view: View, address: string, prepare?: (tab: Page) =>
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: await page(`${url.pathname}${url.search}`) });
     const script = harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
     if (url.pathname === "/onest.css") return route.fulfill({ contentType: "text/css", body: plex.css });
     if (url.pathname.startsWith("/fonts/")) return route.fulfill({ path: join(plex.dir, url.pathname.slice("/fonts/".length)) });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
   await prepare?.(tab);

@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser, settled } from "../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { ApprovalPage, PendingApproval } from "../contracts/approvals";
 
@@ -109,17 +109,11 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 beforeAll(async () => {
   const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   css = await build.outputs[0]!.text();
   harness = await buildHarness();
-  const iconCss = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));
-  const source = await Bun.file(iconCss).text();
-  const font = source.match(/url\((\.\/[^)"']+\.woff2)[^)]*\)/)?.[1];
-  if (!font) throw new Error("The Tabler preset references no WOFF2 file.");
-  icons = { css: source.replace(font, "/tabler.woff2"), font: resolve(dirname(iconCss), font) };
   browser = await launchBrowser();
 }, 60_000);
 afterAll(async () => {
@@ -201,8 +195,8 @@ describe("Approvals in a browser", () => {
             `<body class="k2b-ui"><div id="root" style="padding:16px;max-width:48rem"></div><script src="/harness.js"></script></body></html>`,
         });
       if (pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-      if (pathname === "/tabler.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-      if (pathname === "/tabler.woff2") return route.fulfill({ path: icons.font });
+      if (pathname === "/tabler.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+      if (pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(pathname) });
       if (pathname === "/api/approvals") return route.fulfill({ json: { items, nextCursor: null, count: items.length, elsewhere: 0 } });
       if (pathname === "/api/approvals/counts") return route.fulfill({ json: { total: 0, apps: {} } });
       const decision = /^\/api\/approvals\/([^/]+)\/decision$/.exec(pathname)?.[1];

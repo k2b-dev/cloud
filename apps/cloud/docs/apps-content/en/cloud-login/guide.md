@@ -64,7 +64,7 @@ waiting request. Closing the request leaves it pending.
   with fewer scopes using `--scope`.
 - **Approval request**. Read what the app wants to do and which chat
   requested it. **Approve** or **Deny** applies to this Action alone.
-  For shortened details or more requests, open **Activity → Open approvals**
+  For shortened details or more requests, open **Activity → Approvals**
   at `/me/activity` on your Cloud.
 - **Pair a device** or **Remove a device**. Check the name and approve only
   a change you started. A device can approve its own removal. Only another

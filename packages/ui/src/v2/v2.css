@@ -21187,12 +21187,119 @@
 }
 
 /* UnsavedBar: the unsaved changes of a settings form, "(2) changes open · Discard · Save", at the bottom of its pane in
-   the middle, 22 px above it, 16 px and the safe area to touch. It never covers what it is about: while it shows, the
-   pane keeps a room of its own at its bottom (the bar, what stands under it and 12 px over it) and its column ends
-   above that room, so the last field is never under the bar, scrolled or not. */
+   the middle, 22 px above it, 16 px and the safe area to touch. As every floating bar it lies over the page, which goes
+   on behind it to the bottom of its column (product lead, 2026-12-30). Its room (the bar, what stands under it and 12 px
+   over it) follows the end of the column: scrolled to the end, the last field stands whole above the bar. The field
+   with the focus does until somebody scrolls away from it (unsaved-room.ts). */
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
   position: relative;
-  padding-bottom: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 12px + max(22px, 16px + env(safe-area-inset-bottom, 0px)));
+  --k2-unsaved-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px);
+}
+/* What of the room is in sight when the bar goes stays until the person scrolls away from it, so the page does not
+   jump, and the room goes on in the colour the page ends with (unsaved-room.ts). The height and the colour of the room
+   inherit: WebKit does not tell a `::after` that a property has changed which does not. */
+@property --k2-unsaved-rest {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --k2-unsaved-end {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --k2-unsaved-ground {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+/* The room hangs out of the column's end and takes no place in it: a drawing that fills the pane, a foot at the bottom
+   and a short form stand as without the bar, and the column scrolls as much further. It lies over the room that a
+   column keeps for a SelectionBar or a dock, so the longer of the two counts. Under a bar that stands in the column's
+   flow (below) only the colour goes on (`--k2-unsaved-under`). */
+.k2-ui .k2-scroll:has(> .k2-unsaved),
+.k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
+  scroll-padding-bottom: var(--k2-unsaved-room);
+}
+.k2-ui .k2-scroll:is(:has(> .k2-unsaved), [data-k2-unsaved-rest]),
+.k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
+  /* so it begins, also in the server's picture; the script writes both on the element */
+  --k2-unsaved-rest: 0px;
+  --k2-unsaved-more: 0px;
+  --k2-unsaved-ground: transparent;
+  --k2-unsaved-end: max(var(--k2-unsaved-room, 0px), var(--k2-unsaved-rest));
+}
+.k2-ui .k2-scroll:is(:has(> .k2-unsaved), [data-k2-unsaved-rest])::after,
+.k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll::after {
+  content: "";
+  flex: none;
+  box-sizing: content-box;
+  padding-bottom: calc(var(--k2-unsaved-end) + var(--k2-unsaved-under, 0px));
+  margin-block: calc(-1 * var(--k2-unsaved-under, 0px)) calc(-1 * var(--k2-unsaved-end));
+  background: var(--k2-unsaved-ground);
+}
+/* a table that scrolls in itself keeps the room at its own end, as with a SelectionBar, and so do the columns of a
+   split that is all the pane holds (above). The script says so (`data-k2-unsaved-table`): under a search, beside other
+   content and in its phone form the same table scrolls with the page, whose end keeps the room. */
+.k2-ui .k2-pane > .k2-scroll[data-k2-unsaved-table]:has(> .k2-unsaved) > .k2-table-scroll:is([data-virtual], [data-grid]) {
+  padding-bottom: max(var(--k2-unsaved-room), var(--k2-unsaved-rest));
+  scroll-padding-bottom: var(--k2-unsaved-room);
+}
+.k2-ui .k2-scroll > .k2-table-scroll[data-k2-unsaved-rest] {
+  padding-bottom: max(var(--k2-selbar-room, 0px), var(--k2-unsaved-rest));
+}
+.k2-ui .k2-scroll:not([data-k2-unsaved-table]):has(> .k2-unsaved) > .k2-table-scroll {
+  --k2-unsaved-room: 0px;
+}
+.k2-ui .k2-scroll:is([data-split-only], [data-k2-unsaved-table]):has(> .k2-unsaved)::after {
+  content: none;
+}
+/* In a drawing that fills the pane an app's own part scrolls, not the pane: the script finds and marks it
+   (unsaved-room.ts), and its end keeps the room, so the drawing stays where it is. A text field has no `::after`; it
+   gets the room below its own padding. */
+.k2-ui .k2-scroll[data-k2-unsaved-inside]:not([data-k2-unsaved-more]):has(> .k2-unsaved)::after {
+  content: none;
+}
+/* What stands below such a drawing (the list of changes of a `SettingsBar`) would shorten it. It hangs out of the
+   column instead, and at the end it slides over the drawing, which stays, to its place above the bar. The script marks
+   it: a rule for whatever follows the drawing would be tried on everything that follows anything on the page. */
+.k2-ui .k2-scroll[data-k2-unsaved-more] > .k2-canvas[data-fill] {
+  position: sticky;
+  top: 0;
+  flex: 1 0 100%;
+}
+.k2-ui .k2-scroll[data-k2-unsaved-more] > [data-k2-unsaved-below] {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-canvas[data-fill] :is([data-k2-unsaved-end], [data-k2-unsaved-rest]) {
+  --k2-unsaved-own: 0px;
+  --k2-unsaved-rest: 0px;
+  --k2-unsaved-ground: transparent;
+  --k2-unsaved-end: max(calc(var(--k2-unsaved-room, 0px) + var(--k2-unsaved-more, 0px)), var(--k2-unsaved-rest));
+  scroll-padding-bottom: var(--k2-unsaved-room, 0px);
+}
+.k2-ui .k2-canvas[data-fill] :is([data-k2-unsaved-end], [data-k2-unsaved-rest])::after {
+  content: "";
+  display: block;
+  flex: none;
+  box-sizing: content-box;
+  padding-bottom: var(--k2-unsaved-end);
+  margin-bottom: calc(-1 * var(--k2-unsaved-end));
+  background: var(--k2-unsaved-ground);
+}
+.k2-ui .k2-canvas[data-fill] textarea:is([data-k2-unsaved-end], [data-k2-unsaved-rest]) {
+  /* whatever the app gives it, also on the element */
+  padding-bottom: calc(var(--k2-unsaved-own) + var(--k2-unsaved-end)) !important;
+}
+/* a bar of actions and an app's own toolbar in the same column stand above it */
+.k2-ui .k2-scroll:has(> .k2-unsaved) > .k2-actionbar {
+  bottom: calc(var(--k2-unsaved-room) + 16px);
+}
+.k2-ui .k2-scroll:has(> .k2-unsaved) > .k2-floatbar {
+  bottom: calc(var(--k2-unsaved-room) + 22px);
 }
 .k2-ui .k2-scroll > .k2-unsaved {
   position: sticky;
@@ -21211,7 +21318,7 @@
   padding: var(--k2-bars-inset) var(--k2-bars-inset) var(--k2-bars-inset) calc((var(--k2-bars-height) - 28px) / 2);
   font: var(--k2-t-row);
 }
-/* docked in the pane's room, out of the column's flow; centred by layout, which keeps its frame and words on whole
+/* on the pane's bottom, out of the column's flow; centred by layout, which keeps its frame and words on whole
    pixels (a `translate: -50%` of a width with a fraction smears them) */
 .k2-ui .k2-pane > .k2-scroll > .k2-unsaved {
   position: absolute;
@@ -21260,8 +21367,8 @@
 .k2-ui .k2-scroll > .k2-unsaved[data-failed] {
   padding-top: 12px;
 }
-/* the end fade of a column gives way while a floating bar stands at its bottom, the save bar or the bar of what is
-   chosen: the mask covers everything in the column and would wash the bar out. The bar of a list in a column of
+/* the end fade of a column gives way while a floating bar stands at its bottom: the page goes on behind it, and the
+   mask covers everything in the column and would wash the bar out. The bar of a list in a column of
    another pane (below) stands at the bottom of that outer column, so the rule names the paths down to it; never a
    search through everything the column holds, which the browser would repeat with every change in it */
 .k2-ui
@@ -21270,9 +21377,13 @@
   > .k2-scroll:has(
     > .k2-unsaved,
     > .k2-selbar[data-on],
+    > .k2-actionbar,
+    > .k2-floatbar,
     > .k2-pane > .k2-scroll > .k2-selbar[data-on],
     > .k2-split > .k2-pane > .k2-scroll > .k2-selbar[data-on]
-  ) {
+  ),
+/* and in the columns of a split under a save bar, which go on behind it */
+.k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -21298,6 +21409,19 @@
   white-space: normal;
 }
 @media not all and (min-width: 1024px) {
+  .k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
+    --k2-unsaved-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + 12px + env(safe-area-inset-bottom, 0px));
+  }
+  /* the columns of a split stand in the pane's own scroll here */
+  .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved)::after {
+    content: "";
+  }
+  .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
+    scroll-padding-bottom: 0;
+  }
+  .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll::after {
+    content: none;
+  }
   .k2-ui .k2-scroll > .k2-unsaved {
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     margin-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
@@ -21342,13 +21466,14 @@
 }
 /* On the phone a split's list is the page and the page scrolls, not its column: there the bar keeps its place at the
    bottom of the window, in the column's flow, with the room of its own height at the end (the last row stands above
-   it scrolled to the end), and the pane keeps no room of its own. */
+   it scrolled to the end). A pane that a drawing fills scrolls by itself there too, and keeps the bar on its bottom. */
 @media not all and (min-width: 1024px) {
-  .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-unsaved) {
+  .k2-ui .k2-split > .k2-pane:not([data-detail], :has(> .k2-scroll > .k2-canvas[data-fill])):has(> .k2-scroll > .k2-unsaved) {
     position: static;
-    padding-bottom: 0;
+    --k2-unsaved-room: 0px;
+    --k2-unsaved-under: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + env(safe-area-inset-bottom, 0px));
   }
-  .k2-ui .k2-split > .k2-pane:not([data-detail]) > .k2-scroll > .k2-unsaved {
+  .k2-ui .k2-split > .k2-pane:not([data-detail], :has(> .k2-scroll > .k2-canvas[data-fill])) > .k2-scroll > .k2-unsaved {
     position: sticky;
     left: auto;
     right: auto;
@@ -21528,11 +21653,28 @@
    above the bottom of what is in sight: at the column's foot while the list is short, over the rows while it is long,
    and its own height is the room at the end. A split that is all its column holds scrolls per column on a
    wide screen (above): its list scrolls itself and keeps its bar as at the top of the workspace. */
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) {
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(
+    > .k2-scroll > .k2-selbar,
+    > .k2-scroll > .k2-unsaved,
+    > .k2-scroll[data-k2-unsaved-rest]
+  ) {
   flex: 1 0 auto;
   position: static;
+  --k2-unsaved-room: 0px;
 }
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+/* (its bar stood in the flow, so what stays of its room does too: such a pane cuts what hangs out of it) */
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane) > .k2-scroll[data-k2-unsaved-rest]::after {
+  margin-bottom: 0;
+}
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-unsaved) {
+  --k2-unsaved-under: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px);
+}
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(
+    > .k2-scroll > .k2-selbar,
+    > .k2-scroll > .k2-unsaved,
+    > .k2-scroll[data-k2-unsaved-rest]
+  )
+  > .k2-scroll {
   flex: 1 0 auto;
   overflow: visible;
   padding-bottom: 0;
@@ -21543,6 +21685,13 @@
   right: auto;
   align-self: center;
   margin: auto 0 22px;
+}
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane) > .k2-scroll > .k2-unsaved {
+  position: sticky;
+  left: auto;
+  right: auto;
+  align-self: center;
+  margin: auto var(--k2-bars-extra) 22px 0;
 }
 /* Where the list does not scroll by itself, its end can be far outside the window: the bar is fixed to the bottom of
    what is visible, over the list's width (selection-pin.ts). The `:not(#…)` lets this one rule win over every place
@@ -21671,6 +21820,12 @@
   }
   .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
     margin: auto 0 calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane):has(> .k2-scroll > .k2-unsaved) {
+    --k2-unsaved-under: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-unsaved {
+    margin: auto var(--k2-bars-extra) calc(16px + env(safe-area-inset-bottom, 0px)) 0;
   }
 }
 
@@ -23218,11 +23373,10 @@
   .k2-ui .k2-ws-main:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) :is(.k2-ws-main > .k2-split, .k2-pane > .k2-scroll) {
     scroll-padding-bottom: var(--k2-foot-room, 0px);
   }
-  /* An UnsavedBar in the pane of the fixed foot does not dock in the pane's room under the column, which would lift it
-     off the foot: it stands fixed 8 px above the foot, in the middle of the window, and the page's room
-     under its end holds it too. */
+  /* An UnsavedBar in the pane of the fixed foot stands fixed 8 px above the foot, in the middle of the window, and the
+     page's room under its end holds it too. */
   .k2-ui .k2-pane:has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)):has(> .k2-scroll > .k2-unsaved) {
-    padding-bottom: 0;
+    --k2-unsaved-room: 0px;
   }
   .k2-ui .k2-pane:has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) > .k2-scroll > .k2-unsaved {
     position: fixed;
@@ -27233,6 +27387,12 @@
 .k2-ui .k2-ws[data-k2-touch] .k2-scroll > .k2-unsaved {
   bottom: calc(var(--k2-touch-bottom) + 60px);
 }
+.k2-ui .k2-ws[data-k2-touch] .k2-pane:has(> .k2-scroll > .k2-unsaved) {
+  --k2-unsaved-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + var(--k2-touch-bottom) + 60px + 12px);
+}
+.k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll:has(> .k2-unsaved) {
+  scroll-padding-bottom: max(var(--k2-selbar-room), var(--k2-unsaved-room));
+}
 @container k2-pane (max-width: 479px) {
   .k2-ui .k2-ws[data-k2-touch] .k2-selbar {
     --k2-nav-room: 0px;
@@ -27553,8 +27713,8 @@
   }
 }
 .k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll > .k2-table-scroll:is([data-grid], [data-virtual]) {
-  padding-bottom: var(--k2-selbar-room);
-  scroll-padding-bottom: var(--k2-selbar-room);
+  padding-bottom: max(var(--k2-selbar-room), var(--k2-unsaved-room, 0px), var(--k2-unsaved-rest));
+  scroll-padding-bottom: max(var(--k2-selbar-room), var(--k2-unsaved-room, 0px));
 }
 /* A portrait or product mark stays beside the box. Selecting it must not change
    where a person reads the name or hide the picture that identifies it. */

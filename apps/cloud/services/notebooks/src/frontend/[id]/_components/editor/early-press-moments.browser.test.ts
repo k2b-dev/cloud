@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { Browser, BrowserContext, Locator, Page } from "playwright";
+import type { Browser, BrowserContext, JSHandle, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 import { TOGGLE_RICH_MODE_EVENT } from "../detail/events";
 import {
@@ -324,6 +324,45 @@ const IN_SECTION: Record<string, [press: string, before: string, after: string]>
   "the x of a tag in a table": ["table .cm-tag-remove", "| Halle #tor | 1 |", "| Halle | 1 |"],
   "+ Row": [".k2b-ste-addRow", "| Halle #tor | 1 |", "| Halle #tor | 1 |\n| | |"],
 };
+/** Keeps each element of `selector` that a click reaches: first the person's press, then what the program presses for it. */
+const keepClicked = (page: Page, selector: string) =>
+  page.evaluateHandle((selector) => {
+    const clicked: HTMLElement[] = [];
+    window.addEventListener(
+      "click",
+      ({ target }) => {
+        const element = target instanceof Element ? target.closest<HTMLElement>(selector) : null;
+        if (element) clicked.push(element);
+      },
+      true,
+    );
+    return clicked;
+  }, selector);
+
+/** What tells why a press brought a message, read in one go. The early view's own buttons never have an `onclick`. */
+const atMessage = (page: Page, clicked: JSHandle<HTMLElement[]>) =>
+  page.evaluate((clicked) => {
+    const [pressed, ...repeated] = clicked;
+    const state = (element: HTMLElement) => ({
+      inPage: element.isConnected,
+      disabled: element.matches(":disabled"),
+      onclick: element.onclick !== null,
+    });
+    const focus = document.activeElement;
+    return {
+      messages: [...document.querySelectorAll<HTMLElement>("[data-k2b-toast]")].map((toast) => toast.innerText),
+      focus: focus && {
+        tag: focus.tagName,
+        role: focus.getAttribute("role"),
+        name: focus.getAttribute("aria-label") ?? focus.textContent?.slice(0, 80),
+        inTable: focus.closest(".k2b-ste-table") !== null,
+        inEditedCell: focus.closest(".k2b-ste-cell") !== null,
+      },
+      pressedByThePerson: pressed && state(pressed),
+      pressedByTheProgram: repeated.map((element) => ({ sameElement: element === pressed, ...state(element) })),
+    };
+  }, clicked);
+
 for (const moment of ["in the early view", "while the document opens"] as const)
   test(`every change is done in a section that the person folds after it, pressed ${moment}`, async () => {
     const found: string[] = [];
@@ -332,13 +371,21 @@ for (const moment of ["in the early view", "while the document opens"] as const)
       page.setDefaultTimeout(10_000);
       try {
         const { view, open, takeOver } = await openGiven(page, SECTION, moment);
+        const clicked = await keepClicked(page, selector);
         await view.locator(selector).first().click();
+        const pressedAt = performance.now();
         await view.locator('[data-line]:has-text("Teil"), .cm-line:has-text("Teil")').locator(".note-section-arrow").click();
         await takeOver();
         open();
         await writable(page);
+        const writableAt = performance.now();
         await settle(page);
-        if (await page.getByText("Not carried out").count()) found.push(`${name}: a message`);
+        if (await page.getByText("Not carried out").count()) {
+          const seenAt = performance.now();
+          const seen = await atMessage(page, clicked);
+          const ms = { pressToWritable: Math.round(writableAt - pressedAt), writableToMessageSeen: Math.round(seenAt - writableAt) };
+          found.push(`${name}: a message ${JSON.stringify({ ...seen, ms }, null, 2)}`);
+        }
         if (await page.locator('.cm-content input[type="checkbox"]').count()) found.push(`${name}: the section is open`);
         await page.locator('.cm-line:has-text("Teil") .note-section-arrow').click();
         const text = plain(await savedText(page));

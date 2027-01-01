@@ -201,23 +201,24 @@ const listHistory = async (config: {
   perPage: number;
   status?: NotificationDeliveryStatus;
   locale?: string;
-}): Promise<UserNotificationHistoryResponse> => {
+}): Promise<UserNotificationHistoryResponse & { failed: number }> => {
   const page = Math.max(1, config.page);
   const perPage = Math.min(100, Math.max(1, config.perPage));
   const offset = (page - 1) * perPage;
   const status = config.status ?? null;
-  const [countRows, rows] = await Promise.all([
-    sql<{ count: number }[]>`
-      SELECT COUNT(*)::int AS count
+  // One statement, so the counts and the deliveries come from the same moment and never contradict each other.
+  // `failed` counts every failed delivery, whatever state is asked for.
+  const found = await sql<({ range_total: number; range_failed: number } & (HistoryRow | { id: null }))[]>`
+    WITH counts AS (
+      SELECT COUNT(*) FILTER (WHERE ${status}::text IS NULL OR d.status = ${status})::int AS range_total,
+        COUNT(*) FILTER (WHERE d.status = 'failed')::int AS range_failed
       FROM notifications.deliveries d
       JOIN notifications.events e ON e.id = d.event_id
       WHERE e.recipient_user_id = ${config.userId}::uuid
-        AND (${status}::text IS NULL OR d.status = ${status})
-    `,
-    sql<HistoryRow[]>`
+    ), entries AS (
       SELECT d.id, d.event_id, e.definition_id, n.app_id, n.label, n.description, n.presentation, e.title, e.target_href,
              d.channel, d.destination_label, d.required, d.status, d.attempt_count,
-             d.error_code, d.created_at, d.delivered_at
+             d.error_code, d.created_at, d.delivered_at, e.created_at AS event_created_at, d.route_priority
       FROM notifications.deliveries d
       JOIN notifications.events e ON e.id = d.event_id
       JOIN notifications.definitions n ON n.id = e.definition_id
@@ -225,9 +226,13 @@ const listHistory = async (config: {
         AND (${status}::text IS NULL OR d.status = ${status})
       ORDER BY e.created_at DESC, d.required DESC, d.route_priority NULLS FIRST, d.created_at, d.id
       LIMIT ${perPage} OFFSET ${offset}
-    `,
-  ]);
-  const total = Number(countRows[0]?.count ?? 0);
+    )
+    SELECT counts.*, entries.*
+    FROM counts LEFT JOIN entries ON true
+    ORDER BY entries.event_created_at DESC, entries.required DESC, entries.route_priority NULLS FIRST, entries.created_at, entries.id
+  `;
+  const total = found[0]?.range_total ?? 0;
+  const rows = found.flatMap((row) => (row.id === null ? [] : [row]));
   return {
     items: rows.map((row) => {
       const error = publicDeliveryError(row.error_code, row.status);
@@ -252,6 +257,7 @@ const listHistory = async (config: {
       };
     }),
     total,
+    failed: found[0]?.range_failed ?? 0,
     page,
     perPage,
     totalPages: total === 0 ? 0 : Math.ceil(total / perPage),
