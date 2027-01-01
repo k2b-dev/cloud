@@ -482,7 +482,7 @@ export const createDisposableDatabase = async (
   const name = `${prefix}_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}_test`;
   const identifier = quoteTestDatabase(name);
   const source = template ? ` TEMPLATE ${quoteTestDatabase(template)}` : "";
-  const sql = new SQL(admin.toString());
+  const sql = new SQL(admin.toString(), { max: 1 });
   try {
     await sql.unsafe(`CREATE DATABASE ${identifier}${source}`);
   } finally {
@@ -494,7 +494,9 @@ export const createDisposableDatabase = async (
     url: url.toString(),
     name,
     drop: async () => {
-      const drop = new SQL(admin.toString());
+      // DROP DATABASE waits until every connection of the server has answered it. A pool opens all its connections with
+      // its first statement, and one of them that was still signing in held this statement up for good (#6799).
+      const drop = new SQL(admin.toString(), { max: 1 });
       try {
         await drop.unsafe(`DROP DATABASE IF EXISTS ${identifier} WITH (FORCE)`);
       } finally {
