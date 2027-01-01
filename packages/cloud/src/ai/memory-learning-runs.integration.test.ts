@@ -2,7 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { meterSql, type SqlMeter } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
-import { type AiMemoryOwner, memoryOwnerForStoring } from "./agents/chat-memory-owner";
+import { prepareAgents } from "./agents/agents.test-fixture";
+import { addChat } from "./agents/chat-access.test-fixture";
+import { type AiMemoryOwner, chatMemoryOwner, memoryOwnerForStoring } from "./agents/chat-memory-owner";
 import { createPersonalAgent, makeDefaultAgent } from "./agents/personal-agents";
 import { aiMemoryLearningRuns } from "./memory-learning-runs";
 import { createAiShortId } from "./short-id";
@@ -34,6 +36,7 @@ const insertRun = async ({ agentId, userId }: AiMemoryOwner, title: string, at: 
 databaseSuite()("AI memory learning runs, paged (integration)", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
   let meter: SqlMeter | undefined;
+  const agents = prepareAgents();
   beforeAll(async () => {
     database = await useMigratedDatabase("ai_learning_runs");
     meter = await meterSql();
@@ -43,44 +46,99 @@ databaseSuite()("AI memory learning runs, paged (integration)", () => {
     await database?.drop();
   });
 
-  for (const runKind of ["turn", "workflow"] as const)
-    test(`a failed ${runKind} run starts again for its own agent with its one booking, and never for another agent`, async () => {
-      const owner = await insertOwner();
-      const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, created_by_user_id, title)
-        VALUES (${createAiShortId()}, ${owner.userId}::uuid, 'Example') RETURNING id`;
-      const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status)
-        VALUES (${createAiShortId()}, ${chat!.id}::uuid, 'completed') RETURNING id`;
-      const start = (agentId: string, accountedTokens: number) =>
+  /** One finished turn in this chat, and everything that a run of it needs. */
+  const prepareRun = async (chat: string, userId: string, runKind: "turn" | "workflow") => {
+    const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status)
+      VALUES (${createAiShortId()}, ${chat}::uuid, 'completed') RETURNING id`;
+    return {
+      start: (owner: AiMemoryOwner, accountedTokens: number) =>
         aiMemoryLearningRuns.start({
-          agentId,
-          userId: owner.userId,
-          conversationId: chat!.id,
+          ...owner,
+          conversationId: chat,
           turnId: turn!.id,
           runKind,
           ...(runKind === "workflow" ? { evidenceKey: `key-${turn!.id}` } : {}),
           modelId: "test-model",
           accountedTokens,
-        });
-      const fail = (runId: string) => aiMemoryLearningRuns.fail({ runId, durationMs: 1, error: "Example", changes: [] });
-      const runs = () => sql`SELECT * FROM ai.memory_learning_runs WHERE user_id = ${owner.userId}::uuid`.values();
-      const bookings = () => sql`SELECT run_id, tokens FROM ai.memory_learning_bookings WHERE user_id = ${owner.userId}::uuid`.values();
-      const first = await start(owner.agentId, 100);
+        }),
+      fail: (runId: string) => aiMemoryLearningRuns.fail({ runId, durationMs: 1, error: "Example", changes: [] }),
+      /** The process that worked on it ended so long ago. */
+      stuckFor: (runId: string, minutes: number) =>
+        sql`UPDATE ai.memory_learning_runs SET created_at = now() - ${minutes}::int * interval '1 minute' WHERE id = ${runId}::uuid`,
+      runs: () => sql`SELECT * FROM ai.memory_learning_runs WHERE turn_id = ${turn!.id}::uuid`.values(),
+      bookings: () => sql`SELECT run_id, tokens FROM ai.memory_learning_bookings WHERE user_id = ${userId}::uuid`.values(),
+    };
+  };
+  /** The person chooses a new agent as default. Their chats without an agent stand for it from now on. */
+  const chooseAnother = async ({ userId }: AiMemoryOwner): Promise<AiMemoryOwner> => {
+    const agent = await createPersonalAgent({ userId, name: "Helper" });
+    if (!agent.ok) throw new Error(agent.error.message);
+    expect(await makeDefaultAgent({ userId, shortId: agent.data.shortId })).toMatchObject({ ok: true });
+    return { agentId: agent.data.id, userId };
+  };
+
+  for (const runKind of ["turn", "workflow"] as const) {
+    test(`a failed ${runKind} run starts again for its own agent with its one booking, and never for another agent`, async () => {
+      const owner = await insertOwner();
+      const { start, fail, runs, bookings } = await prepareRun(await addChat({ userId: owner.userId }), owner.userId, runKind);
+      const first = await start(owner, 100);
       if (!first) throw new Error("The run did not start");
-      expect(await start(owner.agentId, 200)).toBeNull();
+      expect(await start(owner, 200)).toBeNull();
       await fail(first);
-      expect(await start(owner.agentId, 300)).toBe(first);
+      expect(await start(owner, 300)).toBe(first);
       expect(await bookings()).toEqual([[first, 300]]);
       await fail(first);
-      // The chat has no agent, so it stands for the new default from now on. The run stays with the agent that had it.
-      const second = await createPersonalAgent({ userId: owner.userId, name: "Helper" });
-      if (!second.ok) throw new Error(second.error.message);
-      expect(await makeDefaultAgent({ userId: owner.userId, shortId: second.data.shortId })).toMatchObject({ ok: true });
+      const other = await chooseAnother(owner);
       const before = await runs();
       expect(before).toHaveLength(1);
-      expect(await start(second.data.id, 400)).toBeNull();
+      expect(await start(other, 400)).toBeNull();
       expect(await runs()).toEqual(before);
       expect(await bookings()).toEqual([[first, 300]]);
     });
+
+    test(`a ${runKind} run that is stuck for more than 30 minutes is taken up again for its own agent, and never for another agent`, async () => {
+      const owner = await insertOwner();
+      const { start, stuckFor, runs, bookings } = await prepareRun(await addChat({ userId: owner.userId }), owner.userId, runKind);
+      const first = await start(owner, 100);
+      if (!first) throw new Error("The run did not start");
+      await stuckFor(first, 29);
+      expect(await start(owner, 200)).toBeNull();
+      await stuckFor(first, 31);
+      expect(await start(owner, 300)).toBe(first);
+      expect(await bookings()).toEqual([[first, 300]]);
+      await stuckFor(first, 31);
+      const other = await chooseAnother(owner);
+      const before = await runs();
+      expect(before).toHaveLength(1);
+      expect(await start(other, 400)).toBeNull();
+      expect(await runs()).toEqual(before);
+      expect(await bookings()).toEqual([[first, 300]]);
+    });
+
+    test(`a failed ${runKind} run of one person is never taken over by another person at the same shared agent`, async () => {
+      const [anna, ben] = [await agents.addPerson("Anna"), await agents.addPerson("Ben")];
+      const everybody = { principal: { type: "authenticated" as const }, level: "read" as const };
+      const shared = await agents.addPrivateChats({ grants: [everybody] });
+      const [annas, bens] = [
+        { agentId: shared.id, userId: anna },
+        { agentId: shared.id, userId: ben },
+      ];
+      const chat = await addChat({ agentId: shared.id, privateTo: anna, userId: anna });
+      const { start, fail, runs, bookings } = await prepareRun(chat, anna, runKind);
+      const first = await start(annas, 100);
+      if (!first) throw new Error("The run did not start");
+      await fail(first);
+      // Cloud never does this. It is the only way that the same run could be meant for somebody else.
+      await sql`UPDATE ai.conversations SET private_to = ${ben}::uuid WHERE id = ${chat}::uuid`;
+      expect(await chatMemoryOwner(chat)).toEqual(bens);
+      const before = await runs();
+      expect(before).toHaveLength(1);
+      expect(await start(bens, 200)).toBeNull();
+      expect(await runs()).toEqual(before);
+      expect(await bookings()).toEqual([[first, 100]]);
+      expect(await sql`SELECT 1 FROM ai.memory_learning_bookings WHERE user_id = ${ben}::uuid`).toHaveLength(0);
+    });
+  }
 
   test("by cursor, a new run shifts no page behind: every run comes once, newest first, also two at the same time", async () => {
     const owner = await insertOwner();

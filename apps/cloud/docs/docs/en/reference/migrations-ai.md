@@ -388,7 +388,7 @@ says for which agent a chat counts. Every person keeps all memories, and they st
 | `AiMemory` has the new field `agentId` | Add it where you build such an entry yourself, for example in a test |
 | `createCloudAiMemoryTool()` finds the agent and the person through the chat | Run the tool with `conversationId` in its context. Without it, the tool answers that the chat has no memories |
 | `listCandidates` and `listWorkflowPatterns` in the `deps` of `learnAiMemoriesFromPrivateChats()` | Return `agentId` with each turn and each pattern. At a turn it is `null` while the person has no agent |
-| `decide` in the same `deps` | It now gets only `userId`, `conversationId` and `turnId` of the turn. If you need the language or the number of failed tries, read them from the turn |
+| `decide` in the same `deps` | Its type now names only `userId`, `conversationId` and `turnId` of the turn. Do not rely on anything else |
 | `GET /api/ai/memories` | Each entry has `agent` with `id` and `name`. The list holds what the default agent knows |
 | `GET /api/ai/memory-learning-runs`, `GET` and `PUT /api/ai/prefs` | The answer has `agent`, or `null` while the person has none |
 | `GET /api/ai/prefs/system-prompt` | The preview shows no memories any more |
