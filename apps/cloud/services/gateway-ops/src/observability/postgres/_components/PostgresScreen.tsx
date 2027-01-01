@@ -116,27 +116,31 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             </Show>
           </>
         }
+        above={
+          <>
+            <Show when={props.ignored}>
+              {(text) => (
+                <Notice tone="warn" title={t().ignoredParts}>
+                  {text()}
+                </Notice>
+              )}
+            </Show>
+            <KeyCells cells={props.cells} />
+            <KeyCells cells={props.runtime} />
+            <For each={props.error ? [] : props.warnings}>
+              {(warning) => (
+                <Notice tone={warning.tone} title={warning.title}>
+                  {warning.text}
+                </Notice>
+              )}
+            </For>
+          </>
+        }
       >
-        <Show when={props.ignored}>
-          {(text) => (
-            <Notice tone="warn" title={t().ignoredParts}>
-              {text()}
-            </Notice>
-          )}
-        </Show>
-        <KeyCells cells={props.cells} />
-        <KeyCells cells={props.runtime} />
         <Show
           when={!props.error}
           fallback={<Failed text={t().postgresFailed({ reason: props.error ?? "" })} onRetry={() => void refreshCurrentPath()} />}
         >
-          <For each={props.warnings}>
-            {(warning) => (
-              <Notice tone={warning.tone} title={warning.title}>
-                {warning.text}
-              </Notice>
-            )}
-          </For>
           <Section icon="table" title={t().tables} count={props.tables.length}>
             <Table
               virtual={{ lines: 2 }}
