@@ -8,6 +8,9 @@ import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 import { answerReplyApi, focusedRow, MAIL_V2_PATH, mailV2Suite, row, rowLink, startReply } from "./mail-v2-suite.test-fixture";
 
+// The suite loads its server after an await, so a test that loads a component of its own waits for the compiler here.
+await import("./mail-v2.browser-server");
+
 const suite = mailV2Suite();
 const { open, errorsOf } = suite;
 

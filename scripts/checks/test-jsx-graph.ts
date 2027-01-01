@@ -10,20 +10,24 @@ import { workspaceManifests } from "../workspace";
  * Bun transpiles a static import graph as a whole before it runs any of it, so a static import of JSX fails even when a
  * registration stands above it; only what `import()` and `require()` load after the registration gets the compiler.
  *
- * The check does not follow the order in which code runs. It accepts only what is right at a glance and reports every
- * other load of JSX:
+ * The check reads the source and does not run it, and it knows only these registrations. Everything else counts as not
+ * registered:
  *
- * - The `bunfig.toml` of the folder preloads the registration, and the test is started with it.
- * - A statement at the top of the file registers, directly, through a function of a helper that registers, or by loading
- *   a helper that registers at its own top level. What stands below it is covered.
- * - In a hook or a test, what stands below a registration of the same function is covered, and a registration in a
- *   `beforeAll` or `beforeEach` also covers the hooks and tests below it.
+ * - A preload: the `bunfig.toml` of the folder, when the test is started with it.
+ * - A static import of a module that registers at its top level, with no top-level `await` before that.
+ * - A plain statement at the top of the test file: `registerSsrTestPlugin()` or `await import()` of such a module.
+ * - The same in the callback of a `beforeAll` at the top of the file. It covers later `beforeAll` hooks and tests.
+ * - The same in the callback of a `beforeEach` at the top of the file. It covers tests.
+ * - A call of a helper, awaited when the helper is `async`, that registers in a plain statement of its body with only
+ *   declarations and plain calls above it: no `if`, `try`, loop, `switch` or `return`. It also covers the rest of the
+ *   helper. The same holds for the callback of the hooks above.
  *
- * `mock.module` counts for what stands below it in the same list of statements. `require()` counts like `import()`, and
- * a function that is only defined counts where it stands. A type-only import loads nothing, and neither do strings: a
- * file a test reads as text, bundles with its own `Bun.build` or starts as a process of its own is not loaded by the
- * test. The check looks into functions of tests and their helpers only: an `import()` inside a function of the product,
- * such as a page that a request handler loads, would need the run itself to tell whether a test reaches it.
+ * A function declaration is hoisted, so no statement above it covers it. `mock.module` counts for what stands below it
+ * in the same list of statements. A type-only import loads nothing, and neither do strings: a file a test reads as text,
+ * bundles with its own `Bun.build` or starts as a process of its own is not loaded by the test.
+ *
+ * So a load the source does not show is not found: a path that is not a plain string, such as `new URL()` or a
+ * template, and an `import()` inside a function of the product, such as a page that a request handler loads.
  */
 
 type Module = {
@@ -51,15 +55,27 @@ type Called = { file: string; node: ts.FunctionLikeDeclaration };
 type State = {
   /** The compiler is registered here. */
   registered: boolean;
-  /** An earlier `beforeAll` or `beforeEach` registers it, which covers later hooks and tests only. */
-  hooked: boolean;
+  /** An earlier `beforeAll` registers it, which covers later `beforeAll` hooks and tests. */
+  afterAll: boolean;
+  /** An earlier `beforeEach` registers it, which covers tests. */
+  afterEach: boolean;
   mocked: Set<string>;
 };
 
-/** What loading a module does in a process that has not registered the compiler. */
-type Loaded = { registers: boolean; chain?: string[] };
+/**
+ * Which statements of a list may register: all of them at the top of a file, in a hook or a helper only those with
+ * nothing above that can leave the function early, elsewhere none.
+ */
+type Counts = "all" | "until-branch" | "none";
 
-const testCall = /^(?:test|it)\b|^test[A-Z]\w*\(|^\w*Test\b/;
+/** What loading a module does in a process that has not registered the compiler. */
+type Loaded = {
+  /** It has registered when an `await import()` of it returns. */
+  registers: boolean;
+  /** It has registered before the next static import of its importer runs. */
+  atOnce: boolean;
+  chain?: string[];
+};
 
 const scanners = {
   ts: new Bun.Transpiler({ loader: "ts", trimUnusedImports: true }),
@@ -138,6 +154,8 @@ export const testGraph = (root: string, helper: (file: string) => boolean) => {
 
   /** The source file a specifier loads; `undefined` for what holds no JSX of the repository: npm, Bun, built `dist`. */
   const resolveImport = (from: string, specifier: string): string | undefined => {
+    // A query loads the same file again.
+    specifier = specifier.replace(/\?.*$/, "");
     const dir = dirname(from);
     if (specifier.startsWith(".") || specifier.startsWith("/")) return locate(resolve(dir, specifier));
     if (specifier.startsWith("#")) {
@@ -198,7 +216,7 @@ export const testGraph = (root: string, helper: (file: string) => boolean) => {
     if (ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node)) return specifierOf(node.expression);
     if (!ts.isCallExpression(node)) return undefined;
     const [argument] = node.arguments;
-    const loads = node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText() === "require";
+    const loads = node.expression.kind === ts.SyntaxKind.ImportKeyword || /^(?:import\.meta\.)?require$/.test(node.expression.getText());
     return loads && argument && ts.isStringLiteralLike(argument) ? argument.text : undefined;
   };
 
@@ -329,12 +347,28 @@ export const testGraph = (root: string, helper: (file: string) => boolean) => {
     return specifier === undefined ? undefined : resolveImport(file, specifier);
   };
 
+  /** Whether running the module has a top-level `await`, in itself or in what it imports. */
+  const awaiting = new Map<string, boolean>();
+  const waits = (file: string): boolean => {
+    const before = awaiting.get(file);
+    if (before !== undefined) return before;
+    awaiting.set(file, false);
+    const result = code(file).sourceFile.statements.some(hasAwait) || read(file).static.some(waits);
+    awaiting.set(file, result);
+    return result;
+  };
+  const hasAwait = (node: ts.Node): boolean =>
+    ts.isAwaitExpression(node) ||
+    (ts.isForOfStatement(node) && !!node.awaitModifier) ||
+    (!ts.isFunctionLike(node) && (ts.forEachChild(node, (child) => hasAwait(child) || undefined) ?? false));
+
+  const none: Loaded = { registers: false, atOnce: false };
   const known = new Map<string, Loaded>();
   const pending = new Set<string>();
   const analyze = (entry: string, mocked: Set<string>): Loaded => {
     const before = mocked.size === 0 ? known.get(entry) : undefined;
     if (before) return before;
-    if (pending.has(entry) || !interesting.has(entry)) return { registers: false };
+    if (pending.has(entry) || !interesting.has(entry)) return none;
     pending.add(entry);
     const result = evaluate(entry, mocked);
     pending.delete(entry);
@@ -344,20 +378,20 @@ export const testGraph = (root: string, helper: (file: string) => boolean) => {
 
   const evaluate = (entry: string, mocked: Set<string>): Loaded => {
     // Bun transpiles the whole static graph before any of it runs.
-    for (const [file, chain] of closure(entry, mocked)) if (read(file).jsx) return { registers: false, chain };
+    for (const [file, chain] of closure(entry, mocked)) if (read(file).jsx) return { ...none, chain };
     const { static: imported, acts } = read(entry);
-    let registered = false;
+    let covered = false;
     for (const next of imported) {
       if (mocked.has(next)) continue;
       const result = analyze(next, mocked);
-      if (!registered && result.chain) return { registers: false, chain: [entry, ...result.chain] };
-      registered ||= result.registers;
+      if (!covered && result.chain) return { ...none, chain: [entry, ...result.chain] };
+      covered ||= result.atOnce;
     }
     const helperFile = isHelper(entry) && entry.startsWith(root);
-    if (!acts && !helperFile) return { registers: registered };
+    if (!acts && !helperFile) return { registers: covered, atOnce: covered };
     let found: string[] | undefined;
 
-    /** Whether the statement itself registers, whatever stands around it. */
+    /** Whether a plain statement registers. */
     const registers = (statement: ts.Node, file: string, seen = new Set<ts.Node>()): boolean => {
       const expressions = ts.isExpressionStatement(statement)
         ? [statement.expression]
@@ -367,45 +401,88 @@ export const testGraph = (root: string, helper: (file: string) => boolean) => {
       return expressions.some((expression) => registersBy(expression, file, seen));
     };
     const registersBy = (expression: ts.Expression, file: string, seen: Set<ts.Node>): boolean => {
+      const awaited = ts.isAwaitExpression(expression);
       const call = ts.isAwaitExpression(expression) ? expression.expression : expression;
       if (!ts.isCallExpression(call)) return false;
       const name = call.expression.getText();
       if (name === "registerSsrTestPlugin") return true;
-      const next = literalLoad(file, call);
-      if (next) return !mocked.has(next) && analyze(next, mocked).registers;
-      return ts.isIdentifier(call.expression) && registersWhenCalled(lookup(file, name), seen);
-    };
-    const registersWhenCalled = (called: Called | undefined, seen = new Set<ts.Node>()): boolean => {
-      if (!called?.node.body || seen.has(called.node)) return false;
+      if (call.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        const next = literalLoad(file, call);
+        return awaited && next !== undefined && !mocked.has(next) && analyze(next, mocked).registers;
+      }
+      const called = ts.isIdentifier(call.expression) ? lookup(file, name) : undefined;
+      if (!called?.node.body || called.node.asteriskToken || seen.has(called.node)) return false;
+      if (!awaited && ts.getCombinedModifierFlags(called.node) & ts.ModifierFlags.Async) return false;
       seen.add(called.node);
       const { body } = called.node;
-      return ts.isBlock(body)
-        ? body.statements.some((statement) => registers(statement, called.file, seen))
-        : registersBy(body, called.file, seen);
+      if (!ts.isBlock(body)) return registersBy(body, called.file, seen);
+      return registersInBody(body, called.file, seen);
     };
+    /** Whether a plain statement of a function body registers, with only statements above it that cannot leave it. */
+    const registersInBody = (body: ts.Block, file: string, seen: Set<ts.Node>): boolean => {
+      for (const statement of body.statements) {
+        if (registers(statement, file, seen)) return true;
+        if (!isPlain(statement)) return false;
+      }
+      return false;
+    };
+    /** A declaration or a plain call: no `if`, `try`, loop, `switch` or `return`. */
+    const isPlain = (statement: ts.Statement): boolean =>
+      ts.isExpressionStatement(statement) ||
+      ts.isVariableStatement(statement) ||
+      ts.isFunctionDeclaration(statement) ||
+      ts.isClassDeclaration(statement) ||
+      ts.isTypeAliasDeclaration(statement) ||
+      ts.isInterfaceDeclaration(statement);
 
-    /** Reads a list of statements from top to bottom, and says whether the compiler is registered after it. */
-    const list = (statements: readonly ts.Statement[], state: State): boolean => {
+    /** The names under which the file has `test` and `it` from `bun:test`. */
+    const testNames = new Set<string>();
+    for (const statement of code(entry).sourceFile.statements) {
+      if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+      const named = statement.importClause?.namedBindings;
+      if (statement.moduleSpecifier.text !== "bun:test" || !named || !ts.isNamedImports(named)) continue;
+      for (const element of named.elements)
+        if (/^(?:test|it)$/.test((element.propertyName ?? element.name).getText())) testNames.add(element.name.text);
+    }
+    /** `test(…)`, and with a modifier such as `test.skipIf(x)(…)` or `test.each(rows)(…)`. */
+    const isTest = (callee: ts.Expression): boolean =>
+      ts.isIdentifier(callee)
+        ? testNames.has(callee.text)
+        : (ts.isPropertyAccessExpression(callee) || ts.isCallExpression(callee)) && isTest(callee.expression);
+
+    const callbackOf = (node: ts.Node): ts.ArrowFunction | ts.FunctionExpression | undefined =>
+      ts.isArrowFunction(node) || ts.isFunctionExpression(node) ? node : undefined;
+
+    /** Reads a list of statements from top to bottom. */
+    const list = (statements: readonly ts.Statement[], state: State, counts: Counts, top = false): void => {
       const here = { ...state };
+      let branched = false;
       for (const statement of statements) {
-        if (found) break;
-        const block = ts.isBlock(statement) ? statement : ts.isTryStatement(statement) ? statement.tryBlock : undefined;
+        if (found) return;
+        const call = ts.isExpressionStatement(statement) && ts.isCallExpression(statement.expression) ? statement.expression : undefined;
+        const name = call?.expression.getText();
+        const [argument] = call?.arguments ?? [];
+        const hook = top && (name === "beforeAll" || name === "beforeEach") && argument ? callbackOf(argument) : undefined;
+        if (hook) {
+          body(hook, { ...here, registered: here.registered || here.afterAll }, "until-branch");
+          const covers = ts.isBlock(hook.body) ? registersInBody(hook.body, entry, new Set()) : registersBy(hook.body, entry, new Set());
+          if (covers && name === "beforeAll") here.afterAll = true;
+          if (covers && name === "beforeEach") here.afterEach = true;
+          continue;
+        }
         visit(statement, here);
-        if (registers(statement, entry) || block?.statements.some((inner) => registers(inner, entry))) here.registered = true;
-        const call = ts.isExpressionStatement(statement) ? statement.expression : undefined;
-        if (call && ts.isCallExpression(call) && call.expression.getText() === "mock.module") {
-          const [argument] = call.arguments;
+        if ((counts === "all" || (counts === "until-branch" && !branched)) && registers(statement, entry)) here.registered = true;
+        branched ||= !isPlain(statement);
+        if (name === "mock.module") {
           const replaced = argument && ts.isStringLiteralLike(argument) ? resolveImport(entry, argument.text) : undefined;
           if (replaced) here.mocked = new Set([...here.mocked, replaced]);
         }
-        state.hooked ||= here.hooked;
       }
-      return here.registered;
     };
 
-    const body = (node: ts.FunctionLikeDeclaration, state: State): void => {
+    const body = (node: ts.FunctionLikeDeclaration, state: State, counts: Counts): void => {
       if (!node.body) return;
-      if (ts.isBlock(node.body)) list(node.body.statements, state);
+      if (ts.isBlock(node.body)) list(node.body.statements, state, counts);
       else visit(node.body, state);
     };
 
@@ -413,35 +490,32 @@ export const testGraph = (root: string, helper: (file: string) => boolean) => {
     const visit = (node: ts.Node, state: State): void => {
       if (found) return;
       if (ts.isBlock(node)) {
-        list(node.statements, state);
+        list(node.statements, state, "none");
         return;
       }
       if (ts.isFunctionLike(node)) {
-        if (helperFile) body(node as ts.FunctionLikeDeclaration, { ...state, hooked: false });
+        // A callback is no helper: what it registers covers nothing.
+        const counts = ts.isCallExpression(node.parent) ? "none" : "until-branch";
+        if (helperFile) body(node as ts.FunctionLikeDeclaration, ts.isFunctionDeclaration(node) ? hoisted : state, counts);
         return;
       }
       if (ts.isCallExpression(node) && helperFile) {
         const name = node.expression.getText();
         const hook = name === "beforeAll" || name === "beforeEach";
-        const inHook = hook || testCall.test(name);
-        if (inHook || /^describe\b/.test(name)) {
+        const test = isTest(node.expression);
+        if (hook || test || /^describe\b/.test(name)) {
           visit(node.expression, state);
+          const registered = state.registered || ((hook || test) && state.afterAll) || (test && state.afterEach);
           for (const argument of node.arguments) {
-            const callback = ts.isArrowFunction(argument) || ts.isFunctionExpression(argument);
-            const passed = callback
-              ? { file: entry, node: argument }
-              : ts.isIdentifier(argument)
-                ? lookup(entry, argument.text)
-                : undefined;
-            if (callback) body(argument, { ...state, registered: state.registered || (inHook && state.hooked) });
+            const callback = callbackOf(argument);
+            if (callback) body(callback, { ...state, registered }, "none");
             else visit(argument, state);
-            if (hook && registersWhenCalled(passed)) state.hooked = true;
           }
           return;
         }
       }
-      const next = literalLoad(entry, node);
-      if (next && !state.registered && !state.mocked.has(next)) {
+      const next = state.registered ? undefined : literalLoad(entry, node);
+      if (next && !state.mocked.has(next)) {
         const result = analyze(next, state.mocked);
         if (result.chain) {
           found = [entry, ...result.chain];
@@ -451,8 +525,15 @@ export const testGraph = (root: string, helper: (file: string) => boolean) => {
       ts.forEachChild(node, (child) => visit(child, state));
     };
 
-    const after = list(code(entry).sourceFile.statements, { registered, hooked: false, mocked });
-    return { registers: after, chain: found };
+    const { statements } = code(entry).sourceFile;
+    // What holds for a hoisted function: only what the static imports have done.
+    const hoisted: State = { registered: covered, afterAll: false, afterEach: false, mocked };
+    list(statements, hoisted, "all", true);
+    const sync = !read(entry).static.some(waits);
+    const first = statements.findIndex(hasAwait);
+    const atOnce =
+      covered || (sync && statements.slice(0, first < 0 ? statements.length : first).some((statement) => registers(statement, entry)));
+    return { registers: covered || statements.some((statement) => registers(statement, entry)), atOnce, chain: found };
   };
 
   /** Each test file with the imports that bring it to JSX before the compiler is registered. */

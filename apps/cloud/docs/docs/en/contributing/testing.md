@@ -583,26 +583,35 @@ through another file, and shows the chain of imports. Such a test stops with
 all static imports before it runs any of them, so register first and load the
 module with `await import`.
 
-The rule does not follow the order in which your test runs. It accepts these
-forms and reports every other one:
+The rule reads the source and does not run it. It knows only these
+registrations, and everything else counts as not registered:
 
-- The `bunfig.toml` of the folder preloads the registration. A script with
-  `--cwd` does not use it, and an integration runner of the folder gets it only
-  when it names the preload itself.
-- A statement at the top of the file registers, directly, through a function of a
-  helper, or by loading a helper that registers at its own top level. A helper is
-  a test fixture, a harness or a file in a `test` folder. The registration covers
-  what stands below it.
-- In a hook or a test, a registration covers what stands below it in the same
-  function. One in `beforeAll` or `beforeEach` also covers the hooks and tests
-  below it.
+- A preload: the `bunfig.toml` of the folder. A script with `--cwd` does not use
+  it, and an integration runner of the folder gets it only when it names the
+  preload itself.
+- A static import of a module that registers at its top level, with no top-level
+  `await` before that.
+- A plain statement at the top of your test file: `registerSsrTestPlugin()` or
+  `await import` of such a module.
+- The same in the callback of a `beforeAll` at the top of the file. It covers
+  later `beforeAll` hooks and tests.
+- The same in the callback of a `beforeEach` at the top of the file. It covers
+  tests, never a `beforeAll`.
+- A call of a helper that registers, awaited when the helper is `async`. The
+  registration is a plain statement directly in the body of the helper, with only
+  declarations and plain calls above it: no `if`, `try`, loop, `switch` or
+  `return`. The same holds for the hook callbacks above. A helper is a test
+  fixture, a harness or a file in a `test` folder.
 
-`require()` counts like `await import`, and a function that loads a module counts
-where it stands, not where you call it. `mock.module` counts for what stands
-below it at the same level. A test that needs only a calculation imports it from
-a file without JSX. The rule does not look into functions of the product: when a
-test takes the product to a page that it loads on demand, register the compiler
-yourself.
+A registration covers what stands below it. One inside a test, an `if` or a
+`try`, or in a `beforeAll` of a `describe`, covers no other place. A function
+declaration is hoisted, so no statement above it covers it.
+
+Because the rule reads the source, it does not find a load that the source does
+not show: a path that is not a plain string, such as `new URL()`, a template or
+`resolve()`, and an `import()` inside a function of the product, such as a page
+that a request handler loads. Register the compiler yourself there. A test that
+needs only a calculation imports it from a file without JSX.
 
 ## Run integration tests
 
