@@ -25,13 +25,15 @@ const respond = async (route: Route) => {
   if (answer === "lost") return route.abort();
   await route.fulfill(answer);
 };
-const conflict = (current: unknown): Answer => ({
+/** `provider` runs the model that `current` is or belongs to. */
+const conflict = (current: unknown, provider?: unknown): Answer => ({
   status: 409,
   json: {
     code: "conflict",
     current,
     changedBy: { id: "22222222-2222-4222-8222-222222222222", name: "Mara Beispiel" },
     changedAt: "2026-10-27T17:42:00.000Z",
+    provider,
   },
 });
 const refusal = (message: string, status = 400, code = "invalid_configuration"): Answer => ({ status, json: { code, message } });
@@ -178,13 +180,16 @@ for (const [size, lang] of [
 
     // someone else saved first: the choice comes into sight, and going on keeps what was typed
     const model = catalog.models[0]!;
-    answer = conflict({
-      ...model,
-      revision: 4,
-      description: "Von Mara",
-      variants: catalog.variants.filter((entry) => entry.modelId === model.id),
-      access: { revision: 1, entries: [] },
-    });
+    answer = conflict(
+      {
+        ...model,
+        revision: 4,
+        description: "Von Mara",
+        variants: catalog.variants.filter((entry) => entry.modelId === model.id),
+        access: { revision: 1, entries: [] },
+      },
+      catalog.providers[0],
+    );
     for (const _ of ["first", "again"]) {
       if (await save().isEnabled()) {
         await toEnd();
@@ -452,16 +457,19 @@ for (const [size, lang] of [
     await save().click();
     await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
     expect(sent.at(-1)).toEqual({ revision: 4, apiKey: "demo-key" });
-    // an address both changed is shown by the choice, so merging goes on
+    // an address both changed waits as well, with the one the person typed in its field
     const own = detail().getByRole("textbox", { name: t.baseUrl });
     await page.route("**/api/admin/core/ai/providers/cortecs", respond);
     await own.fill(mine);
     answer = conflict({ ...provider, revision: 5, baseUrl: third });
     await save().click();
     const merge = page.getByRole("button", { name: t.conflictMerge, exact: true });
-    await merge.waitFor();
-    answer = internal;
     await merge.click();
+    await seen(page.getByRole("alert").getByText(t.checkProvider, { exact: true }), save());
+    expect(await own.inputValue()).toBe(mine);
+    expect(sent).toHaveLength(3);
+    answer = internal;
+    await save().click();
     await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
     expect(sent.at(-1)).toMatchObject({ revision: 5, baseUrl: mine });
 

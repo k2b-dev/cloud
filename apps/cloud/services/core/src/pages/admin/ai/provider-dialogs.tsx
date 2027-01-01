@@ -67,12 +67,20 @@ const testLine = (t: AiAreaMessages, result: TestResult | null, busy: boolean): 
 /** The server's check names the field it refuses first ("baseUrl: Invalid URL"). */
 export const aboutAddress = (message: string) => message.startsWith("baseUrl:");
 /**
- * Whether a newer revision is no longer the provider the person saw; asked before a typed key or header follows to it.
+ * Whether a newer revision is no longer the provider the person saw. Then no change follows to it until the person has
+ * seen the one that is stored now and saves again.
  * The address and the type can change, the type only through the API and `cld admin ai providers update`. Another
  * creation time means that someone deleted the provider and created it again under the same ID.
  */
 export const providerMoved = (before: AiProvider, now: AiProvider): boolean =>
   now.baseUrl !== before.baseUrl || now.type !== before.type || now.createdAt !== before.createdAt;
+const boundaryName = (t: AiAreaMessages, boundary: Boundary) =>
+  boundary === "private" ? t.private : boundary === "restricted" ? t.boundaryRestricted : t.hosted;
+/** What a person checks before a change goes to another provider. The address ends the sentence, so nothing looks like a part of it. */
+export const storedProvider = (t: AiAreaMessages, now: AiProvider) =>
+  t.storedProvider({
+    p: [now.label, aiProviderTypeLabel(t, now.type), boundaryName(t, now.dataBoundary), now.baseUrl || t.providerDefaultUrl].join(" · "),
+  });
 
 /** The picture and the effect of each data boundary; what a boundary does today is decided in `packages/cloud/src/ai/settings.ts`. */
 const boundaryCard = (t: AiAreaMessages, boundary: Boundary) => {

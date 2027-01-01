@@ -326,14 +326,19 @@ header twice, also in another spelling. Reads expose names only.
 
 Updates require the current row's `revision`. A stale revision returns HTTP
 409 with `code: "conflict"`, the full current object, `changedBy` and
-`changedAt`. Read that object before deciding what to save again. Take the
+`changedAt`. For a model or a variant, the answer also has `provider`, the one
+that runs it now. Read both before deciding what to save again. Take the
 revision from the last answer and never calculate it: a provider, model or
 variant gets a new number with each save, and the numbers have gaps. No number is
 used twice, so a change made for a provider that was deleted and created again
 under the same ID also returns 409 and stores nothing. In the
 administration editor, changes to different fields merge automatically.
 Choose between the displayed values for fields both people changed; **Your
-value** is the default. Budget rules merge against the rule originally read,
+value** is the default. If such a conflict finds that the provider has
+another address or type now, or was created again, the editor shows the provider
+that is stored now and keeps your changes. It sends them only when you save
+again. A refused deletion also shows what is stored now and waits until you press
+the button again. Budget rules merge against the rule originally read,
 while preserving other rules added in the meantime.
 
 Inspect `/api/admin/core/ai/models/:id/usage` before deleting a model. Delete

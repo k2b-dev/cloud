@@ -50,21 +50,38 @@ export class AiConfigError extends Error {
   }
 }
 /**
+ * Someone else changed a model or a variant first. `provider` is the one that runs it now: it may be another one than the
+ * person saw, and only its address says so.
+ */
+export class AiModelConflict extends ConfigConflict {
+  constructor(
+    current: unknown,
+    changedBy: { id: string; name: string } | null,
+    changedAt: string,
+    readonly provider: AiProvider,
+  ) {
+    super(current, changedBy, changedAt);
+  }
+}
+/**
  * Every provider, model and variant takes each of its revisions from `ai.catalog_revision`, so no two of them ever had the
  * same one. One that was deleted and created again under the same ID therefore refuses what was typed for the former one.
+ * `modelId` names the model that `current` is or belongs to.
  */
 export const assertAiRevision = async (
   current: { revision: number; updatedBy: string | null; updatedAt: string },
   revision: number,
   db = sql,
-) => {
+  modelId?: string,
+): Promise<void> => {
   if (current.revision === revision) return;
   const [who] = current.updatedBy
     ? await db<
         { id: string; name: string }[]
       >`SELECT id, COALESCE(NULLIF(display_name,''),uid) AS name FROM auth.users WHERE id=${current.updatedBy}::uuid`
     : [];
-  throw new ConfigConflict(current, who ?? null, current.updatedAt);
+  if (modelId === undefined) throw new ConfigConflict(current, who ?? null, current.updatedAt);
+  throw new AiModelConflict(current, who ?? null, current.updatedAt, await aiModelCatalog.providerOfModel(modelId, db));
 };
 const readRows = async (table: Table, id?: string, db = sql, lock = false) => {
   const key = table === "model_assignments" ? "slot" : "id";
@@ -232,6 +249,9 @@ export const aiModelCatalog = {
   async model(id: string, db = sql, lock = false): Promise<AiModel> {
     return AiModelSchema.parse(requireRow((await rows("models", id, db, lock))[0]));
   },
+  async providerOfModel(modelId: string, db = sql): Promise<AiProvider> {
+    return this.provider((await this.model(modelId, db)).providerId, db);
+  },
   /** Every model with whether its provider makes no data-protection commitment, for model access. */
   async accessModels(db = sql) {
     const restricted = new Set((await this.providers(db)).filter((p) => p.dataBoundary === "restricted").map((p) => p.id));
@@ -355,7 +375,7 @@ export const aiModelCatalog = {
     return sql.begin(async (db) => {
       await lockAiModelCatalog(db);
       const current = await this.modelDetail(id, db);
-      await assertAiRevision(current, revision, db);
+      await assertAiRevision(current, revision, db, id);
       const data = sanitizeModel(AiModelInputSchema.parse({ ...AiModelInputSchema.strip().parse(current), ...patch, id }));
       const provider = await this.provider(current.providerId, db);
       validateAiCatalogModel(data, provider);
@@ -379,7 +399,7 @@ export const aiModelCatalog = {
         } catch (error) {
           if (error instanceof AiModelAccessConflict) {
             const detail = await this.modelDetail(id, db);
-            throw new ConfigConflict(detail, null, detail.updatedAt);
+            throw new AiModelConflict(detail, null, detail.updatedAt, provider);
           }
           if (error instanceof AiModelAccessInvalid) throw new AiConfigError("access_invalid", error.message);
           throw error;
@@ -409,7 +429,7 @@ export const aiModelCatalog = {
     return sql.begin(async (db) => {
       await lockAiModelCatalog(db);
       const current = await this.variant(id, db, true);
-      await assertAiRevision(current, revision, db);
+      await assertAiRevision(current, revision, db, current.modelId);
       const data = AiVariantInputSchema.parse({ ...AiVariantInputSchema.strip().parse(current), ...patch, slug: current.slug });
       const model = await this.model(current.modelId, db);
       validateAiCatalogModel(

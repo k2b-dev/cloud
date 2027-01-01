@@ -106,6 +106,10 @@ databaseSuite()("a provider that was deleted and created again under the same ID
           code: "conflict",
           current: of === "provider" ? { baseUrl: stored, revision: now.provider.revision } : { revision: now[of].revision },
           changedBy: { name: "Ada Admin" },
+          // a model and a variant do not say where they run, so the answer names the provider that runs them now
+          ...(of === "provider"
+            ? {}
+            : { provider: { id, baseUrl: stored, revision: now.provider.revision, createdAt: now.provider.createdAt } }),
         });
         expect((await send(method, path, { revision: now[of].revision, ...body })).status).toBe(200);
       } finally {
@@ -157,6 +161,18 @@ databaseSuite()("a provider that was deleted and created again under the same ID
       expect(await getAiCredential(id)).toBe("typed-key");
     } finally {
       await rm(folder, { recursive: true, force: true });
+      await remove();
+    }
+  });
+
+  test("a change of the access of a model that met another one names the provider as well", async () => {
+    const { model } = await create(former);
+    try {
+      const access = { expectedRevision: 999, entries: [] };
+      const response = await send("PATCH", "/models/chat", { revision: model.revision, access });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ current: { revision: model.revision }, provider: { id, baseUrl: former } });
+    } finally {
       await remove();
     }
   });
