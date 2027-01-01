@@ -1,6 +1,7 @@
 /** Builds the actual Notebook editor composition from source with fictional data. */
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { iconFontFile, iconSheet } from "../../../../../../../../../packages/ui/test/icon-font";
 import { createBrowserTableServer } from "../../../../../../../../../scripts/fixtures/notebooks-text-editor-browser";
 
 const buildHarness = async () => {
@@ -58,9 +59,6 @@ export const startNotebookEditorFixture = async (port = 0) => {
   const tableServer = createBrowserTableServer();
   const fonts = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
   const fontCss = await Bun.file(resolve(fonts, "onest.css")).text();
-  const iconCss = await Bun.file(resolve(fonts, "tabler.css")).text();
-  const iconFile = /tabler-icons-[\w-]+\.woff2/.exec(iconCss)?.[0];
-  if (!iconFile) throw new Error("Missing UI icon font asset");
   const scripts = await buildHarness();
   const css =
     (await buildCss(resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"))) +
@@ -74,8 +72,8 @@ export const startNotebookEditorFixture = async (port = 0) => {
     fetch(request) {
       const path = new URL(request.url).pathname;
       if (path === "/onest.css") return new Response(fontCss, { headers: { "content-type": "text/css" } });
-      if (path === "/tabler.css") return new Response(iconCss, { headers: { "content-type": "text/css" } });
-      if (path === `/${iconFile}`) return new Response(Bun.file(resolve(fonts, iconFile)));
+      if (path === "/tabler.css") return new Response(iconSheet(), { headers: { "content-type": "text/css" } });
+      if (path.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(path)));
       if (path.startsWith("/fonts/") && basename(path) === path.slice("/fonts/".length))
         return new Response(Bun.file(resolve(fonts, "fonts", basename(path))));
       if (path === "/fixture-table-action" && request.method === "POST") return tableServer.handle(request);
