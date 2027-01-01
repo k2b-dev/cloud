@@ -156,7 +156,7 @@ describe("The service accounts of a base", () => {
   };
 
   accountTest(
-    "only somebody who manages the base sees and changes its accounts, and each account has its own level",
+    "only a person who manages the base sees and changes its accounts, and each account has its own level",
     async () => {
       const [anna, editor, stranger] = [await signedIn("Anna"), await signedIn("Ben"), await signedIn("Cem")];
       const base = await filledBase(anna);

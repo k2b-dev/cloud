@@ -93,7 +93,8 @@ On the command line, use
 [`cld service-accounts`](/en/docs/identity/resource-api-keys) with the type
 `grids.base` and the ID of the base. With your personal API key you can list and change
 the accounts and create one without a key (`add --no-key`). To create an API key or
-delete an account, sign in yourself.
+delete an account, sign in yourself. A sign-in with scopes never gets more than they
+allow.
 
 ## Work with tables and records
 

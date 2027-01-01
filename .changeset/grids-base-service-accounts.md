@@ -3,7 +3,7 @@
 "@k2b/cloud-product": minor
 ---
 
-A Grids base can have service accounts of its own. People who manage the base create them in its settings under **Access → Service accounts**, each with a name, a picture, and a level, and usually with an API key. The Code of the base stands in the same list. An account works on when the person who created it leaves. It can read or change other bases that somebody shares with it, and it manages only its own base. On the command line, use `cld service-accounts` with `grids.base <base-id>`; `add --no-key` creates an account without a key. A personal API key of somebody with Manage can do that too, and can list and change the accounts, but it cannot create a key or delete an account.
+A Grids base can have service accounts of its own. A person who manages the base creates them in its settings under **Access → Service accounts**, each with a name, a picture, and a level, and usually with an API key. The Code of the base stands in the same list. An account works on when the person who created it leaves. It can read or change other bases that somebody shares with it, and it manages only its own base. On the command line, use `cld service-accounts` with `grids.base <base-id>`; `add --no-key` creates an account without a key. A personal API key of a person with Manage can do that too, and can list and change the accounts, but it cannot create a key or delete an account.
 
 - **Deleting a base:** While the base is in the trash, its accounts do not reach it. They work again after a restore. When the base is deleted permanently, they end with their API keys, and the question before it says so.
 - **Templates and imports:** They bring no account of another base. Code from a template gets a new account at the new base.
