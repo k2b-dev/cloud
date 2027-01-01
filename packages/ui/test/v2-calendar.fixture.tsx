@@ -1,6 +1,6 @@
-import { createSignal } from "solid-js";
+import { createSignal, onMount, Show } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, Calendar, type CalendarEvent } from "../src/v2";
+import { Button, Calendar, type CalendarEvent, SegmentedControl, Select } from "../src/v2";
 
 const events: CalendarEvent[] = [
   { id: "all", start: "2026-12-17", title: "Werkstatt", icon: "tools", tone: "amber" },
@@ -21,6 +21,9 @@ export const Fixture = () => {
   const [snapshot, setSnapshot] = createSignal(events);
   const [picked, setPicked] = createSignal("");
   const [selected, setSelected] = createSignal<string>();
+  // a test swaps the action for controls that are no buttons
+  const [choices, setChoices] = createSignal(false);
+  onMount(() => window.addEventListener("k2-choices", () => setChoices(true)));
   return (
     <LocaleProvider locale="de">
       <Calendar
@@ -48,9 +51,26 @@ export const Fixture = () => {
           )
         }
         toolbar={
-          <Button icon="truck" onClick={() => setPicked("list")}>
-            Neuer Termin
-          </Button>
+          <Show
+            when={choices()}
+            fallback={
+              <Button icon="truck" onClick={() => setPicked("list")}>
+                Neuer Termin
+              </Button>
+            }
+          >
+            <Select label="Kalender" options={[{ value: "all", label: "Alle Kalender" }]} value="all" onChange={() => {}} />
+            <SegmentedControl
+              label="Art"
+              options={[
+                { value: "all", label: "Alle" },
+                { value: "deliveries", label: "Lieferungen" },
+                { value: "dates", label: "Termine" },
+              ]}
+              value="all"
+              onChange={() => {}}
+            />
+          </Show>
         }
       />
       <output>{picked()}</output>

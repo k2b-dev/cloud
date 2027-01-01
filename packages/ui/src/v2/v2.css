@@ -8798,11 +8798,11 @@
   width: 100%;
   flex: 1 0 auto;
 }
-.k2-ui .k2-calendar-tools,
-.k2-ui .k2-calendar-actions {
+.k2-ui .k2-calendar-tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
 }
 .k2-ui .k2-calendar-top {
@@ -8820,19 +8820,29 @@
   font-weight: 600;
   margin-inline: 4px;
 }
+/* The toolbar's controls stand in the row themselves, at its end: each keeps its own width and takes the next line
+   when it does not fit. Today, the row's one child button with words, pushes them there. */
+.k2-ui .k2-calendar-tools > .k2-btn:not([data-icon-only]) {
+  margin-inline-end: auto;
+}
 .k2-ui .k2-calendar-actions {
-  /* the room the row has left; on the row as long as its widest button's words fit */
-  flex: 1 1 0;
-  justify-content: flex-end;
-  min-width: min-content;
+  display: contents;
+}
+/* above `.k2-input[data-select]`, which fills its line */
+.k2-ui .k2-calendar-tools .k2-calendar-actions > :not(.k2-btn, [popover]) {
+  flex: 0 1 auto;
+  width: fit-content;
+  max-width: 100%;
 }
 /* A button with words is drawn from the end, its words first: without room for both, the symbol wraps below the
    button's one line, which cuts it off, and the words stay. */
 .k2-ui .k2-calendar-actions > .k2-btn:not([data-icon-only]) {
-  flex: 0 1 auto;
+  /* on the row as long as its words fit, and as wide as the symbol needs where there is room */
+  flex: 1 1 0;
   flex-flow: row-reverse wrap;
   align-content: flex-start;
   min-width: min-content;
+  max-width: max-content;
   overflow: hidden;
   line-height: calc(var(--k2-h-control) - 2px);
 }
@@ -9013,6 +9023,15 @@
 .k2-ui .k2-calendar-agenda {
   display: none;
 }
+/* An entry of the list is as high as a finger: its line stands in the middle, the symbol still beside the first line of
+   a title with two. The title starts at no width, so it never wraps under the symbol. */
+.k2-ui .k2-calendar-agenda .k2-calendar-event {
+  flex-wrap: wrap;
+  align-content: center;
+}
+.k2-ui .k2-calendar-agenda .k2-calendar-title {
+  flex: 1 1 0;
+}
 .k2-ui .k2-calendar-agenda section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -9049,14 +9068,17 @@
 
 @container k2-calendar (width < 480px) {
   .k2-ui .k2-calendar-tools {
-    gap: 0;
     padding-inline: 8px;
+  }
+  /* the month's own controls stand without gaps; the toolbar's keep theirs */
+  .k2-ui .k2-calendar-tools > .k2-btn[data-icon-only] {
+    margin-inline-end: -4px;
   }
   .k2-ui .k2-calendar-tools > .k2-btn[data-icon-only] {
     width: 28px;
   }
   .k2-ui .k2-calendar-month {
-    margin-inline: 2px;
+    margin-inline: 2px -2px;
   }
   .k2-ui .k2-calendar-tools .k2-btn:not([data-icon-only]) {
     padding-inline: 8px;
@@ -9068,7 +9090,7 @@
     padding-inline: 4px;
   }
   .k2-ui .k2-calendar-month {
-    margin-inline: 0;
+    margin-inline: 0 -4px;
   }
   .k2-ui .k2-calendar-tools .k2-btn:not([data-icon-only]) {
     padding-inline: 6px;

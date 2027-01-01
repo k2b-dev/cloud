@@ -303,3 +303,62 @@ test("month, arrows, today and an action of twelve letters share one row on narr
   );
   // many window sizes in a row: WebKit on a busy machine needs more than the default five seconds
 }, 30_000);
+
+test("a line of an entry stands in the middle of its finger-high box in the list", async () => {
+  await withPage(
+    async (page) => {
+      await settled(page);
+      const gaps = await page.locator(".k2-calendar-agenda [data-event]").evaluateAll((entries) =>
+        entries
+          .filter((entry) => entry.getAttribute("data-event") !== "delivery")
+          .map((entry) => {
+            const box = entry.getBoundingClientRect();
+            const title = entry.querySelector(".k2-calendar-title")!.getBoundingClientRect();
+            // the title reaches 2 px below its line for the underline
+            return Math.abs(title.top - box.top - (box.bottom - title.bottom + 2));
+          }),
+      );
+      expect(gaps.length).toBeGreaterThan(5);
+      expect(Math.max(...gaps)).toBeLessThanOrEqual(1.5);
+    },
+    390,
+    true,
+  );
+});
+
+test("controls that are no buttons keep their width and take the next line when they do not fit", async () => {
+  await withPage(async (page) => {
+    await page.evaluate(() => window.dispatchEvent(new Event("k2-choices")));
+    const controls = page.locator(".k2-calendar-actions > *:not([popover])");
+    await controls.nth(1).waitFor();
+    const measure = async (width: number) => {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      return page.locator(".k2-calendar-tools").evaluate((tools) => {
+        const month = tools.querySelector(".k2-calendar-month")!.getBoundingClientRect();
+        const end = tools.getBoundingClientRect().right - parseFloat(getComputedStyle(tools).paddingRight);
+        // a Select keeps its native field beside it, one pixel wide and out of the flow
+        const boxes = [...tools.querySelectorAll(".k2-calendar-actions > *:not([popover])")]
+          .map((el) => el.getBoundingClientRect())
+          .filter((box) => box.width > 1);
+        return {
+          widths: boxes.map((box) => Math.round(box.width)),
+          below: boxes.map((box) => box.top > month.bottom),
+          atEnd: Math.round(end - boxes.at(-1)!.right),
+          cut: [...tools.querySelectorAll(".k2-seg-label")].filter((label) => label.scrollWidth > label.clientWidth).length,
+        };
+      });
+    };
+    const wide = await measure(1440);
+    expect(wide.widths[0]).toBeLessThan(300);
+    expect(wide).toMatchObject({ below: [false, false], atEnd: 0, cut: 0 });
+    // below 1024 px the text is larger, so the widths to keep are those of a roomy line there
+    const roomy = await measure(700);
+    for (const width of [390, 360]) {
+      const narrow = await measure(width);
+      expect(narrow).toMatchObject({ widths: roomy.widths, atEnd: 0, cut: 0 });
+      // the control that no longer fits beside "Today" stands on the next line, as wide as before
+      expect(narrow.below.at(-1)).toBe(true);
+    }
+  });
+});
