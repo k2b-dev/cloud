@@ -26,6 +26,7 @@ import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { cellRenders, holdsCell } from "../internal/cell-input-watch";
 import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
+import { wireSegmentedGlide } from "../internal/segmented-glide";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -327,7 +328,14 @@ export type ToolsProps = {
  * column's head.
  */
 export const Tools = (props: ToolsProps) => (
-  <span class="k2-tools" data-k2-part="Tools" role="group" aria-label={props.label}>
+  <span
+    // a named choice of views in a head is drawn as a segmented control (v2.css)
+    ref={(element) => wireSegmentedGlide(element, () => element.matches(".k2-bar-end > .k2-tools[aria-label]"))}
+    class="k2-tools"
+    data-k2-part="Tools"
+    role="group"
+    aria-label={props.label}
+  >
     {props.children}
   </span>
 );

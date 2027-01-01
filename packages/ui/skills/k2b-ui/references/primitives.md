@@ -2229,8 +2229,10 @@ For mutation outcomes follow [Changes](data.md#changes).
   track, the chosen one raised in white, the only control with a shadow
   (a format, a unit): `options: { value, label, icon? }[]`,
   `value`, `onChange`, `name`, `label`, `disabled`. A value, never a way
-  between views (`Tabs`). One Tab stop, arrows move and choose; nothing
-  moves. Words too long for their place end with "…" and a tip. As wide as
+  between views (`Tabs`). One Tab stop, arrows move and choose; no value
+  moves, and the white field glides to the new one (180 ms; at once with
+  reduced motion; nothing moves unless a person chooses). A control an app
+  draws itself from `--k2-seg-*` takes `ref={segmentedGlide}` from `@k2b/ui`. Words too long for their place end with "…" and a tip. As wide as
   its values; a `Field` names it.
   With `href` on every option each value is a link to its own address,
   the chosen one current (no script; reload keeps it); `wide` fills the
