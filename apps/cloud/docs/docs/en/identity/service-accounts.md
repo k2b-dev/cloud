@@ -507,7 +507,8 @@ covers:
   their own, and the events that concern them
 - comments on notes
 - claimed tasks in Spaces
-- a repeated request in Pulse that saves or deletes an alert rule
+- a request in Pulse that saves or deletes an alert rule, repeated with the same
+  idempotency key within 24 hours
 - a running SQL query in Pulse, which any of them can cancel
 
 The history still names who acted: the person or the key. An account with rights

@@ -21,7 +21,8 @@ import {
   resolveDisplayNames,
   updateAccess,
 } from "@k2b/cloud/server";
-import { serviceAccounts, get as settingsGet, toPgUuidArray } from "@k2b/cloud/services";
+import { get as settingsGet, toPgUuidArray } from "@k2b/cloud/services";
+import { type ServiceAccountFactsRow, serviceAccountFacts, serviceAccountFactsSql } from "@k2b/cloud/services/service-accounts";
 import { BaseAppearanceSchema, BaseTimezoneSchema } from "../base-settings";
 import type { PulseBase } from "../contracts";
 import { withShortId } from "../lib/short-id";
@@ -167,10 +168,14 @@ const mapAccessRow = (row: AccessRow): AccessEntry => ({
   ...(row.at_rest ? { atRest: true as const } : {}),
 });
 
-const accessRowsOf = (baseId: string, db: typeof sql = sql) => db<AccessRow[]>`
-  SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at, ${accessAtRest()} AS at_rest
+/** Who owns the account of an entry, which decides whether the entry keeps the base manageable. Empty for every other entry. */
+type OwnerColumns = ServiceAccountFactsRow | { [Column in keyof ServiceAccountFactsRow]: null };
+const accessRowsOf = (baseId: string, db: typeof sql = sql) => db<(AccessRow & OwnerColumns)[]>`
+  SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at, ${accessAtRest()} AS at_rest,
+    ${serviceAccountFactsSql()}
   FROM pulse.base_access ba
   JOIN auth.access a ON a.id = ba.access_id
+  LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
   WHERE ba.base_id = ${baseId}::uuid
   ORDER BY a.created_at, a.id
 `;
@@ -421,14 +426,6 @@ export const grantBaseAccess = async (params: {
   return entry ? ok(entry) : fail(err.internal("Failed to resolve access entry"));
 };
 
-/** Whether an account keeps the base manageable depends on who owns it. Only entries with "Manage" can. */
-const withAccountFacts = async (entry: AccessEntry, tx: typeof sql): Promise<AccessEntry & ManagerCandidate> => {
-  if (entry.principal.type !== "service_account" || entry.permission !== "admin") return entry;
-  const account = await serviceAccounts.get({ id: entry.principal.serviceAccountId }, tx);
-  if (!account?.owner || account.managedBy === undefined) return entry;
-  return { ...entry, serviceAccountFacts: { owner: account.owner, managedBy: account.managedBy } };
-};
-
 /**
  * Change or remove one base grant under the base row lock, so concurrent changes
  * see each other: the actor must still manage the base, and none of the changes
@@ -455,8 +452,10 @@ const changeBaseAccess = (
     const baseId = baseIdFor(access.data, "admin");
     const active = await requireBaseActive(baseId, tx);
     if (!active.ok) return active;
-    const before: (AccessEntry & ManagerCandidate)[] = [];
-    for (const entry of (await accessRowsOf(baseId, tx)).map(mapAccessRow)) before.push(await withAccountFacts(entry, tx));
+    const before = (await accessRowsOf(baseId, tx)).map((row): AccessEntry & ManagerCandidate => ({
+      ...mapAccessRow(row),
+      ...(row.account_access ? { serviceAccountFacts: serviceAccountFacts(row) } : {}),
+    }));
     if (!before.some((entry) => entry.id === params.accessId)) return fail(err.notFound("Access entry"));
     const after =
       permission === null

@@ -118,7 +118,9 @@ access now. There are two cases:
 
 Otherwise `access set` creates or updates the entry. `set` and `revoke`
 also accept `--access-id`. Lists show direct entries without expanding inherited
-access; add `--include-service-accounts` to include source-bound entries.
+access. Their text leaves out the accounts of objects: of a source, of a base and of
+objects in other applications, such as a Space. Add `--include-service-accounts` to
+see them. `--json` always returns every entry.
 
 ## Delete or clear deliberately
 

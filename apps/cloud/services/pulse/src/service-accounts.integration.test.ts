@@ -212,6 +212,7 @@ suite("What service accounts reach in Pulse", () => {
     expect((await update(false)).status).toBe(200);
     expect((await send()).status).toBe(409);
     expect((await update(true)).status).toBe(200);
+    expect((await send()).status).toBe(200);
     // Every other account has no source to send to.
     for (const sort of ["owner", "own", "of a base", "of an object in another app", "of the organization"] as const) {
       const other = await world.signIn(await world.addAccount(sort, { person: anna, base: bases.home }), anna, ["pulse:ingest", "write"]);
