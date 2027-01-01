@@ -345,12 +345,13 @@ export async function outgoingMailBrowserFixture() {
   });
 
   // The settings API refuses and words a template with the check that the real one uses.
+  const pageLocale = (c: Context) => (c.req.header("referer")?.includes("locale=de") ? "de" : "en");
   const settingsApi = new Hono().basePath("/api/admin/core/settings");
-  settingsApi.get("/entries", (c) => c.json({ items: templateEntries(c.req.header("x-cloud-locale") ?? "en") }));
+  settingsApi.get("/entries", (c) => c.json({ items: templateEntries(pageLocale(c)) }));
   settingsApi.put("/", async (c) => {
     const body = (await c.req.json()) as { updates: Record<string, unknown> };
     requests.push({ method: "PUT", path: c.req.path, body });
-    const locale = c.req.header("referer")?.includes("locale=de") ? "de" : "en";
+    const locale = pageLocale(c);
     const errors: Record<string, string> = {};
     for (const [key, value] of Object.entries(body.updates)) {
       const checked = validateSettingInput(SETTINGS_MAP.get(key)!, value, locale);
