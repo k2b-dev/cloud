@@ -63,7 +63,7 @@ What else changes:
 - **`cld service-accounts rm … --yes` deletes the whole account,** with its key and all its
   access. To end only the key and keep the account, use the route in the last row of the
   table. `cld service-accounts ls venue.venue <venue-id> --json` shows both IDs for it: in each
-  entry of `items`, `id` is the account and `key.id` its key.
+  entry of `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
 - **The valid keys from before work on.** Venue
   [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
   when it starts. A key keeps the lower of its two levels, the one of its access and the one of
@@ -74,8 +74,9 @@ What else changes:
   keeps it. Every other valid key gets a new account. To find the account of a key, run
   `cld service-accounts ls venue.venue <venue-id> --json`. Search `items` for the entry with the
   ID of the key in `key.id`, and read the ID of the account from its `id`.
-- **A service account sees the venues that are shared with it,** whoever it belongs to. Before,
-  the service account of a venue saw no other venue. One account is an exception:
+- **A service account sees the venues that are shared with it,** whoever it belongs to, as far as
+  the scopes of its sign-in allow. Before, the service account of a venue saw no other venue. One
+  account is an exception:
   [the account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
   gets nothing through a share with it and uses only what is public.
 - **Creating a venue and taking or leaving a shift** still need a person, or an API key that
