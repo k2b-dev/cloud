@@ -41,7 +41,7 @@ suite("Sharing a base with service accounts, and their names in the history", ()
     by.api(`/bases/${base.shortId}/access/${entry}`, "PATCH", { permission });
   const take = (by: Person, base: Base, entry: string) => by.api(`/bases/${base.shortId}/access/${entry}`, "DELETE");
 
-  test("the entry of an own account rests while the person who owns it does not manage the base", async () => {
+  test("the entry of an own account rests and ends with the entry through which its person manages the base", async () => {
     const base = await addBase(anna, "Greenhouse");
     expect((await give(anna, base, { type: "user", userId: bea.id }, "admin")).status).toBe(201);
     const account = await world.addAccount("own", { person: anna, base });

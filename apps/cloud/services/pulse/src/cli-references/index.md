@@ -112,7 +112,8 @@ access now. There are two cases:
   through which this person managed the base no longer gives Manage. The entry counts
   again by itself when that entry gives Manage again. If the person manages the base
   another way, `grant` or `set` with `--service-account` makes it count again with the
-  new level. `set --access-id` changes the level and leaves it paused.
+  new level. `set --access-id` changes the level and leaves it paused. If the entry
+  through which the person managed the base is removed, this one is removed too.
 - An app signs in with the service account. Nothing makes this entry count, and
   `grant` answers `403`. Remove it.
 

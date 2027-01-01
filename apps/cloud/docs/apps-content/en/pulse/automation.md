@@ -230,9 +230,10 @@ own to change something.
   Use the ID instead of the name if several accounts have this name, or if you are a
   guest and the account is not your own.
 
-An account of a person with rights of its own gets Edit at most. Its entry stops
-counting while this person does not manage the base, and **Members** shows it as
-paused.
+An account of a person with rights of its own gets Edit at most. Its entry is paused
+while the entry through which this person managed the base does not give Manage, and
+**Members** shows that. If that entry is removed, the entry of the account is removed
+too, and the person shares the base with it again.
 
 1. Choose an existing writable base or call `base.create` with `name` and an
    optional `description`. The creating account receives admin access. For a
