@@ -76,6 +76,9 @@ suiteFor(
     for (const step of cleanup.splice(0).reverse()) await step();
   });
 
+  /** The texts of `releaseDatabase`, each with the version and the time that it had at the chat. */
+  const DRAFTS = ["3 Quote for linen t", "5 Which table fits? t"];
+
   /** What each of them says about the conversion of the service accounts. */
   const conversionLines = (cores: { log: string[] }[]) =>
     cores
@@ -112,7 +115,10 @@ suiteFor(
     expect({ ...row }).toEqual({ ran: 1, entries: 0 });
   }, 120_000);
 
-  /** A database as the newest release leaves it, with one person who has three keys at the shared account. */
+  /**
+   * A database as the newest release leaves it, with one person who has three keys at the shared account and a text in the
+   * input of two chats. One of the texts is stored as JSON in a string.
+   */
   const releaseDatabase = async () => {
     const database = await useMigratedDatabase("core_start_release");
     cleanup.push(database.drop);
@@ -123,8 +129,13 @@ suiteFor(
       VALUES (${account}::uuid, 'Personal API keys', 'user_delegated', ${person}::uuid)`;
     await sql`INSERT INTO auth.service_account_credentials(service_account_id, name, kind, token_prefix, secret_hash, scopes)
       SELECT ${account}::uuid, 'Key ' || n, 'api_token', lpad(n::text, 24, '0'), 'sha256:' || repeat('0', 64), '{}' FROM generate_series(1, 3) n`;
+    await sql`INSERT INTO ai.conversations(short_id, title, created_by_user_id, draft_content, draft_revision, draft_updated_at) VALUES
+      ('Example1', 'Example', ${person}::uuid, '[{"type":"text","text":"Quote for linen"}]', 3, '2026-05-04T10:20:30Z'),
+      ('Example2', 'Example', ${person}::uuid, to_jsonb('[{"type":"text","text":"Which table fits?"}]'::text), 5, '2026-05-04T10:20:30Z')`;
     const state = async () => {
-      const [row] = await sql<{ accounts: number; unlimited: number; created: number }[]>`SELECT
+      const [row] = await sql<{ accounts: number; unlimited: number; created: number; drafts: string[] }[]>`SELECT
+        ARRAY(SELECT concat_ws(' ', draft.revision, draft.content->0->>'text', draft.updated_at = '2026-05-04T10:20:30Z') FROM ai.message_drafts draft
+          WHERE draft.user_id = ${person}::uuid ORDER BY 1) AS drafts,
         (SELECT count(*)::int FROM auth.service_accounts WHERE delegated_user_id = ${person}::uuid) AS accounts,
         (SELECT count(*)::int FROM auth.service_account_credentials WHERE scopes IS NULL) AS unlimited,
         (SELECT count(*)::int FROM audit.events WHERE action = 'service_account.create' AND metadata->>'changeover' = 'true') AS created`;
@@ -136,7 +147,7 @@ suiteFor(
   test("a database of the newest release is converted once", async () => {
     const { url, state } = await releaseDatabase();
     const [silent, converting] = conversionLines(await startTogether(url));
-    expect(await state()).toEqual({ accounts: 3, unlimited: 3, created: 2 });
+    expect(await state()).toEqual({ accounts: 3, unlimited: 3, created: 2, drafts: DRAFTS });
     // The second one, which waited for the first, finds nothing to do.
     expect(silent).toEqual([]);
     expect(converting!.at(0)).toContain("can take several minutes");
@@ -162,7 +173,7 @@ suiteFor(
     });
     expect(core.log.join("\n")).not.toContain("refused");
     expect(core.log.join("\n")).not.toMatch(/Key [123]\b/);
-    expect(await state()).toEqual({ accounts: 1, unlimited: 0, created: 0 });
+    expect(await state()).toEqual({ accounts: 1, unlimited: 0, created: 0, drafts: [] });
   }, 120_000);
 
   test("a Core that is killed in the middle of the conversion changes nothing, and the next start converts", async () => {
@@ -194,11 +205,11 @@ suiteFor(
     expect(killed.at("setup-end")).toBeUndefined();
     // Postgres notices the lost connection and takes the transaction back; this lock waits for that.
     await sql.begin((tx) => tx`LOCK TABLE auth.service_accounts IN ACCESS EXCLUSIVE MODE`.simple());
-    expect(await state()).toEqual({ accounts: 1, unlimited: 0, created: 0 });
+    expect(await state()).toEqual({ accounts: 1, unlimited: 0, created: 0, drafts: [] });
     expect(await sql`SELECT 1 FROM auth.service_account_changeover`).toHaveLength(0);
 
     await sql`DROP FUNCTION public.hold_changeover() CASCADE`.simple();
     await startTogether(url);
-    expect(await state()).toEqual({ accounts: 3, unlimited: 3, created: 2 });
+    expect(await state()).toEqual({ accounts: 3, unlimited: 3, created: 2, drafts: DRAFTS });
   }, 180_000);
 });

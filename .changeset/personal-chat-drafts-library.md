@@ -10,5 +10,6 @@
 - The chat controller has `draft()`, `draftOf()`, `loadDraft()`, `knowDraft()`, `ownDraftRevision()` and the option `initialDraft`. `send` and `queueMessage` take `besideDraft` and `sendKey`. `uncertainSubmissions()` has the key of a message instead of a version, `retrySubmission()` can answer `refused`, and `draftSaveFailure()` can answer `not_allowed`.
 - Without `expectedDraftRevision`, `saveDraft`, `send` and `queueMessage` of the chat controller build on the version that the page knew at the call. A text that another device stores while they wait, or that the page has not read yet, is a conflict now, and `error()` says so. Before, they replaced it.
 - New: `readDraftOnOpen` in `@k2b/cloud/ai/server`, `AiDraftChangedSchema` in `@k2b/cloud/ai/live-events`, the channel `draft` of `/api/ai/live`, and `LiveViewer.inPerson`.
+- Core turns the texts that are stored at the chats into drafts when it starts for the first time. Your application has nothing to do for this.
 
 How to change over stands in the documentation under "AI and Code migrations", section "The draft belongs to a chat and a person".
