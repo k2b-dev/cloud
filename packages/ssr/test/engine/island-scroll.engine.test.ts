@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { toJSON } from "seroval";
-import { launchBrowser } from "../../../ui/test/browser";
+import { browserName, launchBrowser } from "../../../ui/test/browser";
 import { buildIslands } from "../../src/build";
 import { islandIdFromFile } from "../../src/island-id";
 import { makeTempRoot } from "../temp-root";
@@ -127,6 +127,7 @@ declare global {
   interface Window {
     mountIslands?: () => Promise<unknown>;
     swapTo?: (path: string) => Promise<unknown>;
+    turnOn?: () => Promise<unknown>;
     /** What the page was asked for its layout while islands drew. */
     asked?: string[];
   }
@@ -183,6 +184,36 @@ const load = async (page: Page) => {
   await mounted(page, 1);
 };
 
+/**
+ * Turns the wheel while islands draw, `first` ticks that start them and `then` ticks between their last step and the next
+ * frame, which the page is too busy to draw at once. Returns when the page stands still.
+ */
+const wheelWhileDrawing = async (page: Page, { first, then }: { first: number; then: number }, islands: number) => {
+  const turn = async (ticks: number) => {
+    for (let tick = 0; tick < ticks; tick++) await page.mouse.wheel(0, 100);
+  };
+  await page.mouse.move(100, 100);
+  await page.exposeFunction("turnOn", () => turn(then));
+  await page.evaluate(() => {
+    const draw = async () => {
+      await window.mountIslands!();
+      void window.turnOn!();
+      const busy = performance.now() + 250;
+      while (performance.now() < busy);
+    };
+    addEventListener("wheel", () => void draw(), { once: true, passive: true });
+  });
+  await turn(first);
+  await mounted(page, islands);
+  await page.evaluate(async () => {
+    const area = document.querySelector(".area") ?? document.scrollingElement!;
+    for (let still = 0, top = area.scrollTop; still < 15; still = area.scrollTop === top ? still + 1 : 0) {
+      top = area.scrollTop;
+      await new Promise((done) => requestAnimationFrame(done));
+    }
+  });
+};
+
 /** Comes to a page whose islands draw late (`load`) or while it still loads (`early`), or by a page swap from another one. */
 const arriving = (
   arrives: "load" | "early" | "swap",
@@ -234,6 +265,60 @@ for (const area of [false, true])
               );
         expect(wrong).toEqual([]);
       });
+
+    test.each([
+      ["the wheel turns as it starts", { first: 1, then: 0 }],
+      ["the wheel keeps turning", { first: 4, then: 4 }],
+    ])("somebody who scrolls while an island above draws more or fewer lines keeps the line: %s", async (_, ticks) => {
+      const sum = (ticks.first + ticks.then) * 100;
+      const wrong: string[] = [];
+      for (const to of [60, 45, 20])
+        for (const when of ["draws", "effect"] as const)
+          await withPage(
+            {
+              area,
+              parts: [
+                { text: "before", count: 10 },
+                { name: "island", from: 40, to, when },
+                { text: "after", count: 200 },
+                ...Array.from({ length: 20 }, (_, at) => ({ name: `small${at}`, from: 1, other: true })),
+              ],
+            },
+            async (page) => {
+              await wheel(page, 1500);
+              const line = await firstLine(page);
+              const before = await lineAt(page, line);
+              await wheelWhileDrawing(page, ticks, 21);
+              const moved = before - (await lineAt(page, line));
+              // Where the page is put back in the same moment, WebKit drops the tick, as it does when it follows the text itself.
+              const least = browserName === "webkit" ? 0 : sum;
+              if (moved < least - 1 || moved > sum + 1) wrong.push(`${to} lines, ${when}: ${moved} of ${sum}`);
+            },
+          );
+      expect(wrong).toEqual([]);
+    });
+
+    test("an island that scrolls by itself has the last word, also while somebody scrolls", async () => {
+      const wrong: string[] = [];
+      for (const to of [60, 90])
+        await withPage(
+          {
+            area,
+            parts: [
+              { name: "first", from: 60, to, when: "draws" },
+              { name: "second", from: 100, starts: 29 },
+            ],
+          },
+          async (page) => {
+            await wheel(page, 1500);
+            await wheelWhileDrawing(page, { first: 1, then: 1 }, 2);
+            // A tick after it comes on top.
+            const at = await lineAt(page, "second-29");
+            if (at > 1 || at < -201) wrong.push(`${to} lines: ${at}`);
+          },
+        );
+      expect(wrong).toEqual([]);
+    });
 
     test("the line that somebody reads in an island stays when the island draws it again", async () => {
       const wrong: string[] = [];
@@ -292,7 +377,7 @@ for (const area of [false, true])
       });
   });
 
-// Where nothing is scrolled, no frame is needed. Otherwise the next frame puts the line back, and it is the last one.
+// The line is put back in the same step in which the island draws.
 test.each([0, 1500])("once the last island has drawn, nothing of its mount is left waiting: scrolled by %d", async (by) => {
   const parts = [
     { text: "before", count: 10 },
@@ -343,17 +428,9 @@ test.each([0, 1500])("once the last island has drawn, nothing of its mount is le
         removeEventListener.apply(document, given);
       };
       await window.mountIslands!();
-      // A message that is sent in a frame arrives after its paint.
-      await new Promise<void>((done) =>
-        ask(() => {
-          const { port1, port2 } = new MessageChannel();
-          port1.onmessage = () => done();
-          port2.postMessage(0);
-        }),
-      );
       return { mounted: document.documentElement.dataset.mounted, waiting: [...waiting], asked };
     });
-    expect(left).toEqual({ mounted: "1", waiting: [], asked: by ? 1 : 0 });
+    expect(left).toEqual({ mounted: "1", waiting: [], asked: 0 });
     expect(await page.evaluate(() => document.documentElement.getAttribute("style"))).toBe(null);
   });
 });
