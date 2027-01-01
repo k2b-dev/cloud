@@ -10,6 +10,8 @@ import { lockChatsAndPerson } from "./delete-person";
 const SHORT_WAIT = "100ms";
 const SHORTER_WAIT = "10ms";
 const SECOND_IS_NEAR_MS = 500;
+/** Much more than people who write all the time need. Without an end, a sync could wait here for ever and say nothing. */
+const MOST_BEGINS = 50;
 
 /** Somebody works with what belongs to this person, and the transaction had other people already. */
 class PersonBusy extends Error {
@@ -59,15 +61,19 @@ const lockAll = async (tx: TransactionSQL, { leaving, renamed }: PeopleToLock, b
  * A message can hold what belongs to one of these people and need another one. So this waits for somebody only while it has
  * nobody else. Whoever is busy longer than a moment makes it end the transaction, which is still empty, and begin it again
  * with that person. A savepoint is not enough: who already waits for a lock from before it can go on waiting until the whole
- * transaction ends.
+ * transaction ends. When it has begun too often, it gives up with an error and has changed nothing.
  */
 export const transactionOverPeople = async <T>(run: (tx: TransactionSQL, lockPeople: LockPeople) => Promise<T>): Promise<T> => {
   let busy: string | undefined;
-  while (true) {
+  for (let begun = 1; ; begun++) {
     try {
       return await sql.begin((tx) => run(tx, (people) => lockAll(tx, people, busy)));
     } catch (error) {
       if (!(error instanceof PersonBusy)) throw error;
+      if (begun === MOST_BEGINS)
+        throw new Error(
+          `Somebody was busy each of the ${MOST_BEGINS} times that this change of accounts began. The next sync tries again.`,
+        );
       busy = error.userId;
     }
   }

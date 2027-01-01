@@ -18,6 +18,7 @@ import { setAccountAdmin } from "../accounts/admins";
 import { remove as removeLocal } from "../providers/local/users";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
+import { addManager, addMember } from "./groups";
 import { syncFromIpa, syncUser } from "./sync";
 import { deleteUser, setExpiry } from "./users";
 
@@ -43,8 +44,10 @@ const config = {
   "freeipa.sync_guard.max_group_deletion_percent": 100,
 };
 
+const ipaSession = "fictional-session";
+
 type Person = { id: string; uid: string; entry: string; authority: RequestAuthority };
-type Writer = { person: Person; chat: string; agentId: string };
+type Writer = { person: Person; chat: string; agentId: string; words?: string };
 
 suiteFor(
   "database",
@@ -54,7 +57,9 @@ suiteFor(
   preserveTestSettings(Object.keys(config));
   const agents = prepareAgents();
   /** What the directory knows. A person who is missing here leaves with the next sync. */
-  let directory: { uid: string; entry: string; locked?: boolean }[] = [];
+  let directory: { uid: string; entry: string; locked?: boolean; guest?: boolean }[] = [];
+  /** Further groups of the directory, with the usernames of their members. */
+  let teams: Record<string, string[]> = {};
   let spies: { mockRestore(): void }[] = [];
   let core: Mock<typeof connectionState.connections>;
 
@@ -70,6 +75,7 @@ suiteFor(
 
   beforeEach(async () => {
     directory = [];
+    teams = {};
     for (const [key, value] of Object.entries(config)) await settings.set(key, value);
     core = spyOn(connectionState, "connections").mockReturnValue({ ...connectionState.connections(), appId: "core" });
     spies = [
@@ -78,9 +84,14 @@ suiteFor(
         const uids = directory.map((user) => user.uid);
         if (method === "user_find") return list(directory.map(record));
         if (method === "group_find")
-          return list(["cloud", "people"].map((cn) => ({ cn: [cn], ipauniqueid: [`group-${cn}`], member_user: uids })));
+          return list(
+            Object.entries({ cloud: uids, people: directory.filter(({ guest }) => !guest).map(({ uid }) => uid), ...teams }).map(
+              ([cn, members]) => ({ cn: [cn], ipauniqueid: [`group-${cn}`], member_user: members }),
+            ),
+          );
         if (method === "user_show")
           return { id: 0, error: null, result: { result: record(directory.find(({ uid }) => uid === args?.[0])!) } };
+        if (method.startsWith("group_add_member")) return { id: 0, error: null, result: { result: {} } };
         if (method === "user_mod") return { id: 0, error: null, result: { result: {} } };
         if (method === "user_del") return { id: 0, error: null, result: { result: { failed: [] }, value: args?.[0] } };
         throw new Error(`Unexpected FreeIPA call ${method}`);
@@ -118,8 +129,8 @@ suiteFor(
    * names no actor to the real function of the queue, because that still accepts only the one who started the chat. And it
    * creates the job itself, which the queue will do. The job is what needs the person.
    */
-  const sendMessage = async (tx: SQL, { person, chat, agentId }: Writer): Promise<string> => {
-    const text = [{ type: "text" as const, text: "Example request" }];
+  const sendMessage = async (tx: SQL, { person, chat, agentId, words = "Example request" }: Writer): Promise<string> => {
+    const text = [{ type: "text" as const, text: words }];
     await enqueueChatMessage(
       crypto.randomUUID(),
       {
@@ -128,7 +139,7 @@ suiteFor(
         userMessage: { role: "user", content: text },
         runConfig: {
           kind: "chat",
-          input: "Example request",
+          input: words,
           writerOrigin: { kind: "person", id: person.id },
           toolSource: { kind: "none" },
         },
@@ -195,7 +206,7 @@ suiteFor(
       .catch((error: { errno?: string; message: string }) => {
         // What the queue will have to say when the one who writes is removed just now.
         if (error.errno === "23514" && error.message.startsWith("A job is given by a person")) return "no chat";
-        if (error instanceof AiMessageDraftError) return "no chat";
+        if (error instanceof AiMessageDraftError && error.reason === "not_found") return "no chat";
         return `${error.errno}: ${error.message}`;
       });
   const sync = () =>
@@ -380,6 +391,21 @@ suiteFor(
     expect([await exists(anna), await exists(last), await exists(ben)]).toEqual([false, true, false]);
   });
 
+  /** The sync comes as far as the account `at` and has those before it. Then the other change comes until it waits for the sync. */
+  const besideSync = async (at: Person, change: () => Promise<unknown>) => {
+    const running: Promise<unknown>[] = [];
+    await sql.begin(async (holder) => {
+      await holder`SELECT 1 FROM auth.users WHERE id = ${at.id}::uuid FOR SHARE`;
+      const held = await pidOf(holder);
+      running.push(sync());
+      await until("the sync waits at the next account", () => waitsFor(held));
+      const [waiting] = await sql<{ pid: number }[]>`SELECT pid FROM pg_stat_activity WHERE ${held}::int = ANY(pg_blocking_pids(pid))`;
+      running.push(change());
+      await until("the other change waits for the sync", () => waitsFor(waiting!.pid));
+    });
+    return Promise.all(running);
+  };
+
   /** What else can change the account of Anna, with the real functions. */
   const changes: Record<
     string,
@@ -410,21 +436,39 @@ suiteFor(
     const [anna, last] = [await addPerson("anna"), await addPerson("last")];
     await sql`UPDATE settings.migrations SET applied_at = now() - interval '1 day' WHERE name = 'account-admin-fields-v1'`;
     const { change, answer, after } = changes[what]!;
-    const running: Promise<unknown>[] = [];
-    await sql.begin(async (holder) => {
-      await holder`SELECT 1 FROM auth.users WHERE id = ${last.id}::uuid FOR SHARE`;
-      const held = await pidOf(holder);
-      running.push(sync());
-      await until("the sync waits at the next account", () => waitsFor(held));
-      const [waiting] = await sql<{ pid: number }[]>`SELECT pid FROM pg_stat_activity WHERE ${held}::int = ANY(pg_blocking_pids(pid))`;
-      running.push(change(anna));
-      await until("the other change waits for the sync", () => waitsFor(waiting!.pid));
-    });
-    expect(await Promise.all(running)).toMatchObject(["ok", answer]);
+    expect(await besideSync(last, () => change(anna))).toMatchObject(["ok", answer]);
     const [account] = await sql`SELECT status, is_admin, (account_expires AT TIME ZONE 'UTC')::date::text AS expires
       FROM auth.users WHERE id = ${anna.id}::uuid`;
     if (after) expect(account).toMatchObject(after);
     else expect(account).toBeUndefined();
+  });
+
+  test.each([
+    ["gets another group", "team", (team: string, _crew: string, person: string) => addMember({ ipaSession, id: team, user: person })],
+    ["has a group that joins another group", "crew", (team: string, crew: string) => addMember({ ipaSession, id: team, group: crew })],
+  ] as const)("the profile comes from the finished sync when somebody %s meanwhile", async (_what, memberOf, change) => {
+    const [anna, last] = [await addPerson("anna"), await addPerson("last")];
+    teams = { team: [], crew: [anna.uid] };
+    expect(await sync()).toBe("ok");
+    const groupId = async (name: string) => (await sql<{ id: string }[]>`SELECT id FROM auth.groups WHERE name = ${name}`)[0]!.id;
+    const [team, crew] = [await groupId("team"), await groupId("crew")];
+    directory[0]!.guest = true;
+    const changed = await besideSync(last, () => change(team, crew, anna.id));
+    expect(changed).toMatchObject(["ok", { ok: true }]);
+    expect((await sql`SELECT profile FROM auth.users WHERE id = ${anna.id}::uuid`)[0]).toEqual({ profile: "guest" });
+    const groups = await sql<{ name: string }[]>`SELECT name FROM auth.user_groups_v2 JOIN auth.groups ON id = group_id
+      WHERE user_id = ${anna.id}::uuid`;
+    expect(groups.map(({ name }) => name)).toContain(memberOf);
+  });
+
+  test("somebody who becomes the manager of a group during the sync is its manager afterwards", async () => {
+    const [anna, last] = [await addPerson("anna"), await addPerson("last")];
+    teams = { team: [] };
+    expect(await sync()).toBe("ok");
+    const [team] = await sql<{ id: string }[]>`SELECT id FROM auth.groups WHERE name = 'team'`;
+    const changed = await besideSync(last, () => addManager({ ipaSession, id: team!.id, user: anna.id }));
+    expect(changed).toMatchObject(["ok", { ok: true }]);
+    expect(await sql`SELECT 1 FROM auth.group_manager_users_v2 WHERE user_id = ${anna.id}::uuid`).toHaveLength(1);
   });
 
   test("ten people write while a sync renames, locks, adds and removes, and the sync does what it does without them", async () => {
@@ -453,13 +497,19 @@ suiteFor(
       let over = false;
       let started = 0;
       const everybodyWrites = Promise.withResolvers<void>();
-      const answers: { chat: string; answer: string }[] = [];
+      const answers: { chat: string; words: string; answer: string }[] = [];
       const writes = (writing ? writers : []).map(async (person, index) => {
         for (let turn = 0; turn < 3 || !over; turn++) {
           const { chat, agentId } = chats[(index + turn) % chats.length]!;
+          const words = `Request ${turn} of ${person.uid}`;
           answers.push({
             chat,
-            answer: await write("a message", { person, chat, agentId }, { db: connections, between: (tx) => takeFromQueue(tx, chat) }),
+            words,
+            answer: await write(
+              "a message",
+              { person, chat, agentId, words },
+              { db: connections, between: (tx) => takeFromQueue(tx, chat) },
+            ),
           });
           if (turn === 0 && ++started === writers.length) everybodyWrites.resolve();
         }
@@ -472,10 +522,13 @@ suiteFor(
       // No message is lost and none is stored twice. Every chat stays with its agent.
       expect(answers.filter(({ answer }) => answer !== "stored" && answer !== "no chat")).toEqual([]);
       for (const { chat, starter } of chats) {
-        const stored = answers.filter((entry) => entry.chat === chat && entry.answer === "stored").length;
-        expect({ stored: await messagesIn(chat), jobs: await jobsIn(chat), starter: await exists(starter) }).toEqual({
-          stored,
-          jobs: stored,
+        const accepted = answers.filter((entry) => entry.chat === chat && entry.answer === "stored").map(({ words }) => words);
+        const messages = await sql<{ words: string }[]>`SELECT content->0->>'text' AS words FROM ai.queued_messages
+          WHERE conversation_id = ${chat}::uuid`;
+        const stored = messages.map(({ words }) => words);
+        expect({ stored: stored.sort(), jobs: await jobsIn(chat), starter: await exists(starter) }).toEqual({
+          stored: accepted.sort(),
+          jobs: accepted.length,
           starter: !leaving.includes(starter),
         });
       }

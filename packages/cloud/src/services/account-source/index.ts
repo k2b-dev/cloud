@@ -132,10 +132,14 @@ const finishAdmins = async (source: string, reports: SourceAdminReport[] | null,
     return kept;
   });
 
-const accountOf = async (tx: SQL, source: string, externalId: string) => {
+const accountNotFound = () => new SourceWriteRefused("not_found", "No account of this source has that external ID.", 404);
+
+/** With `id`, only that account: another one can have got the external ID since. */
+const accountOf = async (tx: SQL, source: string, externalId: string, id: string | null = null) => {
   const [row] = await tx<{ id: string; uid: string; mail: string | null; display_name: string; profile: "user" | "guest" }[]>`
-    SELECT id, uid, mail, display_name, profile FROM auth.users WHERE source = ${source} AND external_id = ${externalId} FOR NO KEY UPDATE`;
-  if (!row) throw new SourceWriteRefused("not_found", "No account of this source has that external ID.", 404);
+    SELECT id, uid, mail, display_name, profile FROM auth.users WHERE source = ${source} AND external_id = ${externalId}
+      AND (${id}::uuid IS NULL OR id = ${id}::uuid) FOR NO KEY UPDATE`;
+  if (!row) throw accountNotFound();
   return row;
 };
 
@@ -280,13 +284,16 @@ export const accountSource = {
       const before = await listUsableAdmins(sql);
       await sql.begin(async (tx) => {
         await ownSource(tx, source);
+        let purged: string | null = null;
         if (request.purge) {
           const [known] = await tx<
             { id: string }[]
           >`SELECT id FROM auth.users WHERE source = ${source} AND external_id = ${request.externalId}`;
-          if (known) await lockPersonBeforeEnd(tx, known.id);
+          if (!known) throw accountNotFound();
+          purged = known.id;
+          await lockPersonBeforeEnd(tx, purged);
         }
-        const account = await accountOf(tx, source, request.externalId);
+        const account = await accountOf(tx, source, request.externalId, purged);
         await session.revokeAllForUserInTransaction(tx, account.id);
         if (request.purge) {
           await writeDeletedAccountAudit({

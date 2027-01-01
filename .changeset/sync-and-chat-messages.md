@@ -3,4 +3,4 @@
 "@k2b/cloud-product": patch
 ---
 
-The FreeIPA sync no longer stops because somebody writes in a chat, drafts a message or adds a file at the same moment, and nobody loses a message because of the sync.
+The FreeIPA sync and a message, a draft or a file in a chat no longer stop each other when they happen at the same moment.

@@ -502,7 +502,9 @@ export const addMember = async (params: {
   const groupError = childGroup ? membershipError(failed?.group, "This entry is already a member", "Failed to add group to group") : null;
 
   if (params.user && !userError) {
-    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${params.user}, ${group.id}) ON CONFLICT DO NOTHING`;
+    // A sync that has the account writes all its groups again, so this comes after it.
+    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id)
+      SELECT id, ${group.id}::uuid FROM auth.users WHERE id = ${params.user}::uuid FOR NO KEY UPDATE ON CONFLICT DO NOTHING`;
     await updateUserIpaProfile(params.user);
   }
   if (childGroup && !groupError) {
@@ -634,7 +636,9 @@ export const addManager = async (params: {
     : null;
 
   if (params.user && !userError) {
-    await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${group.id}, ${params.user}) ON CONFLICT DO NOTHING`;
+    // After a sync that has the account, as in `addMember()`.
+    await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id)
+      SELECT ${group.id}::uuid, id FROM auth.users WHERE id = ${params.user}::uuid FOR NO KEY UPDATE ON CONFLICT DO NOTHING`;
   }
   if (managerGroup && !groupError) {
     await sql`INSERT INTO auth.group_manager_groups_v2 (group_id, manager_group_id) VALUES (${group.id}, ${managerGroup.id}) ON CONFLICT DO NOTHING`;
