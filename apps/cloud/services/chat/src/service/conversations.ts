@@ -208,6 +208,7 @@ export const addDirectSubject = async (
         principal: accessPrincipal,
         permission,
         resourceAccess: conversationMemberAccess(row, db),
+        requestedBy: context.accessSubject,
         object: conversationObject(row),
       },
       db,
@@ -234,7 +235,13 @@ const addGroups = async (
   for (const group of groups) {
     const access = value(
       await createAccess(
-        { principal: group, permission: "write", resourceAccess: conversationMemberAccess(row, db), object: conversationObject(row) },
+        {
+          principal: group,
+          permission: "write",
+          resourceAccess: conversationMemberAccess(row, db),
+          requestedBy: context.accessSubject,
+          object: conversationObject(row),
+        },
         db,
       ),
     );
@@ -1012,7 +1019,12 @@ const addMembers = async (input: ConversationContext & { input: unknown }) => {
     for (const { access_id: id, permission } of paused)
       value(
         await renewAccess(
-          { id, permission: permission === "none" ? "write" : permission, resourceAccess: conversationMemberAccess(allowed.data, db) },
+          {
+            id,
+            permission: permission === "none" ? "write" : permission,
+            resourceAccess: conversationMemberAccess(allowed.data, db),
+            requestedBy: input.accessSubject,
+          },
           db,
         ),
       );

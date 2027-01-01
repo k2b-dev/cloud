@@ -45,6 +45,7 @@ export const writeDiscovery = async (db: typeof sql, row: ConversationRow, entri
           principal: entry.principal,
           permission: entry.permission,
           resourceAccess: conversationMemberAccess(row, db),
+          requestedBy: context.accessSubject,
           object: conversationObject(row),
         },
         db,

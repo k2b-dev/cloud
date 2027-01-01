@@ -182,6 +182,7 @@ suite("service accounts in Chat", () => {
         own: sql`SELECT access_id FROM chat.conversation_access WHERE conversation_id = ${chat.id}::uuid AND role = 'member'`,
         inherited: null,
       },
+      requestedBy: { type: "user", userId: author.id },
       object: { type: "chat.conversation", id: chat.shortId },
     });
     if (!made.ok) return made.error;
@@ -737,7 +738,18 @@ suite("service accounts in Chat", () => {
       // Now Anna manages through a group. Her account still rests on her own entry.
       await enterGroup(chat, await f.group([anna]), ben);
       expect((await entryOf(ben, chat, hers)).atRest).toBeTrue();
-      expect((await add(ben, chat, hers)).status).toBe(400);
+      // Ben gets the answer for an account that does not exist, and so does a preview.
+      const unknown = { id: crypto.randomUUID(), name: "Unknown" };
+      for (const path of ["members", "members/preview"]) {
+        const ask = (account: Account) =>
+          f.request(ben.headers, `/${chat.shortId}/${path}`, "POST", {
+            members: [{ type: "service_account", serviceAccountId: account.id }],
+          });
+        const [refused, missing] = [await ask(hers), await ask(unknown)];
+        expect(refused.status, path).toBe(400);
+        expect(missing.status, path).toBe(400);
+        expect(await refused.json(), path).toEqual(await missing.json());
+      }
       expect((await entryOf(ben, chat, hers)).atRest).toBeTrue();
       const woken = await add(anna, chat, hers);
       expect(woken.status).toBe(200);

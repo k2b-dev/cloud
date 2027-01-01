@@ -121,6 +121,8 @@ export const reconcile = async (run: { signal: AbortSignal; heartbeat: () => unk
                     principal: subject,
                     permission: "admin",
                     resourceAccess: conversationMemberAccess(row, db),
+                    // Nobody asks. `holdsConversation()` never chooses the account of a person.
+                    requestedBy: null,
                     object: conversationObject(row),
                   },
                   db,

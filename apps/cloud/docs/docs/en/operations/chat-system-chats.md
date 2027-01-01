@@ -378,7 +378,8 @@ that of a group.
 - When the entry gives the owner **Manage** again, the account goes on. Messages
   from the time in between are unread.
 - If the owner then manages the chat through another entry, they add the account again.
-  It keeps its place.
+  It keeps its place. Anybody else who manages the chat and tries this gets the same
+  `400` as for an unknown ID.
 - If the entry is removed, such as when the owner leaves the chat, the account is no
   longer a member.
 
