@@ -27,6 +27,7 @@ import {
   aiComposerChooseMaxBytes,
   aiComposerDraft,
   aiComposerFileAccept,
+  aiComposerImageBytes,
   aiComposerSendInput,
   aiLatestUsageSnapshot,
   aiModelBlocksSending,
@@ -194,6 +195,7 @@ import {
 } from "./composer-session";
 import { isPlainChat } from "./conversation-view";
 import { DraftConflictCard } from "./DraftConflictCard";
+import { createFieldUploads, uploadWithProgress } from "./field-uploads";
 import { assistantMessageAnchorSeq } from "./message-anchor";
 import { assistantMessages } from "./messages";
 import { createAssistantNextMessage } from "./next-message";
@@ -396,6 +398,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     trackViewedState: true,
     clientToolIds: ["code_secret"],
     frontendTools: createChatSecretRuntime({ cards: true }),
+    uploadFile: uploadWithProgress,
   });
 
   const quotas = createAssistantQuota(props.initialQuotas);
@@ -760,6 +763,19 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     setComposerAttachments((current) => ({ ...current, [key]: attachments }));
   };
 
+  const uploads = createFieldUploads({
+    chat,
+    fields: () => Object.entries(composerAttachments()).filter(([key]) => key !== "__new__"),
+    replace: (key, attachments) => {
+      setComposerAttachmentsFor(key, attachments);
+      // The timed save only runs for the open chat.
+      if (key !== composerSessionKey() && !session(key).conflict) void storeComposer(key, key, (saved) => saved, undefined, true);
+    },
+    refused: (key, reason) => key === composerSessionKey() && chat.setError(reason),
+    refusalOver: (_key, reason) => chat.error() === reason && chat.setError(null),
+    text: t,
+  });
+
   /** Pending pasted links per composer session; a restored draft replaces the text without any input in the field. */
   const pastedLinkRestores = new WeakMap<ComposerSession, Set<() => void>>();
   const hydrateComposer = (key: string, draft: AiConversationDraft) => {
@@ -933,12 +949,16 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     target: string,
     then: (saved: StoredComposer, local: ComposerSession) => T | Promise<T>,
     override?: ComposerOverride,
+    /** Leaves files out whose upload runs or failed. The field stays unsaved, and the end of the upload saves again. */
+    finishedFilesOnly = false,
   ): Promise<T | null> => {
     // An override leaves the field now: what comes into it before its turn is not part of this save.
     const held = override && holdComposerText(session(key), composerInput(key, override));
     return serializeComposer(key, async () => {
       const local = session(key);
-      const taken = held ? held() : takeComposerText(local, composerInput(key));
+      const content = composerInput(key);
+      const unfinished = finishedFilesOnly && Boolean(content.files);
+      const taken = held ? held() : takeComposerText(local, unfinished ? { ...content, files: undefined } : content);
       if (!taken || chat.uncertainSubmissions()[target] !== undefined) return null;
       local.saving = true;
       try {
@@ -948,6 +968,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           return null;
         }
         confirmComposerSave(local, saved.revision, taken.generation);
+        if (unfinished) local.dirty = true;
         if (chat.error() === audioCopy().saveFailed) chat.setError(null);
         return await then(saved, local);
       } finally {
@@ -1304,7 +1325,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         if (!created || composerSubmitting()) return;
         conversationId = created.id;
       }
-      await saveComposer(conversationId, conversationId);
+      await storeComposer(conversationId, conversationId, (saved) => saved, undefined, true);
     }, 2_000);
     onCleanup(() => window.clearTimeout(timer));
   });
@@ -1663,7 +1684,15 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                   .flatMap((part) =>
                     part.type === "quote"
                       ? []
-                      : [part.type === "text" ? part.text : part.type === "file" ? part.path : (part.title ?? part.ref.id)],
+                      : [
+                          part.type === "text"
+                            ? part.text
+                            : part.type === "upload"
+                              ? part.name
+                              : part.type === "file"
+                                ? part.path
+                                : (part.title ?? part.ref.id),
+                        ],
                   )
                   .join(" · "),
         }))
@@ -2022,7 +2051,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         acceptsImages: acceptsImages(),
         locale: locale(),
         currentCount: composerPartCount(sessionKey),
-        currentImageBytes: current.reduce((total, attachment) => total + (attachment.kind === "image" ? attachment.size : 0), 0),
+        currentImageBytes: aiComposerImageBytes(current),
       });
       const attachmentErrors = [...result.errors];
       if (result.discarded > 0) {
@@ -2120,11 +2149,15 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       let text: string;
       if (attachment.kind === "file") {
         text = await attachment.file.text();
-      } else if (attachment.kind === "stored-file") {
+      } else if (attachment.kind === "stored-file" || attachment.kind === "upload") {
         const conversationId = chat.activeConversationId();
         if (!conversationId) throw new Error(t().openChatBeforeAttachment);
-        const query = new URLSearchParams({ path: attachment.path });
-        const response = await fetch(`/api/ai/conversations/${encodeURIComponent(conversationId)}/files/content?${query}`);
+        const query = attachment.kind === "stored-file" && new URLSearchParams({ path: attachment.path });
+        const response = await fetch(
+          query
+            ? `/api/ai/conversations/${encodeURIComponent(conversationId)}/files/content?${query}`
+            : chat.draftFileUrl(conversationId, attachment.id),
+        );
         if (!response.ok) throw new Error(t().loadTextAttachmentFailed);
         text = await response.text();
       } else {
@@ -2731,8 +2764,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           footerContent={dictation.recording() ? <dictation.RecordingFooter /> : undefined}
           value={composerDraft(composerSessionKey())}
           onValueChange={(value, reason) => setComposerDraft(composerSessionKey(), value, Boolean(reason))}
-          attachments={aiChatAttachments(composerAttachmentsFor(composerSessionKey()), {
+          attachments={uploads.shown(chat.activeConversationId(), composerAttachmentsFor(composerSessionKey()), {
             onShowText: (attachment) => showComposerTextAttachment(composerSessionKey(), attachment),
+            locale: locale(),
           })}
           onAttachmentsChange={(next) => setComposerAttachmentsFor(composerSessionKey(), aiComposerAttachmentRecords(next))}
           onPaste={(event) => pasteComposerContent(composerSessionKey(), event)}

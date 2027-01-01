@@ -1,4 +1,5 @@
 import type { S3ListObjectsResponse, S3Stats } from "bun";
+import { attachmentDisposition } from "../_internal/attachment-disposition";
 import { objectStoreArea } from "../_internal/object-store-area";
 import { objectStoreBackend } from "../_internal/object-store-config";
 import { validateObjectKey as validateKey } from "../_internal/object-store-key";
@@ -105,16 +106,6 @@ export type ObjectUpload = {
 
 /** `text()` and `bytes()` hold the whole object in memory, so they read at most this much whatever the operator allows. */
 export const MAX_IN_MEMORY_OBJECT_BYTES = 256 * 1024 ** 2;
-
-/**
- * `Content-Disposition: attachment` with an ASCII `filename` for old clients and the exact UTF-8 name in `filename*`.
- * RFC 8187 allows only attr-chars unencoded, so `'()*`, which `encodeURIComponent` keeps, are encoded too.
- */
-const attachment = (fileName: string): string => {
-  const ascii = fileName.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  const encoded = encodeURIComponent(fileName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
-};
 
 /** A call may lower the operator's budget, never raise it. */
 const callBudget = (requested: number | undefined, limit: number): number => {
@@ -311,7 +302,7 @@ const file = (
       // A type without an attachment would let the store serve an uploaded type inline.
       if (options.type !== undefined && options.fileName === undefined) throw new TypeError("A presign type needs a fileName.");
       const download = {
-        ...(options.fileName === undefined ? {} : { contentDisposition: attachment(options.fileName) }),
+        ...(options.fileName === undefined ? {} : { contentDisposition: attachmentDisposition(options.fileName) }),
         ...(options.type === undefined ? {} : { type: options.type }),
       };
       return backend().then(({ client }) => client.file(path).presign({ method, expiresIn, ...download }));

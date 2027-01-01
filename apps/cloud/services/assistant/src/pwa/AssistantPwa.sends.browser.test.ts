@@ -9,6 +9,9 @@ import { startAssistantPwaHarness } from "./AssistantPwa.browser-fixture";
 // ends. Each walk sends once. The page notes what the phone and the server hold at every request and at every write on the
 // phone, which is what an app that ends there leaves behind. Each different one is opened in a new app that looks for the
 // words. So a step that somebody adds to the send is a place where the app ends here too.
+//
+// Only the short tests run side by side, at most seven. Fifteen at once shared the machine, and the last ones took up to
+// their whole limit of 30 seconds.
 
 let browser: Browser;
 let harness: Awaited<ReturnType<typeof startAssistantPwaHarness>>;
@@ -442,7 +445,7 @@ describe("The words of a message on the phone, wherever the app ends", () => {
     }
   }, 30_000);
 
-  test.concurrent("a phone whose storage is full says so while the person types and after a refused message", async () => {
+  test("a phone whose storage is full says so while the person types and after a refused message", async () => {
     const context = await newContext();
     const page = await open(context, "screen=start&fail=/turns:422");
     const hint = page.locator(".assistant-pwa-hint:visible", { hasText: "Gerätespeicher voll. Text bleibt nur bis zum Schließen." });
@@ -480,7 +483,7 @@ describe("The words of a message on the phone, wherever the app ends", () => {
     }
   }, 30_000);
 
-  test.concurrent("Send again takes its words out of the draft, also after a restart with another text in the field", async () => {
+  test("Send again takes its words out of the draft, also after a restart with another text in the field", async () => {
     const context = await newContext();
     const page = await open(context, `${CHAT}&fail=/turns:net`);
     try {
@@ -510,7 +513,7 @@ describe("The words of a message on the phone, wherever the app ends", () => {
   }, 30_000);
 
   for (const after of ["in the open app", "after a restart"])
-    test.concurrent(`a photo and a quote that another device added to the words stay in the draft, ${after}`, async () => {
+    test(`a photo and a quote that another device added to the words stay in the draft, ${after}`, async () => {
       const context = await newContext();
       const more = {
         photo: { type: "file", path: "/Rückseite.png", version: 1, mediaType: "image/png", size: 1 },
@@ -553,20 +556,20 @@ describe("The words of a message on the phone, wherever the app ends", () => {
       }
     }, 30_000);
 
-  test.concurrent("Send again takes its words out of the draft, also if the server gave their photo another name", async () => {
+  test("Send again after a restart takes its words and its photo out of the draft", async () => {
     const context = await newContext();
-    const page = await open(context, `${CHAT}&fail=/turns:net&taken=1`);
+    const page = await open(context, `${CHAT}&fail=/turns:net`);
     try {
       await field(page).fill(WORDS);
       await attach(page);
       await page.locator(".k2b-chat-composer__attachment").waitFor();
       await tapSend(page);
       await page.getByText("Deine Nachricht ist nicht bestätigt.").waitFor();
-      expect(await page.evaluate(() => sessionStorage.getItem("harness-drafts"))).toContain("Etikett-2.png");
+      expect(await page.evaluate(() => sessionStorage.getItem("harness-drafts"))).toContain("Etikett.png");
       await page.reload();
       await page.waitForSelector("body[data-ready]", { state: "attached" });
       await inHarness(page, (harness) => harness.fail.clear());
-      await page.getByRole("button", { name: "Nur den Text senden" }).click();
+      await sendAgain(page).click();
       await waitInPage(page, "the message arrives", arrived);
       await passTime(page);
       expect(await page.evaluate(() => sessionStorage.getItem("harness-drafts"))).not.toContain("Etikett");
@@ -576,7 +579,7 @@ describe("The words of a message on the phone, wherever the app ends", () => {
     }
   }, 30_000);
 
-  test.concurrent("a new photo or a removed quote keeps the unchanged words over a restart, beside a newer text", async () => {
+  test("a new photo or a removed quote keeps the unchanged words over a restart, beside a newer text", async () => {
     const context = await newContext();
     const quote = { type: "quote", messageId: "m1", from: "assistant", text: "Das Etikett klebt innen." };
     const store = (page: Page, text: string, ...more: object[]) =>
@@ -612,7 +615,7 @@ describe("The words of a message on the phone, wherever the app ends", () => {
     }
   }, 30_000);
 
-  test.concurrent("the words of a refused message that the person types again stay in the field", async () => {
+  test("the words of a refused message that the person types again stay in the field", async () => {
     const context = await newContext();
     const page = await open(context, `${CHAT}&fail=/turns:422`);
     try {
@@ -628,7 +631,7 @@ describe("The words of a message on the phone, wherever the app ends", () => {
     }
   }, 30_000);
 
-  test.concurrent("the end of a send in one window leaves the text of another one on the phone", async () => {
+  test("the end of a send in one window leaves the text of another one on the phone", async () => {
     const context = await newContext();
     try {
       const { sends, other } = await twoWindows(context);
@@ -718,7 +721,7 @@ describe("The text of a chat while a save is slow", () => {
       await release(page);
       await passTime(page);
       expect(await now(page)).toEqual(all(TYPED + MORE));
-      expect(await storedParts(page)).toEqual(["text", "file"]);
+      expect(await storedParts(page)).toEqual(["text", "upload"]);
     } finally {
       await context.close();
     }
@@ -761,7 +764,7 @@ describe("The text of a chat while a save is slow", () => {
       await settled(page);
       await passTime(page);
       expect(await now(page)).toEqual(all(`${TYPED}\n\n${SPOKEN}`));
-      expect(await storedParts(page)).toEqual(["text", "file"]);
+      expect(await storedParts(page)).toEqual(["text", "upload"]);
     } finally {
       await context.close();
     }

@@ -1,6 +1,6 @@
 import type { AiConversationDraft } from "@k2b/cloud/ai";
 import type { createAiChatController } from "@k2b/cloud/ai/solid";
-import { aiComposerDraft } from "@k2b/cloud/ai/ui";
+import { aiComposerDraft, aiComposerUploads, aiUploadAttachment } from "@k2b/cloud/ai/ui";
 import { pwaDrafts } from "@k2b/cloud/browser/pwa-drafts";
 import { type Accessor, createEffect, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import { z } from "zod";
@@ -23,8 +23,26 @@ type FieldMessage = { message: Omit<Parameters<Chat["saveDraft"]>[0], "conversat
 /** The field on the start and of a new chat. Its text has no chat to be stored in, so only this device has it. */
 export const NEW_DRAFT = "new";
 const EMPTY: ChatField = { text: "", mentions: [], attachments: [], quotes: [] };
-/** The typed text of a chat that the server does not have yet, and the version it is based on. */
-const KeptSchema = z.object({ text: z.string(), base: z.number().int().nonnegative(), emptied: z.boolean().optional() });
+/**
+ * The typed text of a chat that the server does not have yet, the version it is based on, and the files by their uploads,
+ * finished or not.
+ */
+export const DraftUploadSchema = z.object({ id: z.string(), name: z.string(), mediaType: z.string(), size: z.number() });
+const KeptFilesSchema = z.array(DraftUploadSchema);
+const KeptSchema = z.object({
+  text: z.string(),
+  base: z.number().int().nonnegative(),
+  emptied: z.boolean().optional(),
+  files: KeptFilesSchema.optional(),
+});
+/** Undefined for a text that this version of the app cannot read. */
+const fromJson = <Schema extends z.ZodType>(schema: Schema, text: string | undefined): z.infer<Schema> | undefined => {
+  try {
+    return schema.parse(JSON.parse(text ?? ""));
+  } catch {
+    return undefined;
+  }
+};
 const SAVE_AFTER_MS = 2_000;
 
 const isEmpty = (field: ChatField) => !field.text.trim() && !field.attachments.length && !field.quotes.length;
@@ -61,6 +79,8 @@ export const createChatDraft = (input: {
   message: (field: ChatField) => FieldMessage;
   /** Whether this stored text is a message that this device still keeps, because the server has not confirmed it. */
   unsent: (key: string, saved: ChatField) => boolean;
+  /** Some files of this field may not exist any more: they came from the device, or the server says so. */
+  checkFiles: (key: string) => void;
   saveFailed: () => string;
 }) => {
   const { chat, device } = input;
@@ -82,19 +102,24 @@ export const createChatDraft = (input: {
 
   // ---- what only this device has
   const storeId = (key: string) => (key === NEW_DRAFT ? `assistant.composer:${key}` : `assistant.draft:${key}`);
+  /** The files at the start's field, which upload only once their chat exists. Beside the text, which is stored as it is. */
+  const NEW_FILES = "assistant.composer-files";
   /** Fields whose content went into a message. What the version they are based on holds does not belong to them any more. */
   const emptied = new Set<string>();
   /** What the start sent while its chat does not exist yet. The field is empty already. */
-  let starting = "";
+  let starting: Pick<ChatField, "text" | "attachments"> = EMPTY;
   /** What this window wrote or read there. Another window of the app may keep its own text there since. */
   const known = new Map<string, string>();
   const ours = (key: string) => device.read(storeId(key)) === known.get(key);
   const keep = (key: string) => {
-    const { text } = untrack(() => field(key));
-    const value =
-      key === NEW_DRAFT
-        ? [starting, text].filter(Boolean).join("\n")
-        : JSON.stringify({ text, base: session(key).baseRevision, emptied: emptied.has(key) });
+    const { text, attachments } = untrack(() => field(key));
+    const isNew = key === NEW_DRAFT;
+    const files = aiComposerUploads(isNew ? [...starting.attachments, ...attachments] : attachments);
+    const value = isNew
+      ? [starting.text, text].filter(Boolean).join("\n")
+      : JSON.stringify({ text, base: session(key).baseRevision, emptied: emptied.has(key), files });
+    if (isNew && files.length) device.write(NEW_FILES, JSON.stringify(files));
+    else if (isNew) device.remove(NEW_FILES);
     known.set(key, value);
     device.write(storeId(key), value);
   };
@@ -103,9 +128,12 @@ export const createChatDraft = (input: {
     if (!ours(key)) return;
     known.delete(key);
     device.remove(storeId(key));
+    if (key === NEW_DRAFT) device.remove(NEW_FILES);
   };
-  /** Texts that came from the device alone: their files and quotes are still to come from the version they are based on. */
+  /** Texts that came from the device alone: the quotes and what they name in the chat still come from the version they are based on. */
   const textOnly = new Set<string>();
+  /** Texts from before this device kept their files as well. Those come from the stored version too. */
+  const withoutFiles = new Set<string>();
   /** Texts from before an update of the app, which did not say what they are based on. */
   const unknownBase = new Set<string>();
   const restored = new Set<string>();
@@ -115,30 +143,33 @@ export const createChatDraft = (input: {
     const kept = device.read(storeId(key));
     if (kept !== undefined) known.set(key, kept);
     if (key === NEW_DRAFT) {
-      if (kept !== undefined) setField(key, { ...EMPTY, text: kept });
+      const files = fromJson(KeptFilesSchema, device.read(NEW_FILES)) ?? [];
+      if (kept !== undefined || files.length) setField(key, { ...EMPTY, text: kept ?? "", attachments: files.map(aiUploadAttachment) });
+      if (files.length) input.checkFiles(key);
       return;
     }
-    let value: z.infer<typeof KeptSchema> | undefined;
-    try {
-      value = kept === undefined ? undefined : KeptSchema.parse(JSON.parse(kept));
-    } catch {
-      value = undefined;
-    }
+    let value = fromJson(KeptSchema, kept);
     const former = device.read(`assistant.composer:${key}`);
     if (!value && former?.trim()) {
       value = { text: former, base: 0 };
       unknownBase.add(key);
     }
     // These words are a message that this device keeps already: the field starts empty and takes the place of the stored text.
-    if (input.unsent(key, value ? { ...EMPTY, text: value.text } : field(key)))
+    const local = (kept: z.infer<typeof KeptSchema>) => ({
+      ...EMPTY,
+      text: kept.text,
+      attachments: (kept.files ?? []).map(aiUploadAttachment),
+    });
+    if (input.unsent(key, value ? local(value) : field(key)))
       value = { text: "", base: value?.base ?? session(key).baseRevision, emptied: true };
     if (value) {
-      setField(key, { ...EMPTY, text: value.text });
-      const local = session(key);
-      local.baseRevision = value.base;
-      editComposerSession(local);
+      setField(key, local(value));
+      session(key).baseRevision = value.base;
+      editComposerSession(session(key));
       (value.emptied ? emptied : textOnly).add(key);
+      if (!value.files) withoutFiles.add(key);
       keep(key);
+      if (value.files?.length) input.checkFiles(key);
     }
     if (former !== undefined) device.remove(`assistant.composer:${key}`);
     follow(key);
@@ -173,14 +204,19 @@ export const createChatDraft = (input: {
     }
     const now = field(key);
     const fromDevice = textOnly.delete(key) && !isMessage;
-    if (fromDevice && draft.revision === local.baseRevision) setField(key, { ...saved, text: now.text, mentions: [] });
+    if (fromDevice && draft.revision === local.baseRevision) {
+      const stored = saved.attachments.filter(({ kind }) => kind !== "upload" || withoutFiles.has(key));
+      setField(key, { ...saved, text: now.text, attachments: [...stored, ...now.attachments], mentions: [] });
+    }
     if (unknownBase.delete(key) && isEmpty(saved)) local.baseRevision = draft.revision;
     // Or the message arrived and took the stored text along.
     if (isMessage || (emptied.has(key) && isEmpty(saved))) {
       local.baseRevision = draft.revision;
       local.conflict = false;
     }
-    const same = () => (isEmpty(now) || (fromDevice && now.text.trim() === saved.text.trim()) ? "replace" : shows(now, saved) && "same");
+    const sameWords = () =>
+      now.text.trim() === saved.text.trim() && now.attachments.every(({ id }) => saved.attachments.some((other) => other.id === id));
+    const same = () => (isEmpty(now) || (fromDevice && sameWords()) ? "replace" : shows(now, saved) && "same");
     const seen = observeComposerRevision(local, draft.revision, same);
     if (seen === "hydrate") hydrate(key, draft);
     // The card with both texts takes the place of an earlier save that failed.
@@ -230,6 +266,7 @@ export const createChatDraft = (input: {
     }
     const failure = chat.draftSaveFailure(key);
     if (failure === "conflict") local.conflict = true;
+    else if (failure === "files_missing") input.checkFiles(key);
     // Offline has its own line; the text is on this device and saves by itself once the network is back.
     else if (failure === "failed") chat.setError(navigator.onLine ? input.saveFailed() : null);
     return null;
@@ -242,8 +279,9 @@ export const createChatDraft = (input: {
    */
   const edit = (key: string, next: Partial<ChatField>, keepIt = next.text !== undefined) => {
     const changed = { ...untrack(() => field(key)), ...next };
-    setField(key, changed);
+    // Before the field changes: with that change the timer asks whether there is something to save.
     editComposerSession(session(key));
+    setField(key, changed);
     if (keepIt || changed.text.trim()) keep(key);
     touch();
   };
@@ -276,6 +314,7 @@ export const createChatDraft = (input: {
   return {
     field: () => field(input.key()),
     fieldOf: field,
+    fields: () => Object.entries(fields()),
     edit,
     save,
     /**
@@ -333,13 +372,13 @@ export const createChatDraft = (input: {
       return settled() || Boolean(await save(key)) || settled();
     },
     /** The start's words are on their way into a new chat. This device keeps them until `taken`, or until the field has them back. */
-    starting: (text: string) => {
-      starting = text;
-      if (text) keep(NEW_DRAFT);
+    starting: (field: typeof starting = EMPTY) => {
+      starting = field;
+      if (field.text || field.attachments.length) keep(NEW_DRAFT);
     },
     /** The field's content is somewhere else for good. What the person wrote since then stays. */
     taken: (key: string) => {
-      if (key === NEW_DRAFT) starting = "";
+      if (key === NEW_DRAFT) starting = EMPTY;
       if (!isEmpty(field(key))) return keep(key);
       session(key).dirty = false;
       forget(key);

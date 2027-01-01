@@ -20,3 +20,5 @@ export type {
   AiStreamConnectionStatus,
   AiStreamHandle,
 } from "./client/transport";
+/** What a page sends with every read of a chat or its queue. */
+export { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";

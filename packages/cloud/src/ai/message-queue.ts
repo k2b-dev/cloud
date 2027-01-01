@@ -13,6 +13,8 @@ import { appendAiQueuedChatDone } from "./chat-done";
 import { assertPersonalChatWriter } from "./chat-writer";
 import {
   aiDraftTurnContent,
+  aiDraftUploads,
+  aiUploadPath,
   editAiDraftText,
   hasFormerProjectFile,
   namesFormerProjectFile,
@@ -22,7 +24,8 @@ import {
 import { canonicalizeAiConversationAttachments } from "./file-context";
 import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "./files-store";
 import { aiDraftContentProblem, aiInputToUserMessage, aiTurnInputToContent } from "./http";
-import { draftPerson, returnIntoMessageDraft, takeMessageDraft } from "./message-drafts";
+import { queueUploads, unqueueUploads } from "./message-draft-files";
+import { draftPerson, lockDraftPerson, returnIntoMessageDraft, takeMessageDraft } from "./message-drafts";
 import { type AiOriginViewer, projectAiMessageOrigins } from "./message-origin";
 import { assertNewMessageSend, recordMessageSend } from "./message-sends";
 import { AiMessageQueueConflict } from "./queue-conflict";
@@ -365,13 +368,23 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
       AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT
     )
       throw new AiMessageQueueConflict("Queued attachments exceed the conversation file budget.");
-    const { draft: _draft, sendKey, ...queued } = input;
-    const submission = { ...queued, runConfig: { ...queued.runConfig, writerOrigin: origin } };
+    const { draft: _draft, sendKey, uploads, ...queued } = input;
+    const submission = {
+      ...queued,
+      ...(uploads ? { uploads: { files: uploads.files } } : {}),
+      runConfig: { ...queued.runConfig, writerOrigin: origin },
+    };
     const author = origin?.kind === "person" ? origin.id : null;
     await tx`INSERT INTO ai.queued_messages(id, conversation_id, submission, content, origin, author_user_id, automation_source)
       VALUES (${id}::uuid, ${input.conversationId}::uuid, (${JSON.stringify(submission)}::text)::jsonb,
         (${JSON.stringify(content)}::text)::jsonb, (${JSON.stringify(origin)}::text)::jsonb, ${author}::uuid, ${source})`;
+    if (uploads) {
+      const userId = await draftPerson(uploads.authority ?? null, input.conversationId, tx);
+      await queueUploads(tx, { conversationId: input.conversationId, userId }, id, uploads.files);
+    }
+    const uploadPaths = new Set(uploads?.files.map(aiUploadPath));
     for (const file of input.runConfig.files?.attached ?? []) {
+      if (uploadPaths.has(file.path)) continue;
       const copied =
         await tx`INSERT INTO ai.queued_message_files(message_id,path,bytes,media_type,size,origin,dictation_recorded_at,updated_at,version)
       SELECT ${id}::uuid,path,bytes,media_type,size,origin,dictation_recorded_at,updated_at,version FROM ai.files
@@ -396,14 +409,15 @@ export const mayChangeQueuedMessage = async (conversationId: string, id: string,
   return !row || mayWriteIntoAiTurn(writer, row.actor ?? undefined);
 };
 
-/** Retires a waiting entry and its copies of the files. The caller has locked the chat. */
-const cancelQueuedMessage = async (tx: SQL, conversationId: string, id: string): Promise<boolean> => {
+/** Retires a waiting entry and its files, which `rescue` can take before. The caller has locked the chat. */
+const cancelQueuedMessage = async (tx: SQL, conversationId: string, id: string, rescue?: () => Promise<void>): Promise<boolean> => {
   const [cancelled] = await tx<{ origin_kind: string }[]>`UPDATE ai.queued_messages SET status = 'cancelled', error = NULL,
     revision = revision + 1, submission = ${retiredSubmission(tx)}, content = '[]'::jsonb
     WHERE id = ${id}::uuid AND conversation_id = ${conversationId}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL))
       AND NOT EXISTS (SELECT 1 FROM ai.queued_messages q WHERE q.conversation_id=${conversationId}::uuid AND q.send_requested_at IS NOT NULL AND q.status IN ('pending','failed'))
     RETURNING origin->>'kind' AS origin_kind`;
   if (!cancelled) return false;
+  await rescue?.();
   await tx`DELETE FROM ai.queued_message_files WHERE message_id = ${id}::uuid`;
   if (cancelled.origin_kind === "chat") await appendAiQueuedChatDone(id, tx);
   return true;
@@ -438,13 +452,15 @@ export const takeBackQueuedMessage = async (input: {
   sql.begin(async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
     // Before anything about the message: a chat that a person may not open answers like one that does not exist.
-    const author = await draftPerson(input.authority, input.conversationId, tx);
+    const author = await lockDraftPerson(input.authority, input.conversationId, tx);
     const [row] = await tx<{ content: StoredAiDraftContentPart[] }[]>`SELECT content FROM ai.queued_messages
       WHERE id = ${input.id}::uuid AND conversation_id = ${input.conversationId}::uuid AND automation_source IS NULL
         AND author_user_id = ${author}::uuid AND status IN ('pending','failed') FOR UPDATE`;
     if (!row) return null;
     const content = readAiDraftContent(row.content);
-    if (!(await cancelQueuedMessage(tx, input.conversationId, input.id))) return null;
+    const owner = { conversationId: input.conversationId, userId: author };
+    const rescue = () => unqueueUploads(tx, owner, input.id, aiDraftUploads(content));
+    if (!(await cancelQueuedMessage(tx, input.conversationId, input.id, rescue))) return null;
     const returned = await returnIntoMessageDraft(tx, { ...input, content, problem: aiDraftContentProblem });
     if ("problem" in returned) throw new AiQueuedMessageTooLarge(returned.problem);
     return { draft: returned.draft, content: returned.returned, missingFiles: returned.missingFiles };

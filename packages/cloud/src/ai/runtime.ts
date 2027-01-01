@@ -27,7 +27,8 @@ import { AiTurnExecutor, type ExecutorConfig } from "./executor";
 import { canonicalizeAiConversationAttachments, snapshotAiConversationFiles } from "./file-context";
 import { AiClientToolResultSchema } from "./http";
 import type { AiLocalClient, AiLocalContext } from "./local-tool-contracts";
-import type { ValidateQueuedChatStart } from "./message-queue";
+import { pruneDraftFiles } from "./message-draft-files";
+import type { QueuedChatSubmission, ValidateQueuedChatStart } from "./message-queue";
 import {
   assertQueuedMessageQuota,
   drainQueuedMessages,
@@ -172,6 +173,8 @@ export type SubmitAiChatTurnInput = {
   /** Quotes the server checked against their messages; the user message keeps them as `meta.quotes`. */
   quotes?: AiMessageQuote[];
   expectedFiles?: ReadonlyArray<{ path: string; version: number }>;
+  /** Files of a draft that come into the chat with this message; see `submitChatTurn`. */
+  uploads?: QueuedChatSubmission["uploads"];
   fileSnapshot?: AiConversationFileSnapshot;
   retrySourceTurnId?: string;
   /** The person changed the retried text: the new message is the person's own. */
@@ -184,7 +187,9 @@ export const prepareAiChatTurn = async (input: SubmitAiChatTurnInput) => {
   if (input.clientToolIds?.length && input.toolSource?.kind !== "default") {
     throw new Error("Optional client tools require the default tool source.");
   }
-  const files = input.fileSnapshot ?? (await snapshotAiConversationFiles(input.conversationId, input.userMessage, input.expectedFiles));
+  const files =
+    input.fileSnapshot ??
+    (await snapshotAiConversationFiles(input.conversationId, input.userMessage, input.expectedFiles, input.uploads?.files));
   const userMessage = canonicalizeAiConversationAttachments(input.userMessage, files);
   const inputMessage = canonicalizeAiConversationAttachments(
     { role: "user", content: typeof input.input === "string" ? [input.input] : input.input },
@@ -287,6 +292,7 @@ export const prepareAiChatTurn = async (input: SubmitAiChatTurnInput) => {
     truncateFromSeq: input.truncateFromSeq,
     ...(input.draft ? { draft: input.draft } : {}),
     ...(input.sendKey ? { sendKey: input.sendKey } : {}),
+    ...(input.uploads ? { uploads: input.uploads } : {}),
     resources: input.resources,
     retrySourceTurnId: input.retrySourceTurnId,
     ...(input.retryEdited ? { retryEdited: true as const } : {}),
@@ -641,6 +647,7 @@ const publishSweepFinished = async (turn: AiTurnFinalizedAction & { error?: stri
 
 export const sweepAiRuntime = async (onTurnFinalized?: (event: AiTurnFinalizedEvent) => Promise<void>): Promise<void> => {
   await aiQuotas.prune().catch(() => log.warn("Quota retention failed", { code: "quota_retention_failed" }));
+  await pruneDraftFiles().catch(() => log.warn("Files of drafts could not be cleaned up", { code: "draft_file_retention_failed" }));
   await drainQueuedMessages(enqueueAiTurn, undefined, running?.validateQueuedChatStart);
   const limit = 200; // The existing runtime sweep batch, shared with delegated-completion repair.
   const sweep = await aiConversations.sweepTurns({ maxAttempts: AI_TURN_MAX_ATTEMPTS, limit });

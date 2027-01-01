@@ -92,9 +92,11 @@ export const toReleaseSchema = async () => {
     CREATE UNIQUE INDEX uniq_service_accounts_user_delegated ON auth.service_accounts(delegated_user_id)
       WHERE kind = 'user_delegated' AND delegated_user_id IS NOT NULL`.simple();
   await withoutFacts();
-  // The text in the input of a chat stood at the chat itself.
-  await sql`DROP TABLE ai.message_drafts, ai.message_sends;
-    DROP FUNCTION ai.live_message_draft_changed()`.simple();
+  // The text in the input of a chat stood at the chat itself, and its files were files of the chat.
+  await sql`DROP TRIGGER ai_former_chat_draft_written ON ai.conversations;
+    DROP TRIGGER ai_former_chat_draft_created ON ai.conversations;
+    DROP TABLE ai.message_drafts, ai.message_sends, ai.message_draft_files;
+    DROP FUNCTION ai.carry_former_chat_draft(), ai.former_chat_draft_parts(jsonb), ai.live_message_draft_changed()`.simple();
   // What was learned belonged to the person alone, with every text once.
   await sql`DROP TABLE ai.memory_learning_bookings;
     ALTER TABLE ai.memories DROP COLUMN agent_id;

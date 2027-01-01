@@ -34,6 +34,9 @@ export const aiDraftContentProblem = (content: readonly AiDraftContentPart[]): s
   return null;
 };
 
+/** Lower case, because the database compares the ID in a draft as text. */
+export const AiDraftUploadIdSchema = z.uuid().toLowerCase();
+
 export const AiDraftContentPartSchema = z.discriminatedUnion("type", [
   // Typed text never passes for a quote Cloud checked.
   z.strictObject({ type: z.literal("text"), text: z.string().max(20_000).transform(aiNeutralizeQuoteMarkers) }),
@@ -48,6 +51,13 @@ export const AiDraftContentPartSchema = z.discriminatedUnion("type", [
       inline: z.boolean().optional(),
     })
     .strict(),
+  z.strictObject({
+    type: z.literal("upload"),
+    id: AiDraftUploadIdSchema,
+    name: z.string().min(1).max(200),
+    mediaType: z.string().trim().min(1).max(120),
+    size: z.number().int().min(0),
+  }),
   AiQuoteDraftSchema.extend({ type: z.literal("quote") }).strict(),
 ]);
 
