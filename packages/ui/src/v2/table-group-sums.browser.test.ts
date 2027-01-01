@@ -373,18 +373,23 @@ for (const [name, options] of [
             if (left >= 300) expect(both).toBeGreaterThan(0);
           }
         }
-        // the keyboard is never on something that has given way
-        const toggle = page.locator(".k2-group-toggle").first();
-        await toggle.focus();
+        // the keyboard is never on something that lies under a sum: the arrow, then the action
+        const first = page.locator(".k2-group-row").first();
+        await first.locator(".k2-group-toggle").focus();
         await page.keyboard.press("Shift+Tab");
-        await page.keyboard.press("Tab");
-        await settled(page);
-        expect(
-          await toggle.evaluate((element) => {
-            const box = element.getBoundingClientRect();
-            return element.contains(document.elementFromPoint(box.left + 8, box.top + box.height / 2));
-          }),
-        ).toBe(true);
+        for (const control of [first.locator(".k2-group-toggle"), first.getByRole("button", { name: "Remind all" })]) {
+          await page.keyboard.press("Tab");
+          await settled(page);
+          expect(
+            await control.evaluate((element) => {
+              const box = element.getBoundingClientRect();
+              return [
+                element === document.activeElement,
+                element.contains(document.elementFromPoint(box.left + 8, box.top + box.height / 2)),
+              ];
+            }),
+          ).toEqual([true, true]);
+        }
       }),
     stepsMs,
   );

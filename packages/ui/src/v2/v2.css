@@ -7084,8 +7084,13 @@
 .k2-ui .k2-table[data-layout] tr[data-group] > td[data-sums] > .k2-group-row[data-summary] {
   width: var(--k2-group-fit, 100cqi);
 }
-/* the sums lie over the name, except while the keyboard is on something in it */
-.k2-ui .k2-table tr[data-group] > td[data-sums] > .k2-group-row:has(:focus-visible) {
+/* The sums lie over the name, except while the keyboard is on something in it: the arrow, the action, or what the
+   application puts into the name. Each is named, for WebKit asks a `:has()` without a name on every change of a page. */
+.k2-ui
+  .k2-table
+  tr[data-group]
+  > td[data-sums]
+  > .k2-group-row:has(button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible) {
   z-index: 1;
   background: var(--k2-group-ground);
 }
