@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { createSql } from "@k2b/cloud";
 import { initializePlatform } from "@k2b/cloud/start";
 import type { SQL } from "bun";
+import { decodeContainer } from "../src/jsonb-container";
 
 // Explicit data contracts only: arbitrary JSON values (for example workflow results) are excluded.
 export const targets = {
@@ -11,7 +12,6 @@ export const targets = {
   "auth.signing_keys": { id: "uuid", columns: { public_jwk: "object" } },
   "notifications.batches": { id: "uuid", columns: { selection: "object" } },
   "capabilities.executions": { id: "uuid", columns: { input_meta: "object", output_meta: "object" } },
-  "ai.conversations": { id: "uuid", columns: { draft_content: "array" } },
   "ai.messages": { id: "uuid", columns: { message: "object", usage: "object", meta: "object" } },
   "gateway.registered_apps": {
     id: "text",
@@ -29,22 +29,6 @@ export const targets = {
   "tools.webhook_logs": { id: "uuid", columns: { request_headers: "object", response_headers: "object" } },
   "venue.public_sections": { id: "uuid", columns: { content: "object" } },
 } as const;
-
-export function decodeContainer(encoded: string, kind: string): object | null {
-  try {
-    const value: unknown = JSON.parse(encoded);
-    // Inspect every JSON string token, including duplicate keys/values discarded
-    // by JSON.parse. Literal backslash-u text and valid surrogate pairs stay valid.
-    const unsupportedText = /\u0000|[\uD800-\uDFFF]/u;
-    for (const token of encoded.matchAll(/"(?:\\.|[^"\\])*"/g)) {
-      if (unsupportedText.test(JSON.parse(token[0]))) return null;
-    }
-    if (value === null || typeof value !== "object") return null;
-    return Array.isArray(value) === (kind === "array") ? value : null;
-  } catch {
-    return null;
-  }
-}
 
 export async function repairJsonbContainers(db: SQL, table: keyof typeof targets, apply = false, batchSize = 500) {
   if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new Error("batchSize must be a positive integer");

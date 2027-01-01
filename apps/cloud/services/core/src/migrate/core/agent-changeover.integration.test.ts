@@ -156,7 +156,10 @@ databaseSuite()("the one conversion of old data to agents", () => {
   });
 
   test("an installation without any old data records the conversion too", async () => {
-    expect(await logged(() => migrate())).toEqual(["  ✓ agents: default agents, created 0"]);
+    expect(await logged(() => migrate())).toEqual([
+      "  ✓ agents: default agents, created 0",
+      "  ✓ agents: message drafts, drafts 0, of them empty 0, of service accounts, not converted 0, without a person, not converted 0, unreadable, now empty 0",
+    ]);
     expect(await mark()).toHaveLength(1);
   });
 });

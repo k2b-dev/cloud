@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { decodeContainer, repairJsonbContainers } from "./repair-jsonb-containers";
+import { decodeContainer } from "../src/jsonb-container";
+import { repairJsonbContainers } from "./repair-jsonb-containers";
 
 test("preserves malformed JSON and scalar values instead of guessing their meaning", () => {
   for (const value of ["broken", '"text"', "null", "42", "true", "[]"]) expect(decodeContainer(value, "object")).toBeNull();
