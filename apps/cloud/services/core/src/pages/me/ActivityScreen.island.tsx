@@ -1,4 +1,5 @@
 import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
+import { liveApprovalCount } from "@k2b/cloud/ssr/app-badges";
 import { swapPage } from "@k2b/ssr/nav";
 import {
   Bar,
@@ -27,7 +28,6 @@ import type { ListQueryState } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { outcomeChip } from "./AccountHistory";
 import AccountWorkspace, { useAccountMessages } from "./AccountWorkspace";
-import type { AccountUserView } from "./account-view";
 import type { ActivityRow } from "./activity-labels";
 import { ACCOUNT_ACTIVITY_PATH, type ActivityKind, activityHref, activityParams, activityQueryFor } from "./activity-query";
 import PendingApprovals from "./PendingApprovals";
@@ -41,7 +41,6 @@ type ActivityItem = ActivityRow & {
 type Problem = "denied" | "failed";
 
 export type ActivityScreenProps = {
-  user: AccountUserView;
   entry?: string;
   find: string;
   /** The address's filter, in the fields of its kind. */
@@ -93,7 +92,8 @@ export default function ActivityScreen(props: ActivityScreenProps) {
   const [handled, setHandled] = createSignal(new Set<string>());
   const settled = (id: string) => setHandled((previous) => new Set(previous).add(id));
   const left = (count: number) => Math.max(0, count - handled().size);
-  const waiting = () => (props.waiting === undefined ? undefined : left(props.waiting));
+  /** The number the list of applications shows; until the browser has read it, the page's own count. */
+  const waiting = () => liveApprovalCount() ?? (props.waiting === undefined ? undefined : left(props.waiting));
   /** The full list of the approvals, whether or not it could be read. */
   const all = () => props.content.kind === "open" && props.content.all;
   const app = () => (props.content.kind === "open" ? props.content.app : undefined);
@@ -314,12 +314,7 @@ export default function ActivityScreen(props: ActivityScreenProps) {
   );
   const CloseDetails = () => <Button variant="ghost" icon="x" label={t().closeDetails} href={link()} closes />;
   return (
-    <AccountWorkspace
-      user={props.user}
-      place="activity"
-      detail={!all() && !props.content.failed && !!(selected() || props.entry)}
-      waiting={waiting()}
-    >
+    <AccountWorkspace place="activity" detail={!all() && !props.content.failed && !!(selected() || props.entry)} waiting={waiting()}>
       <Show
         when={all()}
         fallback={

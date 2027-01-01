@@ -6,6 +6,7 @@ import { dates } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
+  announce,
   Bar,
   Button,
   Choice,
@@ -16,8 +17,8 @@ import {
   Input,
   Menu,
   type NavProps,
-  Notice,
   Pane,
+  Picture,
   Select,
   StatusRow,
   Table,
@@ -26,6 +27,9 @@ import {
 } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { useClearCache } from "../_area/clear-cache";
+import { FailedLine } from "../_area/FailedLine";
+import { connectionLost, withReason } from "../_area/failure";
+import { revealError, revealField } from "../_area/reveal-error";
 import StateWord from "../_area/StateWord";
 import { adminMessages } from "../messages";
 
@@ -68,6 +72,7 @@ const MomentField = (props: {
   name: string;
   label: string;
   hint: string;
+  error?: string;
   empty: string;
   value: string;
   timeZone: string;
@@ -88,7 +93,7 @@ const MomentField = (props: {
     return current ? dates.instantToZonedInput(current, props.timeZone) : undefined;
   };
   return (
-    <Field name={props.name} label={props.label} hint={props.hint}>
+    <Field name={props.name} label={props.label} hint={props.hint} error={props.error}>
       <Button icon="calendar-event" disabled={props.disabled} onClick={() => setOpen(true)}>
         {shown()}
       </Button>
@@ -127,6 +132,41 @@ const MomentField = (props: {
 };
 
 /**
+ * Which fields the server would refuse, by the rules of `CreateAnnouncementSchema` and the announcement service, so
+ * they are marked before anything is sent. Without a start the entry begins now.
+ */
+const refusedFields = (draft: Draft): Refused => {
+  const from = Date.parse(draft.publishedAt || new Date().toISOString());
+  const until = Date.parse(draft.expiresAt);
+  return {
+    title: draft.title.trim().length > 180,
+    body: draft.body.trim().length > 20_000,
+    publishedAt: Boolean(draft.publishedAt) && Number.isNaN(from),
+    expiresAt: Boolean(draft.expiresAt) && (Number.isNaN(until) || until <= from),
+  };
+};
+type Refused = { title?: boolean; body?: boolean; publishedAt?: boolean; expiresAt?: boolean };
+/** An answer of the server that refuses a step: its status and its own words. */
+class Refusal extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+const refusal = async (response: { status: number; json(): Promise<unknown> }): Promise<Refusal> => {
+  const body = await response.json().catch(() => null);
+  const said = body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : "";
+  return new Refusal(response.status, said);
+};
+/** The field an answer of the server names first ("expiresAt: …"): what this browser's clock could not know. */
+const refusedByServer = (answer: Refusal): Refused | undefined => {
+  const field = (["title", "body", "publishedAt", "expiresAt"] as const).find((name) => answer.message.startsWith(`${name}:`));
+  return field && { [field]: true };
+};
+
+/**
  * Announcements and banners on v2: the list with its key figures, and the open entry beside it as a form that creates,
  * saves or deletes it through the announcements API. What is open lives in the address (`?entry=`).
  */
@@ -149,10 +189,47 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
   const busy = () => saveMutation.loading() || removeMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   const [tried, setTried] = createSignal(false);
-  const change = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
-  const message = async (response: { json(): Promise<unknown> }, fallback: string) => {
-    const body = await response.json().catch(() => null);
-    return body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : fallback;
+  /** The fields the last save was refused for; a field leaves it as soon as it changes. */
+  const [refused, setRefused] = createSignal<Refused>({});
+  const change = (patch: Partial<Draft>) => {
+    setDraft((current) => ({ ...current, ...patch }));
+    // the end is refused because of the beginning too
+    const dates = "publishedAt" in patch || "expiresAt" in patch ? { publishedAt: false, expiresAt: false } : {};
+    setRefused((current) => ({
+      ...current,
+      ...("title" in patch ? { title: false } : {}),
+      ...("body" in patch ? { body: false } : {}),
+      ...dates,
+    }));
+  };
+  let failedLine: HTMLDivElement | undefined;
+  // the buttons stand fixed on the phone, so what went wrong comes into view wherever the form is scrolled
+  const fail = (words: string) => {
+    setError(words);
+    announce(words, { assertive: true });
+    revealError(() => failedLine);
+  };
+
+  /** What stands at a field the server refuses. */
+  const fieldWords = () => ({
+    title: t().titleTooLong,
+    body: t().bodyTooLong,
+    publishedAt: t().publishDateInvalid,
+    expiresAt: t().expiryTooEarly,
+  });
+  /** Says it at the field, or in the general line with this reason when no field in view does. */
+  const refuse = (fields: Refused, general: string, reason?: string) => {
+    setRefused(fields);
+    const words = fieldWords();
+    const said = (["title", "body", "publishedAt", "expiresAt"] as const).filter((name) => fields[name]).map((name) => words[name]);
+    revealField(said, () => fail(withReason(general, reason ?? said[0])));
+  };
+
+  /** The general sentence with its reason: the lost connection, an entry that is gone, or what the server says. */
+  const reasoned = (general: string, failure: unknown) => {
+    if (!(failure instanceof Refusal)) return connectionLost(failure) ?? general;
+    if (failure.status === 404) return t().announcementGone;
+    return withReason(general, failure.status < 500 ? failure.message : undefined);
   };
 
   const saveMutation = mutation.create({
@@ -160,17 +237,23 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
     mutation: async (_: void, { abortSignal, intent }) => {
       setTried(true);
       const value = intent.draft;
-      if (!value.title.trim() || !value.body.trim()) return;
-
       setError(null);
       const current = intent.entry;
+      const general = current ? t().updateFailed : t().createFailed;
+      if (!value.title.trim() || !value.body.trim()) return revealField([t().required], () => fail(general));
+
+      const fields = refusedFields(value);
+      setRefused(fields);
+      if (Object.values(fields).some(Boolean)) return refuse(fields, general);
+
       try {
         const payload = {
           kind: value.kind,
           title: value.title.trim(),
           body: value.body.trim(),
           tone: value.tone,
-          publishedAt: toIso(value.publishedAt),
+          // without a start the server would keep the one it has; the form says that the entry begins now
+          publishedAt: toIso(value.publishedAt) ?? (current ? new Date().toISOString() : undefined),
         };
         const response = current
           ? await coreClient.admin.core.announcements[":id"].$patch(
@@ -184,12 +267,17 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               { json: { ...payload, expiresAt: toIso(value.expiresAt) } },
               { init: { signal: abortSignal } },
             );
-        if (!response.ok) throw new Error(await message(response, current ? t().updateFailed : t().createFailed));
+        if (!response.ok) {
+          const answer = await refusal(response);
+          const fields = refusedByServer(answer);
+          if (fields) return refuse(fields, general, answer.message);
+          throw answer;
+        }
         toast(current ? t().updated : t().created, { status: "ok" });
         return swapPage(ANNOUNCEMENTS_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        setError(failure instanceof Error ? failure.message : t().updateFailed);
+        fail(reasoned(general, failure));
         throw failure;
       }
     },
@@ -202,17 +290,18 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
       if (!current) return;
       if (!(await Dialog.confirm({ title: t().deleteConfirm({ title: current.title }), confirm: t().delete, danger: true }))) return;
 
+      setError(null);
       try {
         const response = await coreClient.admin.core.announcements[":id"].$delete(
           { param: { id: current.id } },
           { init: { signal: abortSignal } },
         );
-        if (!response.ok) throw new Error(await message(response, t().deleteFailed));
+        if (!response.ok) throw await refusal(response);
         toast(t().deleted, { status: "ok" });
         return swapPage(ANNOUNCEMENTS_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        setError(failure instanceof Error ? failure.message : t().deleteFailed);
+        fail(reasoned(t().deleteFailed, failure));
         throw failure;
       }
     },
@@ -290,6 +379,30 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
             detail
             label={creating() ? t().newAnnouncement : t().editAnnouncement}
             back={{ label: t().announcements, href: ANNOUNCEMENTS_PATH }}
+            footFixed
+            foot={
+              <>
+                <Show when={entry()}>
+                  <Button
+                    variant="text"
+                    danger
+                    icon="trash"
+                    disabled={busy()}
+                    mutation={removeMutation}
+                    failed={false}
+                    action={() => void remove()}
+                  >
+                    {t().delete}
+                  </Button>
+                </Show>
+                <Button href={ANNOUNCEMENTS_PATH} disabled={busy()}>
+                  {t().cancel}
+                </Button>
+                <Button variant="primary" mutation={saveMutation} busy={removeMutation.loading()} failed={false} action={() => void save()}>
+                  {creating() ? t().create : t().save}
+                </Button>
+              </>
+            }
             head={
               <Bar
                 start={<Text type="body">{creating() ? t().newAnnouncement : (entry()?.title ?? "")}</Text>}
@@ -297,24 +410,42 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               />
             }
           >
-            <Show when={error()}>{(text) => <Notice tone="bad">{text()}</Notice>}</Show>
-            <Field name="kind" label={t().type} hint={draft().kind === "banner" ? t().bannerDescription : t().announcementDescription}>
+            <Field name="kind" hint={t().announcementReach}>
               <Choice
+                cards
                 name="kind"
+                label={t().type}
                 value={draft().kind}
                 disabled={busy()}
                 options={[
-                  { value: "announcement", label: t().announcement },
-                  { value: "banner", label: t().banner },
+                  {
+                    value: "announcement",
+                    label: t().announcement,
+                    meta: t().announcementEffect,
+                    picture: <Picture.Page shows="window" />,
+                  },
+                  { value: "banner", label: t().banner, meta: t().bannerEffect, picture: <Picture.Page shows="banner" /> },
                 ]}
                 onChange={(value) => change({ kind: value === "banner" ? "banner" : "announcement" })}
               />
             </Field>
-            <Field name="title" label={t().title} hint={t().titleDescription} error={required(draft().title)} required>
+            <Field
+              name="title"
+              label={t().title}
+              hint={t().titleDescription}
+              error={refused().title ? fieldWords().title : required(draft().title)}
+              required
+            >
               <Input value={draft().title} disabled={busy()} onInput={(value) => change({ title: value })} />
             </Field>
-            <Field name="body" label={t().body} hint={t().bodyDescription} error={required(draft().body)} required>
-              <Input multiline value={draft().body} disabled={busy()} onInput={(value) => change({ body: value })} />
+            <Field
+              name="body"
+              label={t().body}
+              hint={t().bodyDescription}
+              error={refused().body ? fieldWords().body : required(draft().body)}
+              required
+            >
+              <Input multiline rows={4} value={draft().body} disabled={busy()} onInput={(value) => change({ body: value })} />
             </Field>
             <Field name="tone" label={t().tone} hint={t().toneDescription}>
               <Select
@@ -335,6 +466,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
                 name="publishedAt"
                 label={t().publishDate}
                 hint={t().publishDateDescription}
+                error={refused().publishedAt ? fieldWords().publishedAt : undefined}
                 empty={t().publishNow}
                 value={draft().publishedAt}
                 timeZone={props.timeZone}
@@ -345,39 +477,21 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
                 name="expiresAt"
                 label={t().expiryDate}
                 hint={t().expiryDateDescription}
-                empty={t().noExpiry}
+                error={refused().expiresAt ? fieldWords().expiresAt : undefined}
+                empty={t().noEnd}
                 value={draft().expiresAt}
                 timeZone={props.timeZone}
                 disabled={busy()}
                 onChange={(value) => change({ expiresAt: value })}
               />
             </Field.Row>
-            <Bar
-              start={
-                <Show when={entry()}>
-                  <Button
-                    variant="text"
-                    danger
-                    icon="trash"
-                    disabled={busy()}
-                    mutation={removeMutation}
-                    failed={false}
-                    action={() => void remove()}
-                  >
-                    {t().delete}
-                  </Button>
-                </Show>
-              }
-              end={
-                <>
-                  <Button href={ANNOUNCEMENTS_PATH} disabled={busy()}>
-                    {t().cancel}
-                  </Button>
-                  <Button mutation={saveMutation} busy={removeMutation.loading()} failed={false} action={() => void save()}>
-                    {creating() ? t().create : t().save}
-                  </Button>
-                </>
-              }
+            {/* what went wrong as a whole, in a room of its own from the start, so nothing moves when it comes */}
+            <FailedLine
+              ref={(element) => {
+                failedLine = element;
+              }}
+              words={error()}
+              known={[t().createFailed, t().updateFailed, t().deleteFailed, t().announcementGone]}
             />
           </Pane>
         ) : undefined}

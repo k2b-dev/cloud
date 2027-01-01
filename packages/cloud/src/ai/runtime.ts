@@ -9,6 +9,7 @@ import type { AccessSubject, RequestActor } from "../server";
 import { type ApprovalDecisionChannel, approvals } from "../services/approvals";
 import { logger } from "../services/logging";
 import { startRuntimeInterval, superviseRuntimeTask } from "../services/runtime-lifecycle";
+import { backgroundWork } from "../services/runtime-quiesce";
 import { coreSettings } from "../services/settings/api";
 import type { AiModelRequest } from "../shared/ai-models";
 import {
@@ -722,9 +723,20 @@ export const startAiRuntime = (
     name: "AI turn worker",
     signal: controller.signal,
     run: async (signal) => {
-      const worker = await aiTurnQueue().process({ concurrency, signal }, (message) =>
-        processMessage(message, message.signal, dispatchTurnFinalized, dispatchApprovalRequested, input.tools, input.beforeChatTurn),
-      );
+      const worker = await aiTurnQueue().process({ concurrency, signal }, async (message) => {
+        // A worker that stops, for a shutdown or for maintenance, may have received a turn it has not begun. An answer can
+        // take longer than the stop waits, and would then show as stopped, so the turn goes back for the next worker.
+        if (signal.aborted || backgroundWork.paused()) await enqueueAiTurn(message.data);
+        else
+          await processMessage(
+            message,
+            message.signal,
+            dispatchTurnFinalized,
+            dispatchApprovalRequested,
+            input.tools,
+            input.beforeChatTurn,
+          );
+      });
       try {
         await new Promise<void>((resolve) => {
           if (signal.aborted) resolve();

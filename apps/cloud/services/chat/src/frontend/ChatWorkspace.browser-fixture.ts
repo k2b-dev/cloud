@@ -7,6 +7,7 @@ import type { Server, ServerWebSocket } from "bun";
 import { z } from "zod";
 import { recordTestServer } from "../../../../../../packages/ui/test/browser";
 import { iconFontFile, iconSheet } from "../../../../../../packages/ui/test/icon-font";
+import { chatMessages } from "../messages";
 import {
   AddMembersSchema,
   type AttachmentView,
@@ -310,6 +311,16 @@ export const startChatHarness = async (
     mentions?: { start: number; end: number; principal: { type: string; id: string } }[];
   }[] = [];
   const discoveryUpdates: { entries: unknown[]; name?: string; purpose?: string; revision?: string }[] = [];
+
+  /** What the server refuses an audience for, in its words. */
+  const refuseDiscovery = (entries: readonly Pick<NonNullable<Chat["discovery"]>[number], "principal">[]) => {
+    const refused = entries.some(({ principal }) => principal.type === "authenticated" && !allowAuthenticated)
+      ? "authenticatedDiscoveryDisabled"
+      : entries.some(({ principal }) => principal.type === "group" && !groups.has(principal.groupId))
+        ? "groupUnavailable"
+        : undefined;
+    return refused && Response.json({ code: "BAD_INPUT", message: chatMessages.resolve(["en"]).t[refused] }, { status: 400 });
+  };
 
   const principalId = (principal: MemberPrincipal) =>
     principal.type === "user" ? principal.userId : principal.type === "group" ? principal.groupId : principal.serviceAccountId;
@@ -1135,15 +1146,6 @@ export const startChatHarness = async (
         });
       }
       if (url.pathname === "/api/chat/channels/options") return Response.json({ allowAuthenticated });
-      if (url.pathname === "/api/chat/channels/preview") {
-        const entries = (await request.json()) as NonNullable<Chat["discovery"]>;
-        if (!allowAuthenticated && entries.some((entry) => entry.principal.type === "authenticated"))
-          return Response.json({ message: "Authenticated discovery is disabled." }, { status: 400 });
-        return Response.json({
-          audienceCount: entries.length ? 42 : 0,
-          includesAuthenticated: entries.some((entry) => entry.principal.type === "authenticated"),
-        });
-      }
       if (url.pathname === "/api/chat/channels") {
         const q = (url.searchParams.get("q") ?? "").toLowerCase();
         return Response.json({
@@ -1227,6 +1229,8 @@ export const startChatHarness = async (
           return Response.json(CreateOutcomeSchema.parse({ outcome: "created", conversation: chats.get(replay)!.conversation }), {
             status: 201,
           });
+        const refusal = refuseDiscovery(input.discovery ?? []);
+        if (refusal) return refusal;
         const direct = new Set([viewer.id, ...input.members.flatMap((principal) => (principal.type === "user" ? [principal.userId] : []))]);
         if (!input.discovery?.length && !input.allowDuplicate && input.members.every((principal) => principal.type === "user")) {
           const matches = [...chats.values()]
@@ -1395,6 +1399,8 @@ export const startChatHarness = async (
             revision?: string;
           };
           discoveryUpdates.push(input);
+          const refusal = refuseDiscovery(input.entries);
+          if (refusal) return refusal;
           if (input.revision !== undefined && input.revision !== revision)
             return Response.json(
               {
@@ -2010,6 +2016,12 @@ export const startChatHarness = async (
     /** Adds a group with a deterministic size to the directory. */
     addGroup: (group: Group) => {
       groups.set(group.id, group);
+    },
+    /** Deletes a group, which also takes it out of every channel's audience. */
+    deleteGroup: (id: string) => {
+      groups.delete(id);
+      for (const chat of chats.values())
+        chat.discovery = chat.discovery?.filter((entry) => entry.principal.type !== "group" || entry.principal.groupId !== id);
     },
     /** Adds `count` deterministic direct members with Write permission. */
     seedMembers: (chat: string, count: number) => {
