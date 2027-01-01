@@ -360,8 +360,8 @@ only reads sends a message, the answer is `403`, whether the chat exists or not.
 
 A guest adds no service account, not even their own. If anyone else who manages the chat
 may not add an account, the answer is `400`, the same as for an ID that does not
-exist. An account that is a member already and not paused stays as it is, whoever adds
-it: the answer is `200` with `added: 0`. A chat is started by a person, or by an
+exist. The entry of an account that is a member already and not paused stays as it is,
+whoever adds it, and does not count in `added`. A chat is started by a person, or by an
 account with all their rights.
 
 Only people and accounts of the organization count as managers. So the last person
