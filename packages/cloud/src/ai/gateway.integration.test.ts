@@ -121,6 +121,12 @@ const add = async (token: string, serviceAccountId: string) => {
 };
 const added = async (token: string): Promise<{ id: string; principal: Principal; displayName?: string; atRest?: true }[]> =>
   ((await (await send(token, "GET", GATEWAY)).json()) as { access: [] }).access;
+/** The entry of the person, through which they manage their gateway. No list shows it. */
+const ownEntryOf = async ({ user }: Person) => {
+  const [entry] = await sql<{ id: string }[]>`SELECT a.id FROM auth.access a JOIN ai.gateway_access g ON g.access_id = a.id
+    WHERE g.user_id = ${user.id}::uuid AND a.user_id IS NOT NULL`;
+  return entry!.id;
+};
 
 /** Lets exactly these use the model, and nobody else. */
 const allow = async (...principals: Principal[]) => {
@@ -443,9 +449,7 @@ suiteFor(
     expect(await added(ben.token)).toEqual([]);
 
     // Her own entry is no choice: nobody sees it, and nobody can remove it.
-    const [hers] = await sql<{ id: string }[]>`SELECT a.id FROM auth.access a JOIN ai.gateway_access g ON g.access_id = a.id
-      WHERE g.user_id = ${anna.user.id}::uuid AND a.user_id IS NOT NULL`;
-    expect((await send(anna.token, "DELETE", `${GATEWAY}/${hers!.id}`)).status).toBe(404);
+    expect((await send(anna.token, "DELETE", `${GATEWAY}/${await ownEntryOf(anna)}`)).status).toBe(404);
     expect(await added(anna.token)).toMatchObject([{ id: entry, principal: asAccount(own.id), permission: "read" }]);
     const again = await send(anna.token, "POST", GATEWAY, toAdd(own.id));
     expect([again.status, await again.json()]).toMatchObject([200, { access: { id: entry } }]);
@@ -479,6 +483,15 @@ suiteFor(
         return await request();
       } finally {
         await sql`DROP TRIGGER remove_entry ON ai.gateway_access`;
+      }
+    };
+    const withoutManage = async (request: () => Promise<Response>) => {
+      const hers = await ownEntryOf(anna);
+      await updateAccess({ id: hers, permission: "write" });
+      try {
+        return await request();
+      } finally {
+        await updateAccess({ id: hers, permission: "admin" });
       }
     };
     const only = [
@@ -521,6 +534,16 @@ suiteFor(
           "This service account may do everything you may do, so it can use your AI models already.",
           "Dieses Dienstkonto darf alles, was du darfst. Es kann deine KI-Modelle deshalb schon nutzen.",
         ],
+      ],
+      [
+        [anna.token, "POST", GATEWAY, toAdd(other.id)],
+        [
+          403,
+          "ACCOUNT_OWNER_DOES_NOT_MANAGE",
+          "You cannot add a service account at the moment, because you do not manage access to your AI models. Ask an administrator.",
+          "Du kannst im Moment kein Dienstkonto hinzufügen, weil du den Zugriff auf deine KI-Modelle nicht verwaltest. Wende dich an die Administration.",
+        ],
+        withoutManage,
       ],
       [
         [anna.token, "DELETE", `${GATEWAY}/${crypto.randomUUID()}`],
@@ -666,10 +689,9 @@ suiteFor(
   test("an entry at rest stays in the list and opens nothing until it counts again", async () => {
     const own = await programOf(anna, "own");
     const entry = await add(anna.token, own.id);
-    const [hers] = await sql<{ id: string }[]>`SELECT a.id FROM auth.access a JOIN ai.gateway_access g ON g.access_id = a.id
-      WHERE g.user_id = ${anna.user.id}::uuid AND a.user_id IS NOT NULL`;
+    const hers = await ownEntryOf(anna);
     const manages = async (permission: "write" | "admin") =>
-      expect((await updateAccess({ id: hers!.id, permission })).ok, permission).toBe(true);
+      expect((await updateAccess({ id: hers, permission })).ok, permission).toBe(true);
     const listed = async () => (await added(anna.token)).map(({ id, atRest }) => ({ id, atRest }));
     expect(await listed()).toEqual([{ id: entry, atRest: undefined }]);
     await manages("write");
@@ -678,7 +700,7 @@ suiteFor(
     await manages("admin");
     expect(await listed()).toEqual([{ id: entry, atRest: undefined }]);
     expect(await chat(own.token)).toBe(ANSWERED);
-    expect((await deleteAccess({ id: hers!.id })).ok).toBe(true);
+    expect((await deleteAccess({ id: hers })).ok).toBe(true);
     expect(await listed()).toEqual([]);
     expect(await chat(own.token)).toBe("401 invalid_api_key");
   });
