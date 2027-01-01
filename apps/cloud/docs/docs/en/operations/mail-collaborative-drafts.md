@@ -477,12 +477,24 @@ Reply. If another reply takes the place, such as one that **Undo** brings back,
 the change ends, and the new reply takes input at once.
 
 After an error the box says so and shows the recipients that the draft has. After
-ten seconds without an answer it says that Mail did not answer. The text stays,
-and the box takes input again. It then reads the draft in the background and
-follows a change that went through after all, unless someone has written on. In
-that case the next save reports the changed draft. Only if the server has already
-replaced a shared document, the text waits without input until the draft can be
-read. **Try again** in the message does that by hand.
+ten seconds without an answer it says that Mail did not answer. The reply with
+its text, its recipients and its caret stays as it is, and the box takes input
+again. Nothing replaces it by itself later, because someone may be in any of its
+fields.
+
+The server can still carry out the change after that. Mail therefore remembers
+it until the draft was read with a newer revision. The next choice of the person
+settles it, also if they choose the way that the box shows already. If the change
+went through, Mail changes the draft back to the last choice. If it did not, Mail
+sends the change once more and then the last choice, so the late request meets a
+newer revision and is refused. If nobody chooses, the next save or send is refused
+because of the older revision, and the existing notice about a changed draft
+appears. So a message never goes to recipients that the box does not show.
+
+If the late change replaces a shared document, its text and fields stay on the
+screen with the caret, but take no letters, because nothing could store them. The
+box says "Recipients still open" until the person presses **Try again** or chooses
+how to answer.
 
 ## Capacity and deployment
 

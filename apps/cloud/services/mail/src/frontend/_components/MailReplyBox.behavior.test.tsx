@@ -98,6 +98,8 @@ describe("MailReplyBox", () => {
   let composerMock: Mock<(...args: never[]) => unknown> | undefined;
   /** What the fake composer holds as typed text. */
   let typed = "";
+  /** The fake composer holds something that is not part of the reply yet, such as half an address. */
+  let halfWritten = false;
   /** How many of the next replies cannot be prepared. */
   let seedFailures = 0;
   /** Holds the answer to a request back; the test lets it go, with another answer if it wants. */
@@ -117,6 +119,7 @@ describe("MailReplyBox", () => {
     requests = [];
     mounts = [];
     typed = "";
+    halfWritten = false;
     commentFailure = null;
     seedFailures = 0;
     gate = undefined;
@@ -138,6 +141,8 @@ describe("MailReplyBox", () => {
         ready: () => editorReady(),
         text: () => typed,
         changed: () => typed !== "",
+        content: () => typed,
+        inUse: () => halfWritten,
         appendText: spyOn({ fn: (_text: string) => undefined }, "fn"),
         takeOver: spyOn(
           {
@@ -722,6 +727,27 @@ describe("MailReplyBox", () => {
     expect(mounts[1]!.initialDraft?.intent).toBe("forward");
     expect(mounts[1]!.initialDraft?.body).toBe("Reply text");
     expect(requests.some((request) => request.method === "PUT" || request.path.endsWith("/discard"))).toBe(false);
+  });
+
+  test("a draft that arrives by itself leaves a reply alone while somebody types an address in it", async () => {
+    const [drafts, setDrafts] = createSignal<ConversationDraftSummary[]>([]);
+    await mount({ drafts });
+    await waitFor(() => mounts.length === 1);
+    halfWritten = true;
+    setDrafts([summary()]);
+    await Bun.sleep(40);
+    expect(mounts).toHaveLength(1);
+    expect(host().box!.occupiedBy()).toBe("Draft1");
+  });
+
+  test("a draft opened while the last reply is still being saved stays open when that save ends", async () => {
+    const { keepClosingReply } = await import("./mail-reply-box");
+    const saved = Promise.withResolvers<string | null>();
+    keepClosingReply(`Box${mailbox}`, "Conv01", saved.promise);
+    await mount({ onRegister: (box) => queueMicrotask(() => box.openDraft("Draft2")) });
+    saved.resolve("Draft1");
+    await Bun.sleep(40);
+    expect(mounts.map(({ initialDraft }) => initialDraft?.id)).toEqual(["Draft2"]);
   });
 
   test("switching the mode of a seed carries typed text over without creating a draft", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { settled } from "../../../../../../packages/ui/test/browser";
+import { settled, waitInPage } from "../../../../../../packages/ui/test/browser";
 import { INTENT_ANSWER } from "./mail-draft-room.test-fixture";
 import {
   addressed,
@@ -25,6 +25,7 @@ import {
   shows,
   startNote,
   stored,
+  storeNow,
   switchFailed,
   untilStored,
   WIDTHS,
@@ -38,6 +39,8 @@ import { mailV2Suite } from "./mail-v2-suite.test-fixture";
  */
 const { open, errorsOf } = mailV2Suite();
 const openMail = mailWithLateAnswers(open);
+/** The reply takes no letters and says why: the server has changed it, and the person has to choose who gets it. */
+const recipientsOpen = (page: Page) => page.locator(".reply .mail-reply-box-status-text").getByText("Empfänger noch offen").waitFor();
 
 // Longer than the editor is high, with the caret in the middle of it.
 const LONG = Array.from({ length: 24 }, (_, line) => `Zeile ${line + 1} der Antwort`).join("\n");
@@ -245,20 +248,22 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
     }, 60_000);
 
   for (const width of WIDTHS)
-    test(`a live document that was replaced keeps its text until Mail answers again, at ${width} px`, async () => {
+    test(`a live document that was replaced keeps its text until the person chooses, at ${width} px`, async () => {
       const mail = await openMail(width, { mode: "shared" });
       const { page, room } = mail;
       try {
         await longReply(mail, "shared");
-        await replacedByTheServer(mail);
-        const answers = await mail.silence("**/drafts/DrfNew");
+        const change = await replacedByTheServer(mail);
         await endWaits(page);
         await switchFailed(page).getByText("Mail hat nicht geantwortet.").waitFor();
+        change.release();
+        await recipientsOpen(page);
         await page.keyboard.type("warte r", { delay: 15 });
         await nothingEnded(page);
-        answers();
+        await switchFailed(page).getByRole("button", { name: "Erneut versuchen" }).click();
         await page.locator(".reply .mail-target").getByText("+1").waitFor();
-        await switchFailed(page).waitFor({ state: "detached" });
+        await changeIsOver(page);
+        expect(await switchFailed(page).count()).toBe(0);
         await editorHasFocus(page);
         await page.keyboard.type("X");
         expect(await written(page)).toBe(withMark("X"));
@@ -301,7 +306,7 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
       }
     }, 60_000);
 
-  test("the open reply follows a change whose answer got lost", async () => {
+  test("Reply all chosen again takes over a change whose answer got lost", async () => {
     const mail = await openMail(1440);
     const { page, room } = mail;
     try {
@@ -310,7 +315,11 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
       await replyAll(page);
       await change.reached;
       await endWaits(page);
+      await switchFailed(page).getByText("Mail hat nicht geantwortet.").waitFor();
+      change.release();
+      await replyAll(page);
       await page.locator(".reply .mail-target").getByText("+1").waitFor();
+      await changeIsOver(page);
       expect(await switchFailed(page).count()).toBe(0);
       await editorHasFocus(page);
       await page.keyboard.type("X");
@@ -353,6 +362,151 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
         expect(await switchFailed(page).count()).toBe(0);
         await copies(page).getByText("Noch etwas").waitFor();
         expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await close(page);
+      }
+    }, 60_000);
+});
+
+describe("a change whose answer did not come within ten seconds", () => {
+  const ADDED = "buchhaltung@beispiel.example";
+  const field = (page: Page) => page.locator(".reply .mail-reply-frame-to input");
+  const fieldHasFocus = (page: Page) =>
+    waitInPage(page, "the caret in the field for recipients", () =>
+      Boolean(document.activeElement?.matches(".reply .mail-reply-frame-to input")),
+    );
+  /** "Nur an dich" is stored for the customer. Reply all was chosen, and nobody knows what became of it. */
+  const replyAllGotLost = async (mail: Mail) => {
+    const { page, room } = mail;
+    await reply(page, MESSAGE.customer);
+    await answers(page, CUSTOMER.name);
+    await editorHasFocus(page);
+    await page.keyboard.type("Nur an dich");
+    await untilStored(page, room, "Nur an dich");
+    const change = mail.hold("/drafts/DrfNew/intent");
+    await replyAll(page);
+    await change.reached;
+    await endWaits(page);
+    await switchFailed(page).getByText("Mail hat nicht geantwortet.").waitFor();
+    return change;
+  };
+  /** The server answers the lost request now. In a shared draft the open editor has heard of the new document then. */
+  const comesThrough = async ({ page, room }: Mail, change: ReturnType<Mail["hold"]>, mode: "lock" | "shared") => {
+    const answer = page.waitForResponse("**/drafts/DrfNew/intent");
+    await change.answer("late");
+    expect((await answer).status()).toBe(200);
+    expect(stored(room)?.cc).toEqual([COPY.address]);
+    if (mode === "shared") await recipientsOpen(page);
+  };
+  const PRESSES = {
+    "at the message": (page: Page) => reply(page, MESSAGE.customer),
+    "in the reply's own menu": async (page: Page) => {
+      await page.locator(".reply").getByRole("button", { name: "Mehr", exact: true }).click();
+      await page.getByRole("menuitemradio", { name: "Antworten", exact: true }).click();
+    },
+  };
+
+  for (const [width, mode, press] of [
+    [390, "lock", "at the message"],
+    [1440, "lock", "in the reply's own menu"],
+    [390, "shared", "at the message"],
+    [1440, "shared", "at the message"],
+    [1440, "shared", "in the reply's own menu"],
+  ] as const)
+    for (const order of ["before", "after"] as const)
+      test(`Reply, chosen ${press}, counts although the server carries Reply all out ${order} it, at ${width} px: ${mode}`, async () => {
+        const mail = await openMail(width, { mode });
+        const { page, room } = mail;
+        try {
+          const change = await replyAllGotLost(mail);
+          if (order === "before") await comesThrough(mail, change, mode);
+          await PRESSES[press](page);
+          await changeIsOver(page);
+          expect(await switchFailed(page).count()).toBe(0);
+          if (order === "after") {
+            const refused = page.waitForResponse("**/drafts/DrfNew/intent");
+            await change.answer("late");
+            expect((await refused).status()).toBe(409);
+          }
+          await editorHasFocus(page);
+          await page.keyboard.type(" allein");
+          const words = "Nur an dich allein";
+          expect({ to: await addressed(page), text: await written(page) }).toEqual({ to: CUSTOMER.name, text: words });
+          await untilStored(page, room, words);
+          expect(stored(room)).toEqual({ to: [CUSTOMER.address], cc: [], body: words });
+          const sent = page.waitForResponse("**/commands");
+          await send(page);
+          expect((await sent).status()).toBe(200);
+          expect(stored(room)).toEqual({ to: [CUSTOMER.address], cc: [], body: words });
+          expect(errorsOf.get(page)).toEqual([]);
+        } finally {
+          await close(page);
+        }
+      }, 60_000);
+
+  for (const mode of ["lock", "shared"] as const)
+    test(`Send never goes to people whom the screen does not show: ${mode}`, async () => {
+      const mail = await openMail(1440, { mode });
+      const { page } = mail;
+      try {
+        const change = await replyAllGotLost(mail);
+        await comesThrough(mail, change, mode);
+        expect(await addressed(page)).toBe(CUSTOMER.name);
+        const button = page.locator(".reply").getByRole("button", { name: "Senden", exact: true });
+        if (mode === "shared") expect(await button.isDisabled()).toBe(true);
+        else {
+          const refused = page.waitForResponse("**/commands");
+          await button.click();
+          expect((await refused).status()).toBe(409);
+        }
+        expect({ to: await addressed(page), text: await written(page) }).toEqual({ to: CUSTOMER.name, text: "Nur an dich" });
+      } finally {
+        await close(page);
+      }
+    }, 60_000);
+
+  for (const width of WIDTHS)
+    test(`an address that somebody types stays in its field, with the caret, at ${width} px`, async () => {
+      const mail = await openMail(width);
+      const { page } = mail;
+      try {
+        const change = await replyAllGotLost(mail);
+        await page.locator(".reply .mail-target").click();
+        await field(page).click();
+        await page.keyboard.type(ADDED.slice(0, 8), { delay: 15 });
+        await comesThrough(mail, change, "lock");
+        await page.keyboard.type(ADDED.slice(8), { delay: 15 });
+        await fieldHasFocus(page);
+        expect(await field(page).inputValue()).toBe(ADDED);
+        await page.keyboard.press("Enter");
+        await page.locator(".reply .mail-reply-frame-to").getByText(ADDED).first().waitFor();
+        await fieldHasFocus(page);
+        expect(await written(page)).toBe("Nur an dich");
+        // The next save hears that the draft is another one by now. The notice says so, and nothing here goes away.
+        await storeNow(page);
+        await notice(page).first().waitFor();
+        await fieldHasFocus(page);
+        await page.locator(".reply .mail-reply-frame-to").getByText(ADDED).first().waitFor();
+      } finally {
+        await close(page);
+      }
+    }, 60_000);
+
+  for (const width of WIDTHS)
+    test(`half an address stays in its field when the live document is replaced, at ${width} px`, async () => {
+      const mail = await openMail(width, { mode: "shared" });
+      const { page } = mail;
+      try {
+        const change = await replyAllGotLost(mail);
+        await page.locator(".reply .mail-target").click();
+        await field(page).click();
+        await page.keyboard.type(ADDED.slice(0, 8), { delay: 15 });
+        await comesThrough(mail, change, "shared");
+        await page.keyboard.type("r", { delay: 15 });
+        await fieldHasFocus(page);
+        expect(await field(page).inputValue()).toBe(ADDED.slice(0, 8));
+        expect(await written(page)).toBe("Nur an dich");
+        await switchFailed(page).getByRole("button", { name: "Erneut versuchen" }).waitFor();
       } finally {
         await close(page);
       }

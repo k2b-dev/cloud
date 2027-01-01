@@ -1,6 +1,6 @@
 import { Button, Menu, type MenuEntry, SegmentedControl } from "@k2b/ui/v2";
 import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
-import type { MailReplyFrame, MailReplyFrameChoice, MailReplyFrameParts } from "../mail-reply-frame";
+import { type MailReplyFrame, type MailReplyFrameChoice, type MailReplyFrameParts, tickedChoice } from "../mail-reply-frame";
 import { MailComposeSendV2 } from "./MailComposeFrameV2";
 import type { MailV2Text } from "./mail-v2-messages";
 
@@ -92,7 +92,7 @@ export function MailReplyFrameV2(props: {
   const sender = () => parts().sender();
   /** One choice under its heading: the chosen option carries the tick, a choice closes the menu. */
   const choice = (title: string, of: MailReplyFrameChoice): MenuEntry[] => [
-    { title, choice: of.value(), onChoose: (value) => of.choose(value), items: of.options() },
+    { title, choice: tickedChoice(of), onChoose: (value) => of.choose(value), items: of.options() },
   ];
   /** Reply, Reply all, Forward or the internal note, as one choice at the top of "More"; it waits while the mode switches. */
   const modeChoice = (): MenuEntry[] => {
@@ -409,7 +409,7 @@ export function MailReplyModes(props: {
             items={[
               {
                 title: props.text.replyAs,
-                choice: props.state.method.value(),
+                choice: tickedChoice(props.state.method),
                 items: props.state.method.options().filter((item) => item.value !== "note"),
                 onChoose: props.state.method.choose,
               },

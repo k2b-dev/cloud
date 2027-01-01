@@ -347,6 +347,40 @@ describe("an Undo pressed before the conversation has refreshed after Send", () 
         await close(page);
       }
     }, 60_000);
+
+  for (const [width, mode] of [
+    [390, "lock"],
+    [1440, "lock"],
+    [390, "shared"],
+    [1440, "shared"],
+  ] as const)
+    test(`the returned reply keeps its editor and every letter when the conversation refreshes, at ${width} px: ${mode}`, async () => {
+      const mail = await openMail(width, { mode });
+      const { page, room } = mail;
+      try {
+        await answered(mail, "customer");
+        const refresh = await mail.silence("**/workspace-route**");
+        await send(page);
+        const undo = await pressUndo(mail);
+        await undo.answer("late");
+        await shows(page, "Schon weg");
+        await editorHasFocus(page);
+        await page.keyboard.type("neu ", { delay: 15 });
+        const editor = await page.locator(EDITOR).first().elementHandle();
+        const refreshed = page.waitForResponse("**/workspace-route**");
+        refresh();
+        await refreshed;
+        const digits = "1234567890123456789012345";
+        await page.keyboard.type(digits, { delay: 60 });
+        await editorHasFocus(page);
+        expect(await written(page)).toBe(`neu ${digits}Schon weg`);
+        expect(await editor!.evaluate((element) => element.isConnected)).toBe(true);
+        await untilStored(page, room, `neu ${digits}Schon weg`);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await close(page);
+      }
+    }, 60_000);
 });
 
 describe("what counts as writing while an Undo is on its way", () => {

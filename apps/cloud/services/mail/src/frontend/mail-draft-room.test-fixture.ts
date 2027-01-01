@@ -149,7 +149,8 @@ export const answerDraftRoom = async (
     const line: Line = { sockets: new Set(), state: "open", waiting: [] };
     lines.set(page, line);
     const pass = (frame: VoidFunction) => void (line.state === "paused" ? line.waiting.push(frame) : frame());
-    const existing = saved && draftOf(saved, options.stored ? null : CONVERSATION);
+    const now = (content: DraftEditableContent) => draftOf(content, options.stored ? null : CONVERSATION);
+    const existing = saved && now(saved);
     const api = await answerReplyApi(page, { draft: existing });
 
     // Registered after the reply's API, so it sees each request first; what it does not hold or answer falls through.
@@ -202,9 +203,30 @@ export const answerDraftRoom = async (
           postData: JSON.stringify({ ...body, draft: { ...body.draft, editMode: options.mode, generation: String(generation) } }),
         });
       }
-      if (call === "PUT /") saved = request.postDataJSON().draft;
+      // As on the server, a request names the revision it was made for, and every change of the draft gives it a new one.
+      const outdated = (expected: number) =>
+        expected === revision ? null : { status: 409, json: { code: "CONFLICT", message: "Draft changed elsewhere", revision } };
+      if (call === "PUT /" && saved) {
+        const body = request.postDataJSON();
+        const refused = outdated(body.expectedRevision);
+        if (refused) return route.fulfill(refused);
+        saved = body.draft as DraftEditableContent;
+        revision += 1;
+        return route.fulfill({ json: now(saved) });
+      }
+      if (call === "POST /safety-review")
+        return route.fulfill({ json: { revision, fingerprint: "f".repeat(64), warnings: [], contentHash: "a".repeat(64) } });
+      if (call === "POST /commands" && saved) {
+        const refused = outdated(request.postDataJSON().expectedDraftRevision ?? revision);
+        if (refused) return route.fulfill(refused);
+      }
       if (call === "POST /intent" && saved && options.recipients) {
-        intent = request.postDataJSON().intent;
+        const body = request.postDataJSON();
+        const refused = outdated(body.expectedRevision);
+        if (refused) return route.fulfill(refused);
+        if (body.intent === intent) return route.fulfill({ json: now(saved) });
+        intent = body.intent;
+        revision += 1;
         const changed = options.recipients(intent);
         saved = { ...(document ? readDraftDocument(document) : saved), ...changed };
         if (document) {
@@ -217,14 +239,13 @@ export const answerDraftRoom = async (
           answer.arrive();
           await answer.released;
         }
-        return route.fallback({ postData: JSON.stringify({ intent, ...saved, generation: String(generation) }) });
+        return route.fulfill({ json: now(saved) });
       }
       // What an ended document had is in the new one: a change waits until every letter is stored.
       if (document && call === "POST /document/rest")
         return route.fulfill({ json: { status: "unchanged", durableSourceState: request.postDataJSON().state } });
       // A shared draft's row follows its live document, so an opened draft names the last durable copy.
-      if ((document || gates.has(INTENT_ANSWER)) && saved && !options.stored && call === "GET /")
-        return route.fulfill({ json: draftOf(saved, CONVERSATION) });
+      if (saved && !(options.stored && document) && call === "GET /") return route.fulfill({ json: now(saved) });
       if (options.heldBy && path === "/lease" && request.method() === "GET")
         return route.fulfill({
           json: { holder: holder("Usr002", options.heldBy), acquiredAt: MAIL_V2_NOW, expiresAt: "2026-11-27T10:10:00.000Z" },

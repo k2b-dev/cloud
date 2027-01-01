@@ -71,7 +71,11 @@ export type MailReplyFrameChoice = {
   options: () => MenuChoiceItem[];
   choose: (value: string) => void;
   disabled?: () => boolean;
+  /** Whether the value holds is not known: no option is ticked, because a menu reports no choice of the ticked one. */
+  unsettled?: () => boolean;
 };
+/** The option that carries the tick in a menu. */
+export const tickedChoice = (choice: MailReplyFrameChoice) => (choice.unsettled?.() ? "" : choice.value());
 
 const menuItem = (item: Exclude<DropdownItem, { items: unknown }>): MenuItem => ({
   label: item.label,

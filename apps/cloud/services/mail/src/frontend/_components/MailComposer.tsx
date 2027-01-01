@@ -151,6 +151,10 @@ export type MailInlineDraftControls = {
   text: () => string;
   /** True once someone typed or changed anything here. */
   changed: () => boolean;
+  /** Everything a person writes or chooses in the reply, recipients and subject too, to compare it with a later state. */
+  content: () => string;
+  /** Somebody is in the middle of something that is not part of the reply yet: a half address, a dialog, a send. */
+  inUse: () => boolean;
   /** Appends text after a blank line as one undo step, through the editor, so it saves like typing. */
   appendText: (text: string) => void;
   /** Takes over what someone wrote in a plain field before the editor stood, with its selection, and the focus on request. */
@@ -193,7 +197,7 @@ export type MailReplyBoxHost = {
   /** Another reply draft stands in the reply place; the notice offers it, and this text stays on the device. */
   occupiedBy: Accessor<string | null>;
   /** The box changes this reply between Reply, Reply all and Forward: it takes no input until that is decided. */
-  changing: Accessor<boolean>;
+  changing: Accessor<"running" | "open" | false>;
   /** Text that moves into a fresh seed, typed before the reply was changed. */
   text?: string;
   /** Puts the caret into the text once it takes input, because the person asked for this box. */
@@ -1969,6 +1973,8 @@ export default function MailComposer(props: {
     ready: () => editable() && Boolean(readyEditor()),
     text: () => untrack(body),
     changed: () => untrack(() => serializeMailDraftContent(content()) !== initialSerializedContent),
+    content: () => untrack(() => serializeMailDraftContent(content())),
+    inUse: () => untrack(() => composerTransition.active() !== null || [...recipientFields].some((field) => field.pending())),
     appendText: (text) => {
       if (editorActions) editorActions.appendText(text);
       else setBody((current) => `${current}${current.endsWith("\n") || !current ? "" : "\n\n"}${text}`);
@@ -2699,7 +2705,9 @@ export default function MailComposer(props: {
       /** The quiet status at its fixed place: what is happening to the text right now. */
       const boxStatus = (): { icon: string; text: string; tone?: "busy" } | null => {
         if (readingInvitation()) return { icon: "ti-loader-2", text: t().invitationReading, tone: "busy" };
-        if (box.changing()) return { icon: "ti-loader-2", text: r().modeSwitching, tone: "busy" };
+        const change = box.changing();
+        if (change === "open") return { icon: "ti-help-circle", text: r().modeSwitchOpen };
+        if (change) return { icon: "ti-loader-2", text: r().modeSwitching, tone: "busy" };
         const percent = uploadPercent();
         if (percent !== null) return { icon: "ti-upload", text: r().uploading({ percent }), tone: "busy" };
         if (!online()) return { icon: "ti-cloud-off", text: r().offline };
