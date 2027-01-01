@@ -24,8 +24,11 @@ export type Shares = {
 };
 /** `second` is another large table of the same kind, `filters` a line of status under the head. */
 export type SharePart = "search" | "notice" | "section" | "footer" | "totals" | "hidden" | "empty" | "second" | "filters";
-/** The record, another record with more to say, or a plain bar as a page shows it until its record is there. */
-export type ShareHead = "record" | "other" | "bar";
+/**
+ * The record, another record with more to say, one whose head is taller than a low window, or a plain bar as a page shows
+ * it until its record is there.
+ */
+export type ShareHead = "record" | "other" | "long" | "bar";
 
 declare global {
   interface Window {
@@ -79,7 +82,7 @@ export const Fixture = (props: Shares) => {
       ]}
     />
   );
-  const record = (name: string, tall?: boolean) => (
+  const record = (name: string, tall?: boolean, long?: boolean) => (
     <RecordHead
       avatar={{ name }}
       name={name}
@@ -89,6 +92,7 @@ export const Fixture = (props: Shares) => {
         { label: "Returns", value: "198 not sold, 16 sorted out" },
         { label: "Contract", value: <Text href="#contract">CT-2610-00012</Text> },
         ...(tall ? [{ label: "Warehouse", value: "North gate, second floor" }] : []),
+        ...(long ? Array.from({ length: 8 }, (_, index) => ({ label: `Shelf ${index + 1}`, value: "checked on 12 November 2026" })) : []),
       ]}
       steps={
         tall
@@ -122,6 +126,7 @@ export const Fixture = (props: Shares) => {
           <Switch>
             <Match when={head() === "record"}>{record("Nora Lindqvist", props.tall)}</Match>
             <Match when={head() === "other"}>{record("Ada Brandt", true)}</Match>
+            <Match when={head() === "long"}>{record("Ida Solberg", true, true)}</Match>
             <Match when={head() === "bar"}>
               <Bar start={<Text>Customer</Text>} />
             </Match>

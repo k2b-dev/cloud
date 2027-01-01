@@ -448,7 +448,9 @@ const scrollOne = async (page: Page, which: 0 | 1, to: number, edge: "top" | "bo
       const column = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!;
       const table = column.querySelectorAll<HTMLElement>(":scope > .k2-table-scroll")[which]!;
       table.scrollTop = to;
-      column.scrollTop += table.getBoundingClientRect()[edge] - column.getBoundingClientRect()[edge];
+      if (edge === "top") column.scrollTop += table.getBoundingClientRect().top - column.getBoundingClientRect().top;
+      // the pane's end is what a person sees, wherever the column ends; WebKit scrolls by whole pixels, so not one too few
+      else column.scrollTop += Math.ceil(table.getBoundingClientRect().bottom - column.parentElement!.getBoundingClientRect().bottom);
     },
     [which, to, edge] as const,
   );
@@ -502,6 +504,78 @@ test("two large tables on the phone: the head goes with the column", async () =>
       expect({ table, head: (await place(page)).over }).toEqual({ table, head: 0 });
     });
 }, 30_000);
+
+/** Scrolls everything to its end, as far as a person can, and names the last row if it can be read there. */
+const last = async (page: Page) => {
+  for (let step = 0; step < 3; step++) {
+    await page.evaluate(() => {
+      const column = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!;
+      for (const scroller of [...column.querySelectorAll(":scope > .k2-table-scroll"), column]) scroller.scrollTop = scroller.scrollHeight;
+    });
+    await frames(page);
+  }
+  await settled(page);
+  return page.evaluate(() => {
+    const row = [...document.querySelectorAll(".k2-table tbody tr, .k2-table-phone .k2-row")]
+      .filter((row) => row.getBoundingClientRect().height > 0)
+      .at(-1)!;
+    const box = row.getBoundingClientRect();
+    const open = [3, box.height - 3].every((y) => row.contains(document.elementFromPoint(60, box.top + y)));
+    return open ? row.textContent?.match(/(Item|Good) \d+/)?.[0] : `${Math.round(box.bottom - innerHeight)} px below the window`;
+  });
+};
+
+const low = [
+  { width: 667, height: 331 },
+  { width: 390, height: 440 },
+] as const;
+
+test("under a head taller than the phone's window the last row of every table can be read", async () => {
+  for (const size of low)
+    for (const bar of [[], ["filters"]] as const)
+      for (const [table, parts, phone] of [
+        ["sticky", ["second"], false],
+        ["virtual", ["second"], false],
+        ["virtual", ["search"], false],
+        ["virtual", [], true],
+      ] as const)
+        await withPage({ ...size, table, phone, rows: 60, group: true, head: "long", parts: [...parts, ...bar] }, async (page) => {
+          const at = { ...size, table, parts, bar };
+          expect({ ...at, tall: (await place(page)).head > size.height }).toEqual({ ...at, tall: true });
+          const two = (parts as readonly SharePart[]).includes("second");
+          expect({ ...at, last: await last(page) }).toEqual({ ...at, last: two ? "Good 60" : "Item 60" });
+          if (!two) return;
+          // a windowed table measures the rows it draws, so its end can lie a little further once they stand
+          for (let step = 0; step < 3; step++) await scrollOne(page, 0, 1e6, "bottom");
+          expect({ ...at, first: (await readable(page)).includes("Item 60") }).toEqual({ ...at, first: true });
+        });
+}, 60_000);
+
+test("two sticky tables under a tall head: a phone that turns, a keyboard that opens and a bar that comes later keep the last row in reach", async () => {
+  for (const size of low)
+    await withPage({ width: 390, height: 844, table: "sticky", rows: 60, group: true, head: "long", parts: ["second"] }, async (page) => {
+      const start = await place(page);
+      const reached = [await last(page)];
+      await page.setViewportSize(size);
+      await frames(page);
+      reached.push(await last(page));
+      for (const shown of [true, false]) {
+        await change(page, { part: "filters", shown });
+        reached.push(await last(page));
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await frames(page);
+      reached.push(await last(page));
+      expect({ size, reached }).toEqual({ size, reached: reached.map(() => "Good 60") });
+      // back in the tall window everything stands where it stood
+      await page.evaluate(() => {
+        for (const scroller of document.querySelectorAll(".k2-pane > .k2-scroll, .k2-pane > .k2-scroll > .k2-table-scroll"))
+          scroller.scrollTop = 0;
+      });
+      await frames(page);
+      expect({ size, ...(await place(page)) }).toEqual({ size, ...start });
+    });
+}, 60_000);
 
 test("a table takes back only its own hold on the column: what another module wrote there stays", async () => {
   for (const head of ["record", "bar"] as const)

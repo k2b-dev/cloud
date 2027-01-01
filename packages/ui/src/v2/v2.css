@@ -16901,17 +16901,18 @@
 .k2-ui .k2-pane[data-head-away] > .k2-scroll {
   margin-top: calc(-1 * var(--k2-away-stack));
 }
-.k2-ui .k2-pane[data-head-away="column"] > .k2-scroll,
+/* The column's first box, which scrolls with the rows. As its padding this room would count for its smallest height: under a
+   head taller than the window the column would end below the pane, and its last rows with it. */
+.k2-ui .k2-pane[data-head-away="column"] > .k2-scroll::before {
+  content: "";
+  flex: none;
+  height: var(--k2-away-stack);
+}
 .k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll[data-k2-leads] {
   padding-top: var(--k2-away-stack);
   /* The column head reaches the pane's top once the whole record has scrolled away. */
   --k2-table-offset: calc(-1 * var(--k2-away-stack));
   --k2-table-pad: var(--k2-away-stack);
-}
-/* a table that scrolls itself in there keeps its column head at its own top */
-.k2-ui .k2-pane[data-head-away="column"] > .k2-scroll > .k2-table-scroll[data-grid]:not([data-virtual]) {
-  --k2-table-offset: 0px;
-  --k2-table-pad: 0px;
 }
 /* Content above a large table that scrolls itself (pane-table-share.ts), such as a search field: the column reaches up
    under the head, so this content stands lower by what the head still covers and goes up with the head's lower edge. It

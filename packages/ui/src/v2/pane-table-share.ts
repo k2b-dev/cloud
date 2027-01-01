@@ -87,8 +87,10 @@ export const watchTableShare = (
     const phone = list !== undefined && rows.getClientRects().length === 0;
     const scroller = scrollsItself(rows) ? rows : column;
     const top = (phone ? list : rows).getBoundingClientRect().top - column.getBoundingClientRect().top + column.scrollTop;
+    /** The room for a head that goes with the column (v2.css). */
+    const room = Number.parseFloat(getComputedStyle(column, "::before").height) || 0;
     /** How much stands above the rows in the column. */
-    return { phone, scroller, above: top - Number.parseFloat(getComputedStyle(column).paddingTop) };
+    return { phone, scroller, above: top - Number.parseFloat(getComputedStyle(column).paddingTop) - room };
   };
   let now = read();
   /** Nothing at all while no record's head stands there: this module then changes nothing. */
