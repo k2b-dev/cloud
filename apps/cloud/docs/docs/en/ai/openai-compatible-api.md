@@ -67,7 +67,7 @@ EOF
 ## Let an account use your AI models
 
 An account with **Only where I add it** starts without access to your models. Add it to
-your AI gateway, the list of your service accounts that may use your models:
+your AI gateway, the list of the service accounts that you added:
 
 ```bash
 curl 'https://<your-cloud>/api/ai/gateway/access' \
@@ -260,8 +260,8 @@ organization, an administrator ends the key, disables the account, or removes it
 
 Each of these changes affects the next request, and a request that Cloud has accepted but not
 sent to the provider yet: Cloud checks the key, the account and the model again before it sends.
-Such a request answers like the next one, for example with `401 invalid_api_key`, and incurs no
-charge.
+Such a request fails and incurs no charge. When its person or account was deleted, it gets
+`401 invalid_api_key`, like the next one.
 
 Older keys that were only for AI models (scope `ai:inference`) do not work any more, here or
 anywhere else. The [changeover to one account for each API key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)

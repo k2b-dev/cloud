@@ -319,6 +319,8 @@ suiteFor(
     // So high that she has used 0 percent. The account has no allowance of its own, and that counts as used up.
     await limit({ principal: asUser(anna), limit: 1_000_000 });
     await made("POST", "/ai/skills", { name: "secret-recipe", description: SECRET, instructions: SECRET });
+    // The status and the models answer `200` also when Anna cannot use the model. Then `unavailable` follows the ID.
+    const usable = `{"class":"balanced","variantId":"${MODEL}"}`;
     // `refused`: only a person gets in. `own`: every account gets in and sees what is its own or the same for everybody.
     // Anna herself succeeds on every way, and the last entry is what she finds there and the account must not.
     type Way = [account: "refused" | "own", method: string, path: string, body?: unknown, shows?: string];
@@ -326,8 +328,8 @@ suiteFor(
       ["refused", "GET", "/me"],
       ["refused", "GET", "/me/service-accounts"],
       ["refused", "POST", "/me/service-accounts", { access: "own", name: "Another", key: {} }],
-      ["own", "GET", "/ai/status"],
-      ["own", "GET", "/ai/models"],
+      ["own", "GET", "/ai/status", undefined, usable],
+      ["own", "GET", "/ai/models", undefined, usable],
       ["own", "GET", "/ai/quotas", undefined, '"usedPercent":0,'],
       ["refused", "GET", "/ai/prefs"],
       ["refused", "GET", "/ai/memories", undefined, SECRET],
@@ -375,6 +377,10 @@ suiteFor(
       const hers = await reach(anna.token, way);
       expect([200, 201], `Anna: ${name}: ${hers.text}`).toContain(hers.status);
       if (shows) expect(hers.text, `Anna: ${name}`).toContain(shows);
+      // MCP answers `200` for an error as well.
+      if (path.startsWith("/mcp/"))
+        for (const { text } of [before, after, hers])
+          expect(JSON.parse(text), `${name}: ${text}`).toMatchObject({ result: { tools: expect.any(Array) } });
     }
     // The request left no chat, and its text stands nowhere.
     expect(await sql`SELECT 1 FROM ai.conversations WHERE created_by_user_id = ${anna.user.id}::uuid`).toHaveLength(1);
