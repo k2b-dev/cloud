@@ -20,6 +20,7 @@ import { addChat } from "../../../packages/cloud/src/ai/agents/chat-access.test-
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { beginAiCall, finishAiCall } from "../../../packages/cloud/src/ai/inference-calls";
+import { migrateMessageDraftFiles } from "../../../packages/cloud/src/ai/message-draft-files-migrate";
 import { migrateMessageDrafts } from "../../../packages/cloud/src/ai/message-drafts-migrate";
 import { aiSettingsFixture } from "../../../packages/cloud/src/ai/model-fixture";
 import { countAiOpenQuestions } from "../../../packages/cloud/src/ai/open-questions";
@@ -177,6 +178,7 @@ databaseSuite()("an application with a database role of its own", () => {
     await migrateRoomAccess();
     // Before the agents, as in Core: their migration still builds indexes on the chats when it returns.
     await migrateMessageDrafts(sql);
+    await migrateMessageDraftFiles(sql);
     await migrateCloudAgents();
     await changeOver();
     await changeOverToAgents();

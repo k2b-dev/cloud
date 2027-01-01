@@ -12,6 +12,7 @@ import { AI_RESOURCE_MARKER_PREFIX, type AiResourceMarker, parseAiResourceMarker
 import { assistantVisibleTextFromMessage } from "../timeline";
 import type { AiStoredMessage, AiUserContentPart } from "../types";
 import { AI_IMAGE_MEDIA_TYPES, isAiImageMediaType } from "../types";
+import { aiUploadId, ownUpload } from "../upload-id";
 import { aiChatMessages } from "./messages";
 import { aiBuiltinToolName } from "./tool-names";
 
@@ -37,8 +38,8 @@ export type AiComposerAttachment =
       file: File;
     }
   | {
-      // Any non-image file: uploaded into conversation files on
-      // send, referenced by path — never inlined into the model context.
+      // Any non-image file: uploaded with the draft and referenced by its path once the
+      // message is sent — never inlined into the model context.
       kind: "file";
       id: string;
       name: string;
@@ -48,6 +49,16 @@ export type AiComposerAttachment =
       icon: string;
     }
   | {
+      // A file of the draft that is on the server. Its ID is that of the upload.
+      kind: "upload";
+      id: string;
+      name: string;
+      size: number;
+      mediaType: string;
+      icon: string;
+    }
+  | {
+      // A file that is in the chat already.
       kind: "stored-file";
       id: string;
       name: string;
@@ -580,7 +591,8 @@ export const toolResultSummary = (message: AssistantToolResultMessage | null | u
   return message.isError ? "Tool failed" : "Tool result";
 };
 
-export const readImageFile = (file: File): Promise<PendingAiImage> => {
+export const readImageFile = (selected: File): Promise<PendingAiImage> => {
+  const file = ownUpload(selected);
   if (!isAiImageMediaType(file.type)) throw new Error(`${file.name} must be PNG, JPEG, WebP, or GIF.`);
   if (file.size > IMAGE_MAX_BYTES) throw new Error(`${file.name} is larger than ${formatBytes(IMAGE_MAX_BYTES)}.`);
 
@@ -593,7 +605,7 @@ export const readImageFile = (file: File): Promise<PendingAiImage> => {
       const data = comma >= 0 ? result.slice(comma + 1) : result;
       resolve({
         kind: "image",
-        id: `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        id: aiUploadId(file),
         name: file.name,
         size: file.size,
         mediaType: file.type,
@@ -605,13 +617,14 @@ export const readImageFile = (file: File): Promise<PendingAiImage> => {
   });
 };
 
-/** Wrap any non-image file for deferred upload into the conversation VFS. */
-export const readVfsFile = (file: File): PendingAiVfsFile => {
+/** Wrap any non-image file for its upload with the draft. */
+export const readVfsFile = (selected: File): PendingAiVfsFile => {
+  const file = ownUpload(selected);
   if (file.size > VFS_FILE_MAX_BYTES) throw new Error(`${file.name} is larger than ${formatBytes(VFS_FILE_MAX_BYTES)}.`);
   const mediaType = normalizeAiUploadMediaType(file.name, file.type || "application/octet-stream");
   return {
     kind: "file",
-    id: `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    id: aiUploadId(file),
     name: cleanFileName(file.name),
     size: file.size,
     mediaType,

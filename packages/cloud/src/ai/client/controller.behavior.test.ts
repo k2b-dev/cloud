@@ -448,7 +448,7 @@ describe("AI controller draft submission", () => {
       globalThis.fetch = Object.assign(
         async (request: RequestInfo | URL, init?: RequestInit) => {
           const path = String(request);
-          if (path.endsWith("/files") && init?.method === "POST") return upload;
+          if (path.includes("/draft/files/") && init?.method === "PUT") return upload;
           if (path.endsWith("/draft") && init?.method === "PUT") return Response.json({ content: [], revision: 1, updatedAt: null });
           if (path.endsWith("/turns") && init?.method === "POST") return turn;
           if (path.endsWith("/timeline")) return Response.json([]);
@@ -477,7 +477,7 @@ describe("AI controller draft submission", () => {
       expect(controller.messages()).toHaveLength(1);
       emit({ type: "state", conversation: current, messages: [], activeTurn: null });
       expect(controller.messages()).toHaveLength(1);
-      finishUpload(Response.json({ file: { path: "/demo.csv", size: 3, mediaType: "text/csv", version: 1 } }));
+      finishUpload(Response.json({ file: { id: crypto.randomUUID(), name: "demo.csv", size: 3, mediaType: "text/csv" } }));
       await new Promise((resolve) => setTimeout(resolve, 0));
       const pending = controller.messages()[0]!;
       const saved = { ...pending, id: "saved", shortId: "saved", loopId: "turn-1", meta: { ...pending.meta } };
@@ -514,7 +514,7 @@ describe("AI controller draft submission", () => {
       globalThis.fetch = Object.assign(
         async (request: RequestInfo | URL, init?: RequestInit) => {
           const path = String(request);
-          if (path.endsWith("/files") && init?.method === "POST") return upload;
+          if (path.includes("/draft/files/") && init?.method === "PUT") return upload;
           if (path.endsWith("/draft") && init?.method === "PUT") {
             const body = JSON.parse(String(init.body)) as { expectedRevision: number; content: AiConversationDraft["content"] };
             saves.push(
@@ -541,9 +541,9 @@ describe("AI controller draft submission", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       const words = stored ? [] : ["1: Analyze"];
       expect(saves).toEqual(words);
-      finishUpload(Response.json({ file: { path: "/demo.csv", size: 3, mediaType: "text/csv", version: 1 } }));
+      finishUpload(Response.json({ file: { id: crypto.randomUUID(), name: "demo.csv", size: 3, mediaType: "text/csv" } }));
       expect(await sending).toBe(false);
-      expect(saves).toEqual([...words, `${1 + words.length}: Analyze + file`]);
+      expect(saves).toEqual([...words, `${1 + words.length}: Analyze + upload`]);
       dispose();
     });
 

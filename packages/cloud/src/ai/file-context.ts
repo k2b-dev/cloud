@@ -1,5 +1,6 @@
 import type { Message } from "@k2b/nessi";
-import { canonicalizeAiAttachmentMarkers, parseAiAttachmentMarkers } from "./attachments";
+import { parseAiAttachmentMarkers } from "./attachments";
+import { aiUploadPath } from "./draft-content";
 import { type AiFileStat, aiFileStore, isAiWorkingFilePath } from "./files-store";
 import {
   AI_FILE_MANIFEST_MAX_ITEMS,
@@ -7,7 +8,8 @@ import {
   AI_TURN_ATTACHMENT_MAX_ITEMS,
   AI_TURN_IMAGE_MAX_TOTAL_BYTES,
 } from "./limits";
-import type { AiConversationFileSnapshot } from "./types";
+import { nameAttachments } from "./place-attachments";
+import type { AiConversationFileSnapshot, AiDraftUpload } from "./types";
 import { isAiImageMediaType } from "./types";
 
 export { AI_FILE_MANIFEST_MAX_ITEMS, AI_IMAGE_INPUT_MAX_BYTES, AI_TURN_ATTACHMENT_MAX_ITEMS, AI_TURN_IMAGE_MAX_TOTAL_BYTES };
@@ -26,9 +28,16 @@ export const snapshotAiConversationFiles = async (
   conversationId: string,
   message: Message,
   expected?: ReadonlyArray<{ path: string; version: number }>,
+  /** Files of the draft that come into the chat with this message. */
+  uploads: readonly AiDraftUpload[] = [],
 ): Promise<AiConversationFileSnapshot | undefined> => {
   const all = await aiFileStore.list({ conversationId });
   const byPath = new Map(all.map((file) => [file.path, file]));
+  const updatedAt = new Date().toISOString();
+  for (const { mediaType, size, ...upload } of uploads) {
+    const path = aiUploadPath(upload);
+    byPath.set(path, { path, mediaType, size, origin: "user", updatedAt, version: 1 });
+  }
   const attached = attachmentPaths(message).map((path) => {
     const file = byPath.get(path);
     if (!file) throw new Error(`Attached conversation file does not exist: ${path}`);
@@ -70,18 +79,7 @@ export const aiConversationFileManifest = (files: readonly AiFileStat[]): { avai
 export const canonicalizeAiConversationAttachments = <T extends Message>(
   message: T,
   snapshot: AiConversationFileSnapshot | undefined,
-): T => {
-  if (!snapshot?.attached.length || message.role !== "user") return message;
-  const refs = new Map(snapshot.attached.map((file) => [file.path, file]));
-  return {
-    ...message,
-    content: message.content.map((part) => {
-      if (typeof part === "string") return canonicalizeAiAttachmentMarkers(part, refs);
-      if (part.type === "text") return { ...part, text: canonicalizeAiAttachmentMarkers(part.text, refs) };
-      return part;
-    }),
-  };
-};
+): T => (snapshot?.attached.length ? nameAttachments(message, new Map(snapshot.attached.map((file) => [file.path, file]))) : message);
 
 const oneLine = (value: string): string => value.replace(/[\r\n]+/gu, " ").trim();
 const fileLine = (file: AiConversationFileSnapshot["available"][number]): string =>

@@ -96,6 +96,9 @@
 /* The reason line above the field: offline, no AI, or what failed. */
 .assistant-pwa-hint { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--k2b-text-secondary); }
 .assistant-pwa-hint--error > .ti { color: var(--k2b-danger-text); }
+/* What failed is read to its end: the line above the field grows up into the timeline instead of cutting the text. */
+.k2b-ui .k2b-chat-composer__hint:has(.assistant-pwa-hint--error) { height: auto; min-height: 1.25rem; white-space: normal; }
+.assistant-pwa-hint--error { align-items: baseline; }
 .assistant-pwa-hint__link { margin-inline-start: 0.25rem; color: var(--k2b-action); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
 
 /* One chat: the timeline scrolls, the field stays at the bottom edge and pads the safe area itself, because a chat

@@ -24,8 +24,9 @@ import { publicCloudOrigin } from "../shared/app-url";
 import { prepareAgents } from "./agents/agents.test-fixture";
 import { addChat, asAccount, inBrowser, passedOn } from "./agents/chat-access.test-fixture";
 import { aiLive, aiLiveChannels } from "./live";
+import { aiMessageDraftFileRoutes } from "./message-draft-file-routes";
 import { aiMessageDraftRoutes } from "./message-draft-routes";
-import { draftOf, writeDraft } from "./message-drafts.test-fixture";
+import { attach, draftOf, fileForm, writeDraft } from "./message-drafts.test-fixture";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
 import { aiRoutes } from "./routes";
 import * as aiSettings from "./settings";
@@ -186,13 +187,19 @@ suiteFor(
         if (authority.credentialProof) c.set("credentialProof", authority.credentialProof);
         await next();
       })
-      .route("/conversations", aiMessageDraftRoutes);
+      .route("/conversations", aiMessageDraftRoutes)
+      .route("/conversations", aiMessageDraftFileRoutes);
   const ask = async (way: Way, method: string, path: string, body?: unknown) => {
     const sent = headers.get(way);
     const init = {
       method,
-      headers: { "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress(), origin, ...sent },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: {
+        ...(body instanceof FormData ? {} : { "content-type": "application/json" }),
+        "x-forwarded-for": uniqueCallerAddress(),
+        origin,
+        ...sent,
+      },
+      ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
     };
     const response = await (sent ? aiRoutes : inside(authorities.get(way)!)).request(path, init);
     const text = await response.text();
@@ -252,6 +259,47 @@ suiteFor(
     });
   }
 
+  for (const way of NAMES) {
+    const { inPerson } = WAYS[way];
+    test(`${way}: ${inPerson ? "uploads, lists, reads and deletes a file of the draft" : "learns nothing about the files of the draft"}`, async () => {
+      const chat = await chatOf(way);
+      const files = () =>
+        sql<
+          { name: string }[]
+        >`SELECT id, name, size::int, last_named_at FROM ai.message_draft_files WHERE conversation_id = ${chat.id}::uuid ORDER BY id`;
+      const attached = chat.createdByUserId ? await attach(chat.id, anna, "walnut.txt", SECRET) : null;
+      const before = [...(await files())];
+      /** Every route of a file, for one that is there and one that is not. */
+      const calls = async (shortId: string, id: string) => {
+        const path = `/conversations/${shortId}/draft/files`;
+        return [
+          await ask(way, "GET", path),
+          await ask(way, "GET", `${path}/${id}/content`),
+          await ask(way, "PUT", `${path}/${crypto.randomUUID()}`, fileForm("other.txt", "Other")),
+          await ask(way, "DELETE", `${path}/${id}`),
+        ];
+      };
+      const answers = await calls(chat.shortId, attached?.id ?? crypto.randomUUID());
+      if (inPerson) {
+        expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200]);
+        expect(answers[0]!.json()).toEqual({
+          files: [{ id: attached!.id, name: "walnut.txt", mediaType: "text/plain", size: SECRET.length }],
+        });
+        expect(answers[1]!.text).toBe(SECRET);
+        expect(answers[2]!.json().file).toMatchObject({ name: "other.txt", size: 5 });
+        expect((await files()).map((file) => file.name)).toEqual(["other.txt"]);
+        return;
+      }
+      // The same words for every one of them: whether there is a chat or a file makes no difference.
+      const nowhere = await calls(createAiShortId(), crypto.randomUUID());
+      const words = (list: typeof answers) => list.map((answer) => `${answer.status} ${answer.text}`);
+      expect(words(answers)).toEqual(words(nowhere));
+      expect(answers.map((answer) => answer.status)).toEqual([403, 403, 403, 403]);
+      expect(answers.slice(0, 2).map((answer) => answer.json().code)).toEqual(["draft_only_in_person", "draft_only_in_person"]);
+      expect([...(await files())]).toEqual(before);
+    });
+  }
+
   for (const way of NAMES.filter((name) => WAYS[name].kind !== null)) {
     const { inPerson } = WAYS[way];
     test(`${way}: ${inPerson ? "sends the draft" : "cannot send the draft"}, and a message of its own leaves the draft alone`, async () => {
@@ -280,6 +328,16 @@ suiteFor(
             const answer = await ask(way, "POST", path, { key: used, draftRevision });
             expect([answer.status, answer.text]).toEqual([403, draft.text]);
           }
+        // Nor does it send a file of the draft beside a text of its own, whether the file is there or not.
+        const file = await attach(chat.id, anna, "walnut.txt", SECRET);
+        for (const id of [file.id, crypto.randomUUID()]) {
+          const content = [
+            { type: "text", text: "Own words" },
+            { ...file, id },
+          ];
+          const answer = await ask(way, "POST", path, { key: crypto.randomUUID(), content });
+          expect([answer.status, answer.text]).toEqual([403, draft.text]);
+        }
         const former = [1, 2, 3].map((draftRevision) => ask(way, "POST", path, { draftRevision }));
         const words = new Set((await Promise.all(former)).map((answer) => `${answer.status} ${answer.text}`));
         expect(words.size).toBe(1);
@@ -309,13 +367,16 @@ suiteFor(
   };
   test("no answer that contains a chat contains its draft, except the person's own at a single chat", async () => {
     const reads = [...new Set(aiRoutes.routes.filter((route) => route.method === "GET").map((route) => route.path))].filter(
-      (path) => !path.includes("*") && !path.endsWith("/draft"),
+      (path) => !path.includes("*") && !path.includes("/draft"),
     );
     expect(reads.length).toBeGreaterThan(30);
     for (const [way, sent] of headers) {
       const chat = await chatOf(way);
       await sql`UPDATE ai.conversations SET title = 'Linen quote' WHERE id = ${chat.id}::uuid`;
-      if (chat.createdByUserId) await writeDraft(chat.id, anna, SECRET);
+      if (chat.createdByUserId) {
+        await attach(chat.id, anna, "walnut.txt", SECRET);
+        await writeDraft(chat.id, anna, SECRET);
+      }
       const named: string[] = [];
       const look = async (label: string, path: string, init: RequestInit = {}) => {
         const response = await aiRoutes.request(path, {

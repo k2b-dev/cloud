@@ -156,12 +156,13 @@ describe("The person's text in a chat on two pages", () => {
       go = resolve;
     });
     let asked = false;
-    await page.route("**/api/ai/conversations/*/files", async (route) => {
-      if (suffix === "/files") {
+    await page.route("**/api/ai/conversations/*/draft/files/*", async (route) => {
+      if (suffix === "/files/") {
         asked = true;
         await held;
       }
-      await route.fulfill({ json: { file: { path: "/Angebot.txt", mediaType: "text/plain", size: 4, version: 1 } } });
+      const id = route.request().url().split("/").at(-1);
+      await route.fulfill({ json: { file: { id, name: "Angebot.txt", mediaType: "text/plain", size: 4 } } });
     });
     await page.route("**/api/ai/conversations/*/turns", async (route) => {
       if (suffix === "/turns") {
@@ -195,7 +196,7 @@ describe("The person's text in a chat on two pages", () => {
       const { context, page } = await open(wide, CHAT, { draft, queued });
       try {
         if (queued) await page.getByText(FIXTURE_QUEUE[0]!.text).first().waitFor();
-        const { sent, go, asked } = await sending(page, draft, "/files");
+        const { sent, go, asked } = await sending(page, draft, "/files/");
         await field(page).fill("Bitte prüfe das Angebot.");
         await attach(page);
         await field(page).press("Enter");
@@ -360,7 +361,7 @@ describe("The person's text in a chat on two pages", () => {
       await quotes(page).waitFor();
       save.go();
       await until(() => typesOf(draft).length === 3);
-      expect(typesOf(draft).toSorted()).toEqual(["file", "quote", "text"]);
+      expect(typesOf(draft).toSorted()).toEqual(["quote", "text", "upload"]);
       expect(draft.content).toContainEqual(words("Bitte prüfe das Angebot bis Freitag.")[0]);
       expect(await field(page).inputValue()).toBe("Bitte prüfe das Angebot bis Freitag.");
       expect(await conflict(page).count()).toBe(0);

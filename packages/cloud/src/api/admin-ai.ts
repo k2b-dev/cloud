@@ -28,7 +28,7 @@ import {
   AiVariantInputSchema,
   AiVariantPatchSchema,
 } from "../shared/ai-models";
-import { AiRequestHeadersSchema, patchAiRequestHeaders, providerSupportsRequestHeaders } from "../shared/ai-request-options";
+import { AiRequestHeadersSchema, patchAiRequestHeaders, providerSupportsRequestHeaders } from "../shared/ai-request-headers";
 
 const revision = { revision: z.number().int().positive() };
 const providerPatch = AiProviderPatchSchema.extend(revision).strict();

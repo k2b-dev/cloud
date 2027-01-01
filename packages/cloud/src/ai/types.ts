@@ -139,10 +139,15 @@ export type AiResolvedModel = {
   provider: Provider;
 };
 
+/** A file that somebody attached to their draft. It belongs to this draft until the message is sent. */
+export type AiDraftUpload = { id: string; name: string; mediaType: string; size: number };
+
 export type AiDraftContentPart =
   | { type: "text"; text: string }
   | { type: "resource"; ref: CloudResourceRef; title?: string; icon?: string; href?: string; inline?: boolean }
+  /** A file that is in the chat already. */
   | { type: "file"; path: string; mediaType: string; size: number; version: number; inline?: boolean }
+  | ({ type: "upload" } & AiDraftUpload)
   /** A passage quoted from a message of this conversation; the server checks it and sets `from` when the turn is sent. */
   | { type: "quote"; messageId: string; from?: import("./quote-markers").AiQuoteSource; text: string };
 
@@ -1080,6 +1085,11 @@ export type AiConversationService = {
       userMessage: Message;
       /** The message is the text in the input of this person: exactly this version leaves the draft with it. */
       draft?: AiSubmittedDraft;
+      /**
+       * Files of a draft that come into the chat with this message. The message names them by `aiUploadPath()` until then.
+       * `authority` is the person whose draft it is; a message that waited carries its files itself and names nobody.
+       */
+      uploads?: { files: AiDraftUpload[]; authority?: RequestAuthority };
       /** The key the sender chose. A known one throws `AiMessageAlreadySent` and changes nothing. */
       sendKey?: import("./message-sends").AiMessageSend;
       /** Delete active messages with seq >= truncateFromSeq first (retry-in-place). */

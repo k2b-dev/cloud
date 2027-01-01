@@ -75,11 +75,12 @@ describe("Cloud chat composer adapter", () => {
         onShowText: (item) => {
           selected = item.id;
         },
+        locale: "de",
       },
     );
 
     expect(attachment?.name).toBe("Pasted text");
-    expect(attachment?.action?.label).toBe("Show in text field");
+    expect(attachment?.action?.label).toBe("Im Textfeld anzeigen");
     expect(attachment?.icon).toBe("ti ti-file-text");
     if (attachment?.action?.onSelect) attachment.action.onSelect();
     expect(selected).toBe("paste");

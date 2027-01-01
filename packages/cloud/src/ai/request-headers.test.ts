@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AiRequestHeadersSchema, patchAiRequestHeaders } from "../shared/ai-request-options";
+import { AiRequestHeadersSchema, patchAiRequestHeaders } from "../shared/ai-request-headers";
 
 describe("write-only request headers", () => {
   test("patches case-insensitively, removes nulls, keeps omitted names and canonicalizes Authorization", () => {

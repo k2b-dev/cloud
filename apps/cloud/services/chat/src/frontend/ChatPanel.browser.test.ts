@@ -1058,12 +1058,15 @@ test("Assistant keeps an uploading panel mounted and restores the confirmed file
       .locator('input[type="file"]')
       .setInputFiles({ name: "planning.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic project notes") });
     await panel.getByText("planning.txt", { exact: true }).waitFor();
-    const upload = page.waitForRequest((request) => request.url().endsWith("/files") && request.method() === "POST");
+    const upload = page.waitForRequest((request) => request.url().includes("/draft/files/") && request.method() === "PUT");
     await page.locator("[data-cloud-panel-close]").click();
     await panel.getByRole("button", { name: "Save drafts", exact: true }).click();
     await upload;
     await page.locator('[data-cloud-panel-provider="second"]').click();
     expect(await page.locator("#cloud-panel").getAttribute("data-provider")).toBe("assistant");
+    await panel.getByText("Draft not saved yet", { exact: true }).waitFor();
+    const chat = [...fixture.assistant.conversations.keys()][0]!;
+    expect(fixture.assistant.draftFiles(chat)).toEqual([]);
     release();
     await panel.getByText("Draft not saved yet", { exact: true }).waitFor({ state: "hidden" });
     await page.locator('[data-cloud-panel-provider="second"]').click();
@@ -1071,9 +1074,10 @@ test("Assistant keeps an uploading panel mounted and restores the confirmed file
     await page.locator('[data-cloud-panel-provider="assistant"]').click();
     await panel.getByText("planning.txt", { exact: true }).waitFor();
     expect(fixture.assistant.uploads()).toBe(1);
-    expect(fixture.assistant.draftOf([...fixture.assistant.conversations.keys()][0]!).content).toEqual([
-      { type: "file", path: "/uploads/planning.txt", mediaType: "text/plain;charset=utf-8", size: 23, version: 1 },
-    ]);
+    const [stored, ...others] = fixture.assistant.draftFiles(chat);
+    expect(others).toEqual([]);
+    expect(stored).toMatchObject({ name: "planning.txt", mediaType: expect.stringMatching(/^text\/plain/), size: 23 });
+    expect(fixture.assistant.draftOf(chat).content).toEqual([{ type: "upload", ...stored! }]);
   } finally {
     release();
     await context.close();
@@ -1679,7 +1683,13 @@ for (const preparation of ["resource", "image"] as const) {
         expect(fixture.assistant.conversations.size).toBe(unknownCreation ? 2 : 1);
         const saved = fixture.assistant.draftOf(unknownCreation ? "Chat2A" : [...fixture.assistant.conversations.keys()][0]!).content;
         expect(saved).toContainEqual({ type: "text", text: "Text and attachment stay together" });
-        expect(saved.some((part) => part.type !== "text")).toBe(true);
+        if (preparation === "resource") expect(saved.some((part) => part.type !== "text")).toBe(true);
+        else {
+          const chat = unknownCreation ? "Chat2A" : [...fixture.assistant.conversations.keys()][0]!;
+          expect(fixture.assistant.uploads()).toBe(1);
+          expect(fixture.assistant.draftFiles(chat)).toMatchObject([{ name: "synthetic.png", mediaType: "image/png" }]);
+          expect(saved.filter((part) => part.type === "upload")).toEqual([{ type: "upload", ...fixture.assistant.draftFiles(chat)[0]! }]);
+        }
       } catch (error) {
         const frame = page.frameLocator("[data-cloud-panel-frame]");
         await diagnose(() => frame.locator("body").innerText({ timeout: 1_000 }));
@@ -2044,9 +2054,7 @@ for (const width of [1440, 390]) {
         if (attachmentDuringCreate) {
           const savedImage = page.waitForResponse(
             (response) =>
-              response.url().endsWith("/draft") &&
-              response.request().postData()?.includes("/uploads/command-image.png") === true &&
-              response.ok(),
+              response.url().endsWith("/draft") && response.request().postData()?.includes("command-image.png") === true && response.ok(),
           );
           await composer.evaluate(() => window.dispatchEvent(new Event("release-command-image")));
           await page.getByText("command-image.png", { exact: true }).waitFor();
@@ -2059,7 +2067,10 @@ for (const width of [1440, 390]) {
         expect(fixture.assistant.submitted()).toBe(0);
         const content = fixture.assistant.draftOf([...fixture.assistant.conversations.keys()][0]!).content;
         expect(content).toContainEqual({ type: "text", text: "Later edits after Escape" });
-        expect(content.some((part) => part.type === "file" && part.path === "/uploads/command-image.png")).toBe(attachmentDuringCreate);
+        expect(content.filter((part) => part.type === "upload").map(({ name }) => name)).toEqual(
+          attachmentDuringCreate ? ["command-image.png"] : [],
+        );
+        expect(fixture.assistant.uploads()).toBe(attachmentDuringCreate ? 1 : 0);
       } finally {
         // Closing first cancels the held request; released first, it could reach the shared fixture after the next
         // test has reset it.

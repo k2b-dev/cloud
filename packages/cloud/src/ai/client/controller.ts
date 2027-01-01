@@ -8,10 +8,10 @@ import { CapabilityActionReceiptSchema, type CloudResourceRef } from "../../cont
 import { type ViewFormReply, ViewFormReplySchema } from "../../contracts/view-forms";
 import type { AiModelRequest } from "../../shared/ai-models";
 import { type AiActionCheck, preferredActionCheck } from "../action-review";
-import { type AiAttachmentRef, aiAttachmentMarker } from "../attachments";
+import { aiAttachmentMarker } from "../attachments";
 import { aiChatMessages } from "../chat/messages";
 import { reconcileProjectedAiChoices } from "../choice-state";
-import { aiDraftPartTurnText } from "../draft-content";
+import { aiDraftPartTurnText, aiUploadPath } from "../draft-content";
 import {
   AI_SEPARATE_DRAFT_HEADERS,
   AI_TURN_LEASE_MS,
@@ -28,12 +28,14 @@ import type {
   AiConversationDraft,
   AiConversationTimelineEntry,
   AiDraftContentPart,
+  AiDraftUpload,
   AiMessageFeedback,
   AiStoredMessage,
   AiTurn,
   AiTurnSteer,
   AiUserContentPart,
 } from "../types";
+import { aiUploadId } from "../upload-id";
 import {
   type AiChatProjection,
   activeTurnFromSnapshot,
@@ -74,6 +76,7 @@ type ComposerDraftInput = {
   resources?: AiResourceMarker[];
   quotes?: AiQuoteDraft[];
   storedFiles?: Array<{ path: string; mediaType: string; size: number; version: number }>;
+  uploads?: AiDraftUpload[];
 };
 
 export type AiChatRunStatus = "idle" | "streaming" | "waiting_for_action" | "stopping" | "failed";
@@ -82,9 +85,10 @@ export type AiStreamStatus = "idle" | "connecting" | "open" | "reconnecting";
 /**
  * - `conflict`: another version is stored than the one the text is based on.
  * - `not_allowed`: the person may no longer write in this chat, or it is gone.
+ * - `files_missing`: the text names files that are gone. `error()` says which.
  * - `failed`: anything else, which a later attempt can overcome.
  */
-export type AiDraftSaveFailure = "conflict" | "not_allowed" | "failed";
+export type AiDraftSaveFailure = "conflict" | "not_allowed" | "files_missing" | "failed";
 
 export type AiFrontendToolHandler = (request: {
   conversationId: string;
@@ -172,6 +176,8 @@ export type CreateAiChatControllerOptions = {
   clientToolIds?: AiClientToolId[];
   /** Overrides the default SSE transport of the conversation stream. */
   streamTransport?: AiConversationStreamTransport;
+  /** Uploads one file to `address` instead of `fetch`, for a page that shows the progress in percent. */
+  uploadFile?: (address: string, file: File, onProgress?: (percent: number) => void) => Promise<AiDraftUpload>;
 };
 
 const isAccessor = <T>(value: T | Accessor<T>): value is Accessor<T> => typeof value === "function";
@@ -276,7 +282,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
 
   // Cache of projections for conversations opened this session (fast switching).
   const cache = new Map<string, AiChatProjection>();
-  const preparedAttachmentRefs = new Map<string, WeakMap<File, Promise<AiAttachmentRef & { version: number }>>>();
+  const uploadedFiles = new Map<string, WeakMap<File, Promise<AiDraftUpload>>>();
   if (options.initialConversationId && options.initialDetail) cache.set(options.initialConversationId, initialProjection);
   // Infinite scroll state per conversation (history is windowed, oldest first).
   const [hasMoreByConversation, setHasMoreByConversation] = createSignal<Record<string, boolean>>({});
@@ -872,22 +878,26 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
 
   // ---- commands ---------------------------------------------------------
 
-  /** Upload one attachment into the conversation file store; returns its reference. */
-  const uploadConversationFile = async (conversationId: string, file: File): Promise<AiAttachmentRef & { version: number }> => {
-    let prepared = preparedAttachmentRefs.get(conversationId);
+  /**
+   * Uploads one attachment as a file of the draft, once for each chat: whoever asks while it runs, or later, gets the same
+   * upload. A failed one starts again with the next call.
+   */
+  const uploadFile = async (conversationId: string, file: File, onProgress?: (percent: number) => void): Promise<AiDraftUpload> => {
+    let prepared = uploadedFiles.get(conversationId);
     if (!prepared) {
       prepared = new WeakMap();
-      preparedAttachmentRefs.set(conversationId, prepared);
+      uploadedFiles.set(conversationId, prepared);
     }
     const existing = prepared.get(file);
     if (existing) return existing;
     const upload = (async () => {
+      const address = url(`/conversations/${conversationId}/draft/files/${aiUploadId(file)}`);
+      if (options.uploadFile) return options.uploadFile(address, file, onProgress);
       const form = new FormData();
       form.append("file", file);
-      const response = await fetchAppAction(url(`/conversations/${conversationId}/files`), { method: "POST", body: form });
+      const response = await fetchAppAction(address, { method: "PUT", body: form });
       if (!response.ok) throw new Error(await readError(response, `Failed to upload ${file.name}`));
-      const body = (await response.json()) as { file: { path: string; mediaType: string; size: number; version: number } };
-      return { path: body.file.path, mediaType: body.file.mediaType, size: body.file.size, version: body.file.version };
+      return ((await response.json()) as { file: AiDraftUpload }).file;
     })();
     prepared.set(file, upload);
     try {
@@ -900,11 +910,11 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
 
   /** The composer's text, items and files as the parts of a message. Null when a file could not be uploaded. */
   const composerContent = async (input: ComposerDraftInput, conversationId: string): Promise<AiDraftContentPart[] | null> => {
-    let uploaded: Array<AiAttachmentRef & { version: number }> = [];
+    let uploaded: AiDraftUpload[] = [];
     try {
-      uploaded = input.files?.length ? await Promise.all(input.files.map((file) => uploadConversationFile(conversationId, file))) : [];
+      uploaded = input.files?.length ? await Promise.all(input.files.map((file) => uploadFile(conversationId, file))) : [];
     } catch (uploadError) {
-      setConversationError(conversationId, uploadError instanceof Error ? uploadError.message : "Attachment upload failed");
+      setConversationError(conversationId, (uploadError instanceof Error && uploadError.message) || "Attachment upload failed");
       return null;
     }
     const textParts: AiDraftContentPart[] = [];
@@ -924,7 +934,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       ...(input.resources ?? []).map((resource) => ({ type: "resource" as const, ...resource })),
       ...(input.quotes ?? []).map((quote) => ({ type: "quote" as const, ...quote })),
       ...(input.storedFiles ?? []).map((file) => ({ type: "file" as const, ...file })),
-      ...uploaded.map((file) => ({ type: "file" as const, ...file })),
+      ...[...(input.uploads ?? []), ...uploaded].map((file) => ({ type: "upload" as const, ...file })),
     ];
   };
 
@@ -987,7 +997,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       const conflict = draftError instanceof AiRequestError && draftError.status === 409;
       if (conflict) await loadDraft(conversationId);
       const denied = draftError instanceof AiRequestError && (draftError.status === 403 || draftError.status === 404);
-      draftSaveFailures.set(conversationId, conflict ? "conflict" : denied ? "not_allowed" : "failed");
+      const missing = draftError instanceof AiRequestError && draftError.code === "draft_file_missing";
+      // An upload that this page remembers may be one of them; the next attempt uploads its file again.
+      if (missing) uploadedFiles.delete(conversationId);
+      draftSaveFailures.set(conversationId, conflict ? "conflict" : denied ? "not_allowed" : missing ? "files_missing" : "failed");
       if (!conflict || !named)
         setConversationError(conversationId, draftError instanceof Error ? draftError.message : "Failed to save conversation draft");
       return null;
@@ -1039,6 +1052,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       currentView: input.currentView,
       resources: input.resources,
       storedFiles: input.storedFiles,
+      uploads: input.uploads,
       model: input.model,
     });
     const previous = queuedAttempts.get(conversationId);
@@ -1106,6 +1120,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         ...(!input.content?.length && input.message ? [{ type: "text" as const, text: input.message }] : []),
         ...(input.resources ?? []).map((ref) => ({ type: "text" as const, text: aiResourceMarker(ref) })),
         ...(input.storedFiles ?? []).map((file) => ({ type: "text" as const, text: aiAttachmentMarker(file) })),
+        ...(input.uploads ?? []).map((file) => ({ type: "text" as const, text: uploadMarker(file) })),
         ...(input.files ?? []).map((file) => ({
           type: "text" as const,
           text: aiAttachmentMarker({ path: `/${file.name}`, mediaType: file.type, size: file.size }),
@@ -1166,7 +1181,13 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
                       {
                         type: "text" as const,
                         text:
-                          part.type === "text" ? part.text : part.type === "file" ? aiAttachmentMarker(part) : aiDraftPartTurnText(part),
+                          part.type === "text"
+                            ? part.text
+                            : part.type === "file"
+                              ? aiAttachmentMarker(part)
+                              : part.type === "upload"
+                                ? uploadMarker(part)
+                                : aiDraftPartTurnText(part),
                       },
                     ],
               ),
@@ -1225,7 +1246,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         cache.set(conversationId, { conversation: state.conversation, messages: state.messages, activeTurn: state.activeTurn });
         void refreshTimeline(conversationId);
         if (input.files?.length) {
-          const prepared = preparedAttachmentRefs.get(conversationId);
+          const prepared = uploadedFiles.get(conversationId);
           for (const file of input.files) prepared?.delete(file);
         }
         return true;
@@ -1428,6 +1449,9 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     if (!conversationId) return null;
     return url(`/conversations/${conversationId}/files/content`, { path });
   };
+
+  /** Where the person sees a file of their draft before the message is sent. */
+  const draftFileUrl = (conversationId: string, id: string): string => url(`/conversations/${conversationId}/draft/files/${id}/content`);
 
   const abort = (): Promise<boolean> => {
     const turn = state.activeTurn;
@@ -1926,6 +1950,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     checkAction,
     submitFrontendToolResult,
     fileContentUrl,
+    draftFileUrl,
+    uploadFile,
   };
 };
 
@@ -1935,6 +1961,9 @@ export type AiChatController = ReturnType<typeof createAiChatController>;
 const pendingQuotes = (quotes: readonly AiQuoteDraft[]): AiMessageQuote[] =>
   quotes.map((quote) => ({ messageId: quote.messageId, from: quote.from ?? "assistant", text: quote.text }));
 
+/** A file of the draft in the message that the page shows until the server's one says the final path. */
+const uploadMarker = (file: AiDraftUpload): string => aiAttachmentMarker({ ...file, path: aiUploadPath(file) });
+
 const isComposerDraftSendable = (input: ComposerDraftInput): boolean =>
   Boolean(
     input.draftContent?.length ||
@@ -1942,7 +1971,8 @@ const isComposerDraftSendable = (input: ComposerDraftInput): boolean =>
       input.content?.length ||
       input.files?.length ||
       input.resources?.length ||
-      input.storedFiles?.length,
+      input.storedFiles?.length ||
+      input.uploads?.length,
   );
 
 export const __aiControllerTest = {

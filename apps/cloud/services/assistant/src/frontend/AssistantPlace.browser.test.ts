@@ -730,9 +730,10 @@ describe("Gustav at a place", () => {
       const upload = new Promise<void>((resolve) => {
         finishUpload = resolve;
       });
-      await h.page.route("**/api/ai/conversations/*/files", async (route) => {
+      await h.page.route("**/api/ai/conversations/*/draft/files/*", async (route) => {
         await upload;
-        await route.fulfill({ json: { file: { path: "/Beleg.txt", mediaType: "text/plain", size: 5, version: 1 } } });
+        const id = route.request().url().split("/").at(-1);
+        await route.fulfill({ json: { file: { id, name: "Beleg.txt", mediaType: "text/plain", size: 5 } } });
       });
       const saved: string[] = [];
       h.page.on("request", (request) => {
@@ -757,7 +758,7 @@ describe("Gustav at a place", () => {
       expect(h.turns).toEqual([]);
       finishUpload();
       await poll(() => h.turns.length, 1);
-      expect(saved).toEqual(["Prüf diesen Beleg", "Prüf diesen Beleg + file"]);
+      expect(saved).toEqual(["Prüf diesen Beleg", "Prüf diesen Beleg + upload"]);
       expect(h.sent[0]).toMatchObject({ key: expect.any(String), draftRevision: 2 });
       expect(h.errors).toEqual([]);
     } finally {
