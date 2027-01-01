@@ -152,8 +152,9 @@ const standing = (area: Element): Standing | undefined => {
     };
     document.addEventListener("scroll", forget, { capture: true, passive: true });
     const all = wrappers(document);
+    // One for all: the browser keeps every range up to date with each change of the page.
+    const markup = document.createRange();
     for (const island of all) {
-      const markup = document.createRange();
       markup.selectNodeContents(island);
       heights.set(island, markup.getBoundingClientRect().height);
     }
