@@ -622,7 +622,7 @@ for (const width of [390, 1024])
           await page.setViewportSize({ width: 1600, height: 800 });
           await drawer(page).waitFor({ state: "detached" });
           await settled(page);
-          expect(await page.locator('.k2-split .k2-pane[aria-label="Info"]').getByText("Info 1").isVisible()).toBe(true);
+          await page.locator('.k2-split .k2-pane[aria-label="Info"]').getByText("Info 1").waitFor({ state: "visible" });
         },
         { width, until: slow.until },
       );
