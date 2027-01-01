@@ -9,13 +9,13 @@ import {
   aiChatModelOptions,
   aiComposerAttachmentRecords,
   aiComposerChooseMaxBytes,
-  aiComposerDraft,
   aiComposerFileAccept,
   aiComposerSendInput,
   createAiPastedTextFile,
   readAiComposerFiles,
   shouldAttachAiPastedText,
 } from "./composer-adapter";
+import { aiComposerDraft } from "./composer-draft";
 
 describe("Cloud chat composer adapter", () => {
   test("round-trips ordered Skill, file and Project file mentions through a saved draft", () => {

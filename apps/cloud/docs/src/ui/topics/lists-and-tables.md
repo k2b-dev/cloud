@@ -103,6 +103,16 @@ The four items in a quote show quantities with their units and a calculated tota
 
 <Example recipe="table-without-head" height="440" default="Line items" />
 
+## Signs before a word
+
+A column with `icon` leads its words with a small sign: the way of each payment, or a state. The column is asked for each row and answers with a Tabler icon name or nothing. Every row of the column keeps the sign's place, so all words start on one line, and the head starts where the signs stand. The place takes 22 px of the column, so include them in its `width`. The sign is quiet and takes the tone of the first word, such as a toned `Text`. The row's link, and a link or text button that is all a cell shows, include the sign in their area. A screen reader hears the word alone, so the word says what the sign shows.
+
+Not every state needs a sign, only one that helps to find the row. In the phone form the app draws the lines, so it gives the sign there with `Text icon`, where a row without one leaves no gap.
+
+`Select` options show the same sign with their `icon`. `Choice` and the filters of a list query show words only.
+
+<Example recipe="table-signs" height="440" default="Payments" />
+
 ## List or table?
 
 ### List
@@ -439,7 +449,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 
 #### Details
 
-**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two texts. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
+**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two texts. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. `below` is the counterpart of `from`: the column shows only under that width of its pane and is gone from exactly that width on, so `{ title: "Amount", below: 900 }` gives way to `{ title: "We receive", from: 900 }` and `{ title: "We pay", from: 900 }`, with the same `sort` for both forms. A column with both shows between the two numbers, and never when `below` is not larger than `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
 
 **Two texts in a cell.** `{ lines: [first, second] }` shows a text and a quiet second one, such as a person and their team. They stand beside each other when the table is at least 80 px wider than its columns. In a narrower table the second text stands under the first. All rows change together, and the first picture from the server is already right.
 
@@ -459,7 +469,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 | None has `rest`, one or more have `wrap` | The first one with `wrap`. |
 | None has `rest` or `wrap` | The first column whose width is not `{ fixed }`. |
 | All widths are `{ fixed }` | The first column. |
-| That column is hidden or leaves with `drop` or `from` | The same rules again, for the columns that stay. |
+| That column is hidden or leaves with `drop`, `from` or `below` | The same rules again, for the columns that stay. |
 
 - A column without a `width` is 200 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
 - The last column is at least 52 px wide, also when you declare less, so its button can be pressed. A column of symbols keeps its own width.

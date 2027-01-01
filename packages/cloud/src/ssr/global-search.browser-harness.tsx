@@ -1,4 +1,4 @@
-import { registerSearchNavigation } from "../browser/search-bridge";
+import { registerSearchNavigation } from "../browser/search-navigation";
 import { fixtureApps, mailboxFilters } from "./global-search.mockup-fixture";
 import { createGlobalSearchHost } from "./global-search-host";
 

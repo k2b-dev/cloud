@@ -29,23 +29,27 @@ const hasLinkOrImage = (tokens: readonly Token[]): boolean =>
 /**
  * The document title of Markdown that starts with a level-one heading: its plain text, and the Markdown after it.
  * Null when the first block is anything else, the heading has no text or holds a link or image, or nothing follows
- * it; the heading then stays in the document.
+ * it; the heading then stays in the document. Null as well when the text cannot be read as Markdown.
  */
 export function leadingMarkdownTitle(markdown: string): { title: string; body: string } | null {
-  const source = markdown.replace(/\r\n?/g, "\n");
-  let offset = 0;
-  for (const token of marked.lexer(source)) {
-    if (token.type === "space") {
-      offset += token.raw.length;
-      continue;
+  try {
+    const source = markdown.replace(/\r\n?/g, "\n");
+    let offset = 0;
+    for (const token of marked.lexer(source)) {
+      if (token.type === "space") {
+        offset += token.raw.length;
+        continue;
+      }
+      if (token.type !== "heading" || token.depth !== 1 || !source.startsWith(token.raw, offset)) return null;
+      const body = source.slice(offset + token.raw.length);
+      if (hasLinkOrImage(token.tokens ?? []) || !body.trim()) return null;
+      const title = decodeEntities(plainText(token.tokens ?? []))
+        .replace(/\s+/g, " ")
+        .trim();
+      return title ? { title, body } : null;
     }
-    if (token.type !== "heading" || token.depth !== 1 || !source.startsWith(token.raw, offset)) return null;
-    const body = source.slice(offset + token.raw.length);
-    if (hasLinkOrImage(token.tokens ?? []) || !body.trim()) return null;
-    const title = decodeEntities(plainText(token.tokens ?? []))
-      .replace(/\s+/g, " ")
-      .trim();
-    return title ? { title, body } : null;
+    return null;
+  } catch {
+    return null;
   }
-  return null;
 }
