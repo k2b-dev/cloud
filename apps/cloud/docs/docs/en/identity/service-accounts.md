@@ -209,7 +209,9 @@ An account has one key at most.
 A new key opens everything that `access` allows, also when the last key of the
 account was only for AI models.
 
-The next request with an old key is refused, and its live connections close.
+The next request with an old key is refused, and its live connections close. One thing goes
+on for up to 5 minutes: in Files, a link that the program already has to a file in the folder of a
+person or a group. See [Links outside a machine storage](/en/docs/identity/files-machine-storage#links-outside-a-machine-storage).
 
 **Mandates go on.** A [mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person)
 that acts with an `owner` account does not use the key, so replacing or removing the key does
@@ -503,6 +505,8 @@ covers:
   the permanent removals that one of them confirmed
 - file uploads in Grids that are not finished yet. To go on with one, send the request again with
   the same idempotency key. The stream reference of the first sign-in does not work in another one
+- favorites and recent files in Files, and uploads that are sent again in the same way with the same
+  idempotency key, see [What each account can use](/en/docs/identity/files-machine-storage#what-each-account-can-use)
 - drafts and comments in Mail, the lock on a draft, sent messages that count as
   their own, and the events that concern them
 - comments on notes
@@ -1114,8 +1118,8 @@ complete command list.
 
 ## Machine-owned file storage
 
-For independently owned file storage and explicit path grants, see
-[Files machine storage](/en/docs/identity/files-machine-storage).
+An account of the organization can own a storage in Files. An account of a person with rights of its own gets
+nothing there. See [Files machine storage](/en/docs/identity/files-machine-storage) for what each account can use.
 
 ## Local group management
 
