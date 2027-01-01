@@ -33,6 +33,9 @@ class Registry(BaseHTTPRequestHandler):
                 self.rfile.readline()
             self.rfile.readline()
         path = url.path
+        if path == "/_clear":
+            faults.clear()
+            return self.reply(200)
         if path == "/_fail":
             faults.append(query)
             return self.reply(200)
