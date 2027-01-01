@@ -542,9 +542,25 @@ const failAfterBookAccess = async (
   return respond(c, fail(error));
 };
 
-const safeExportFilename = (name: string | null | undefined, extension: "csv" | "vcf"): string => {
-  const basename = (name ?? "contacts").replace(/[^a-z0-9-_]+/gi, "_");
-  return `${basename}.${extension}`;
+/**
+ * The name as the person wrote it, without what a file name cannot have. With its ending it has at most 255 bytes in
+ * UTF-8, which is what common file systems accept.
+ */
+const exportFilename = (name: string | null | undefined, ending: ".csv" | ".vcf" | "-selection.vcf"): string => {
+  const cleaned = (name ?? "")
+    .replace(/\p{Cc}/gu, " ")
+    .replace(/[/:*?"<>|\\]/g, "-")
+    .replace(/\s+/g, " ")
+    .replace(/^[ .]+|[ .]+$/g, "");
+  let basename = "";
+  let bytes = Buffer.byteLength(ending);
+  // Whole code points only, so a cut never leaves half a character.
+  for (const character of cleaned) {
+    bytes += Buffer.byteLength(character);
+    if (bytes > 255) break;
+    basename += character;
+  }
+  return `${basename.replace(/[ .]+$/, "") || "contacts"}${ending}`;
 };
 
 const resolveContactRelations = async <T extends { parentContactId?: string | null; tagIds?: string[] }>(bookId: string, data: T) => {
@@ -1786,7 +1802,7 @@ const app = new Hono<AuthContext>()
       if (!result.ok) return respond(c, result);
       return c.body(vcard.serializeBook(result.data), 200, {
         "Content-Type": "text/vcard; charset=utf-8",
-        "Content-Disposition": contentDisposition(safeExportFilename(`${book?.name ?? "contacts"}-selection`, "vcf"), "attachment"),
+        "Content-Disposition": contentDisposition(exportFilename(book?.name, "-selection.vcf"), "attachment"),
       });
     },
   )
@@ -1823,7 +1839,7 @@ const app = new Hono<AuthContext>()
       if (!contact) return respond(c, fail(err.notFound("Contact")));
       return c.body(`${vcard.serializeContact(contact)}\r\n`, 200, {
         "Content-Type": "text/vcard; charset=utf-8",
-        "Content-Disposition": contentDisposition(safeExportFilename(resolveContactName(contact), "vcf"), "attachment"),
+        "Content-Disposition": contentDisposition(exportFilename(resolveContactName(contact), ".vcf"), "attachment"),
       });
     },
   )
@@ -2487,7 +2503,7 @@ const app = new Hono<AuthContext>()
       const body = exportBody(pages, vcard.serializeBookPage, { bookId: internalBookId!, format: "vcf", signal: c.req.raw.signal });
       return c.body(body, 200, {
         "Content-Type": "text/vcard; charset=utf-8",
-        "Content-Disposition": contentDisposition(safeExportFilename(book?.name, "vcf"), "attachment"),
+        "Content-Disposition": contentDisposition(exportFilename(book?.name, ".vcf"), "attachment"),
       });
     },
   )
@@ -2523,7 +2539,7 @@ const app = new Hono<AuthContext>()
       });
       return c.body(body, 200, {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": contentDisposition(safeExportFilename(book?.name, "csv"), "attachment"),
+        "Content-Disposition": contentDisposition(exportFilename(book?.name, ".csv"), "attachment"),
       });
     },
   )
