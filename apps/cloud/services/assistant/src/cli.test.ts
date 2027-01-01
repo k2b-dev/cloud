@@ -530,6 +530,8 @@ describe("assistant CLI", () => {
       requests.push({ path: String(path), method: init?.method ?? "GET", body });
       return json({
         id,
+        shortId: "mEm123",
+        agent: { id: "aGent1", name: "Merle" },
         kind: body && typeof body === "object" && "kind" in body ? body.kind : "preference",
         content: body && typeof body === "object" && "content" in body ? body.content : "Answer in German",
         priority: "pinned",
@@ -546,6 +548,7 @@ describe("assistant CLI", () => {
     const add = createContext(["personalization", "add", "preference"], fetcher);
     add.ctx.flags.content = "Answer in German";
     expect(await assistantCli.run(add.ctx)).toBeUndefined();
+    expect(add.stdout.join("").trim()).toBe("mEm123\tAnswer in German\tMerle");
 
     const update = createContext(["personalization", "update", id], fetcher);
     update.ctx.flags.kind = "fact";

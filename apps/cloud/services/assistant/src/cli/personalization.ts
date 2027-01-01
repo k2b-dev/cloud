@@ -71,7 +71,7 @@ export const assistantPersonalizationCommands = [
       if (args.kind !== "fact" && args.kind !== "preference") throw new Error('Kind must be "fact" or "preference".');
       const content = await readCliInput(flags.content, { label: "personalization content", required: true, trimFinalNewline: true });
       const memory = await readApi<AiMemoryView>(ctx, "/memories", jsonRequest("POST", { kind: args.kind, content }));
-      printValue(ctx, memory, `${memory.shortId}\t${memory.content}`);
+      printValue(ctx, memory, `${memory.shortId}\t${memory.content}\t${oneLine(memory.agent.name)}`);
     },
   }),
   command("personalization update", {

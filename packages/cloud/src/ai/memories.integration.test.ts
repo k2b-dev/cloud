@@ -420,6 +420,39 @@ databaseSuite()("aiMemories (integration)", () => {
     }
   });
 
+  test("learning never brings back a deleted text, neither as a new entry nor in place of others", async () => {
+    const owner = await insertOwner();
+    try {
+      const sourceConversationId = await insertConversation(owner, "Deleted entry");
+      const learned = { ...owner, kind: "fact" as const, source: "background" as const, sourceConversationId };
+      const deleted = await aiMemories.create({ ...learned, content: "Keeps bees." });
+      expect(await aiMemories.delete(owner, deleted.id)).toBe(true);
+      const first = await aiMemories.create({ ...learned, content: "Has a garden." });
+      const second = await aiMemories.create({ ...learned, content: "Likes honey." });
+      const propose = (action: "add" | "replace" | "merge", memoryIds: string[], content = "KEEPS  bees.") =>
+        aiMemories.applyBackgroundProposal({
+          ...owner,
+          sourceConversationId,
+          proposal: { action, kind: "fact", content, memoryIds, resourceRef: null },
+        });
+      const texts = async () => (await aiMemories.list(owner)).map((memory) => memory.content).toSorted();
+
+      expect(await propose("add", [])).toEqual([]);
+      expect(await propose("replace", [first.shortId])).toEqual([]);
+      expect(await propose("merge", [first.shortId, second.shortId])).toEqual([]);
+      expect(await texts()).toEqual(["Has a garden.", "Likes honey."]);
+
+      // Other texts still go through, and a text that the person wrote again is there to merge into.
+      expect(await propose("replace", [first.shortId], "Has a large garden.")).toMatchObject([{ action: "updated" }]);
+      await aiMemories.create({ ...owner, kind: "fact", content: "Keeps bees." });
+      expect(await propose("replace", [second.shortId])).toMatchObject([{ action: "merged", content: "Keeps bees." }]);
+      expect(await texts()).toEqual(["Has a large garden.", "Keeps bees."]);
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${owner.userId}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${owner.userId}::uuid`;
+    }
+  });
+
   test("background proposals do not write from an archived source chat", async () => {
     const owner = await insertOwner();
     try {

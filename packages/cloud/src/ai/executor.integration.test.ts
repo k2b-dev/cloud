@@ -26,6 +26,8 @@ import { panelContextConsent } from "../services/panel-context-consent";
 import { serviceAccounts } from "../services/service-accounts";
 import { createTestSession } from "../services/session/session.test-fixture";
 import { normalizeLocale } from "../shared/locale";
+import { prepareAgents } from "./agents/agents.test-fixture";
+import { addChat } from "./agents/chat-access.test-fixture";
 import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
 import { reconcileAppSkills } from "./app-skill-store";
 import { type AppSkillDefinition, skill as appSkill, appSkillManifestHash, registerAppSkills } from "./app-skills";
@@ -3290,6 +3292,65 @@ suite("AI executor integration", () => {
     } finally {
       onCompletionRequest = null;
       await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+    }
+  });
+
+  test("a model with tools gets the memories and their tool for the person of the chat, and neither in the chat of a team", async () => {
+    const userId = await insertUser();
+    const agents = prepareAgents();
+    const conversationIds: string[] = [];
+    /** What the model is asked when the person writes in this chat. */
+    const askIn = async (chat: { agentId?: string }) => {
+      const conversationId = await addChat({ ...chat, userId });
+      conversationIds.push(conversationId);
+      const requests: { messages: unknown[]; tools?: { function: { name: string } }[] }[] = [];
+      onCompletionRequest = (body) => {
+        requests.push(body as (typeof requests)[number]);
+      };
+      nextCompletion = textCompletion("Done");
+      const { turn } = await aiConversations.submitChatTurn({
+        conversationId,
+        modelId: MODEL_ID,
+        runConfig: {
+          kind: "chat",
+          input: "What do you know about me?",
+          actor: { kind: "user", user: actorUser(userId) },
+          toolSource: { kind: "default" },
+        },
+        userMessage: userMessage("What do you know about me?"),
+      });
+      const claim = await aiConversations.claimTurn({
+        conversationId,
+        turnId: turn.id,
+        leaseOwner: "memory-of-chat-exec",
+        leaseMs: 30_000,
+        from: "queue",
+        maxAttempts: 5,
+        runBudgetMs: 60_000,
+      });
+      await createExecutor("memory-of-chat-exec", undefined, fakeValidateToolTurn).run({
+        conversationId,
+        turnId: turn.id,
+        claim: claim!,
+        signal: new AbortController().signal,
+      });
+      expect(requests).toHaveLength(1);
+      const tools = (requests[0]!.tools ?? []).map((tool) => tool.function.name);
+      expect(tools.length).toBeGreaterThan(0);
+      return { memoryTool: tools.includes("memory"), entry: JSON.stringify(requests[0]!.messages).includes("Keeps bees in Example Town.") };
+    };
+
+    try {
+      const owner = await memoryOwnerForStoring({ agentId: null, userId });
+      await aiMemories.create({ ...owner, kind: "fact", content: "Keeps bees in Example Town." });
+      const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId }, level: "admin" }] });
+      expect(await askIn({ agentId: owner.agentId })).toEqual({ memoryTool: true, entry: true });
+      expect(await askIn({ agentId: team.id })).toEqual({ memoryTool: false, entry: false });
+    } finally {
+      onCompletionRequest = null;
+      for (const id of conversationIds) await sql`DELETE FROM ai.conversations WHERE id = ${id}::uuid`;
+      await agents.cleanUp();
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });

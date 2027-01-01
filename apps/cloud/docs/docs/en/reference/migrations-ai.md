@@ -350,7 +350,8 @@ time and without any content. The monthly budget counts these bookings, so a del
 nothing back. Core takes over the bookings of the current month.
 
 If you start an older Core by mistake, it can store nothing that it learns and shows an error
-for that. It changes no stored memory, and the next start of the new Core goes on as before.
+for that. It does not start at all if the same text stands at two agents of a person. In both cases
+it changes no stored memory, and the next start of the new Core goes on as before.
 
 ## Code downloads come from the checker, not the route's name
 

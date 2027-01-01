@@ -12,7 +12,9 @@ import { aiMemories } from "./memories";
 import { learnAiMemoriesFromPrivateChats, listAiMemoryLearningCandidates } from "./memory-learning";
 import { aiMemoryLearningRuns } from "./memory-learning-runs";
 import { aiModelFixture } from "./model-fixture";
+import { aiUserPrefs } from "./prefs";
 import { createAiShortId } from "./short-id";
+import { aiConversations } from "./store";
 import type { RunAiStructuredInput, RunAiStructuredResult } from "./structured";
 import type { AiResolvedModel } from "./types";
 
@@ -120,6 +122,31 @@ databaseSuite()("learning with several agents", () => {
     }
     expect(await knows({ agentId: team.id, userId: anna })).toEqual([]);
     expect(await sql`SELECT memory_learned_at FROM ai.turns WHERE id = ${inTeam}::uuid`.values()).toEqual([[null]]);
+  });
+
+  test("at the end of a turn the choice of the person of the chat counts, not of whoever started it", async () => {
+    const [anna, ben] = [await agents.addPerson("Anna"), await agents.addPerson("Ben")];
+    const everybody = { principal: { type: "authenticated" as const }, level: "read" as const };
+    const manager = { principal: { type: "user" as const, userId: anna }, level: "admin" as const };
+    const support = await agents.addPrivateChats({ grants: [manager, everybody] });
+    const team = await agents.addTeam({ grants: [manager, everybody] });
+    await aiUserPrefs.update(anna, { memoryLearningEnabled: false });
+    /** Whether learning is done with a turn as soon as it ends. */
+    const skipsAtOnce = async (chat: string) => {
+      const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status, run_config)
+        VALUES (${createAiShortId()}, ${chat}::uuid, 'running', '{"kind":"chat","input":[]}'::jsonb) RETURNING id`;
+      expect(await aiConversations.completeTurn({ conversationId: chat, turnId: turn!.id, status: "completed" })).toBe("completed");
+      const [ended] = await sql<
+        { done: boolean }[]
+      >`SELECT memory_learned_at IS NOT NULL AS done FROM ai.turns WHERE id = ${turn!.id}::uuid`;
+      return ended!.done;
+    };
+    expect(await skipsAtOnce(await addChat({ userId: anna }))).toBe(true);
+    expect(await skipsAtOnce(await addChat({ agentId: support.id, privateTo: anna, userId: ben }))).toBe(true);
+    expect(await skipsAtOnce(await addChat({ agentId: support.id, privateTo: ben, userId: anna }))).toBe(false);
+    // The chat of a team has no person. Nothing is learned there, whoever started it.
+    expect(await skipsAtOnce(await addChat({ agentId: team.id, userId: anna }))).toBe(false);
+    expect(await waiting()).toEqual([{ agentId: support.id, userId: ben }]);
   });
 
   test("a person without an agent gets one when something is stored, and not when learning only looks", async () => {

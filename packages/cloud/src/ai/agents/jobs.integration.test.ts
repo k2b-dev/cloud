@@ -819,7 +819,7 @@ databaseSuite()("jobs of agents", () => {
     await settled();
   }, 90_000);
 
-  test("only the table of chats gets indexes, and no step that needs a lock comes after the start of their builds", async () => {
+  test("only the table of chats gets indexes in the background, and no step that needs a lock comes after the start of their builds", async () => {
     await settled();
     // Without the tables of chats and agents each step has something to do, also one that asks the catalog first.
     await sql`DROP SCHEMA ai CASCADE`.simple();
@@ -856,11 +856,16 @@ databaseSuite()("jobs of agents", () => {
     expect(late, "steps after the start of the builds").toBe(0);
 
     // The migration of chats changes its other tables at each start without asking the catalog, and would wait for a build there.
+    // The indexes for what agents learned are no such builds: they are complete before the first one begins, as shown above.
     const [tables, names] = [new Set(before.map(([table]) => table)), new Set(before.map(([, name]) => name))];
     const added = (await indexes()).filter(([table, name]) => tables.has(table) && !names.has(name));
     expect(added).toEqual([
       ["ai.conversations", "idx_ai_conversations_agent"],
       ["ai.conversations", "idx_ai_conversations_private_to"],
+      ["ai.memories", "idx_ai_memories_agent"],
+      ["ai.memories", "uniq_ai_memories_agent_content_active"],
+      ["ai.memory_learning_runs", "idx_ai_memory_learning_runs_agent_created"],
+      ["ai.memory_workflow_evidence", "idx_ai_memory_workflow_evidence_agent"],
     ]);
   }, 90_000);
 });

@@ -569,6 +569,17 @@ export const aiMemories = {
           AND deleted_at IS NULL AND superseded_by_id IS NULL
         FOR UPDATE
       `;
+      // A text that was deleted never comes back by learning, whatever the proposal calls its change. It may stand here again
+      // because the person wrote it themselves. Then nothing comes back.
+      if (!duplicate) {
+        const [deleted] = await tx<{ exists: boolean }[]>`
+          SELECT EXISTS (
+            SELECT 1 FROM ai.memories
+            WHERE ${ownedBy(input)} AND lower(content) = lower(${content}) AND deleted_at IS NOT NULL
+          ) AS exists
+        `;
+        if (deleted?.exists) return [];
+      }
 
       if (proposal.action === "add") {
         if (duplicate) {
@@ -581,13 +592,6 @@ export const aiMemories = {
           }
           return [];
         }
-        const [deleted] = await tx<{ exists: boolean }[]>`
-          SELECT EXISTS (
-            SELECT 1 FROM ai.memories
-            WHERE ${ownedBy(input)} AND lower(content) = lower(${content}) AND deleted_at IS NOT NULL
-          ) AS exists
-        `;
-        if (deleted?.exists) return [];
         const rows = await withAiShortId(
           "idx_ai_memories_short_id",
           (shortId) => tx<MemoryRow[]>`

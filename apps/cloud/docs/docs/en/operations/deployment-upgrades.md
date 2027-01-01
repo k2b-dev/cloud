@@ -373,8 +373,9 @@ shared agent. The Assistant needs them for three things:
   [remembers for itself](/en/docs/ai/files-skills-and-personalization#to-which-agent-an-entry-belongs).
   Without the first grant, the answer fails.
 - When somebody opens the Assistant, it looks whether they have an agent, and asks Core for one if
-  not. Without the first grant, people without an agent never get one. The log of the Assistant
-  then says "The Assistant could not find or create the agent of a person."
+  not. Without the first grant, opening the Assistant gives nobody an agent, and its log says "The
+  Assistant could not find or create the agent of a person." Core then creates it only
+  with their next message, or with the first memory that it stores for them.
 
 Grant only these columns. The others hold what people write into their agents.
 
