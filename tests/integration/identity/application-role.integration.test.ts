@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { SQL } from "bun";
 import { z } from "zod";
 import { addPageReader, prepareAssistantPage } from "../../../apps/cloud/services/assistant/src/frontend/page.test-fixture";
+import { loadAssistantSidebarSnapshot } from "../../../apps/cloud/services/assistant/src/sidebar";
 import { migrate as changeOverToAgents } from "../../../apps/cloud/services/core/src/migrate/core/agent-changeover";
 import { migrate as migrateAppEvents } from "../../../apps/cloud/services/core/src/migrate/core/app-events";
 import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
@@ -15,9 +16,17 @@ import { migrate as changeOver } from "../../../apps/cloud/services/core/src/mig
 import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
 import { prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test-fixture";
 import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents-migrate";
+import { addChat } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
+import { beginAiCall, finishAiCall } from "../../../packages/cloud/src/ai/inference-calls";
 import { migrateMessageDrafts } from "../../../packages/cloud/src/ai/message-drafts-migrate";
+import { aiSettingsFixture } from "../../../packages/cloud/src/ai/model-fixture";
+import { countAiOpenQuestions } from "../../../packages/cloud/src/ai/open-questions";
+import { createAiShortId } from "../../../packages/cloud/src/ai/short-id";
+import { aiConversations } from "../../../packages/cloud/src/ai/store";
+import { type AiUsageAttribution, recordAiStructuredRun } from "../../../packages/cloud/src/ai/structured-runs";
+import { aiWakeups } from "../../../packages/cloud/src/ai/wakeups";
 import { defineCapabilities } from "../../../packages/cloud/src/contracts/capabilities";
 import { appEventFromOutbox, appEventOutbox } from "../../../packages/cloud/src/events/app-event-delivery";
 import { appEvents, bindAppEvents } from "../../../packages/cloud/src/events/app-events";
@@ -41,7 +50,7 @@ const MESSAGE_TABLES = ["ai.message_drafts", "ai.message_sends"];
  * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
  * toReleaseSchema() fails as long as a new table counts as one of the release.
  */
-const ONLY_CORE = [...AGENT_TABLES, ...MESSAGE_TABLES];
+const ONLY_CORE = [...AGENT_TABLES.filter((name) => name !== "ai.agent_access"), ...MESSAGE_TABLES];
 /** Functions that run with the rights of Core and that every role may call, with the reason. Every other one is for Core alone. */
 const OPEN_TO_EVERY_ROLE = {
   "ai.entry_manages_agent(uuid)": "The condition of a trigger runs with the rights of whoever writes",
@@ -102,6 +111,17 @@ databaseSuite()("an application with a database role of its own", () => {
     } catch (error) {
       return error instanceof SQL.PostgresError ? error.errno : error;
     }
+  };
+  /** What an application does when it asks a model itself, for the person and the chat that it names. */
+  const askModel = async (attribution: AiUsageAttribution) => {
+    const task = `role-${crypto.randomUUID()}`;
+    const [profile] = aiSettingsFixture().profiles;
+    const call = await beginAiCall(profile!, { requestId: crypto.randomUUID(), kind: "chat", task, ...attribution });
+    await finishAiCall(call.id, undefined, "ok");
+    await recordAiStructuredRun({ task, status: "ok", durationMs: 1, attribution });
+    const [stored] = await sql<{ call: string | null; run: string | null }[]>`SELECT c.user_id AS call, r.user_id AS run
+      FROM ai.inference_calls c JOIN ai.structured_runs r ON r.task = c.task WHERE c.task = ${task} AND c.finished_at IS NOT NULL`;
+    return stored;
   };
   const valueOf = <T>(result: { ok: true; data: T } | { ok: false; error: unknown }): T => {
     if (!result.ok) throw new Error(JSON.stringify(result.error));
@@ -313,6 +333,11 @@ databaseSuite()("an application with a database role of its own", () => {
     });
   });
 
+  test("it asks a model itself without a right on the agents", async () => {
+    expect(await asApplication(() => askModel({}))).toEqual({ call: null, run: null });
+    expect(await asApplication(() => askModel({ userId: person }))).toEqual({ call: person, run: person });
+  });
+
   test("a new key at an object works right after the update, while the old one waits", async () => {
     const old = `cld_${oldKey.prefix}_${oldKey.secret}`;
     const [stored] = await sql<{ status: string; key: string }[]>`SELECT account.status, credential.status AS key
@@ -494,6 +519,83 @@ databaseSuite()("an application with a database role of its own", () => {
         expect(await refused(() => application.unsafe(`SELECT ${column} FROM ai.agents`).simple()), column).toBe("42501");
     } finally {
       transport.mockRestore();
+      warnings.mockRestore();
+      page.restore();
+      await sql`DELETE FROM auth.users WHERE id = ${reader.id}::uuid`;
+    }
+  });
+
+  test("the Assistant does its own work in chats with exactly the grants from the update notes", async () => {
+    const reader = await addPageReader("chat-reader");
+    const [source, target] = [await addChat({ userId: reader.id }), await addChat({ userId: reader.id })];
+    const [asked] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status)
+      VALUES (${createAiShortId()}, ${source}::uuid, 'completed') RETURNING id`;
+    await sql`INSERT INTO ai.messages (short_id, conversation_id, seq, role, message, loop_id)
+      VALUES (${createAiShortId()}, ${source}::uuid, 1, 'user', '{"role":"user","content":[{"type":"text","text":"Example question"}]}'::jsonb, ${asked!.id})`;
+    // The first chat has sent a message to the second one, where it still waits.
+    const message = crypto.randomUUID();
+    await sql`INSERT INTO ai.queued_messages (id, conversation_id, submission, content, origin)
+      VALUES (${message}::uuid, ${target}::uuid, '{}'::jsonb, '[]'::jsonb, '{"kind":"chat"}'::jsonb)`;
+    await sql`INSERT INTO ai.chat_send_receipts (id, account_id, operation, key_hash, input_hash, conversation_id, chat_id, origin, turn_trigger,
+        queued_message_id, source_conversation_id, source_turn_id)
+      VALUES (${message}::uuid, ${reader.id}::uuid, 'ai.chat.send', 'key', 'input', ${target}::uuid, 'target', '{"kind":"chat"}'::jsonb, '{}'::jsonb,
+        ${message}::uuid, ${source}::uuid, ${asked!.id}::uuid)`;
+    const { shortId } = (await aiConversations.getConversation({ conversationId: source }))!;
+
+    const identity = { actor: { kind: "user", user: reader }, accessSubject: { type: "user", userId: reader.id } } as const;
+
+    const page = prepareAssistantPage();
+    const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
+    const core = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({}, { status: 503 })) as unknown as typeof fetch);
+    const opened = async (path: string) => {
+      const response = await page.request(reader, `https://cloud.example.test${path}`);
+      const body = await response.text();
+      return { status: response.status, chat: body.includes("Example question") };
+    };
+    const work: Record<string, [run: () => Promise<unknown>, answer: unknown]> = {
+      // The first chat gets a line about the message that was never answered.
+      "archives a chat": [
+        async () => {
+          await aiConversations.archiveConversation({ conversationId: target, ownerUserId: reader.id });
+          return (await sql`SELECT 1 FROM ai.messages WHERE conversation_id = ${source}::uuid AND meta ? 'chatDone'`).length;
+        },
+        1,
+      ],
+      // The page on the phone reads the same or less.
+      "opens a chat": [() => opened(`/app/assistant?conversation=${shortId}`), { status: 200, chat: true }],
+      "loads the sidebar": [
+        async () => (await loadAssistantSidebarSnapshot(identity, { locale: "en", timeZone: "UTC", caller: {} })).conversations.length,
+        1,
+      ],
+      "counts open questions": [() => countAiOpenQuestions(reader.id), 0],
+      "lists reminders": [async () => (await aiWakeups.list(shortId, identity, "en")).items, []],
+      "asks a model for a person in a chat": [
+        () => askModel({ userId: reader.id, conversationId: source }),
+        { call: reader.id, run: reader.id },
+      ],
+      "asks a model in a chat": [() => askModel({ conversationId: source }), { call: reader.id, run: reader.id }],
+    };
+    try {
+      for (const grant of assistantGrants) await sql.unsafe(grant).simple();
+      const answers: Record<string, unknown> = {};
+      for (const [name, [run]] of Object.entries(work))
+        answers[name] = await asApplication(run).catch((error: unknown) => (error instanceof SQL.PostgresError ? error.errno : error));
+      expect(answers).toEqual(Object.fromEntries(Object.entries(work).map(([name, [, answer]]) => [name, answer])));
+
+      // It reads who may use a chat, and neither what people write into an agent nor anything else about it.
+      for (const statement of [
+        "SELECT name FROM ai.agents",
+        "SELECT instructions FROM ai.agents",
+        "SELECT short_id FROM ai.agent_access",
+        "SELECT 1 FROM ai.agent_rules",
+        "UPDATE ai.agents SET private_chats = false",
+        "DELETE FROM ai.agents",
+        "INSERT INTO ai.agent_access (agent_id, access_id) SELECT gen_random_uuid(), gen_random_uuid()",
+        "DELETE FROM ai.agent_access",
+      ])
+        expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
+    } finally {
+      core.mockRestore();
       warnings.mockRestore();
       page.restore();
       await sql`DELETE FROM auth.users WHERE id = ${reader.id}::uuid`;

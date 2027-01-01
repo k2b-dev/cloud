@@ -54,6 +54,7 @@ import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "
 import { compileCapabilities, invokeCompiledCapability, serializeCapabilityProviderResult } from "../_internal/capabilities";
 import { invokeCapabilityStream } from "../_internal/capability-streams";
 import * as registry from "../_internal/registry";
+import { migrateCloudAgents } from "../ai/agents/agents-migrate";
 import { streamAnswer } from "../ai/answer-stream.test-fixture";
 import { type AiAutomationBudget, exhaustedAutomationBudget } from "../ai/automation-budget";
 import { beginAiCall, finishAiCall } from "../ai/inference-calls";
@@ -452,6 +453,7 @@ suiteFor(
     // Shared Code AI admission includes actual Code-started chat inference costs.
     await migrateEvents();
     await migrateCloudAi();
+    await migrateCloudAgents();
     await migrateCloudCapabilities();
     await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${userId}::uuid,'bridge-admin','local','user',true)`;
     const actor = { id: userId, uid: "bridge-admin", provider: "local" as const, roles: ["admin" as const] };

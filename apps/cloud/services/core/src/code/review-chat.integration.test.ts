@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { AiQuotaError, type AiRuntimeTool, aiConversations, migrateCloudAi } from "@k2b/cloud/ai";
+import { AiQuotaError, type AiRuntimeTool, aiConversations, migrateCloudAgents, migrateCloudAi } from "@k2b/cloud/ai";
 import * as runtime from "@k2b/cloud/ai/runtime";
 import * as resources from "@k2b/cloud/capabilities/server";
 import * as services from "@k2b/cloud/services";
@@ -68,6 +68,7 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
   });
   beforeAll(async () => {
     await migrateCloudAi();
+    await migrateCloudAgents();
     for (const id of [owner, admin])
       await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${id}::uuid,${id},'local','user',false)`;
   });

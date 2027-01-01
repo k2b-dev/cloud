@@ -105,7 +105,8 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     await sql`CREATE TABLE auth.user_groups_v2(user_id UUID,group_id UUID)`;
     await sql`CREATE TABLE auth.group_groups_v2(parent_group_id UUID,child_group_id UUID)`;
     await sql`CREATE TABLE ai.turns(id UUID PRIMARY KEY,status TEXT,attempt INTEGER,lease_expires_at TIMESTAMPTZ,conversation_id UUID,run_config JSONB)`;
-    await sql`CREATE TABLE ai.conversations(id UUID PRIMARY KEY,created_by_user_id UUID,short_id TEXT,launched_by_app_id TEXT,archived_at TIMESTAMPTZ)`;
+    await sql`CREATE TABLE ai.agents(id UUID PRIMARY KEY,owner_user_id UUID,private_chats BOOLEAN NOT NULL)`;
+    await sql`CREATE TABLE ai.conversations(id UUID PRIMARY KEY,created_by_user_id UUID,agent_id UUID,private_to UUID,short_id TEXT,launched_by_app_id TEXT,archived_at TIMESTAMPTZ)`;
     // The queue owner's table migration, not a hand-kept copy (its live triggers need the full AI schema).
     await migrateAiQueuedMessagesTable();
     await sql`INSERT INTO auth.users VALUES(${user}::uuid,'one','One'),(${other}::uuid,'two','Two')`;

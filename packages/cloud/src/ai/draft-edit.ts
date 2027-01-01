@@ -15,6 +15,7 @@ import {
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { approvalArgsDigest, approvalReviewDigest } from "../services/approvals";
+import { chatAccessSql } from "./agents/chat-access";
 import { compactCapabilityReview, storedReviewWithContent } from "./review-content";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
 import type { AiTurnRunConfig } from "./types";
@@ -103,7 +104,7 @@ export async function editAiApprovalDraft(input: {
       WHERE r.id=${input.id}::uuid AND r.kind='action' AND r.requester_kind='assistant_turn'
         AND r.approver_user_id=${actor.user.id}::uuid AND r.subject_id=${actor.user.id}::uuid
         AND r.approver_auth_epoch=${user?.epoch ?? null}::bigint
-        AND c.created_by_user_id=${actor.user.id}::uuid AND c.archived_at IS NULL
+        AND ${chatAccessSql(input.authority, { atLeast: "use", alias: "c" }).condition} AND c.archived_at IS NULL
         AND r.status='pending' AND r.expires_at>now() AND p.status='pending'
         AND t.status='waiting_for_action' AND t.cancel_requested_at IS NULL
         AND p.tool_name=r.app_id || '.' || r.action

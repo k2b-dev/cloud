@@ -155,6 +155,12 @@ const counted: Record<string, [source: string, lines: number[]]> = {
 for (const [name, [source, lines]] of Object.entries(counted)) test(`counts: ${name}`, () => expect(linesOf(source)).toEqual(lines));
 
 const free: Record<string, string> = {
+  "the questions of the one rule": `const { condition, level } = chatAccessSql(authority, { atLeast: "read", alias: "c" });
+sql\`SELECT \${level} FROM ai.conversations c WHERE \${condition}\`;
+sql\`SELECT w.id FROM ai.wakeups w JOIN ai.conversations c ON c.id = w.conversation_id
+  WHERE \${storedPersonChatAccessSql(sql\`w.created_by\`, { atLeast: "use", alias: "c" })}\`;
+sql\`SELECT 1 FROM ai.conversations c WHERE c.id = \${conversationId} AND \${storedPersonChatAccessSql(ownerUserId, { atLeast: "read", alias: "c" })}\`;
+sql\`SELECT \${chatCountsForPersonSql("c")} AS person FROM ai.conversations c GROUP BY person\`;`,
   "the same column of other tables": `sql\`SELECT created_by_user_id FROM notes.items WHERE created_by_user_id = \${user}\`;
 sql\`SELECT i.created_by_user_id FROM ai.conversations c JOIN notes.items i ON i.chat_id = c.id\`;
 sql\`SELECT 1 FROM ai.conversations c WHERE EXISTS (SELECT 1 FROM notes.items WHERE created_by_user_id = \${user})\`;

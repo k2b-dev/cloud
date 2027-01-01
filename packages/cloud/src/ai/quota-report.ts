@@ -6,6 +6,7 @@ import { recursiveGroupIdsSubquery, unlistedAccountOfPersonSql } from "../servic
 import { toPgTextArray } from "../services/postgres";
 import { hasBillableAiPricing } from "../shared/ai-costs";
 import { type AiQuotaReport, type AiQuotaReportQuery, AiQuotaReportQuerySchema } from "../shared/ai-quotas";
+import { chatCountsForPersonSql } from "./agents/chat-access";
 import { aiPeopleAtLimit } from "./quota-limits";
 import { aiQuotas } from "./quotas";
 import { readAiSettingsState } from "./settings";
@@ -71,7 +72,8 @@ const reportStatement = (db: typeof sql, { query, now, since, until, pricedModel
     ), accounts AS (
       SELECT 'user'::text AS type,u.id,COALESCE(NULLIF(u.display_name,''),u.uid) AS label,u.id AS user_id,NULL::uuid AS service_id
       FROM auth.users u WHERE ${query.search}<>'' OR ${lastChat(db`c.user_id=u.id`, false)} IS NOT NULL
-        OR EXISTS(SELECT 1 FROM ai.conversations c JOIN ai.turns t ON t.conversation_id=c.id WHERE c.created_by_user_id=u.id AND t.run_config->>'assistantChat'='true' AND t.run_config->'mandate' IS NULL)
+        OR EXISTS(SELECT 1 FROM ai.conversations c WHERE ${chatCountsForPersonSql("c")}=u.id AND EXISTS(
+          SELECT 1 FROM ai.turns t WHERE t.conversation_id=c.id AND t.run_config->>'assistantChat'='true' AND t.run_config->'mandate' IS NULL))
       UNION ALL SELECT 'service_account',id,name,NULL::uuid,id FROM auth.service_accounts sa
       WHERE CASE WHEN ${query.search}='' THEN ${lastChat(db`c.service_account_id=sa.id`, false)} IS NOT NULL ELSE NOT ${unlistedAccountOfPersonSql()} END
     ), identities AS MATERIALIZED (

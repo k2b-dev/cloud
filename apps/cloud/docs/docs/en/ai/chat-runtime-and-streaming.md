@@ -1113,6 +1113,9 @@ recovery marker commit together. The source lookup and insert share a savepoint,
 so a source-side database error cannot undo target completion. Such errors leave
 the marker unset and log only the error code and work coordinates. Recovery stops
 after five failed attempts for that item; a busy source consumes no attempt.
+If the account of the person is locked or expired when the work ends, the activity
+waits. It appears after the account can be used again, and waiting consumes no
+attempt. A source that is deleted or archived in the meantime still receives none.
 Existing live invalidations deliver the new history; no per-event lookup or extra
 turn is needed. The owner's authorized snapshot batches target names, answer
 previews (first line, at most 320 characters), and exact turn/message validation

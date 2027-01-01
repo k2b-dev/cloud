@@ -355,17 +355,29 @@ Each table is needed for something else:
   all applications, because the database does not know which role belongs to which
   application. So give it only to applications that you run yourself.
 
-The role of the Assistant needs one more right (replace `assistant_role`):
+The role of the Assistant needs two more rights (replace `assistant_role`):
 
 ```sql
-GRANT SELECT (owner_user_id, is_default) ON ai.agents TO assistant_role;
+GRANT SELECT (id, owner_user_id, is_default, private_chats) ON ai.agents TO assistant_role;
+GRANT SELECT (agent_id, access_id) ON ai.agent_access TO assistant_role;
 ```
 
-**`ai.agents`** is new and holds the [agents](/en/docs/reference/migrations-ai#tables-for-agents)
-of all people. When somebody opens the Assistant, it looks whether they have an agent, and asks
-Core for one if not. Without the grant, the Assistant opens but never asks Core, so people without
-an agent never get one. Its log then says "The Assistant could not find or create the agent of a
-person." Grant only these two columns. The others hold what people write into their agents.
+**`ai.agents`** and **`ai.agent_access`** are new. They hold the
+[agents](/en/docs/reference/migrations-ai#tables-for-agents) of all people and who may use each
+shared agent. The Assistant needs them for two things:
+
+- When somebody opens a chat, it asks whether they may use it, also if the chat has no agent.
+  Without the grants, a chat with messages does not open, the reminders of a chat are missing, and
+  an AI call that names a chat but no person fails.
+- When somebody opens the Assistant, it looks whether they have an agent, and asks Core for one if
+  not. Without the first grant, people without an agent never get one. The log of the Assistant
+  then says "The Assistant could not find or create the agent of a person."
+
+Grant only these columns. The others hold what people write into their agents.
+
+Other applications need no right on these tables. If an application of yours calls the AI itself
+and names a chat in `attribution`, name the person there, too. Otherwise Cloud looks for the person
+of the chat, and the application needs the same two rights.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere
