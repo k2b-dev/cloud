@@ -1,4 +1,4 @@
-import { createBrake } from "./brake";
+import { createBrake, ROUNDED } from "./brake";
 import type { Calendar } from "./calendar";
 import { clamp, type Day, firstOfMonth, monthOfDay, partsOfDay } from "./days";
 import { createGlide, GLIDE } from "./glide";
@@ -8,7 +8,7 @@ import type { Point } from "./zoom";
 
 /** Places for years below each other. Few of them are filled, and near an end all move back to the middle. */
 export const YEAR_PAGES = 41;
-const MIDDLE = 20;
+export const MIDDLE_PAGE = 20;
 /** Resting this close to an end, or turning to a page this close to it, begins from the middle again. */
 const REST_MARGIN = 4;
 const TURN_MARGIN = 2;
@@ -41,7 +41,7 @@ export const createYearPages = (options: YearPagesOptions) => {
   const { clock } = calendar;
   const glide = createGlide(clock, options.still);
   const spring = createGlide(clock, options.still);
-  let base = yearOf(calendar.from()) - MIDDLE;
+  let base = yearOf(calendar.from()) - MIDDLE_PAGE;
   let size: YearSize = { columns: 4, rowHeight: 28, mark: 28, page: 1, loose: false };
   /** The height of the picture, which is the one of a page unless the years roll freely. */
   let room = 1;
@@ -71,11 +71,11 @@ export const createYearPages = (options: YearPagesOptions) => {
   };
   /** Puts a page into the middle, with everything beside it where it was. */
   const recentre = (page: number) => {
-    const by = MIDDLE - page;
+    const by = MIDDLE_PAGE - page;
     base -= by;
     options.onBase(base);
     setTop(top + by * size.page);
-    return MIDDLE;
+    return MIDDLE_PAGE;
   };
   /** Where the picture stands for a page. A year that rolls also shows the month of the chosen day. */
   const topOf = (page: number) => {
@@ -122,9 +122,9 @@ export const createYearPages = (options: YearPagesOptions) => {
     cancelStill();
     let page = year - base;
     if (page < REST_MARGIN || page >= YEAR_PAGES - REST_MARGIN) {
-      base = year - MIDDLE;
+      base = year - MIDDLE_PAGE;
       options.onBase(base);
-      page = MIDDLE;
+      page = MIDDLE_PAGE;
     }
     delete scroller.dataset.free;
     setTop(topOf(page));
@@ -155,8 +155,8 @@ export const createYearPages = (options: YearPagesOptions) => {
     cancelFrame = undefined;
     // The browser says 0 for a hidden year, which stays where it was.
     if (calendar.isHidden()) return;
-    // Px that the browser rounded away are no movement.
-    if (Math.abs(scroller.scrollTop - top) <= 1) return;
+    // What the browser rounded away is no movement.
+    if (Math.abs(scroller.scrollTop - top) < ROUNDED) return;
     top = scroller.scrollTop;
     calendar.rolled();
     drawFrom(top, top);

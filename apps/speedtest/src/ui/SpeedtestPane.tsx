@@ -16,7 +16,7 @@ const RUNTIMES: readonly { value: CliVariant; label: string }[] = [
 
 const startLabel = (s: Speedtest) =>
   s.running() ? s.t().stop : s.state() === "done" || s.state() === "error" ? s.t().runAgain : s.t().startTest;
-const canStart = (s: Speedtest) => s.running() || !(s.disabled() || !s.online() || s.waiting() > 0);
+const canStart = (s: Speedtest) => s.running() || (s.alive() && !(s.disabled() || !s.online() || s.waiting() > 0));
 const toggle = (s: Speedtest) => (s.running() ? s.stop() : void s.run());
 
 /**

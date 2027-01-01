@@ -651,6 +651,7 @@ export const Tabs = (props: TabsProps) => {
   const [kept, setKept] = createSignal(-1);
   let row: HTMLDivElement | undefined;
   let nav: HTMLElement | undefined;
+  const inBar = useContext(InBarStart);
   // A tab that holds the focus and hides for lack of room hands it to the menu tab ("Mehr" or the views' own), so it
   // never falls to the page; a "Mehr" that holds it and goes, as every tab has room again, hands it to the last tab.
   const place = (next: number, keep = -1) => {
@@ -669,6 +670,8 @@ export const Tabs = (props: TabsProps) => {
   };
   onMount(() => {
     if (!row) return;
+    // the bar around them folds from before they first measure (below)
+    if (typeof inBar === "function") inBar(true);
     // The page's script showed the tabs before the first paint (fold-prepaint.ts). Where the page hydrates, Solid keeps
     // what it found and writes only what changes, so the marks go back to the state's start (every tab, "Mehr" hidden
     // with no count, the views' own menu tab with its own) before the first measure, in the same task: nothing shows in
@@ -990,16 +993,16 @@ export const Path = (incoming: PathProps) => {
 
 // ── StatusRow ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** A key figure: words before and after, the value itself in 600 (leave it out for words alone, such as "12 offen"). */
+/** A fact beside the lead: words before and after, the value itself in 600 (leave it out for words alone, such as "paused"). */
 export type StatusFact = {
   /** The number's target; omit for state words or a target already on this page. */
   href?: string;
   onNavigate?: OnNavigate;
-  /** Words before the value, such as "Summe". */
+  /** Words before the value, such as "Next sync". */
   before?: string;
   /** The value itself, in 600. */
   value?: string | number;
-  /** Words after the value, such as "überfällig". */
+  /** Words after the value, such as "today". */
   after?: string;
 };
 
@@ -1011,10 +1014,11 @@ export type StatusRowProps = {
   href?: string;
   onNavigate?: OnNavigate;
   /**
-   * The one main statement, such as "7 unread". Where it does not fit before the filters it is cut with "…", so it
-   * never runs under them; with two filters that fold to their symbols, about a word stays down to a row of 320 px.
-   * The whole statement stays as a hint on hover, always, also where it is not cut: one plain `title`, the same in the
-   * server's markup, with nothing measured in the browser.
+   * The one main statement, such as "Synced 09:42". The number of entries belongs on the tab or in the sidebar, not
+   * here. Where the lead does not fit before the filters it is cut with "…", so it never runs under them; with two
+   * filters that fold to their symbols, about a word stays down to a row of 320 px. The whole statement stays as a hint
+   * on hover, always, also where it is not cut: one plain `title`, the same in the server's markup, with nothing
+   * measured in the browser.
    */
   lead: string;
   /**
@@ -1031,7 +1035,7 @@ export type StatusRowProps = {
    */
   loading?: boolean;
   /**
-   * Key figures after the lead. They share the room before the filters with the lead, each up to its own width:
+   * Facts after the lead. They share the room before the filters with the lead, each up to its own width:
    * beside a short lead they take all the rest (without filters, the row's room); beside a long lead they keep their
    * width and the lead is cut with "…"; where both are long the lead keeps 40 % and the later figures give way, whole,
    * so the filters keep their words and no figure runs under them. Below 600 px (the phone, a list beside its detail)
@@ -1086,7 +1090,7 @@ const holdsContent = (resolved: ChildrenReturn) =>
 /** The sign of a status row's state; the same as a tile's figure brings. */
 const statusSign: Record<Status, string> = { ok: "circle-check", warn: "alert-circle", bad: "alert-triangle" };
 
-/** The status row of a pane (52 px): the one lead statement, its loading mark, key figures, filters on the right. */
+/** The status row of a pane (52 px): the one lead statement, its loading mark, facts, filters on the right. */
 
 export const StatusRow = (incoming: StatusRowProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)

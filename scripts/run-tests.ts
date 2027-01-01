@@ -8,7 +8,8 @@
  *                                   without a suite of the selected kind ends the run before the first test
  *   bun run test --exclude grids    everything except suites matching "grids"
  *   bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
- *                                   only these workspace directories and the workspace root suites; `all` selects every suite
+ *                                   only these workspace directories, the suites that `keptSuites` names for them, and the
+ *                                   workspace root suites; `all` selects every suite
  *   bun run test --shard 2/4        slice balanced by measured suite time in scripts/test-weights.json
  *   bun run test --list             print the selected suite names without running or connecting
  *   bun run test --max-minutes 20   fail the run when it takes longer than 20 minutes, even when every suite passed
@@ -73,10 +74,37 @@ export type Options = {
   list?: boolean;
   filters?: string[];
   exclude?: string;
-  /** Workspace directories to test, from scripts/affected-workspaces.ts; the root suites always run. */
+  /** Workspace directories to test, from scripts/affected-workspaces.ts; their `keptSuites` and the root suites run too. */
   workspaces?: string[];
   shard?: { index: number; total: number };
   maxMinutes?: number;
+};
+
+/**
+ * Suites of other workspaces that a selection with this workspace also runs. Between 17 and 31 December 2026, each of
+ * them was red in at least three pull requests that had not changed its own workspace, until a commit changed the
+ * product or the test. It is listed for the shared workspaces that these pull requests had changed (#7553). The
+ * full set in the merge queue is there to find what a change breaks in other suites.
+ */
+export const keptSuites: Record<string, readonly string[]> = {
+  "packages/ui": [
+    "@k2b/cloud distribution",
+    "@k2b/cloud ssr",
+    "@k2b/cloud ssr-shell",
+    "@k2b/cloud-app-chat src/frontend/chat-switch.browser.test.ts",
+    "@k2b/cloud-app-core admin",
+    "@k2b/cloud-app-core admin-ai-code",
+    "@k2b/cloud-app-filesv2 frontend",
+    "@k2b/cloud-app-notebooks rest",
+    "@k2b/cloud-app-spaces rest",
+  ],
+  "packages/cloud": [
+    "@k2b/cloud-app-assistant src/chat-code/service.integration.test.ts",
+    "@k2b/cloud-app-chat src/frontend/chat-switch.browser.test.ts",
+    "@k2b/cloud-app-core admin",
+    "@k2b/cloud-app-core admin-ai-code",
+  ],
+  "apps/cloud/services/core": ["@k2b/cloud-app-assistant src/chat-code/service.integration.test.ts"],
 };
 
 const ignoredTestPaths = ["node_modules/", "dist/", "build/", "_ssr/"];
@@ -434,9 +462,10 @@ export const selectSuites = (
   }
   const workspaces = options.workspaces;
   if (workspaces) {
+    const kept = workspaces.flatMap((dir) => keptSuites[dir] ?? []);
     selected = selected.filter((suite) => {
       const dir = relative(workspaceRoot, suite.cwd);
-      return dir === "tests" || dir === "scripts" || workspaces.includes(dir);
+      return dir === "tests" || dir === "scripts" || workspaces.includes(dir) || kept.includes(suite.name);
     });
   }
   if (options.shard) {

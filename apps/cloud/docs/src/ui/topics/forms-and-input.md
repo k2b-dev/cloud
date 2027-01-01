@@ -56,7 +56,7 @@ Keep the camera and its controls in place when a scan fails. Pass a short correc
 
 ## A settings page
 
-Sign-in of an administration: the state first as key numbers with colour, symbol and word, then the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
+Sign-in of an administration: the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
 
 <Example recipe="settings-page" height="720" default="Changed" />
 
@@ -372,7 +372,7 @@ const [text, setText] = createSignal(customer()?.label ?? "");
 ```
 
 - **Search.** `load` gets the text, a `limit` and an abort `signal`, and returns the items in the order to show. Filter there or on the server and pass the `signal` to `fetch`. It runs 200 ms after the last key. `limit` is one more than the list shows. When that many come back, a line under the suggestions says that there are others. Loading, no match and a failure with “Try again” appear by themselves.
-- **Keyboard.** The arrow keys mark a suggestion and Enter chooses it. Tab leaves the field without choosing. Escape closes the list; a second Escape brings back the last value.
+- **Keyboard.** The arrow keys mark a suggestion and Enter chooses it. Tab leaves the field without choosing. Escape closes the list; a second Escape brings back the last value. While a search runs, Enter never chooses a suggestion for an earlier text: it takes the typed text, or with `allowCustom={false}` it searches for that text at once, and the next Enter chooses. After a choice the old suggestions are gone, and ↓ searches for the chosen name. The same holds when the text goes back to its last value, or when your code sets another one while nobody types.
 - **In a form.** The field sends its text. If the server needs the ID, add a hidden input for it. `required` on the `Field` only informs assistive technology here, so check for an empty value yourself before saving.
 - **Without a frame.** `variant="plain"` removes the edge, for a surface that already has one.
 

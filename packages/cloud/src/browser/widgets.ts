@@ -1,3 +1,4 @@
+import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER } from "../contracts/capability-view-level";
 import type { DashboardWidgetSize, WidgetSettings, WidgetStreamLine } from "../contracts/widgets";
 import { LOCALE_HEADER } from "../shared/locale";
 import { NDJSON_CONTENT_TYPE, readNdjsonLines } from "./ndjson";
@@ -48,6 +49,7 @@ export const streamWidgets = async (options: {
     headers: {
       accept: NDJSON_CONTENT_TYPE,
       [LOCALE_HEADER]: options.locale,
+      [CAPABILITY_VIEW_LEVEL_HEADER]: String(CAPABILITY_VIEW_LEVEL),
       ...(options.requests ? { "content-type": "application/json" } : {}),
     },
   });

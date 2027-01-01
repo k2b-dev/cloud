@@ -14,10 +14,11 @@
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
     "test": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*'",
     "test:part:calendar": "bun test --path-ignore-patterns '**/*.behavior.test.*' _components/calendar/",
-    "test:part:workspace": "bun test --isolate --path-ignore-patterns '**/_components/workspace/space-screen-**' --path-ignore-patterns '**/*.behavior.test.*' _components/workspace/",
+    "test:part:workspace": "bun test --isolate --path-ignore-patterns '**/_components/workspace/space-screen-**' --path-ignore-patterns '**/_components/workspace/space-calendar**' --path-ignore-patterns '**/*.behavior.test.*' _components/workspace/",
+    "test:part:workspace-calendar": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' _components/workspace/space-calendar",
     "test:part:workspace-item": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' _components/workspace/space-screen-",
     "test:part:board-panels": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' _components/kanban/ _components/edit/ _components/sidebar/",
-    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns '**/_components/calendar/**' --path-ignore-patterns '**/_components/workspace/**' --path-ignore-patterns '**/_components/kanban/**' --path-ignore-patterns '**/_components/edit/**' --path-ignore-patterns '**/_components/sidebar/**' --path-ignore-patterns '**/_components/workspace/space-screen-**'"
+    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns '**/_components/calendar/**' --path-ignore-patterns '**/_components/workspace/**' --path-ignore-patterns '**/_components/kanban/**' --path-ignore-patterns '**/_components/edit/**' --path-ignore-patterns '**/_components/sidebar/**' --path-ignore-patterns '**/_components/workspace/space-screen-**' --path-ignore-patterns '**/_components/workspace/space-calendar**'"
   },
   "dependencies": {
     "@k2b/ssr": "workspace:*",

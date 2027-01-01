@@ -25,7 +25,10 @@ function boundsOf(row: HTMLElement, phone: boolean): Box {
   // column titles. An editor following a row out of view must leave the same headings accessible.
   const head = phone ? undefined : row.closest("table")?.querySelector(":scope > thead:not([data-hidden])")?.getBoundingClientRect();
   if (head) area.top = Math.max(area.top, head.top);
-  area.top += Math.max(parseFloat(getComputedStyle(row).scrollMarginTop), head?.height ?? 0);
+  // The headings already stand under a search that stays above them; the row's reserve counts that search once more.
+  const style = getComputedStyle(row);
+  const search = head ? parseFloat(style.getPropertyValue("--k2-list-top")) || 0 : 0;
+  area.top += Math.max(parseFloat(style.scrollMarginTop) - search, head?.height ?? 0);
   return area;
 }
 

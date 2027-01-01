@@ -350,17 +350,25 @@ export function measureTabs(row: HTMLElement): TabsFound | undefined {
   const tabs = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
   const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
   const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
-  const room = row.getBoundingClientRect().width + 0.5;
+  // the browser wraps a tab that is over by its smallest step (1/64 px), so no more than a float's error counts as room
+  const wide = () => row.getBoundingClientRect().width + 0.01;
+  const room = wide();
   // the room of the first `count` tabs with the gaps between them
   const span = (count: number) => widths.slice(0, count).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, count - 1);
   let count = 0;
   while (count < tabs.length && span(count + 1) <= room) count += 1;
   if (count === tabs.length) return all;
-  // the "Mehr" that holds the hidden tabs takes their room itself: where every tab fits in the room it and its gap
-  // take, all of them show and it goes (otherwise it keeps itself, once a bar's end gave the room back)
+  // the "Mehr" that holds the hidden tabs takes their room itself: where every tab fits in the row without it, all of
+  // them show and it goes (otherwise it keeps itself, once a bar's end gave the room back). That room is read with
+  // "Mehr" out of the flow, not counted: beside a title or a button the tabs share a bar's shortage, so their row gets
+  // less than "Mehr" and its gap back. Out of the flow, not hidden, so a "Mehr" with the focus keeps it.
   const more = row.parentElement?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]:not([hidden])");
-  const navGap = Number.parseFloat(getComputedStyle(row.parentElement!).columnGap) || 0;
-  if (more && span(tabs.length) <= room + navGap + more.getBoundingClientRect().width) return all;
+  if (more) {
+    more.style.position = "absolute";
+    const free = wide();
+    more.style.position = "";
+    if (span(tabs.length) <= free) return all;
+  }
   // the open tab that would hide stays, after as many tabs before it as leave it room
   const open = tabs.findIndex((tab) => tab.getAttribute("aria-current") === "page");
   if (open >= count && widths[open] !== undefined && widths[open] <= room) {

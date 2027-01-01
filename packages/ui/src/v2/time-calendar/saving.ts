@@ -19,7 +19,7 @@ export const eventAt = (event: TimeCalendarEvent, times: TimeCalendarTimes, size
 });
 
 /** A change that was sent: the entry before it, the one before it that had no answer yet, and for an Undo what it takes back. */
-type Asked = { readonly entry: Entry; readonly before: Asked | undefined; readonly undoes?: Asked; refused: boolean };
+type Asked = { readonly entry: Entry; readonly before: Asked | undefined; readonly undoes?: Asked; refused: boolean; failed?: boolean };
 /** Where the entry stood before a change, for all that is known: a place that was refused was never one. */
 const stoodAt = ({ entry, before }: Asked): Entry => {
   if (before?.refused) return stoodAt(before);
@@ -80,11 +80,13 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
     /** The next one in turn already knows how this one went. */
     const noted = async (put: PutElsewhere) => {
       try {
-        const answer = await ask(put);
+        // A failed change of a series takes along what was made on top of it, and has said why.
+        mine.failed = next.repeats === true && mine.before?.failed === true;
+        const answer = mine.failed ? false : await ask(put);
         mine.refused = answer === false;
         return answer;
       } catch (error) {
-        mine.refused = true;
+        mine.refused = mine.failed = true;
         throw error;
       } finally {
         if (asking.get(next.id) === mine) asking.delete(next.id);

@@ -1,4 +1,5 @@
-import { createComputed, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show } from "solid-js";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { createComputed, createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show } from "solid-js";
 import { useCoreBehaviorMessages } from "./behavior/core-messages";
 import { useListbox } from "./behavior/lists";
 import { useBehaviorMessages } from "./behavior/messages";
@@ -55,7 +56,8 @@ export type LookupProps = {
  * touch workspace, the list holds only the matches, and Selected shows the chosen ones.
  * The list uses the UI SDK listbox (arrows, Home, End,
  * Space, typeahead); Arrow down in the field moves into it, to the row that had the focus last, Arrow up from its first
- * entry back.
+ * entry back. While the list still answers an earlier text no key chooses from it: Enter and Arrow down ask for the typed
+ * text at once, and after Arrow down the focus goes into the list with its answer.
  */
 export const Lookup = (incoming: LookupProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
@@ -71,7 +73,7 @@ export const Lookup = (incoming: LookupProps) => {
   });
 
   const rows = watchRows();
-  const { query, phase, slow, items, counts, loadedFor, answered, run, search } = useLookupSearch({
+  const { query, phase, slow, items, counts, loadedFor, answered, behind, ask, enter, run, search } = useLookupSearch({
     held: rows.held,
     load: () => props.load,
     limit,
@@ -114,8 +116,10 @@ export const Lookup = (incoming: LookupProps) => {
     ...(props.single ? { activation: "manual" as const } : {}),
     value: props.single ? (props.value[0] ?? null) : [...props.value],
     loop: false,
-    onValueChange: (value) => {
+    onValueChange: (value, details) => {
       const next = Array.isArray(value) ? value : value ? [value] : [];
+      // a press takes the row that a person sees; a key takes none of an earlier text
+      if (behind() && details?.event instanceof KeyboardEvent && next.some((code) => !props.value.includes(code))) return follow();
       if (!next.length && reviewing()) {
         setReview(false);
         field?.focus({ preventScroll: true });
@@ -145,6 +149,30 @@ export const Lookup = (incoming: LookupProps) => {
     // the row that had the focus last is the tab stop
     (rows.find((row) => row.tabIndex === 0) ?? rows[0])?.focus();
   };
+  // A person wants from the search into a list that still answers an earlier text: the focus goes there with the answer,
+  // unless they do something else first: another key, new text, a press in the search, or the focus leaves it.
+  let wanted = false;
+  const stay = () => {
+    wanted = false;
+  };
+  const follow = () => {
+    ask();
+    wanted = true;
+    field?.focus();
+  };
+  createEffect(
+    on(
+      behind,
+      (waits) => {
+        if (waits || !wanted) return;
+        wanted = false;
+        if (phase() !== "done") return;
+        // the listbox names its tab stop once the new rows are there
+        queueMicrotask(() => document.activeElement === field && focusList());
+      },
+      { defer: true },
+    ),
+  );
   /**
    * What an arrow does where the list ends, before the listbox hears of the key; everywhere else the listbox moves by one row.
    * - Up goes back to the search, where typing goes on. With Shift it first chooses a free row and stays there.
@@ -178,6 +206,11 @@ export const Lookup = (incoming: LookupProps) => {
     // a range from the last row up to here would hold the whole list
     list.forgetRange();
     (rows.find(isFree) ?? field)?.focus();
+  };
+  const keys = (event: KeyboardEvent) => {
+    // held down, one Enter does no more than its first press
+    if (event.key === "Enter" && event.repeat) event.preventDefault();
+    else arrow(event);
   };
   // the limit is reached, so more may match than the list shows
   const full = () => phase() !== "error" && items().length >= limit();
@@ -268,14 +301,24 @@ export const Lookup = (incoming: LookupProps) => {
           value={query()}
           onInput={(event) => {
             setReview(false);
+            stay();
             search(event.currentTarget.value);
           }}
-          onKeyDown={(event) => {
+          onPointerDown={stay}
+          onBlur={stay}
+          // on the element itself, so a key that is used up goes no further
+          on:keydown={(event) => {
+            // keys of an input method's composition stay with the text being composed
+            if (isComposingKey(event)) return;
             if (event.key === "ArrowDown") {
               event.preventDefault();
+              if (behind()) follow();
               // a key held down that left a list with nobody free does not go back into it
-              if (!event.repeat || reachable().some(isFree)) focusList();
-            }
+              else if (!event.repeat || reachable().some(isFree)) focusList();
+            } else if (event.key === "Enter") enter(event);
+            // on the way into the list Space is no letter
+            else if (event.key === " " && wanted) event.preventDefault();
+            else stay();
           }}
         />
       </div>
@@ -284,13 +327,13 @@ export const Lookup = (incoming: LookupProps) => {
           {t().selected({ count: props.value.length })}
         </Button>
       </Show>
-      <div ref={box} class="k2-lookup-body" on:keydown={{ handleEvent: arrow, capture: true }}>
+      <div ref={box} class="k2-lookup-body" on:keydown={{ handleEvent: keys, capture: true }}>
         {/* A list holds options: while they load its head stands alone, in the same place. Without a match and after a
             failure there is no head, only the state's line under the field. */}
         <Show
           when={hasOptions()}
           fallback={
-            <div class="k2-lookup-list">
+            <div class="k2-lookup-list" aria-busy={behind() ? "true" : undefined}>
               <Show when={pending()}>
                 <div class="k2-opt-head" aria-hidden="true">
                   {heading()}
@@ -303,7 +346,7 @@ export const Lookup = (incoming: LookupProps) => {
             ref={(element: HTMLElement) => queueMicrotask(() => setListId(element.id || undefined))}
             class="k2-lookup-list"
             aria-label={props.label}
-            aria-busy={phase() === "loading" ? "true" : undefined}
+            aria-busy={behind() ? "true" : undefined}
           >
             <Show when={hasFirst()}>
               <list.Group class="k2-opt-group" id={chosenGroup}>

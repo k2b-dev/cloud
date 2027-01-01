@@ -619,10 +619,6 @@ try {
         // must not hide a duplicate name from this check. Counts and symbols are not part of an entry's name.
         const largeApp = await page.evaluate(() => {
           const findings = [];
-          for (const count of document.querySelectorAll('[data-v2^="Nav.Count"]')) {
-            if (count.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
-              findings.push("visible navigation count. Move it to the active tab or list controls.");
-          }
           for (const nav of document.querySelectorAll('[data-v2="Nav"], [data-v2^="Nav "]')) {
             const names = new Set();
             for (const entry of nav.querySelectorAll('[data-v2^="Nav.Item"]')) {

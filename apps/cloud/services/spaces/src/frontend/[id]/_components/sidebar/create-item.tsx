@@ -9,7 +9,7 @@ import { openDialog } from "../../../lib/open-dialog";
 import { useSpaceMessages } from "../../messages";
 import { openTemplateDialog } from "../edit/TemplateDialog";
 import type { CreateMenuChoice } from "../shared/create-menu";
-import { createSpaceItem } from "../shared/editItem";
+import { createOnce } from "../shared/create-once";
 import ItemForm from "../shared/ItemForm";
 import type { ItemType, SpaceSign } from "../shared/item-form/types";
 import { invalidateSpacesData } from "../workspace/workspace-events";
@@ -53,6 +53,8 @@ export function createItemController(props: CreateItemProps) {
     const space = props.space;
     const template = options.templateId ? props.templates?.find((candidate) => candidate.id === options.templateId) : undefined;
     if (options.templateId && !template) toast(t.templateGone, { status: "bad" });
+    const createEntry = createOnce(space.id, t);
+    let tried = false;
     try {
       // The dialog stays open until the create answers, so a failure shows in it with the input still there.
       const item = await openDialog<SpaceItem | null>(locale(), (close) => (
@@ -69,7 +71,10 @@ export function createItemController(props: CreateItemProps) {
             title: options.title,
             templateId: template?.id,
           }}
-          onSubmit={async (data, signal) => close(await createSpaceItem(space.id, data, t.createItemFailed, signal))}
+          onSubmit={async (data, signal) => {
+            tried = true;
+            close(await createEntry(data, t.createItemFailed, signal));
+          }}
           onCancel={() => close(null)}
           dateConfig={props.dateConfig}
         />
@@ -77,8 +82,9 @@ export function createItemController(props: CreateItemProps) {
       if (item) {
         // The new entry can land outside the current view or filter, so it is confirmed.
         toast(item.startsAt && item.endsAt ? t.eventCreated : t.taskCreated, { status: "ok" });
-        refreshWorkspace();
       }
+      // Whoever gives up after a failure may have it all the same, because only the answer was lost.
+      if (tried) refreshWorkspace();
       if (options.returnTo) void swapPage(options.returnTo);
     } finally {
       setPending(false);

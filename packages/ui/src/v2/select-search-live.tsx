@@ -74,7 +74,6 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   // the text a person types; while there is none the field shows what is chosen
   const [draft, setDraft] = createSignal<string>();
   const text = () => (draft() ?? "").trim();
-  const searching = () => remote && (found.phase() === "waiting" || found.phase() === "loading");
 
   const settled = (options: readonly SelectOption[], more: boolean): View =>
     options.length ? { kind: "list", options: options.slice(0, limit()), more } : { kind: "none" };
@@ -198,7 +197,8 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       itemToLabel: labelOf,
       query: draft() ?? model.label(),
       filter: false as const,
-      status: kind === "loading" ? ("loading" as const) : kind === "failed" ? ("error" as const) : ("idle" as const),
+      // from the first key on, before anything shows it
+      status: found.behind() ? ("loading" as const) : kind === "failed" ? ("error" as const) : ("idle" as const),
       open: open() && kind !== undefined,
       onOpenChange: (next: boolean) => {
         if (!picker) next ? start() : end();
@@ -292,6 +292,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
         event.stopPropagation();
         return;
       }
+      if (event.key === "Enter" && found.enter(event)) return;
       if (picker && event.key === "Escape") return;
       if (!open()) {
         if (event.key !== "Escape" || draft() === undefined || !model.label()) return;
@@ -302,14 +303,8 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
         return;
       }
       const kind = view()?.kind;
-      if (event.key === "Enter" && (searching() || kind === "failed")) {
-        // the list still answers an earlier text: Enter asks for this one instead of choosing from it
-        event.preventDefault();
-        event.stopPropagation();
-        if (found.phase() !== "loading") found.run(text());
-      } else if (event.key === "Enter" && (event.repeat || combo.marked() === null)) {
-        // Core would take the row whose name is the typed text, also a chosen one that nothing marks. A key held down took
-        // its row already.
+      if (event.key === "Enter" && combo.marked() === null) {
+        // Core would take the row whose name is the typed text, also a chosen one that nothing marks.
         event.preventDefault();
         event.stopPropagation();
       } else if (event.key === "Escape" && kind === undefined) {
