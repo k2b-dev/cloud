@@ -93,6 +93,7 @@ suite("Spaces calendar day view", () => {
         new Set([
           [planning, 0],
           [invoice, 1],
+          [done, 0],
           [retro, 0],
         ]),
       );
@@ -109,7 +110,7 @@ suite("Spaces calendar day view", () => {
         range: { from: "2030-03-14T00:00:00.000Z", to: "2030-03-21T00:00:00.000Z" },
         tray: null,
       });
-      // the week also draws what was done in its days, struck through (mockup v7); the day leaves it out
+      // What was done in these days stands there too, struck through.
       expect(await items(week)).toEqual([
         [invoice, 1],
         [done, 0],
@@ -118,6 +119,7 @@ suite("Spaces calendar day view", () => {
       const night = await item(team, "Night shift", { startsAt: "2030-03-21T03:00:00Z", endsAt: "2030-03-21T04:00:00Z" });
       expect(await items(await block("day", "2030-03-14", "2030-03-21"))).toEqual([
         [invoice, 1],
+        [done, 0],
         [night, 0],
       ]);
       expect(await items(await block("day", "2030-03-21", "2030-03-28"))).toEqual([

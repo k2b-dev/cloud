@@ -129,6 +129,7 @@ export default function OperationsScreen(props: OperationsScreenProps) {
               },
               {
                 title: t().retry,
+                rest: true,
                 drop: true,
                 cell: (job) =>
                   `${t().attempts({ n: job.attempts })} · ${t().nextAttempt({ when: when(job.nextAttemptAt) })}${job.lastError ? ` · ${t().lastErrorWorded}` : ""}`,

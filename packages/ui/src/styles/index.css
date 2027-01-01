@@ -660,12 +660,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    lists and boards do: `k2b-divided` puts a hairline above every shown child
    after the first; `k2b-divided-inline` does the same for a row, at the start
    of each child. A hidden child (`[hidden]`) neither draws a line nor counts
-   as the first. */
-.k2b-ui :where(.k2b-divided) > :not([hidden]) ~ :not([hidden]) {
+   as the first. The rule asks each child for its place among the shown ones:
+   with `~` between two unnamed children, every element that comes or goes on
+   a page would style all elements after it again. */
+.k2b-ui :where(.k2b-ui .k2b-divided > :not([hidden])):not(:nth-child(1 of :not([hidden]))) {
   border-block-start: 1px solid var(--k2b-border);
 }
 
-.k2b-ui :where(.k2b-divided-inline) > :not([hidden]) ~ :not([hidden]) {
+.k2b-ui :where(.k2b-ui .k2b-divided-inline > :not([hidden])):not(:nth-child(1 of :not([hidden]))) {
   border-inline-start: 1px solid var(--k2b-border);
 }
 
@@ -1371,12 +1373,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   font-weight: 600;
   line-height: 1rem;
   opacity: 0.96;
-}
-
-.k2b-ui.k2b-panes__drag-preview[aria-hidden="true"] > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .k2b-ui .k2b-panes__tab-button:focus-visible {
@@ -5889,13 +5885,12 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    fields sit directly on the dialog surface. A form or wrapper that is the
    body's only child counts as the body. Inline guidance and notices beside
    the section do not count, so an error that appears after a failed save does
-   not turn the section into a group and move its fields. */
+   not turn the section into a group and move its fields. First and last of the
+   rest is the same as alone, without a `~` that depends on every element. */
 .k2b-ui
   :is(.k2b-panel-dialog__body, .k2b-panel-dialog__body > :only-child)
-  > .k2b-panel-dialog__section:not(
-    [data-surface="floating"],
-    :has(~ :not(.k2b-inline-guidance, .k2b-notice-card)),
-    :not(.k2b-inline-guidance, .k2b-notice-card) ~ *
+  > .k2b-panel-dialog__section:not([data-surface="floating"]):where(
+    :nth-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card)):nth-last-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card))
   )
   > .k2b-panel-dialog__section-body {
   padding: 0;
@@ -5990,18 +5985,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 
 .k2b-ui
   :is(.k2b-panel-dialog__body, .k2b-panel-dialog__body > :only-child)
-  > .k2b-panel-dialog__section:not(
-    [data-surface="floating"],
-    :has(~ :not(.k2b-inline-guidance, .k2b-notice-card)),
-    :not(.k2b-inline-guidance, .k2b-notice-card) ~ *
+  > .k2b-panel-dialog__section:not([data-surface="floating"]):where(
+    :nth-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card)):nth-last-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card))
   )
   > header,
 .k2b-ui
   :is(.k2b-panel-dialog__body, .k2b-panel-dialog__body > :only-child)
-  > .k2b-panel-dialog__section:not(
-    [data-surface="floating"],
-    :has(~ :not(.k2b-inline-guidance, .k2b-notice-card)),
-    :not(.k2b-inline-guidance, .k2b-notice-card) ~ *
+  > .k2b-panel-dialog__section:not([data-surface="floating"]):where(
+    :nth-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card)):nth-last-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card))
   )
   .k2b-panel-dialog__section-summary,
 .k2b-ui .k2b-panel-dialog__section-body .k2b-panel-dialog__section:not([data-surface="floating"]) > header,
@@ -8032,8 +8023,9 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   padding: 0;
 }
 
-/* Buttons that moved to their own line stay at its end. */
-.k2b-ui .k2b-command-outcome__text + button {
+/* Buttons that moved to their own line stay at its end. The list above is named, so the browser tries the rule only
+   there and not on every button that follows something. */
+.k2b-ui .k2b-command-outcome > :where(.k2b-command-outcome__text) + button {
   margin-left: auto;
 }
 

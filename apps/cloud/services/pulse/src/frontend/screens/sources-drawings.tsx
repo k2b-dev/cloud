@@ -27,7 +27,7 @@ export const HourlyDrawing = (props: { hours: readonly number[]; label: string }
   const most = () => Math.max(1, ...props.hours);
   const width = () => props.hours.length * 5 - 1;
   return (
-    // the bars stand at the end of their cell, under the column's end-aligned title, also when the cell takes the rest
+    // the bars stand at the end of their cell, under the column's end-aligned title
     <svg
       width={width()}
       height="16"

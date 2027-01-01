@@ -67,6 +67,8 @@ export const listRowImageAttachments = async ({
       JOIN mail.message_parts part ON part.id = attachment.part_id
       WHERE ${mailboxStillOpen(mailboxId)}
         AND ${messageVisibleTo(visibility, sql`mc.id`)}
+        -- An attachment that is still loading has no picture yet.
+        AND part.hydration_status = 'complete'
         AND lower(regexp_replace(split_part(attachment.content_type, ';', 1), '^[[:space:]]+|[[:space:]]+$', '', 'g')) IN (
           SELECT jsonb_array_elements_text(${IMAGE_PREVIEW_CONTENT_TYPES}::jsonb)
         )

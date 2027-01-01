@@ -25,9 +25,14 @@ name: CI
 # image with its Docker Hub name for `docker run` and test fixtures. The
 # `mirror` job runs first and copies an image that is not mirrored yet.
 
-# Pull requests run the gate on the branch; the merge queue runs it once more
-# on the exact merge result and merges only when it passed. main itself is
-# never re-verified here: main.yml starts straight from the push.
+# A pull request runs the tests of the packages and applications that it changes;
+# the merge queue runs the full set of unit, WebKit, and integration tests on the
+# exact merge result (scripts/affected-workspaces.ts). The jobs grids, mail-bm25,
+# and runner-attacks keep a path filter there. The label `full-tests` makes the
+# next push of a pull request run everything. Setting it starts no run of its
+# own: that run would cancel one that may already do everything, and every other
+# label would start one too, whose skipped `gate` counts as passed on GitHub. A
+# push to main starts no run here: main.yml starts straight from the push.
 
 # A long-lived branch line/<name> can have a merge queue of its own. It runs the
 # same jobs with the same rules; which branch has a queue is a setting on GitHub.
@@ -122,6 +127,7 @@ jobs:
       - id: filter
         env:
           EVENT: ${{ github.event_name }}
+          FULL_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'full-tests') }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           TARGET: ${{ github.event.pull_request.head.sha || 'HEAD' }}
         run: |
@@ -135,7 +141,7 @@ jobs:
             echo "release=$(git diff --quiet --diff-filter=M HEAD^1 HEAD -- apps/cloud/CHANGELOG.md 2>/dev/null && echo false || echo true)" | tee -a "$GITHUB_OUTPUT"
             bun scripts/affected-workspaces.ts --all | tee -a "$GITHUB_OUTPUT"
           }
-          if [[ "$EVENT" == "workflow_dispatch" || -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]]; then
+          if [[ "$EVENT" == "workflow_dispatch" || "$FULL_TESTS" == "true" || -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]]; then
             all; exit 0
           fi
           if [[ "$EVENT" == "pull_request" ]]; then
@@ -144,8 +150,10 @@ jobs:
             .github/retry.sh git fetch --quiet --depth=1 origin "$BASE" || { all; exit 0; }
           fi
           # A moved file counts at its old and its new path: whatever used the old one may break.
-          changed=$(git diff --name-only --no-renames "$BASE" "$TARGET") || { all; exit 0; }
+          changed=$(git -c core.quotePath=false diff --name-only --no-renames "$BASE" "$TARGET") || { all; exit 0; }
           printf '%s\n' "$changed"
+          # Git still quotes a name with a quote, a backslash or a line break, which no pattern below would match.
+          if grep -q '^"' <<<"$changed"; then all; exit 0; fi
           match() { grep -qE "$1" <<<"$changed" && echo true || echo false; }
           shared='^(packages/cloud/|apps/cloud/services/core/|apps/cloud/services/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|apps/cloud/Dockerfile|\.dockerignore|\.github/(workflows/|actions/|Dockerfile|nats-ci\.conf|pull-images\.sh|retry\.sh|psql\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
           # An application's production bundle depends on its package, the shared inputs, and the
@@ -154,28 +162,38 @@ jobs:
           for app in $apps; do
             if [[ "$(match "$shared|^packages/ui/|^apps/cloud/cli/|^apps/cloud/services/$app/")" == true ]]; then bundles+=("$app"); fi
           done
+          # Unit, WebKit, and integration test what the selection names. Only a pull request selects partially:
+          # the merge queue and every other event test the full set.
+          selection=$(printf '%s\n' "$changed" | bun scripts/affected-workspaces.ts --event "$EVENT") || selection=$(bun scripts/affected-workspaces.ts --all)
+          printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
+          # WebKit runs when the selection holds browser tests; every full selection does.
+          webkit=$(grep -qx 'browsertests=true' <<<"$selection" && echo true || echo false)
+          # The jobs grids, mail-bm25 and runner-attacks test one application each. A pull request runs them when its
+          # selection holds the application; the merge queue also runs them for every shared path.
+          if [[ "$EVENT" == "pull_request" ]]; then
+            selected=" $(sed -n 's/^workspaces=//p' <<<"$selection") "
+            tests() { [[ "$selected" == " all " || "$selected" == *" apps/cloud/services/$1 "* ]] && echo true || echo false; }
+            grids=$(tests grids) mail=$(tests mail) runner=$(tests runner)
+          else
+            grids=$(match "$shared|^apps/cloud/services/grids/")
+            mail=$(match "$shared|^apps/cloud/services/mail/")
+            runner=$(match "$shared|^apps/cloud/services/runner/|^apps/cloud/deploy/|^apps/cloud/compose[^/]*\.yml$")
+          fi
           {
             echo "cloud=$(match "$shared")"
-            echo "grids=$(match '^apps/cloud/services/grids/')"
-            echo "mail=$(match "$shared|^apps/cloud/services/mail/")"
+            echo "grids=$grids"
+            echo "mail=$mail"
+            echo "runner=$runner"
+            echo "webkit=$webkit"
             echo "stdlib=$(match '^packages/stdlib/')"
             echo "ui=$(match '^(packages/ui/|packages/ssr/|packages/stdlib/|tests/fixtures/ui-ssr/)')"
             echo "docs=$(match '^(apps/cloud/docs/|skills/)')"
             echo "images=$(match '^(apps/speedtest/|apps/cloud/Dockerfile|\.dockerignore|apps/cloud/docs/Dockerfile|apps/cloud/services/runner/|apps/cloud/pwas/|apps/notes/|apps/cloud/deploy/|apps/cloud/compose[^/]*\.yml|scripts/fixtures/compose[^/]*\.yml)')"
-            echo "runner=$(match "$shared|^apps/cloud/services/runner/|^apps/cloud/deploy/|^apps/cloud/compose[^/]*\.yml$")"
             echo "packed=$(match '^(packages/cloud/|apps/cloud/services/gateway/src/config\.ts|packages/ui/|packages/ssr/|packages/editor/|packages/stdlib/|apps/cloud/services/core/src/|scripts/check-cloud-packed-consumer\.ts|scripts/fixtures/packed-consumer-)')"
             # Only a release edits the changelog; moving the file is no release.
             echo "release=$(git diff --quiet --diff-filter=M "$BASE" "$TARGET" -- apps/cloud/CHANGELOG.md && echo false || echo true)"
             echo "bundles=${bundles[*]}"
           } | tee -a "$GITHUB_OUTPUT"
-          # Unit, WebKit, and integration test only the affected workspaces and their consumers. Only a pull
-          # request selects partially: the merge queue and every other event test the full set, like nightly.yml;
-          # so does every change to a shared path.
-          selection=$(printf '%s\n' "$changed" | bun scripts/affected-workspaces.ts --event "$EVENT") || selection=$(bun scripts/affected-workspaces.ts --all)
-          printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
-          # WebKit runs when the selection holds browser tests, also a consumer's; every full selection does.
-          webkit=$(grep -qx 'browsertests=true' <<<"$selection" && echo true || echo false)
-          echo "webkit=$webkit" | tee -a "$GITHUB_OUTPUT"
 
   # Copies listed images that the mirror lacks; every job that pulls a Docker Hub image needs it.
   # Drafts run only changes, setup, check, and gate. Keep the full-CI condition
@@ -671,7 +689,7 @@ jobs:
 
   grids:
     needs: [changes, setup, mirror]
-    if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.grids == 'true' || needs.changes.outputs.cloud == 'true')
+    if: (github.event_name != 'pull_request' || github.event.pull_request.draft != true) && (needs.changes.outputs.grids == 'true')
     runs-on: ${{ vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
@@ -1390,10 +1408,10 @@ jobs:
       - env:
           RESULTS: ${{ toJSON(needs) }}
           IS_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
-          # The path-filtered jobs, whose `if:` reads the `changes` outputs.
-          # Ready PRs and merge groups allow only these skips (`ci-gate` check); integration may skip only in a PR selection.
-          MAY_SKIP: webkit mail-bm25 grids stdlib ui docs packed bundles images runner-attacks
-          PR_MAY_SKIP: integration
+          # The jobs that may be skipped, each with the outputs of `changes` that its `if:` reads (`ci-gate` check).
+          # A skip passes only when all of them say that the job is not needed; integration may skip only in a PR selection.
+          MAY_SKIP: webkit=webkit mail-bm25=mail grids=grids stdlib=stdlib ui=ui docs=docs,ui,cloud packed=packed,cloud,release bundles=bundles images=images,cloud runner-attacks=runner
+          PR_MAY_SKIP: integration=integrationtests
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
@@ -1404,10 +1422,18 @@ jobs:
           if [[ "$EVENT" == pull_request ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi
           jq -e 'type == "object" and length > 0' <<<"$RESULTS" >/dev/null || { echo "The gate got no job results" >&2; exit 1; }
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          # Outside a pull request the unit, WebKit, and integration tests are the full set; a partial selection is an error.
+          if [[ "$EVENT" != pull_request ]]; then
+            jq -e '.changes.result != "success" or .changes.outputs.workspaces == "all"' <<<"$RESULTS" >/dev/null || { echo "This run tested only a part of the repository" >&2; exit 1; }
+          fi
           failed=$(echo "$RESULTS" | jq -r --arg maySkip "$MAY_SKIP" '
-            ($maySkip | split(" ")) as $maySkip
-            | [to_entries[]
-                | select(.value.result != "success" and (.value.result != "skipped" or (.key | IN($maySkip[]) | not)))
+            ($maySkip | split(" ") | map(split("=") | {key: .[0], value: (.[1] | split(","))}) | from_entries) as $maySkip
+            | .changes as $changes
+            # Without a result of `changes` there are no outputs to compare, and the gate is red anyway.
+            | def unneeded: $maySkip[.] as $outputs | $outputs != null and ($changes.result != "success" or all($outputs[];
+                $changes.outputs[.] as $value | if . == "bundles" then ($value // "") == "" else $value == "false" end));
+            [to_entries[]
+                | select(.value.result != "success" and (.value.result != "skipped" or (.key | unneeded | not)))
                 | "\(.key) (\(.value.result))"]
             | join(", ")')
           [[ -z "$failed" ]] || { echo "Jobs that did not pass: $failed" >&2; exit 1; }

@@ -1,10 +1,23 @@
 import type { InfiniteQueryResult } from "@k2b/stdlib/solid";
 import { createVirtualizer, type VirtualItem } from "@ui-sdk/core";
-import { batch, createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, sharedConfig, untrack } from "solid-js";
+import {
+  batch,
+  createComputed,
+  createEffect,
+  createMemo,
+  createSelector,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+  sharedConfig,
+  untrack,
+} from "solid-js";
 import { isServer } from "solid-js/web";
 import { announce } from "../announce";
 import { heights } from "../tokens";
 import { layerOrigin } from "./layer-origin";
+import { searchUsedAbove } from "./search-use";
 
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore"> & {
@@ -339,9 +352,10 @@ export const useDrawnHeights = <Item extends object>(options: {
     }
     if (!changed) return;
     // A view at the end the window laid out, when the rows drawn there stand taller (a jump to the end): the end moves
-    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place
+    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place. A list
+    // that showed all of its rows stands at its start, not at its end: it stays there when they grow
     const view = options.scroller(root);
-    const ending = view && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
+    const ending = view && view.scrollTop > 0 && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
     setVersion((value) => value + 1);
     // a microtask later than the window's own: it restores the offset it held once its new window stands, and it may
     // queue that in the same flush after this one
@@ -526,6 +540,17 @@ export const useVirtualRows = (options: {
   /** The list's last look: its offset and how many rows it held, and the `restoreKey` it was shown under. */
   let saved: Place | undefined;
   let shownKey: string | undefined;
+  /** The list got its name while somebody used the search above it. */
+  let renamed = false;
+  /**
+   * Somebody uses the search above, and its rows are still those from before. The first word brings the list to its
+   * first row before the new rows come: the last look stays the one from before that, for Back.
+   */
+  const searching = (root: HTMLElement) => {
+    if (!searchUsedAbove(root)) renamed = false;
+    else if (!renamed) return saved !== undefined;
+    return false;
+  };
   /** Keeps the list's last look under `key`. */
   const keepUnder = (key: string | undefined) => {
     if (!key || !saved || restore()) return;
@@ -554,8 +579,9 @@ export const useVirtualRows = (options: {
         keepUnder(shownKey);
         shownKey = key;
         saved = undefined;
+        renamed = searchUsedAbove(untrack(options.root));
         // the old name's restore, if one still runs, is over
-        setRestore(placeOf(key) ?? untrack(initialPlace));
+        setRestore(renamed ? undefined : (placeOf(key) ?? untrack(initialPlace)));
       },
       { defer: true },
     ),
@@ -633,6 +659,8 @@ export const useVirtualRows = (options: {
     }
     return result;
   });
+  // The gaps are new at every scroll step. Only a row that has one follows them, so the others in view do nothing (#7645).
+  const hasGap = createSelector(gaps, (index: number, all) => (all.get(index) ?? 0) !== 0);
   const tail = () => {
     if (!enabled()) return 0;
     if (!mounted()) {
@@ -705,11 +733,15 @@ export const useVirtualRows = (options: {
     untrack(() => {
       // a list out of sight holds nothing: its scroller may show other content now, such as a record's details
       if (!scroller || restore() || !inSight()) return;
+      const offset = before ?? scroller.scrollTop;
+      // Something brought the list to its top since the rows were held, and its scroll event still comes: a word typed in
+      // the search above it. At its top the list holds nothing (`hold`).
+      if (offset <= origin && !options.paging?.()?.loadPrevious) return;
       for (const place of held) {
         const index = positions().get(place.key);
         if (index === undefined) continue;
         const moved = starts()[index]! - place.start;
-        return (before ?? scroller.scrollTop) + moved;
+        return offset + moved;
       }
     });
   const readPosition = () => {
@@ -719,6 +751,7 @@ export const useVirtualRows = (options: {
     const offset = scroller.scrollTop;
     setView({ offset, top: Math.max(0, offset - origin), height: scroller.clientHeight });
     hold();
+    if (searching(root)) return true;
     const top = held[0];
     saved =
       top && (typeof top.key === "string" || typeof top.key === "number")
@@ -752,6 +785,7 @@ export const useVirtualRows = (options: {
           saved &&
           !restore() &&
           !recycling &&
+          !searching(root) &&
           scroller &&
           saved.offset !== scroller.scrollTop &&
           root.getClientRects().length
@@ -860,9 +894,11 @@ export const useVirtualRows = (options: {
       };
       measureWindow = measure;
       shownKey = named();
-      const place = mounted() ? placeOf(shownKey) : firstPlace();
+      // rows that come back while somebody types in the search above them stay under it, where they are
+      renamed = searchUsedAbove(root);
+      const place = renamed ? undefined : mounted() ? placeOf(shownKey) : firstPlace();
       if (place) setRestore(place);
-      if (!restore()) setRestore(initialPlace());
+      if (!restore() && !renamed) setRestore(initialPlace());
       const stop = core?.subscribe(sync);
       measure();
       setMounted(true);
@@ -897,6 +933,9 @@ export const useVirtualRows = (options: {
           if (scroller) disconnect = core?.connect(scroller);
           // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
           for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
+          // what stands above the list in its column (its tiles, its search) moves its start without a new size for it
+          for (const box of root.closest(".k2-scroll")?.querySelectorAll(":scope > :is(.k2-above, .k2-filters)") ?? [])
+            observer.observe(box);
         };
       });
       /**
@@ -1192,7 +1231,7 @@ export const useVirtualRows = (options: {
     },
     startsAt: () => view().top,
     approaching: () => view().top + view().height + VIRTUAL_PREFETCH_PX,
-    gap: (index: number) => gaps().get(index) ?? 0,
+    gap: (index: number) => (hasGap(index) ? (gaps().get(index) ?? 0) : 0),
     // In-flow tails use the very size the SDK used, with the same estimate before mounting or outside its window.
     size: (index: number) =>
       snapshot().find((item) => item.index === index)?.size ??

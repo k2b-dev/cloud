@@ -80,6 +80,18 @@ export type SourceDownload = SourceDownloadRequest & {
   stream: Readable;
 };
 
+export type MessageEndsRequest = {
+  uidValidity: string;
+  uid: number;
+  /** How much to fetch after the header of the message. */
+  beginningBytes: number;
+  /** The first byte to fetch at the end of the message, and the most to fetch there. */
+  endStart: number;
+  endBytes: number;
+};
+
+export type SourcePieceRequest = { uidValidity: string; uid: number; start: number; maxBytes: number };
+
 export type SmallSourcesRequest = {
   uidValidity: string;
   /** The messages to fetch, with the size the provider announced for each. */
@@ -294,6 +306,28 @@ export interface MailConnector {
     deliver: (uid: number, source: Buffer) => void,
     signal?: AbortSignal,
   ): Promise<void>;
+  /**
+   * Fetches the beginning of one message, with its whole header, and its end, both as sent and with
+   * one command. An end shorter than asked for is the end of the message. Null when the message is
+   * gone, its header is too large, or an answer is missing or cut short.
+   */
+  fetchMessageEnds(
+    config: ProviderConnectionInput,
+    folderPath: string,
+    request: MessageEndsRequest,
+    signal?: AbortSignal,
+  ): Promise<{ beginning: Buffer; end: Buffer } | null>;
+  /**
+   * Fetches one piece of a message's source. `size` is the size the server announces for the whole
+   * source. A piece shorter than asked for is the last one. Null when the message is gone or has no
+   * source; an answer that proves neither fails.
+   */
+  fetchSourcePiece(
+    config: ProviderConnectionInput,
+    folderPath: string,
+    request: SourcePieceRequest,
+    signal?: AbortSignal,
+  ): Promise<{ bytes: Buffer; size: number | null } | null>;
   send(config: ProviderConnectionInput, request: SendRequest): Promise<SendResult>;
   sendSource(config: SmtpConnectionConfig, request: SendSourceRequest): Promise<SendResult>;
   setFlags(config: ProviderConnectionInput, target: RemoteMutationTarget, flags: string[]): Promise<void>;

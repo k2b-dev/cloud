@@ -77,6 +77,10 @@ const placeAll = () => {
 const schedule = () => {
   frame ||= requestAnimationFrame(placeAll);
 };
+/** Only what stands above a line moves it. A list or a calendar beside it scrolls in every frame, and measuring lays out the page. */
+const scrolled = ({ target }: Event) => {
+  if (target instanceof Node && [...grips.keys()].some((grip) => target.contains(grip))) schedule();
+};
 
 /** Keeps one grip in the middle of its line in sight until the returned function stops it (internal). */
 export const trackGrip = (grip: HTMLElement, width?: () => number | undefined): (() => void) => {
@@ -88,7 +92,7 @@ export const trackGrip = (grip: HTMLElement, width?: () => number | undefined): 
   if (!grips.size) {
     sizes = new ResizeObserver(schedule);
     // a scroll anywhere above moves the part in sight; capture hears the scrollers, which do not bubble it
-    document.addEventListener("scroll", schedule, { capture: true, passive: true });
+    document.addEventListener("scroll", scrolled, { capture: true, passive: true });
     window.addEventListener("resize", schedule, { passive: true });
   }
   grips.set(grip, { clips, width });
@@ -102,7 +106,7 @@ export const trackGrip = (grip: HTMLElement, width?: () => number | undefined): 
     frame = 0;
     sizes?.disconnect();
     sizes = undefined;
-    document.removeEventListener("scroll", schedule, { capture: true });
+    document.removeEventListener("scroll", scrolled, { capture: true });
     window.removeEventListener("resize", schedule);
   };
 };
@@ -492,6 +496,13 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
         })
         .catch(() => {});
     });
+    // a tap beside a line between two column heads sorts by the heading under it, also before the line is alive
+    listen(grip, "click", (event) => {
+      if (handle || !(event instanceof MouseEvent)) return;
+      void withLive(bind)
+        .then((live) => live?.click?.(event))
+        .catch(() => {});
+    });
     stops.push(() => handle?.stop());
   };
 
@@ -515,6 +526,12 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     if (rolling.length > 0)
       void import("./pane-head-scroll").then(({ watchHeadScroll }) => {
         if (!stopped) for (const pane of rolling) stops.push(watchHeadScroll(pane));
+      });
+    // a table's headings stay in view by what its place has room for; loaded only for such a page
+    const tables = own<HTMLElement>(element, ".k2-table-scroll");
+    if (tables.length > 0)
+      void import("./table-room").then(({ watchTableRoom }) => {
+        if (!stopped) for (const table of tables) stops.push(watchTableRoom(table).stop);
       });
     // a ProgressTray in the server's markup takes its place on the floating stack; loaded only for such a page
     const working = own<HTMLElement>(element, ".k2-tray");

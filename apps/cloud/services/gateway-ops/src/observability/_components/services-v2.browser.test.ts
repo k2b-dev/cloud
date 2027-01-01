@@ -212,6 +212,23 @@ for (const view of [desktop, phone])
     }
   }, 60_000);
 
+test("the last heading of the NATS nodes is whole in a window of 1112 px", async () => {
+  const { tab, context, errors } = await open({ ...desktop, width: 1112 }, "nats", "/admin/observability/infrastructure/nats?many");
+  try {
+    const heading = tab.locator("thead th", { hasText: "Streams und Buckets" });
+    // the words end with "…" in a part of their own; the line to drag reaches out of every cell
+    const words = await heading.evaluate((cell) =>
+      [...cell.querySelectorAll("*")]
+        .filter((part) => getComputedStyle(part).textOverflow === "ellipsis")
+        .map((part) => ({ text: part.textContent, cut: part.scrollWidth > part.clientWidth })),
+    );
+    expect(words).toEqual([{ text: "Streams und Buckets", cut: false }]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
 test("NATS history offers retry at the same offset when a partial snapshot has no rows", async () => {
   const offsets: string[] = [];
   const { tab, context, errors } = await open(desktop, "nats", "/admin/observability/infrastructure/nats?many", {
@@ -687,6 +704,9 @@ describe("the service pages of Observability on v2", () => {
       expect(requestIds).toHaveLength(2);
       expect(requestIds[1]).toBe(requestIds[0]!);
       expect(await tab.locator('[data-k2-part="Chip"][data-status="ok"]', { hasText: "Abgeschlossen" }).count()).toBe(0);
+      // beside the outcome both buttons stay in reach, also where the column has no room for one line
+      await tab.setViewportSize({ width: 1100, height: 900 });
+      await settled(tab);
       await tab.getByRole("button", { name: "Ergebnis prüfen" }).first().click();
       await tab.locator('[data-k2-part="Chip"][data-status="ok"]', { hasText: "Abgeschlossen" }).first().waitFor();
       expect(requestIds).toHaveLength(2);

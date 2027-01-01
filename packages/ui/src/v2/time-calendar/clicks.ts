@@ -1,10 +1,13 @@
 import type { Calendar } from "./calendar";
 import type { SaveChange } from "./changes";
+import type { Creating } from "./creating";
 import { clamp, dayOfKey, keyOfDay, startOfWeek } from "./days";
 import type { Entry } from "./entries";
 import { canCheck } from "./entry";
+import { isOfPage } from "./layers";
 import { tabDayOf } from "./measures";
 import { type Pressed, watchPress } from "./press";
+import { wholeDay } from "./target";
 
 const closest = (target: EventTarget | null, name: string): HTMLElement | undefined =>
   (target instanceof Element && target.closest<HTMLElement>(`[data-${name}]`)) || undefined;
@@ -26,7 +29,7 @@ export const watchClicks = (
   root: HTMLElement,
   calendar: Calendar,
   save: SaveChange,
-  editing: { lift: (event: PointerEvent) => Pressed["lift"] },
+  editing: { lift: (event: PointerEvent) => Pressed["lift"]; creating: Pick<Creating, "open"> },
 ) => {
   const entryOf = (id: string): Entry | undefined => calendar.entry(id) ?? calendar.lent.rest().get(id);
   const named = (id: string) => `[data-entry="${CSS.escape(calendar.entry(id)?.id ?? id)}"]`;
@@ -171,6 +174,8 @@ export const watchClicks = (
     }
     const more = closest(target, "more");
     if (more) return does(more, (pressed) => listDay(more.dataset.more!, more, pressed));
+    const fresh = closest(target, "new-on");
+    if (fresh) return does(fresh, () => editing.creating.open(wholeDay(dayOfKey(fresh.dataset.newOn!))));
     const week = closest(target, "open-week");
     if (week) {
       return does(week, () => {
@@ -230,6 +235,7 @@ export const watchClicks = (
   };
 
   const press = watchPress(root, calendar.clock, (event) => {
+    if (isOfPage(event.target)) return undefined;
     minute = calendar.handle()?.spotAt({ x: event.clientX, y: event.clientY }, true)?.minute;
     const what = meant(event.target);
     const lift = editing.lift(event);
@@ -261,7 +267,7 @@ export const watchClicks = (
   const click = (event: MouseEvent) => {
     // A click of the keyboard or of the page itself has no count, and no press before it.
     if (!event.detail) minute = undefined;
-    const what = meant(event.target);
+    const what = isOfPage(event.target) ? undefined : meant(event.target);
     if (!what) return;
     const link = what.again !== undefined;
     if (link && (event.defaultPrevented || event.button !== 0 || isAside(event, what.element))) return;

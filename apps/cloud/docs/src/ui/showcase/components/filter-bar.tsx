@@ -1,4 +1,4 @@
-import { Button, FilterBar, Illustration, Input, Table, tableOrder } from "@k2b/ui/v2";
+import { Button, FilterBar, Illustration, Inline, Input, Table, tableOrder } from "@k2b/ui/v2";
 import { defineListQuery, field, type ListQueryStateOf, resolvePeriod } from "@k2b/ui/v2/list-query";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
@@ -73,7 +73,7 @@ export default showcase(FilterBar<typeof query.fields, "due" | "amount", never>,
         "status=open,work&amount=300..2000&due=this-month": "Three",
       },
     },
-    { name: "layout", values: { statements: "Statements", search: "Search line", fields: "Search and fields" } },
+    { name: "layout", values: { statements: "Statements", search: "Search line", fields: "Search and fields", only: "Only what is set" } },
     { name: "quick", label: "Quick filter" },
     "note",
   ],
@@ -83,6 +83,7 @@ export default showcase(FilterBar<typeof query.fields, "due" | "amount", never>,
     "Search line": { layout: "search", filters: "" },
     "Search and filters": { layout: "search" },
     "Fields always visible": { layout: "fields", filters: "status=open" },
+    "Only what is set": { layout: "only" },
     "Quick filter": { quick: true, filters: "" },
     "With a note": { filters: "", note: "Imported from the old system on 1 December" },
   },
@@ -139,6 +140,10 @@ export default showcase(FilterBar<typeof query.fields, "due" | "amount", never>,
             quick={p.quick ? quick() : undefined}
             note={p.note}
           />
+        ) : p.layout === "only" ? (
+          <Inline wrap>
+            <FilterBar query={query} state={state()} onChange={setState} history="manual" statements="only" results={results()} />
+          </Inline>
         ) : (
           <FilterBar
             query={query}

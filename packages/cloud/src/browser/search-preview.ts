@@ -1,8 +1,9 @@
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js";
-import type { FormValues } from "../blocks/forms";
+import type { ViewFormDraft } from "../blocks/forms";
 import type { IssuedForm } from "../blocks/issued-form-host";
 import type { BoundBlockView } from "../blocks/schema";
 import type { CloudResourceRef } from "../contracts";
+import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER } from "../contracts/capability-view-level";
 
 /**
  * What the preview column shows for the active hit: its reader's view, or the search facts when there is none. A view
@@ -22,7 +23,7 @@ export const SEARCH_PREVIEW_DELAY_MS = 150;
 type Preview = {
   view: BoundBlockView;
   form?: IssuedForm;
-  draft?: { values?: FormValues };
+  draft?: ViewFormDraft;
   /** Confirms the answer that replaced the previous view, until the person moves on from it. */
   note?: string;
   /** The form is answered or expired: the view stays until the person moves on from it, then the reader is asked again. */
@@ -114,7 +115,11 @@ export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>)
       const controller = new AbortController();
       request = controller;
       const query = new URLSearchParams({ type: current.type, id: current.id });
-      void fetch(`/api/search/preview?${query}`, { signal: controller.signal, credentials: "same-origin" })
+      void fetch(`/api/search/preview?${query}`, {
+        signal: controller.signal,
+        credentials: "same-origin",
+        headers: { [CAPABILITY_VIEW_LEVEL_HEADER]: String(CAPABILITY_VIEW_LEVEL) },
+      })
         .then(async (response) => (response.ok ? previewOf(await response.json()) : null))
         .catch(() => (controller.signal.aborted ? undefined : null))
         .then((preview) => {

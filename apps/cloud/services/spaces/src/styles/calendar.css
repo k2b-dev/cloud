@@ -1,0 +1,69 @@
+/* The calendar of a Space: a line above it while that has something to say, the calendar, and below a day the tasks it has
+   no place for. The calendar itself (`TimeCalendar` of @k2b/ui) brings its own look. */
+.sp-cal {
+  container: sp-cal / inline-size;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+.sp-cal-time {
+  min-height: 0;
+  flex: 1;
+}
+
+/* One line of 44 px. What has no room in it goes on below. */
+.sp-cal-line {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 44px;
+  padding: 8px 20px;
+}
+.sp-cal-status {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-cal-late {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k2-bad);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  border-radius: var(--k2-r-mark);
+}
+.sp-cal-late:hover {
+  text-decoration: underline;
+}
+.sp-cal-late:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+.sp-cal-late > .ti {
+  font-size: 13px;
+}
+.sp-cal-late-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-bad-dot);
+}
+@container sp-cal (max-width: 559px) {
+  .sp-cal-line {
+    padding: 8px 16px;
+  }
+  /* A phone shows no day, so there is none these tasks could be planned into. */
+  .sp-cal > .sp-tray {
+    display: none;
+  }
+}

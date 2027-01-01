@@ -159,7 +159,7 @@ const read = (page: Page) =>
       top: bar.paddingTop,
       bottom: bar.paddingBottom,
       border: bar.borderTopWidth + "/" + bar.borderBottomWidth,
-      headBorder: getComputedStyle(root.closest(".k2-bar")!).borderBottomWidth,
+      headBorder: getComputedStyle(root.closest(".k2-pane")!.querySelector('[data-slot="head"] > .k2-bar')!).borderBottomWidth,
       visible: shown.map((button) => button.textContent?.trim()),
       heights: shown.map((button) => button.getBoundingClientRect().height),
       folded: root.querySelector(".k2-fbar-fold")!.getBoundingClientRect().width > 0,

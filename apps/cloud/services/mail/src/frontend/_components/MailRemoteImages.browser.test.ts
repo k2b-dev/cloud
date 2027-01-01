@@ -192,6 +192,7 @@ const open = async (context: BrowserContextOptions, remote: Remote = {}, locale 
         html,
         plainText: null,
         attachments: [],
+        attachmentsLoaded: true,
         remoteContent: {
           imageIds,
           allowedByRule: (remote.allowRules ?? []).length > 0,
@@ -491,6 +492,7 @@ describe("Mail external images row", () => {
             html,
             plainText: null,
             attachments: [],
+            attachmentsLoaded: true,
             remoteContent: { imageIds, allowedByRule: true, allowRules: [other], sender: other.value, domain: "verein.example" },
           }),
         { html: newsletter, imageIds, other },

@@ -1972,9 +1972,24 @@ for (const width of [1440, 390]) {
 }
 
 test("crop, layer fill, selection and a rotated PNG agree with the markup preview", async () => {
-  const page = await tool("image-one");
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
   try {
     page.setDefaultTimeout(7500);
+    // A photo of its own, drawn here: the 1:1 crop of 520 × 344 is a whole square of 276 pixels.
+    const photo = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 520;
+      canvas.height = 344;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#808080";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/png").split(",")[1]!;
+    });
+    await page.route("**/photos/cafe-espresso.jpg", (route) =>
+      route.fulfill({ contentType: "image/png", body: Buffer.from(photo, "base64") }),
+    );
+    await page.goto(`${server.url.href}?screen=image-one`);
+    await page.locator('[data-k2-part="Workspace"]').waitFor();
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     await page.locator('[data-k2-part="Slider"][aria-label="Drehen"]').getByRole("slider").press("End");
     await button("Zuschneiden").click();
@@ -2113,7 +2128,7 @@ test("the photo editor draws in source pixels and erases several layers in a sin
     const control = size.getByRole("slider");
     const number = () =>
       control.evaluate((input) => (input instanceof HTMLInputElement ? Number(input.value) : Number(input.getAttribute("aria-valuenow"))));
-    // This fixture is 520 × 344. A pen starts at 0.8% of its short edge, rounded to the source pixel.
+    // This fixture is 520 × 347. A pen starts at 0.8% of its short edge, rounded to the source pixel.
     expect(await number()).toBe(3);
     await control.press("End");
     await size.dblclick();

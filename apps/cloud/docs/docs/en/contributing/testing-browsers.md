@@ -250,8 +250,8 @@ and a next test that fails within milliseconds
 ([#1502](https://github.com/k2b-dev/cloud/issues/1502)). The `browser-test-promises`
 check enforces this rule. Await promises directly and assert on their values;
 for an expected rejection, capture the reason and assert on it.
-See the tray Undo test in
-`apps/cloud/services/spaces/src/frontend/[id]/_components/calendar/calendar-tray.browser-suite.ts`.
+See the test that deletes with Undo in
+`apps/cloud/services/spaces/src/frontend/[id]/_components/workspace/space-calendar.browser.test.ts`.
 
 When a Playwright test catches an error and throws its own, it keeps the
 caught one: pass it as `{ cause }`, put it in the message, or rethrow it.

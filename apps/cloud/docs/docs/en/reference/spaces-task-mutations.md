@@ -5,7 +5,7 @@ section: Reference
 order: 1260
 description: Change assignees, titles and repetitions safely and retry task creation without duplicates.
 tags: [spaces, api, cli, concurrency]
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # Retry and concurrent Spaces task writes
@@ -85,6 +85,46 @@ or `none` for no repetition. When the flag is omitted, the CLI uses the
 repetition it reads before writing. The `spaces.event.update` capability accepts
 `expectedRecurrence` too.
 
+## Name one event of a series
+
+An event that repeats has no ID of its own until it is changed on its own. These
+requests name it by its time in the series, the `recurrenceId`:
+
+| Request | What it does |
+| --- | --- |
+| `POST /api/spaces/{id}/items` with `recurringEventId` and `recurrenceId` | Changes only this event |
+| `POST /api/spaces/{id}/items/{itemId}/recurrence/split` | Changes this event and the following ones |
+| `POST /api/spaces/{id}/items/{itemId}/recurrence/remove` | Deletes one event, or this one and the following ones |
+
+After somebody moves the series, the same time can belong to another event.
+Send the `recurrence` of the series as you read it together with the event:
+`{"recurrenceId":"2027-03-04T08:00:00.000Z","scope":"this","expectedRecurrence":{"rrule":"FREQ=DAILY;COUNT=8","dtstart":"2027-03-01T08:00:00.000Z","exdate":[]}}`.
+The server compares it while it holds the lock on the series. If the series
+repeats in another way or starts at another time by now, the answer is HTTP 409
+with `RECURRENCE_CONFLICT`, and nothing is saved. Read the events again and let
+the person choose again.
+
+This check is stricter than the one for an item update: a series that only moved
+is another one here. Without `dtstart` the start is not compared. Events that
+were deleted since do not count. Send `exdate` as you read it: it shows when the
+first event was deleted and the next one took its place.
+
+Repeating a deletion with the same body after a lost answer is not refused and
+answers `removed: false`. For a changed event, repeat the create with the same
+`requestKey`. A repeated split is refused, because the first one ended the
+series. Read the series again before you change more of it.
+
+Omitting the field skips this check, and the request goes by the time alone.
+
+CLI: `cld spaces rm Item01 --occurrence <time>` sends the repetition it reads
+before it deletes. If you read the event earlier, pass what you read with
+`--expected-recurrence "FREQ=DAILY;COUNT=8"` and
+`--expected-start 2027-03-01T08:00:00Z`. The `spaces.item.delete` capability
+takes `expectedRecurrence` inside `occurrence`. `spaces.event.agenda` returns it
+as `recurrence` with every event of a series. It is `null` for a single event and
+for one that was changed on its own. For the latter, read the series with
+`spaces.item.read`.
+
 ## Send only what changed
 
 A field that the patch leaves out keeps its current value. The form that edits
@@ -128,8 +168,10 @@ Unkeyed REST requests retain their existing behavior and may duplicate on retry.
 
 CLI: `cld spaces add "Roadmap:Write notes" --request-key <stable-key>`.
 Without that flag, each CLI invocation generates a new key. Web create forms
-keep the key for a retry of unchanged input. The `spaces.task.create` Action
-uses the invocation's required idempotency key; repeat the same key and input.
+keep the key for every retry. If the person changed the input and the item of an
+earlier try is there, the form changes nothing and offers to open that item. The
+`spaces.task.create` Action uses the invocation's required idempotency key;
+repeat the same key and input.
 
 ## Read what changed
 

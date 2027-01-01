@@ -24,6 +24,7 @@ declare global {
     mountReader: (locale: "en" | "de") => void;
     setHydration: (status: string) => void;
     setTextFailure: () => void;
+    setAttachments: (state: MessageDetail["attachmentsState"]) => void;
   }
 }
 
@@ -43,6 +44,7 @@ const pending: MessageDetail = {
   flags: [],
   keywords: [],
   hydrationStatus: "envelope",
+  attachmentsState: "loading",
   remoteAvailable: true,
   folderId: "Fold01",
   deletedOnServer: false,
@@ -59,6 +61,31 @@ const pending: MessageDetail = {
   attachments: [],
 };
 
+/** A message above 1 MB: its text is there, and its files are still on their way, failed or too large. */
+const large = (state: MessageDetail["attachmentsState"]): MessageDetail => ({
+  ...pending,
+  subject: "Plans for the new stand",
+  hydrationStatus: state === "complete" ? "complete" : "body",
+  attachmentsState: state,
+  contentType: "text/html",
+  hasAttachments: true,
+  plainText: "Hello,\n\nhere are the plans for the new stand.",
+  sanitizedHtml:
+    '<p>Hello,</p><p>here are the plans for the new stand. The drawing shows the front.</p><p><img src="cid:front@example.test" alt="Front" width="120" height="60"></p><p>Best regards<br>Ada</p>',
+  attachments: [
+    { id: "Att001", filename: "Stand plans.pdf", contentType: "application/pdf", contentId: null, sizeBytes: 20_447_232, checksum: null },
+    {
+      id: "Att002",
+      filename: "Photos of the hall.zip",
+      contentType: "application/zip",
+      contentId: null,
+      sizeBytes: 9_437_184,
+      checksum: null,
+    },
+    { id: "Att003", filename: "front.png", contentType: "image/png", contentId: "<front@example.test>", sizeBytes: 68, checksum: null },
+  ],
+});
+
 const noop = () => {};
 
 window.mountReader = (locale) => {
@@ -66,10 +93,12 @@ window.mountReader = (locale) => {
   if (!host) throw new Error("Missing harness root");
   const [message, setMessage] = createSignal(pending);
   window.setHydration = (status) => setMessage({ ...pending, hydrationStatus: status });
+  window.setAttachments = (state) => setMessage(large(state));
   window.setTextFailure = () =>
     setMessage({
       ...pending,
       hydrationStatus: "complete",
+      attachmentsState: "complete",
       hydrationErrorCode: "MIME_TEXT_REPAIR_FAILED",
       sanitizedHtml: "<p>Readable HTML body</p>",
     });

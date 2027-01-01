@@ -641,6 +641,22 @@ describe("the runs list on v2", () => {
         try {
           const layout = await measureV2Layout(other.tab, { root: "[data-k2-workspace]" });
           expect({ name, width: view.width, problems: layout.problems }).toEqual({ name, width: view.width, problems: [] });
+          if (view === desktop && name === "minutes")
+            // a duration of minutes or hours stands whole, not only one of milliseconds
+            expect(
+              await other.tab.locator("tbody tr", { hasText: "Postfach abgleichen" }).evaluate((row) =>
+                [...row.querySelectorAll("td")].slice(-3).map((cell) => ({
+                  text: cell.textContent,
+                  cut: [cell, ...cell.querySelectorAll("*")].some(
+                    (part) => getComputedStyle(part).overflowX !== "visible" && part.scrollWidth > part.clientWidth,
+                  ),
+                })),
+              ),
+            ).toEqual([
+              { text: "10 Min. 13 Sek.", cut: false },
+              { text: "17 Min. 3 Sek.", cut: false },
+              { text: "10 Std. 14 Min.", cut: false },
+            ]);
           await shoot(other.tab, `runs-worst-${name}-${view.width}`);
           expect(other.errors).toEqual([]);
         } finally {
