@@ -86,6 +86,7 @@ export const aiModelAccess = {
         display_name: string | null;
         avatar_hash: string | null;
         service_account_kind: ServiceAccountKind | null;
+        service_account_owner_name: string | null;
         at_rest: boolean | null;
       }[]
     >`
@@ -93,12 +94,14 @@ export const aiModelAccess = {
         a.user_id, a.group_id, a.service_account_id, a.authenticated_only,
         ${accessAtRest()} AS at_rest,
         COALESCE(NULLIF(users.display_name, ''), users.uid, groups.name, service_accounts.name) AS display_name,
-        users.avatar_hash, service_accounts.kind AS service_account_kind
+        users.avatar_hash, service_accounts.kind AS service_account_kind,
+        COALESCE(NULLIF(owners.display_name, ''), owners.uid) AS service_account_owner_name
       FROM ai.model_access_resources resource LEFT JOIN ai.model_access model ON model.model_id = resource.model_id
       LEFT JOIN auth.access a ON a.id = model.access_id
       LEFT JOIN auth.users users ON users.id = a.user_id
       LEFT JOIN auth.groups groups ON groups.id = a.group_id
       LEFT JOIN auth.service_accounts service_accounts ON service_accounts.id = a.service_account_id
+      LEFT JOIN auth.users owners ON owners.id = service_accounts.owned_by_user_id
       ORDER BY resource.model_id, a.created_at, a.id
     `;
     const result = new Map<string, AiModelAccessState>();
@@ -123,6 +126,7 @@ export const aiModelAccess = {
         ...(row.display_name ? { displayName: row.display_name } : {}),
         ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
         ...(row.service_account_kind ? { serviceAccountKind: row.service_account_kind } : {}),
+        ...(row.service_account_owner_name ? { serviceAccountOwnerName: row.service_account_owner_name } : {}),
         ...(row.at_rest ? { atRest: true as const } : {}),
       });
     }

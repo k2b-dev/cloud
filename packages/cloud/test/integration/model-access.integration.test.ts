@@ -102,6 +102,8 @@ suite("Assistant model grants using normal Cloud access", () => {
         serviceAccountKind: "resource_bound",
       },
     );
+    // Only an account of a person has an owner to name.
+    expect((await aiModelAccess.listForAdmin()).limited?.entries.some((entry) => entry.serviceAccountOwnerName)).toBe(false);
     await expect(aiModelAccess.assertAllowed("limited", { type: "user", userId: outsiderId })).rejects.toMatchObject({
       aiError: { code: "model_policy_mismatch" },
     });
@@ -128,6 +130,7 @@ suite("Assistant model grants using normal Cloud access", () => {
     // The entry is from before this account was refused.
     await sql`UPDATE auth.access SET service_account_id = ${account.id}::uuid WHERE service_account_id = ${serviceAccountId}::uuid`;
     const [before] = (await aiModelAccess.listForAdmin()).limited!.entries;
+    expect(before).toMatchObject({ displayName: "all rights of a person", serviceAccountOwnerName: "member" });
     await save([refused, draft({ type: "group", groupId })]);
     const after = (await aiModelAccess.listForAdmin()).limited!.entries;
     expect(after.map((entry) => entry.principal.type).sort()).toEqual(["group", "service_account"]);
