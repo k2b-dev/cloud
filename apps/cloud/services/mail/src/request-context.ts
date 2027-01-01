@@ -1,7 +1,7 @@
 import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import type { Context } from "hono";
 import { withOneAccessRead } from "./service/access";
-import type { MailRequestContext } from "./service/auth";
+import type { MailRequestContext, WholeMailRequest } from "./service/auth";
 
 declare module "hono" {
   interface ContextVariableMap {
@@ -13,7 +13,7 @@ export const requestContext = <E extends AuthContext>(c: Context<E>): MailReques
   const known = c.get("mailRequest");
   if (known) return known;
   const authority = auth.getAuthority(c);
-  const context = withOneAccessRead(
+  const context = withOneAccessRead<WholeMailRequest>(
     {
       actor: authority.actor,
       accessSubject: authority.accessSubject,

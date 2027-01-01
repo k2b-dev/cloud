@@ -60,7 +60,7 @@ const look = (page: Page, start: Start): Promise<Seen> =>
       noteHarness.reset(start.note);
       noteHarness.caret(start.anchor, start.head);
     }
-    for (let frame = 0; frame < 2; frame++) await new Promise<void>((done) => requestAnimationFrame(() => done()));
+    await noteHarness.drawn();
     const { anchor, head } = noteHarness.blocks();
     return { text: noteHarness.editorText(), anchor, head, pictures: document.querySelectorAll(".cm-image-widget").length };
   }, start);

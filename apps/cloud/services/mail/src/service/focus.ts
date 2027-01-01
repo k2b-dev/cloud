@@ -90,18 +90,9 @@ const decodeCursor = (value: string | undefined, view: MailFocusView, userId: st
   }
 };
 
-const boundMailboxId = (context: MailRequestContext): string | null => {
-  if (context.actor.kind !== "service_account" || context.actor.serviceAccount.kind !== "resource_bound") return null;
-  if (context.actor.serviceAccount.appId !== "mail" || context.actor.serviceAccount.resourceType !== "mailbox")
-    return "00000000-0000-0000-0000-000000000000";
-  return context.actor.serviceAccount.resourceId;
-};
-
 /** Mailboxes the request may read, as a subquery of `mailbox_id` rows. */
 export const readableMailboxes = (context: MailRequestContext) => sql<{ mailbox_id: string; scope: "mailbox" | "assigned" }[]>`
-  SELECT grants.mailbox_id, grants.scope
-  FROM (${readableMailboxGrants(context)}) grants
-  WHERE (${boundMailboxId(context)}::uuid IS NULL OR grants.mailbox_id = ${boundMailboxId(context)}::uuid)
+  SELECT grants.mailbox_id, grants.scope FROM (${readableMailboxGrants(context)}) grants
 `;
 
 const visibleNow = () => sql`(c.snoozed_until IS NULL OR c.snoozed_until <= now())`;

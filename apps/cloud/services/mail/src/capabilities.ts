@@ -31,7 +31,7 @@ import {
 import { AppEventEnvelopeSchema } from "@k2b/cloud/events";
 import { coreSettings, logger } from "@k2b/cloud/services";
 import { get as settingsGet } from "@k2b/cloud/services/settings";
-import { normalizeTimeZone, principalLabel } from "@k2b/cloud/shared";
+import { normalizeTimeZone } from "@k2b/cloud/shared";
 import { dates, err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -3143,12 +3143,22 @@ const requireCommentForReview = async (
 const draftSlot = (id: string | undefined, subject: string, locale?: string) =>
   reviewObject(subject || mailCapabilityMessages(locale).noSubject, id ? draftRef(id) : undefined);
 const conversationSlot = (id: string, subject: string) => reviewObject(subject, conversationRef(id));
-const assignmentPeople = (ids: string[], known: { id: string; displayName: string; type?: "user" | "service_account" }[]) =>
+/**
+ * Whom a receipt names: those whom the change itself returned. When it returned nobody, the sentence still needs a name, and
+ * the requested ID can belong to a person or an account.
+ */
+const assignmentPeople = (
+  requested: string[],
+  people: { id: string; displayName: string; type?: "user" | "service_account" }[],
+  locale?: string,
+) =>
   reviewPeople(
-    ids.map((id) => {
-      const principal = known.find((p) => p.id === id);
-      return { ...(principal?.type === "service_account" ? {} : { userId: id }), name: reviewLine(principal?.displayName ?? id) };
-    }),
+    requested.length > 0 && people.length === 0
+      ? [{ name: mailCapabilityMessages(locale).unknown }]
+      : people.map(({ id, displayName, type }) => ({
+          ...(type === "service_account" ? {} : { userId: id }),
+          name: reviewLine(displayName),
+        })),
   );
 const tagSlot = (id: string | undefined, name: string) =>
   reviewObject(tagLabel(name), id ? { type: "mail.tag", id } : undefined, "ti ti-tag");
@@ -5072,7 +5082,12 @@ const actionDefinitions = {
       if (!access.ok) return access;
       const assignees =
         input.mode === "remove"
-          ? await collaboration.listAssigneeCollaborators(input.assigneeUserIds)
+          ? await collaboration.listAssignmentPeople({
+              mailboxId: conversation.data.mailboxInternalId,
+              conversationIds: [input.conversationId],
+              userIds: input.assigneeUserIds,
+              mode: input.mode,
+            })
           : input.assigneeUserIds.length === 0
             ? []
             : await collaboration.listEligibleAssignees({
@@ -5085,11 +5100,11 @@ const actionDefinitions = {
       const change = await reviewReaders.loadAssignmentReviewChange({
         mailboxId: conversation.data.mailboxInternalId,
         conversationIds: [input.conversationId],
-        assigneeUserIds: input.assigneeUserIds,
+        assigneeUserIds: input.mode === "remove" ? assignees.map(({ id }) => id) : input.assigneeUserIds,
         mode: input.mode,
-        actorUserId: context.actor.kind === "user" ? context.actor.user.id : (context.actor.delegatedUser?.id ?? null),
+        actorUserId: context.accessSubject.type === "user" ? context.accessSubject.userId : null,
       });
-      // A removal that names no known user changes nothing and has no one to show; refuse it like an unknown assignee.
+      // A removal of nobody who is assigned changes nothing and has no one to show; refuse it like an unknown assignee.
       if (input.mode === "remove" && change.requested.length === 0) return fail(localizedRejection(t.invalidAssignees));
       const options = assignmentOptions(change, context.locale);
       return ok(
@@ -5123,25 +5138,30 @@ const actionDefinitions = {
           expectedRevision: input.expectedRevision,
           locale: context.locale,
         }),
-        (item) => ({ ...item, conversationId: input.conversationId }),
-        (item) => ({
+        ({ collaboration }) => ({ ...collaboration, conversationId: input.conversationId }),
+        ({ collaboration: { assignees }, people }) => ({
           receipt: mailReceipt(
-            assignmentReviewMessage(input.mode, assignmentPeople(input.assigneeUserIds, item.assignees)),
+            assignmentReviewMessage(input.mode, assignmentPeople(input.assigneeUserIds, people, context.locale)),
             context.locale,
             {
               conversation: conversationSlot(input.conversationId, conversation.data.subject),
               ...(input.mode === "replace" && !input.assigneeUserIds.length
                 ? {}
-                : { people: assignmentPeople(input.assigneeUserIds, item.assignees) }),
+                : { people: assignmentPeople(input.assigneeUserIds, people, context.locale) }),
             },
           ),
           summary: capabilitySummary(
-            item.assignees.length > 0
-              ? t.assignedConversation({
+            input.mode === "remove"
+              ? t.removedAssignees({
                   subject: conversation.data.subject,
-                  assignee: item.assignees.map((user) => user.displayName).join(", "),
+                  users: people.map((user) => user.displayName).join(", ") || t.unknown,
                 })
-              : t.unassignedConversation({ subject: conversation.data.subject }),
+              : assignees.length > 0
+                ? t.assignedConversation({
+                    subject: conversation.data.subject,
+                    assignee: assignees.map((user) => user.displayName).join(", "),
+                  })
+                : t.unassignedConversation({ subject: conversation.data.subject }),
           ),
           ...conversationMetadata(mailboxId, input.conversationId, conversation.data.subject),
         }),
@@ -5175,7 +5195,12 @@ const actionDefinitions = {
       if (!members.ok) return members;
       const assignees =
         input.mode === "remove"
-          ? await collaboration.listAssigneeCollaborators(input.assigneeUserIds)
+          ? await collaboration.listAssignmentPeople({
+              mailboxId: scope.data.id,
+              conversationIds: input.conversationIds,
+              userIds: input.assigneeUserIds,
+              mode: input.mode,
+            })
           : input.assigneeUserIds.length === 0
             ? []
             : await collaboration.listEligibleAssignees({
@@ -5188,11 +5213,11 @@ const actionDefinitions = {
       const change = await reviewReaders.loadAssignmentReviewChange({
         mailboxId: scope.data.id,
         conversationIds: input.conversationIds,
-        assigneeUserIds: input.assigneeUserIds,
+        assigneeUserIds: input.mode === "remove" ? assignees.map(({ id }) => id) : input.assigneeUserIds,
         mode: input.mode,
-        actorUserId: context.actor.kind === "user" ? context.actor.user.id : (context.actor.delegatedUser?.id ?? null),
+        actorUserId: context.accessSubject.type === "user" ? context.accessSubject.userId : null,
       });
-      // A removal that names no known user changes nothing and has no one to show; refuse it like an unknown assignee.
+      // A removal of nobody who is assigned changes nothing and has no one to show; refuse it like an unknown assignee.
       if (input.mode === "remove" && change.requested.length === 0) return fail(localizedRejection(t.invalidAssignees));
       const options = assignmentOptions(change, context.locale);
       return ok(
@@ -5242,24 +5267,20 @@ const actionDefinitions = {
               .map((item) => conversationRef(item.conversationId, undefined, undefined, context.locale)),
             links: [openLink(mailboxHref(mailboxId))],
             receipt: batchReceipt(
-              assignmentReviewMessage(input.mode, assignmentPeople(input.assigneeUserIds, result.assignees), true),
+              assignmentReviewMessage(input.mode, assignmentPeople(input.assigneeUserIds, result.assignees, context.locale), true),
               count,
               result.results.length,
               context.locale,
               input.mode === "replace" && !input.assigneeUserIds.length
                 ? {}
-                : { people: assignmentPeople(input.assigneeUserIds, result.assignees) },
+                : { people: assignmentPeople(input.assigneeUserIds, result.assignees, context.locale) },
             ),
             summary: capabilitySummary(
               input.assigneeUserIds.length > 0
                 ? t.assignmentSummary({
                     count,
                     mode: t.assignmentMode({ mode: input.mode }),
-                    users:
-                      result.assignees.map((user) => user.displayName).join(", ") ||
-                      input.assigneeUserIds
-                        .map((userId) => principalLabel({ principal: { type: "user", userId } }, context.locale))
-                        .join(", "),
+                    users: result.assignees.map((user) => user.displayName).join(", ") || t.unknown,
                     missing,
                   })
                 : t.unassignedConversations({ count, missing }),

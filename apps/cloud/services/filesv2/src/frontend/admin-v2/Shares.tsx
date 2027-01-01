@@ -232,7 +232,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                                 drop: true,
                                 cell: (share) => (
                                   <span class="fa-cell">
-                                    <Show when={share.createdByKind} fallback={<Avatar name={share.createdBy} decorative />}>
+                                    <Show when={share.createdByServiceAccount} fallback={<Avatar name={share.createdBy} decorative />}>
                                       <span class="fa-sign" data-kind="bot" aria-hidden="true">
                                         <Icon name="robot" />
                                       </span>

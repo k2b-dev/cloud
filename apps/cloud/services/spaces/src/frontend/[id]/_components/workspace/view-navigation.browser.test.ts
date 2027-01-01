@@ -56,12 +56,16 @@ test("a long table scrolls under the pointer with the task pane open", async () 
     const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
     await detail.waitFor({ timeout: 4000 });
     await row.hover();
-    const table = pane.locator('[data-k2-part="Table"]');
-    expect(await table.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    const list = pane.locator(":scope > .k2-scroll");
+    expect(await list.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
     await tab.mouse.wheel(250, 0);
-    await tab.waitForFunction(() => (document.querySelector('[data-k2-part="Table"]')?.scrollLeft ?? 0) > 40, undefined, { timeout: 3000 });
+    await tab.waitForFunction(() => (document.querySelector(".k2-pane:not([data-detail]) > .k2-scroll")?.scrollLeft ?? 0) > 40, undefined, {
+      timeout: 3000,
+    });
     await tab.mouse.wheel(0, 360);
-    await tab.waitForFunction(() => (document.querySelector('[data-k2-part="Table"]')?.scrollTop ?? 0) > 60, undefined, { timeout: 3000 });
+    await tab.waitForFunction(() => (document.querySelector(".k2-pane:not([data-detail]) > .k2-scroll")?.scrollTop ?? 0) > 60, undefined, {
+      timeout: 3000,
+    });
     expect(await detail.locator(":scope > .k2-scroll").evaluate((el) => el.scrollTop)).toBe(0);
     expect(errors).toEqual([]);
   } finally {

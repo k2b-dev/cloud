@@ -69,23 +69,27 @@ export default function MetricsScreen(props: MetricsScreenProps) {
             />
           </>
         }
+        above={
+          <>
+            <Show when={props.ignored}>
+              {(text) => (
+                <Notice tone="warn" title={t().ignoredParts}>
+                  {text()}
+                </Notice>
+              )}
+            </Show>
+            <KeyCells cells={props.cells} />
+            <For each={props.unhealthy}>
+              {(collector) => (
+                <Notice tone="warn" title={collector.name}>
+                  {collector.error}
+                </Notice>
+              )}
+            </For>
+            <ServiceAccounts type="gateway-ops.metrics" id="cloud" />
+          </>
+        }
       >
-        <Show when={props.ignored}>
-          {(text) => (
-            <Notice tone="warn" title={t().ignoredParts}>
-              {text()}
-            </Notice>
-          )}
-        </Show>
-        <KeyCells cells={props.cells} />
-        <For each={props.unhealthy}>
-          {(collector) => (
-            <Notice tone="warn" title={collector.name}>
-              {collector.error}
-            </Notice>
-          )}
-        </For>
-        <ServiceAccounts type="gateway-ops.metrics" id="cloud" />
         <Table
           virtual={{ lines: 1 }}
           label={t().metrics}

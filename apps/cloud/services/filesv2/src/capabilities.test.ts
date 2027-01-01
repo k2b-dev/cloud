@@ -75,7 +75,10 @@ mock.module("@k2b/cloud/services", () => ({
     ...cloudServices.coreSettings,
     get: async (key: string) => (key === "app.timezone" ? installationZone : undefined),
   },
+  serviceAccounts: { ...cloudServices.serviceAccounts, ownActors: async (actor: { kind: string; id: string }) => [actor] },
 }));
+// Nothing is stored here. `account-rights.integration.test.ts` shows that an upload known under another key is found again.
+mock.module("./data/uploads", () => ({ uploads: { firstKnown: async () => null } }));
 mock.module("./data/references", () => ({
   persistedEntryRefId,
   entryRef: async (baseId: string, entry: { path: string; resourceId?: string }) => {

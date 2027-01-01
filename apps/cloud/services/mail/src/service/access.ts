@@ -10,6 +10,7 @@ import {
   type AccessEntry,
   type AccessSubject,
   type Authorized,
+  accessAtRest,
   authorizedId,
   buildAccessPrincipalCondition,
   buildAccessServiceAccountCondition,
@@ -27,16 +28,19 @@ import {
   type PermissionLevel,
   type Principal,
   type RequestAuthority,
+  renewAccess,
   resolveDisplayNames,
   updateAccess,
   userFromActor,
 } from "@k2b/cloud/server";
-import { accounts, audit, type ServiceAccountKind, toPgTextArray } from "@k2b/cloud/services";
+import { accounts, audit, toPgTextArray } from "@k2b/cloud/services";
+import { organizationAccountSql } from "@k2b/cloud/services/accounts/group-sql";
 import { resolveResourceReaders } from "@k2b/cloud/services/identity";
+import { type ServiceAccountFactsRow, serviceAccountFacts, serviceAccountFactsSql } from "@k2b/cloud/services/service-accounts";
 import { err, fail, ok, type Result, tryCatch, unwrap } from "@k2b/stdlib";
 import { z } from "zod";
 import { MAIL_APP_ID, MAILBOX_RESOURCE_TYPE } from "../app-identity";
-import { auditActorFromRequest, capByCredentialScopes, isResourceBoundToMailbox, type MailRequestContext, userBackedActor } from "./auth";
+import { auditActorFromRequest, capByCredentialScopes, type MailRequestContext, userBackedActor, type WholeMailRequest } from "./auth";
 
 type SqlClient = typeof sql;
 
@@ -71,10 +75,10 @@ type DbAccess = {
   user_id: string | null;
   group_id: string | null;
   service_account_id: string | null;
-  service_account_kind?: ServiceAccountKind | null;
   authenticated_only: boolean;
   permission: PermissionLevel;
   created_at: Date | string;
+  at_rest: boolean;
   scope: MailboxAccessScope;
 };
 
@@ -101,6 +105,7 @@ const mapAccess = (row: DbAccess): MailboxAccessEntry => ({
   principal: principalFromRow(row),
   permission: row.permission,
   createdAt: (row.created_at instanceof Date ? row.created_at : new Date(row.created_at)).toISOString(),
+  ...(row.at_rest ? { atRest: true as const } : {}),
   ...(row.scope === "assigned" ? { scope: "assigned" as const } : {}),
 });
 
@@ -128,14 +133,26 @@ const accessRows = (mailboxId: string) => sql`
   WHERE assigned.mailbox_id = ${mailboxId}::uuid
 `;
 
-const lockMailbox = async (mailboxId: string, db: SqlClient): Promise<boolean> => {
-  const [row] = await db<{ id: string }[]>`
-    SELECT id
+/**
+ * What the grant of an account with rights of its own can rest on: only entries for the whole mailbox. An assigned-only
+ * grant never manages, so it never carries another one.
+ */
+const mailboxResourceAccess = (mailboxId: string) => ({
+  own: sql`SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid`,
+  inherited: null,
+});
+
+/** This mailbox as Cloud names it, also for the accounts that belong to it. */
+const mailboxObject = (shortId: string) => ({ type: `${MAIL_APP_ID}.${MAILBOX_RESOURCE_TYPE}`, id: shortId });
+
+const lockMailbox = async (mailboxId: string, db: SqlClient): Promise<{ short_id: string } | undefined> => {
+  const [row] = await db<{ short_id: string }[]>`
+    SELECT short_id
     FROM mail.mailboxes
     WHERE id = ${mailboxId}::uuid AND deleted_at IS NULL
     FOR UPDATE
   `;
-  return Boolean(row);
+  return row;
 };
 
 export const isCurrentActorActive = async (context: MailRequestContext, db: SqlClient = sql): Promise<boolean> => {
@@ -196,7 +213,8 @@ const getPrincipalGrant = async (mailboxId: string, principal: Principal, db: Sq
   const match = principalColumnMatch(principal);
   if (!match) return null;
   const [row] = await db<DbAccess[]>`
-    SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at, grants.scope
+    SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
+      ${accessAtRest()} AS at_rest, grants.scope
     FROM (${accessRows(mailboxId)}) grants
     JOIN auth.access a ON a.id = grants.access_id
     WHERE ${match}
@@ -247,7 +265,13 @@ export const withOneAccessRead = <T extends MailRequestContext>(
 export const forMailboxView = (context: MailRequestContext) => (views.has(context) ? context : withOneAccessRead(context));
 /** Project only the fields Mail services use. Do not retain capability inputs or caller credentials in service payloads. */
 export const capabilityRequest = (context: CapabilityExecutionContext): MailRequestContext => {
-  const request = { signal: context.signal, actor: context.actor, accessSubject: context.accessSubject, requestId: context.requestId };
+  const request: WholeMailRequest = {
+    signal: context.signal,
+    actor: context.actor,
+    accessSubject: context.accessSubject,
+    requestId: context.requestId,
+    locale: context.locale,
+  };
   const view = views.get(context);
   if (!view) {
     // Streams and event readers enter independently of a query, review or action.
@@ -266,8 +290,7 @@ const mailboxPermissions = (context: MailRequestContext, db: SqlClient) => {
 const mailboxFacts = defineFactLoader<string, { mailbox: PermissionLevel; assigned: PermissionLevel; deleted: PermissionLevel }>({
   name: "mail.mailbox.facts",
   canonicalize: (id) => (z.guid().safeParse(id).success ? id.toLowerCase() : null),
-  load: async (scope, ids, db) => {
-    const open = ids.filter((id) => isResourceBoundToMailbox(scope, id));
+  load: async (scope, open, db) => {
     if (!open.length || !(await isCurrentActorActive(scope, db))) return new Map();
     const levels = await getEffectivePermissions(
       {
@@ -279,8 +302,10 @@ const mailboxFacts = defineFactLoader<string, { mailbox: PermissionLevel; assign
           },
           {
             subject: scope.accessSubject,
-            accessIds: sql`SELECT ma.access_id FROM mail.mailbox_assigned_access ma
-              JOIN mail.mailboxes m ON m.id=ma.mailbox_id WHERE m.id=${id}::uuid AND m.deleted_at IS NULL`,
+            // With the entries for the whole mailbox, because the grant of an account with rights of its own rests on one of
+            // them. It counts only next to its basis. They change nothing else: `mailbox` wins wherever one of them applies.
+            accessIds: sql`SELECT grants.access_id FROM (${accessRows(id)}) grants
+              JOIN mail.mailboxes m ON m.id=${id}::uuid AND m.deleted_at IS NULL`,
           },
           {
             subject: scope.accessSubject,
@@ -365,21 +390,16 @@ const admittedAccess = async <L extends "read" | "write">(
 /** Batch projection of getMailboxAccess's admin tier: assigned-only grants never manage a mailbox. */
 export const managedMailboxOwners = async (ids: string[], context: MailRequestContext) => {
   if (!ids.length || capByCredentialScopes(context, "admin") !== "admin" || !(await isCurrentActorActive(context))) return [];
-  const rows = await sql<{ id: string; short_id: string; name: string }[]>`SELECT m.id,m.short_id,m.name FROM mail.mailboxes m
+  return sql<{ id: string; short_id: string; name: string }[]>`SELECT m.id,m.short_id,m.name FROM mail.mailboxes m
     WHERE m.short_id=ANY(${sql.array(ids, "text")}) AND m.deleted_at IS NULL AND EXISTS (
       SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id=ma.access_id
       WHERE ma.mailbox_id=m.id AND a.permission='admin' AND ${mailboxAccessPrincipalCondition(context.accessSubject)}) ORDER BY m.short_id`;
-  return rows.filter((row) => isResourceBoundToMailbox(context, row.id));
 };
 
 /** Exact public ID or case-insensitive name; assigned-only access is never management. */
 export const lookupManagedMailboxOwners = async (reference: string, context: MailRequestContext) => {
   if (capByCredentialScopes(context, "admin") !== "admin" || !(await isCurrentActorActive(context))) return [];
-  const account = context.actor.kind === "service_account" ? context.actor.serviceAccount : null;
-  const boundId = account?.kind === "resource_bound" ? account.resourceId : null;
-  if (boundId && !isResourceBoundToMailbox(context, boundId)) return [];
-  const managed = sql`m.deleted_at IS NULL
-      AND (${boundId}::text IS NULL OR m.id::text=${boundId}) AND EXISTS (
+  const managed = sql`m.deleted_at IS NULL AND EXISTS (
         SELECT 1 FROM mail.mailbox_access ma JOIN auth.access a ON a.id=ma.access_id
         WHERE ma.mailbox_id=m.id AND a.permission='admin' AND ${mailboxAccessPrincipalCondition(context.accessSubject)})`;
   const id = z.uuid().safeParse(reference).success ? sql`m.id=${reference}::uuid` : sql`m.short_id=${reference}`;
@@ -402,14 +422,7 @@ export const readableMailboxPrincipals = async (
       JOIN mail.mailboxes mailbox ON mailbox.id=${mailboxId}::uuid AND mailbox.deleted_at IS NULL`,
     subjects: readers.map((reader) => reader.subject),
   });
-  return readers
-    .filter(
-      ({ binding }, index) =>
-        permissions[index] !== undefined &&
-        permissions[index] !== "none" &&
-        (!binding || (binding.appId === MAIL_APP_ID && binding.resourceType === MAILBOX_RESOURCE_TYPE && binding.resourceId === mailboxId)),
-    )
-    .map((reader) => reader.principal);
+  return readers.filter((_, index) => permissions[index] !== undefined && permissions[index] !== "none").map((reader) => reader.principal);
 };
 
 /**
@@ -555,7 +568,7 @@ export const requireVisibleMessages = async (
 };
 
 /**
- * The access of each reader on one mailbox, by the grant, binding and scope rules of
+ * The access of each reader on one mailbox, by the grant and scope rules of
  * `getMailboxAccess()`, with one query per scope for all of their grants. The live channel decides
  * with it. The live socket also rechecks credentials on identity events and closes at known expiry deadlines.
  */
@@ -569,14 +582,14 @@ export const getMailboxAccesses = async (
     JOIN mail.mailboxes m ON m.id = ${mailboxId}::uuid AND m.deleted_at IS NULL
   `;
   const subjects = readers.map((reader) => reader.accessSubject);
-  const [mailboxGranted, assignedGranted] = await Promise.all(
-    (["mailbox", "assigned"] as const).map((scope) =>
-      getEffectivePermissions({ accessIds: rows.filter((row) => row.scope === scope).map((row) => row.access_id), subjects }),
-    ),
-  );
+  const [mailboxGranted, assignedGranted] = await Promise.all([
+    getEffectivePermissions({ accessIds: rows.filter((row) => row.scope === "mailbox").map((row) => row.access_id), subjects }),
+    // With the entries for the whole mailbox, as in `mailboxFacts`: an assigned grant can rest on one of them.
+    getEffectivePermissions({ accessIds: rows.map((row) => row.access_id), subjects }),
+  ]);
   return Promise.all(
     readers.map(async (reader, position) =>
-      (await isCurrentActorActive(reader)) && isResourceBoundToMailbox(reader, mailboxId)
+      (await isCurrentActorActive(reader))
         ? accessFromGrants(reader, {
             mailbox: capByCredentialScopes(reader, mailboxGranted?.[position] ?? "none"),
             assigned: capByCredentialScopes(reader, assignedPermission(assignedGranted?.[position] ?? "none")),
@@ -650,11 +663,10 @@ export const loadMailboxAccessEntries = async (
   display: { canManageTarget?: boolean; locale?: string; cloudAdmin?: boolean } = {},
 ): Promise<MailboxAccessEntry[]> => {
   const rows = await sql<DbAccess[]>`
-    SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at, grants.scope,
-      account.kind AS service_account_kind
+    SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
+      ${accessAtRest()} AS at_rest, grants.scope
     FROM (${accessRows(mailboxId)}) grants
     JOIN auth.access a ON a.id = grants.access_id
-    LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
     ORDER BY (grants.scope = 'assigned'), ${PERMISSION_ORDER()}, a.created_at, a.id
   `;
   return resolveDisplayNames(rows.map(mapAccess), display);
@@ -671,7 +683,7 @@ export type MailboxAccessMember = AccessMember & { scope?: "assigned" };
 export const listMailboxAccessMembers = async (context: MailRequestContext, mailboxId: string): Promise<Result<MailboxAccessMember[]>> => {
   const access = await getMailboxAccess(context, mailboxId);
   if (access?.scope !== "mailbox") return fail(err.forbidden("Access denied"));
-  const entries = await loadMailboxAccessEntries(mailboxId);
+  const entries = await loadMailboxAccessEntries(mailboxId, { locale: context.locale });
   return ok(entries.map((entry) => ({ ...toAccessMember(entry), ...(entry.scope ? { scope: entry.scope } : {}) })));
 };
 
@@ -720,13 +732,31 @@ const grantMailboxAccessWithAuthority = async (params: {
       const created = await sql.begin(async (tx) => {
         if (!(await lockAccessMutationAuthority({ subject: params.context.accessSubject, principal: params.principal }, tx)))
           unwrap(fail(err.forbidden("Access denied")));
-        if (!(await lockMailbox(params.mailboxId, tx))) unwrap(fail(err.notFound("Mailbox")));
+        const mailbox = (await lockMailbox(params.mailboxId, tx)) ?? unwrap(fail(err.notFound("Mailbox")));
         unwrap(await authorizeAccessManagement(params.context, params.mailboxId, params.authority, tx));
         unwrap(assertGrantShape(params.principal, params.permission, scope));
-        if (await getPrincipalGrant(params.mailboxId, params.principal, tx)) unwrap(fail(err.conflict("Mailbox access already exists")));
-
-        const created = unwrap(await createAccess({ principal: params.principal, permission: params.permission }, tx));
-        await insertGrantLink(tx, params.mailboxId, created.id, scope);
+        const existing = await getPrincipalGrant(params.mailboxId, params.principal, tx);
+        if (existing && !existing.at_rest) unwrap(fail(err.conflict("Mailbox access already exists")));
+        const resourceAccess = mailboxResourceAccess(params.mailboxId);
+        if (existing) {
+          // The entry of an account with rights of its own counts again if its person manages the mailbox another way now.
+          unwrap(await renewAccess({ id: existing.id, permission: params.permission, resourceAccess }, tx));
+          if (existing.scope !== scope) await deleteGrantLinks(tx, params.mailboxId, existing.id);
+        }
+        const granted =
+          existing ??
+          unwrap(
+            await createAccess(
+              {
+                principal: params.principal,
+                permission: params.permission,
+                resourceAccess,
+                object: mailboxObject(mailbox.short_id),
+              },
+              tx,
+            ),
+          );
+        if (existing?.scope !== scope) await insertGrantLink(tx, params.mailboxId, granted.id, scope);
         await audit.record(
           {
             action: "mail.mailbox.access.grant",
@@ -735,10 +765,11 @@ const grantMailboxAccessWithAuthority = async (params: {
             target: { type: "mailbox", id: params.mailboxId },
             requestId: params.context.requestId,
             metadata: {
-              accessId: created.id,
+              accessId: granted.id,
               principal: params.principal,
               permission: params.permission,
               scope,
+              ...(existing ? { renewed: true } : {}),
               authority: params.authority,
             },
           },
@@ -746,9 +777,10 @@ const grantMailboxAccessWithAuthority = async (params: {
         );
 
         const [row] = await tx<DbAccess[]>`
-          SELECT id, user_id, group_id, service_account_id, authenticated_only, permission, created_at, ${scope}::text AS scope
-          FROM auth.access
-          WHERE id = ${created.id}::uuid
+          SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
+            ${accessAtRest()} AS at_rest, ${scope}::text AS scope
+          FROM auth.access a
+          WHERE a.id = ${granted.id}::uuid
         `;
         if (!row) throw new Error("Created access entry could not be loaded");
         return mapAccess(row);
@@ -798,20 +830,23 @@ const grantHasActiveAccount = () => sql`(
     UNION ALL
     SELECT 1 FROM granted_groups
     JOIN auth.service_account_groups membership ON membership.group_id = granted_groups.id
-    JOIN auth.service_accounts machine ON machine.id = membership.service_account_id
-    WHERE granted_groups.provider = 'local' AND machine.status = 'active' AND machine.kind IN ('standalone', 'agent')
+    JOIN auth.service_accounts sa ON sa.id = membership.service_account_id
+    WHERE granted_groups.provider = 'local' AND sa.status = 'active' AND ${organizationAccountSql()}
   )
 )`;
 
-type DbLockedAccess = DbAccess & { has_active_account: boolean };
+type DbLockedAccess = DbAccess & { basis_id: string | null; has_active_account: boolean } & (
+    | ServiceAccountFactsRow
+    | { [Column in keyof ServiceAccountFactsRow]: null }
+  );
 
 const lockAccessEntries = async (mailboxId: string, db: SqlClient): Promise<DbLockedAccess[]> =>
   db<DbLockedAccess[]>`
-    SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at, grants.scope,
-      account.kind AS service_account_kind, ${grantHasActiveAccount()} AS has_active_account
+    SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
+      a.basis_id, ${accessAtRest()} AS at_rest, grants.scope, ${serviceAccountFactsSql()}, ${grantHasActiveAccount()} AS has_active_account
     FROM (${accessRows(mailboxId)}) grants
     JOIN auth.access a ON a.id = grants.access_id
-    LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
+    LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
     ORDER BY a.id
     FOR UPDATE OF a
   `;
@@ -826,8 +861,17 @@ const managerCandidates = (entries: DbLockedAccess[]) =>
     .map((entry) => ({
       principal: principalFromRow(entry),
       permission: entry.permission,
-      serviceAccountKind: entry.service_account_kind,
+      ...(entry.account_access ? { serviceAccountFacts: serviceAccountFacts(entry) } : {}),
     }));
+
+/**
+ * For the audit entry: the grants of accounts with rights of their own that rest on this one. They count only while it
+ * manages the mailbox, and they end together with it.
+ */
+const dependentGrants = (entries: DbLockedAccess[], accessId: string) => {
+  const ids = entries.filter((entry) => entry.basis_id === accessId).map((entry) => entry.id);
+  return ids.length > 0 ? { dependentAccessIds: ids } : {};
+};
 
 const updateMailboxAccessWithAuthority = async (params: {
   context: MailRequestContext;
@@ -843,7 +887,7 @@ const updateMailboxAccessWithAuthority = async (params: {
       sql.begin(async (tx) => {
         if (!(await lockAccessMutationAuthority({ subject: params.context.accessSubject, accessId: params.accessId }, tx)))
           unwrap(fail(err.forbidden("Access denied")));
-        if (!(await lockMailbox(params.mailboxId, tx))) unwrap(fail(err.notFound("Mailbox")));
+        const mailbox = (await lockMailbox(params.mailboxId, tx)) ?? unwrap(fail(err.notFound("Mailbox")));
         unwrap(await authorizeAccessManagement(params.context, params.mailboxId, params.authority, tx));
         const entries = await lockAccessEntries(params.mailboxId, tx);
         const current = entries.find((entry) => entry.id === params.accessId);
@@ -852,7 +896,8 @@ const updateMailboxAccessWithAuthority = async (params: {
         unwrap(assertGrantShape(principalFromRow(current!), params.permission, scope));
         const after = entries.map((entry) => (entry === current ? { ...entry, permission: params.permission, scope } : entry));
         unwrap(ensureManagerRemains({ before: managerCandidates(entries), after: managerCandidates(after) }));
-        unwrap(await updateAccess({ id: params.accessId, permission: params.permission }, tx));
+        const object = mailboxObject(mailbox.short_id);
+        unwrap(await updateAccess({ id: params.accessId, permission: params.permission, object }, tx));
         if (scope !== current!.scope) {
           await deleteGrantLinks(tx, params.mailboxId, params.accessId);
           await insertGrantLink(tx, params.mailboxId, params.accessId, scope);
@@ -864,7 +909,13 @@ const updateMailboxAccessWithAuthority = async (params: {
             actor: auditActorFromRequest(params.context),
             target: { type: "mailbox", id: params.mailboxId },
             requestId: params.context.requestId,
-            metadata: { accessId: params.accessId, permission: params.permission, scope, authority: params.authority },
+            metadata: {
+              accessId: params.accessId,
+              permission: params.permission,
+              scope,
+              authority: params.authority,
+              ...dependentGrants(entries, params.accessId),
+            },
           },
           tx,
         );
@@ -876,9 +927,8 @@ const updateMailboxAccessWithAuthority = async (params: {
  * Use the same 50-recipient window as the platform's access-recipient query.
  */
 const pruneMailboxViews = async (mailboxId: string, db: SqlClient): Promise<void> => {
-  const grants = await db<{ access_id: string; scope: MailboxAccessScope }[]>`SELECT * FROM (${accessRows(mailboxId)}) grants`;
-  const userGrants = grants.map((grant) => grant.access_id);
-  const machineGrants = grants.filter((grant) => grant.scope === "mailbox").map((grant) => grant.access_id);
+  const grants = await db<{ access_id: string }[]>`SELECT grants.access_id FROM (${accessRows(mailboxId)}) grants`;
+  const accessIds = grants.map((grant) => grant.access_id);
   let after = "";
   while (true) {
     const rows = await db<{ user_id: string | null; service_account_id: string | null; key: string }[]>`
@@ -891,11 +941,12 @@ const pruneMailboxViews = async (mailboxId: string, db: SqlClient): Promise<void
     if (!rows.length) break;
     const permissions = await getEffectivePermissions(
       {
-        resources: rows.map((row) =>
-          row.user_id
-            ? { subject: { type: "user", userId: row.user_id }, accessIds: userGrants }
-            : { subject: { type: "service_account", serviceAccountId: row.service_account_id! }, accessIds: machineGrants },
-        ),
+        resources: rows.map((row) => ({
+          subject: row.user_id
+            ? { type: "user", userId: row.user_id }
+            : { type: "service_account", serviceAccountId: row.service_account_id! },
+          accessIds,
+        })),
       },
       db,
     );
@@ -938,7 +989,7 @@ const revokeMailboxAccessWithAuthority = async (params: {
             actor: auditActorFromRequest(params.context),
             target: { type: "mailbox", id: params.mailboxId },
             requestId: params.context.requestId,
-            metadata: { accessId: params.accessId, authority: params.authority },
+            metadata: { accessId: params.accessId, authority: params.authority, ...dependentGrants(entries, params.accessId) },
           },
           tx,
         );

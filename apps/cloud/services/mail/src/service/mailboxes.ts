@@ -17,7 +17,6 @@ import { mailDraftDocumentMessages } from "../lib/draft-document-protocol";
 import { withShortIdDb } from "../lib/short-id";
 import {
   admitMailbox,
-  getMailboxPermission,
   isCurrentActorActive,
   isCurrentPlatformAdmin,
   mailboxAccessPrincipalCondition,
@@ -26,14 +25,7 @@ import {
   requireMailboxAccess,
   requireMailboxLifecycleAdmin,
 } from "./access";
-import {
-  actorRefFromRequest,
-  auditActorFromRequest,
-  capByCredentialScopes,
-  isResourceBoundToMailbox,
-  type MailRequestContext,
-  userBackedActor,
-} from "./auth";
+import { actorRefFromRequest, auditActorFromRequest, capByCredentialScopes, type MailRequestContext, userBackedActor } from "./auth";
 import { sharedDraftsSupported } from "./draft-documents";
 import { setMailboxDraftEditMode } from "./draft-edit-mode";
 import { mailLive } from "./live";
@@ -285,13 +277,6 @@ export const listDeletedMailboxes = async (
   if (!(await isCurrentActorActive(context)) || capByCredentialScopes(context, "admin") !== "admin") {
     return ok({ items: [], nextCursor: null });
   }
-  if (context.actor.kind === "service_account" && context.actor.serviceAccount.kind === "resource_bound") {
-    const mailboxId = context.actor.serviceAccount.resourceId;
-    if (!mailboxId || !isResourceBoundToMailbox(context, mailboxId) || cursor.data) return ok({ items: [], nextCursor: null });
-    const mailbox = await getDeletedMailbox(context, mailboxId);
-    return mailbox.ok ? ok({ items: [{ ...mailbox.data, permission: "admin" }], nextCursor: null }) : ok({ items: [], nextCursor: null });
-  }
-
   if (await isCurrentPlatformAdmin(context)) {
     const rows = await sql<DbMailbox[]>`
       SELECT ${mailboxColumns()}
@@ -349,29 +334,6 @@ export const listMailboxes = async (
   if (page?.afterId && !z.uuid().safeParse(page.afterId).success) return fail(err.badInput("Invalid cursor"));
   const normalizedExactName = exactName?.trim() || null;
   const normalizedSearch = search?.trim() || null;
-  if (context.actor.kind === "service_account" && context.actor.serviceAccount.kind === "resource_bound") {
-    const mailboxId = context.actor.serviceAccount.resourceId;
-    if (!mailboxId || !isResourceBoundToMailbox(context, mailboxId)) return ok([]);
-    if (page?.afterId && mailboxId <= page.afterId) return ok([]);
-    const mailbox = await getMailbox(context, mailboxId);
-    if (!mailbox.ok) return mailbox.error.code === "FORBIDDEN" || mailbox.error.code === "NOT_FOUND" ? ok([]) : mailbox;
-    if (scope && mailbox.data.accessScope !== scope) return ok([]);
-    const receivingAddress = await getMailboxReceivingAddress(mailboxId);
-    if (normalizedExactName && mailbox.data.name !== normalizedExactName) return ok([]);
-    if (
-      normalizedSearch &&
-      !`${mailbox.data.name} ${mailbox.data.description ?? ""} ${receivingAddress ?? ""}`
-        .toLowerCase()
-        .includes(normalizedSearch.toLowerCase())
-    ) {
-      return ok([]);
-    }
-    const permission = await getMailboxPermission(context, mailboxId);
-    const permissionRank = { none: 0, read: 1, write: 2, admin: 3 } as const;
-    return permissionRank[permission] < permissionRank[minimumPermission]
-      ? ok([])
-      : ok([{ ...mailbox.data, permission, receivingAddress }]);
-  }
 
   const minimumPermissionRank = { read: 1, write: 2, admin: 3 }[minimumPermission];
   if (capByCredentialScopes(context, minimumPermission) !== minimumPermission) return ok([]);
@@ -422,20 +384,12 @@ export const writableMailboxForNewMail = async (
 ): Promise<Result<{ id: string } | null>> => {
   if (!(await isCurrentActorActive(context)) || capByCredentialScopes(context, "write") !== "write") return ok(null);
   if (preferredMailboxId && !z.uuid().safeParse(preferredMailboxId).success) return fail(err.badInput("Invalid mailbox ID"));
-  const boundMailboxId =
-    context.actor.kind === "service_account" && context.actor.serviceAccount.kind === "resource_bound"
-      ? context.actor.serviceAccount.resourceId
-      : null;
-  if (context.actor.kind === "service_account" && context.actor.serviceAccount.kind === "resource_bound") {
-    if (!boundMailboxId || !isResourceBoundToMailbox(context, boundMailboxId)) return ok(null);
-  }
   const [mailbox] = await sql<{ id: string }[]>`
     WITH ranked AS (${readableMailboxGrants(context)})
     SELECT m.id
     FROM mail.mailboxes m
     JOIN ranked ON ranked.mailbox_id = m.id AND ranked.scope = 'mailbox' AND ranked.permission_rank >= 2
     WHERE m.deleted_at IS NULL
-      AND (${boundMailboxId}::uuid IS NULL OR m.id = ${boundMailboxId}::uuid)
     ORDER BY (m.id = ${preferredMailboxId}::uuid) DESC, m.updated_at DESC, m.id DESC
     LIMIT 1
   `;
