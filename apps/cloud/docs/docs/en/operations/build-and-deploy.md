@@ -313,9 +313,9 @@ A browser that opens a page for the first time does not wait for the complete
 stylesheets. The server takes the finished page, picks the rules of
 `tabler-icons.css`, the application's `app.css`, and `global.css` that can match
 something in it, and sends them inside the page. The person can read the page
-and use its links and forms at once. The complete stylesheets load together with
-the scripts. Once all of them are there, they replace the small styles in one
-step, and only then the scripts start.
+and use its links and forms at once. After that the browser loads the complete
+stylesheets, and then the scripts. Once all stylesheets are there, they replace
+the small styles in one step, and only then the scripts start.
 
 An application needs no code for this. Its production build writes
 `dist/first-styles.json`, which names the classes that each rule of its

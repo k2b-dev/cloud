@@ -80,6 +80,16 @@ const later = async (minutes: number) => {
   setSystemTime(new Date(now.getTime() + minutes * 60_001));
 };
 
+/** What the page looks like once it has its small styles. Core's answer is read after the page that asked, so this looks again. */
+const visitOnceSmall = async (headers?: Record<string, string>) => {
+  let page = await visit("/plain", headers);
+  for (let tries = 0; !page.small && tries < 400; tries++) {
+    await Bun.sleep(10);
+    page = await visit("/plain", headers);
+  }
+  return page;
+};
+
 // One test, because an app keeps what Core told it: each step starts where the one before it ended.
 test("a page waits for its complete styles until the app knows every rule of them", async () => {
   // A Core from before this existed. It is asked once a minute, not for every page.
@@ -107,7 +117,7 @@ test("a page waits for its complete styles until the app knows every rule of the
   const file = join(root, "first-styles.json");
   writeFileSync(file, JSON.stringify({ release: "1", sheets: Object.fromEntries([sheetOf("visit-probe/app.css")]) }));
   await loadOwnFirstStyles(file);
-  expect(await visit()).toEqual(small);
+  expect(await visitOnceSmall()).toEqual(small);
 
   // A class that the server cannot read, and a page with a sheet that no catalog describes.
   expect(await visit("/unreadable")).toEqual(complete);
@@ -121,8 +131,6 @@ test("a page waits for its complete styles until the app knows every rule of the
   // After an update of Core, its new catalog is asked for.
   release.mockReturnValue("sha-next");
   catalog = sharedCatalog("sha-next");
-  await visit();
-  await later(2);
-  expect(await visit("/plain", { Cookie: `cloud.styles=${RELEASE}` })).toEqual(small);
+  expect(await visitOnceSmall({ Cookie: `cloud.styles=${RELEASE}` })).toEqual(small);
   release.mockReturnValue(RELEASE);
 });

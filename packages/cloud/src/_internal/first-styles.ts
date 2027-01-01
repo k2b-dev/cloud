@@ -5,8 +5,8 @@ import { stylesheetLinks } from "./page-stylesheets";
 /**
  * The first visit of a browser does not wait for the complete stylesheets (#7409). The server takes the finished page,
  * collects the rules of the icons, the app's own sheet and Core's shared sheet that can match anything in it, and sends
- * them inside the page. The complete sheets arrive beside the scripts and replace them in one step, before a script
- * draws anything new.
+ * them inside the page. After that the browser loads the complete sheets, which replace them in one step, before
+ * a script draws anything new.
  *
  * A rule is left out only when the page holds none of the classes that it needs. Which classes a rule needs is read from
  * the finished sheets when they are built (`scripts/first-styles.ts`), so nobody keeps a list. Everything else stays:
@@ -206,11 +206,11 @@ const unpack = (packed: string, size: number, complete: string, unzip: typeof in
 };
 
 /**
- * Loads the complete sheets and the scripts side by side. Once every sheet has arrived, their links go before the small
- * styles, where they change nothing, whatever the order in which the browser reads them: the small styles hold every rule
- * that matches this page, and they still come last. When the last sheet counts, the small styles go, and only then the
- * scripts start. A sheet that fails is asked for again, for as long as it takes: until then the page stays as it is,
- * readable, with working links and forms.
+ * Loads the complete sheets and then the scripts. Once every sheet has arrived, their links go before the small styles.
+ * There they change nothing, whatever the order in which the browser reads them: the small styles hold every rule that
+ * matches this page, and they still come last. When the last sheet counts, the small styles go, and only then the scripts
+ * start. A sheet that fails is asked for again, for as long as it takes: until then the page stays as it is, readable,
+ * with working links and forms.
  */
 const complete = (addresses: string[], cookie: string) => {
   const small = document.querySelector("style[data-cloud-first-styles]");
@@ -238,11 +238,15 @@ const complete = (addresses: string[], cookie: string) => {
       document.head.append(preload);
     });
   const apply = (href: string, place: Comment) =>
-    new Promise<void>((resolve) => {
+    new Promise<CSSStyleSheet>((resolve) => {
       let wait = 1000;
       const ask = () => {
         const sheet = link("stylesheet", href);
-        sheet.onload = () => resolve();
+        sheet.onload = () => {
+          // It counts only together with the others, so the browser works through the page once and not for each sheet.
+          sheet.sheet!.disabled = true;
+          resolve(sheet.sheet!);
+        };
         sheet.onerror = () => {
           const again = () => {
             clearTimeout(timer);
@@ -260,9 +264,9 @@ const complete = (addresses: string[], cookie: string) => {
     });
   // A browser makes its font faces anew when a sheet with faces comes or goes, and for a moment the page would have no
   // icons, or its text another font. Faces that a script added stay, so the files that are here already stand in.
-  const keepFonts = () => {
+  const keepFonts = async () => {
     const here = new Set(performance.getEntriesByType("resource").map(({ name }) => name));
-    const faces: Promise<unknown>[] = [];
+    const faces: Promise<FontFace | undefined>[] = [];
     for (const sheet of document.styleSheets) {
       let rules: CSSRuleList;
       try {
@@ -283,29 +287,30 @@ const complete = (addresses: string[], cookie: string) => {
           stretch: value("font-stretch"),
           unicodeRange: value("unicode-range", "U+0-10FFFF"),
         });
-        faces.push(
-          face.load().then(
-            () => document.fonts.add(face),
-            () => undefined,
-          ),
-        );
+        faces.push(face.load().catch(() => undefined));
       }
     }
-    return Promise.all(faces);
+    for (const face of await Promise.all(faces)) if (face) document.fonts.add(face);
+  };
+  const loadScripts = () => {
+    const files = new Set(starter.dataset.ssrPreload?.split(" "));
+    for (const island of document.querySelectorAll<HTMLElement>("solid-island,solid-client")) files.add(`${island.dataset.id}.js`);
+    for (const file of files) document.head.append(link("modulepreload", `${starter.dataset.ssrAssets}/${file}`));
   };
   void (async () => {
     const preloads = await Promise.all(addresses.map(arrive));
+    // Side by side, the many scripts would take the line from the sheets. One after the other, the browser can work
+    // through the sheets while the scripts arrive, and the page reacts sooner.
+    loadScripts();
     await keepFonts();
     const places = addresses.map(() => document.createComment(""));
     small.before(...places);
-    await Promise.all(addresses.map((href, index) => apply(href, places[index]!)));
+    const sheets = await Promise.all(addresses.map((href, index) => apply(href, places[index]!)));
+    for (const sheet of sheets) sheet.disabled = false;
     for (const node of [...places, ...preloads, small]) node.remove();
     document.cookie = cookie + (location.protocol === "https:" ? "; Secure" : "");
     start();
   })();
-  const files = new Set(starter.dataset.ssrPreload?.split(" "));
-  for (const island of document.querySelectorAll<HTMLElement>("solid-island,solid-client")) files.add(`${island.dataset.id}.js`);
-  for (const file of files) document.head.append(link("modulepreload", `${starter.dataset.ssrAssets}/${file}`));
 };
 
 const LOADER = '<script type="module" data-ssr-assets=';
