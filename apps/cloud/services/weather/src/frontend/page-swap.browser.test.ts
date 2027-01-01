@@ -43,6 +43,7 @@ beforeAll(async () => {
         const user = c.get("user");
         if (!user) throw new Error("Missing test user");
         c.set("actor", { kind: "user", user });
+        c.set("accessSubject", { type: "user", userId: user.id });
         c.set("credentialKind", "session");
         await next();
       })

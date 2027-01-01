@@ -100,6 +100,8 @@ let pageAddress = "/app/accounts/users";
 const server = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
 server.use("*", async (c, next) => {
   c.set("actor", { kind: "user", user: admin });
+  c.set("accessSubject", { type: "user", userId: admin.id });
+  c.set("credentialKind", "session");
   c.set("user", admin);
   c.set("runtime", { apps });
   await next();

@@ -8,7 +8,7 @@ import type {} from "../../test/v2-table-deeds.client";
 import { describeV2Page, measureV2Layout } from "./testing";
 
 // The deeds of a table's rows (`Table menu`, test/v2-table-deeds.client.tsx), as Files' rows have them: a "…" at the
-// row's end always shows in a column of its own, a right-click, a long press and Shift+F10 open
+// row's end always shows and fills its cell in a column of its own, a right-click, a long press and Shift+F10 open
 // the same menu, the row keeps the pointer's tint while it is open, and an entry's key (F2, Delete) runs it on the
 // row's focus once at a time, while the page's own key (U), the table's moves, a field, a control and a dialog in a
 // cell keep theirs. All rows share one menu. `TABLE_DEEDS_SHOTS=<dir>` keeps pictures.
@@ -90,7 +90,7 @@ const noMenu = async (page: Page) => {
   expect(await menu(page).count()).toBe(0);
 };
 
-test("1440: a row's '…' always shows in its own column, its menu keeps the row tinted, and an entry runs instead of the row's link", async () => {
+test("1440: a row's '…' always shows and fills its own cell, its menu keeps the row tinted, and an entry runs instead of the row's link", async () => {
   await withPage(async (page) => {
     const before = await cells(page);
     expect(await opacity(page, "Angebot")).toBe("1");
@@ -106,11 +106,12 @@ test("1440: a row's '…' always shows in its own column, its menu keeps the row
     const link = row(page, "Angebot").locator(".k2-row-open");
     expect(await link.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
     expect(await link.getAttribute("aria-description")).toBe("Aktionen: lange drücken oder Umschalt+F10");
-    // the button sits at the row's end, in the middle of the row, within the table's edge
+    await settled(page);
+    // the button fills its cell: from the line before it to the row's end, and as high as the row above its line
     const [button, line] = await Promise.all([dots(page, "Angebot").boundingBox(), row(page, "Angebot").boundingBox()]);
     if (!button || !line) throw new Error("no row");
-    expect(Math.round(line.x + line.width - (button.x + button.width))).toBeGreaterThanOrEqual(6);
-    expect(Math.abs(button.y + button.height / 2 - (line.y + line.height / 2))).toBeLessThanOrEqual(1);
+    expect([button.width, line.x + line.width - (button.x + button.width)]).toEqual([43, 0]);
+    expect([button.y, button.height]).toEqual([line.y, line.height - 1]);
     // the row under the pointer is tinted, its neighbour is not
     expect(await tint(row(page, "Angebot"))).not.toBe(clear);
     expect(await tint(row(page, "Aufmaß"))).toBe(clear);

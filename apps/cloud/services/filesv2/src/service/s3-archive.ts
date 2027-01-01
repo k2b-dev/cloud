@@ -7,7 +7,7 @@ import { readBoundedBody } from "../bounded-body";
 import { type ArchiveDownload, BATCH_LIMIT } from "../contracts";
 import type { Binding } from "../data/bases";
 import { FilesError } from "./errors";
-import { currentLinkActor, storageBaseId } from "./machine-access";
+import { actingPerson, currentLinkActor, forKeyHolder, forVisitor, storageBaseId } from "./machine-access";
 import { joinPath, userPath } from "./paths";
 import { checkedPath, S3_ROOT } from "./s3-root";
 
@@ -64,7 +64,7 @@ export async function s3ArchiveLease(
   paths: string[],
   shareId?: string,
 ): Promise<ArchiveDownload> {
-  const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
+  const user = actingPerson(actor);
   if (!user || binding.root !== S3_ROOT || binding.lifecycle !== "active") throw new FilesError("forbidden", 403);
   if (!paths.length || paths.length > BATCH_LIMIT) throw new FilesError("invalid_selection");
   const keys = paths.map((path) => `${nameKey(path)}/`).sort();
@@ -221,6 +221,15 @@ export async function s3ArchiveTransfer(
   authorize: (actor: RequestActor, claims: Claims) => Promise<void>,
 ) {
   const claims = await openArchive(request);
+  const send = () => sendArchive(request, claims, userById, authorize);
+  return claims.shareId ? forVisitor(send) : claims.delegated ? forKeyHolder(send) : send();
+}
+async function sendArchive(
+  request: Request,
+  claims: Claims,
+  userById: Parameters<typeof s3ArchiveTransfer>[1],
+  authorize: Parameters<typeof s3ArchiveTransfer>[2],
+) {
   if (active >= CAPACITY) throw new FilesError("unavailable", 503);
   active++;
   try {
@@ -230,7 +239,7 @@ export async function s3ArchiveTransfer(
     if (claims.delegated) {
       const { id, ...credential } = claims.delegated;
       const serviceAccount = await serviceAccounts.get({ id });
-      if (serviceAccount?.kind !== "user_delegated") throw new FilesError("forbidden", 403);
+      if (!serviceAccount) throw new FilesError("forbidden", 403);
       actor = await currentLinkActor({ kind: "service_account", serviceAccount, delegatedUser: user, ...credential });
     }
     request.signal.throwIfAborted();
