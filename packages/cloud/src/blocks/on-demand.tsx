@@ -60,20 +60,25 @@ export function onDemandView<Module>(load: () => Promise<Module>, takeOver?: typ
     });
     return loading;
   };
+  /** Says that a part whose failure raised the notice is there now. */
+  let arrived: (() => void) | undefined;
   /** Loads the code ahead of its use. Nobody waits for it yet, so a failure stays silent: the part loads it again. */
   const preload = async (): Promise<void> => {
     if (module()) return;
     const loaded = await start().catch(() => undefined);
-    if (loaded) setModule(() => loaded);
+    if (!loaded) return;
+    arrived?.();
+    setModule(() => loaded);
   };
-  let dismissNotice: (() => void) | undefined;
   /** Loads the code for a part on the page, which says when that fails. */
   const need = async () => {
     if (module()) return;
-    const loaded = await importOnDemand(start, (dismiss) => {
-      dismissNotice = dismiss;
+    const loaded = await importOnDemand(start, (next) => {
+      // A part that fails again counts once: the notice now stands for its newest failure.
+      arrived?.();
+      arrived = next;
     });
-    if (loaded) dismissNotice?.();
+    if (loaded) arrived?.();
     setModule(() => loaded ?? null);
   };
 

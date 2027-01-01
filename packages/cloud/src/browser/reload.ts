@@ -90,6 +90,8 @@ const reloadMessages = i18n.define({
 
 /** One notice at a time: every failed load in the tab has the same remedy. */
 let codeUnavailable: ToastHandle | undefined;
+/** The parts the notice stands for that can still arrive. */
+const missing = new Set<symbol>();
 
 /**
  * Loads code that one action needs when the action runs, for example
@@ -99,10 +101,11 @@ let codeUnavailable: ToastHandle | undefined;
  * Resolves `undefined` when the code cannot load. A release replaces the
  * page's code files, so a page that was open before it cannot load code it
  * has not loaded yet; a dropped connection fails the same way. The helper
- * then offers a reload. If a failed action can also recover in place,
- * `onNotice` receives a way to dismiss just this notice when those controls appear.
+ * then offers a reload. If what failed can still arrive in place, `onNotice`
+ * receives a function to call when it is there. The notice goes once every part
+ * it stands for has arrived. A later failure without `onNotice` keeps its notice.
  */
-export const importOnDemand = async <T>(load: () => Promise<T>, onNotice?: (dismiss: () => void) => void): Promise<T | undefined> => {
+export const importOnDemand = async <T>(load: () => Promise<T>, onNotice?: (arrived: () => void) => void): Promise<T | undefined> => {
   try {
     return await load();
   } catch (error) {
@@ -113,7 +116,14 @@ export const importOnDemand = async <T>(load: () => Promise<T>, onNotice?: (dism
       duration: 0,
       action: { label: t.reload, onClick: () => window.location.reload() },
     });
-    onNotice?.(codeUnavailable.dismiss);
+    if (!onNotice) missing.clear();
+    else {
+      const part = Symbol();
+      missing.add(part);
+      onNotice(() => {
+        if (missing.delete(part) && !missing.size) codeUnavailable?.dismiss();
+      });
+    }
     return undefined;
   }
 };

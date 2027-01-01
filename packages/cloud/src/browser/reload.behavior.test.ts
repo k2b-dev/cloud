@@ -214,6 +214,23 @@ else {
     }
   });
 
+  test("an earlier part that arrives leaves the notice of an action that failed after it", async () => {
+    const { ui, reload } = modules!;
+    const dom = createDomTestHarness();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const arrived: Array<() => void> = [];
+      await reload.importOnDemand(missingChunk, (done) => arrived.push(done));
+      await reload.importOnDemand(missingChunk);
+      arrived[0]!();
+      expect(dom.document.querySelectorAll(OPEN_TOAST)).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+      ui.toast.dismissAll();
+      dom.cleanup();
+    }
+  });
+
   test("code that cannot load ends the action and offers one reload in the page's language", async () => {
     const { ui, reload } = modules!;
     const dom = createDomTestHarness();
