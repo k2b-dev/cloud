@@ -9,6 +9,7 @@ import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-addr
 import { aiRoutes } from "../../../../../scripts/fixtures/code-platform";
 import { asCore } from "../../../../../scripts/fixtures/platform";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import "../../../../../scripts/fixtures/authorization-preload";
 import "../../../../../packages/ui/test/solid-ssr-preload";
 import assistantApi from "./api";
@@ -70,7 +71,7 @@ suiteFor(
   const share = async (projectId: string, account: ServiceAccount) => {
     const [entry] = await sql<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
       VALUES (${account.id}::uuid, 'admin') RETURNING id`;
-    await sql`INSERT INTO ai.project_access (project_id, access_id, short_id) VALUES (${projectId}::uuid, ${entry!.id}::uuid, ${crypto.randomUUID().slice(0, 6)})`;
+    await sql`INSERT INTO ai.project_access (project_id, access_id, short_id) VALUES (${projectId}::uuid, ${entry!.id}::uuid, ${testShortId()})`;
   };
   /** An account of a person with rights of its own never manages, and its access rests on that of the person. */
   const shareWithOwn = async (projectId: string, account: ServiceAccount) => {
@@ -82,7 +83,7 @@ suiteFor(
         resourceAccess: { own: rows.map((row) => row.id), inherited: null },
       }),
     );
-    await sql`INSERT INTO ai.project_access (project_id, access_id, short_id) VALUES (${projectId}::uuid, ${id}::uuid, ${crypto.randomUUID().slice(0, 6)})`;
+    await sql`INSERT INTO ai.project_access (project_id, access_id, short_id) VALUES (${projectId}::uuid, ${id}::uuid, ${testShortId()})`;
   };
 
   beforeAll(async () => {
@@ -255,7 +256,7 @@ suiteFor(
     test("neither the ID of the chat nor access to its Project opens it for somebody else", async () => {
       const [entry] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)
         VALUES (${ben.id}::uuid, 'admin') RETURNING id`;
-      await sql`INSERT INTO ai.project_access (project_id, access_id, short_id) VALUES (${chat.projectId}::uuid, ${entry!.id}::uuid, ${crypto.randomUUID().slice(0, 6)})`;
+      await sql`INSERT INTO ai.project_access (project_id, access_id, short_id) VALUES (${chat.projectId}::uuid, ${entry!.id}::uuid, ${testShortId()})`;
       for (const [app, method, path] of chatPaths()) {
         const response = await ben.browser(app, path, method);
         expect(response.status).toBe(404);
