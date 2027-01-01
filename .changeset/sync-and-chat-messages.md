@@ -1,4 +1,5 @@
 ---
+"@k2b/cloud": patch
 "@k2b/cloud-product": patch
 ---
 

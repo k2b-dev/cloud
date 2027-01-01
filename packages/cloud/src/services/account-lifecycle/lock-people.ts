@@ -1,7 +1,7 @@
 import type { SQL, TransactionSQL } from "bun";
 import { sql } from "../../runtime/clients";
 import type { PgError } from "../postgres";
-import { lockPersonBeforeEnd } from "./delete-person";
+import { lockChatsAndPerson } from "./delete-person";
 
 /**
  * After a second of waiting, Postgres looks for transactions that wait for each other, and ends one of them. So nobody may
@@ -28,7 +28,7 @@ const lockForNewUsername = async (tx: SQL, userId: string): Promise<void> => {
 
 const lockAll = async (tx: TransactionSQL, { leaving, renamed }: PeopleToLock, busy: string | undefined): Promise<void> => {
   const people = [
-    ...leaving.map((userId) => ({ userId, lock: lockPersonBeforeEnd })),
+    ...leaving.map((userId) => ({ userId, lock: lockChatsAndPerson })),
     ...renamed.map((userId) => ({ userId, lock: lockForNewUsername })),
   ].sort((one, other) => Number(other.userId === busy) - Number(one.userId === busy));
   const [first, ...others] = people;

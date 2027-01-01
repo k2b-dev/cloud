@@ -15,6 +15,7 @@ import type { RequestAuthority } from "../../server/middleware/auth";
 import { freeipa } from "../../server/services";
 import { accountLifecycle } from "../account-lifecycle";
 import { setAccountAdmin } from "../accounts/admins";
+import { remove as removeLocal } from "../providers/local/users";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
 import { syncFromIpa, syncUser } from "./sync";
@@ -217,11 +218,11 @@ suiteFor(
   const pidOf = async (tx: SQL) => (await tx<{ pid: number }[]>`SELECT pg_backend_pid()::int AS pid`)[0]!.pid;
 
   /** The writer has the chat. Then the sync comes until it waits for the writer, and now the writer needs the person. */
-  const writerFirst = async (what: string, writer: Writer) => {
+  const writerFirst = async (what: string, writer: Writer, run = sync) => {
     let synced: Promise<string> | undefined;
     const written = await write(what, writer, {
       between: async (tx) => {
-        synced = sync();
+        synced = run();
         const pid = await pidOf(tx);
         await until("the sync waits for the writer", () => waitsFor(pid));
       },
@@ -335,6 +336,23 @@ suiteFor(
     }
     expect([await uidOf(anna), await uidOf(ben)]).toEqual(["anna-new-again", "ben-new-again"]);
   });
+
+  test.each(Object.keys(writes))(
+    "somebody with a local account writes %s in their own chat while an administrator removes them",
+    async (what) => {
+      const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, given_name, sn, display_name, mail)
+      VALUES ('local-anna', 'local', 'user', 'Example', 'Person', 'local-anna', 'local-anna@example.test') RETURNING id`;
+      const anna = { id: row!.id, uid: "local-anna", entry: "", authority: await inBrowser(row!.id) };
+      const writer = { person: anna, ...(await chatOf(anna, [])) };
+      // The removal has the account when it comes to the chat, and the writer still needs the account.
+      const remove = async () => {
+        const removed = await removeLocal({ id: anna.id, actor: { userId: anna.id, uid: anna.uid } });
+        return removed.ok ? "ok" : removed.error;
+      };
+      expect(await writerFirst(what, writer, remove)).toEqual({ written: "stored", synced: "ok" });
+      expect(await exists(anna)).toBe(false);
+    },
+  );
 
   test("somebody who still stands in the directory is removed while the sync removes the one who started their chat", async () => {
     // The sync read the directory before this account expired.
