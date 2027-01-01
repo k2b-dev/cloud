@@ -678,6 +678,23 @@ describe("account pages on v2", () => {
       }
   }, 120_000);
 
+  test("the content of every page starts at the same height, with or without a button in the head", async () => {
+    for (const view of [desktop, phone]) {
+      const tops: string[] = [];
+      for (const screen of screens) {
+        const tab = await open(view, screen.path, "de", screen.query);
+        try {
+          await settled(tab);
+          const top = await tab.locator('.k2-ws-main [data-k2-part="Pane"]').first().boundingBox();
+          tops.push(`${screen.name} ${Math.round(top!.y)}`);
+        } finally {
+          await tab.close();
+        }
+      }
+      expect(tops).toEqual(tops.map((entry) => entry.replace(/\d+$/, tops[0]!.split(" ")[1]!)));
+    }
+  }, 120_000);
+
   test("the profile keeps the picture with its change, and the name as it is shown", async () => {
     const html = await content("/me", "en");
     expect(html).toContain("Change avatar");
