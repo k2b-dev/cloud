@@ -697,6 +697,8 @@ export const useVirtualRows = (options: {
   let held: { key: unknown; start: number }[] = [];
   /** The offset the rows are held at, which the scroller may have lost since (`standing`). */
   let heldAt: number | undefined;
+  /** The list's length then: a next page that comes right after the cut makes the list longer before it is looked at. */
+  let heldSize = 0;
   // The scroller's offset right before rows change, read while the page still shows the old rows: a layout in the
   // middle of the change can shorten the list for a moment (an open row's details that move from far above to a row at
   // the end), and the browser then pulls the offset back. A scroll before the change, also one a script made in the
@@ -716,7 +718,7 @@ export const useVirtualRows = (options: {
       const offset = scroller.scrollTop;
       if (offset >= heldAt) return false;
       const drawn = snapshot().reduce((sum, item) => sum + item.size, 0);
-      if (origin + core.size() - heldAt - scroller.clientHeight > drawn) return false;
+      if (origin + heldSize - heldAt - scroller.clientHeight > drawn) return false;
       return Math.abs(scroller.scrollHeight - scroller.clientHeight - offset) <= 1;
     });
   /** Where the list stands: the scroller's offset, or the one the rows are held at while the end has cut it off. */
@@ -759,6 +761,7 @@ export const useVirtualRows = (options: {
       if (next < at.length) held.push({ key: options.key(next), start: at[index]! });
       if (previous >= 0) held.push({ key: options.key(previous), start: at[previous]! });
       heldAt = offset;
+      heldSize = core?.size() ?? 0;
     });
   /**
    * After rows came or went: the offset that leaves the held row where it was, by how far it moved in the list (so a

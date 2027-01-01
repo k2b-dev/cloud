@@ -672,3 +672,38 @@ test.skipIf(browserName === "webkit")(
     ),
   90000,
 );
+
+// The next page can come in any frame around "Back", also right after the browser has pulled the offset up and before the
+// list has measured its rows. The steps run in the page, so each one is a counted number of frames after the other.
+for (const late of [1, 2])
+  test(`back from a receipt, the list stands where it stood when the next page comes ${late} frames later`, () =>
+    example(
+      "sticky",
+      1440,
+      async (page) => {
+        // the closed group leaves so few rows that the list stands at its end
+        await goTo(page, { start: 350 });
+        await button(page, "Today").press("Space");
+        await settled(page);
+        const link = receipt(page, "IN-2026-1832");
+        await link.focus();
+        await settled(page);
+        const before = (await seen(page)).rows["IN-2026-1832"];
+        expect((await seen(page)).end).toBeLessThanOrEqual(1);
+        await link.evaluate(async (link: HTMLElement, late) => {
+          const frames = async (count: number) => {
+            for (let frame = 0; frame < count; frame++) await new Promise((next) => requestAnimationFrame(next));
+          };
+          link.click();
+          await frames(2);
+          history.back();
+          await frames(late);
+          window.__releasePages();
+        }, late);
+        await receipt(page, "IN-2026-1822").waitFor();
+        await page.getByRole("region", { name: "IN-2026-1832", exact: true }).waitFor({ state: "hidden" });
+        await settled(page);
+        expect((await seen(page)).rows["IN-2026-1832"]).toBe(before);
+      },
+      "held",
+    ));
