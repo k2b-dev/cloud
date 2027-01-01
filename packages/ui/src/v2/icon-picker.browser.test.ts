@@ -198,7 +198,8 @@ for (const view of ["suggestions", "all icons"] as const)
       chunk.works();
       await again.focus();
       await page.keyboard.press("Enter");
-      if (view === "all icons") await cell(page, "12 hours").waitFor();
+      // all icons begin at the chosen one
+      if (view === "all icons") await everything(page).getByRole("gridcell", { name: "Book", exact: true, selected: true }).waitFor();
       else await page.getByText("More icons (6)").waitFor();
       expect(await panel(page).evaluate((element) => element.contains(document.activeElement))).toBe(true);
       expect(await page.getByText("The other icons could not be loaded.").count()).toBe(0);
