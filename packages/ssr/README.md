@@ -25,17 +25,21 @@ are never evaluated, so pages work under a Content Security Policy without
 that strips them (for example mod_pagespeed `remove_comments`) leaves every
 island without props: it shows its error fallback, and the browser console
 reports `[@k2b/ssr] Island props comment missing (<!--ssr-props:…-->): does a
-proxy or optimizer strip HTML comments from the page?`. Two consequences of
+proxy or optimizer strip HTML comments from the page?`. Three consequences of
 re-rendering follow:
 
-- state that exists only in the server HTML inside an island, such as a scroll
-  position, is replaced on mount. Focus and typed text are kept: an element
+- state that exists only in the server HTML inside an island is replaced on
+  mount, such as the scroll position of an area without
+  `data-scroll-preserve`. Focus and typed text are kept: an element
   focused before the island mounted passes its focus to the element at the
   same place in the new markup, which hears the focus like any other, and typed
   text moves to the same field (see below). Nothing scrolls for it: the page
   and every scroll area around that element stay where the person scrolled
   them, inside the island and around it. Only if one of them cannot, the
   element is scrolled into view, unless it did not take the focus;
+- the page, the scroll areas around an island and the areas with
+  `data-scroll-preserve` inside it stay where the person scrolled them, also
+  when nothing has the focus;
 - server and client must render the same markup from the same props, or the
   page shifts when the island mounts.
 

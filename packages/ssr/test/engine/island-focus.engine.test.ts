@@ -59,10 +59,10 @@ beforeAll(async () => {
       if (asked.get("where") === "later") {
         const [asks, setAsks] = createSignal(true);
         onMount(() => setAsks(false));
-        return <div class="area" style="height:300px;overflow:auto"><p style="white-space:pre">{lines}</p><Show when={!asks()}><section><button class="target">Press</button><input class="target" name="target" value="" /></section></Show><p style="white-space:pre">{lines}</p></div>;
+        return <div class="area" style="height:300px;overflow:auto"><p style="white-space:pre">{lines}</p><div style="height:40px"><Show when={!asks()}><section><button class="target">Press</button><input class="target" name="target" value="" /></section></Show></div><p style="white-space:pre">{lines}</p></div>;
       }
       const content = () => [<p style="white-space:pre">{lines}</p>, cells, <button class="target">Press</button>, <input class="target" name="target" value="" />, <p style="white-space:pre">{lines}</p>];
-      return asked.get("where") === "inside" ? <div class="area" style="height:300px;overflow:auto">{content()}</div> : <section>{content()}</section>;
+      return asked.get("where") === "inside" ? <div class="area" data-scroll-preserve="lines" style="height:300px;overflow:auto">{content()}</div> : <section>{content()}</section>;
     }`,
   );
   placesId = islandIdFromFile(places, root);
@@ -86,9 +86,9 @@ beforeAll(async () => {
         const where = url.searchParams.get("where");
         const drawn =
           where === "inside"
-            ? `${area}${content}</div>`
+            ? `${area.replace("<div", '<div data-scroll-preserve="lines"')}${content}</div>`
             : where === "later"
-              ? `${area}${lines}<section>${targets}</section>${lines}</div>`
+              ? `${area}${lines}<div style="height:40px"><section>${targets}</section></div>${lines}</div>`
               : `<section>${content}</section>`;
         const wrapper = (props: object, markup: string) =>
           `<solid-island data-id="${placesId}"><!--ssr-props:${JSON.stringify(toJSON(props))}-->${markup}</solid-island>`;
@@ -330,6 +330,37 @@ test.each(["two", "outside"])("no scroll place is lost when an island without th
       expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
       expect(after).toMatchObject({ focused: true, visible: true });
     }
+});
+
+test.each([
+  ["the page", "where=page&two", "2"],
+  ["an area with a scroll key", "where=inside", "1"],
+])("%s stays where it was scrolled when nobody has the focus and an island draws", async (_, query, islands) => {
+  for (const width of [1440, 390])
+    for (const reads of ["nothing", "scrollY", "innerWidth"])
+      for (const by of [700, 3500]) {
+        const page = await browser.newPage({ viewport: { width, height: 800 } });
+        try {
+          await page.goto(`${origin}/places?${query}&draws=the same&reads=${reads}`);
+          await page.waitForFunction(() => typeof (window as unknown as { mountIsland?: unknown }).mountIsland === "function");
+          const top = () => page.evaluate(() => Math.round((document.querySelector(".area") ?? document.scrollingElement!).scrollTop));
+          await page.mouse.move(100, 100);
+          await page.mouse.wheel(0, by);
+          await page.waitForFunction(
+            (by) => Math.abs((document.querySelector(".area") ?? document.scrollingElement!).scrollTop - by) < 2,
+            by,
+          );
+          await scrolledToFocus(page);
+          const before = await top();
+          await page.evaluate(() => (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland());
+          await page.waitForFunction((islands) => document.documentElement.dataset.mounted === islands, islands);
+          await scrolledToFocus(page);
+          const found = `${width}px, reads ${reads}, scrolled by ${by}`;
+          expect({ found, moved: Math.abs((await top()) - before) > 1 }).toEqual({ found, moved: false });
+        } finally {
+          await page.close();
+        }
+      }
 });
 
 test("a heading focused by page navigation keeps focus when the island replaces the server markup", async () => {

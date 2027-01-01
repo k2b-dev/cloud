@@ -187,17 +187,20 @@ for (const island of ["screen", "table"] as const)
       });
     });
 
-    test("somebody scrolled before the page came alive: the column stays there", async () => {
-      await withPage({ island, rows: 40 }, async (page) => {
-        // @k2b/ssr keeps the scroll position of a column that an island draws itself only around the focus, at any width
-        if (island === "screen") await page.getByRole("link", { name: "Order 1-3", exact: true }).focus();
-        await page.mouse.move(150, 400);
-        await page.mouse.wheel(0, 700);
-        await page.waitForFunction((column) => document.querySelector(column)!.scrollTop === 700, column);
-        await settled(page);
-        nothingMoved(await alive(page));
+    for (const width of [390, 1440])
+      test(`somebody scrolled before the page came alive: the column stays there, ${width} px`, async () => {
+        await withPage(
+          { island, rows: 40 },
+          async (page) => {
+            await page.mouse.move(150, 400);
+            await page.mouse.wheel(0, 700);
+            await page.waitForFunction((column) => document.querySelector(column)!.scrollTop === 700, column);
+            await settled(page);
+            nothingMoved(await alive(page));
+          },
+          { width },
+        );
       });
-    });
 
     for (const name of ["Order 1-20", "Other page"])
       test(`the focus on "${name}" stays, and the page with it`, async () => {

@@ -97,16 +97,27 @@ const notifyMount = () => {
   for (const listener of [...(registry().listeners ?? [])]) listener();
 };
 
+type ScrollPlace = { area: Element; top: number; left: number; focus: boolean };
 /**
- * Every area around the focus, up to the page, as the person has scrolled it. One inside an island is drawn anew. The others
- * move when a component makes the browser lay out the page while its island is empty.
+ * How far the person has scrolled: every area around the focus, up to the page, every one around these islands, and every
+ * one in them that has a scroll key. One inside an island is drawn anew. The others move when a component makes the
+ * browser lay out the page while its island is empty, and in WebKit when the content that the browser held on to is gone.
  */
-const placesAroundFocus = () => {
-  const places: [area: Element, top: number, left: number][] = [];
+const scrollPlaces = (islands: Iterable<Element>): ScrollPlace[] => {
+  const places = new Map<Element, ScrollPlace>();
   const active = document.activeElement;
   if (active !== document.body)
-    for (let area = active?.parentElement; area; area = area.parentElement) places.push([area, area.scrollTop, area.scrollLeft]);
-  return places;
+    for (let area = active?.parentElement; area; area = area.parentElement)
+      places.set(area, { area, top: area.scrollTop, left: area.scrollLeft, focus: true });
+  const others = new Set<Element>();
+  for (const island of islands) {
+    for (const area of island.querySelectorAll("[data-scroll-preserve]")) others.add(area);
+    for (let area = island.parentElement; area && !others.has(area); area = area.parentElement) others.add(area);
+  }
+  for (const area of others)
+    if (!places.has(area) && (area.scrollTop || area.scrollLeft))
+      places.set(area, { area, top: area.scrollTop, left: area.scrollLeft, focus: false });
+  return [...places.values()];
 };
 
 const mountElement = <Props extends object>(
@@ -114,7 +125,7 @@ const mountElement = <Props extends object>(
   Component: Component<Props>,
   Fallback?: Component<IslandErrorProps>,
   ready?: (() => void)[],
-  scrolled?: ReturnType<typeof placesAroundFocus>,
+  scrolled?: ScrollPlace[],
 ): void => {
   const { mounted } = registry();
   if (mounted.has(element)) return;
@@ -135,7 +146,7 @@ const mountElement = <Props extends object>(
     document.addEventListener("compositionend", () => mountElement(element, Component, Fallback), { once: true });
     return;
   }
-  const start = (after?: (() => void)[], places = placesAroundFocus()): void => {
+  const start = (after?: (() => void)[], places = scrollPlaces([element])): void => {
     const failed = (error: unknown) => {
       const retry = () => start();
       report(element, error, retry);
@@ -165,17 +176,21 @@ const mountElement = <Props extends object>(
         }
         // The first effect: the markup is there, and what the component scrolls itself comes after it and stays.
         createEffect(() => {
-          kept = places.map(([before, top, left]) => {
+          kept = [];
+          for (const { area: before, top, left, focus } of places) {
             const place = server.indexOf(before);
-            const area = all[place] ?? before;
+            // The key first: the browser may draw fewer elements before the area than the server.
+            const key = place < 0 ? null : before.getAttribute("data-scroll-preserve");
+            const area = (key && element.querySelector(`[data-scroll-preserve="${CSS.escape(key)}"]`)) || all[place] || before;
+            const off = Math.hypot(area.scrollTop - top, area.scrollLeft - left) >= 1;
             // The browser may draw other elements than the server.
-            if (area.className === before.className && Math.hypot(area.scrollTop, area.scrollLeft) < Math.hypot(top, left))
-              area.scrollTo({ top, left, behavior: "instant" });
+            if (off && area.className === before.className) area.scrollTo({ top, left, behavior: "instant" });
+            if (!focus) continue;
             const holds = (found: Element | undefined, target: Element | null) =>
               found?.contains(target) && Math.hypot(found.scrollTop - top, found.scrollLeft - left) < 2;
             // Looked for again: an effect of the component may have drawn this part of its markup after this one.
-            return (target) => Boolean(holds(area, target) || holds(all[place], target));
-          });
+            kept.push((target) => Boolean(holds(area, target) || holds(all[place], target)));
+          }
         });
         return createComponent(ErrorBoundary, {
           fallback: (error: unknown, reset: () => void) => {
@@ -251,7 +266,7 @@ export const mount = <Props extends object>(
   // Restore early input and notify scroll restoration only after those effects have run.
   const ready: (() => void)[] = [];
   // Before the first of them draws, since each one may move the page.
-  const places = placesAroundFocus();
+  const places = scrollPlaces(elements);
   batch(() => elements.forEach((element) => mountElement(element, Component, Fallback, ready, places)));
   for (const finish of ready) finish();
   for (let i = 0; i < ready.length; i++) notifyMount();
