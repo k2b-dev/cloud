@@ -4,7 +4,7 @@ import type { GripHandle, Live } from "./attach-live";
 import type { ConfirmOptions } from "./overlays";
 import type { RailParts } from "./rail-base";
 import { keepSidebar } from "./rail-keep";
-import { seamPane } from "./seam-pane";
+import { boxesOf, seamPane, standing } from "./seam-pane";
 import type { ToastOptions } from "./toast";
 import { resolveWorkspaceMessages } from "./workspace-messages";
 
@@ -360,7 +360,9 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   // button, its own trigger answers it.
   listen(element, "click", (event) => {
     const button = event.target instanceof Element ? event.target.closest<HTMLElement>(".k2-btn[data-opens-side]") : null;
-    const pane = button?.closest(".k2-split")?.querySelector<HTMLElement>(":scope > .k2-pane[data-side]");
+    const split = button?.closest(".k2-split");
+    const pane =
+      split && boxesOf(split).find((box): box is HTMLElement => box instanceof HTMLElement && box.matches(".k2-pane[data-side]"));
     if (button && pane) void withLive((parts) => parts.openSide(pane, button)).catch(() => {});
   });
 
@@ -459,11 +461,21 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   // A grip of the server's markup moves its column as an island's does (`useGrip`), which needs @ui-sdk/core: it comes
   // alive when the pointer or the focus reaches it. A press or a key before that runs once it is there, if the press
   // still holds or the grip still has the focus; a load that fails on a press or a key says so, with "Retry".
-  const bindGrip = (grip: HTMLElement) => {
+  // Returns the function that lets the grip go: it ends a drag, whose width stays, and says whether the grip was alive.
+  const bindGrip = (grip: HTMLElement, alive = false): (() => boolean) => {
+    const ends: (() => void)[] = [];
+    const listen = (target: HTMLElement, type: string, run: (event: Event) => void) => {
+      target.addEventListener(type, run);
+      ends.push(() => target.removeEventListener(type, run));
+    };
+    let gone = false;
     let handle: GripHandle | undefined;
     // the press that still holds; a press that was let go before the load is not run, nor one a later press replaced
     let held: PointerEvent | undefined;
-    const bind = (parts: Live) => (handle ??= parts.bindGrip(grip));
+    const bind = (parts: Live) => {
+      if (!gone) handle ??= parts.bindGrip(grip);
+      return handle;
+    };
     const ahead = () => void load().then(bind, () => {});
     if (grip === seam) wakeSeam = ahead;
     listen(grip, "pointerenter", ahead);
@@ -503,23 +515,61 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
         .then((live) => live?.click?.(event))
         .catch(() => {});
     });
-    stops.push(() => handle?.stop());
+    if (alive) ahead();
+    return () => {
+      const live = handle;
+      gone = true;
+      handle = undefined;
+      for (const end of ends) end();
+      live?.stop();
+      return live !== undefined;
+    };
+  };
+  /** Holds the grip of a seam in its place and alive, and its values at its column's width (see `bindGrip`). */
+  const holdGrip = (grip: HTMLElement, alive?: boolean): (() => boolean) => {
+    // the line beside another column may have moved this one's: the grip says its width, also before its first use
+    const columns = new ResizeObserver(schedule);
+    for (const box of boxesOf(grip.closest(".k2-seam")?.parentElement ?? element)) columns.observe(box);
+    const untrack = trackGrip(grip, () => {
+      const pane = grip.parentElement && seamPane(grip.parentElement);
+      return (pane && standing(pane)) || undefined;
+    });
+    const letGo = bindGrip(grip, alive);
+    return () => {
+      columns.disconnect();
+      untrack();
+      return letGo();
+    };
   };
 
   // A workspace Solid renders keeps its grips and folds itself; the server's need them from here.
   if (!rendered) {
-    for (const grip of own<HTMLElement>(element, "[data-k2-grip]")) {
-      stops.push(
-        trackGrip(grip, () => {
-          const seam = grip.parentElement;
-          const pane = seam ? seamPane(seam) : undefined;
-          const width = pane?.getBoundingClientRect().width;
-          return width ? width + (pane?.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0) : undefined;
-        }),
+    const hold = (grips: Iterable<HTMLElement>, held: typeof holdGrip) => {
+      for (const grip of grips) {
+        const letGo = held(grip);
+        stops.push(() => void letGo());
+      }
+    };
+    // a column that an island draws comes alive later, is drawn anew or is empty for a while: the grips beside it
+    // follow it (split-lines.ts); loaded only for such a page
+    const followed = own<HTMLElement>(element, ".k2-split").filter((split) => split.querySelector(`:scope > :is(${island})`));
+    const following = (grip: HTMLElement) => followed.some((split) => grip.parentElement?.parentElement === split);
+    const seams = own<HTMLElement>(element, "[data-k2-grip]");
+    hold(
+      seams.filter((grip) => !following(grip)),
+      holdGrip,
+    );
+    hold(own<HTMLElement>(element, ".k2-cgrip"), bindGrip);
+    if (followed.length > 0)
+      void import("./split-lines").then(
+        ({ followLines }) => {
+          if (!stopped) for (const split of followed) stops.push(followLines(split, holdGrip));
+        },
+        // without it each grip still moves the column that stands beside it at its first use
+        () => {
+          if (!stopped) hold(seams.filter(following), holdGrip);
+        },
       );
-      bindGrip(grip);
-    }
-    for (const grip of own<HTMLElement>(element, ".k2-cgrip")) bindGrip(grip);
     for (const button of own<HTMLElement>(element, ".k2-nav [data-fold][aria-controls]")) stops.push(bindFold(button));
     // a head that scrolls away (`Pane headScrolls`) says when it has gone; loaded only for such a page
     const rolling = own<HTMLElement>(element, ".k2-pane[data-head-scrolls]");

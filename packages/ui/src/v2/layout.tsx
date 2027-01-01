@@ -51,6 +51,7 @@ import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
+import { boxesOf, columnsOf, keptAt, rowOf, standAtPlace, standing } from "./seam-pane";
 import { EmptyFrame, HeldValue, LoadingRows } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
@@ -139,7 +140,7 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     observe: (element) => {
       const seam = element.parentElement;
       const row = seam?.parentElement?.classList.contains("k2-seam-host") ? seam.parentElement.parentElement : seam?.parentElement;
-      return row ? [row, ...row.children] : [];
+      return row ? [row, ...boxesOf(row)] : [];
     },
   });
   const [ref, attrs] = splitProps(grip, ["ref"]);
@@ -701,6 +702,8 @@ type SplitEntry = {
   /** A default preview occupies its detail's room but is not open on the phone. */
   readonly detailDefault?: boolean;
   element?: HTMLElement;
+  /** What the server made of the pane, which the markup of an island around it holds. */
+  sent?: unknown;
   /** The pane's width in px while its grip has moved it. */
   size?: Accessor<number | undefined>;
   /** Gives the pane a width; `undefined`: it stands at its own again. */
@@ -713,6 +716,14 @@ const emptyDetail: SplitEntry = { need: 0, detail: true };
 const SplitContext = createContext<(entry: SplitEntry) => void>();
 /** Whether the split is a main column with one context column after it: then the context gives way where there is no room. */
 const ContextualContext = createContext<Accessor<boolean>>();
+/** The markup the server made of a part. */
+const markupOf = (made: unknown): string | undefined =>
+  typeof made === "object" && made !== null && "t" in made && typeof made.t === "string" ? made.t : undefined;
+/** The same of an island or a client component around a part. */
+const islandMarkup = (made: unknown): string | undefined => {
+  const markup = markupOf(made);
+  return markup && /^<solid-(?:island|client)\b/.test(markup) ? markup : undefined;
+};
 /** What a list of resolved children holds that renders something (`Show` and `{open && …}` leave the rest). */
 const rendered = (item: unknown) => item !== undefined && item !== null && typeof item !== "boolean" && item !== "";
 /** The motif of a place that waits for a choice; alone, so an island with a Workspace loads no other. */
@@ -857,13 +868,14 @@ export type PaneProps = {
    * context column stands under the main column at every width at its own width, and leaves the main column a sliver.
    *
    * In any other split (a list, its reader and an info column) it stands beside as every column does and counts
-   * toward the room of the workspace. Known: the split's rule asks for its panes as its own children, so a pane that
-   * an island wraps on its own gives way only where the island's wrapper is transparent to `>`.
+   * toward the room of the workspace. An island of its own around a pane changes none of this; a `.client.tsx` around one
+   * does, as the server does not draw it and so counts it nowhere: the split then never gives way.
    *
    * A context column that does not belong under a long list, such as figures beside a list of receipts, gives way to a
    * `Button opensSide` in the main column (its head or its status row) instead: while the split stacks it, the column
    * and its line are not there, the button is, and it opens the column as a drawer from the end of the window (on the
-   * phone as a sheet), as wide as the column; Escape, a press beside it or the split's room coming back close it, and
+   * phone as a sheet), as wide as the column; Escape, a press beside it or the split's room coming back close it, not
+   * a bar that moves the button into its "…" meanwhile (the focus then goes to the "…"), and
    * the column is the same column again, with what Solid renders in it. Beside, the button is not there. Whatever stands
    * in the split can tell how its context column stands: wrapped, the split sets `--k2-stacked: 1` (on the phone every
    * split), for a style query or `getComputedStyle`; beside, it is not set.
@@ -986,7 +998,20 @@ const PaneColumn = (incoming: PaneProps) => {
     size,
     resize: setSize,
   };
-  useContext(SplitContext)?.(entry);
+  const split = useContext(SplitContext);
+  split?.(entry);
+  // an island that draws this column knows nothing of the split around it in the server's page: the column takes the
+  // width of its place there (`standAtPlace`)
+  if (!split)
+    createEffect(() => {
+      const pane = section;
+      const width = props.width;
+      if (pane && draggable(width))
+        standAtPlace(pane, setSize, () => {
+          const at = keptAt(pane);
+          return at && retainedWidth(at, at.index, width);
+        });
+    });
   const contextual = useContext(ContextualContext);
   // a column at the top of a workspace tells it what it needs; panes inside this one are not its columns, but what a
   // split inside it needs counts. A context column beside a single main column needs nothing: where there is no room
@@ -1192,7 +1217,7 @@ const PaneColumn = (incoming: PaneProps) => {
       });
     });
   });
-  return (
+  const column = (
     <section
       ref={(element) => {
         entry.element = element;
@@ -1208,7 +1233,7 @@ const PaneColumn = (incoming: PaneProps) => {
       data-wide-table={draggable(props.width) && props.width.wide && size() === undefined ? "" : undefined}
       data-narrow={narrow() !== undefined && size() === undefined ? "" : undefined}
       data-k2-width-key={entry.persistence?.["data-k2-width-key"]}
-      data-k2-width-index={entry.persistence?.["data-k2-width-index"]}
+      data-k2-width-index={entry.persistence?.["data-k2-width-index"] ?? (split ? undefined : props.persistIndex)}
       data-k2-width-max={entry.persistence?.["data-k2-width-max"]}
       data-k2-width-default={draggable(props.width) ? props.width.default : undefined}
       data-detail={props.detail ? "" : undefined}
@@ -1292,6 +1317,8 @@ const PaneColumn = (incoming: PaneProps) => {
       </Show>
     </section>
   );
+  if (isServer) entry.sent = column;
+  return column;
 };
 
 // Panes side by side inside content (`Pane.Split`, below).
@@ -1347,6 +1374,7 @@ const PaneSplit = (props: {
       <ContextualContext.Provider value={contextual}>
         <SplitBody
           scrollKey={props.scrollKey}
+          persist={props.persist}
           entries={entries()}
           empty={columns?.empty()}
           contextual={contextual()}
@@ -1368,6 +1396,7 @@ const PaneSplit = (props: {
  */
 const SplitBody = (props: {
   scrollKey?: string;
+  persist?: WidthPersistence;
   entries: readonly SplitEntry[];
   empty: DetailEmpty | undefined;
   /** One main column and one context column after it (see `Pane side`). */
@@ -1384,8 +1413,16 @@ const SplitBody = (props: {
   const entryOf = (index: number) => {
     const pane = panes()[index];
     if (pane === undefined) return undefined;
+    // an island holds its column; one that the server draws without a column, as every client, has no entry
+    const island = isServer ? islandMarkup(pane) : undefined;
+    if (island !== undefined)
+      return props.entries.find((entry) => {
+        const column = markupOf(entry.sent);
+        return column !== undefined && island.includes(column);
+      });
     return props.entries.find((entry) => entry.element !== undefined && entry.element === pane) ?? props.entries[index];
   };
+  const islands = () => panes().some((pane) => islandMarkup(pane) !== undefined);
   // A column with a width the grip may move, and no `narrow` of its own.
   const pairable = (entry: SplitEntry): boolean => draggable(entry.width) && entry.width?.narrow === undefined;
   // `left` is the pane at `index`, the column after it; every pane but the first stands after a line
@@ -1419,10 +1456,8 @@ const SplitBody = (props: {
       },
       direction: () => 1,
       measure: () => {
-        const pane = left.element;
-        const rendered = pane?.getBoundingClientRect().width;
-        if (!pane || !rendered) return undefined;
-        return { now: rendered + (index > 0 ? 1 : 0), max: Math.min(both() - least.right, most(left)) };
+        const now = left.element && standing(left.element);
+        return now ? { now, max: Math.min(both() - least.right, most(left)) } : undefined;
       },
     };
   };
@@ -1431,8 +1466,9 @@ const SplitBody = (props: {
   const grip = (index: number): SeamGrip | undefined => {
     const left = entryOf(index);
     const right = entryOf(index + 1) ?? (props.empty && !props.empty.widen && index === panes().length - 1 ? emptyDetail : undefined);
-    // A fixed neighbour cannot give way. A grip here would move the next seam instead.
-    if (!right || (left?.width && !draggable(left.width))) return undefined;
+    // A fixed neighbour cannot give way. A grip here would move the next seam instead. What an island will draw before
+    // the seam is not known either: the page adds the grip once its column is there (attach.tsx).
+    if (!right || (left ? left.width && !draggable(left.width) : isServer && islandMarkup(panes()[index]) !== undefined)) return undefined;
     // Two columns with a width at the grip: the grip moves the line between them, one grows as the other gives way, and
     // no other column changes (#5387).
     if (left && pairable(left) && pairable(right)) return pairGrip(left, right, index);
@@ -1456,14 +1492,12 @@ const SplitBody = (props: {
       direction: () => (moving === right ? -1 : 1),
       measure: () => {
         const pane = moving.element;
-        const split = pane?.parentElement;
-        const rendered = pane?.getBoundingClientRect().width;
-        if (!pane || !split || !rendered) return undefined;
-        // a fixed pane after a line includes it in its width (v2.css)
-        const now = rendered + (pane.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0);
+        const split = pane && rowOf(pane);
+        const now = pane && standing(pane);
+        if (!split || !now) return undefined;
         // the flexible panes beside it give way down to their minimum (a pane with a width keeps it)
         let slack = 0;
-        for (const other of split.children) if (other.matches(".k2-pane:not([data-width])")) slack += slackOf(other);
+        for (const other of columnsOf(split)) if (other.matches(".k2-pane:not([data-width])")) slack += slackOf(other);
         return { now, max: Math.min(now + slack, moving.persistence?.["data-k2-width-max"] ?? Infinity) };
       },
     };
@@ -1498,27 +1532,44 @@ const SplitBody = (props: {
   // workspace opens the column as a drawer (attach.tsx).
   const split = `.k2-ui .k2-split[data-k2-split="${id}"][data-flows]`;
   const own = `k2-split-${id}`;
+  // a rule's selectors; where an island draws a column, each also through the island's element, as the shipped sheet
+  // reads its own rules (scripts/v2-island-css.ts)
+  const each = (...selectors: string[]) =>
+    (isServer && islands()
+      ? selectors.flatMap((selector) => [
+          selector,
+          selector.replace(
+            /([>+] )(?=\.k2-pane(:first-child)?)/,
+            (_, by, first = "") => `${by}:where(solid-island, solid-client)${first} > `,
+          ),
+        ])
+      : selectors
+    ).join(", ");
   const flowRule = (px: number) =>
     `.k2-ui .k2-split[data-k2-split="${id}"] { container: ${own} / inline-size; } ` +
     `@media (min-width: 1024px) { @container k2-host (width < ${px}px) { ` +
     `${split} { flex-wrap: wrap; align-content: flex-start; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; --k2-stacked: 1; } ` +
     `${split}::-webkit-scrollbar { display: none; } ` +
     `@container ${own} (width < ${px}px) { ` +
-    `${split} > .k2-pane, ${split} > .k2-seam + .k2-pane[data-width] { flex: 0 0 100%; width: auto; min-width: 0; min-height: auto; overflow: visible; } ` +
+    `${each(`${split} > .k2-pane`, `${split} > .k2-seam + .k2-pane[data-width]`)} { flex: 0 0 100%; width: auto; min-width: 0; min-height: auto; overflow: visible; } ` +
     // a column that follows its content measures no height of its own for a sticky drawing (`container-type`, v2.css)
-    `${split} > .k2-pane > .k2-scroll { flex: none; overflow: visible; container-type: normal; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
+    `${each(`${split} > .k2-pane > .k2-scroll`)} { flex: none; overflow: visible; container-type: normal; -webkit-mask-image: none; mask-image: none; animation: none; } ` +
     `${split} > .k2-seam { flex: 0 0 100%; width: auto; height: 1px; } ${split} > .k2-seam > .k2-grip { display: none; } ` +
     (props.contextual
-      ? `${split} .k2-btn[data-opens-side]{display:inline-flex}${split}:has(.k2-btn[data-opens-side])>:is(.k2-seam,.k2-pane[data-side]){display:none}` +
+      ? // no stronger than the rule that hides a button its bar moved into the "…" (`data-k2-folded`, v2.css)
+        `.k2-ui .k2-split:where([data-k2-split="${id}"][data-flows]) .k2-btn[data-opens-side]{display:inline-flex}` +
+        `${each(`${split}:has(.k2-btn[data-opens-side]) > .k2-seam`, `${split}:has(.k2-btn[data-opens-side]) > .k2-pane[data-side]`)}{display:none}` +
         // The only remaining column fills a short page. Long content still scrolls in the split.
-        `${split} > .k2-pane:has(.k2-btn[data-opens-side]){min-height:100%}` +
-        `${split} > .k2-pane:has(.k2-btn[data-opens-side]) > .k2-scroll{flex:1 0 auto}`
+        `${each(`${split} > .k2-pane:has(.k2-btn[data-opens-side])`)}{min-height:100%}` +
+        `${each(`${split} > .k2-pane:has(.k2-btn[data-opens-side]) > .k2-scroll`)}{flex:1 0 auto}`
       : "") +
     // the line across under the main column is the one line there: the last line inside the main column gives way
-    `${split} > .k2-pane:first-child > .k2-scroll > .k2-sec:last-child, ` +
-    `${split} > .k2-pane:first-child > .k2-scroll > .k2-row:last-child, ` +
-    `${split} > .k2-pane:first-child > .k2-scroll > .k2-list:last-child > .k2-row:last-child, ` +
-    `${split} > .k2-pane:first-child > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child { border-bottom: 0; } } } }`;
+    `${each(
+      `${split} > .k2-pane:first-child > .k2-scroll > .k2-sec:last-child`,
+      `${split} > .k2-pane:first-child > .k2-scroll > .k2-row:last-child`,
+      `${split} > .k2-pane:first-child > .k2-scroll > .k2-list:last-child > .k2-row:last-child`,
+      `${split} > .k2-pane:first-child > .k2-scroll > .k2-table-phone:last-child > .k2-list > .k2-row:last-child`,
+    )} { border-bottom: 0; } } } }`;
   // The rule stays once it is made, also while a detail stands in the place of the context (the split then drops its
   // `data-flows`): no `<style>` comes and goes, so the browser does not restyle the page each time.
   const rule = createMemo<string | undefined>((made) => {
@@ -1543,6 +1594,10 @@ const SplitBody = (props: {
       data-scroll-preserve={props.scrollKey}
       data-k2-part="Pane.Split"
       data-k2-split={rule() === undefined ? undefined : id}
+      // for a column that an island draws: its kept width and where the page keeps it (`keptAt`, seam-pane.ts)
+      data-k2-width-key={widthCookieAttrs(props.persist, 0)["data-k2-width-key"]}
+      data-k2-width-max={props.persist?.max}
+      data-k2-widths={props.persist && JSON.stringify(props.persist.widths ?? [])}
       data-flows={room() === undefined ? undefined : ""}
       // a detail is open: on the phone it stands alone or as a sheet over the page, so a fixed foot beside it does
       // not count (`Pane footFixed`, v2.css); the panes registered while they rendered above, also on the server
