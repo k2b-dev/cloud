@@ -1,9 +1,9 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { getLocale, getTimeZone } from "@k2b/cloud/server";
 import { accountsAppService as accountsService } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
-import { toAccountsActor } from "../../shared/actor";
+import { expectPerson, toAccountsActor } from "../../shared/actor";
 import AccountsNavigation from "../AccountsNavigation.island";
 import { accountsNavigationItems } from "../accounts-nav";
 import { listMessages } from "../list-messages";
@@ -28,7 +28,7 @@ import UsersScreen from "./UsersScreen.island";
 export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const timeZone = getTimeZone(c);
-  const actor = toAccountsActor(expectUserBackedActor(c));
+  const actor = toAccountsActor(expectPerson(c));
   const url = new URL(c.req.url);
   // Addresses of an older version (`search`, `profile`, the former kinds) lead to the same list in the current address.
   const legacy = legacyUsersHref(url.searchParams);

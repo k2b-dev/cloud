@@ -2,18 +2,22 @@ import { beforeAll, expect, setDefaultTimeout, setSystemTime, test } from "bun:t
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, CapabilityQueryDefinition, CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { settings } from "@k2b/cloud/services";
+import { serviceAccounts, settings } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
-import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, suiteFor, testInfra } from "../../../../../scripts/fixtures/test-infra";
 import { withAuthority } from "./permissions.test-fixture";
 import "../../../../../scripts/fixtures/authorization-preload";
 import apiRoutes from "./api";
 import { venueCapabilities } from "./capabilities";
 import type { PublicStatus, VenueDashboard } from "./contracts";
 import "./frontend/ssr-test-plugin";
+import { createVenueAccount } from "./service-accounts.test-fixture";
+
+// The routes for service accounts belong to the application that runs.
+if (testInfra.database) await initializeTestPlatform("venue");
 
 const { default: pageRoutes } = await import("./frontend");
 
@@ -95,34 +99,12 @@ const capabilityContext = (actor: CapabilityExecutionContext["actor"], user: Use
 
 const userContext = (user: User) => capabilityContext({ kind: "user", user }, user);
 
-/** The capability context of a Venue API key, as Core resolves it from the key's resource-bound service account. */
-const apiKeyContext = async (venueId: string, name: string, scope: "read" | "write"): Promise<CapabilityExecutionContext> => {
-  const [account] = await sql<{ id: string; created_at: string }[]>`
-    SELECT sa.id::text, sa.created_at::text
-    FROM auth.service_accounts sa
-    JOIN venue.venues v ON v.id::text = sa.resource_id
-    WHERE sa.app_id = 'venue' AND v.short_id = ${venueId} AND sa.name LIKE ${`%API key: ${name}`}
-  `;
-  if (!account) throw new Error(`Missing API key service account ${name}`);
-  const [venue] = await sql<{ id: string }[]>`SELECT id::text FROM venue.venues WHERE short_id = ${venueId}`;
+/** The capability context of a service account of the venue, as Core resolves it from its key. */
+const accountContext = async (id: string): Promise<CapabilityExecutionContext> => {
+  const serviceAccount = await serviceAccounts.get({ id });
+  if (!serviceAccount) throw new Error("Missing service account");
   return capabilityContext(
-    {
-      kind: "service_account",
-      serviceAccount: {
-        id: account.id,
-        name,
-        kind: "resource_bound",
-        status: "active",
-        delegatedUserId: null,
-        appId: "venue",
-        resourceType: "venue",
-        resourceId: venue!.id,
-        createdBy: null,
-        createdAt: account.created_at,
-      },
-      delegatedUser: null,
-      scopes: [scope],
-    },
+    { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["read", "write", "admin"], credentialId: null },
     null,
   );
 };
@@ -171,10 +153,10 @@ suite("Venue feedback and hidden sections", () => {
         });
         await expectStatus(grant, 201, `grant ${permission}`);
       }
-      const createKey = async (name: string, permission: "read" | "write") => {
-        const response = await send("POST", `/api/venue/venues/${venueId}/api-keys`, owner, { name, permission });
-        return { authorization: `Bearer ${(JSON.parse(await expectStatus(response, 201, `create ${name}`)) as { token: string }).token}` };
-      };
+      const [tablet, display] = [
+        await createVenueAccount(owner, venueId, "Counter tablet", "write"),
+        await createVenueAccount(owner, venueId, "Lobby display", "read"),
+      ];
       const feedback = await send("POST", `/api/venue/public/${venueId}/feedback`, {}, { rating: 2, comment });
       await expectStatus(feedback, 201, "submit anonymous feedback");
 
@@ -193,13 +175,13 @@ suite("Venue feedback and hidden sections", () => {
           internal: false,
         },
         "write key": {
-          caller: await createKey("Counter tablet", "write"),
-          context: await apiKeyContext(venueId, "Counter tablet", "write"),
+          caller: tablet.headers,
+          context: await accountContext(tablet.id),
           internal: true,
         },
         "read key": {
-          caller: await createKey("Lobby display", "read"),
-          context: await apiKeyContext(venueId, "Lobby display", "read"),
+          caller: display.headers,
+          context: await accountContext(display.id),
           internal: false,
         },
       };

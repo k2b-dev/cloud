@@ -24,6 +24,7 @@ import { ensureManagedServiceAccount } from "../../services/object-service-accou
 import { toPgUuidArray } from "../../services/postgres";
 import { createApiToken } from "../../services/service-account-credentials";
 import { serviceAccounts } from "../../services/service-accounts";
+import { objectOfAccount } from "../caller";
 import { type AuthContext, auth, type RequestAuthority } from "../middleware/auth";
 import {
   accessAtRest,
@@ -280,6 +281,28 @@ suiteFor(
         expect([await levelFor(authority, shared), await levelFor(authority, open)], way).toEqual(["none", "read"]);
         expect([await canUseApp(authority, LISTED), await canUseApp(authority, ENTERED)], way).toEqual([false, true]);
         expect([...(await usableAppIds(authority, [LISTED, ENTERED]))], way).toEqual([ENTERED.id]);
+      }
+    });
+
+    test("needs a rule that admits it, and then gets the level of what is public", async () => {
+      const open = addNote(await addEntry(null, "write"));
+      const rules = {
+        withoutBinding: grantRule({ name: "sign-in-notes.default", accessIds: (id) => notes.get(id) ?? [] }),
+        closed: grantRule({ name: "sign-in-notes.closed", accessIds: (id) => notes.get(id) ?? [], binding: () => false }),
+        // As in the guide, for accounts that stay at their object.
+        ownObject: grantRule({
+          name: "sign-in-notes.own",
+          accessIds: (id) => notes.get(id) ?? [],
+          binding: (authority, id) => {
+            const object = objectOfAccount(authority);
+            return object?.type === `${NOTES}.note` && object.id === id;
+          },
+        }),
+      };
+      for (const [way, authority] of Object.entries(await authoritiesOf(accounts[name]))) {
+        const context = createPermissionContext(authority, { app: NOTES });
+        for (const [rule, denies] of Object.entries(rules)) expect(await context.level(denies, open), `${way}, ${rule}`).toBe("none");
+        expect(await context.level(noteRule, open), way).toBe("write");
       }
     });
 

@@ -5,7 +5,7 @@ section: Identity and access
 order: 344
 description: Share permission decisions within one entry and pass resource-specific proofs to private operations.
 tags: [identity, access, permissions, services]
-updated: 2026-12-16
+updated: 2026-12-31
 ---
 
 # Resolve resource permissions
@@ -74,9 +74,30 @@ SQL. A custom `canonicalize` may implement another ID format and returns `null`
 for invalid IDs, which are denied without loading facts.
 
 By default, `grantRule` denies resource-bound accounts even when they have
-a direct or public grant. To admit them, supply a `binding(scope, id)`
-that checks the application, resource type, and canonical ID. A match lets
-the usual grant check proceed. Custom loaders own their binding checks.
+a direct or public grant. To admit them, supply a `binding(scope, id)`. If it
+returns `true`, the usual grant check proceeds. If it returns `false`, the account
+gets nothing, also not what is public. Your application decides what it asks:
+
+- **The account stays at its own object.** Compare the application, resource
+  type, and canonical ID with `objectOfAccount(authority)`, as above.
+- **The account can also use other objects.** Use `binding: () => true`. Then the
+  grants to exactly this account count, and the public ones.
+
+`objectOfAccount()` only names the object that the account belongs to.
+
+[The account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+is resource-bound too, and belongs to `cloud.app/<appId>`. So the `binding` must admit it first, and
+a comparison with an object of your application does not. What an admitted account gets depends on
+the account:
+
+| Admitted account | A grant to it | A public grant |
+| --- | --- | --- |
+| The account of an object | The level of the grant | `read`, also when the grant allows `write` or `admin` |
+| The account with which an app signs in | Nothing | The level of the grant |
+
+See
+[Limit resource-bound credentials](/en/docs/identity/authorization#limit-resource-bound-credentials).
+Custom loaders own their binding checks.
 
 An optional `pre(scope, id)` returns either `{ deny: true }`, which ignores
 grants, or `{ floor: level }`, which lets stronger grants win. The context

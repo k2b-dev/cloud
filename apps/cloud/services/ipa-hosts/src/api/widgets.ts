@@ -92,8 +92,8 @@ export const ipaHostsWidgetBody = (
  * counts so the admin can decide whether to dive into /admin/ipa-hosts.
  */
 export const ipaSyncWidgetHandler = async (c: Context<AuthContext>) => {
-  const actor = c.get("actor") as AuthContext["Variables"]["actor"] | undefined;
-  const user = actor?.kind === "user" ? actor.user : actor?.delegatedUser;
+  // The route also answers somebody who did not sign in.
+  const user = c.get("actor") ? auth.getCaller(c).person : null;
   // 403 = admin-only widget.
   if (!user || !hasRole(user, "admin")) return c.body(null, 403);
 

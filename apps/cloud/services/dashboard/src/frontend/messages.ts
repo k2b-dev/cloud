@@ -5,6 +5,7 @@ export const dashboardMessages = i18n.define({
   messages: {
     en: {
       title: "Dashboard",
+      settingsNeedPerson: "Dashboard settings belong to a person. Sign in as a person, or use an API key with all rights of a person.",
       greetingMorning: ({ name }: { name: string }) => `Good morning, ${name}`,
       greetingDay: ({ name }: { name: string }) => `Hello, ${name}`,
       greetingEvening: ({ name }: { name: string }) => `Good evening, ${name}`,
@@ -104,6 +105,8 @@ export const dashboardMessages = i18n.define({
     },
     de: {
       title: "Dashboard",
+      settingsNeedPerson:
+        "Die Einstellungen des Dashboards gehören einer Person. Melde dich als Person an oder benutze einen API-Schlüssel mit allen Rechten einer Person.",
       greetingMorning: ({ name }) => `Guten Morgen, ${name}`,
       greetingDay: ({ name }) => `Hallo, ${name}`,
       greetingEvening: ({ name }) => `Guten Abend, ${name}`,

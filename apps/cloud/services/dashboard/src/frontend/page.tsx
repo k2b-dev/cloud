@@ -1,7 +1,6 @@
 import { listLegalLinks, listWidgets } from "@k2b/cloud";
 import { hasRole, type Role, type RuntimeAppMeta, type User, widgetKey } from "@k2b/cloud/contracts";
-import type { AuthContext } from "@k2b/cloud/server";
-import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { loadWidgetsWithin } from "@k2b/cloud/server/widgets-within";
 import { getDisplayRuntimeContext, getLocalizedRuntimeContext, Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../config";
@@ -58,8 +57,9 @@ const appIsAvailable = (app: RuntimeAppMeta, user: User) => {
 };
 
 export default ssr<AuthContext>(async (c) => {
-  const user = expectUserBackedActor(c);
-  const name = user?.displayName || user?.uid || "";
+  const { person: user } = auth.getCaller(c);
+  if (!user) throw new Error("Only a person opens this page");
+  const name = user.displayName || user.uid;
   const locale = getLocale(c);
   const { t } = dashboardMessages.resolve([locale]);
   const timeZone = getTimeZone(c);

@@ -59,6 +59,8 @@ const serve = async (result: () => ReturnType<typeof accountsAppService.group.re
   const app: App = new Hono();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
+    c.set("accessSubject", { type: "user", userId: user.id });
+    c.set("credentialKind", "session");
     c.set("user", user);
     c.set("runtime", { apps: [] });
     await next();
@@ -132,6 +134,8 @@ test("people without the admin role get no relations address and no Relations ta
   const app: App = new Hono();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user: person });
+    c.set("accessSubject", { type: "user", userId: person.id });
+    c.set("credentialKind", "session");
     c.set("user", person);
     c.set("runtime", { apps: [] });
     await next();
