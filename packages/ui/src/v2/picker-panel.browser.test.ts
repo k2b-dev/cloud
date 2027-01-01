@@ -297,6 +297,45 @@ for (const still of [false, true])
       });
   }, 120_000);
 
+test("a panel above its button keeps its edge as its height grows by less than a pixel", async () => {
+  await withPage({ height: 900 }, async (page) => {
+    const panel = windows(page);
+    await button(page, "Corner").click();
+    await panel.waitFor();
+    await settled(page);
+    const stood = await box(panel);
+    // the glide is stopped at two heights that are the same in whole pixels; at the first one the top is half a pixel
+    const edges = await colour(page, "Fill").evaluate(async (element: HTMLElement) => {
+      const panel = element.closest<HTMLElement>(".k2-pop")!;
+      element.click();
+      const glide = panel.getAnimations().find((move) => move.id === "k2-step");
+      if (!glide) throw new Error("the height does not glide");
+      glide.pause();
+      const height = () => panel.getBoundingClientRect().height;
+      const [start, end] = [0, 199].map((time) => {
+        glide.currentTime = time;
+        return height();
+      }) as [number, number];
+      const drawn = async (wanted: number) => {
+        let [low, high] = [0, 199];
+        for (let step = 0; step < 40 && height() !== wanted; step++) {
+          const time = (low + high) / 2;
+          glide.currentTime = time;
+          if (height() < wanted === start < end) low = time;
+          else high = time;
+        }
+        // core places the panel in a frame
+        for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+        return { height: height(), bottom: panel.getBoundingClientRect().bottom };
+      };
+      const whole = Math.round((start + end) / 2);
+      return [await drawn(whole - 0.5), await drawn(whole + 0.375)];
+    });
+    expect(edges.map(({ height }) => height % 1)).toEqual([0.5, 0.375]);
+    for (const { bottom } of edges) expect(Math.abs(bottom - (stood.y + stood.height))).toBeLessThanOrEqual(0.5);
+  });
+}, 60_000);
+
 /** A press in the middle of what moves: nothing waits for it. */
 const pressNow = (target: Locator) => target.evaluate((element: HTMLElement) => element.click());
 const frames = (page: Page, count: number) =>
