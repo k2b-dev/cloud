@@ -425,10 +425,11 @@ export const updateQueuedMessage = async (
       AND NOT EXISTS (SELECT 1 FROM ai.queued_messages sending WHERE sending.conversation_id=${conversationId}::uuid AND sending.send_requested_at IS NOT NULL AND sending.status IN ('pending','failed')) RETURNING id,origin->>'kind' AS origin_kind`;
     if (action === "cancel" && changed.length) {
       if (options.forEdit) {
-        // A file that was deleted and added again starts at the first version, so the content has to match too.
+        // A file that was deleted and added again starts at the first version, so content and media type have to match too.
         const [lost] = await tx<{ path: string }[]>`SELECT copy.path FROM ai.queued_message_files copy WHERE copy.message_id = ${id}::uuid
           AND NOT EXISTS (SELECT 1 FROM ai.files file WHERE file.conversation_id = ${conversationId}::uuid
-            AND file.path = copy.path AND file.version = copy.version AND file.bytes = copy.bytes) ORDER BY copy.path LIMIT 1`;
+            AND file.path = copy.path AND file.version = copy.version
+            AND file.media_type = copy.media_type AND file.bytes = copy.bytes) ORDER BY copy.path LIMIT 1`;
         if (lost) throw new AiDraftFileChanged(lost.path);
       }
       await tx`DELETE FROM ai.queued_message_files WHERE message_id = ${id}::uuid`;

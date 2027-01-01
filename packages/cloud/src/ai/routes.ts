@@ -1630,7 +1630,12 @@ export const aiRoutes = (() => {
         } catch (error) {
           if (error instanceof AiMessageQueueConflict) {
             // The chat shows this where the person pressed "Try again".
-            const text = error.code === "queue_waiting" ? refusalText(c).queueWaiting : error.code ? error.message : texts.streamNotFound;
+            const text =
+              error.code === "queue_waiting"
+                ? refusalText(c).queueWaiting
+                : error.code === "queue_held"
+                  ? refusalText(c).queueHeld
+                  : texts.streamNotFound;
             return respond(c, fail({ ...err.conflict(text), ...(error.code ? { code: error.code } : {}) }));
           }
           // Another window started an answer in the meantime.

@@ -31,6 +31,7 @@ import { AI_LOCAL_TOOL_NAMES } from "./local-tool-contracts";
 import { aiMemories } from "./memories";
 import { enqueueChatMessage, listQueuedMessages } from "./message-queue";
 import { migrateCloudAi } from "./migrate";
+import { aiModelAccess } from "./model-access";
 import { aiModelFixture, aiSettingsFixture } from "./model-fixture";
 import { aiProjects } from "./projects";
 import type { AiStreamEvent } from "./protocol";
@@ -1303,7 +1304,7 @@ suite("global AI conversation boundaries", () => {
     }
   });
 
-  // The draft only names a file, so the copy of the message goes only while the chat still has the same content.
+  // The draft only names a file, so the copy of the message goes only while the chat still has the same file.
   for (const [name, change] of [
     [
       "the first Edit stopped halfway, and the file was changed before the second",
@@ -1323,6 +1324,18 @@ suite("global AI conversation boundaries", () => {
           path,
           bytes: new TextEncoder().encode("after!"),
           mediaType: "text/plain",
+        });
+      },
+    ],
+    [
+      "the same content came back as another type of file",
+      async (chatId: string, path: string) => {
+        await aiFileStore.remove({ conversationId: chatId, path });
+        await aiFileStore.createUserUpload({
+          conversationId: chatId,
+          path,
+          bytes: new TextEncoder().encode("before"),
+          mediaType: "text/markdown",
         });
       },
     ],
@@ -1468,13 +1481,41 @@ suite("global AI conversation boundaries", () => {
       404,
       { en: "This chat is no longer available.", de: "Dieser Chat ist nicht mehr verfügbar." },
     ],
+    [
+      "the person stopped the chat, and an automation wrote the message",
+      async ({ chatId, turnId }: Refused) => {
+        const writer = JSON.stringify({ writerOrigin: { kind: "automation", id: crypto.randomUUID() } });
+        await sql`UPDATE ai.turns SET run_config = run_config || ${writer}::text::jsonb WHERE id=${turnId}::uuid`;
+        await sql`UPDATE ai.conversations SET queue_held_at=now() WHERE id=${chatId}::uuid`;
+      },
+      409,
+      {
+        en: "This chat was stopped. Send a message to go on.",
+        de: "Dieser Chat wurde gestoppt. Mit deiner nächsten Nachricht geht er weiter.",
+      },
+    ],
   ] as const)
     test(`a retry is refused in the person's language: ${name}`, async () => {
       const userId = await insertUser();
       const chat = await aiConversations.createConversation({ ownerUserId: userId });
       const settings: Refused["settings"] = {};
       const read = spyOn(aiSettings, "readAiSettingsState").mockImplementation(async () => aiSettingsFixture(settings));
-      const submit = spyOn(aiRuntime, "submitAiChatTurn").mockRejectedValue(new Error("The message was answered again."));
+      const access = spyOn(aiModelAccess, "assertAllowed").mockResolvedValue();
+      const submit = spyOn(aiRuntime, "submitAiChatTurn").mockImplementation(async (input) =>
+        aiConversations.submitChatTurn({
+          conversationId: input.conversationId,
+          modelId: "chat",
+          userMessage: input.userMessage,
+          truncateFromSeq: input.truncateFromSeq,
+          runConfig: {
+            kind: "chat",
+            input: input.input,
+            actor: input.actor,
+            writerOrigin: input.writerOrigin,
+            toolSource: { kind: "none" },
+          },
+        }),
+      );
       try {
         const first = await aiConversations.submitChatTurn({
           conversationId: chat.id,
@@ -1494,9 +1535,11 @@ suite("global AI conversation boundaries", () => {
           expect(await response.json()).toMatchObject({ message: words[locale] });
           expect(response.status).toBe(status);
         }
-        expect(submit).not.toHaveBeenCalled();
+        // No answer started.
+        expect(await sql`SELECT id FROM ai.turns WHERE conversation_id=${chat.id}::uuid`).toHaveLength(1);
       } finally {
         submit.mockRestore();
+        access.mockRestore();
         read.mockRestore();
         await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
         await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
