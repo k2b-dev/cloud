@@ -18195,7 +18195,7 @@
    the room the others leave. A status stands above them. The sheet stands on the window's bottom, so a foot that grew
    would take the room of the content and move or cover its fields: a dialog that has a status keeps the place of two
    lines from the start, also while there are no words (`data-empty="placed"`), unless it has no buttons either. A
-   docked UnsavedBar keeps its own line and its own height. */
+   docked UnsavedBar keeps its own line and its own height, without a place for a status that is not there. */
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not([data-empty]) {
   min-height: 48px;
 }
@@ -18203,7 +18203,7 @@
   flex-wrap: wrap;
   row-gap: 8px;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-dialog-status:not([data-empty=""], [data-empty]:has(+ .k2-bar-end[data-empty])) {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-dialog-status:not([data-empty=""], [data-empty]:has(+ .k2-bar-end[data-empty]), [data-empty]:has(+ .k2-bar-end > .k2-unsaved), [data-empty]:has(+ .k2-bar-end > .k2-unsaved-idle)) {
   position: static;
   flex: 1 0 100%;
   width: auto;
