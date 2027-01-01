@@ -301,7 +301,7 @@ describe("Attachments in the Cloud app", () => {
           ? page.getByRole("button", { name: "Erneut hochladen" }).waitFor()
           : progress.waitFor({ state: upload === "ok" ? "detached" : "visible" }));
         const reason = page.getByText(
-          "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch nicht gesendete Dateien zählen mit.",
+          "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch Aufnahmen und nicht gesendete Dateien zählen mit.",
         );
         if (upload === "full") await reason.waitFor();
         await settled(page);

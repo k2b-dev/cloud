@@ -643,7 +643,6 @@ const quietStream = () =>
 let lost = false;
 const dictations: Array<{
   id: string;
-  sourcePath: string;
   operationId: string;
   status: string;
   disposition: string;
@@ -858,7 +857,6 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     const form = init?.body instanceof FormData ? init.body : null;
     dictations.push({
       id: `d${dictations.length + 1}`,
-      sourcePath: "/Aufnahme.wav",
       operationId: String(form?.get("operationId") ?? ""),
       status: mode === "hold" ? "running" : mode === "fail" ? "failed" : "succeeded",
       disposition: "pending",
@@ -911,7 +909,7 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
       return json(
         {
           message:
-            "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch nicht gesendete Dateien zählen mit.",
+            "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch Aufnahmen und nicht gesendete Dateien zählen mit.",
         },
         400,
       );

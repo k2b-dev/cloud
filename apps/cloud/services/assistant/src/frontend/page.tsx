@@ -234,7 +234,9 @@ export default ssr<AuthContext>(async (c) => {
           timeZone,
           locale,
           conversation: resolvedActiveConversation ?? undefined,
-        }),
+          caller: codeCaller,
+          // Without the recordings the page loads the whole view itself.
+        }).then((context) => (context?.recordings ? context : null)),
         loadAssistantChatWorkspace(identity, activeConversation.shortId, activeConversation),
         readDraftOnOpen(activeConversation.shortId, codeCaller),
         aiConversations.markConversationViewed({ conversationId: activeConversation.id, ownerUserId: user.id }),

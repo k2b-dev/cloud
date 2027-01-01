@@ -5,7 +5,7 @@ section: AI
 order: 1031
 description: Handle dictation revisions, failed turns, runtime budgets, and transient provider failures.
 tags: [ai, chat, streaming]
-updated: 2026-12-28
+updated: 2027-01-01
 ---
 
 # Chat turns and recovery
@@ -21,8 +21,13 @@ permission and AudioWorklet support are required. Recording stops at the
 rate. Before upload confirmation, reloading or closing the tab can lose the
 recording. Navigation during recording stops and uploads it to its bound chat.
 
-Core owns the Assistant dictation API and worker. These conversation endpoints
-use the same user-backed authorization as drafts:
+A recording belongs to the chat and to the person who spoke. Nobody else gets it or its
+text: not the other readers of the chat, not the agent, and not a program of the person. The
+text reaches the others when the person sends it.
+
+Core owns the Assistant dictation API and worker. These conversation endpoints answer only the
+person themselves, in a browser session or in the Cloud app, as the draft does. An API key, `cld`,
+or an agent gets `403` with the code `draft_only_in_person`:
 
 | Endpoint suffix below `/api/ai/conversations/:conversationId` | Operation |
 | --- | --- |
@@ -32,34 +37,43 @@ use the same user-backed authorization as drafts:
 | `GET /dictations/:dictationId` | Status and complete transcript |
 | `POST /dictations/:dictationId/apply` | Local draft `content` and `expectedRevision`; append once atomically |
 | `POST /dictations/:dictationId/action` | `action: "retry"` or `action: "discard"` |
+| `GET /recordings` | The sounds the person can listen to: `id`, `name`, `mediaType`, `size`, and `recordedAt`, the newest first |
+| `GET /recordings/:recordingId/content` | The sound itself |
+| `DELETE /recordings/:recordingId` | Delete the sound. A text in the draft or in a message stays. |
 
-The start transaction writes one normal conversation file and a private input
-snapshot. Both count toward the conversation storage quota.
+The sound is stored once, with the dictation, and is no file of the chat. Listing the files of the
+chat, the agent, and a copy of the chat leave it out. It counts toward the
+[storage limit of the chat](/en/docs/ai/chat-runtime-and-streaming#the-files-of-a-draft). It stays
+after the message was sent and after the person discarded the text, until the person deletes it. It
+also ends with the chat and with the person.
 
-File metadata includes `dictationRecordedAt`, separate from the
-`user` origin used for write protection. Renames, conversation copies, forks,
-and turn snapshots preserve it. Replacing file contents clears this provenance.
-Ordinary audio uploads never receive it. The turn manifest and `list_files`
-identify these recordings as prompt dictation, while keeping the audio readable.
-`conversationFileSource().listFiles()` exposes the original file metadata for
-application-owned grouping without changing file paths.
+On the computer, the person finds their recordings in the files of the chat under **Voice inputs**,
+where they can listen to them, save them, and delete them. To show them in an application of your
+own, read them on the server with `readRecordings()` from `@k2b/cloud/ai/server`. `aiRecordingPath()`
+from `@k2b/cloud/ai/solid` gives a recording a path that `conversationFileSource()` can read,
+download, and delete.
+
+A recording from before this rule is still a file of the chat. Its metadata has
+`dictationRecordedAt`, and renames and copies keep it. Everybody who reads the files of the chat
+gets it, until somebody deletes it.
 
 The operation ID is bound to user, chat, bytes, and options. Repeating it with different input
 returns a conflict; repeating identical input returns the same dictation even
-if the configured default model changed. One pending dictation per chat is
-allowed. Results use public short IDs; operation IDs are client correlation.
+if the configured default model changed. Each person can have one pending dictation in a
+chat. It does not block the input of anybody else. Results use public short IDs; operation IDs are client correlation.
 
-The worker uses the pinned profile ID and rechecks model access.
+The worker uses the pinned profile ID and rechecks model access. It also asks whether the
+person may still write in the chat, before it calls the provider and again when the text arrives.
+If not, the dictation fails with the code `transcription_chat_unavailable`, and no text is stored.
 Two concurrent jobs share the Core runtime lifecycle. Postgres leases fence
 stale workers; a sweep every 15 seconds recovers missing queue delivery and
 expired claims. Transient provider failures have at most three automatic
-attempts. Input snapshots remain available for explicit retries after failure
-and are released after success or discard. A crash around provider completion
+attempts. After a failure, the sound stays available for an explicit retry. A crash around provider completion
 can repeat the provider request and its charge.
 
-AI live updates carry `conversation-dictations` invalidations, not audio or
-transcript content. A database trigger creates the outbox entry
-in the same transaction as each status change. Initial loading, reconnect, and
+The live channel `draft` tells the person's own sessions that a recording changed, with an
+`AiRecordingsChanged` and without audio or text. The list of the chat does not reload. A database
+trigger creates the outbox entry in the same transaction as each change. Initial loading, reconnect, and
 returning to a chat reload pending dictations through HTTP. A completed upload
 also refreshes that query to cover completion before subscription.
 
@@ -88,7 +102,7 @@ Dictation clients can discard an upload before receiving its job ID with
 `{ operationId }`. Core serializes this with start and apply, retaining a
 conversation-owned cancellation marker so a delayed upload cannot recreate
 the job. Repeated discard is safe. An already applied draft is preserved;
-the response reports `applied` or `discarded`. Normal chat files are retained.
+the response reports `applied` or `discarded`. The sound stays in **Voice inputs**.
 
 Transcription attempts use AI traces and the structured-run ledger. Failed attempts
 record a safe error message, a stable error code, and the trace ID. Provider HTTP

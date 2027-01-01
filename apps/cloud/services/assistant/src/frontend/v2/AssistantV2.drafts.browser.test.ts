@@ -315,7 +315,6 @@ describe("The person's text in a chat on two pages", () => {
   const takeRecording = async (page: Page, draft: StoredDraft, answer: Promise<unknown> = Promise.resolve()) => {
     const recording = {
       id: "d1",
-      sourcePath: "/Aufnahme.wav",
       operationId: "",
       status: "succeeded",
       disposition: "pending",

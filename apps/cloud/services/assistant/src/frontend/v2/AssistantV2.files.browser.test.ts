@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { Page } from "playwright";
+import type { AiFileStat, AiRecording } from "@k2b/cloud/ai";
+import type { Page, Route } from "playwright";
 import { settled } from "../../../../../../../packages/ui/test/browser";
-import { layoutProblems, open, phone, type StoredDraft, shoot, until, wide } from "./AssistantV2.browser.test-fixture";
+import { toneFixture } from "../../../../../../../packages/ui/test/tone-fixture";
+import { layoutProblems, ORIGIN, open, phone, type StoredDraft, shoot, until, wide } from "./AssistantV2.browser.test-fixture";
 import { FIXTURE_OPEN_ID } from "./assistant-v2.fixture";
 
 /** The files that a person attaches in a chat, from the choice of a file until the message. */
@@ -12,7 +14,7 @@ const FILES = `**/api/ai/conversations/${FIXTURE_OPEN_ID}/draft/files`;
 type Upload = { type: "upload"; id: string; name: string; mediaType: string; size: number };
 /** The words of the real server. */
 const FULL =
-  "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch nicht gesendete Dateien zählen mit.";
+  "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch Aufnahmen und nicht gesendete Dateien zählen mit.";
 const uploadsIn = (content: readonly unknown[]) => content.filter((part): part is Upload => (part as Upload).type === "upload");
 const namesIn = (content: readonly unknown[]) => uploadsIn(content).map(({ name }) => name);
 const field = (page: Page) => page.locator(".assistant-chat-composer__column textarea").first();
@@ -195,4 +197,149 @@ describe("A file that a person attaches", () => {
       await context.close();
     }
   }, 60_000);
+});
+
+/** The list of the chat's files as a tab of its own. */
+const LIST = `${CHAT}?conversation=${FIXTURE_OPEN_ID}&workspace=${encodeURIComponent(JSON.stringify(["context", FIXTURE_OPEN_ID, "files"]))}`;
+const RECORDING = { id: "Rec001", name: "Aufnahme.wav", mediaType: "audio/wav", size: 48_044 };
+/** When they were recorded, in the words of the list. */
+const NOW_SPOKEN = "26.11.26, 10:25:00";
+const SPOKEN_BEFORE = "25.11.26, 09:15:00";
+
+/** The server of a person who records once. A recording from before the change is a file of the chat. */
+const voiceServer = async (page: Page, draft: StoredDraft, voiceInputs: { recordings: AiRecording[]; files: AiFileStat[] }) => {
+  const asked: string[] = [];
+  const dictation = { id: RECORDING.id, operationId: "", status: "succeeded", disposition: "pending", text: "Danke dir." };
+  const hear = () =>
+    page.evaluate((conversationId) => window.assistantV2DraftChanged({ type: "ai.recordings_changed", conversationId }), FIXTURE_OPEN_ID);
+  await page.route("**/dictations", (route) => {
+    if (route.request().method() !== "POST")
+      return route.fulfill({ json: { items: dictation.operationId ? [dictation] : [], nextCursor: null } });
+    dictation.operationId = /name="operationId"\r\n\r\n([^\r]+)/.exec(route.request().postDataBuffer()!.toString("latin1"))![1]!;
+    voiceInputs.recordings.push({ ...RECORDING, recordedAt: "2026-11-26T09:25:00.000Z" });
+    return route.fulfill({ json: dictation });
+  });
+  await page.route(`**/dictations/${RECORDING.id}/apply`, (route) => {
+    dictation.disposition = "applied";
+    Object.assign(draft, { content: [{ type: "text", text: dictation.text }], revision: draft.revision + 1 });
+    return route.fulfill({ json: { disposition: "applied", draft: { ...draft, updatedAt: null } } });
+  });
+  await page.route("**/turns", (route) => {
+    Object.assign(draft, { content: [], revision: draft.revision + 1 });
+    return route.fulfill({ json: { turn: { id: "turn9", status: "queued" }, message: null } });
+  });
+  const at = (route: Route) => {
+    const url = new URL(route.request().url());
+    asked.push(`${route.request().method()} ${url.pathname.split(`${FIXTURE_OPEN_ID}/`)[1]}${decodeURIComponent(url.search)}`);
+  };
+  const sound = (route: Route) => route.fulfill({ contentType: "audio/wav", body: Buffer.from(toneFixture()) });
+  await page.route(`**/recordings/${RECORDING.id}/content`, (route) => {
+    at(route);
+    return sound(route);
+  });
+  await page.route(`**/recordings/${RECORDING.id}`, (route) => {
+    at(route);
+    voiceInputs.recordings.length = 0;
+    return route.fulfill({ json: { deleted: true } });
+  });
+  await page.route("**/files/content?**", (route) => {
+    at(route);
+    return sound(route);
+  });
+  await page.route("**/files?**", (route) => {
+    at(route);
+    voiceInputs.files.length = 0;
+    return route.fulfill({ json: { deleted: true } });
+  });
+  return { asked, hear };
+};
+
+describe("What a person recorded in a chat", () => {
+  for (const view of [wide, phone])
+    test(`${view.name}: "Voice inputs" has it before and after the message, to listen to, save and delete`, async () => {
+      const draft: StoredDraft = { content: [], revision: 0 };
+      const voiceInputs: { recordings: AiRecording[]; files: AiFileStat[] } = {
+        recordings: [],
+        files: [
+          {
+            path: "/dictations/Aufnahme.wav",
+            size: 48_044,
+            mediaType: "audio/wav",
+            origin: "user",
+            dictationRecordedAt: "2026-11-25T08:15:00.000Z",
+            updatedAt: "2026-11-25T08:15:00.000Z",
+            version: 1,
+          },
+        ],
+      };
+      // Beside the chat on the computer; on the phone the list takes the place of the chat.
+      const beside = view === wide;
+      const { context, page, errors } = await open(view, beside ? LIST : CHAT, { draft, recording: true, voiceInputs });
+      const server = await voiceServer(page, draft, voiceInputs);
+      const row = (name: string) => page.locator(".k2b-detail-panel__action-row", { hasText: name });
+      const names = () =>
+        page
+          .locator(".k2b-detail-panel__action-row")
+          .allTextContents()
+          .then((rows) => rows.map((text) => text.trim()));
+      const showList = () => (beside ? Promise.resolve() : page.goto(`${ORIGIN}${LIST}`).then(() => undefined));
+      const showChat = () => (beside ? Promise.resolve() : page.goto(`${ORIGIN}${CHAT}`).then(() => undefined));
+      try {
+        await page.getByRole("button", { name: "Diktieren" }).click();
+        await page.locator(".assistant-recording-wave [style]").first().waitFor({ state: "attached" });
+        await page.getByRole("button", { name: "Aufnahme stoppen" }).click();
+        await until(() => draft.revision === 1);
+        await server.hear();
+        await showList();
+        await page.getByRole("heading", { name: "Spracheingaben" }).waitFor();
+        await row(NOW_SPOKEN).waitFor();
+        expect(await names()).toEqual([NOW_SPOKEN, SPOKEN_BEFORE]);
+        await shoot(page, `${view.name}-voice-inputs-before-sending`);
+
+        await showChat();
+        await page.waitForFunction(
+          () => document.querySelector<HTMLTextAreaElement>(".assistant-chat-composer__column textarea")?.value === "Danke dir.",
+        );
+        await page.getByRole("button", { name: "Senden" }).click();
+        await until(() => draft.revision === 2);
+        await showList();
+        await row(NOW_SPOKEN).waitFor();
+        expect(await names()).toEqual([NOW_SPOKEN, SPOKEN_BEFORE]);
+        expect(await layoutProblems(page)).toEqual([]);
+        await settled(page);
+        await shoot(page, `${view.name}-voice-inputs-after-sending`);
+
+        // Both kinds can be listened to and saved.
+        for (const [name, address] of [
+          [NOW_SPOKEN, `recordings/${RECORDING.id}/content`],
+          [SPOKEN_BEFORE, "files/content?path=/dictations/Aufnahme.wav"],
+        ] as const) {
+          await row(name).locator(".k2b-detail-panel__action").click();
+          const player = page.locator("audio");
+          await player.waitFor();
+          expect(decodeURIComponent((await player.getAttribute("src"))!)).toBe(`/api/ai/conversations/${FIXTURE_OPEN_ID}/${address}`);
+          await page.waitForFunction(() => (document.querySelector("audio")?.duration ?? 0) > 0);
+          const save = page.locator("a[download]", { has: page.locator(".ti-download") }).first();
+          expect(decodeURIComponent((await save.getAttribute("href"))!)).toBe(`/api/ai/conversations/${FIXTURE_OPEN_ID}/${address}`);
+          expect(await save.getAttribute("download")).toBe("Aufnahme.wav");
+          if (name === NOW_SPOKEN) await shoot(page, `${view.name}-voice-input-player`);
+          await page.goto(`${ORIGIN}${LIST}`);
+          await row(name).waitFor();
+        }
+
+        for (const name of [NOW_SPOKEN, SPOKEN_BEFORE]) {
+          await row(name).hover();
+          await page.getByRole("button", { name: `${name} löschen` }).click();
+          await page.getByRole("alertdialog").getByRole("button", { name: "Löschen", exact: true }).click();
+          await row(name).waitFor({ state: "detached" });
+        }
+        expect(server.asked.filter((request) => request.startsWith("DELETE"))).toEqual([
+          `DELETE recordings/${RECORDING.id}`,
+          "DELETE files?path=/dictations/Aufnahme.wav",
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 90_000);
 });

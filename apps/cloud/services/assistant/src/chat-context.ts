@@ -6,6 +6,7 @@ import {
   type AiConversationSourceKind,
   type AiConversationWorkingGroup,
   type AiFileStat,
+  type AiRecording,
   type AiResourceContext,
   type AiWakeup,
   AiWakeupError,
@@ -19,6 +20,7 @@ import {
   isAiViewPath,
   loadAiConversationFileOverview,
 } from "@k2b/cloud/ai";
+import { readRecordings } from "@k2b/cloud/ai/server";
 import type { CloudResourceRef } from "@k2b/cloud/contracts/resource-reference";
 import { logger } from "@k2b/cloud/services";
 import { i18n } from "@k2b/stdlib";
@@ -104,6 +106,8 @@ export type AssistantChatContextSnapshot = {
   /** Files outside the working folder: uploads, results, and other assistant files. */
   files: AiFileStat[];
   fileCount: number;
+  /** What the viewer recorded in this chat. Nobody else gets it. Null when Core did not answer. */
+  recordings: AiRecording[] | null;
   /** Working files below `/temp/`: one group per first folder, and the files directly in `/temp/`. */
   working: { groups: AiConversationWorkingGroup[]; groupCount: number; looseFiles: AiFileStat[]; count: number; bytes: number };
   storage: { usedBytes: number; maxBytes: number };
@@ -248,6 +252,8 @@ export const loadAssistantChatContextSnapshot = async (
     locale?: string;
     /** The chat, when the caller already read it with `ownerUserId` of this identity's user (the page's first view). */
     conversation?: AiConversation;
+    /** The request of the viewer, in whose name Core gives their recordings. */
+    caller: Parameters<typeof readRecordings>[1];
   },
 ): Promise<AssistantChatContextSnapshot | null> => {
   if (identity.accessSubject.type !== "user") throw new Error("A user-backed identity is required.");
@@ -259,7 +265,7 @@ export const loadAssistantChatContextSnapshot = async (
       : await aiConversations.getConversationByShortId({ shortId: chatId, ownerUserId: userId });
   if (!conversation) return null;
   const now = new Date().toISOString();
-  const [delivered, sourcePage, overview, skills, memories, wakeups] = await Promise.all([
+  const [delivered, sourcePage, overview, recordings, skills, memories, wakeups] = await Promise.all([
     resultSources(conversation.id),
     aiConversations.listConversationSources({
       conversationId: conversation.id,
@@ -272,6 +278,7 @@ export const loadAssistantChatContextSnapshot = async (
       groups: WORKING_GROUP_LIMIT,
       looseWorkingFiles: LOOSE_WORKING_FILE_LIMIT,
     }),
+    readRecordings(chatId, options.caller),
     aiSkills.listConversationUses(conversation.id),
     aiMemories.listFromConversation(userId, conversation.id),
     // Only a chat whose owner may manage alarms here lists them; any refusal leaves the box and the field without.
@@ -341,6 +348,7 @@ export const loadAssistantChatContextSnapshot = async (
     resultsTruncated: delivered.truncated,
     files: overview.files,
     fileCount: overview.fileCount,
+    recordings,
     working: {
       groups: overview.groups,
       groupCount: overview.groupCount,

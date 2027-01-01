@@ -129,7 +129,8 @@ const fileRow = (file: AiFileStat, input: ChatPanelInput, meta: string): ChatPan
     kind,
     title: name,
     meta,
-    tooltip: file.path,
+    // A recording is no file with a path: only its name says something.
+    tooltip: file.dictationRecordedAt ? name : file.path,
     open: { kind: "file", path: file.path, title: name },
     act: { kind: "download", path: file.path, name, label: input.t.download, icon: "ti ti-download" },
     unfold: { key: revision(file), path: file.path, name, view: false, audio: isAudio(file), mail: isMail(file.mediaType, file.path) },

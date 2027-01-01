@@ -4,12 +4,16 @@ import {
   type AiInvalidation,
   type AiInvalidationDomain,
   AiInvalidationSchema,
+  AiRecordingsChangedSchema,
 } from "@k2b/cloud/ai/live-events";
 import { type LiveSubscription, live, liveConnection } from "@k2b/cloud/browser/live";
 import { createContext, type JSX, onMount, useContext } from "solid-js";
 
+/** `recordings` comes on the channel that only the person themselves hears, see `followMessageDrafts`. */
+type AssistantLiveDomain = AiInvalidationDomain | "recordings";
+
 export type AssistantLiveInvalidation = {
-  domains: ReadonlySet<AiInvalidationDomain>;
+  domains: ReadonlySet<AssistantLiveDomain>;
   codeIds?: ReadonlySet<string> | null;
   /** `null`: every conversation. */
   conversationIds: ReadonlySet<string> | null;
@@ -26,7 +30,7 @@ const ofEvent = (event: AiInvalidation): AssistantLiveInvalidation => ({
   conversationIds: event.conversationId ? new Set([event.conversationId]) : null,
 });
 
-const everything: AssistantLiveInvalidation = { domains: new Set(AI_INVALIDATION_DOMAINS), conversationIds: null };
+const everything: AssistantLiveInvalidation = { domains: new Set([...AI_INVALIDATION_DOMAINS, "recordings"]), conversationIds: null };
 
 /**
  * The Assistant views that reload when AI data changes. The live subscription
@@ -61,6 +65,8 @@ export const createAssistantLiveHub = () => {
     },
     /** Reloads the views that a batch of updates changed. */
     apply: (events: readonly AiInvalidation[]) => run(events.map(ofEvent)),
+    /** Reloads the views of the person's recordings in these chats, or in every chat. */
+    recordingsChanged: (conversationIds: ReadonlySet<string> | null) => run([{ domains: new Set(["recordings"]), conversationIds }]),
     /** Reloads every view: updates were missed. */
     resync: () => run([everything]),
   };
@@ -111,9 +117,10 @@ type DraftReader = {
 /**
  * Follows the person's text in the input of their chats, on the same socket: a chat whose text this page has read is read
  * again once another device saved it. Reading it again needs no error of its own, because a save that starts from an old
- * version shows both texts.
+ * version shows both texts. A recording of the person that changed comes on the same channel, and the hub reloads the views
+ * that show it.
  */
-export const followMessageDrafts = (chat: DraftReader, cursor: string): void => {
+export const followMessageDrafts = (chat: DraftReader, hub: AssistantLiveHub, cursor: string): void => {
   const readOpen = async () => {
     const opened = chat.activeConversationId();
     if (opened) await chat.loadDraft(opened);
@@ -128,13 +135,19 @@ export const followMessageDrafts = (chat: DraftReader, cursor: string): void => 
     channel: "draft",
     scope: () => ({}),
     cursor,
-    parse: (data) => AiDraftChangedSchema.parse(data),
+    parse: (data) => AiDraftChangedSchema.or(AiRecordingsChangedSchema).parse(data),
     apply: async (events) => {
-      const newest = new Map(events.map(({ data }) => [data.conversationId, data.revision]));
+      const newest = new Map<string, number>();
+      const recorded = new Set<string>();
+      for (const { data } of events)
+        if (data.type === "ai.draft_changed") newest.set(data.conversationId, data.revision);
+        else recorded.add(data.conversationId);
       const older = [...newest].filter(([id, revision]) => (chat.draftOf(id)?.revision ?? revision) < revision);
-      await Promise.all(older.map(([id]) => chat.loadDraft(id)));
+      await Promise.all([...older.map(([id]) => chat.loadDraft(id)), recorded.size > 0 && hub.recordingsChanged(recorded)]);
     },
-    resync: readOpen,
+    resync: async () => {
+      await Promise.all([readOpen(), hub.recordingsChanged(null)]);
+    },
   });
 };
 
@@ -150,7 +163,7 @@ export const useAssistantLive = (): AssistantLiveHub => {
   return live;
 };
 
-export const matchesAssistantInvalidation = (domains: readonly AiInvalidationDomain[], input: { conversationId?: string } = {}) => {
+export const matchesAssistantInvalidation = (domains: readonly AssistantLiveDomain[], input: { conversationId?: string } = {}) => {
   const domainSet = new Set(domains);
   return (invalidation: AssistantLiveInvalidation): boolean => {
     if (![...invalidation.domains].some((domain) => domainSet.has(domain))) return false;

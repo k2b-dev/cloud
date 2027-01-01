@@ -18,9 +18,11 @@ const messages = i18n.define({
         `Not saved or sent: ${names} is no longer there. Remove it from your message or attach it again.`,
       fileMissing: "This file is no longer there.",
       fileInUse: "The text in the input still names this file. Remove it there first.",
+      recordingOnlyInPerson: "A recording belongs to the person who spoke. Programs and agents cannot read or change it.",
+      recordingMissing: "This recording is no longer there.",
       fileTooLarge: ({ megabytes }: { megabytes: number }) => `This file is too large. A file can take up ${megabytes} MB.`,
       storageFull: ({ megabytes }: { megabytes: number }) =>
-        `Not enough space in this chat. Its files can take up ${megabytes} MB together. Files that are not sent yet count too.`,
+        `Not enough space in this chat. Its files can take up ${megabytes} MB together. Recordings and files that are not sent yet count too.`,
     },
     de: {
       only_in_person:
@@ -38,9 +40,12 @@ const messages = i18n.define({
         `Nicht gespeichert oder gesendet: ${names} ist nicht mehr da. Entferne die Datei aus deiner Nachricht oder hänge sie neu an.`,
       fileMissing: "Diese Datei ist nicht mehr da.",
       fileInUse: "Der Text im Eingabefeld nennt diese Datei noch. Entferne sie zuerst dort.",
+      recordingOnlyInPerson:
+        "Eine Aufnahme gehört der Person, die gesprochen hat. Programme und Agenten können sie weder lesen noch ändern.",
+      recordingMissing: "Diese Aufnahme ist nicht mehr da.",
       fileTooLarge: ({ megabytes }) => `Diese Datei ist zu groß. Eine Datei darf ${megabytes} MB groß sein.`,
       storageFull: ({ megabytes }) =>
-        `In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien ${megabytes} MB groß sein. Auch nicht gesendete Dateien zählen mit.`,
+        `In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien ${megabytes} MB groß sein. Auch Aufnahmen und nicht gesendete Dateien zählen mit.`,
     },
   },
 });

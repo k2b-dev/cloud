@@ -2,7 +2,8 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AiDraftChanged, AiInvalidation } from "@k2b/cloud/ai/live-events";
+import type { AiFileStat, AiRecording } from "@k2b/cloud/ai";
+import type { AiDraftChanged, AiInvalidation, AiRecordingsChanged } from "@k2b/cloud/ai/live-events";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
 import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
@@ -36,8 +37,8 @@ const fakeLive = resolve(import.meta.dir, "AssistantV2.browser-live.ts");
 declare global {
   interface Window {
     assistantV2Invalidate: (event: AiInvalidation) => Promise<void>;
-    /** The live message that the person's text in a chat changed. */
-    assistantV2DraftChanged: (event: AiDraftChanged) => Promise<void>;
+    /** The live message that the person's text or a recording of theirs in a chat changed. */
+    assistantV2DraftChanged: (event: AiDraftChanged | AiRecordingsChanged) => Promise<void>;
   }
 }
 // Feed the real live handlers without opening a socket.
@@ -274,6 +275,7 @@ export const contextOf = (chatId: string, results = false, alarms = false) => ({
       ]
     : [],
   fileCount: results ? 2 : 0,
+  recordings: [] as AiRecording[],
   working: results
     ? { groups: [], groupCount: 0, looseFiles: WORKING, count: WORKING.length, bytes: 8_192 }
     : { groups: [], groupCount: 0, looseFiles: [], count: 0, bytes: 0 },
@@ -293,6 +295,13 @@ export const contextOf = (chatId: string, results = false, alarms = false) => ({
   runCount: 0,
   runs: [],
 });
+
+/** The context of a chat with the recordings of the scene. */
+const contextIn = (scene: Scene, chatId: string) => {
+  const context = contextOf(chatId, scene.results, scene.alarms);
+  const { recordings, files } = scene.voiceInputs ?? { recordings: [], files: [] };
+  return { ...context, recordings, files: [...context.files, ...files], fileCount: context.fileCount + files.length };
+};
 
 /** A chat of `count` questions: every chapter, and the newest questions with their answers as the page opens with them. */
 const chaptersOf = (count: number) => {
@@ -333,6 +342,8 @@ type Scene = {
   /** What the server holds as the person's text, with its version. Without it, every save is taken. */
   draft?: StoredDraft;
   recording?: boolean;
+  /** What the person recorded in the open chat, and recordings from before that are files of the chat. The test changes both. */
+  voiceInputs?: { recordings: AiRecording[]; files: AiFileStat[] };
   /** The test moves the page's time with `page.clock`. */
   clock?: boolean;
   /** How many questions the open chat has. */
@@ -587,7 +598,7 @@ const propsOf = (scene: Scene, url: URL) => {
           timeline: scene.chapters ? chaptersOf(scene.chapters).timeline : [],
         }
       : null,
-    initialContext: open ? contextOf(open.id, scene.results, scene.alarms) : null,
+    initialContext: open ? contextIn(scene, open.id) : null,
     ...(scene.panel ? { initialChatPanel: scene.panel } : {}),
     initialTabs: open && scene.tabs ? storedTabs(open.id, scene.tabs) : null,
     // The settings pages, as the server reads them from the address.
@@ -950,7 +961,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
       }
     }
     const chatContext = /^\/api\/assistant\/workspace\/conversations\/(\w+)\/context$/.exec(url.pathname);
-    if (chatContext) return route.fulfill({ json: contextOf(chatContext[1]!, scene.results, scene.alarms) });
+    if (chatContext) return route.fulfill({ json: contextIn(scene, chatContext[1]!) });
     // A missed alarm caught up from the side panel.
     if (method === "POST" && /\/wakeups\/[\w-]+\/catch-up$/.test(url.pathname)) return route.fulfill({ json: { ok: true } });
     if (url.pathname === "/api/assistant/workspace/sidebar") {

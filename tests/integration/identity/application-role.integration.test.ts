@@ -19,6 +19,7 @@ import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents
 import { addChat } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
+import { migrateRecordings } from "../../../packages/cloud/src/ai/dictations-migrate";
 import { beginAiCall, finishAiCall } from "../../../packages/cloud/src/ai/inference-calls";
 import { migrateMessageDraftFiles } from "../../../packages/cloud/src/ai/message-draft-files-migrate";
 import { migrateMessageDrafts } from "../../../packages/cloud/src/ai/message-drafts-migrate";
@@ -179,6 +180,7 @@ databaseSuite()("an application with a database role of its own", () => {
     // Before the agents, as in Core: their migration still builds indexes on the chats when it returns.
     await migrateMessageDrafts(sql);
     await migrateMessageDraftFiles(sql);
+    await migrateRecordings(sql);
     await migrateCloudAgents();
     await changeOver();
     await changeOverToAgents();

@@ -114,6 +114,7 @@ export {
   cloudAiNumberFormatSchema,
   parseCloudAiChartInput,
 } from "./default-tool-contracts";
+export type { AiRecording } from "./dictations";
 export {
   type AiChatEnrichment,
   AiChatEnrichmentSchema,
@@ -200,6 +201,8 @@ export {
   type AiInvalidationDomain,
   AiInvalidationDomainSchema,
   AiInvalidationSchema,
+  type AiRecordingsChanged,
+  AiRecordingsChangedSchema,
 } from "./live-events";
 export {
   AI_LOCAL_BATCH_MAX_ITEMS,

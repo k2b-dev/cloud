@@ -1,3 +1,4 @@
+import { AI_SEPARATE_DRAFT_HEADERS } from "@k2b/cloud/ai/solid";
 import { query } from "@k2b/stdlib/solid";
 import { Button, Dropdown, IconButton, toast, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, Index, onCleanup, Show } from "solid-js";
@@ -7,7 +8,6 @@ import { startAudioRecording } from "./audio-recorder";
 
 type Dictation = {
   id: string;
-  sourcePath: string;
   operationId: string;
   status: "queued" | "running" | "succeeded" | "failed" | "canceled";
   disposition: "pending" | "applied" | "discarded";
@@ -87,7 +87,8 @@ export const createAssistantDictation = (props: {
       do {
         const page: { items: Dictation[]; nextCursor: string | null } = await request(
           `${endpoint(bound)}${cursor ? `?after=${cursor}` : ""}`,
-          { signal: abortSignal },
+          // Without it, Core waits for the text before it answers.
+          { headers: AI_SEPARATE_DRAFT_HEADERS, signal: abortSignal },
         );
         all.push(...page.items);
         cursor = page.nextCursor;
@@ -106,8 +107,7 @@ export const createAssistantDictation = (props: {
     await list.refresh();
   };
   const unregister = props.live.register({
-    matches: (event) =>
-      Boolean(target()) && matchesAssistantInvalidation(["conversation-dictations"], { conversationId: target()! })(event),
+    matches: (event) => Boolean(target()) && matchesAssistantInvalidation(["recordings"], { conversationId: target()! })(event),
     invalidate: (event) => list.invalidate(event),
   });
   const refreshAfter = async () => {

@@ -1,5 +1,5 @@
 export { giveAgentOnOpen } from "./agents/agent-on-open";
-export { readDraftOnOpen } from "./message-draft-on-open";
+export { readDraftOnOpen, readRecordings } from "./message-draft-on-open";
 /** Server-only place loading shared by the Assistant panel and its navigation route. */
 export { loadPlaceAssistant, type PlaceAssistantState } from "./place-assistant";
 export {

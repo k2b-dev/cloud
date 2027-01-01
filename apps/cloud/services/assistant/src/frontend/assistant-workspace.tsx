@@ -514,7 +514,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     });
     onCleanup(() => subscription.close());
   });
-  followMessageDrafts(chat, props.initialLiveCursor);
+  followMessageDrafts(chat, liveHub, props.initialLiveCursor);
   onCleanup(() => {
     unregisterSidebar();
     unregisterConversation();

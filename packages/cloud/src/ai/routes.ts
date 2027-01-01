@@ -40,8 +40,7 @@ import { readThemeFromCookieHeader } from "../shared/theme";
 import { type AiStoredActionReview, isLegacyActionReview, isUnknownActionOutcome, storedActionReview } from "./action-review";
 import { agentRoutes } from "./agents/agent-routes";
 import { AI_WEBSITE_APPROVAL_TOOL } from "./approvals";
-import { assistantAiSettingsState, peopleAiModels, resolveAssistantAudioModel, selectAssistantAiModel } from "./assistant-models";
-import { AI_AUDIO_MAX_BYTES } from "./audio-format";
+import { assistantAiSettingsState, peopleAiModels, selectAssistantAiModel } from "./assistant-models";
 import { buildAiCapabilityCatalog, buildAiCapabilityHistoryCatalog } from "./capabilities";
 import { checkAiCapability, resolveAiCapabilityActor } from "./capability-execution";
 import { userVisibleTextFromMessage } from "./chat/message-utils";
@@ -53,8 +52,6 @@ import { AI_CLIENT_TOOL_ACTION_MAX_BYTES, aiClientToolOutputSchemas } from "./cl
 import { watchAiConversation } from "./conversation-watchers";
 import { bindAiCurrentView } from "./current-view";
 import { createCloudAiLocalBashTool, createCloudAiLocalTools, createConfiguredDefaultCloudAiTools } from "./default-tools";
-import { enqueueAiDictation } from "./dictation-runtime";
-import { AiDictationConflict, AiDictationListSchema, AiDictationStartSchema, aiDictations } from "./dictations";
 import { aiDraftQuotes, aiDraftTurnContent, aiDraftUploads, aiUploadPath } from "./draft-content";
 import { AiFileWriteError } from "./file-content-version";
 import { aiUploadFileName, normalizeAiUploadMediaType } from "./file-media-type";
@@ -68,7 +65,6 @@ import {
   AiMessageFeedbackInputSchema,
   AiMessageForkInputSchema,
   AiMessageRetryInputSchema,
-  AiSaveConversationDraftInputSchema,
   AiSendMessageInputSchema,
   AiSteerInputSchema,
   aiDraftContentProblem,
@@ -87,7 +83,7 @@ import { aiMemoryLearningRuns } from "./memory-learning-runs";
 import { createCloudAiMemoryTool } from "./memory-tool";
 import { aiMessageDraftFileRoutes } from "./message-draft-file-routes";
 import { messageDraftMessages } from "./message-draft-messages";
-import { aiMessageDraftRoutes, formerMessageClient, messageDraftRefusal } from "./message-draft-routes";
+import { aiMessageDraftRoutes, formerMessageClient, messageDraftRefusal, readsDraftSeparately } from "./message-draft-routes";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import type { AiOriginViewer } from "./message-origin";
 import {
@@ -115,13 +111,13 @@ import { AiConversationPlaceFilterSchema } from "./place-filter";
 import { placeAssistantRoutes } from "./place-routes";
 import { AI_ABOUT_LIMITS, AI_ANSWER_STYLES, aiActorUser, aiPrefsUserId, aiUserPrefs } from "./prefs";
 import type { AiResourceContext } from "./projects-authorization";
-import { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
 import { publicAiToolInput } from "./public-tool-input";
 import { aiQuoteModelText } from "./quote-markers";
 import { AiQuoteError, type AiQuoteErrorReason, resolveAiQuotes } from "./quote-sources";
 import { AiRecentResourceSchema, listAiRecentResources } from "./recent-resources";
 import { RECENT_SENT_REF_LIMIT } from "./recent-sent-refs";
+import { aiRecordingRoutes } from "./recording-routes";
 import { type AiChatRequestContext, resolveAiChatRequestContext as resolveContext } from "./request-context";
 import { isConversationResourceCursor } from "./resource-refs";
 import {
@@ -351,8 +347,6 @@ const formerQueueContent = (content: AiDraftContentPart[]): AiDraftContentPart[]
     part.type === "upload" ? { type: "file", path: aiUploadPath(part), mediaType: part.mediaType, size: part.size, version: 1 } : part,
   );
 /** Such a page gets no draft at the chat, which saves two queries each time. */
-const readsDraftSeparately = (c: Context<AuthContext>) =>
-  c.req.header("x-cloud-ai-draft") === AI_SEPARATE_DRAFT_HEADERS["x-cloud-ai-draft"];
 const withFormerDraft = async (c: Context<AuthContext>, conversation: AiConversation) => ({
   ...publicConversation(conversation),
   ...(readsDraftSeparately(c) ? {} : { draft: await formerDraft(c, conversation.id) }),
@@ -503,6 +497,7 @@ export const aiRoutes = (() => {
       .route("/conversations", aiMapRoutes)
       .route("/conversations", aiMessageDraftRoutes)
       .route("/conversations", aiMessageDraftFileRoutes)
+      .route("/conversations", aiRecordingRoutes)
       .route("/conversations", aiWakeupRoutes)
       .route(
         "/conversations",
@@ -1966,129 +1961,6 @@ export const aiRoutes = (() => {
         });
         return respond(c, ok({ files, totalBytes: await aiFileStore.totalBytes(conversation.id) }));
       })
-      .post("/conversations/:conversationId/dictations", bodyLimit({ maxSize: AI_AUDIO_MAX_BYTES + 65_536 }), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
-        try {
-          const form = await c.req.formData();
-          const file = form.get("file");
-          if (!(file instanceof File)) return respond(c, fail(err.badInput("Attach one audio recording.")));
-          const options = AiDictationStartSchema.parse({
-            operationId: form.get("operationId"),
-            language: form.get("language") ?? undefined,
-          });
-          const dictation = await aiDictations.start({
-            ...options,
-            conversationId: conversation.id,
-            userId: ctx.ownerUserId,
-            bytes: new Uint8Array(await file.arrayBuffer()),
-            resolveModel: () => resolveAssistantAudioModel(c.get("accessSubject"), ctx.modelPolicy.allowedDataBoundaries),
-          });
-          await enqueueAiDictation(dictation.id).catch(() => undefined); // The DB sweep heals failed delivery.
-          return respond(c, ok(dictation));
-        } catch (error) {
-          return respond(
-            c,
-            fail(
-              error instanceof AiDictationConflict
-                ? err.conflict(error.message)
-                : err.badInput(error instanceof Error ? error.message : "Recording upload failed."),
-            ),
-          );
-        }
-      })
-      .post("/conversations/:conversationId/dictations/discard", v("json", z.object({ operationId: z.uuid() })), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
-        return respond(
-          c,
-          ok(
-            await aiDictations.discardOperation({
-              conversationId: conversation.id,
-              userId: ctx.ownerUserId,
-              operationId: c.req.valid("json").operationId,
-            }),
-          ),
-        );
-      })
-      .get("/conversations/:conversationId/dictations", v("query", AiDictationListSchema), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
-        return respond(
-          c,
-          ok(await aiDictations.list({ ...c.req.valid("query"), conversationId: conversation.id, userId: ctx.ownerUserId })),
-        );
-      })
-      .get("/conversations/:conversationId/dictations/:dictationId", async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
-        const result = await aiDictations.get({
-          conversationId: conversation.id,
-          userId: ctx.ownerUserId,
-          id: z.string().regex(AI_SHORT_ID_PATTERN).parse(c.req.param("dictationId")),
-        });
-        return result ? respond(c, ok(result)) : notFound(c);
-      })
-      .post("/conversations/:conversationId/dictations/:dictationId/apply", v("json", AiSaveConversationDraftInputSchema), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
-        try {
-          return respond(
-            c,
-            ok(
-              await aiDictations.apply({
-                ...c.req.valid("json"),
-                conversationId: conversation.id,
-                authority: auth.getAuthority(c),
-                userId: ctx.ownerUserId,
-                id: z.string().regex(AI_SHORT_ID_PATTERN).parse(c.req.param("dictationId")),
-              }),
-            ),
-          );
-        } catch (error) {
-          const refused = messageDraftRefusal(c, error);
-          if (refused) return refused;
-          return respond(
-            c,
-            fail(
-              error instanceof AiDictationConflict
-                ? err.conflict(error.message)
-                : err.badInput(error instanceof Error ? error.message : "Dictation could not be inserted."),
-            ),
-          );
-        }
-      })
-      .post(
-        "/conversations/:conversationId/dictations/:dictationId/action",
-        v("json", z.object({ action: z.enum(["discard", "retry"]) })),
-        async (c) => {
-          const ctx = await resolveContext(c);
-          if (ctx instanceof Response) return ctx;
-          const conversation = await loadConversation(c, ctx);
-          if (!conversation) return notFound(c);
-          const input = {
-            conversationId: conversation.id,
-            userId: ctx.ownerUserId,
-            id: z.string().regex(AI_SHORT_ID_PATTERN).parse(c.req.param("dictationId")),
-          };
-          if (c.req.valid("json").action === "discard") await aiDictations.discard(input);
-          else {
-            await aiDictations.retry(input);
-            await enqueueAiDictation(input.id).catch(() => undefined);
-          }
-          return respond(c, ok({ success: true }));
-        },
-      )
       .post("/conversations/:conversationId/files", async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;

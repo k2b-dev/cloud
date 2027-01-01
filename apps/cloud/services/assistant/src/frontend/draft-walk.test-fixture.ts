@@ -19,7 +19,6 @@ type Side = "phone" | "computer";
 const SPOKEN = "Verschick sie an alle.";
 export const recordingOf = (operationId: string) => ({
   id: "d1",
-  sourcePath: "/Aufnahme.wav",
   operationId,
   status: "succeeded",
   disposition: "pending",

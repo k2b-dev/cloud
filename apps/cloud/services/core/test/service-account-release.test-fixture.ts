@@ -94,6 +94,16 @@ export const toReleaseSchema = async () => {
   // The text in the input of a chat stood at the chat itself, and its files were files of the chat.
   await sql`DROP TABLE ai.message_drafts, ai.message_sends, ai.message_draft_files;
     DROP FUNCTION ai.live_message_draft_changed()`.simple();
+  // The news of a recording went to everybody who acts for the person, and its sound was a file of the chat.
+  await sql`DROP TRIGGER ai_live_dictations_changed ON ai.dictations;
+    DROP TRIGGER ai_live_dictations_state_changed ON ai.dictations;
+    DROP FUNCTION ai.live_recording_changed();
+    ALTER TABLE ai.dictations DROP COLUMN keeps_sound;
+    CREATE TRIGGER ai_live_dictations_changed AFTER INSERT OR DELETE ON ai.dictations
+      FOR EACH ROW EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-dictations');
+    CREATE TRIGGER ai_live_dictations_state_changed AFTER UPDATE ON ai.dictations
+      FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status OR OLD.disposition IS DISTINCT FROM NEW.disposition)
+      EXECUTE FUNCTION ai.live_conversation_child_changed('conversation-dictations')`.simple();
   // Agents and their jobs, with the rules that they need at grants and accounts, and what a chat says about them.
   await sql`DROP TRIGGER chat_agent_kept ON ai.conversations;
     ALTER TABLE ai.queued_messages DROP COLUMN job_id;
