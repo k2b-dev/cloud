@@ -6574,8 +6574,10 @@
   flex: none;
   overflow: var(--k2-table-clip, visible);
 }
-/* The windowed rows keep their own place as rows come and go (behavior/virtual.ts), whatever scrolls them. */
-.k2-ui :is(.k2-table-scroll[data-virtual], .k2-table-phone[data-virtual], [data-k2-part="VirtualTableBody"]) {
+/* The windowed rows keep their own place as rows come and go (behavior/virtual.ts), whatever scrolls them. Only the
+   rows are left out, never the box around them: the browser holds on to that box, so the rows also stay when something
+   above the list grows, shrinks or appears. */
+.k2-ui :is(.k2-table-scroll[data-virtual] > .k2-table, .k2-table-phone[data-virtual] > .k2-list > *, [data-k2-part="VirtualTableBody"]) {
   overflow-anchor: none;
 }
 .k2-ui .k2-table[data-grid] th {

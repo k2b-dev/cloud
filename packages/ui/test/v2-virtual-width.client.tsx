@@ -17,6 +17,8 @@ declare global {
       append: (count: number) => void;
       /** Puts more rows before the first one, as an older page does. */
       prepend: (count: number) => void;
+      /** Puts a box of this height above the list, as a notice or a line of filters. */
+      above: (height: number) => void;
     };
   }
 }
@@ -36,7 +38,9 @@ const entry = (index: number): Entry => ({
 const range = (from: number, count: number) => Array.from({ length: count }, (_, index) => entry(from + index));
 
 const [rows, setRows] = createSignal<readonly Entry[]>(range(1000, 150));
+const [above, setAbove] = createSignal(0);
 window.__width = {
+  above: setAbove,
   drop: (count) => setRows((rows) => rows.slice(0, -count)),
   append: (count) => setRows((rows) => [...rows, ...range(Number(rows.at(-1)!.id.slice(1)) + 1, count)]),
   prepend: (count) => setRows((rows) => [...range(Number(rows[0]!.id.slice(1)) - count, count), ...rows]),
@@ -105,11 +109,16 @@ const Body = () => (
   </table>
 );
 const content = () => (
-  <Show when={kind === "list-all"} fallback={kind === "body" ? <Body /> : kind?.startsWith("list") ? <AnyList /> : <AnyTable />}>
-    <List label="Entries">
-      <For each={rows()}>{(row) => <Row lines={[row.name]} />}</For>
-    </List>
-  </Show>
+  <>
+    <Show when={above()}>
+      <div style={{ flex: "none", height: `${above()}px` }} />
+    </Show>
+    <Show when={kind === "list-all"} fallback={kind === "body" ? <Body /> : kind?.startsWith("list") ? <AnyList /> : <AnyTable />}>
+      <List label="Entries">
+        <For each={rows()}>{(row) => <Row lines={[row.name]} />}</For>
+      </List>
+    </Show>
+  </>
 );
 
 const root = document.getElementById("root");

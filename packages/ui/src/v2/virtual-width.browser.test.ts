@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-virtual-width.client";
 
@@ -158,6 +158,35 @@ for (const scene of kinds) {
         await settled(page);
         await widen("60 rows fewer");
         expect(wrong).toEqual([]);
+      }),
+    30_000,
+  );
+}
+
+// The browser holds the box around the rows, so they stay when something above the list changes (#6808). `VirtualList`
+// leaves its whole box out of that, and its rows move. WebKit holds no box, so there every list moves.
+for (const scene of kinds.filter(({ kind }) => !kind.startsWith("list"))) {
+  const name = `${scene.kind}${scene.page ? " in a page that scrolls" : ""}`;
+  test.skipIf(browserName === "webkit")(
+    `${name}: what stands above it grows by 100 px and shrinks by 150 px, and its rows stay`,
+    () =>
+      open(scene, async (page) => {
+        const above = async (height: number) => {
+          await page.evaluate((height) => window.__width.above(height), height);
+          await settled(page);
+        };
+        const moved: string[] = [];
+        for (const place of [{ start: 2000 }, { end: 200 }, { end: 0 }]) {
+          await above(200);
+          const before = await look(page, place);
+          for (const height of [300, 150]) {
+            await above(height);
+            const after = await look(page);
+            const by = shift(before, after);
+            if (!near(by)) moved.push(`${JSON.stringify(place)}, ${height} px: by ${by}, ${[before, after].map(brief).join(" -> ")}`);
+          }
+        }
+        expect(moved).toEqual([]);
       }),
     30_000,
   );
