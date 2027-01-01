@@ -53,7 +53,7 @@ export const Fixture = (props: Shares) => {
     <Table
       label="Items"
       rows={rows()}
-      empty="No item matches."
+      empty={{ text: "No item matches." }}
       rowKey={(row) => row.key}
       sticky={props.table !== "virtual"}
       virtual={props.table === "sticky" ? undefined : {}}

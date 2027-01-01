@@ -339,6 +339,7 @@ for (const table of ["virtual", "sticky", "both"] as const)
             await frames(page);
             await settled(page);
           };
+          const start = await rows(page);
           await scrollTo(page, 3000);
           const before = await rows(page);
           for (const next of [200, 300]) {
@@ -348,9 +349,9 @@ for (const table of ["virtual", "sticky", "both"] as const)
           // the empty state takes the table's place, and the table that comes back stands at its start
           await count(0);
           await count(300);
-          await scrollTo(page, 3000);
-          expect({ width, beside, rows: await rows(page) }).toEqual({ width, beside, rows: before });
-          expect(await top(page)).toEqual(inView);
+          expect({ width, beside, rows: await rows(page) }).toEqual({ width, beside, rows: start });
+          await scrollTo(page, 700);
+          expect({ width, beside, ...(await top(page)) }).toEqual({ width, beside, ...inView });
         });
   }, 60_000);
 

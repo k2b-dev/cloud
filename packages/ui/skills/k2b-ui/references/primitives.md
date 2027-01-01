@@ -275,7 +275,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   line draws its own copy. Not for a pane whose content scrolls itself (a
   large table), and not in a phone's sheet (`phone="sheet"`), whose head
   stays with its grip. Recipe: `record-scroll.tsx`.
-  A `Table virtual` or `Table sticky` that fills the column alone under a
+  A `Table sticky`, or a `Table virtual` alone in the column, under a
   `RecordHead` scrolls itself and needs no prop: on a wide screen the
   head gives way to the rows as they scroll, pixel for pixel, down to its
   line of 60 px (sign, name, deeds; the quiet line, facts, problem and note
@@ -284,11 +284,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   the first frame keep the whole head; with less motion a wide screen keeps
   it. On the phone the head, its tabs, the `status` and the way back scroll
   away with the rows, pixel for pixel, and come back (also with less
-  motion: it follows the finger). With other content in the column, such as
-  a search field or a notice above the table, the head stays whole on a
-  wide screen; on the phone it still scrolls away where the column scrolls
-  the rows. A line below a `Table sticky` changes nothing, since that
-  table still scrolls itself. The pane reads that from the layout
+  motion: it follows the finger). Other content in the column, such as a
+  search field or a notice above a `Table sticky`, moves up with the
+  head's lower edge and stays, so the rows can be read in a low window
+  too. A `Table virtual` beside other content scrolls with the column: the
+  head stays whole on a wide screen and scrolls away on the phone. Two
+  large tables in one column each scroll in their part, and the head stays
+  whole. The pane reads that from the layout
   while the page is open: what is hidden or has no height does not count.
   The column head and the group's row stay in view either way, and content
   that comes or goes above scrolled rows moves none of them.
