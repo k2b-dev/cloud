@@ -312,12 +312,17 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // against main 9a83476bd8: 72 607 bytes, with it 72 636 (29 more). The reserve stays.
 // A button as wide as the longest words it can show (`reserve`): measured 28.12.2026 against main 7b249890de: 72,695 B,
 // with it 72,817 B (122 more).
+// A column that an island draws in a split of the server's page takes the width of its place, and every place that asks
+// for the column beside a line finds it through the island (#7547, `seam-pane.ts`). Every `Pane` needs this at once: one
+// that took its width later would jump. Measured 01.01.2027: 73 888 bytes, with it 74 762 (874 more).
 // A mouse at rest never changes the choice in a menu (#7205): the page listens to the mouse from before a menu opens
 // (`behavior/resting-mouse.ts`). Every `Menu` needs this. Measured 29.12.2026 on top of main 7d43b33dcc: 72 817
 // bytes, with it 73 650 (833 more). No reserve is left, as before.
 // Safari from 15.4 (#7493): popovers, modal dialogs and what is visible go through small helpers of their own, because
 // it lacks the calls. Measured 01.01.2027 against main 45f2703c11: 73 898 bytes, with it 74 540 (642 more), and 12 for
-// asking for the open dialog. No reserve is left, as before.
+// asking for the open dialog. Together with the column of an island (#7547) it is 75 581 bytes, 148 more than both limits
+// allow: each change alone also let the minifier write the same other files shorter, above all `v2/menu.tsx`, and that
+// saving counts only once. No reserve is left.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -363,8 +368,10 @@ const leanBudget =
   29 +
   122 +
   833 +
+  874 /* the width of a column in an island of its own (#7547), see above */ +
   255 /* what a `Setting` asks of its Input (the unit in the name, a secret), which Nav's search brings: 73 633 bytes without it, 73 888 with it, measured 01.01.2027 */ +
-  654;
+  654 /* the helpers for Safari from 15.4 (#7493), see above */ +
+  148; /* what both of them saved in the same files, see above */
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
