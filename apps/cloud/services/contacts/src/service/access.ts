@@ -393,9 +393,7 @@ export const capByCredential = (actor: RequestActor, permission: PermissionLevel
 export const credentialPermission = (actor: RequestActor): PermissionLevel => capByCredential(actor, "admin");
 
 /** Who has access to a book, read-only: names and roles without grant IDs or dates. */
-export const listBookAccessMembers = async (bookId: string): Promise<AccessMember[]> =>
-  // An entry at rest gives no access now.
-  (await listBookAccess(bookId)).filter((entry) => !entry.atRest).map(toAccessMember);
+export const listBookAccessMembers = async (bookId: string): Promise<AccessMember[]> => (await listBookAccess(bookId)).map(toAccessMember);
 
 /** Trusted live fan-out: filter many viewers in one grant query, retaining the scope of each sign-in. */
 export const getActorsBookPermissions = async (

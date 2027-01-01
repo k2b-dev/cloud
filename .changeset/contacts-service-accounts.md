@@ -12,4 +12,4 @@ A service account now sees the books that are shared with it, whoever it belongs
 
 - **Deleting a book** ends its service accounts everywhere and removes all access stored for it. The question before it says so.
 - **Repeated requests:** A contact or a note that is sent twice with the same idempotency key exists once, also if a person sends it in the browser and with an API key that acts for them.
-- **Requests at the same moment:** A request that meets the deletion of its book now answers `404` or `409` in place of `500`.
+- **Requests at the same moment:** Who creates a contact, a tag or a note, or moves contacts, while the book is deleted now gets `404` or `409` in place of `500`.

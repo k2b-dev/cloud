@@ -13,7 +13,9 @@ export const receiptActor = (subject: { type: "user"; userId: string } | { type:
 
 /**
  * Keeps the receipt of a request, or gives the one from before. Receipts from older releases name the program behind the
- * person, `user:<person>:<service account>`, and count for all of this person's sign-ins until they expire.
+ * person, `user:<person>:<service account>`, and count for all of this person's sign-ins until they expire. They are
+ * looked up by their full names, one for each program the person has now: the primary key does not serve a search for the
+ * beginning of a name.
  */
 export const claimReceipt = async (
   tx: SqlExecutor,
@@ -21,12 +23,14 @@ export const claimReceipt = async (
   result: { contactId: string; label: string },
 ): Promise<StoredReceipt | null> => {
   const { actorKey, actionId, idempotencyKeyHash, requestHash } = receipt;
-  const [person] = /^user:[^:]+:/.exec(actorKey) ?? [];
+  const person = /^user:([^:]+):/.exec(actorKey)?.[1];
   const [older] = person
     ? await tx<StoredReceipt[]>`
         SELECT request_hash, contact_id, result_label FROM contacts.capability_action_results
         WHERE action_id = ${actionId} AND idempotency_key_hash = ${idempotencyKeyHash}
-          AND starts_with(actor_key, ${person}) AND actor_key <> ${actorKey}
+          AND actor_key = ANY(ARRAY(
+            SELECT concat('user:', owned_by_user_id, ':', id) FROM auth.service_accounts WHERE owned_by_user_id = ${person}::uuid
+          ))
         ORDER BY request_hash = ${requestHash} DESC, created_at LIMIT 1`
     : [];
   if (older) return older;

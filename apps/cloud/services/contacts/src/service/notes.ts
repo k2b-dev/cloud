@@ -155,14 +155,16 @@ export const create = async (config: {
 
   const row = await withShortId("note", (shortId) =>
     sql.begin(async (tx) => {
+      // Holds the contact. It can be gone by now, also together with its book.
       const before = await contactEventState(tx, config.contactId);
+      if (!before) return null;
       const created = await insertNote(tx, config, { shortId, content: trimmed });
-      if (created) await publishContactUpdated(tx, before);
-      if (created) await publishContactChange(tx, { type: "notes.changed", bookId: config.bookId, contactId: config.contactId });
+      await publishContactUpdated(tx, before);
+      await publishContactChange(tx, { type: "notes.changed", bookId: config.bookId, contactId: config.contactId });
       return created;
     }),
   );
-  if (!row) return fail(err.internal("Failed to create note"));
+  if (!row) return fail(err.notFound("Contact"));
   return ok(await mapNote(row, { viewerUserId: config.author.userId, locale: config.locale }));
 };
 
@@ -170,13 +172,14 @@ const insertNote = async (
   tx: SqlExecutor,
   { contactId, author }: { contactId: string; author: NoteAuthor },
   note: { id?: string; shortId: string; content: string },
-): Promise<DbContactNote | undefined> => {
+): Promise<DbContactNote> => {
   const [created] = await tx<DbContactNote[]>`
     INSERT INTO contacts.contact_notes AS n (id, short_id, contact_id, author_user_id, author_display_name, author_service_account_id, content)
     VALUES (COALESCE(${note.id ?? null}::uuid, gen_random_uuid()), ${note.shortId}, ${contactId}::uuid, ${author.userId}::uuid,
       ${author.displayName}, ${author.serviceAccountId}::uuid, ${note.content})
     RETURNING ${noteColumns()}
   `;
+  if (!created) throw new Error("Failed to create note");
   return created;
 };
 
@@ -197,6 +200,9 @@ export const createIdempotent = async (config: {
     sql.begin(async (tx): Promise<Result<{ row: DbContactNote; replayed: boolean }>> => {
       const shortId = newShortId();
       if (!(await verifyContactInBook({ ...config, db: tx }))) return fail(err.notFound("Contact"));
+      // Holds the contact before the receipt is kept. It can be gone by now, also together with its book.
+      const before = await contactEventState(tx, config.contactId);
+      if (!before) return fail(err.notFound("Contact"));
       const [allocated] = await tx<{ id: string }[]>`SELECT gen_random_uuid() AS id`;
       if (!allocated) return fail(err.internal("Failed to allocate note id"));
 
@@ -214,9 +220,7 @@ export const createIdempotent = async (config: {
         return row ? ok({ row, replayed: true }) : fail(err.conflict("The note created by this idempotency key no longer exists"));
       }
 
-      const before = await contactEventState(tx, config.contactId);
       const row = await insertNote(tx, config, { id: allocated.id, shortId, content: trimmed });
-      if (!row) throw new Error("Failed to create claimed note");
       await publishContactUpdated(tx, before);
       await publishContactChange(tx, { type: "notes.changed", bookId: config.bookId, contactId: config.contactId });
       return ok({ row, replayed: false });

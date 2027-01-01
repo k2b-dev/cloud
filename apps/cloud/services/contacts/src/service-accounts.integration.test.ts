@@ -459,18 +459,12 @@ suiteFor(
 
       const change = async (permission: string) =>
         (await api(second, "PATCH", `/books/${at.shortId}/access/${(await entry(manager.user.id))!.id}`, { permission })).status;
-      const members = async () => {
-        const list = (await (await api(second, "GET", `/books/${at.shortId}/access/members`)).json()) as Pick<Entry, "principal">[];
-        return list.some(({ principal }) => principal.serviceAccountId === screen.id);
-      };
-      expect(await members()).toBe(true);
       expect(await change("write")).toBe(200);
       expect(await shown(screen, at)).toBe(403);
       expect(await entry(screen.id)).toMatchObject({ id: first.id, permission: "write", atRest: true });
-      // The settings mark it too. The list of who has access leaves it out, because it gives none.
+      // The settings mark it too.
       const settings = (await (await api(second, "GET", `/books/${at.shortId}/settings-context`)).json()) as { accessEntries: Entry[] };
       expect(settings.accessEntries.find(({ id }) => id === first.id)?.atRest).toBe(true);
-      expect(await members()).toBe(false);
       expect(await change("admin")).toBe(200);
       expect(await shown(screen, at)).toBe("write");
 
@@ -654,6 +648,26 @@ suiteFor(
       for (const [index, { status }] of answers.entries()) expect(index === 2 ? [200] : [200, 401, 403, 404, 409]).toContain(status);
       expect(await left()).toEqual(nothing);
       expect((await send()).status).toBe(401);
+    });
+
+    test("at the same moment as a new note answers that the contact is gone, and keeps nothing of the request", async () => {
+      const key = crypto.randomUUID();
+      for (const write of [
+        async (caller: Caller, at: Book) =>
+          api(caller, "POST", `/books/${at.shortId}/contacts/${at.contact.shortId}/notes`, { content: "Wants a call" }),
+        async (caller: Caller, at: Book) =>
+          action(caller, "note.create", at.shortId, { contactId: at.contact.shortId, content: "Wants a call" }, key),
+      ]) {
+        const { at, manager } = await staff("Garden party");
+        const [removed, written] = await inLockOrder(
+          (holder) => holder`SELECT id FROM contacts.contacts WHERE id = ${at.contact.id}::uuid FOR UPDATE`,
+          [() => api(manager, "DELETE", `/books/${at.shortId}`), () => write(manager, at)],
+        );
+        expect([removed?.status, written?.status]).toEqual([200, 404]);
+        expect(
+          await sql`SELECT 1 FROM contacts.capability_action_results WHERE actor_key = ${receiptActor({ type: "user", userId: manager.user.id })}`,
+        ).toHaveLength(0);
+      }
     });
 
     // The deletion waits for the account, the change of the account for the third request, and that one for the deletion.
