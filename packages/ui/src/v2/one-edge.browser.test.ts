@@ -96,7 +96,7 @@ for (const width of [1440, 390]) {
       });
     });
 
-  test(`at ${width} a docked UnsavedBar keeps the foot's height, and a dialog without buttons ends one edge under its content`, async () => {
+  test(`at ${width} the line of a docked UnsavedBar is lower than a foot with buttons, and a dialog without buttons ends one edge under its content`, async () => {
     await withPage(width, async (page) => {
       const show = async (kind: Kind) => {
         await page.evaluate((kind) => window.__k2OneEdge!(kind), kind);
@@ -104,10 +104,11 @@ for (const width of [1440, 390]) {
         await settled(page);
       };
       const foot = () => page.locator('.k2-dialog > [data-slot="foot"] > .k2-bar').evaluate((bar) => bar.getBoundingClientRect().height);
+      // an ordinary dialog keeps the height of its buttons
       await show("form");
-      const usual = await foot();
+      expect(await foot()).toBe(width < 1024 ? 80 : 76);
       await show("unsaved");
-      expect(await foot()).toBe(usual);
+      expect(await foot()).toBe(width < 1024 ? 52 : 44);
       await show("empty");
       const under = await page.evaluate(() => {
         const dialog = document.querySelector(".k2-dialog")!.getBoundingClientRect();

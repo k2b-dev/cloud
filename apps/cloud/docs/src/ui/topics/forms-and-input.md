@@ -261,6 +261,37 @@ What people change while a save is running stays in the draft as a new change.
 
 **Typed dates and times.** The draft does not know text that a date or time field refused, or a day without its time. Count that with `pending` of `createTypedFields`, as in a [DateInput](/en/ui/v2/forms-and-input/date-input).
 
+**In a dialog.** A dialog that collects changes, such as a list of who has access, takes the bar as its `foot`. It is then one low line: 44 px high, and 52 px on a phone and on every touch screen. You set no height. Say with `idle` what stands there while nothing is open. The line is as high with it as with open changes, so the first change and the last discarded one move nothing:
+
+```tsx
+<Dialog
+  title="Access to Northwind"
+  open={open()}
+  onOpenChange={setOpen}
+  foot={
+    <UnsavedBar
+      changes={{ count, discard, save }}
+      idle={<Button onClick={() => setOpen(false)}>Close</Button>}
+    />
+  }
+>
+  <AccessList />
+</Dialog>
+```
+
+Without `idle`, show your own buttons while nothing is open. Ordinary buttons are higher than the line, so the foot then changes its height with the first change. After a failed save, the reason stands beside the buttons. If it needs more room, it takes lines above them. The line then grows over the end of the content. The buttons and the content stay where they are, and the covered end can be scrolled into view. A dialog with only a row or two grows upwards instead. On a page, `idle` shows nothing.
+
+**Show what changes.** With `onShow`, the number and its words become one button. Open a list of the changes there, in the page or the dialog itself and not in a second dialog:
+
+```tsx
+const [listed, setListed] = createSignal(false);
+
+<Show when={listed()}>
+  <ChangeList changes={changes()} />
+</Show>
+<UnsavedBar changes={{ count: () => changes().length, discard, save }} onShow={() => setListed(!listed())} />
+```
+
 <Props of="UnsavedBar UnsavedChanges" />
 
 ### RowBox

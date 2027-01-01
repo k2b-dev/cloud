@@ -1,0 +1,137 @@
+import { createSignal, For, Show } from "solid-js";
+import { render } from "solid-js/web";
+import { LocaleProvider } from "../src/intl/locale";
+import { Button, Dialog, Field, Input, List, Pane, Row, Text, UnsavedBar, Workspace } from "../src/v2";
+
+// A dialog that collects changes and saves them as a whole, with an `UnsavedBar` as the line of its foot
+// (unsaved-dialog.browser.test.ts). A test sets `__k2Setup` before the script runs and then works the dialog as a person
+// does, or through `__k2Line`. `__k2Hits` names every button that was pressed.
+
+export type Setup = {
+  locale?: "de" | "en";
+  /** How many people the list shows; the last field stands under them. */
+  rows?: number;
+  /** What stands in the line while nothing is open: the button "Schließen" unless `false`. */
+  idle?: boolean;
+  /** The number and its words open the list of changes. */
+  show?: boolean;
+  /** The bar stands in the pane of a page, with the same options. */
+  page?: boolean;
+  wide?: boolean;
+  touch?: boolean;
+};
+
+declare global {
+  interface Window {
+    __k2Mounted?: boolean;
+    __k2Setup?: Setup;
+    __k2Hits?: string[];
+    __k2Line?: {
+      /** How many changes are open, beside the one the field "Notiz" makes. */
+      count: (value: number) => void;
+      /** What the next saves answer: a reason refuses them, `null` stores. */
+      refuse: (reason: string | null) => void;
+      /** How long a save takes. */
+      takes: (ms: number) => void;
+      /** The application saves by itself and reports why that failed. */
+      report: (reason: string | undefined) => void;
+    };
+  }
+}
+
+const people = ["Jonas Reuter", "Ida Winter", "Mats Lindqvist", "Femke de Boer", "Noor Haddad", "Emil Sommer"];
+
+const root = document.getElementById("root");
+if (!root) throw new Error("unsaved dialog: #root is missing");
+const setup = window.__k2Setup ?? {};
+const hits: string[] = [];
+window.__k2Hits = hits;
+
+const App = () => {
+  const en = setup.locale === "en";
+  const [note, setNote] = createSignal("");
+  const [count, setCount] = createSignal(0);
+  const [reason, setReason] = createSignal<string>();
+  const [open, setOpen] = createSignal(true);
+  let refused: string | null = null;
+  let ms = 50;
+  const changes = {
+    count: () => count() + (note() ? 1 : 0),
+    discard: () => {
+      hits.push("discard");
+      setCount(0);
+      setNote("");
+      setReason(undefined);
+    },
+    save: async () => {
+      hits.push("save");
+      await new Promise((done) => setTimeout(done, ms));
+      if (refused !== null) throw new Error(refused);
+      // one after the other, before the save answers
+      setCount(0);
+      setNote("");
+      await new Promise((done) => setTimeout(done, ms));
+    },
+    failure: reason,
+  };
+  window.__k2Line = {
+    count: setCount,
+    refuse: (value) => {
+      refused = value;
+    },
+    takes: (value) => {
+      ms = value;
+    },
+    report: setReason,
+  };
+  const close = () => {
+    hits.push("close");
+    setOpen(false);
+  };
+  const Line = () => (
+    <UnsavedBar
+      changes={changes}
+      idle={setup.idle === false ? undefined : <Button onClick={close}>{en ? "Close" : "Schließen"}</Button>}
+      onShow={setup.show ? () => hits.push("show") : undefined}
+    />
+  );
+  const Content = () => (
+    <>
+      <List label={en ? "Access" : "Zugriff"}>
+        <For each={Array.from({ length: setup.rows ?? 4 }, (_, index) => index)}>
+          {(index) => <Row lines={[people[index % people.length]!, `person-${index + 1}@example.org`]} />}
+        </For>
+      </List>
+      <Field name="note" label={en ? "Note" : "Notiz"}>
+        <Input value={note()} onInput={setNote} />
+      </Field>
+    </>
+  );
+  return (
+    <LocaleProvider locale={setup.locale ?? "de"}>
+      <Workspace touch={setup.touch}>
+        <Pane label="Umbau">
+          <Show when={setup.page} fallback={<Text>Umbau</Text>}>
+            <Content />
+            <Line />
+          </Show>
+        </Pane>
+        <Show when={!setup.page}>
+          <Dialog
+            title={en ? "Access to Library rebuild" : "Zugriff auf Umbau Bücherei"}
+            open={open()}
+            onOpenChange={(next) => {
+              if (!next) close();
+            }}
+            wide={setup.wide}
+            foot={<Line />}
+          >
+            <Content />
+          </Dialog>
+        </Show>
+      </Workspace>
+    </LocaleProvider>
+  );
+};
+render(() => <App />, root);
+window.__k2Mounted = true;

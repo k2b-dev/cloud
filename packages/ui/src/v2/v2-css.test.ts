@@ -307,6 +307,7 @@ const foreignVariables = new Set([
   "--scale-x",
   "--rotate",
   "--k2-bars-tall", // the height a floating bar really has, measured into its pane and workspace (bars-count.tsx)
+  "--k2-unsaved-signs", // how long the reason of a failed save is (unsaved-bar.tsx)
   "--k2-stack-column",
   "--k2-stack-menu", // an open phone menu lifts the toast region above its sheet (tray-stack.ts)
   "--k2-stack-selbar", // the room a SelectionBar fixed to the window takes at the lower edge (selection-pin.ts)

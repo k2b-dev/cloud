@@ -1866,9 +1866,20 @@ For mutation outcomes follow [Changes](data.md#changes).
   saves by itself reports that save's failure through `changes.failure` (the
   reason, until stored or discarded), not with a toast. With typed
   dates or times pass `changes` too and add `pending()` of
-  `createTypedFields` to `count`: the draft does not hold refused text. In a
-  `Dialog`'s `foot` the bar is docked as the foot's own line, without its
-  card; the dialog shows its other foot buttons while nothing changed.
+  `createTypedFields` to `count`: the draft does not hold refused text.
+  In a `Dialog`'s `foot` the bar is the foot's own line, without its card: 44 px
+  high, 52 px on a phone and every touch screen (buttons drawn 36 px, 44 px to
+  touch), whatever it counts. Never set a height. `idle` is what stands there
+  while nothing is open (`idle={<Button onClick={close}>Close</Button>}`), in the
+  same height, so the first change and the last discarded one move nothing;
+  without it the dialog shows its own, higher foot buttons and the foot changes
+  its height. On a page `idle` shows nothing. After a failed save the reason
+  stands beside the buttons, or on lines above them: the line grows over the end
+  of the content, which scrolls, and neither the buttons nor the content move. A
+  dialog of a row or two grows upwards instead.
+  `onShow` makes the number and its words one button that shows what changes, in
+  the page or dialog itself, never in a window above it; after a failed save the
+  reason stands in its place.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls;

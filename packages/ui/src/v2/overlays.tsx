@@ -198,10 +198,17 @@ const DialogRoot = (incoming: DialogProps) => {
     const bar = element.firstElementChild instanceof HTMLElement ? element.firstElementChild : element;
     // the dialog itself: read when it is measured, as this ref runs before the foot stands in it
     const dialogOf = () => element.parentElement;
-    const words = () => bar.querySelector(".k2-dialog-status")?.textContent || null;
+    const words = () =>
+      [".k2-dialog-status", ".k2-unsaved-why"]
+        .map((part) => bar.querySelector(part)?.textContent ?? "")
+        .join("\n")
+        .trim() || null;
+    // the foot is the line of an UnsavedBar, and what it says while nothing is open stands there now
+    const docked = () => bar.querySelector(".k2-unsaved, .k2-unsaved-idle") !== null;
+    const idle = () => bar.querySelector(".k2-unsaved-idle") !== null;
     // the dialog, the foot, the content and the status's words while no status change is kept, as layout heights
     // (`offsetHeight`): an opening dialog's scale does not change them
-    let rest: { dialog: number; foot: number; body: number; words: string | null } | undefined;
+    let rest: { dialog: number; foot: number; body: number; words: string | null; idle: boolean } | undefined;
     let kept = false;
     const release = () => {
       kept = false;
@@ -230,7 +237,27 @@ const DialogRoot = (incoming: DialogProps) => {
       anchor = box.style.marginTop ? Number.parseFloat(box.style.marginTop) : (window.innerHeight - box.offsetHeight) / 2;
       held.observe(box);
     };
+    // The line of an UnsavedBar grows up over the content, such as for the reason of a failed save: the dialog keeps its
+    // top and its bottom and the content gives the room at its end, where it then scrolls. So its buttons stay under
+    // the pointer that pressed them, and what the person reads stays where it is, also scrolled to the end. Content of
+    // a row or two is not covered: there the dialog itself grows up by what is missing.
+    const grow = (content: HTMLElement, dialog: HTMLElement, at: NonNullable<typeof rest>, grown: number) => {
+      const height = Math.max(at.body - grown, Math.min(at.body, 96));
+      content.style.height = `${height}px`;
+      if (dialog.getAttribute("data-presentation") === "sheet") return;
+      const missing = height + grown - at.body;
+      if (missing <= 0 && anchor === undefined) {
+        dialog.style.removeProperty("margin-top");
+        dialog.style.removeProperty("margin-bottom");
+        return;
+      }
+      const view = window.innerHeight;
+      const top = Math.max(32, Math.min(anchor ?? (view - at.dialog) / 2, view - 32 - at.dialog));
+      dialog.style.marginTop = `${Math.max(32, top - Math.max(0, missing))}px`;
+      dialog.style.marginBottom = "auto";
+    };
     const fit = (content: HTMLElement, dialog: HTMLElement, at: NonNullable<typeof rest>, grown: number) => {
+      if (docked()) return grow(content, dialog, at, grown);
       const sheet = dialog.getAttribute("data-presentation") === "sheet";
       const view = window.innerHeight;
       // the head and the foot (grown); a centred dialog stood with as much air above as below it
@@ -276,7 +303,7 @@ const DialogRoot = (incoming: DialogProps) => {
     // the dialog at rest, as its content and its styles size it: read again whenever they change its size, while no
     // status change is kept (this only reads)
     const read = (content: HTMLElement, box: HTMLElement) => {
-      rest = { dialog: box.offsetHeight, foot: bar.offsetHeight, body: content.offsetHeight, words: words() };
+      rest = { dialog: box.offsetHeight, foot: bar.offsetHeight, body: content.offsetHeight, words: words(), idle: idle() };
     };
     const sizes = new ResizeObserver(() => {
       const box = dialogOf();
@@ -292,7 +319,8 @@ const DialogRoot = (incoming: DialogProps) => {
         if (kept) release();
         return;
       }
-      if (!kept && words() === rest.words) return;
+      // (with enlarged text an UnsavedBar's line may also need more lines for open changes than for what stood there before)
+      if (!kept && words() === rest.words && !rest.idle && !idle()) return;
       kept = true;
       fit(body, box, rest, grown);
     });

@@ -1,10 +1,24 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
-import { type Accessor, createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, useContext } from "solid-js";
+import {
+  type Accessor,
+  createComputed,
+  createEffect,
+  createMemo,
+  createSignal,
+  type JSX,
+  on,
+  onCleanup,
+  onMount,
+  children as resolveChildren,
+  Show,
+  useContext,
+} from "solid-js";
 import { useLocale } from "../intl/locale";
 import { announce } from "./announce";
 import { BarsCount, BarsFailed, barsChars, barsNumber, barsRoom } from "./bars-count";
 import { Button } from "./button";
 import type { Draft } from "./draft";
+import { Icon } from "./marks";
 import { confirm } from "./overlays";
 import { PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
@@ -32,6 +46,17 @@ export type UnsavedBarProps<T extends object> = {
    * a dialog before it is stored. `onSave` then resolves `false` when the person steps back: the draft stays as it is.
    */
   saveLabel?: string;
+  /**
+   * In the foot of a `Dialog`: what stands in the line while nothing is open, such as
+   * `<Button onClick={close}>Close</Button>`. The line is as high with it as with open changes, so the first change and
+   * the last discarded one move nothing in the dialog. On a page the bar floats and shows nothing while nothing is open.
+   */
+  idle?: JSX.Element;
+  /**
+   * Shows what changes, such as a list of the changes above the form. The number and its words are then one button that
+   * calls it. After a failed save the reason takes the place of that button.
+   */
+  onShow?: () => void;
 } & (
   | {
       /** The form's values against what is stored (`createDraft`). */
@@ -55,6 +80,21 @@ export type UnsavedBarProps<T extends object> = {
 /** What Escape belongs to before the bar: an open dialog, menu, list or a control that holds something open. */
 const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]';
 
+/** What can take the focus in the line while nothing is open. */
+const controls = "button:not([disabled]), a[href]";
+
+/** What the application says in a dialog's line while nothing is open, made only while it stands there. */
+const Idle = (props: { part: (element: HTMLElement) => void; children: JSX.Element }) => {
+  const words = resolveChildren(() => props.children);
+  return (
+    <Show when={words()}>
+      <div class="k2-unsaved-idle" ref={props.part}>
+        {words()}
+      </div>
+    </Show>
+  );
+};
+
 /**
  * The floating bar of a settings form with unsaved changes: the number in a blue circle, "changes open · Discard ·
  * Save", a small white pill at the bottom of its pane, in the middle; on the phone above the safe area. It is there while the
@@ -62,6 +102,11 @@ const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
  * goes on behind it to the bottom of its column; scrolled to the end, the last field stands whole above it. The field
  * with the focus does until somebody scrolls away from it, in a long text the line with the caret (unsaved-room.ts).
  * Apart from that nothing moves when it comes or goes. Put it last in the `Pane` of the form.
+ *
+ * In the foot of a `Dialog` it is the foot's own line instead: 44 px high, 52 px on a phone and a touch screen, with any
+ * number of changes and with what `idle` puts there while nothing is open. After a failed save the reason stands beside
+ * the buttons, or on lines above them where it has too little room; the line then grows over the content, and neither
+ * the buttons nor what the person reads moves (overlays.tsx).
  *
  * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar, with a red sign in the
  *   number's place and the reason on a line above the buttons; the bar keeps its width, so Speichern turns Erneut
@@ -91,30 +136,46 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   // "Discard" does not come under the pointer that pressed "Save" (#6199)
   const [width, setWidth] = createSignal<number>();
   let bar: HTMLElement | undefined;
+  /** What stands in a dialog's line while nothing is open. */
+  let quiet: HTMLElement | undefined;
   /** Where the focus was before it reached the bar, to take it back there when the bar leaves. */
   let before: HTMLElement | undefined;
   /** Keeps the room of the bar while the page is measured without it. */
   let hold: (() => void) | undefined;
 
-  /** Runs `change`, which may take the bar away: the focus it held goes back to where it was before. */
-  const leaving = (change: () => void) => {
-    const held = bar?.contains(document.activeElement) === true;
-    change();
-    // the page stays where the person has it
-    if (held && !bar?.isConnected && before?.isConnected) before.focus({ preventScroll: true });
-  };
-  const discard = () =>
-    leaving(() => {
-      if (props.changes) props.changes.discard();
-      else props.draft?.discard();
-      setFailure(undefined);
+  /** Whether the bar is the line of a dialog's foot, which has the dialog's width. */
+  const docked = () => Boolean(bar?.closest('.k2-dialog > [data-slot="foot"]'));
+  /**
+   * The focus never falls to the page when `part` leaves it, whatever took it away: the first of `places` that can take
+   * the focus gets it, in a dialog the dialog itself at last.
+   */
+  const keepFocus = (part: HTMLElement, places: () => (HTMLElement | null | undefined)[]) =>
+    onCleanup(() => {
+      if (!part.contains(document.activeElement)) return;
+      const surface = part.closest<HTMLElement>(".k2-dialog");
+      queueMicrotask(() => {
+        const now = document.activeElement;
+        // somebody has moved it already
+        if (now && now !== document.body && now !== surface) return;
+        for (const place of [...places(), surface]) {
+          if (!place?.isConnected || (surface && !surface.contains(place))) continue;
+          // the page stays where the person has it
+          place.focus({ preventScroll: true });
+          if (document.activeElement === place) return;
+        }
+      });
     });
+  const discard = () => {
+    if (props.changes) props.changes.discard();
+    else props.draft?.discard();
+    setFailure(undefined);
+  };
   // the width is kept for a reason the caller reports too, read before the bar is drawn with it
   createComputed(
     on(
       () => Boolean(failure()),
       (now, was) => {
-        if (now && !was && bar?.isConnected) setWidth(bar.getBoundingClientRect().width);
+        if (now && !was && bar?.isConnected && !docked()) setWidth(bar.getBoundingClientRect().width);
         else if (now && !was) setWidth(undefined);
       },
     ),
@@ -143,7 +204,6 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
       try {
         await changes.save();
         setFailure(undefined);
-        leaving(() => setSaving(false));
       } catch (error) {
         fail(error);
         // the caller's reason stands unchanged, so its alert says nothing new: the press is answered here
@@ -164,10 +224,7 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
       setFailure(undefined);
       // the person stepped back from the step before the save: nothing was stored
       if (stored === false) return;
-      leaving(() => {
-        draft.saved(stored ?? sent, sent);
-        setSaving(false);
-      });
+      draft.saved(stored ?? sent, sent);
     } catch (error) {
       fail(error);
     } finally {
@@ -208,7 +265,8 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
 
   onMount(() => {
     const remember = (event: FocusEvent) => {
-      if (event.target instanceof HTMLElement && !bar?.contains(event.target)) before = event.target;
+      if (!(event.target instanceof HTMLElement) || bar?.contains(event.target) || quiet?.contains(event.target)) return;
+      before = event.target;
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !dirty() || saving()) return;
@@ -231,18 +289,50 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     });
   });
 
+  // In a dialog the last number stands until the save that takes its changes away has ended, so the words keep their place.
+  const open = createMemo<number>((last) => (count() === 0 && saving() && docked() ? last : count()), 0);
   // the number as the bar shows it; without one (an app that only says "changed") the words stand alone
-  const number = () => (count() > 0 ? barsNumber(count(), locale()) : "");
+  const number = () => (open() > 0 ? barsNumber(open(), locale()) : "");
   /** More than the circle shows: a screen reader reads the exact number. */
-  const exact = () => (count() > 9999 ? new Intl.NumberFormat(locale()).format(count()) : "");
+  const exact = () => (open() > 9999 ? new Intl.NumberFormat(locale()).format(open()) : "");
+  const words = () => (
+    <>
+      <Show when={number()}>
+        <BarsCount value={number()} hidden={exact() !== ""} />
+        <Show when={exact()}>
+          <span class="k2-hidden-text">{exact()}</span>
+        </Show>
+      </Show>{" "}
+      <span class="k2-unsaved-text">
+        <span>{t().open({ count: open() })}</span>
+        {/* the room of the longer words, so no button moves from one change to two (v2.css) */}
+        <span data-room aria-hidden="true">
+          {t().open({ count: 2 })}
+        </span>
+      </span>
+    </>
+  );
 
   return (
-    <Show when={shown()}>
+    <Show
+      when={shown()}
+      fallback={
+        <Idle
+          part={(element) => {
+            quiet = element;
+            keepFocus(element, () => []);
+          }}
+        >
+          {props.idle}
+        </Idle>
+      }
+    >
       <section
         ref={(element) => {
           bar = element;
           // before it leaves the page, so nothing jumps in between
           onCleanup(() => hold?.());
+          keepFocus(element, () => [before, quiet?.querySelector<HTMLElement>(controls)]);
         }}
         class="k2-unsaved"
         data-k2-part="UnsavedBar"
@@ -257,27 +347,24 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
         <Show
           when={failed()}
           fallback={
-            <>
-              <Show when={number()}>
-                <BarsCount value={number()} hidden={exact() !== ""} />
-                <Show when={exact()}>
-                  <span class="k2-hidden-text">{exact()}</span>
-                </Show>
-              </Show>{" "}
-              <span class="k2-unsaved-text">
-                <span>{t().open({ count: count() })}</span>
-                {/* the room of the longer words, so no button moves from one change to two (v2.css) */}
-                <span data-room aria-hidden="true">
-                  {t().open({ count: 2 })}
-                </span>
-              </span>
-            </>
+            <Show when={props.onShow} fallback={words()}>
+              <button
+                type="button"
+                class="k2-unsaved-show"
+                aria-label={t().show({ open: `${exact() || number()} ${t().open({ count: open() })}`.trim() })}
+                ref={(element) => keepFocus(element, () => [bar?.querySelector<HTMLElement>('.k2-btn[data-variant="primary"]')])}
+                onClick={() => props.onShow?.()}
+              >
+                {words()}
+                <Icon name="chevron-right" />
+              </button>
+            </Show>
           }
         >
           {(reason) => (
             <>
               <BarsFailed />
-              <span class="k2-unsaved-why" role="alert">
+              <span class="k2-unsaved-why" role="alert" style={{ "--k2-unsaved-signs": `${reason().length}` }}>
                 {reason()}
               </span>
             </>

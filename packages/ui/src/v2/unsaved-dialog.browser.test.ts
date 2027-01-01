@@ -1,0 +1,494 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type { Setup } from "../../test/v2-unsaved-dialog.client";
+import { measureV2Layout } from "./testing";
+
+// The line that saves the changes of a dialog (#7374) on test/v2-unsaved-dialog.client.tsx: 44 px high with a mouse,
+// 52 px on a phone and a touch screen, with any number of changes and with none. The first change, the last one that
+// goes and a failed save move neither what a person reads nor a button under their pointer.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+/** `CLOUD_UNSAVED_DIALOG_SHOTS=<dir>` also saves light pictures of each state. */
+const shots = process.env.CLOUD_UNSAVED_DIALOG_SHOTS;
+const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
+
+let browser: Browser;
+let client: string;
+beforeAll(async () => {
+  [client, browser] = await Promise.all([bundleV2Entry("v2-unsaved-dialog.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+type Screen = { width: number; height?: number; touch?: boolean };
+const mouse: Screen = { width: 1440, height: 900 };
+const tablet: Screen = { width: 1180, height: 820, touch: true };
+const small: Screen = { width: 820, height: 1180, touch: true };
+const phone: Screen = { width: 390, height: 844, touch: true };
+const named = (screen: Screen) => `${screen.width} px${screen.touch ? " with touch" : ""}`;
+/** The height the issue names. */
+const high = (screen: Screen) => (screen.touch ? 52 : 44);
+
+/** `sheet` replaces the stylesheet, such as one with a safe area. */
+const open = async (screen: Screen, setup: Setup, run: (page: Page) => Promise<void>, moreCss = "", sheet = css) => {
+  const context = await browser.newContext({
+    viewport: { width: screen.width, height: screen.height ?? 844 },
+    isMobile: screen.touch === true,
+    hasTouch: screen.touch === true,
+    reducedMotion: "reduce",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(4000);
+  const errors = pageErrors(page);
+  try {
+    // with the fonts of Cloud, whose width decides what stands beside what
+    await page.route("http://unsaved-dialog.test/**", (route) => {
+      const path = new URL(route.request().url()).pathname;
+      return path !== "/"
+        ? route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) })
+        : route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="${setup.locale ?? "de"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${sheet}</style><style>${testCss}${moreCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+          });
+    });
+    await page.goto("http://unsaved-dialog.test/");
+    await page.evaluate((value) => {
+      window.__k2Setup = value;
+    }, setup);
+    await page.addScriptTag({ content: client });
+    // a script that fails says why
+    expect(errors).toEqual([]);
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    if (!setup.page) await page.getByRole("dialog").waitFor({ state: "visible" });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+};
+
+const count = async (page: Page, value: number) => {
+  await page.evaluate((next) => window.__k2Line!.count(next), value);
+  await settled(page);
+};
+const refuse = (page: Page, reason: string | null) => page.evaluate((next) => window.__k2Line!.refuse(next), reason);
+const hits = (page: Page) => page.evaluate(() => window.__k2Hits!.splice(0));
+const shoot = async (page: Page, name: string) => {
+  if (shots) await page.screenshot({ path: `${shots}/${browserName}-${name}.png` });
+};
+
+/** What a person sees of the dialog, in pixels of the window: a part that is not there is `undefined`. */
+const look = (page: Page) =>
+  page.evaluate(() => {
+    const box = (element: Element | null | undefined) => {
+      if (!element) return undefined;
+      const { left, top, right, bottom } = element.getBoundingClientRect();
+      const round = (value: number) => Math.round(value * 10) / 10;
+      return { left: round(left), top: round(top), right: round(right), bottom: round(bottom) };
+    };
+    const dialog = document.querySelector(".k2-dialog")!;
+    const foot = dialog.querySelector(':scope > [data-slot="foot"] > .k2-bar')!;
+    const buttons = [...foot.querySelectorAll<HTMLElement>(".k2-btn, .k2-unsaved-show")];
+    return {
+      dialog: box(dialog),
+      title: box(dialog.querySelector(".k2-dialog-title")),
+      rows: [...dialog.querySelectorAll(".k2-dialog-body .k2-row")].map((row) => box(row)!.top),
+      field: box(dialog.querySelector("input")),
+      line: Math.round(foot.getBoundingClientRect().height * 10) / 10,
+      foot: box(foot)!,
+      // from the right: the main action, "Discard", the number as a button
+      buttons: buttons.map((button) => box(button)!).reverse(),
+      // words that are cut, or a button that stands out of the line
+      cut: [...foot.querySelectorAll<HTMLElement>(".k2-btn, .k2-unsaved-text, .k2-bars-count, .k2-unsaved-idle, .k2-unsaved")]
+        .filter((part) => {
+          const inside = part.getBoundingClientRect();
+          // words that only a screen reader hears
+          if (inside.width <= 1) return false;
+          const room = foot.getBoundingClientRect();
+          return (
+            part.scrollWidth > part.clientWidth + 1 ||
+            inside.left < room.left ||
+            inside.right > room.right ||
+            inside.top < room.top ||
+            inside.bottom > room.bottom
+          );
+        })
+        .map((part) => part.className),
+    };
+  });
+type Look = Awaited<ReturnType<typeof look>>;
+/** What may not move: the dialog, its title and its content. */
+const still = ({ dialog, title, rows, field }: Look) => ({ dialog, title, rows, field });
+const centre = (box: { left: number; top: number; right: number; bottom: number }) =>
+  [(box.left + box.right) / 2, (box.top + box.bottom) / 2] as const;
+
+const short = "Keine Verbindung.";
+const long =
+  "Der Server nimmt gerade keine Änderungen an, weil die Verbindung zur Datenbank seit einigen Minuten unterbrochen ist. Deine Änderungen sind noch da. Versuche es in ein paar Minuten noch einmal oder sag der Verwaltung Bescheid, wenn es morgen noch so ist. Bis dahin behalten alle den Zugriff, den sie jetzt haben, auch wer gerade entfernt werden sollte.";
+
+for (const screen of [mouse, tablet, small, phone])
+  test(`${named(screen)}: the line is ${high(screen)} px high with 0, 1, 12 and 1,000 changes and while it saves, and nothing moves`, async () => {
+    for (const locale of ["de", "en"] as const)
+      await open(screen, { locale, show: locale === "en" }, async (page) => {
+        const first = await look(page);
+        expect(first.line).toBe(high(screen));
+        expect(first.cut).toEqual([]);
+        await shoot(page, `${screen.width}-${locale}-0`);
+        let acts: unknown;
+        for (const changes of [1, 12, 123, 1000]) {
+          await count(page, changes);
+          const now = await look(page);
+          expect(now.line).toBe(high(screen));
+          expect(still(now)).toEqual(still(first));
+          expect(now.cut).toEqual([]);
+          // neither button moves with the number
+          acts ??= now.buttons.slice(0, 2);
+          expect(now.buttons.slice(0, 2)).toEqual(acts as typeof now.buttons);
+          await shoot(page, `${screen.width}-${locale}-${changes}`);
+        }
+        expect((await measureV2Layout(page, { root: ".k2-dialog" })).problems).toEqual([]);
+        // while it saves, also in the time in which the save has taken the changes away
+        await page.evaluate(() => window.__k2Line!.takes(250));
+        const words = () => page.locator(".k2-unsaved").innerText();
+        const said = await words();
+        await page.locator(".k2-unsaved .k2-btn").last().click();
+        await page.waitForFunction(() => document.querySelector(".k2-unsaved .k2-btn[aria-busy='true']") !== null);
+        expect(await look(page)).toEqual({ ...(await look(page)), ...still(first), line: high(screen) });
+        expect(await words()).toBe(said);
+        await shoot(page, `${screen.width}-${locale}-saving`);
+        await page.locator(".k2-unsaved").waitFor({ state: "detached" });
+        await settled(page);
+        expect(await look(page)).toEqual(first);
+        expect(await hits(page)).toEqual(["save"]);
+      });
+  }, 60_000);
+
+for (const screen of [tablet, small, phone])
+  test(`${named(screen)}: every button of the line reacts on 44 px, and no two areas meet`, async () => {
+    for (const changes of [0, 12])
+      await open(screen, { show: true }, async (page) => {
+        await count(page, changes);
+        const areas = await page.evaluate(() => {
+          const buttons = [...document.querySelectorAll<HTMLElement>('.k2-dialog > [data-slot="foot"] :is(.k2-btn, .k2-unsaved-show)')];
+          return buttons.map((button) => {
+            const box = button.getBoundingClientRect();
+            const hit = (x: number, y: number) => button.contains(document.elementFromPoint(x, y));
+            const x = box.left + box.width / 2;
+            const y = box.top + box.height / 2;
+            let up = 0;
+            let down = 0;
+            while (hit(x, y - up - 0.5)) up += 0.5;
+            while (hit(x, y + down + 0.5)) down += 0.5;
+            return { high: up + down, wide: box.width, drawn: box.height, edges: [hit(box.left + 1, y), hit(box.right - 1, y)] };
+          });
+        });
+        expect(areas).toHaveLength(changes === 0 ? 1 : 3);
+        for (const area of areas) {
+          expect(area.high).toBeGreaterThanOrEqual(43.5);
+          expect(area.wide).toBeGreaterThanOrEqual(44);
+          expect(area.drawn).toBe(36);
+          expect(area.edges).toEqual([true, true]);
+        }
+      });
+  }, 30_000);
+
+test("the numbers, the words and both buttons fit the smallest dialog, in German and English, and enlarged text is not cut", async () => {
+  for (const locale of ["de", "en"] as const)
+    for (const show of [false, true])
+      await open({ width: 320, height: 640, touch: true }, { locale, show }, async (page) => {
+        const first = await look(page);
+        for (const changes of [1, 12, 123, 1000]) {
+          await count(page, changes);
+          const now = await look(page);
+          expect(now.cut).toEqual([]);
+          expect(now.line).toBe(52);
+          expect(still(now)).toEqual(still(first));
+        }
+        await shoot(page, `320-${locale}${show ? "-show" : ""}-1000`);
+      });
+  // a text size of 200 %, as a browser's own setting for text applies it
+  const large =
+    ".k2-dialog { --k2-t-row: 400 26px/40px var(--k2-font) !important; --k2-t-meta: 400 24px/32px var(--k2-font) !important; --k2-line-font: 400 26px/40px var(--k2-font) !important; }";
+  for (const screen of [mouse, phone])
+    await open(
+      screen,
+      { rows: 30 },
+      async (page) => {
+        const first = await look(page);
+        expect(first.cut).toEqual([]);
+        await count(page, 12);
+        const now = await look(page);
+        expect(now.cut).toEqual([]);
+        // the line may need a second one; the content gives the room and stays
+        expect(still(now)).toEqual(still(first));
+        await shoot(page, `${screen.width}-large-12`);
+        await count(page, 0);
+        expect(await look(page)).toEqual(first);
+      },
+      large,
+    );
+}, 60_000);
+
+// #6199 in a dialog: the reason of a failure is longer than the words it replaces, and "Erneut versuchen" than
+// "Speichern". The line has the dialog's width, so it is the line that grows, upwards and over the content.
+for (const screen of [mouse, tablet, small, phone])
+  for (const rows of [4, 40])
+    test(`${named(screen)}, ${rows} rows: a failed save moves nothing a person reads, and a second press at the same place saves again`, async () => {
+      await open(screen, { rows }, async (page) => {
+        await count(page, 12);
+        // read to its end, where the line grows over it
+        await page.locator(".k2-dialog-body").evaluate((body) => body.scrollTo({ top: body.scrollHeight }));
+        await settled(page);
+        const before = await look(page);
+        for (const [name, reason] of [
+          ["short", short],
+          ["long", long],
+        ] as const) {
+          await refuse(page, reason);
+          const place = centre(before.buttons[0]!);
+          await page.mouse.click(...place);
+          await page.getByText(`Nicht gespeichert: ${reason}`).waitFor();
+          await settled(page);
+          const failed = await look(page);
+          await shoot(page, `${screen.width}-${rows}-failed-${name}`);
+          expect(still(failed)).toEqual(still(before));
+          expect(failed.cut).toEqual([]);
+          // the line's end stays, it grows upwards
+          expect(failed.foot.bottom).toBe(before.foot.bottom);
+          expect(failed.line).toBeGreaterThanOrEqual(high(screen));
+          // whole lines above the buttons, or no higher than the line
+          if (name === "short" && screen.width !== 390) expect(failed.line).toBe(high(screen));
+          if (name === "long") expect(failed.line).toBeGreaterThan(high(screen) + 30);
+          // a second and a third press at the same place, and at every corner of the button that was pressed
+          const { left, top, right, bottom } = before.buttons[0]!;
+          for (const [x, y] of [place, [left + 2, top + 2], [right - 2, bottom - 2], [left + 2, bottom - 2]] as const) {
+            await page.mouse.click(x, y);
+            await page.waitForFunction(() => document.querySelector(".k2-unsaved .k2-btn[aria-busy='true']") === null);
+          }
+          await settled(page);
+          expect(await look(page)).toEqual(failed);
+          expect(await hits(page)).toEqual(["save", "save", "save", "save", "save"]);
+          expect((await measureV2Layout(page, { root: ".k2-dialog" })).problems).toEqual([]);
+        }
+        // the next success gives the room back
+        await refuse(page, null);
+        await page.getByRole("button", { name: "Erneut versuchen" }).click();
+        await page.locator(".k2-unsaved").waitFor({ state: "detached" });
+        await settled(page);
+        const after = await look(page);
+        expect(after.line).toBe(high(screen));
+        expect(still(after)).toEqual(still(before));
+      });
+    }, 30_000);
+
+test("two quick presses on Speichern with a server that refuses hit nothing else", async () => {
+  for (const screen of [mouse, phone])
+    await open(screen, {}, async (page) => {
+      await count(page, 1);
+      await refuse(page, long);
+      await page.evaluate(() => window.__k2Line!.takes(0));
+      await page.mouse.dblclick(...centre((await look(page)).buttons[0]!));
+      await page.getByRole("alert").filter({ hasText: "Nicht gespeichert" }).waitFor();
+      await settled(page);
+      expect(new Set(await hits(page))).toEqual(new Set(["save"]));
+    });
+}, 30_000);
+
+test("a dialog of two rows is not covered: it grows upwards, and its buttons stay", async () => {
+  for (const screen of [mouse, phone])
+    await open(screen, { rows: 0 }, async (page) => {
+      await count(page, 1);
+      const before = await look(page);
+      await refuse(page, long);
+      await page.mouse.click(...centre(before.buttons[0]!));
+      await page.getByText(`Nicht gespeichert: ${long}`).waitFor();
+      await settled(page);
+      const failed = await look(page);
+      await shoot(page, `${screen.width}-tiny-failed`);
+      // (a dialog of an odd height stands in the middle on half a pixel)
+      expect(Math.abs(failed.dialog!.bottom - before.dialog!.bottom)).toBeLessThanOrEqual(0.5);
+      expect(failed.dialog!.top).toBeLessThan(before.dialog!.top);
+      expect(failed.field!.bottom).toBeLessThanOrEqual(failed.foot.top);
+      expect(Math.abs(failed.buttons[0]!.bottom - before.buttons[0]!.bottom)).toBeLessThanOrEqual(0.5);
+    });
+}, 30_000);
+
+test("390 px: with the keyboard on screen a failed save keeps the field a person writes in where it is", async () => {
+  // what a phone's keyboard leaves of the window
+  await open({ width: 390, height: 430, touch: true }, { rows: 12 }, async (page) => {
+    const note = page.getByRole("textbox", { name: "Notiz" });
+    await note.click();
+    await page.keyboard.type("bis Freitag");
+    await settled(page);
+    const before = await look(page);
+    await page.evaluate((reason) => window.__k2Line!.report(reason), short);
+    await settled(page);
+    const failed = await look(page);
+    await shoot(page, "390-keyboard-failed");
+    expect(failed.line).toBeGreaterThan(52);
+    expect(still(failed)).toEqual(still(before));
+    expect(await note.evaluate((field) => field === document.activeElement)).toBe(true);
+    await page.evaluate(() => window.__k2Line!.report(undefined));
+    await settled(page);
+    expect(await look(page)).toEqual(before);
+  });
+}, 30_000);
+
+/** The name of what has the focus. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const element = document.activeElement;
+    if (!element || element === document.body) return "the page";
+    if (element.matches(".k2-dialog")) return "the dialog";
+    return element.getAttribute("name") ?? element.textContent?.trim() ?? "";
+  });
+
+for (const screen of [mouse, phone])
+  test(`${named(screen)}: typing the first change and taking it back moves nothing in any frame, and the focus stays`, async () => {
+    await open(screen, {}, async (page) => {
+      await page.getByRole("textbox", { name: "Notiz" }).focus();
+      const before = await look(page);
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        Reflect.set(window, "__k2Seen", seen);
+        const watch = () => {
+          const top = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+          const foot = top('.k2-dialog > [data-slot="foot"] > .k2-bar');
+          const at = [top(".k2-dialog")?.top, top(".k2-dialog-body .k2-row")?.top, foot?.top, foot?.height].map((value) =>
+            Math.round((value ?? 0) * 10),
+          );
+          const state = at.join(" ");
+          if (!seen.includes(state)) seen.push(state);
+          requestAnimationFrame(watch);
+        };
+        watch();
+      });
+      for (let round = 0; round < 3; round++) {
+        await page.keyboard.type("ab");
+        await page.keyboard.press("Backspace");
+        await page.keyboard.press("Backspace");
+      }
+      await settled(page);
+      expect(await page.evaluate(() => (Reflect.get(window, "__k2Seen") as string[]).length)).toBe(1);
+      expect(await look(page)).toEqual(before);
+      expect(await page.getByRole("textbox", { name: "Notiz" }).evaluate((field) => field === document.activeElement)).toBe(true);
+    });
+  }, 30_000);
+
+test("the focus never falls to the page when a part of the line leaves with it", async () => {
+  await open(mouse, { show: true }, async (page) => {
+    const note = page.getByRole("textbox", { name: "Notiz" });
+    const act = (name: string | RegExp) => page.locator(".k2-dialog").getByRole("button", { name });
+    // discarding goes back to the field
+    await note.fill("bis Freitag");
+    await act("Verwerfen").focus();
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await note.evaluate((field) => field === document.activeElement)).toBe(true);
+    // a save that takes the changes away
+    await note.fill("bis Freitag");
+    await act("Speichern").focus();
+    await page.keyboard.press("Enter");
+    await page.locator(".k2-unsaved").waitFor({ state: "detached" });
+    await settled(page);
+    expect(await note.evaluate((field) => field === document.activeElement)).toBe(true);
+    // the last change taken back elsewhere while a save runs that then fails
+    await count(page, 1);
+    await refuse(page, short);
+    await page.evaluate(() => window.__k2Line!.takes(200));
+    await act("Speichern").focus();
+    await page.keyboard.press("Enter");
+    await count(page, 0);
+    await page.locator(".k2-unsaved").waitFor({ state: "detached" });
+    await settled(page);
+    expect(await focused(page)).toBe("note");
+    // the first change comes from elsewhere while the focus is on "Schließen"
+    await act("Schließen").last().focus();
+    await count(page, 3);
+    expect(await focused(page)).toBe("the dialog");
+    // the reason takes the place of the number that had the focus
+    await act(/zeigen/).focus();
+    await page.evaluate((reason) => window.__k2Line!.report(reason), short);
+    await settled(page);
+    expect(await focused(page)).toBe("Erneut versuchen");
+  });
+}, 30_000);
+
+test("the number and its words are one button with onShow, and a screen reader hears the number once", async () => {
+  await open(mouse, { show: true }, async (page) => {
+    const heard = () => page.locator('[data-k2-news="polite"]').allInnerTexts();
+    await page.evaluate(() => {
+      const said: string[] = [];
+      Reflect.set(window, "__k2Said", said);
+      new MutationObserver((records) => {
+        for (const record of records)
+          for (const node of record.addedNodes)
+            if ((node.parentElement ?? document.body).closest("[aria-live='polite'], [role='status']") && node.textContent)
+              said.push(node.textContent);
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    for (const changes of [1, 2, 3, 12]) await count(page, changes);
+    await page.waitForFunction(() => (Reflect.get(window, "__k2Said") as string[]).length > 0);
+    await count(page, 13);
+    await settled(page);
+    expect(await page.evaluate(() => Reflect.get(window, "__k2Said"))).toEqual(["1 ungespeicherte Änderung"]);
+    expect((await heard()).length).toBeLessThanOrEqual(1);
+    const show = page.getByRole("button", { name: "13 Änderungen offen, zeigen, was sich ändert" });
+    await show.click();
+    expect(await hits(page)).toEqual(["show"]);
+  });
+  // without it the number is no control
+  await open(mouse, {}, async (page) => {
+    await count(page, 2);
+    expect(await page.locator(".k2-unsaved button").count()).toBe(2);
+  });
+}, 30_000);
+
+test("on a page the bar floats as before: nothing stands there for idle, and the number can be a button", async () => {
+  for (const screen of [mouse, phone])
+    await open(screen, { page: true, show: true }, async (page) => {
+      expect(await page.getByRole("button", { name: "Schließen" }).count()).toBe(0);
+      await count(page, 12);
+      const bar = (await page.locator(".k2-unsaved").boundingBox())!;
+      expect(bar.height).toBe(screen.touch ? 52 : 48);
+      const show = (await page.locator(".k2-unsaved-show").boundingBox())!;
+      expect(show.height).toBe(screen.touch ? 44 : 36);
+      expect(show.y - bar.y).toBe((bar.height - show.height) / 2);
+      await shoot(page, `${screen.width}-page-show`);
+      await page.locator(".k2-unsaved-show").click();
+      expect(await hits(page)).toEqual(["show"]);
+    });
+}, 30_000);
+
+test("a workspace for touch keeps the low line, and the safe area of the screen stays free below it", async () => {
+  await open(phone, { touch: true }, async (page) => {
+    const first = await look(page);
+    expect(first.line).toBe(52);
+    await count(page, 1000);
+    const now = await look(page);
+    expect(now.line).toBe(52);
+    expect(now.cut).toEqual([]);
+    expect(still(now)).toEqual(still(first));
+    await shoot(page, "390-workspace-1000");
+  });
+  await open(
+    phone,
+    {},
+    async (page) => {
+      await count(page, 12);
+      const { line, foot } = await look(page);
+      expect(line).toBe(52);
+      expect(844 - foot.bottom).toBe(34);
+      await shoot(page, "390-safe-area");
+    },
+    "",
+    css.replaceAll("env(safe-area-inset-bottom)", "34px"),
+  );
+}, 30_000);

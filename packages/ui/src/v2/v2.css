@@ -18119,8 +18119,8 @@
 }
 /* One edge around the foot's buttons: as much room at their right and under them as at the dialog's left, its text edge.
    The room above them is the same, so a line over the foot (a stage's, or content that scrolls behind it) has the
-   buttons in the middle; the content above ends half an edge earlier (`.k2-dialog-body` below). A foot whose own bar has
-   small buttons (a docked UnsavedBar) keeps the height of a foot with buttons of the usual height. */
+   buttons in the middle; the content above ends half an edge earlier (`.k2-dialog-body` below). The line of an
+   UnsavedBar is lower (below, at the bar). */
 .k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar {
   justify-content: flex-end;
   height: auto;
@@ -18132,13 +18132,13 @@
 /* Buttons that do not fit side by side stand below each other, in the order they are in: the keyboard goes down them,
    and the main one, the last, is nearest the thumb. Each line is filled, and a label longer than a line wraps in its
    button, so every label is read whole. */
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) {
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) {
   flex-wrap: wrap;
   justify-content: flex-end;
   row-gap: 12px;
   max-width: 100%;
 }
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:not([data-icon-only]) {
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) > .k2-btn:not([data-icon-only]) {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
@@ -18195,7 +18195,7 @@
    the room the others leave. A status stands above them. The sheet stands on the window's bottom, so a foot that grew
    would take the room of the content and move or cover its fields: a dialog that has a status keeps the place of two
    lines from the start, also while there are no words (`data-empty="placed"`), unless it has no buttons either. A
-   docked UnsavedBar keeps its own line. */
+   docked UnsavedBar keeps its own line and its own height. */
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not([data-empty]) {
   min-height: 48px;
 }
@@ -18214,14 +18214,14 @@
   /* one line stands next to the buttons it speaks of */
   align-content: end;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) {
   flex: 1;
   min-width: 0;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) > .k2-btn {
   min-height: 48px;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:last-child {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) > .k2-btn:last-child {
   /* beside the others it takes the room they leave; only a button alone on its line fills that line too */
   flex-grow: 10000;
 }
@@ -21757,7 +21757,7 @@
    Its width follows the number of characters (`--k2-bars-chars`, on the bar). On the UnsavedBar what a wider one takes
    stands on the bar's left: the bar keeps its right end where it stood (`--k2-bars-extra`), so nothing beside the number
    moves. The SelectionBar holds that place inside itself (below). */
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-dialog .k2-unsaved) {
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved) {
   /* the number's characters, set by the bar itself */
   --k2-bars-chars: 1;
   --k2-bars-count: max(28px, calc(var(--k2-bars-chars) * 8px + 12px));
@@ -21964,7 +21964,7 @@
   margin: 0 auto;
 }
 /* an app that only says "changed" has no number: the words start on the text edge */
-.k2-ui .k2-scroll > .k2-unsaved:not(:has(> .k2-bars-count, > .k2-bars-bad)) {
+.k2-ui .k2-scroll > .k2-unsaved:not(:has(> .k2-bars-count, > .k2-bars-bad, > .k2-unsaved-show)) {
   padding-inline-start: 16px;
 }
 /* "change open" and "changes open" stand in one place, as wide as the longer, so no button moves from one to two */
@@ -22022,12 +22022,107 @@
   -webkit-mask-image: none;
   mask-image: none;
 }
-/* In a dialog's foot the bar is docked: the foot's own line, without its card. */
-.k2-ui .k2-dialog > [data-slot="foot"] .k2-bar-end:has(> .k2-unsaved) {
+/* The number and its words as the button that shows what changes (`onShow`): its surface reaches past them, so they stand
+   where they stand without it. */
+.k2-ui .k2-unsaved-show {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: var(--k2-bars-control);
+  margin: 0 0 0 calc(var(--k2-bars-inset) - (var(--k2-bars-height) - 28px) / 2);
+  padding: 0 6px 0 calc((var(--k2-bars-height) - 28px) / 2 - var(--k2-bars-inset));
+  border: 0;
+  border-radius: var(--k2-r-round);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.k2-ui .k2-unsaved-show > .k2-icon {
+  flex: none;
+  margin-inline-start: -4px;
+  color: var(--k2-muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-unsaved-show:hover {
+    background: var(--k2-n100);
+  }
+}
+.k2-ui .k2-unsaved-show:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 0;
+}
+/* what stands in a dialog's line while nothing is open (`idle`); a page's bar floats and shows nothing then */
+.k2-ui .k2-scroll > .k2-unsaved-idle {
+  display: none;
+}
+/* In a dialog's foot the bar is docked: the foot's own line, without its card. The line is low, and it is as high while
+   nothing is open as with any number of changes: 44 px, and 52 px on the phone and on every touch screen. So the first
+   change and the last one that goes move nothing. Its buttons are 28 px high, to touch they are drawn 36 px high and
+   react on 44 px (counted from inside their border): that area reaches only up and down, so two of them never meet. Text that a person has enlarged makes
+   the line higher, and nothing is cut. The selector outweighs the height of every other foot, a touch workspace's too. */
+.k2-ui .k2-dialog {
+  --k2-line-control: 28px;
+  --k2-line-room: 4px;
+  --k2-line-reach: 0px;
+  --k2-line-least: 0px;
+  --k2-line-font: var(--k2-t-row);
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-dialog {
+    --k2-line-control: 36px;
+    --k2-line-room: 8px;
+    --k2-line-reach: 5px;
+    --k2-line-least: 44px;
+  }
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-dialog {
+    --k2-line-control: 36px;
+    --k2-line-room: 8px;
+    --k2-line-reach: 5px;
+    --k2-line-least: 44px;
+  }
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog {
+  /* two lines of words stay within the line's height */
+  --k2-line-font: 400 14px/20px var(--k2-font);
+  --k2-line-control: 36px;
+  --k2-line-room: 8px;
+  --k2-line-reach: 5px;
+  --k2-line-least: 44px;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > :is(.k2-unsaved, .k2-unsaved-idle)) {
+  padding-block: var(--k2-line-room);
+}
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > :is(.k2-unsaved, .k2-unsaved-idle)) > .k2-bar-end {
   flex: 1;
   min-width: 0;
+  min-height: 36px;
 }
-.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved {
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > :is(.k2-unsaved, .k2-unsaved-idle)) > .k2-bar-end .k2-btn {
+  position: relative;
+  height: auto;
+  min-width: max(var(--k2-line-control), var(--k2-line-least));
+  min-height: var(--k2-line-control);
+}
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > :is(.k2-unsaved, .k2-unsaved-idle)) > .k2-bar-end .k2-btn:not([data-icon-only]) {
+  padding: 0 10px;
+  gap: 4px;
+  font: var(--k2-line-font);
+  font-weight: 500;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] :is(.k2-unsaved-acts > .k2-btn, .k2-unsaved-idle > .k2-btn, .k2-unsaved > .k2-unsaved-show)::after {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--k2-line-reach)) 0;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved,
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-idle {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -22035,13 +22130,74 @@
   align-items: center;
   justify-content: flex-end;
   gap: 4px 8px;
-  font: var(--k2-t-row);
+  font: var(--k2-line-font);
 }
-/* there too the words give way to the number, never the buttons */
-.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved > .k2-unsaved-text {
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-idle {
+  column-gap: 4px;
+}
+/* there too the words give way to the number, never the buttons: two lines of them are no higher than the line, as they
+   reach into its edges */
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-text {
   flex: 1 1 0;
   min-width: min-content;
+  margin-block: -2px;
   white-space: normal;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-show {
+  flex: 1 1 0;
+  min-width: min-content;
+  max-width: max-content;
+  min-height: var(--k2-line-control);
+  margin: 0 0 0 -8px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--k2-r-control);
+}
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-acts {
+  /* at the line's end and its bottom, also when the reason beside them needs more lines */
+  align-self: flex-end;
+  gap: 4px;
+  margin: calc((36px - var(--k2-line-control)) / 2) 0 calc((36px - var(--k2-line-control)) / 2) auto;
+}
+/* the number is as high as a line of its words */
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved .k2-bars-count {
+  width: auto;
+  min-width: 20px;
+  height: auto;
+  min-height: 20px;
+  padding-inline: 5px;
+  border-radius: var(--k2-r-round);
+  font: var(--k2-t-meta);
+  font-weight: 600;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved .k2-bars-bad {
+  width: 20px;
+  height: 20px;
+  font-size: 18px;
+}
+/* The reason of a failed save stands beside the buttons when two lines there hold it, by the number of its signs
+   (`--k2-unsaved-signs`); else it takes lines of its own above them, to four, then it scrolls. */
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved > .k2-unsaved-why {
+  flex: 1 1 min(calc(100% - 28px), calc(var(--k2-unsaved-signs, 200) * 0.3em));
+  contain: none;
+  min-width: 0;
+  margin-block: -2px;
+  padding-inline-end: 0;
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-acts .k2-btn[data-variant="primary"] > .k2-icon {
+    display: none;
+  }
+}
+/* In the smallest windows the number stands alone beside the buttons; a screen reader still hears its words. */
+@media (max-width: 359px) {
+  .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved .k2-bars-count ~ .k2-unsaved-text {
+    position: absolute;
+    width: 1px;
+    min-width: 0;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 @media not all and (min-width: 1024px) {
   .k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
@@ -22079,10 +22235,15 @@
     --k2-bars-extra: 0px;
     width: calc(100% - 24px);
   }
-  .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-text {
+  .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-text,
+  .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-show,
+  .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-show > .k2-unsaved-text {
     flex: 1 1 0;
     min-width: min-content;
     white-space: normal;
+  }
+  .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-show {
+    max-width: max-content;
   }
   .k2-ui .k2-scroll > .k2-unsaved > .k2-unsaved-acts {
     margin-left: auto;
@@ -28194,7 +28355,7 @@
   height: auto;
   padding-block: 8px var(--k2-edge);
 }
-.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) {
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) {
   flex: 1;
   min-width: 0;
 }
