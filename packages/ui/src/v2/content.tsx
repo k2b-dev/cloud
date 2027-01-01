@@ -2075,7 +2075,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const phoneRoom = (sign = "") => (phoneShown() === undefined ? `${sign}1000000px` : undefined);
   const watchPhone = (element: HTMLElement) => {
     if (untrack(phoneShown)) return;
-    const shows = () => element.getClientRects().length > 0;
+    // A width, not only a box: the document of a behavior test has no layout and gives every element an empty box.
+    const shows = () => element.offsetWidth > 0;
     onMount(() => {
       const now = shows();
       setPhoneShown(now);
