@@ -219,6 +219,13 @@ test("the sign picker works by keyboard: search, arrows, Enter; Escape closes an
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Symbol ändern");
+    // another sign in place of the first shows at once
+    await page.keyboard.press("Enter");
+    await search.waitFor();
+    await page.keyboard.type("lager");
+    await page.keyboard.press("Enter");
+    await dialog.waitFor({ state: "detached" });
+    await page.locator(".nb-pageicon .ti-building-warehouse").waitFor();
   } finally {
     await close();
   }
