@@ -91,6 +91,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - People to choose show their face: give an option a `person`; the option is still named by its words.
 - With `multiple` several options can be chosen, as boxes; the form sends one entry for each.
 - What people compare, such as an amount, stands at the option's `end`.
+- An option that is not possible now stays in the list and says why in `unavailable`. Leave it out only if it never applies.
 - With `inline` a few short options stand as one row of chips to press: one of a few templates, or with `multiple` the days of a week. A chosen chip stands in the accent, with its tint and its edge. Give each option a `short` form ("Mon"), and its `label` ("Monday") still names it. The row wraps on a narrow column; with `wide` it stays one line that fills the width in equal parts.
 
 ### SegmentedControl
@@ -553,6 +554,8 @@ The value is always a code such as `#2563eb`.
 
 **Typing.** The code field takes any CSS colour, such as `teal` or `rgb(0 128 128)`, and turns it into a code on Enter or on leaving the field.
 
+**Where the picker opens.** It finds its own place, and you set nothing for it. It opens in a panel at the field. In a `Popover`, or its sheet on the phone, it takes the place of the content instead. An arrow or Escape leads back, and only the next Escape closes the `Popover`. The content waits meanwhile, so nothing people typed is lost.
+
 <Props of="ColorInput" />
 
 ### IconInput
@@ -567,6 +570,7 @@ The value is a full class such as `ti ti-book`, but `Icon` and most other compon
 - **No icon.** People can clear the choice, and `onChange` then gets `null`. Set `clearable={false}` when there must always be one.
 - **Search.** The names follow the language of the page. English words find an icon in every language.
 - **Phone.** The catalogue opens as a sheet from the bottom.
+- **In a `Popover`** no second window opens. The catalogue takes the place of the content, as the picker of a [`ColorInput`](/en/ui/v2/forms-and-input/color-input) does, with as many columns as fit.
 
 <Props of="IconInput" />
 
@@ -802,10 +806,12 @@ Use a choice when people should see and compare all options, usually two to four
 - **Several.** `value` and `onChange` use arrays, in the order of the options. A form gets one entry for each value. With `required` on the `Field`, at least one has to be chosen.
 - **Short words.** In a row of chips, `short` is what people see (“Mon”) and `label` what assistive technology reads (“Monday”).
 - **A full line.** `wide` keeps the chips on one line and makes them all as wide as each other. Use it for the seven days of a week, not for words of different length.
-- **Options that show more.** An option with an `end` or stronger words is a `ChoiceDetailedOption`. `options` takes it next to plain ones, as points, as boxes and with `cards`.
+- **Options that show more.** An option with an `end`, an `unavailable` or stronger words is a `ChoiceDetailedOption`. `options` takes it next to plain ones, as points, as boxes and with `cards`.
 - **An amount at the end.** `end` holds one short text that people compare, and a quiet line below it. Its figures have equal width, so the amounts line up. As soon as one option of the group has no room for it beside its words, it stands below the words in every option. The width of the column decides, not the window. Cards stand beside each other only where one card has room for every amount on one line. Otherwise there is one card in each row.
 - **A quiet line.** `meta` stands under the words, as text. If people should notice something in it, pass an object (a `ChoiceLine` is either): `strong` leads the line with stronger words and says what is different, `text` is the rest, and `icon` supports it. Screen readers do not hear the icon. Put what a label beside the words would say into this line, such as “Pickup” in the place of the address. If the line can change while the choice stands there, pass the other line as `reserve`, and the option keeps the height of the longer one.
-- **Not in chips.** `inline` has no room for `end` or a stronger line, so the types refuse them there. A card with a `picture` takes no `end` either: a picture explains what kinds of things there are, and an amount compares things of one kind.
+- **One option that is not possible.** `unavailable` holds the reason, which stands below the words and the amount, over the full width of the option. There is no lock without a reason. Nobody can choose the option by pointer, touch, or keyboard. The arrow keys go to the next open one. A page can also answer a press this way: it keeps its `value` and locks the pressed option, and a form sends the option that still shows as chosen. To lock the whole choice, use `disabled`.
+- **A chosen option that is not possible any more.** It still shows as chosen, and `onChange` is not called. `value` keeps what the page gave it. With `multiple`, the arrays of `onChange` still hold it until the page takes it out. A form does not send it, so the server receives nothing for it: treat a missing entry as “unchanged”, not as “removed”. `required` counts it as an answer. If every option is locked, `required` does not hold up the form. While the whole choice is disabled, a locked option is dimmed like the others.
+- **Not in chips.** `inline` has no room for `end`, a stronger line or a reason, so the types refuse them there. A card with a `picture` takes no `end` either: a picture explains what kinds of things there are, and an amount compares things of one kind.
 
 ```tsx
 <Choice
@@ -820,6 +826,7 @@ Use a choice when people should see and compare all options, usually two to four
       end: { text: "€12.00 → €32.00", meta: "1 → 2 articles" },
       meta: { icon: "map-pin", strong: "Different address:", text: "3 Harbour Street" },
     },
+    { value: "130", label: "Invoice 130", end: { text: "€44.00" }, unavailable: "Created outside the application." },
   ]}
 />
 ```

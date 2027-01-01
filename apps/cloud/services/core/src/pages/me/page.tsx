@@ -100,7 +100,7 @@ export default ssr<AuthContext>(async (c) => {
   return () => (
     <Layout c={c} fullWidth ui="v2" title={[{ title: t.start, href: "/" }, { title: t.account, href: "/me" }, { title: t.profile }]}>
       <ProfileScreen
-        user={accountUserView(user, t, now)}
+        user={accountUserView(user)}
         actionsUser={profileActionsUser(user)}
         appName={appName}
         freeIpaEnabled={freeIpaEnabled}
