@@ -3367,7 +3367,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     return (
       `@container k2-pane (width < ${px}px) { ` +
       `.k2-ui .k2-scroll:has(> ${scroll}) > .k2-bar:where([data-status-row]), ` +
-      `.k2-ui .k2-slot:where(:not([data-over-search])):has(+ .k2-scroll > ${scroll}) > :is(.k2-bar, .k2-fbar):last-child, ` +
+      `.k2-ui .k2-slot:where(:not([data-over-search])):has(+ .k2-scroll > ${scroll}) > .k2-bar:last-child, ` +
+      `.k2-ui .k2-slot:where(:not([data-over-search])):has(+ .k2-scroll > ${scroll}) > .k2-fbar:last-child, ` +
       `.k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > ${scroll}) > .k2-fbar, ` +
       `.k2-ui [data-k2-column] > .k2-slot:is([data-block], [data-slot="status"]) + .k2-scroll[data-filters]:has(> ${scroll}) > .k2-filters > .k2-fbar, ` +
       `.k2-ui [data-k2-column] > .k2-scroll[data-filters]:first-child:has(> ${scroll}) > .k2-filters > .k2-fbar { border-bottom: var(--k2-hairline); } ` +
