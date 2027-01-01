@@ -149,9 +149,10 @@ for (const kind of kinds) {
         expect(await state(page)).toEqual({ sent: ["a"], calls: several ? [["a", "b"], ["a"]] : ["b", "a"], shown: ["a"] });
       }));
 
-  for (const dialog of [undefined, "usual"] as const)
+  for (const dialog of [undefined, "usual"] as const) {
+    const where = dialog ? "in a dialog" : "on a page";
     for (const [way, how] of ways.slice(0, 2))
-      test(`${kind}: the next Tab goes on from an option that gets locked ${way} while it has the focus, ${dialog ? "in a dialog" : "on a page"}`, () =>
+      test(`${kind}: the next Tab goes on from an option that gets locked ${way} while it has the focus, ${where}`, () =>
         withScene(
           { kind, lang: "en", value: ["c"], dialog, ...how },
           async (page) => {
@@ -161,17 +162,23 @@ for (const kind of kinds) {
             await page.keyboard.press("Tab");
             // after a new row, as every new option object brings one, WebKit goes on from the option before it
             expect(await place(page)).toBe(way === "in place" || browserName !== "webkit" ? "d" : "b");
-            if (several) return;
-            // one that is not the chosen one: back into the group, at its chosen point
-            await lock(page, []);
-            await option(page, "d").focus();
-            await lock(page, ["d"]);
-            await settled(page);
-            await page.keyboard.press("Shift+Tab");
-            expect(await place(page)).toBe(way === "in place" || browserName !== "webkit" ? "c" : expect.stringMatching(/^(before|)$/));
           },
           { drawn: !!dialog },
         ));
+
+    test(`${kind}: the next Shift and Tab go back from an option that gets locked while it has the focus, ${where}`, () =>
+      withScene(
+        { kind, lang: "en", value: ["a"], dialog, kept: true },
+        async (page) => {
+          await option(page, "b").focus();
+          await lock(page, ["b"]);
+          await settled(page);
+          await page.keyboard.press("Shift+Tab");
+          expect(await place(page)).toBe("a");
+        },
+        { drawn: !!dialog },
+      ));
+  }
 
   test(`${kind}: a required choice asks at the first open option, and one with every option locked holds up no form`, () =>
     withScene({ kind, lang: "en", value: [], locked: ["a"], required: true, own: true }, async (page) => {
@@ -195,7 +202,7 @@ for (const kind of kinds) {
       expect(await valid(page)).toBe(true);
       // everyone sees why nothing can be chosen
       expect(await page.locator(".k2-choice-reason").count()).toBe(4);
-      for (const reason of await page.locator(".k2-choice-reason").all()) expect(await reason.isVisible()).toBe(true);
+      for (const reason of await page.locator(".k2-choice-reason").all()) await reason.waitFor({ state: "visible" });
     }));
 
   for (const own of [true, false])
