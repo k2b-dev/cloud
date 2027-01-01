@@ -92,7 +92,7 @@ for (const width of [1440, 900, 390])
         await bar.locator(".k2-fbar-display button").click();
         await page.getByText("Kacheln", { exact: true }).last().click();
         expect(await page.locator("[data-status-row]").count()).toBe(0);
-        expect(await page.locator('.k2-pane > [data-slot="status"] > .k2-fbar').count()).toBe(1);
+        expect(await page.locator(".k2-pane > .k2-scroll > .k2-filters > .k2-fbar").count()).toBe(1);
         const sort = bar.locator(".k2-order button");
         expect(await sort.innerText()).toBe("");
         expect(await sort.getAttribute("aria-label")).toContain("Bezeichnung");

@@ -189,14 +189,16 @@ export default function RemindersScreen(props: RemindersScreenProps) {
             />
           </>
         }
+        above={
+          <Show when={ignored()}>
+            {(text) => (
+              <Notice tone="warn" title={words().ignoredParts} actions={[{ label: words().hide, onClick: () => setIgnored(null) }]}>
+                {text()}
+              </Notice>
+            )}
+          </Show>
+        }
       >
-        <Show when={ignored()}>
-          {(text) => (
-            <Notice tone="warn" title={words().ignoredParts} actions={[{ label: words().hide, onClick: () => setIgnored(null) }]}>
-              {text()}
-            </Notice>
-          )}
-        </Show>
         <Show when={props.page > 1}>
           <Bar
             start={

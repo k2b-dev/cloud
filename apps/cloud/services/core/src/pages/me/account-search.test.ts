@@ -37,7 +37,7 @@ describe("the list of settings", () => {
       for (const setting of ACCOUNT_SETTINGS) expect(setting.name(accountWords(locale)), `${setting.id} ${locale}`).toBeTruthy();
     expect(ACCOUNT_SETTINGS.map(accountSettingHref)).toContain("/me/notifications#quiet-hours");
     expect(ACCOUNT_SETTINGS.map(accountSettingHref)).toContain("/me/security?view=keys");
-    expect(ACCOUNT_SETTINGS.map(accountSettingHref)).toContain("/me?groups=all#groups");
+    expect(ACCOUNT_SETTINGS.map(accountSettingHref)).toContain("/me#groups");
   });
 
   test("the common words of both languages find their setting first, whatever the person reads", async () => {
@@ -55,7 +55,7 @@ describe("the list of settings", () => {
       foto: "Profilbild",
       "E-Mail": "E-Mail",
       name: "Name",
-      gruppen: "Meine Gruppen",
+      gruppen: "Gruppen",
       token: "API-Schlüssel",
       verlauf: "Verlauf",
       freigaben: "Offene Freigaben",
@@ -84,7 +84,7 @@ describe("the list of settings", () => {
     appearance: "Appearance|Darstellung|dark|dark mode|light|theme|colors|dunkel|hell|Dunkelmodus|Nachtmodus|Design|Farben",
     "hide-screen": "Hide screen|Bildschirm verdecken|cover|lock|blank|sperren|Sichtschutz|Bildschirmsperre",
     "shared-computer": "Shared computer|Gemeinsam genutzter PC|workstation|kiosk|automatic sign out|Arbeitsplatz|automatisch abmelden",
-    groups: "My groups|Meine Gruppen|membership|team|Mitgliedschaft",
+    groups: "Groups|Gruppen|my groups|meine Gruppen|membership|team|Mitgliedschaft",
     "freeipa-request": "FreeIPA account|FreeIPA-Konto|apply|beantragen|Antrag",
     passkeys: "Passkeys|passkey|sign in|fingerprint|face|security key|anmelden|einloggen|Fingerabdruck|Gesicht|Sicherheitsschlüssel",
     devices: "Paired devices|Gekoppelte Geräte|confirm|bestätigen",
@@ -125,7 +125,7 @@ describe("the list of settings", () => {
     for (const [page, words] of Object.entries(before))
       for (const word of words.split(" ")) {
         const found = await searchAccountSettings(browser({ provider: "ipa" }), { query: word, tags: ["profile"], limit: 31 });
-        const places = found.map((item) => item.links[0]!.href.replace(/#.*/, "").replace(/\?(groups=all|kind=sign-ins)$/, ""));
+        const places = found.map((item) => item.links[0]!.href.replace(/#.*/, "").replace(/\?kind=sign-ins$/, ""));
         expect(places, `${word} → ${page}`).toContain(page);
       }
   });

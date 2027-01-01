@@ -147,10 +147,9 @@ export const ACCOUNT_SETTINGS: readonly AccountSetting[] = [
     id: "groups",
     icon: "users",
     name: (w) => w.account.groups,
-    words: "member membership team Mitglied Mitgliedschaft Gruppe",
+    words: "my member membership team meine Mitglied Mitgliedschaft Gruppe",
     page: "profile",
     place: "groups",
-    query: "groups=all",
   },
   {
     id: "freeipa-request",

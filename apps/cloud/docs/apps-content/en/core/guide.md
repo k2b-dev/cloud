@@ -16,8 +16,9 @@ updated: 2026-12-31
    username. You can copy the username from the heading.
 2. Check **Account facts** for your account type and any extra roles, such
    as **Admin**. **Account valid until** shows an expiry date or **No expiry**.
-3. Open **Groups** to check your memberships. If an app is missing, give
-   your administrator the username and the group you expected to see.
+3. Check **Groups** on the same page. It lists every group you belong to,
+   directly or through another group. If an app is missing, give your
+   administrator the username and the group you expected to see.
 
 Use **Edit profile** when available to change your name. Other Cloud users
 can see your profile details.

@@ -192,14 +192,16 @@ export default function GroupsScreen(props: GroupsScreenProps) {
             />
           </>
         }
+        above={
+          <Show when={ignored()}>
+            {(text) => (
+              <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
+                {text()}
+              </Notice>
+            )}
+          </Show>
+        }
       >
-        <Show when={ignored()}>
-          {(text) => (
-            <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
-              {text()}
-            </Notice>
-          )}
-        </Show>
         <Show when={props.page > 1}>
           <Bar
             start={

@@ -192,54 +192,58 @@ export default function NatsScreen(props: NatsScreenProps) {
               />
             </>
           }
+          above={
+            <>
+              <Show when={props.ignored}>
+                {(text) => (
+                  <Notice tone="warn" title={t().invalidFilters}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              <Show when={props.clusterNotice}>
+                {(notice) => (
+                  <Notice tone={notice().tone} title={notice().title}>
+                    {notice().text}
+                  </Notice>
+                )}
+              </Show>
+              <Section icon="server" title={t().cluster} count={props.nodes.length} summary={t().nodeScope}>
+                <Table
+                  virtual={{ lines: props.stream ? 1 : 2 }}
+                  label={t().cluster}
+                  rows={props.nodes}
+                  rowKey={(row) => row.id}
+                  empty={{ illustration: <Illustration name="welcome" />, text: t().empty }}
+                  phone={(row) => ({ lines: [row.name, `${row.version} · ${row.storage}`], marks: worded(row.state) })}
+                  columns={
+                    props.stream
+                      ? [
+                          { title: t().name, width: { min: 120, default: 160 }, cell: (row) => row.name },
+                          { title: t().metadataStatus, width: { min: 140, default: 170 }, cell: (row) => worded(row.state) },
+                          { title: t().storage, rest: true, cell: (row) => row.storage },
+                        ]
+                      : [
+                          { title: t().name, width: { min: 110, default: 123 }, cell: (row) => ({ lines: [row.name, row.version] }) },
+                          { title: t().metadataStatus, width: { min: 140, default: 180 }, cell: (row) => worded(row.state) },
+                          { title: t().leader, width: { min: 90, default: 92 }, cell: (row) => row.leader, drop: true },
+                          { title: t().storage, width: { min: 140, default: 180 }, cell: (row) => row.storage, drop: true },
+                          { title: t().memory, width: { min: 80, default: 115 }, align: "end", cell: (row) => row.memory, drop: true },
+                          { title: t().streams, align: "end", cell: (row) => row.streams, drop: true },
+                        ]
+                  }
+                />
+              </Section>
+              <Show when={props.inventoryNotice}>
+                {(notice) => (
+                  <Notice tone={notice().tone} title={notice().title}>
+                    {notice().text}
+                  </Notice>
+                )}
+              </Show>
+            </>
+          }
         >
-          <Show when={props.ignored}>
-            {(text) => (
-              <Notice tone="warn" title={t().invalidFilters}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-          <Show when={props.clusterNotice}>
-            {(notice) => (
-              <Notice tone={notice().tone} title={notice().title}>
-                {notice().text}
-              </Notice>
-            )}
-          </Show>
-          <Section icon="server" title={t().cluster} count={props.nodes.length} summary={t().nodeScope}>
-            <Table
-              virtual={{ lines: props.stream ? 1 : 2 }}
-              label={t().cluster}
-              rows={props.nodes}
-              rowKey={(row) => row.id}
-              empty={{ illustration: <Illustration name="welcome" />, text: t().empty }}
-              phone={(row) => ({ lines: [row.name, `${row.version} · ${row.storage}`], marks: worded(row.state) })}
-              columns={
-                props.stream
-                  ? [
-                      { title: t().name, width: { min: 120, default: 160 }, cell: (row) => row.name },
-                      { title: t().metadataStatus, width: { min: 140, default: 170 }, cell: (row) => worded(row.state) },
-                      { title: t().storage, rest: true, cell: (row) => row.storage },
-                    ]
-                  : [
-                      { title: t().name, width: { min: 110, default: 123 }, cell: (row) => ({ lines: [row.name, row.version] }) },
-                      { title: t().metadataStatus, width: { min: 140, default: 180 }, cell: (row) => worded(row.state) },
-                      { title: t().leader, width: { min: 90, default: 92 }, cell: (row) => row.leader, drop: true },
-                      { title: t().storage, width: { min: 140, default: 180 }, cell: (row) => row.storage, drop: true },
-                      { title: t().memory, width: { min: 80, default: 115 }, align: "end", cell: (row) => row.memory, drop: true },
-                      { title: t().streams, align: "end", cell: (row) => row.streams, drop: true },
-                    ]
-              }
-            />
-          </Section>
-          <Show when={props.inventoryNotice}>
-            {(notice) => (
-              <Notice tone={notice().tone} title={notice().title}>
-                {notice().text}
-              </Notice>
-            )}
-          </Show>
           <Show when={props.firstHref}>
             {(href) => (
               <Bar
