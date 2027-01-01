@@ -502,3 +502,27 @@ test("two large tables on the phone: the head goes with the column", async () =>
       expect({ table, head: (await place(page)).over }).toEqual({ table, head: 0 });
     });
 }, 30_000);
+
+test("a table takes back only its own hold on the column: what another module wrote there stays", async () => {
+  for (const head of ["record", "bar"] as const)
+    for (const parts of [[], ["second"]] as const)
+      for (const table of ["virtual", "sticky"] as const)
+        await withPage({ width: 1440, table, rows: 300, group: true, head, parts }, async (page) => {
+          const column = page.locator(".k2-pane > .k2-scroll");
+          const state = () => column.evaluate((column) => [column.style.overflowAnchor, column.hasAttribute("data-k2-holds")]);
+          // as the search of a list does it (filter-hold.ts)
+          await column.evaluate((column) => {
+            column.style.overflowAnchor = "none";
+          });
+          const seen = [];
+          // the rows go and come back, and go again while they are scrolled
+          for (const count of [0, 300, 0]) {
+            await page.evaluate((count) => window.__sharesRows!(count), count);
+            await frames(page);
+            await settled(page);
+            seen.push(await state());
+            if (count > 0) await scrollTo(page, 3000);
+          }
+          expect({ head, parts, table, seen }).toEqual({ head, parts, table, seen: seen.map(() => ["none", false]) });
+        });
+}, 60_000);

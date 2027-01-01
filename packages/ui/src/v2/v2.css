@@ -6582,6 +6582,10 @@
   flex: none;
   overflow: var(--k2-table-clip, visible);
 }
+/* A large table under a record's head holds the scrolled rows itself as content above them changes (pane-table-share.ts). */
+.k2-ui .k2-scroll[data-k2-holds] {
+  overflow-anchor: none;
+}
 /* The windowed rows keep their own place as rows come and go (behavior/virtual.ts). */
 .k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
   overflow-anchor: none;

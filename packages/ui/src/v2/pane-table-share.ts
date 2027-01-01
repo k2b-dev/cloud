@@ -102,9 +102,10 @@ export const watchTableShare = (
   /** The rows stand at the column's top or went past it: what stands above them is out of sight. */
   const past = (at: number) => at > 0 && (now.scroller === rows || at >= now.above);
   // while the rows are past the column's top this module holds them alone: a browser that does it too (scroll anchoring)
-  // does it at a moment nobody can tell, and the move would count twice
+  // does it at a moment nobody can tell, and the move would count twice. The column says so by an attribute of this module
+  // (v2.css): its style belongs to the search of a list, which holds the rows too (filter-hold.ts)
   const anchor = () => {
-    if (holds()) column.style.overflowAnchor = leads !== undefined && past(offset) ? "none" : "";
+    if (holds()) column.toggleAttribute("data-k2-holds", leads !== undefined && past(offset));
   };
   const at = () => {
     const live = now.scroller.scrollTop;
@@ -221,7 +222,9 @@ export const watchTableShare = (
     rows.removeAttribute("data-k2-leads");
     rows.removeAttribute("data-k2-under");
     for (const element of marked) element.removeAttribute("data-k2-above");
-    if (holds()) column.style.overflowAnchor = "";
-    if (holders.get(column) === self) holders.delete(column);
+    // only the table that held the rows takes that back
+    if (holders.get(column) !== self) return;
+    column.removeAttribute("data-k2-holds");
+    holders.delete(column);
   };
 };
