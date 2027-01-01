@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { Readable } from "node:stream";
+import { markdown } from "@k2b/cloud/shared";
 import { simpleParser } from "mailparser";
 import {
   buildDraftProviderMimeStream,
@@ -89,6 +90,56 @@ describe("draft provider MIME", () => {
         }),
       );
       expect(removeMimeTransportLineEnding(parsed.text ?? "")).toBe(body);
+    },
+  );
+
+  // The sync compares what it reads back with the fingerprint of the draft, so the text part alone must give the same one.
+  test.each(["# Offer\n\n- one\n", "Hi\n", "", "Grüße & <b>more</b> €", `${"a".repeat(200)} b\n`])(
+    "carries body %j, which cannot be read as Markdown, in its text part alone and returns it unchanged",
+    async (body) => {
+      const content = draftProviderContentSchema.parse({
+        revision: 3,
+        senderIdentityId: "00000000-0000-4000-8000-000000000005",
+        from: { name: "Info", address: "info@example.com" },
+        replyTo: null,
+        to: [],
+        cc: [],
+        bcc: [],
+        subject: "Offer",
+        body,
+        format: "markdown",
+        inReplyTo: null,
+        references: [],
+        attachments: [],
+      });
+      const fingerprint = draftProviderFingerprint(content);
+      const reader = spyOn(markdown.marked.Lexer.prototype, "blockTokens").mockImplementation(() => {
+        throw new Error("Not readable");
+      });
+      let source: Readable;
+      try {
+        source = buildDraftProviderMimeStream({
+          snapshotId,
+          draftId,
+          content,
+          fingerprint,
+          messageId: draftProviderMessageId(snapshotId),
+          date: new Date("2026-01-02T03:04:05.000Z"),
+          openAttachment: () => {
+            throw new Error("Unexpected attachment");
+          },
+        });
+      } finally {
+        reader.mockRestore();
+      }
+      // Read as the import reads it (`parseRemoteDraft`): it makes no HTML from the text part.
+      const parsed = await simpleParser(source, { skipTextToHtml: true });
+      expect(parsed.html).toBeFalse();
+      expect(parsed.headers.get("x-cloud-draft-format")).toBe("markdown");
+      expect(parsed.headers.get("x-cloud-draft-fingerprint")).toBe(fingerprint);
+      const readBack = { ...content, body: removeMimeTransportLineEnding(parsed.text ?? "") };
+      expect(readBack.body).toBe(body);
+      expect(draftProviderFingerprint(readBack)).toBe(fingerprint);
     },
   );
 

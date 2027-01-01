@@ -1,8 +1,17 @@
 import { sql } from "@k2b/cloud";
 import { extractNamedDataProperties, type NamedDataProperties } from "@k2b/editor/markdown/lib/named-blocks";
 
-export const dataPropertiesForContent = (contentMd: string | null | undefined): NamedDataProperties =>
-  extractNamedDataProperties(contentMd).properties;
+/**
+ * The properties in the data blocks of a note, always computed from its text alone. A text that cannot be read as
+ * Markdown has none.
+ */
+export const dataPropertiesForContent = (contentMd: string | null | undefined): NamedDataProperties => {
+  try {
+    return extractNamedDataProperties(contentMd).properties;
+  } catch {
+    return {};
+  }
+};
 
 /**
  * Repair the rebuildable projection only if the note still contains the
