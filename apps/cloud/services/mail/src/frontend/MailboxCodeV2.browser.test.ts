@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../packages/ui/test/icon-font";
 import { renderMailCodeShell } from "./mail-code-shell.browser-fixture";
 
 // The mailbox's automations on v2 (mockup cloud-dev/code-ueberall v4, Mail) at 1920, 1440, 1024 and 390 px: the shared
@@ -52,11 +53,6 @@ const buildHarness = async (): Promise<string> => {
 
 // Built once before the tests (top level, outside the launch hook's budget): the harness, the sheets and the icons.
 const harness = await buildHarness();
-const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
 // A Cloud page loads the v1 sheet and then v2.css; the interim Code page and the catch-up step need the first.
 const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
 const styles = [
@@ -103,8 +99,8 @@ const open = async (address: string, width: number) => {
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     if (url.pathname === "/branding/logo") return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg") });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
     if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });

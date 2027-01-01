@@ -6,6 +6,7 @@ import type { CloudResourceRef } from "@k2b/cloud/contracts";
 import type { Server, ServerWebSocket } from "bun";
 import { z } from "zod";
 import { recordTestServer } from "../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../packages/ui/test/icon-font";
 import {
   AddMembersSchema,
   type AttachmentView,
@@ -183,15 +184,7 @@ const buildCss = async (entry: string): Promise<string> => {
 
 // The fonts Core serves, so rows have their real heights and icons show.
 const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
-const fonts = async () => {
-  const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
-  return {
-    css:
-      (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/") +
-      icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/tabler-icons.woff2"),
-    icons: resolve(uiDist, /tabler-icons-[\w-]+\.woff2/.exec(icons)![0]),
-  };
-};
+const fonts = async () => (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/") + iconSheet();
 
 const chatId = (index: number) => `Chat${index.toString(36).padStart(2, "0")}`;
 const messageId = (chat: string, seq: number) => `${chat}${String(seq).padStart(4, "0")}`;
@@ -206,7 +199,7 @@ export const startChatHarness = async (
 ) => {
   const started = performance.now();
   const now = () => new Date(chatTestNow.getTime() + (performance.now() - started));
-  const [harness, css, fontAssets] = await Promise.all([
+  const [harness, css, fontCss] = await Promise.all([
     options.client === false ? new Map<string, string>() : buildHarness(),
     Promise.all([
       // Production order (define-app.ts): the layer statement, the app's stylesheet, then Cloud's global one, so an
@@ -892,11 +885,11 @@ export const startChatHarness = async (
         return new Response(Bun.file(resolve(import.meta.dir, "../../../../../../packages/cloud/public/logo.svg")), {
           headers: { "Content-Type": "image/svg+xml" },
         });
-      if (url.pathname === "/fonts.css") return new Response(fontAssets.css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
+      if (url.pathname === "/fonts.css") return new Response(fontCss, { headers: { "Content-Type": "text/css; charset=utf-8" } });
       // @k2b/ui v2 for the pages on it, as the Layout loads it beside the global stylesheet.
       if (url.pathname === "/v2.css")
         return new Response(Bun.file(resolve(ui, "src/v2/v2.css")), { headers: { "Content-Type": "text/css; charset=utf-8" } });
-      if (url.pathname === "/tabler-icons.woff2") return new Response(Bun.file(fontAssets.icons));
+      if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
       if (url.pathname.startsWith("/fonts/")) return new Response(Bun.file(resolve(uiDist, `.${url.pathname}`)));
       if (url.pathname === "/api/accounts/entities" && request.method === "GET") {
         const search = (url.searchParams.get("search") ?? "").toLowerCase();
