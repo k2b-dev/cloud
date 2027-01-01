@@ -1382,7 +1382,7 @@ export const count = () => produced;
     }
   });
 
-  test("Code stops while its object is in the trash; when the object is back, an editor switches it on again with the same account", async () => {
+  test("the next run stops Code whose object is in the trash; when the object is back, an editor switches it on again with the same account", async () => {
     const author = await addAuthor();
     const code = await fixture(author, true);
     await leave("is deleted", author);

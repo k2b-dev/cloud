@@ -47,6 +47,7 @@ import {
   readCodeActivation,
 } from "./activation";
 import { cleanupCodeActivation, codeActivationCleanupOutbox } from "./activation-maintenance";
+import { activationReason } from "./activation-messages";
 import { addAuthor, LEAVINGS, leave, share } from "./author-leaves.test-fixture";
 import * as authoringChecks from "./authoring-check";
 import { chatPageManifest } from "./chat-pages.test-fixture";
@@ -1112,7 +1113,10 @@ suiteFor("database", "nats")("durable Code activation", () => {
     await sql`UPDATE auth.mandates SET state='paused',revision=revision+1 WHERE id=${firstStatus.mandateId}::uuid`;
     const blocked = await start(code, submitted.version.id);
     await run(blocked.id);
-    expect((await status(code, blocked.id)).state).toBe("failed");
+    const stopped = await status(code, blocked.id);
+    expect(stopped).toMatchObject({ state: "failed", failure: { code: "mandate_inactive" } });
+    expect(activationReason(stopped.failure!, "en")).toContain("is paused or has ended");
+    expect(activationReason(stopped.failure!, "de")).toContain("ist pausiert oder beendet");
     expect((await sql<{ state: string }[]>`SELECT state FROM auth.mandates WHERE id=${firstStatus.mandateId}::uuid`)[0]!.state).toBe(
       "paused",
     );

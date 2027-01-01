@@ -5,7 +5,7 @@ section: Platform services
 order: 963
 description: Switch an approved Code version on with its current account rights and a durable version entry.
 tags: [code, identity, permissions]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Activate a Code version
@@ -153,8 +153,10 @@ activation directly.
 Status contains `id`, `codeId`, `versionId`, `state`, `failure`, `mandateId`,
 `createdAt` and `updatedAt`. Timestamps use ISO 8601 UTC. A failure contains
 `{ target, code, reason }`. It says why this activation waits or stopped, and
-nothing about a target's own permissions. `reason` is a sentence in the
-language of whoever reads it, in English or German. `target` is `null`, or the
+nothing about a target's own permissions. For the codes in the table below and
+for `activation_retry`, `reason` is a sentence in English or German, in the
+language of whoever reads it. Any other code keeps the technical text it was
+stored with. `target` is `null`, or the
 place whose events the Code's account cannot read.
 
 | State | What to show or do |
@@ -169,8 +171,8 @@ place whose events the Code's account cannot read.
 Enqueue and cancellation resolve current Code access before recording intent.
 An activation can wait, for example while an application restarts. When it goes
 on, the worker checks the person who started it again: their sign-in is still
-valid, their account is active, they manage the owner of the Code, and they may
-still change the Code. In the transaction that switches the version it checks
+valid, their account is active, they manage the owner of the Code or are a
+Cloud administrator, and they may still change the Code. In the transaction that switches the version it checks
 the sign-in, the account and the shares once more. A lost connection or a
 restart of Core does not stop an activation; it goes on by itself.
 
@@ -187,7 +189,7 @@ person.
 | `not_owner_manager` | That person does not manage the resource or application that owns the Code. |
 | `access_lost` | That person may no longer change the Code. |
 | `running_version_changed` | Another version was switched on, or the Code was paused, after the person looked at it. |
-| `mandate_inactive` | This version was switched off for good earlier. Submit it as a new version. |
+| `mandate_inactive` | The mandate under which this version ran is paused or has ended. Submit it as a new version. |
 | `FORBIDDEN` with a `target` | The Code's account cannot read that place, whose events start the Code. |
 | `code_approval_required`, `code_approval_revoked`, `code_policy_never` | The version has no approval, lost it, or the policy does not allow it. |
 | `code_unavailable` | The Code is being deleted. |

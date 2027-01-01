@@ -20,7 +20,7 @@ const activationMessages = i18n.define({
         "The person who started this does not manage the place this Code belongs to. Someone with Manage there can start again.",
       code_unavailable: "This Code is being deleted.",
       running_version_changed: "Another version was switched on or the Code was paused in the meantime. Look at it again before you start.",
-      mandate_inactive: "This version was switched off for good earlier. Submit it as a new version and switch that on.",
+      mandate_inactive: "The permission with which this version ran is paused or has ended. Submit it as a new version and switch that on.",
       event_place_unreadable: ({ place }: { place: string }) =>
         `The account of this Code cannot read the place ${place}, whose events start it. Share the place with the account, then start again.`,
       code_approval_required: "A Cloud administrator has to approve this version first.",
@@ -41,7 +41,8 @@ const activationMessages = i18n.define({
       code_unavailable: "Dieser Code wird gerade gelöscht.",
       running_version_changed:
         "Inzwischen wurde eine andere Version eingeschaltet oder der Code pausiert. Vor einem neuen Start lohnt sich ein Blick darauf.",
-      mandate_inactive: "Diese Version wurde früher endgültig ausgeschaltet. Als neue Version eingereicht lässt sie sich einschalten.",
+      mandate_inactive:
+        "Die Erlaubnis, mit der diese Version lief, ist pausiert oder beendet. Als neue Version eingereicht lässt sie sich einschalten.",
       event_place_unreadable: ({ place }: { place: string }) =>
         `Das Konto dieses Codes kann den Ort ${place} nicht lesen, dessen Ereignisse ihn starten. Nach einer Freigabe für das Konto lässt es sich neu starten.`,
       code_approval_required: "Zuerst muss ein Cloud-Admin diese Version freigeben.",

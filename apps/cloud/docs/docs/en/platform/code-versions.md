@@ -5,7 +5,7 @@ section: Platform services
 order: 962
 description: Submit checked Code, compare complete source versions and decide hash-bound Cloud-admin approvals.
 tags: [code, approvals, versions]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Code versions and approval
@@ -290,9 +290,18 @@ An approval ends when the administrator who gave it:
 An approval given in Cloud Login also ends when that device is removed. Other
 approvals of the same person stay.
 
-Code whose approval ended refuses its next runs, pages and calls with
-`code_approval_revoked`. Approving the same version again changes nothing. Submit
-the same content as a new version, have it approved and activate it.
+Code whose approval ended no longer runs. What people see depends on the place:
+
+| Where | What people see |
+| --- | --- |
+| Starting a run by hand, or switching paused Code on again | The request is refused with `code_approval_revoked`. |
+| A call of a run that is still going | The call is refused with `code_approval_revoked`. |
+| A run that was already waiting, or a schedule that is due | The run is stored as `failed` with `code_admission_refused`. |
+| An event that arrives | No run starts. The delivery appears beside the runs as `retrying`, and after the last attempt as `failed`. |
+| A page of the Code | Cloud shows that the page is not available. |
+
+Approving the same version again changes nothing. Submit the same content as a
+new version, have it approved and activate it.
 
 It does not matter for an approval whether the author of the version is still
 there. For Code that should run for a long time, choose an administrator who

@@ -5,7 +5,7 @@ section: Platform services
 order: 964
 description: Report owner deletion transactionally, clean up its account and pause Code whose owner is missing.
 tags: [code, identity, permissions]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Code owner lifecycle
@@ -20,8 +20,9 @@ application works on when the person who wrote it or switched it on leaves:
 when they are locked, reach their end date, lose access or are deleted. It
 keeps its account, its name, its access, its schedules and events, and the
 limits of its mandate. Its budget for models belongs to the resource or
-application, never to the author. The one thing that can end with a person is
-an [approval](/en/docs/platform/code-versions#when-an-approval-ends). Removing an
+application, never to the author. Two things can end with a person: an
+[approval](/en/docs/platform/code-versions#when-an-approval-ends) they gave, and
+an [activation](/en/docs/platform/code-activation) they started that still waits. Removing an
 application after explicitly removing its retained listing pauses its Code; it
 never starts automatic deletion. A temporarily missing live registry lease is
 an outage, so a normal application restart does not permanently pause Code.
@@ -176,8 +177,10 @@ Code; deletion requires the explicit helper.
 
 What the trash means depends on the application. If it keeps the owner in the
 trash and reports the end only when the owner is deleted for good, as Grids does
-for a base, the Code stops in the trash. After the owner is restored, someone must
-activate it again; it keeps its account. If it reports the end when a person
+for a base, the Code stops as soon as Cloud looks for the owner and does not find
+it, for example at the next run. Then someone must switch it on again after the
+owner is restored; it keeps its account. If the owner is back before Cloud looks
+for it, the Code never stopped and goes on. If it reports the end when a person
 deletes the owner, as Mail does for a mailbox, the Code is deleted for good and
 restoring the owner does not bring it back.
 
