@@ -238,6 +238,7 @@ export default function MailTextEditor(props: {
                   undo: () => runHistory("undo"),
                   redo: () => runHistory("redo"),
                   boundary: () => binding.undoManager.stopCapturing(),
+                  isUndoing: () => binding.provider.isUndoing(),
                   groupUndo: () => groupUndoSteps(binding.undoManager),
                   withoutUndo: (change) => withoutUndoStep(binding.undoManager, change),
                   structure,

@@ -885,30 +885,32 @@ test("letters wait in the field for an own move, and somebody else adds one to t
   expect(crossed).toBeGreaterThan(5);
 }, 60_000);
 
+// Nothing stands beside the cell, above it and below it, so a word there replaces nothing.
+const apart = [
+  ["Task", "Left", "Owner", "Right", "Space", "Site"],
+  ["Draft", "d1", "", "d3", "d4", "Ulm"],
+  ["Plan", "", "Ann", "", "", "Bonn"],
+  ["Build", "b1", "", "b3", "b4", "Kiel"],
+  ["Test", "t1", "", "t3", "t4", "Rom"],
+  ["Pack", "p1", "Dora", "p3", "p4", "Graz"],
+];
+const steps = {
+  Tab: [0, 1],
+  "Shift+Tab": [0, -1],
+  Enter: [1, 0],
+  ArrowDown: [1, 0],
+  ArrowUp: [-1, 0],
+  ArrowRight: [0, 1],
+  ArrowLeft: [0, -1],
+} as const;
+
 test("the text of a cell comes back after an own move, and the next key goes on from that cell in its new place: every other cell keeps its value", async () => {
-  // Nothing stands beside the cell, above it and below it, so a word there replaces nothing.
-  const rows = [
-    ["Task", "Left", "Owner", "Right", "Space", "Site"],
-    ["Draft", "d1", "", "d3", "d4", "Ulm"],
-    ["Plan", "", "Ann", "", "", "Bonn"],
-    ["Build", "b1", "", "b3", "b4", "Kiel"],
-    ["Test", "t1", "", "t3", "t4", "Rom"],
-    ["Pack", "p1", "Dora", "p3", "p4", "Graz"],
-  ];
-  const keys = {
-    Tab: [0, 1],
-    "Shift+Tab": [0, -1],
-    Enter: [1, 0],
-    ArrowDown: [1, 0],
-    ArrowUp: [-1, 0],
-    ArrowRight: [0, 1],
-    ArrowLeft: [0, -1],
-  } as const;
-  const items = Object.entries(keys).flatMap(([key, by]) => ["row", "column"].map((moves) => ({ key, by, moves, again: false })));
-  // Somebody else moves the row on, when no cell is chosen any more.
-  items.push({ key: "Tab", by: keys.Tab, moves: "row", again: true });
-  await sideBySide(items, async ({ key, by, moves, again }) => {
-    await using note = await openTwo(rows, 300);
+  const items = Object.entries(steps).flatMap(([key, by]) => ["row", "column"].map((moves) => ({ key, by, moves, then: "" })));
+  // When no cell is chosen any more, somebody else moves the row on, or the person takes their own move back.
+  items.push({ key: "Tab", by: steps.Tab, moves: "row", then: "again" });
+  for (const moves of ["row", "column"]) items.push({ key: "Tab", by: steps.Tab, moves, then: "undo" });
+  await sideBySide(items, async ({ key, by, moves, then }) => {
+    await using note = await openTwo(apart, 300);
     const { page } = note;
     await cell(page, 2, 2).first().click();
     await page.keyboard.type("A");
@@ -920,12 +922,19 @@ test("the text of a cell comes back after an own move, and the next key goes on 
       window.noteHarness.peerType("| A", "Z");
     });
     await page.locator("textarea.k2b-ste-recovery").waitFor();
-    let wanted = changed(rows, (rows) => {
+    let wanted = changed(apart, (rows) => {
       rows[2]![2] = "AZ";
       if (moves === "row") rows.splice(2, 2, rows[3]!, rows[2]!);
     });
     if (moves === "column") wanted = left(wanted, 3);
-    if (again) {
+    if (then === "undo") {
+      await page.keyboard.press("ControlOrMeta+z");
+      wanted = changed(apart, (rows) => {
+        rows[2]![2] = "AZ";
+      });
+      await ends(page, { rows: [...wanted, ...other], back: "BCDEFG" });
+    }
+    if (then === "again") {
       await page.evaluate(() => window.noteHarness.peerTable("moveRowDown", 0, 3));
       await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
       wanted = changed(wanted, (rows) => rows.splice(3, 2, rows[4]!, rows[3]!));
@@ -938,7 +947,90 @@ test("the text of a cell comes back after an own move, and the next key goes on 
     await page.keyboard.type("xy");
     await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
     const now = { rows: read(await text(page)), back: await recovered(page) };
-    expect({ key, moves, again, ...now }).toEqual({ key, moves, again, rows: [...wanted, ...other], back: "BCDEFG" });
+    expect({ key, moves, then, ...now }).toEqual({ key, moves, then, rows: [...wanted, ...other], back: "BCDEFG" });
+  });
+}, 90_000);
+
+test("the person takes back a column that they wrote as Markdown: the next key goes on from where its cell was", async () => {
+  const before = [
+    ["Item", "Note"],
+    ["Pen", ""],
+    ["Paper", ""],
+  ];
+  const source = ["| Item | Note | Price |", "| --- | --- | --- |", "| Pen |  | 3 |", "| Paper |  | 4 |"].join("\n");
+  const items = ["Tab", "Enter", "ArrowLeft", "ArrowUp"].flatMap((key) => ["keys", "menu"].map((by) => ({ key, by })));
+  const ended: object[] = [];
+  await sideBySide(items, async ({ key, by }) => {
+    await using note = await openTwo(before, 60);
+    const { page } = note;
+    await cell(page, 2, 0).first().click();
+    await page.keyboard.press("Shift+F10");
+    await page.getByRole("menuitem", { name: "Edit as Markdown", exact: true }).click();
+    const draft = page.locator(".k2b-ste-table-source .cm-content");
+    await draft.fill(source);
+    await page.getByRole("button", { name: "Show as table", exact: true }).click();
+    await draft.waitFor({ state: "detached" });
+    if (by === "keys") await page.keyboard.press("ControlOrMeta+z");
+    else {
+      await page.getByRole("button", { name: /^Text style/ }).click();
+      await page.getByRole("menuitem", { name: /^Undo/ }).click();
+    }
+    await page.waitForFunction(() => window.noteHarness.sent() && !window.noteHarness.text().includes("Price"));
+    await page.keyboard.press(key);
+    await page.keyboard.type("xy");
+    ended.push({ key, by, ...(await endsWith(page, "xy")) });
+  });
+  // Its column was the last one, so what stands there now is the empty cell beside it.
+  const rows = [...changed(before, (rows) => (rows[2]![1] = "xy")), ...other];
+  expect(ended).toHaveLength(items.length);
+  for (const end of ended) expect(end).toEqual({ ...end, rows, back: "" });
+}, 60_000);
+
+test("an own undo is on its way for two seconds, and somebody else moves the row of the cell: the next word goes beside the cell or comes back, and every other cell keeps its value", async () => {
+  const keys = ["Tab", "Enter", "ArrowDown"] as const;
+  const items = keys.flatMap((key) => [true, false].map((found) => ({ key, found })));
+  await sideBySide(items, async ({ key, found }) => {
+    await using note = await openTwo(apart, 1_000);
+    const { page } = note;
+    // The own step is in the other table, so nothing that somebody else does stands in the way of its undo.
+    const before = await text(page);
+    await cell(page, 1, 1).last().click();
+    await page.keyboard.press("Alt+ArrowDown");
+    await page.waitForFunction((before) => window.noteHarness.sent() && window.noteHarness.text() !== before, before);
+    await cell(page, 2, 2).first().click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.evaluate(async (found) => {
+      const { hold, peerTable } = window.noteHarness;
+      hold(true, { text: true });
+      // With a column deleted in the same change, nothing tells where the row is.
+      if (!found) await peerTable("deleteCol", 0, 2);
+      await peerTable("moveRowDown", 0, 2);
+      hold(false, { once: true });
+    }, found);
+    // The undo is still on its way.
+    expect(await page.evaluate(() => window.noteHarness.sent())).toBe(false);
+    await page.keyboard.press(key);
+    await page.keyboard.type("next");
+    const sent = () => page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+    await sent();
+    let wanted = changed(apart, (rows) => rows.splice(2, 2, rows[3]!, rows[2]!));
+    // The cell is still chosen, and Enter opens it.
+    if (found && key === "Enter") wanted[3]![2] = "Annnext";
+    else if (found) wanted[3 + steps[key][0]]![2 + steps[key][1]] = "next";
+    else {
+      wanted = wanted.map((row) => row.slice(1));
+      // The undo that came in between does not make the place known.
+      await page.keyboard.press(key);
+      await page.keyboard.type("more");
+      await page.waitForFunction(() =>
+        [window.noteHarness.text(), ...[...document.querySelectorAll("textarea")].map(({ value }) => value)].some((text) =>
+          text.includes("more"),
+        ),
+      );
+      await sent();
+    }
+    const now = { rows: read(await text(page)), back: (await recovered(page)).replace(/\s+/g, " ") };
+    expect({ key, found, ...now }).toEqual({ key, found, rows: [...wanted, ...other], back: found ? "" : "next more" });
   });
 }, 90_000);
 

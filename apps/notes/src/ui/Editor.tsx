@@ -174,6 +174,7 @@ export function NoteEditor(props: {
           undo: () => undoManager.undo() !== null,
           redo: () => undoManager.redo() !== null,
           boundary: () => undoManager.stopCapturing(),
+          isUndoing: () => undoManager.undoing || undoManager.redoing,
           groupUndo: () => groupUndoSteps(undoManager),
           withoutUndo: (change) => withoutUndoStep(undoManager, change),
           renderCell: tablePresentation.renderCell,

@@ -617,6 +617,15 @@ the last letters along to the new place. The grid does this inside
 `UndoManager` it is `(change) => withoutUndoStep(undoManager, change)` from
 `@k2b/editor/collab`.
 
+Pass `isUndoing` too when the undo steps are in Yjs. It returns `true` only
+while an undo or a redo of this person changes the text. While a server still
+works on that step, it returns `false`, because a change that arrives then comes
+from somebody else. When an undo takes away the chosen cell, the next key in the
+table goes on from where that cell was. Without `isUndoing`, the editor can
+choose no cell after such an undo. The next word then comes back to copy, and no
+text is lost. The provider of a shared text has `isUndoing()`, and for a plain
+`UndoManager` it is `() => undoManager.undoing || undoManager.redoing`.
+
 `@k2b/editor/chart-schema` exports the same portable chart schemas and types
 without loading renderers. Use it for server validation and generated contracts.
 

@@ -52,6 +52,11 @@ export type TableHost = {
   undo: () => void;
   redo: () => void;
   boundary: () => void;
+  /**
+   * True only while an undo or a redo of this person changes the text, also when a server made that change. False while it is
+   * still on its way. Without this function, a cell that is not found after an undo leaves no cell chosen, and no text is lost.
+   */
+  isUndoing?: () => boolean;
   /** Opens an undo step; the returned function closes it as one, whatever pauses or other people's changes came between. */
   groupUndo?: () => () => void;
   /** Runs a change that no undo takes back: letters follow their cell when somebody else moves it. */

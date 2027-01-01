@@ -620,6 +620,7 @@ function Harness() {
                 void actions.redo();
               },
               boundary: () => undoManager.stopCapturing(),
+              isUndoing: () => actions.isUndoing(),
               groupUndo: () => actions.groupUndo(),
               withoutUndo: (change) => withoutUndoStep(undoManager, change),
               structure,

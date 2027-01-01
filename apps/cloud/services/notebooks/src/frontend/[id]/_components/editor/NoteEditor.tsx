@@ -1967,6 +1967,7 @@ function EditorInstance(
               undo: () => runHistory("undo"),
               redo: () => runHistory("redo"),
               boundary: () => undoManager?.stopCapturing(),
+              isUndoing: () => provider?.isUndoing() ?? false,
               groupUndo: () => provider?.groupUndo() ?? (() => {}),
               withoutUndo: (change) => (undoManager ? withoutUndoStep(undoManager, change) : change()),
               structure: tableStructure,

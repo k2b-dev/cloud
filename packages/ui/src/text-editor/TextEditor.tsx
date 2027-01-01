@@ -75,7 +75,7 @@ export type TextEditorProps = {
   toolbar?: boolean;
   /** Collaboration supplies history and server-owned structure here. */
   host?: Pick<TableHost, "structure" | "renderCell" | "formulas" | "onCellSelection" | "tabMovesFocus" | "settling"> &
-    Partial<Pick<TableHost, "undo" | "redo" | "boundary" | "groupUndo" | "withoutUndo">>;
+    Partial<Pick<TableHost, "undo" | "redo" | "boundary" | "isUndoing" | "groupUndo" | "withoutUndo">>;
   maxLength: number;
   maxPasteCells?: number;
   onChange?: (text: string) => void;

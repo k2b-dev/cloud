@@ -728,13 +728,13 @@ const followTyped = (update: ViewUpdate, edit: Edit, sent: boolean): string[] =>
 
 /**
  * The cell that the person chose last in each editor, and where its table stands. It goes along with every change, also after
- * the person got the text back. `gone`: the cell was deleted, and this is the one that stands there now. `lost`: nothing tells
- * where the cell is.
+ * the person got the text back. `gone`: the cell was deleted, or an own undo wrote its table anew, and this is the one that
+ * stands there now. `lost`: nothing tells where the cell is.
  */
 type Last = Spot & Range & { gone?: boolean; lost?: boolean };
 const lastAt = new WeakMap<EditorView, Last>();
 const followLast = (update: ViewUpdate, tools: TableTools, last: Last): Partial<Last> => {
-  const { tablesIn } = tools;
+  const { tableHost, tablesIn } = tools;
   const change = seen(update);
   const lead = cleared.get(update.startState.doc)?.without;
   const [from, to] = [last.from, last.to].map((pos) => lead?.mapPos(pos) ?? pos);
@@ -745,7 +745,14 @@ const followLast = (update: ViewUpdate, tools: TableTools, last: Last): Partial<
   let anew = index < 0;
   change.changes.iterChanges((_fromA, _toA, _fromB, _toB, text) => (anew ||= /[|\n]/.test(text.toString())), true);
   // A row or a column that moved is written anew. Without that the cell was deleted, and what is left beside it tells its place.
-  if (anew) return { lost: true };
+  if (anew) {
+    const { state, transactions } = update;
+    const undone = state.facet(tableHost)?.isUndoing?.() || transactions.some((tr) => tr.isUserEvent("undo") || tr.isUserEvent("redo"));
+    const texts = (state: EditorState) => tablesIn(state)[index] && textsOf(tablesIn(state)[index]!).flat().sort().join("|");
+    // The person took a step of their own back, so the keys go on from where the cell was. A move only gives the cells other
+    // places, and then nobody knows which one it is.
+    return undone && (index < 0 || texts(change.start) !== texts(change.state)) ? { gone: true } : { lost: true };
+  }
   const { lines } = tables[index]!;
   const stays = (pos: number | undefined) => alive(change, tools, pos) !== null;
   const edges = lines[0]!.leadingPipe ? lines[0]!.pipes : [lines[0]!.from, ...lines[0]!.pipes];
