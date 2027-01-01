@@ -814,7 +814,7 @@ describe("the first words of a reply on a phone", () => {
         await page.locator("[data-mail-reply-meanwhile]").getByText("passt").waitFor();
         await target.getByText(PEOPLE[sent].name, { exact: true }).waitFor();
         await page.locator(EDITOR).getByText("Schon weg").waitFor();
-      } else await settled(page);
+      } else if (undo === "comes too late") await page.locator("[data-k2b-toast-container]").getByText("Schon gesendet.").waitFor();
     };
     return { answer, release: () => cancel.answer.resolve() };
   };
