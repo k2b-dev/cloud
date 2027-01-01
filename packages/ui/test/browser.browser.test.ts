@@ -1131,6 +1131,40 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
     }
   }, 30_000);
 
+  test("a browser that stops answering ends the steps that wait for it, and later tests fail at once", async () => {
+    const intervals = spyOn(globalThis, "setInterval");
+    const report = spyOn(console, "error").mockImplementation(() => {});
+    const subject = await launchBrowser();
+    try {
+      const beat = intervals.mock.calls.find(([, ms]) => ms === launchBudgetMs / 4)?.[0];
+      if (typeof beat !== "function") throw new Error("Expected the launcher to look after its browser");
+      const context = await subject.newContext();
+      const page = await context.newPage();
+      const step = page.evaluate(() => new Promise(() => {})).catch((reason: unknown) => reason);
+      // An answer starts the count anew, however often it is asked.
+      for (let n = 0; n < 10; n++) {
+        beat();
+        await context.cookies();
+      }
+      expect(report).not.toHaveBeenCalled();
+      const question = spyOn(context, "cookies").mockImplementation(() => new Promise(() => {}));
+      for (let n = 0; n < 4; n++) beat();
+      expect(report).not.toHaveBeenCalled();
+      beat();
+      expect(question).toHaveBeenCalledTimes(1);
+      const said = `the browser did not answer for ${launchBudgetMs} ms; later opens in this file fail immediately`;
+      expect(report).toHaveBeenCalledWith(expect.stringContaining(said));
+      expect(String(await step)).toContain("closed");
+      const later = await subject.newPage().catch((reason: unknown) => reason);
+      expect(String(later)).toContain(said);
+      expect(await subject.newContext().catch((reason: unknown) => reason)).toBe(later);
+    } finally {
+      intervals.mockRestore();
+      report.mockRestore();
+      await subject.close();
+    }
+  }, 30_000);
+
   test("a crashed page keeps its reason for later tests instead of opening another page", async () => {
     const subject = await launchBrowser();
     try {

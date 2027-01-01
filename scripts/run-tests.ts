@@ -43,6 +43,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
+import { slowTestMs } from "../packages/ui/test/browser-budget";
 import { describeDatabaseActivity } from "./fixtures/database-activity";
 import { closeMigratedDatabaseTemplate, integrationSchemaHash, retainMigratedDatabaseTemplate } from "./fixtures/test-database-template";
 import { applyTestRuntimeEnv, dotenvLeak, hasIntegrationTarget, noEnvFile, readTestTarget } from "./fixtures/test-infra-env";
@@ -223,8 +224,9 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
   const preload = ["--preload", join(workspaceRoot, "scripts", "fixtures", "test-infra.ts")];
   const browser = ["--isolate", "--conditions=browser", "--preload", join(workspaceRoot, "packages", "ui", "test", "solid-dom-preload.ts")];
   // Integration files migrate schemas and wait on brokers in their hooks, and a browser test takes many steps through real
-  // pages. Bun's 5 s is too short for both on a slow runner.
-  const slowTimeout = ["--timeout", "30000"];
+  // pages. Bun's 5 s is too short for both on a slow runner. In every other run, packages/ui/test/browser-test-limit.ts
+  // gives a browser test the same limit.
+  const slowTimeout = ["--timeout", String(slowTestMs)];
   const suites: TestSuite[] = [];
   const workspaces = workspacePackages(workspaceRoot);
 

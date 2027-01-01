@@ -13,6 +13,7 @@ import {
 } from "playwright";
 import { settled } from "../src/v2/testing/settled";
 import { launchBudgetMs, launchHookMs } from "./browser-budget";
+import { limitBrowserTests } from "./browser-test-limit";
 import { ownerlessError, ownerlessGuard, ownerlessMarker } from "./ownerless-guard";
 import { ownerlessRatchet } from "./ownerless-known";
 import { guardWaits } from "./wait-guard";
@@ -28,19 +29,21 @@ export const browserName: "chromium" | "webkit" = (() => {
   return name;
 })();
 
-// Bun's default test timeout; most browser tests keep it.
-const defaultTestMs = 5000;
+limitBrowserTests();
+
+// A warm scene at least this long tells a runner that is too slow.
+const slowSceneMs = 2500;
 
 /**
  * Names a runner too slow for browser tests, from the warm-up scenes after the first, which pays the engine's one-time costs.
  * A warm scene opens a page, draws real `@k2b/ui` surfaces and works one dialog, like the steps of one test, and takes about
- * 1 s on a normal runner. When even the fastest takes half of a test's 5 s, the tests fail one by one at their limit and read
- * as hangs in the code they cover (#3526).
+ * 1 s on a normal runner. When even the fastest takes 2.5 s, tests fail one by one at the limits of their steps, often 5 s,
+ * and read as hangs in the code they cover (#3526).
  */
 export const slowRunnerError = (warmSceneMs: number[]): string | undefined => {
   const fastest = Math.min(...warmSceneMs);
-  if (!warmSceneMs.length || fastest < defaultTestMs / 2) return undefined;
-  return `${browserName} needed at least ${Math.round(fastest)} ms for each warm-up scene after the first, half of a test's ${defaultTestMs / 1000} s or more; a normal runner needs about 1 s. This runner is too slow for browser tests, so no suite runs.`;
+  if (!warmSceneMs.length || fastest < slowSceneMs) return undefined;
+  return `${browserName} needed at least ${Math.round(fastest)} ms for each warm-up scene after the first, ${slowSceneMs / 1000} s or more; a normal runner needs about 1 s. This runner is too slow for browser tests, so no suite runs.`;
 };
 
 /**
@@ -56,7 +59,7 @@ export const warmUp = async (scenes: (() => Promise<number>)[], map: () => Promi
   return slow;
 };
 
-// Bun's default hook timeout is 5 s, and most afterAll hooks keep it. Graceful close and kill each get 2 s of one
+// A close has to fit into a hook of 5 s, the shortest that a file gives it. Graceful close and kill each get 2 s of one
 // deadline, which leaves 1 s for the rest of the hook; a launch still pending after 4 s reports before the hook fails (#1473).
 const gracefulCloseMs = 2000;
 const killWaitMs = 2000;
@@ -761,6 +764,8 @@ const wrapContext = async (
  * a hook that launches keeps at least `launchHookMs` (#3874).
  * Opening a page/context also has the existing 20 s launch budget. A crash, an unresponsive opening, or a replacement's own
  * launch timeout/endpoint failure keeps one terminal reason for later opens. A local replacement killed by Bun stays retryable (#5233).
+ * So does a browser that does not answer for the same 20 s while it has a page or context; it is closed, and every step
+ * that still waits for it fails at once (#6799).
  */
 export const launchBrowser = async ({
   serveShellCatalog = false,
@@ -810,6 +815,29 @@ export const launchBrowser = async ({
     retire(started);
     return unavailable ?? error;
   };
+
+  // A step in a page waits without an end of its own. So a browser that hangs would cost every test that keeps a page its
+  // full limit, and a file the time of its whole job (#6799). Reading cookies asks the browser and not the page, which may
+  // be busy. Counting beats, not time, spares a browser whose answer waits only because this process was busy itself.
+  const beats = 4;
+  let asked: { started: StartedBrowser; unanswered: number } | undefined;
+  const heartbeat = setInterval(() => {
+    const started = current;
+    const [context] = started.browser.isConnected() && !unavailable ? started.browser.contexts() : [];
+    if (!context) {
+      asked = undefined;
+    } else if (asked?.started !== started) {
+      const question = { started, unanswered: 0 };
+      asked = question;
+      const answered = () => {
+        if (asked === question) asked = undefined;
+      };
+      context.cookies().then(answered, answered);
+    } else if (++asked.unanswered >= beats) {
+      console.error(fail(started, `the browser did not answer for ${launchBudgetMs} ms`).message);
+    }
+  }, launchBudgetMs / beats);
+  heartbeat.unref();
 
   const bounded = async <T>(
     started: StartedBrowser,
@@ -921,6 +949,7 @@ export const launchBrowser = async ({
 
   const close: Browser["close"] = async (closeOptions) => {
     closed = true;
+    clearInterval(heartbeat);
     gracefulDeadline ??= Date.now() + gracefulCloseMs;
     // A replacement still starting retires itself once it is up, with what is left of the budget.
     if (replacement) await within(replacement, gracefulDeadline - Date.now()).catch(() => false);
