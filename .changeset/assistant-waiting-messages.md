@@ -5,7 +5,7 @@
 
 Messages that waited in a chat with Gustav during the update are answered afterwards, with their files, in their order and with the limit of the sign-in that sent them. If the sender may not go on, for example because their API key ended, the message says "Not sent" with the reason. The person can edit it and send it themselves, or remove it.
 
-From this version on, an answer that Cloud interrupts, for example by an orderly stop of Core, says so, and the newest answer offers **Try again**. During this update, the Core from before it ends its answers, so they show "You stopped." although nobody did, with **Answer again**. An answer whose worker was simply gone ends as interrupted. The chat keeps what was stored. Cloud does not start such an answer again by itself. Look at the last steps before you have it answered again, because Gustav may already have done part of the work.
+From this version on, an answer that Cloud interrupts, for example by an orderly stop of Core, says so, and the newest answer offers **Try again**. During this update, the Core from before it ends its answers, so they show "You stopped." although nobody did, with **Answer again**. If nothing of the answer was stored yet, only the question stands there, without a notice and without a button. An answer whose worker was simply gone ends as interrupted. The chat keeps what was stored. Cloud does not start such an answer again by itself. Look at the last steps before you have it answered again, because Gustav may already have done part of the work.
 
 If a file of a queued message has changed since, **Edit** leaves the message in the queue and says which file it is.
 
