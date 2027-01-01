@@ -3,8 +3,12 @@ import { type FoldParts, foldable, measureBar } from "./fold-measure";
 import type { MenuEntry, MenuItem } from "./menu";
 import { wordsOf } from "./words";
 
-/** Whether a part is made in the start of a `Bar`: a `RecordHead` there is the identity in a head's line. */
-export const InBarStart = createContext(false);
+/**
+ * Whether a part is made in the start of a `Bar`: a `RecordHead` there is the identity in a head's line. The bar gives
+ * a function, which `Tabs` call to say that they stand there: a bar with only tabs and no end is then measured too, so
+ * its page no longer draws them as before a fold (v2.css).
+ */
+export const InBarStart = createContext<boolean | ((tabs: boolean) => void)>(false);
 
 /**
  * The fold of a bar's end: the buttons of the end that do not fit beside the whole start move into a menu "…" at the

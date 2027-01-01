@@ -1,5 +1,156 @@
 # Changelog
 
+## 0.24.0
+
+### Minor Changes
+
+- 2f3f65a: A note in Notebooks opens with its whole first screen. Lists, tasks, tables with their results, callouts, links, tags,
+  images, formulas, queries, charts and the table of contents stand in the first response, in the same places as in the
+  editor. Links work before the editor has loaded, and a task pressed early is done once the person can write. A press on a
+  comment opens it. If someone else has changed the pressed place in the meantime, a message asks to press again.
+  
+  After an edit, the contents and the results of queries stay as they are until the server has drawn them again, so the text
+  below them no longer jumps.
+  
+  Text that someone else writes above a map, a query, a chart, the contents or a diagram no longer closes a menu that is
+  open there, and a button that is held down there still works.
+  
+  A note stored with Windows line ends reads as in Book: each line end is one line break, its tables stay whole, and it no longer
+  says that the saved note changed.
+  
+  `renderStaticRows()` from `@k2b/editor/markdown` draws an editor state as HTML without a browser, and widgets that extend
+  `HtmlWidget` draw the same markup in both places. `tableGridHtml()` from `@k2b/ui/text-editor` does this for the shared
+  table grid, `tableCheck()` says what the editor's bar shows about a note's tables, and a `TableHost` accepts `settling` for a document that is still opening.
+  
+  A Cloud page whose first HTML holds code (`code` or `pre`) also preloads Geist Mono, so the code does not change its
+  width after the page has opened.
+- 7cb728b: Nothing moves any more when you click on or beside a table of contents, a list of notes, a chart, a map, a data block, a diagram, or a formula on lines of its own in a note. The caret stays where it is, and the arrow keys go past the block. Each of these blocks has the button **Show source** (`</>`), which opens its source and closes it again.
+- 6414be8: The line under the title of a note in Notebooks also shows how many links and files the note has and how many of its tasks
+  are done. Each number opens a panel. **Links** lists the notes that link here, with the words around the link, and the notes
+  this one links to. **Files** shows a preview, the kind and the size, and leads to the file in the note. **Tasks** lists every
+  task, and a task you check there is checked in the text. The side panel no longer repeats the three.
+  
+  The numbers count what the note shows. A link in code, in a comment or in a formula does not count, and "Linked by" of the
+  other note no longer lists it. The same holds for a bare `note://` address without a name, also in the graph. This applies to
+  a note from its next save, or from the regular reindex. A link in a table counts, whatever the cells beside it hold.
+  
+  The text shows more links than before: links and files in notices and in the header of a table, files in the cells of a
+  table, links whose name has brackets, links in raised and lowered words, and addresses in angle brackets. A link that names
+  its address by a word, such as `[the plan][p]`, is a link in a table and in a notice too. A task with a tab behind its box
+  has its box. Book shows links with a backtick in their name. A link around a picture looks in the text as before, and the link
+  and its picture count.
+  
+  The route state of a note has the new fields `tasks`, `fileIds`, `attachments`, `linkedIds`, `outgoing`, `backlinks` and
+  `backlinksTotal` in `detail.head`. They replace `taskProgress`, `attachments`, `backlinks`, `backlinksTotal` and `relations`
+  in `detail`. Each entry of `backlinks` has the new field `sentence`. `GET /:id/notes/:noteId/links?ids=` returns those of the
+  given notes that the person can open.
+  
+  `@k2b/editor` exports `drawnParts`, which lists the links, files and tasks that the editor draws of a text, and
+  `linkedPicturesExtension`, which adds the links around a picture to that list. The new entry
+  `@k2b/editor/markdown/static` has it for a server, without the previews. It also has `textPieces`, which cuts out of a long
+  text the small piece around one place.
+  
+  In `@k2b/ui/v2`, the panel of a `Popover` shows every row of a `VirtualList` or a virtual `Table` in it. On a phone it left out
+  the rows after the fifth where the whole list fits in the panel.
+- a6a4be6: Notebooks: formulas in tables have the functions SUMIFS, COUNTIFS, LOOKUP, JOIN and RANK, and `&` joins text. `&` and JOIN write a value as its cell shows it, such as "98,34 EUR" for `=C2 & " EUR"` or the words of a link. A condition such as `">" & C2` compares with the value of the cell, as `=B2 > C2` does. Existing formulas calculate as before.
+- b72efbc: `> [!recipe] Pancakes` is a box now, whatever the word is, as on GitHub and in Obsidian. This also means that a quote that starts with `> [!NOTE]` shows as a box in every application that shows Markdown: Notebooks, Spaces, Chat, Mail, the Assistant, announcements, and your own applications. `note`, `info`, `success`, `warning`, and `danger` look as they do today, `tip`, `important`, and `caution` have an icon and a color of their own, and every other word is gray with a bookmark and shows its name. The older form `:::note` stays readable and looks the same, and no stored text changes. Words that you quote or forward in Mail stay a quotation, also when they start with `[!word]`. For applications, `scanMarkdownInfoBlock()` returns the `word` of such a quote, `renderMarkdownInfoBlock()` takes it, and `findMarkdownInfoBlocks()` finds every box of a document.
+- 6595be3: In Notebooks one note replaces the other in a single step: the open note stays readable until the next one is complete with its last change, contents, blocks, pictures, diagrams and comments. When that takes longer than a second, the pressed link shows it. Back, Forward and a reload return to where you were reading, also when the address names a heading; a new link to a heading opens there at once, and the focus and the spoken title follow the note. Words that you write in a comment, a reply or another field while another note loads keep the note open, and leaving it with such words asks first. A diagram that cannot be drawn says so at once. The Markdown extensions of `@k2b/editor` can draw the diagrams of a text before an editor shows it with `drawDiagramsAhead`.
+
+### Patch Changes
+
+- cadaa36: A note in Notebooks shows under its title who changed it last and when. The line opens a panel with the newest versions,
+  the activity, the number of words and the reading time. From three headings on, the contents stand below that line. When
+  you scroll past them, short lines at the right edge take their place. Book and notes you can only read show the same.
+  
+  Text is at most 820 pixels wide, and covers, tables and charts use the whole width of the note. The setting **Full width**
+  is gone, because no one has to choose a width any more. The side panel no longer repeats the last change, the activity and
+  the contents.
+  
+  The space bar checks a task in the text when the task has the focus. A task that was checked while the note was still
+  opening no longer closes a panel, a menu or a comment that was opened since.
+  
+  The route state of a note has the new field `detail.head` in place of `noteAuthors`, `initialActivity` and `tocItems`.
+  
+  `Popover` from `@k2b/ui/v2` accepts `trigger`, a button the page drew itself, and `width`.
+- e25b178: A click into a text stays a click when somebody else changes the text at that moment. Before, a mouse that moved by one or two pixels with the button down could select everything between the pressed letter and the pointer, and the next letter replaced it. This applies to Notebooks, shared drafts in Mail and every other text editor. A host that mounts the `TextEditor` of `@k2b/ui` without `createEditor()` or `collab()` adds `steadyPress` from `@k2b/editor/collab`.
+- 87b0e40: Typing in a long note is quicker. A key in the text or in a table cell no longer draws the tables again, and the page is laid out less often. In Chrome and Edge, a click into a cell shows its caret sooner, because the page no longer styles the whole note again or waits for the toolbar. The menu after `/` opens a little sooner. In Safari, a table no longer keeps a scrollbar that it does not need. Text pasted into code far down in a long note stays as it is, also on a slow computer. When a key ends the row below a table, such as `~~~` or erasing its only letter, the caret stays in the note.
+- 6efb636: An edit of a named block in Notebooks with a block hash is now refused when somebody changed any line of the block,
+  also the first or last one, and `cld notebooks cat --block` prints the whole block. A hash of a table, list or
+  section that was read before the update is refused once; read the block again.
+- 8cef303: A small change on a page no longer makes the browser compute the styles of the whole page again. Rules for divided lists, dialog sections, the month of the calendar, the Markdown preview, forms in answers and the phone shell (`MobileShell`) made every element that came or went do that, and the typography classes did it for every class that changed, in every application. These rules now look only at their own place. One limit is left: in a list whose rows have a `+` rule of their own, such as `.row + .row`, a row that comes or goes still styles that list again, because the typography rules for what follows a heading or an `<hr>` count there. `k2b-divided`, `k2b-divided-inline`, `k2b-panel-dialog__section` and `not-prose` keep their names, their markup and their look. One case looks different: inside `.prose`, a custom element of your own that comes directly after a heading or an `<hr>` and has a top margin now keeps that margin, because the rule names only the standard tags, `solid-island` and `solid-client`. If you want no gap there, set `margin-top: 0` on that element.
+- Updated dependencies [2f3f65a]
+- Updated dependencies [57cdeed]
+- Updated dependencies [d838fcb]
+- Updated dependencies [8e33e09]
+- Updated dependencies [5108618]
+- Updated dependencies [c89b3a3]
+- Updated dependencies [e153c58]
+- Updated dependencies [abf645b]
+- Updated dependencies [91c0596]
+- Updated dependencies [2d22d0e]
+- Updated dependencies [e153c58]
+- Updated dependencies [cadaa36]
+- Updated dependencies [ba1d42c]
+- Updated dependencies [06a58e4]
+- Updated dependencies [a96db0e]
+- Updated dependencies [58bd4a4]
+- Updated dependencies [1196de9]
+- Updated dependencies [91c0596]
+- Updated dependencies [ca26c2b]
+- Updated dependencies [2d22d0e]
+- Updated dependencies [2b95837]
+- Updated dependencies [b70d23e]
+- Updated dependencies [87b0e40]
+- Updated dependencies [6bfb981]
+- Updated dependencies [3852624]
+- Updated dependencies [e24b526]
+- Updated dependencies [eb38b2f]
+- Updated dependencies [de902f4]
+- Updated dependencies [2779264]
+- Updated dependencies [6414be8]
+- Updated dependencies [9086a47]
+- Updated dependencies [aba1de6]
+- Updated dependencies [a3647c2]
+- Updated dependencies [a6fdf75]
+- Updated dependencies [1839ef5]
+- Updated dependencies [e4a38d9]
+- Updated dependencies [241677b]
+- Updated dependencies [627bc11]
+- Updated dependencies [2cc8020]
+- Updated dependencies [447a4de]
+- Updated dependencies [1583b75]
+- Updated dependencies [7d43b33]
+- Updated dependencies [43bcdbb]
+- Updated dependencies [7b24989]
+- Updated dependencies [104673b]
+- Updated dependencies [f3aa920]
+- Updated dependencies [e5d4031]
+- Updated dependencies [bf4cfde]
+- Updated dependencies [acf3f93]
+- Updated dependencies [c87060b]
+- Updated dependencies [9113a8e]
+- Updated dependencies [3acef13]
+- Updated dependencies [350a7c9]
+- Updated dependencies [8df6be8]
+- Updated dependencies [682dbfc]
+- Updated dependencies [3c0be2c]
+- Updated dependencies [bd53784]
+- Updated dependencies [b72efbc]
+- Updated dependencies [9a9cca3]
+- Updated dependencies [fa2a269]
+- Updated dependencies [8ce9bca]
+- Updated dependencies [a43fe5f]
+- Updated dependencies [1f01fe1]
+- Updated dependencies [8cef303]
+- Updated dependencies [c1fe3d3]
+- Updated dependencies [937b2d7]
+- Updated dependencies [907c782]
+- Updated dependencies [1cdedc4]
+- Updated dependencies [5dda8f8]
+- Updated dependencies [167a033]
+  - @k2b/ui@0.84.0
+  - @k2b/stdlib@0.45.0
+
 ## 0.23.0
 
 ### Minor Changes

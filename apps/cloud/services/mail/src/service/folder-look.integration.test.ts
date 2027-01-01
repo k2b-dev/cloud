@@ -135,8 +135,9 @@ suiteFor(
       server.statuses.some((status) => status.look && status.account === mailbox.account);
 
     /**
-     * Waits for folder jobs of a mailbox without looks. A wake-up that falls into the end of a job gets
-     * lost, and its line stands still until the scheduler wakes it with the next round (#6781).
+     * Every wait for more than one folder job of a mailbox. A wake-up that falls into the end of a job gets
+     * lost, and its line stands still until the scheduler wakes it with the next round (#6781). After a look
+     * the line is woken once more, but that wake-up can get lost too.
      */
     const waitForJobs = async (mailbox: CheckedMailbox, ready: () => Promise<boolean> | boolean, what: string): Promise<void> => {
       const nextRound = setInterval(() => void leases.wakeParkedProviderWaiter(mailbox.resourceId), 2_000);
@@ -184,7 +185,8 @@ suiteFor(
       expect(queued.slice(0, 3).sort()).toEqual(inboxes.sort());
       // The others follow in the order of the scheduler, which goes across the mailboxes.
       expect(queued.slice(0, 12)).toEqual(due);
-      for (const mailbox of mailboxes) await waitFor(async () => (await server.stored(mailbox, "Folder-3")).length === 1, "the messages");
+      for (const mailbox of mailboxes)
+        await waitForJobs(mailbox, async () => (await server.stored(mailbox, "Folder-3")).length === 1, "the messages");
     }, 45_000);
 
     test("nobody looks while a mailbox got through fewer folders in the last minute than are due, and every Inbox stays first", async () => {
@@ -243,7 +245,11 @@ suiteFor(
         serving.mockRestore();
       }
       // They would run on into the next test.
-      await waitFor(async () => (await leases.providerLeaseWaiterCount(large.resourceId, "sync-folder:")) === 0, "the folder jobs");
+      await waitForJobs(
+        large,
+        async () => (await leases.providerLeaseWaiterCount(large.resourceId, "sync-folder:")) === 0,
+        "the folder jobs",
+      );
     }, 60_000);
 
     for (const missing of ["the common command", "CONDSTORE"])
@@ -437,7 +443,7 @@ suiteFor(
       await onlyDue(mailbox);
       const messages = [server.deliver(mailbox, "INBOX"), server.deliver(mailbox, "Folder-3")];
       await submitDueFolderSyncs(EVERY_FOLDER);
-      await waitFor(async () => (await server.stored(mailbox, "Folder-3")).length === 1, "the message in the last folder");
+      await waitForJobs(mailbox, async () => (await server.stored(mailbox, "Folder-3")).length === 1, "the message in the last folder");
       expect([...(await server.stored(mailbox, "INBOX")), ...(await server.stored(mailbox, "Folder-3"))]).toEqual(messages);
       expect(server.statuses.filter((status) => status.look && status.account === mailbox.account).length).toBeGreaterThan(0);
       expect(server.refused).toBe(0);

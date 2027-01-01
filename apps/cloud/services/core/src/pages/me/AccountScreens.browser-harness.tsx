@@ -2,7 +2,8 @@ import { LocaleProvider } from "@k2b/ui";
 import { Button, Pane } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
 import AccountWorkspace from "./AccountWorkspace";
-import { phones, quietSettings, securityProps, userView } from "./account-screens.fixture";
+import { phones, profileProps, quietSettings, securityProps, userView } from "./account-screens.fixture";
+import ProfileScreen from "./ProfileScreen.island";
 import { useProfileActions } from "./profile-actions";
 import QuietTimeSection from "./QuietTimeSection";
 import SecurityScreen from "./SecurityScreen.island";
@@ -48,6 +49,8 @@ render(
             />
           </Pane>
         </AccountWorkspace>
+      ) : screen === "profile" ? (
+        <ProfileScreen {...profileProps()} />
       ) : screen === "extend" ? (
         <ExtendAccount />
       ) : null}

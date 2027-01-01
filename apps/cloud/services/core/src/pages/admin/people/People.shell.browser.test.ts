@@ -918,6 +918,13 @@ describe("Personen in the Cloud shell", () => {
         .first()
         .evaluate((element) => element.scrollTo(0, element.scrollHeight));
       await list.getByText("Person 00230").waitFor();
+      // the empty search scrolled away, and the column headings stay at the top of the list's column
+      expect(
+        await tab.evaluate(() => {
+          const heads = document.querySelector(".pl-cols")!;
+          return Math.round(heads.getBoundingClientRect().top - heads.closest(".k2-scroll")!.getBoundingClientRect().top);
+        }),
+      ).toBe(0);
       // 230 accounts and the one head "Alle anderen": every entry counts
       expect(await list.getByRole("listitem").last().getAttribute("aria-setsize")).toBe("231");
       // all-forms: also after the whole list is loaded
