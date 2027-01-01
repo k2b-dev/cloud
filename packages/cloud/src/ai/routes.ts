@@ -65,6 +65,7 @@ import {
   AiMessageFeedbackInputSchema,
   AiMessageForkInputSchema,
   AiMessageRetryInputSchema,
+  AiRemoveQueuedMessageQuerySchema,
   AiSaveConversationDraftInputSchema,
   AiSteerInputSchema,
   AiSubmitConversationDraftInputSchema,
@@ -145,7 +146,7 @@ import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
 import { aiToolPromptHints } from "./tools";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
-import type { AiConversation, AiTurn } from "./types";
+import type { AiConversation, AiStoredMessage, AiTurn } from "./types";
 import { isAiSettingsError } from "./validate";
 import { isAiViewFile } from "./view-block";
 import { nameViewReferences } from "./view-names";
@@ -1326,16 +1327,19 @@ export const aiRoutes = (() => {
           }
         },
       )
-      .delete("/conversations/:conversationId/queue/:messageId", v("query", z.object({ for: z.literal("edit").optional() })), async (c) => {
+      .delete("/conversations/:conversationId/queue/:messageId", v("query", AiRemoveQueuedMessageQuerySchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
         const conversation = await loadConversation(c, ctx);
         if (!conversation || !z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
-        const forEdit = c.req.valid("query").for === "edit";
+        const { draftRevision } = c.req.valid("query");
+        const forEdit = draftRevision === undefined ? undefined : { draftRevision: Number(draftRevision) };
         try {
           if (!(await updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "cancel", { forEdit }))) return notFound(c);
         } catch (error) {
           if (error instanceof AiDraftFileChanged) return draftFileChanged(c, error);
+          if (error instanceof AiMessageQueueConflict && error.code === "draft_changed")
+            return respond(c, fail({ ...err.conflict(refusalText(c).draftChanged), code: error.code }));
           throw error;
         }
         wakeAiMessageQueue(conversation.id);
@@ -1521,6 +1525,13 @@ export const aiRoutes = (() => {
         const messageId = c.req.param("messageId") ?? "";
 
         const messages = await aiConversations.listMessages({ conversationId: conversation.id });
+        const body = c.req.valid("json");
+        const newestSeen = messages.find((m) => m.shortId === body.newestMessageId);
+        const chatChanged = () => respond(c, fail({ ...err.conflict(refusalText(c).chatChanged), code: "chat_changed" }));
+        // Before the retry ends a turn that waits. The store compares again under the lock, right before it deletes.
+        const goneOn = (seen: AiStoredMessage) =>
+          messages.some((m) => m.seq > seen.seq && !m.meta?.chatDone && (m.loopId === null || m.loopId !== seen.loopId));
+        if (body.newestMessageId && (!newestSeen || goneOn(newestSeen))) return chatChanged();
         const target = messages.find((m) => m.shortId === messageId);
         if (!target || target.kind !== "message" || target.message.role !== "user") {
           return respond(c, fail(err.badInput(refusalText(c).messageGone)));
@@ -1531,7 +1542,6 @@ export const aiRoutes = (() => {
         // A form's answer already ran its Action. Sent again as text, it could make the assistant repeat that.
         if (target.meta?.form) return respond(c, fail(err.conflict("A form is answered once. Send a new message instead.")));
 
-        const body = c.req.valid("json");
         // The quotes of the message stay as the server checked them; edited text from the client never carries any.
         const quotes = target.meta?.quotes ?? [];
         const edited = body.content?.length ? aiTurnInputToContent({ content: body.content }) : null;
@@ -1595,6 +1605,7 @@ export const aiRoutes = (() => {
             toolSource: { kind: "default", appTools: true },
             toolApprovalContext: ctx.toolApprovalContext,
             truncateFromSeq: target.seq,
+            newestSeenMessageId: newestSeen?.id,
             ...(quotes.length ? { quotes } : {}),
             fileSnapshot: originalRunConfig?.kind !== "compact" ? originalRunConfig?.files : undefined,
             retrySourceTurnId: target.loopId ?? undefined,
@@ -1629,6 +1640,7 @@ export const aiRoutes = (() => {
           );
         } catch (error) {
           if (error instanceof AiMessageQueueConflict) {
+            if (error.code === "chat_changed") return chatChanged();
             // The chat shows this where the person pressed "Try again".
             const text =
               error.code === "queue_waiting"

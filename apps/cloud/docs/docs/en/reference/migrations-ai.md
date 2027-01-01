@@ -359,8 +359,7 @@ turn, which `runStatus` and `runError` describe.
 
 Applications that host the chat timeline add
 `AiChatActions.onContinueTurn(message)` and send `message` through their
-normal send path to offer **Continue**; without it, the notice shows the
-reason only. See [Failed turns](/en/docs/ai/chat-interface#failed-turns).
+normal send path to offer **Continue**. See [Failed turns](/en/docs/ai/chat-interface#failed-turns).
 
 Turns that failed before the upgrade keep "Worked 4 min · interrupted" and
 show no notice. A chat whose earlier turn left a call without a result, such

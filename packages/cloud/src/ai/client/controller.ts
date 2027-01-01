@@ -1377,6 +1377,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       setConversationError(conversationId, chatTexts().retryWhileAnswering);
       return false;
     }
+    // Answering again deletes what came after the message, so the server hears what this page shows as the newest one.
+    const newestMessageId = state.messages.findLast((message) => !message.meta?.chatDone)?.id;
     setRunStatusRaw("streaming");
     clearErrors();
     try {
@@ -1386,6 +1388,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
           method: "POST",
           body: JSON.stringify({
             mode: input.mode ?? "retry",
+            newestMessageId,
             content: input.content,
             model: input.model,
           }),
@@ -1405,6 +1408,12 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       const refusal = retryError instanceof AiRequestError && retryError.status < 500 ? retryError : null;
       const reason = refusal?.status === 401 ? chatTexts().streamLoginRequired : refusal?.message;
       setConversationError(conversationId, reason ?? chatTexts().continueAnswerFailed);
+      // The newer messages take the button away, and with it the reason that stands there: the chat's line says it then.
+      if (reason && refusal?.code === "chat_changed")
+        void refreshActiveConversation().then(
+          () => setConversationError(conversationId, reason),
+          () => undefined,
+        );
       return false;
     }
   };

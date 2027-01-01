@@ -1058,6 +1058,64 @@ describe("what the server refused", () => {
       dispose();
     }
   });
+
+  test("a retry names the newest message of the page; if the chat has gone on, the page shows it and keeps the reason", async () => {
+    const message = (id: string, seq: number, meta: AiStoredMessage["meta"] = null): AiStoredMessage => ({
+      id,
+      shortId: id,
+      conversationId: "refused-chat",
+      seq,
+      kind: "message",
+      message: { role: "user", content: [{ type: "text", text: id }] },
+      loopId: null,
+      modelId: null,
+      providerModel: null,
+      usage: null,
+      stopReason: null,
+      loopAggregate: null,
+      loopDoneReason: null,
+      compactedAt: null,
+      meta,
+      createdAt: "2026-07-11T00:00:00.000Z",
+    });
+    const note = message("note", 3, { chatDone: { chatId: "other1", turnId: null, status: "completed", messageSeq: null } } as never);
+    const reason = "This chat has newer messages.";
+    const sent: unknown[] = [];
+    let messages = [message("question", 1), message("answer", 2), note];
+    globalThis.fetch = Object.assign(
+      async (request: RequestInfo | URL, init?: RequestInit) => {
+        if (new Headers(init?.headers).get("Accept") === "text/event-stream") return new Response(new ReadableStream());
+        if (String(request).endsWith("/retry")) {
+          sent.push(JSON.parse(String(init?.body)).newestMessageId);
+          return Response.json({ code: "chat_changed", message: reason }, { status: 409 });
+        }
+        return Response.json({ conversation: conversation("refused-chat"), messages, activeTurn: null, hasMoreMessages: false });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const { controller, dispose } = createRoot((dispose) => ({
+      dispose,
+      controller: createAiChatController({
+        baseUrl: "/api/ai",
+        initialConversationId: "refused-chat",
+        initialDetail: { conversation: conversation("refused-chat"), messages, activeTurn: null },
+      }),
+    }));
+    try {
+      messages = [...messages, message("newer", 4)];
+      expect(await controller.retryUserMessage("question")).toBe(false);
+      expect(controller.error()).toBe(reason);
+      // The notice takes the reason over; it goes with the button once the newer message is there.
+      controller.setError(null);
+      for (let n = 0; n < 50 && controller.error() === null; n++) await new Promise((resolve) => setTimeout(resolve, 1));
+      expect(controller.messages().map(({ id }) => id)).toEqual(["question", "answer", "note", "newer"]);
+      expect(controller.error()).toBe(reason);
+      await controller.retryUserMessage("question");
+      expect(sent).toEqual(["answer", "newer"]);
+    } finally {
+      dispose();
+    }
+  });
 });
 
 describe("AI controller message feedback", () => {

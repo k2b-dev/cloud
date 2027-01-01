@@ -1,5 +1,6 @@
 import { sql } from "../runtime/clients";
 import { aiNextMessageText } from "./next-message-text";
+import { queuedMessageHoldsChat } from "./queue-waits";
 import type { AiStoredMessage } from "./types";
 
 /** Separate answer metadata: model history, exports, indexing and notifications never load these columns. */
@@ -24,7 +25,7 @@ const eligibleAnswer = (input: SuggestionTarget) => sql`
         AND t.run_config->'actor'->>'kind' = 'user' AND t.run_config->'actor'->'user'->>'id' = ${input.userId}
         AND NOT EXISTS (SELECT 1 FROM ai.turn_steers WHERE turn_id = t.id AND status <> 'discarded')
         AND NOT EXISTS (SELECT 1 FROM ai.pending_actions WHERE turn_id = t.id AND status = 'pending')
-        AND NOT EXISTS (SELECT 1 FROM ai.queued_messages WHERE conversation_id = m.conversation_id AND (status='pending' OR (status='failed' AND automation_source IS NULL)))
+        AND NOT EXISTS (SELECT 1 FROM ai.queued_messages WHERE conversation_id = m.conversation_id AND ${queuedMessageHoldsChat(sql)})
         AND m.suggested_next_message IS NULL
         AND m.seq = (SELECT max(seq) FROM ai.messages WHERE conversation_id = m.conversation_id AND kind='message')
         AND t.id = (SELECT id FROM ai.turns WHERE conversation_id=m.conversation_id ORDER BY created_at DESC, id DESC LIMIT 1)
@@ -64,7 +65,7 @@ export const latestAiNextMessage = async (conversationId: string, viewerUserId: 
       AND m.seq = (SELECT max(seq) FROM ai.messages WHERE conversation_id = m.conversation_id AND kind = 'message')
       AND NOT EXISTS (SELECT 1 FROM ai.turn_steers WHERE turn_id = t.id AND status <> 'discarded')
       AND NOT EXISTS (SELECT 1 FROM ai.pending_actions WHERE turn_id = t.id AND status = 'pending')
-      AND NOT EXISTS (SELECT 1 FROM ai.queued_messages WHERE conversation_id = m.conversation_id AND (status='pending' OR (status='failed' AND automation_source IS NULL)))
+      AND NOT EXISTS (SELECT 1 FROM ai.queued_messages WHERE conversation_id = m.conversation_id AND ${queuedMessageHoldsChat(sql)})
   `;
 
   const text = aiNextMessageText(row?.suggested_next_message.text);

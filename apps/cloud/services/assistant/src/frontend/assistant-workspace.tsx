@@ -1864,7 +1864,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     reload: () => queuedMessages.refresh(),
     hasDraft: (id) => composerDraft(id).trim().length > 0 || composerAttachmentsFor(id).length > 0 || quotesFor(id).length > 0,
     generation: (id) => session(id).editGeneration,
-    saveDraft: async (id, content) => Boolean(await saveComposer(id, id, content ? aiComposerDraft(content) : undefined)),
+    saveDraft: (id, content) => saveComposer(id, id, content ? aiComposerDraft(content) : undefined),
     draftRefusal: chat.draftFileRefusal,
     putIntoField: (id, content, preserve) => {
       const next = restoreIntoDraft(

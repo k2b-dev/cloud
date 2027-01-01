@@ -5,7 +5,7 @@ section: AI
 order: 1071
 description: Render chat work, sources, and failed turns with the shared chat components.
 tags: [ai, ui, solidjs]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Chat interface states
@@ -394,8 +394,8 @@ the failed turn's finished steps. A call the failed turn left open reaches the
 model as not returned, so it checks the call's effect instead of repeating it
 blindly. A full context, a used-up usage limit, or lost access would fail the
 next turn the same way; their notices name the next step instead of offering
-**Continue**. Without `onContinueTurn` the notice shows only the reason; the
-message menu's **Retry** stays available either way. When your send path goes
+**Continue**. Each callback enables its own button: `onContinueTurn` enables **Continue**,
+and `onRetryMessage` enables **Try again** and the message menu's **Retry**. When your send path goes
 through the conversation draft, as the controller's `send` does, sending
 replaces what the person was writing; save the composer's content back
 afterwards, also when sending failed.

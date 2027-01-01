@@ -238,12 +238,28 @@ export const AiCompactionInputSchema = z
 
 export type AiCompactionInput = z.infer<typeof AiCompactionInputSchema>;
 
+/** "Edit" names the revision of the draft that took the message, so the message stays if another window changed this draft. */
+export const AiRemoveQueuedMessageQuerySchema = z
+  .object({
+    for: z.literal("edit").optional(),
+    draftRevision: z
+      .string()
+      .regex(/^\d{1,15}$/)
+      .optional(),
+  })
+  .refine((query) => (query.for === "edit") === (query.draftRevision !== undefined), {
+    message: "Pass for=edit and draftRevision together.",
+    path: ["draftRevision"],
+  });
+
 export const AiMessageRetryModeSchema = z.enum(["retry", "details", "concise"]);
 export type AiMessageRetryMode = z.infer<typeof AiMessageRetryModeSchema>;
 
 export const AiMessageRetryInputSchema = z
   .object({
     mode: AiMessageRetryModeSchema.default("retry"),
+    // The newest message that the person saw. If the chat has gone on since, Cloud deletes nothing and refuses the retry.
+    newestMessageId: z.string().min(1).max(120).optional(),
     content: z
       .array(AiUserContentPartSchema)
       .min(1)

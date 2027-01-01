@@ -5,7 +5,7 @@ section: AI
 order: 1030
 description: Create personal conversations, save composer drafts, and stream agent work.
 tags: [ai, chat, streaming]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Chat runtime and streaming
@@ -140,7 +140,10 @@ how to send the saved draft in Assistant or use Send now on a waiting entry.
 Without waiting entries, the person's direct submission lifts the hold; a
 service account or automation receives HTTP 409 with `code: "queue_held"`
 while it is held. Retrying a message cancels an approval wait without setting
-a new hold; a retry with waiting entries returns `queue_waiting`. A service
+a new hold; a retry with waiting entries returns `queue_waiting`. A retry deletes
+what came after the message, so pass the newest message that the person saw as
+`newestMessageId`. If the chat has gone on since, Cloud deletes nothing and returns
+HTTP 409 with `code: "chat_changed"`. The chat controller does this. A service
 account stopping a turn does not hold the queue. If the chat is archived before
 a direct submission or retry commits, it returns HTTP 409. Messages
 from other chats wait as they do for a busy chat. The server owns the hold;
@@ -165,9 +168,10 @@ The owner-authorized queue API provides:
   own queued text while retaining attachments and resource references. Automation
   and other-chat entries cannot be edited.
 - `DELETE /conversations/:id/queue/:messageId`: remove an entry that has not started.
-  Cloud deletes its copies of the files with it. Add `?for=edit` if the person goes on with
-  the message in the draft, which only names the files. If one of them was changed or deleted in the
-  chat, the entry stays, and the answer is `400` with the code `draft_file_changed`.
+  Cloud deletes its copies of the files with it. If the person goes on with the message in the
+  draft, save the draft first and add `?for=edit&draftRevision=<revision>` with its new revision.
+  The entry stays if the draft has changed since (`409`, code `draft_changed`), or if a file that it
+  names was changed or deleted in the chat (`400`, code `draft_file_changed`).
 - `POST /conversations/:id/queue/:messageId/retry`: retry a failed dispatch. The entry
   starts as the same sender again, so after a `sender_…` error it fails again until that
   sender may go on.

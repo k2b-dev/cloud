@@ -18,8 +18,8 @@ export type AssistantQueueHost = {
   reload: () => Promise<unknown>;
   hasDraft: (conversationId: string) => boolean;
   generation: (conversationId: string) => number;
-  /** Saves a message as the chat's draft while the field stays as it is, or with `null` what the field holds. False: not saved. */
-  saveDraft: (conversationId: string, content: readonly AiDraftContentPart[] | null) => Promise<boolean>;
+  /** Saves a message as the chat's draft while the field stays as it is, or with `null` what the field holds. Null: not saved. */
+  saveDraft: (conversationId: string, content: readonly AiDraftContentPart[] | null) => Promise<{ revision: number } | null>;
   /** Which file kept the draft from being saved, in the person's language. */
   draftRefusal: (conversationId: string) => string | null;
   putIntoField: (conversationId: string, content: readonly AiDraftContentPart[], preserve: boolean) => void;
@@ -88,9 +88,9 @@ export default function AssistantQueueConnected(props: {
       host().setSendingId(null);
     }
   };
-  const takeOut = (conversationId: string, entry: AssistantQueueEntry, reason?: "edit") =>
+  const takeOut = (conversationId: string, entry: AssistantQueueEntry, edit?: { draftRevision: number }) =>
     removeQueuedEntry({
-      remove: () => assistantApi.cancelQueuedMessage(conversationId, entry.id, reason),
+      remove: () => assistantApi.cancelQueuedMessage(conversationId, entry.id, edit),
       receipt: () => assistantApi.queuedMessageSendReceipt(conversationId, entry.id),
     });
   /** Says what kept an entry from leaving the queue; a refusal has its own words. */
@@ -99,7 +99,8 @@ export default function AssistantQueueConnected(props: {
     else if (result.state === "unknown") host().fail(unknown);
     else if (result.state === "queued") {
       const refusal = result.error instanceof AssistantApiError ? result.error : null;
-      if (refusal?.code === "draft_file_changed") host().fail(`${refusal.message} ${texts().staysQueued}`);
+      if (refusal?.code === "draft_file_changed" || refusal?.code === "draft_changed")
+        host().fail(`${refusal.message} ${texts().staysQueued}`);
       else host().fail(refusal?.message ?? texts().stillQueued);
     }
   };
@@ -115,7 +116,8 @@ export default function AssistantQueueConnected(props: {
   };
   /**
    * "Edit" moves an entry from the queue into the field: one's own, or one whose sender may not go on. Cloud drops the
-   * entry's files with it, so the draft takes the message first. If a file has changed by then, the entry stays.
+   * entry's files with it, so the draft takes the message first. If a file or this draft has changed by then, the entry
+   * stays.
    */
   const edit = async (entry: AssistantQueueEntry) => {
     const conversationId = ready();
@@ -129,11 +131,12 @@ export default function AssistantQueueConnected(props: {
       return;
     if (ready() !== conversationId) return;
     await change(async () => {
-      if (!(await host().saveDraft(conversationId, content))) {
+      const draft = await host().saveDraft(conversationId, content);
+      if (!draft) {
         const reason = host().draftRefusal(conversationId);
         return host().fail(reason ? `${reason} ${texts().staysQueued}` : texts().stillQueued);
       }
-      const result = await takeOut(conversationId, entry, "edit");
+      const result = await takeOut(conversationId, entry, { draftRevision: draft.revision });
       // While nobody can say what became of the entry, its text may exist only here: the field takes it, and says so.
       if (result.state === "removed" || result.state === "unknown")
         host().putIntoField(conversationId, content, generation !== host().generation(conversationId));

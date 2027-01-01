@@ -58,7 +58,7 @@ const mount = (options: { draft?: boolean; content?: AiDraftContentPart[]; local
     hasDraft: () => options.draft ?? false,
     saveDraft: async (id, parts) => {
       drafts.push({ id, parts });
-      return options.draftRefused === undefined;
+      return options.draftRefused === undefined ? { revision: 7 } : null;
     },
     draftRefusal: () => options.draftRefused ?? null,
     putIntoField: (id, parts) => {
@@ -158,7 +158,7 @@ test("Edit moves one's own entry into the field, and asks first when the field h
   const empty = mount();
   empty.button("q1", "Bearbeiten").click();
   await flush();
-  expect(cancel).toHaveBeenCalledWith("chat01", "q1", "edit");
+  expect(cancel).toHaveBeenCalledWith("chat01", "q1", { draftRevision: 7 });
   expect(empty.calls).toEqual([`field:chat01:${own.text}`, "reload"]);
 });
 
@@ -241,25 +241,28 @@ for (const [locale, edit, refused, words] of [
       expect(queue.busy()).toBe(false);
     });
 
-test("Edit leaves the entry in the queue if a file changed after the draft was saved, and the field keeps its own", async () => {
-  const reason = "Die Datei „beleg.pdf“ wurde inzwischen geändert oder gelöscht.";
-  const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockRejectedValue(new AssistantApiError(reason, "draft_file_changed"));
-  const receipt = receiptOf({ state: "failed", error: null });
-  cleanup.push(
-    () => cancel.mockRestore(),
-    () => receipt.mockRestore(),
-  );
-  const { button, calls, drafts, busy } = mount();
-  button("q1", "Bearbeiten").click();
-  await flush();
-  expect(cancel).toHaveBeenCalledWith("chat01", "q1", "edit");
-  expect(calls).toEqual(["reload", `fail:${reason} Die Nachricht ist noch vorgemerkt.`]);
-  expect(drafts.map(({ parts }) => parts)).toEqual([content, null]);
-  expect(busy()).toBe(false);
-});
+for (const [what, code, reason] of [
+  ["a file", "draft_file_changed", "Die Datei „beleg.pdf“ wurde inzwischen geändert oder gelöscht."],
+  ["another window", "draft_changed", "Der Entwurf wurde in einem anderen Fenster geändert."],
+] as const)
+  test(`Edit leaves the entry in the queue if ${what} changed after the draft was saved, and the field keeps its own`, async () => {
+    const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockRejectedValue(new AssistantApiError(reason, code));
+    const receipt = receiptOf({ state: "failed", error: null });
+    cleanup.push(
+      () => cancel.mockRestore(),
+      () => receipt.mockRestore(),
+    );
+    const { button, calls, drafts, busy } = mount();
+    button("q1", "Bearbeiten").click();
+    await flush();
+    expect(cancel).toHaveBeenCalledWith("chat01", "q1", { draftRevision: 7 });
+    expect(calls).toEqual(["reload", `fail:${reason} Die Nachricht ist noch vorgemerkt.`]);
+    expect(drafts.map(({ parts }) => parts)).toEqual([content, null]);
+    expect(busy()).toBe(false);
+  });
 
 test("Edit removes the entry only after the draft has it", async () => {
-  const saved = Promise.withResolvers<boolean>();
+  const saved = Promise.withResolvers<{ revision: number }>();
   const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockResolvedValue(undefined);
   cleanup.push(() => cancel.mockRestore());
   const { host, button, calls } = mount();
@@ -267,9 +270,9 @@ test("Edit removes the entry only after the draft has it", async () => {
   button("q1", "Bearbeiten").click();
   await flush();
   expect(cancel).not.toHaveBeenCalled();
-  saved.resolve(true);
+  saved.resolve({ revision: 7 });
   await flush();
-  expect(cancel).toHaveBeenCalledWith("chat01", "q1", "edit");
+  expect(cancel).toHaveBeenCalledWith("chat01", "q1", { draftRevision: 7 });
   expect(calls).toEqual([`field:chat01:${own.text}`, "reload"]);
 });
 
@@ -337,7 +340,7 @@ test("Edit returns checked quotes together with the person's words to the compos
   const { button, fieldContents, calls } = mount({ content: quoted });
   button("q1", "Bearbeiten").click();
   await flush();
-  expect(cancel).toHaveBeenCalledWith("chat01", "q1", "edit");
+  expect(cancel).toHaveBeenCalledWith("chat01", "q1", { draftRevision: 7 });
   expect(fieldContents).toEqual([quoted]);
   expect(calls).toEqual([`field:chat01:${own.text}`, "reload"]);
 });
