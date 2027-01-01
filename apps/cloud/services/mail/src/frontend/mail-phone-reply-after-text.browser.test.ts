@@ -154,6 +154,8 @@ const untilStored = async (room: Room, body: string) => {
   while (performance.now() < deadline && room.content()?.body !== body) await Bun.sleep(25);
   expect(room.content()?.body).toBe(body);
 };
+/** Lets the box store at once what it would store when its own 700 ms are over: back online, it runs the same save. */
+const storeNow = (page: Page) => page.evaluate(() => void window.dispatchEvent(new Event("online")));
 const createdDrafts = (room: Room) => room.calls.filter((call) => call === "POST /draft-seeds/materialize").length;
 /** Records in every frame from now on where the message below the open reply begins. */
 const watchMessage = (page: Page) =>
@@ -793,6 +795,7 @@ describe("the first words of a reply on a phone", () => {
     await editorHasFocus(page);
     await target.getByText(PEOPLE[sent].name, { exact: true }).waitFor();
     await page.keyboard.type("Schon weg");
+    await storeNow(page);
     await untilStored(room, "Schon weg");
     await page.route("**/workspace-detail/Demo01**", (route) => route.continue());
     const next = page.waitForResponse("**/draft-seeds");
@@ -845,8 +848,9 @@ describe("the first words of a reply on a phone", () => {
               await look();
               if (undo !== "gives the reply back") await page.keyboard.type(" bis bald", { delay: 40 });
               await look();
-              // fixed wait: longer than the box waits before it stores what was typed
-              await page.waitForTimeout(900);
+              await storeNow(page);
+              // fixed wait: a save that stores these words in another reply has asked for it by then
+              await page.waitForTimeout(200);
               await look();
               const own: string[] = Object.values(PEOPLE[tapped]);
               const elsewhere = replies.filter(({ to, body }) => !own.includes(to) && body !== "" && body !== "Schon weg");
