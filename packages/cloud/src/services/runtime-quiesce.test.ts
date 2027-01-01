@@ -12,17 +12,32 @@ import {
   withQuiesce,
 } from "./runtime-quiesce";
 
-type FakeWorker = Worker & { stopped: boolean; drains: Array<number | undefined>; hold(): () => void };
+type FakeWorker = Worker & {
+  stopped: boolean;
+  drains: Array<number | undefined>;
+  /** Begins a handler; the result ends it. */
+  hold(): () => void;
+  /** Keeps work on its way to the worker, which has no handler for it yet; the result ends that. */
+  expect(): () => void;
+};
 
 /**
- * Behaves like a Sync 7 worker: `drain()` waits for handlers up to its budget and then resolves, also when a
- * handler ignores its abort and keeps running; `active` stays above 0 until that handler really ends.
+ * Behaves like a Sync 7 worker: `drain()` waits for handlers, and for the work that is still on its way, up to its
+ * budget and then resolves, also when a handler ignores its abort and keeps running; `active` stays above 0 until
+ * that handler really ends. `drains` lists the budgets of its drains; one without a budget only watches for the end.
  */
 const fakeWorker = (): FakeWorker => {
   let active = 0;
+  let expecting = 0;
   const worker: FakeWorker = {
     stopped: false,
     drains: [],
+    expect: () => {
+      expecting += 1;
+      return () => {
+        expecting -= 1;
+      };
+    },
     get active() {
       return active;
     },
@@ -41,9 +56,10 @@ const fakeWorker = (): FakeWorker => {
     },
     drain: async (options) => {
       worker.stopped = true;
-      worker.drains.push(options?.timeoutMs);
-      const deadline = Date.now() + (options?.timeoutMs ?? 30_000);
-      while (active > 0 && Date.now() < deadline) await Bun.sleep(1);
+      const timeoutMs = options?.timeoutMs ?? 30_000;
+      if (timeoutMs !== Number.POSITIVE_INFINITY) worker.drains.push(timeoutMs);
+      const deadline = Date.now() + timeoutMs;
+      while (active + expecting > 0 && Date.now() < deadline) await Bun.sleep(1);
     },
     [Symbol.asyncDispose]: async () => {},
   };
@@ -124,7 +140,7 @@ describe("quiesce controller", () => {
 
     const errors = await controller.quiesce();
     expect(messages(errors)).toEqual([
-      "A worker still runs 1 handler(s) 50ms after its drain began; it counts as in flight until they end",
+      "A worker of a primitive still runs 1 handler(s) 50ms after its drain began; it counts as in flight until they end",
     ]);
     expect(controller.inFlight()).toBe(1);
 
@@ -626,7 +642,7 @@ describe("old generations", () => {
     // The handler ignores the abort of the drain.
     const release = created[0]!.hold();
     expect(messages(await controller.quiesce())).toEqual([
-      "A worker still runs 1 handler(s) 100ms after its drain began; it counts as in flight until they end",
+      "A worker of job deliveries still runs 1 handler(s) 100ms after its drain began; it counts as in flight until they end",
     ]);
 
     const resumed = controller.resume();
@@ -721,7 +737,7 @@ describe("old generations", () => {
     const release = worker.hold();
     const drain = worker.drain.bind(worker);
     worker.drain = async (options) => {
-      release();
+      if (options?.timeoutMs === 20) release();
       await drain(options);
     };
     first.stop();
@@ -741,6 +757,112 @@ describe("old generations", () => {
     expect(await controller.resume({ onLateFailure: (failure) => late.resolve(failure) })).toEqual([]);
     expect(await late.promise).toBeInstanceOf(StuckWorkerError);
     expect(created).toHaveLength(1);
+  });
+});
+
+describe("a stopped worker that has no handler yet", () => {
+  test("counts as busy until its drain ended, and only then the next generation starts", async () => {
+    const controller = createQuiesceController();
+    const lineage = createWorkerLineage("job deliveries");
+    const { created, start } = starter();
+    const first = await quiesceWorker(start, { controller, lineage });
+    const arrived = created[0]!.expect();
+    first.stop();
+    expect(first.active).toBe(0);
+    expect(controller.inFlight()).toBe(1);
+    expect(controller.unfinished()).toEqual(["job deliveries"]);
+
+    const next = quiesceWorker(start, { controller, lineage });
+    // The work arrives after `stop()`, and its handler runs on.
+    const release = created[0]!.hold();
+    arrived();
+    await Bun.sleep(20);
+    expect(created).toHaveLength(1);
+    expect(controller.inFlight()).toBe(1);
+
+    release();
+    await next;
+    expect(created).toHaveLength(2);
+    expect(controller.inFlight()).toBe(0);
+    expect(controller.unfinished()).toEqual([]);
+  });
+
+  test("a worker that stops while it still starts holds the next generation back until it ended", async () => {
+    const controller = createQuiesceController();
+    const lineage = createWorkerLineage("job deliveries");
+    const arrived = Promise.withResolvers<FakeWorker>();
+    const abort = new AbortController();
+    const first = quiesceWorker(() => arrived.promise, { controller, lineage, signal: abort.signal });
+    abort.abort();
+    const { created, start } = starter();
+    const next = quiesceWorker(start, { controller, lineage });
+    const worker = fakeWorker();
+    const release = worker.hold();
+    arrived.resolve(worker);
+    await Bun.sleep(20);
+    expect(created).toHaveLength(0);
+
+    release();
+    await Promise.all([first, next]);
+    expect(created).toHaveLength(1);
+    expect(controller.inFlight()).toBe(0);
+  });
+
+  test("the next generation starts as soon as the drain ended, not with the next check", async () => {
+    // The default budget checks every 250 ms.
+    const controller = createQuiesceController();
+    const lineage = createWorkerLineage("job deliveries");
+    const { created, start } = starter();
+    const first = await quiesceWorker(start, { controller, lineage });
+    const arrived = created[0]!.expect();
+    first.stop();
+    const check = spyOn(Bun, "sleep").mockImplementation((ms) => new Promise((resolve) => setTimeout(resolve, ms === 250 ? 1e6 : 1)));
+    try {
+      const next = quiesceWorker(start, { controller, lineage });
+      arrived();
+      await next;
+    } finally {
+      check.mockRestore();
+    }
+    expect(created).toHaveLength(2);
+  });
+
+  test("the watch for its end leaves the budget of a later drain to the owner", async () => {
+    const controller = createQuiesceController();
+    const { created, start } = starter();
+    const handle = await quiesceWorker(start, { controller });
+    created[0]!.hold();
+    handle.stop();
+    await handle.drain({ timeoutMs: 5 });
+    expect(created[0]?.drains).toEqual([5]);
+  });
+});
+
+describe("a drain that never ends", () => {
+  /** A worker whose drain hangs, as if Sync lost track of it. */
+  const hanging = (): Worker => ({ ...fakeWorker(), active: 0, drain: () => new Promise<void>(() => {}) });
+
+  test("ends the owner's drain with the worker's name, and no next generation starts", async () => {
+    const controller = createQuiesceController({ timeoutMs: 20, retryMs: 1 });
+    const lineage = createWorkerLineage("job mail/deliveries");
+    const handle = await quiesceWorker(async () => hanging(), { controller, lineage });
+    await expect(handle.drain({ timeoutMs: 20 })).rejects.toThrow("A worker of job mail/deliveries has not stopped within 2020ms");
+    expect(controller.unfinished()).toEqual(["job mail/deliveries"]);
+
+    const { created, start } = starter();
+    const next = quiesceWorker(start, { controller, lineage });
+    await expect(next).rejects.toBeInstanceOf(StuckWorkerError);
+    await expect(next).rejects.toThrow("An earlier generation of a worker of job mail/deliveries has not stopped");
+    expect(created).toHaveLength(0);
+  });
+
+  test("ends a quiesce with the worker's name", async () => {
+    const controller = createQuiesceController({ timeoutMs: 20, retryMs: 1 });
+    await quiesceWorker(async () => hanging(), { controller, lineage: createWorkerLineage("queue mail/letters") });
+    expect(messages(await controller.quiesce())).toEqual([
+      "A worker of queue mail/letters has not stopped within 2020ms; it counts as in flight until it has",
+    ]);
+    expect(controller.inFlight()).toBe(1);
   });
 });
 

@@ -109,7 +109,7 @@ own when the work runs through the platform:
 
 | You use | While quiet | On resume |
 | --- | --- | --- |
-| `process()` of a job, queue, topic, scheduler or pump declared with `lazySync()` or `app.sync` | The worker stops pulling and drains (30 s, then handler signals abort). Messages wait in NATS. A handler that ignores its signal still counts as running. | A new worker starts with the same arguments once the old handlers ended, also when your runtime calls `process()` again. Your handle stays valid. |
+| `process()` of a job, queue, topic, scheduler or pump declared with `lazySync()` or `app.sync` | The worker stops pulling and drains (30 s, then handler signals abort). Messages wait in NATS. A handler that ignores its signal still counts as running. | A new worker starts with the same arguments once the old one ended, also when your runtime calls `process()` again. Your handle stays valid. |
 | `createRuntimeTaskTracker()` | `run()` returns `null`, as when closed; accepted tasks drain. | `run()` accepts tasks again. |
 | `createRuntimeLifecycle()` | A started runtime is stopped. `start()` only marks it to start later. | The runtime starts again. |
 | `startRuntimeInterval()` | Ticks are skipped; the pass in flight finishes. | Missed ticks run once, after a pass that is still running ended. |
@@ -131,11 +131,17 @@ each attempt bounded by the step budget; then the process restarts. Fast
 failures end within about a minute, attempts that hang take a few minutes. A worker created inside
 `superviseRuntimeTask()` retries without a limit, as the supervisor does.
 
-No worker of the same job, queue, topic consumer, scheduler or pump starts
-while handlers of an earlier one still run in the process, also when the
+`stop()` ends the pulling, not the work: a handler can still begin for work that
+the worker has already received. Keep everything that a handler needs until
+`drain()` has ended. A handler that returns has finished its work for Sync. If it
+returns early because your runtime stops, call `context.resubmit()` in a job or
+throw in a queue, and the next worker does the work.
+
+No worker of the same job, queue, topic consumer, scheduler or pump starts in
+the process before the drain of an earlier one has ended, also when the
 earlier handle was stopped. An earlier handle ended with `stop()` alone is
 drained first, so its handlers hear their abort. A handler that ignores its
-abort signal is then the only way to stall this: when old handlers still run twice the step budget
+abort signal is then the only way to stall this: when an old worker still runs twice the step budget
 (about a minute) after the new worker began to wait, the process restarts,
 supervised workers included.
 

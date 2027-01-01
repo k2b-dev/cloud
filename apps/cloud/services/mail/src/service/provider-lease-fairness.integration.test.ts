@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { redis, sql } from "@k2b/cloud";
 import type { JobContext } from "@k2b/sync";
+import { atDelivery } from "../../../../../../scripts/fixtures/nats-delivery";
+import { getProcessNats } from "../../../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { reviewedDraftContentHash } from "../../test/fixtures/send-content";
@@ -342,8 +344,8 @@ suite("mail provider lease fairness", () => {
   const sends: string[] = [];
   // Every CHANGEDSINCE flag window, by mailbox label.
   const flagWindows: string[] = [];
-  // Every UID MOVE, by mailbox label, with the number of messages it carried.
-  const moveSets: Array<{ label: string; uids: number; at: number }> = [];
+  // Every UID MOVE, by mailbox label, with its destination and the number of messages it carried.
+  const moveSets: Array<{ label: string; to: string; uids: number; at: number }> = [];
   // Messages the server refuses to move, by Message-ID, and messages another client deletes while a
   // move runs, by Message-ID or, for one of two messages that share it, by subject.
   const refusedMoves = new Set<string>();
@@ -873,7 +875,7 @@ suite("mail provider lease fairness", () => {
         const account = accounts.get(config.username)!;
         // Like a server that moves message after message.
         await Bun.sleep(ROUND_TRIP_MS + messages.uids.length * MOVE_MS_PER_MESSAGE);
-        moveSets.push({ label: account.label, uids: messages.uids.length, at: performance.now() });
+        moveSets.push({ label: account.label, to: destinationPath, uids: messages.uids.length, at: performance.now() });
         const source = folderOf(config.username, messages.folderPath);
         const destinationUids = new Map<number, number>();
         let connectionDrops = false;
@@ -3316,6 +3318,41 @@ suite("mail provider lease fairness", () => {
     };
     expect(await runTurn(false)).toEqual({ delayMs: 2_000, input: { mailboxId: mailbox.mailboxId, idle: true } });
     expect(await runTurn(true)).toBeNull();
+  }, 60_000);
+
+  test("a mailbox's command job that a stopping worker has received but not begun still runs, once and in order", async () => {
+    const mailbox = await connect("stop-received");
+    const [first, second, third] = await deliverAndSync(mailbox, 3, "stop-received");
+    const moves = () => moveSets.filter((entry) => entry.label === "stop-received").map(({ to, uids }) => ({ to, uids }));
+    const stopped = Promise.withResolvers<void>();
+    const release = atDelivery(
+      getProcessNats(),
+      (message) => message.string().includes(mailbox.mailboxId),
+      () => stopped.resolve(stopCommandWorkers()),
+    );
+    let queued: string[];
+    try {
+      // Workers that start now stop in the tick in which they receive this mailbox's job.
+      await stopCommandWorkers();
+      await startCommandWorkers();
+      queued = [
+        ...(await queueMoves(mailbox, [first!], "stop-received-first", { enqueue: false })),
+        ...(await queueMoves(mailbox, [second!], "stop-received-second", { to: SENT })),
+      ];
+      await stopped.promise;
+    } finally {
+      release();
+      await startCommandWorkers();
+    }
+
+    // The next change does not wait until NATS delivers the received job again, which takes three minutes.
+    queued.push(...(await queueMoves(mailbox, [third!], "stop-received-third")));
+    await waitFor(async () => (await confirmed(queued)) === 3, "the mailbox's changes after the restart", 10_000);
+    expect(moves()).toEqual([
+      { to: ARCHIVE, uids: 1 },
+      { to: SENT, uids: 1 },
+      { to: ARCHIVE, uids: 1 },
+    ]);
   }, 60_000);
 
   test("mailboxes of a provider host that stops answering hold back no other mailbox's sync, also when they try the host again", async () => {

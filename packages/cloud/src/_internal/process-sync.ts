@@ -15,7 +15,14 @@ import { connections } from "../runtime/connections";
 import { DEPENDENCY_STARTUP_BUDGET_MS } from "../runtime/startup-budget";
 import { logger } from "../services/logging";
 import { flushSyncTraceEvents, observeSyncEvent } from "../services/logging/trace";
-import { processQuiesce, type QuiesceController, withQuiesce } from "../services/runtime-quiesce";
+import {
+  drainBoundMs,
+  processQuiesce,
+  QUIESCE_DRAIN_TIMEOUT_MS,
+  type QuiesceController,
+  withDeadline,
+  withQuiesce,
+} from "../services/runtime-quiesce";
 import { withSafeFailures } from "../services/sync-failures";
 import { connectNats } from "./nats-connection";
 import { withSyncBudgets } from "./sync-budget";
@@ -222,8 +229,19 @@ export const startProcessSync = async ({ application }: { application: string })
             readerController.abort();
             await Promise.all([...readerStops].map((stop) => stop()));
             readerStops.clear();
-            const result = await active.drain();
-            if (result.timedOut) logger("sync").error("Sync drain exceeded its shutdown budget", { application, ...result });
+            const result = await withDeadline(
+              active.drain({ timeoutMs: QUIESCE_DRAIN_TIMEOUT_MS }),
+              drainBoundMs(QUIESCE_DRAIN_TIMEOUT_MS),
+              "Sync did not drain within its shutdown budget",
+            ).catch((error: unknown) => {
+              logger("sync").error("Sync drain did not end; the process stops without it", { application, error });
+              return { timedOut: true };
+            });
+            // A handler that ignores its abort outlives the drain of its owner and of Sync.
+            const workers = processQuiesce.unfinished();
+            if (result.timedOut || workers.length > 0) {
+              logger("sync").error("Sync drain exceeded its shutdown budget", { application, ...result, workers });
+            }
           } finally {
             try {
               await flushSyncTraceEvents({ stopping: true });

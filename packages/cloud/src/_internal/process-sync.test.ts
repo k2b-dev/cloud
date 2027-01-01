@@ -4,6 +4,7 @@ import * as syncModule from "@k2b/sync";
 import { initializeTestPlatform, natsServers, natsSuite, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
 import { env } from "../config/env";
 import * as logging from "../services/logging";
+import * as quiesce from "../services/runtime-quiesce";
 import * as nats from "./nats-connection";
 import { getProcessSync, lazySync, startProcessSync, waitForNats } from "./process-sync";
 
@@ -114,7 +115,7 @@ suite("process Sync lifecycle", () => {
       await runtime.stop();
       expect(errors).toContainEqual({
         message: "Sync drain exceeded its shutdown budget",
-        metadata: { application: "test-app", completed: 0, aborted: 0, timedOut: true },
+        metadata: { application: "test-app", completed: 0, aborted: 0, timedOut: true, workers: [] },
       });
       expect(() => getProcessSync()).toThrow("not available");
     } finally {
@@ -124,6 +125,50 @@ suite("process Sync lifecycle", () => {
         restoreDrain?.();
         report.mockRestore();
       }
+    }
+  });
+
+  test("names the worker that outlives the drain, also when the drain never ends, and stops anyway", async () => {
+    await isolate();
+    const errors: Array<{ message: string; metadata?: Record<string, unknown> }> = [];
+    const report = spyOn(logging, "logger").mockImplementation(() => ({
+      debug() {},
+      info() {},
+      warn() {},
+      error: (message, metadata) => {
+        errors.push({ message, metadata });
+      },
+    }));
+    const limit = quiesce.withDeadline;
+    // Only the drain of the whole process gets this short limit.
+    const deadline = spyOn(quiesce, "withDeadline").mockImplementation((work, _timeoutMs, message) => limit(work, 50, message));
+    const begun = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let runtime: Awaited<ReturnType<typeof startProcessSync>> | undefined;
+    let draining: { mockRestore(): void } | undefined;
+    try {
+      runtime = await startProcessSync({ application: "test-app" });
+      const job = runtime.sync.job<string>({ id: "stuck" });
+      await job.process({}, async () => {
+        begun.resolve();
+        await release.promise;
+      });
+      await job.submit({ key: "one", input: "one" });
+      await begun.promise;
+      draining = spyOn(runtime.sync, "drain").mockImplementation(() => new Promise(() => {}));
+      await runtime.stop();
+      expect(errors.map((error) => error.message)).toEqual([
+        "Sync drain did not end; the process stops without it",
+        "Sync drain exceeded its shutdown budget",
+      ]);
+      expect(errors[1]?.metadata).toEqual({ application: "test-app", timedOut: true, workers: ["job stuck"] });
+      expect(() => getProcessSync()).toThrow("not available");
+    } finally {
+      release.resolve();
+      await runtime?.stop();
+      draining?.mockRestore();
+      deadline.mockRestore();
+      report.mockRestore();
     }
   });
 
