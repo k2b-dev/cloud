@@ -176,7 +176,7 @@ suiteFor("database", "valkey")("Venue page loads", () => {
       settings: await measure("/app/venue/:id/settings", `/app/venue/${venue}/settings`, loadVenueSettings),
       access: await measure("/app/venue/:id/settings/:tab", `/app/venue/${venue}/settings/access`, loadVenueSettings),
     };
-    // the statements of one load with warm caches (27.11.2026); a new read per row or a repeated read shows up here
+    // the statements of one load with warm caches (31.12.2026); a new read per row or a repeated read shows up here
     const pinned: Record<keyof typeof pages, number> = {
       overview: 4,
       busyOverview: 4,
@@ -184,8 +184,8 @@ suiteFor("database", "valkey")("Venue page loads", () => {
       myShifts: 21,
       feedback: 23,
       public: 28,
-      settings: 15,
-      access: 15,
+      settings: 13,
+      access: 13,
     };
     for (const [name, page] of Object.entries(pages)) {
       expect({ name, kind: (page.result as { kind?: string } | undefined)?.kind }).toEqual({ name, kind: "ok" });
