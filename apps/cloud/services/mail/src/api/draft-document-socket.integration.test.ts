@@ -381,14 +381,15 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
       WHERE id = ${target.id}::uuid`;
     return { ...target, conversationId: conversation!.id, messageId: message!.id };
   };
+  type TextTrace = { message: string; metadata: { before: number; after: number; changes: DraftTextChange[] } & Record<string, unknown> };
   /** What the log holds about this draft's text, oldest first. The logger writes in the background. */
-  const textTrace = async (draftId: string, entries: number) => {
-    const load = () => sql<{ message: string; metadata: { changes: DraftTextChange[] } & Record<string, unknown> }[]>`
+  const textTrace = async (draftId: string, complete: (rows: TextTrace[]) => boolean) => {
+    const load = () => sql<TextTrace[]>`
       SELECT message, metadata FROM logging.entries WHERE source = 'mail:draft-snapshots' AND metadata->>'draftId' = ${draftId}
-      ORDER BY created_at, id`;
+      ORDER BY (metadata->>'revision')::int, created_at, id`;
     for (const deadline = performance.now() + 5000; ; await Bun.sleep(20)) {
       const rows = await load();
-      if (rows.length >= entries || performance.now() > deadline) return rows;
+      if (complete(rows) || performance.now() > deadline) return rows;
     }
   };
 
@@ -433,13 +434,16 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
       await flushDraftDocumentSnapshot(target.id);
       expect(value(await getDraft(context, mailboxId, target.id)).body).toBe("");
 
-      const [entry] = await textTrace(target.id, 1);
-      expect(entry).toMatchObject({
-        message: "Draft text emptied",
-        metadata: { draftId: target.id, generation: base.generation, before: 8, after: 0 },
-      });
+      // The colleague who leaves makes Mail save at once, before or after the text is emptied. So there can be more than one entry.
+      const joined = (rows: TextTrace[]) => rows.every(({ metadata }, i) => metadata.before === (rows[i - 1]?.metadata.after ?? 8));
+      const entries = await textTrace(target.id, (rows) => joined(rows) && rows.at(-1)?.message === "Draft text emptied");
+      expect(entries.map((entry) => entry.message)).toEqual([...entries.slice(1).map(() => "Draft text changed"), "Draft text emptied"]);
+      for (const { metadata } of entries) expect(metadata).toMatchObject({ draftId: target.id, generation: base.generation });
+      // Each entry starts where the one before it ended.
+      expect(entries.map(({ metadata }) => metadata.before)).toEqual([8, ...entries.slice(0, -1).map(({ metadata }) => metadata.after)]);
+      expect(entries.at(-1)?.metadata.after).toBe(0);
       const userId = context.actor.user.id;
-      expect(entry?.metadata.changes).toMatchObject([
+      expect(entries.flatMap(({ metadata }) => metadata.changes)).toMatchObject([
         { source: "typing", by: "author", actorId: userId, inserted: 18, deleted: 0, before: 8, after: 26, emptied: false },
         { source: "typing", by: "other", actorId: colleague.id, inserted: 15, deleted: 0, before: 26, after: 41, emptied: false },
         { source: "replay", by: "author", actorId: userId, inserted: 0, deleted: 41, before: 41, after: 0, emptied: true },
@@ -448,8 +452,8 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
       // A save without a new change of the text adds nothing.
       await change("page", () => doc.getText(DRAFT_SUBJECT).insert(0, "Next "));
       await flushDraftDocumentSnapshot(target.id);
-      const all = await textTrace(target.id, 1);
-      expect(all).toHaveLength(1);
+      const all = await textTrace(target.id, (rows) => rows.length >= entries.length);
+      expect(all).toHaveLength(entries.length);
       for (const word of ["Original", "secret", "words", "colleague"]) expect(JSON.stringify(all)).not.toContain(word);
     } finally {
       requestContext = context;
@@ -474,7 +478,7 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
     await expect(empty(true)).rejects.toThrow("Rolled back");
     await empty(false);
 
-    const entries = await textTrace(target.id, 1);
+    const entries = await textTrace(target.id, (rows) => rows.length >= 1);
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
       message: "Draft text emptied",
