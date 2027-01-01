@@ -6,7 +6,7 @@
  * Nothing moves but what scrolls: the column reaches up under the head by as much as stands above it
  * (`--k2-away-stack`) and its scroller (the table, or the column for the phone's list) starts that far down, so every
  * row stands where it stood. As the rows scroll by `by`, what stands above goes up by `by` (`--k2-away`), down to
- * nothing. The server draws the page as it was; this module measures what stands above the column and marks the pane
+ * nothing, and so does content that stands above the table in the column (pane-table-share.ts). The server draws the page as it was; this module measures what stands above the column and marks the pane
  * (`data-head-away`). On a wide screen `pane-head-shrink.ts` takes over.
  */
 
@@ -16,9 +16,8 @@ const phoneQuery = "(max-width: 1023.98px)";
 const names = ["--k2-away-stack", "--k2-away"];
 
 /**
- * `leads`: the table scrolls its rows from the column's top (pane-table-share.ts). Under other content a table that scrolls
- * itself keeps the head, since the room it gives back inside its scroller would open below that content. Where the column
- * scrolls, all of its content starts that far down, so the head goes with it.
+ * `leads`: the head may go with a table that scrolls itself (pane-table-share.ts). Where the column scrolls, all of its
+ * content starts that far down, so the head always goes with it.
  */
 export const watchHeadAway = (pane: HTMLElement, rows: HTMLElement, leads: boolean): (() => void) => {
   const column = pane.querySelector<HTMLElement>(":scope > .k2-scroll");

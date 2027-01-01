@@ -3603,8 +3603,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     );
   });
 
-  // A large table (windowed, or `sticky`) in a pane's column under a record's head: where it scrolls its rows from
-  // the column's top (pane-table-share.ts), the head gives way to its rows as they scroll, on a wide screen down to its line
+  // A large table (windowed, or `sticky`) in a pane's column under a record's head: where it scrolls its rows itself
+  // (pane-table-share.ts), the head gives way to its rows as they scroll, on a wide screen down to its line
   // (pane-head-shrink.ts), on the phone all the way (pane-head-away.ts); loaded only for such a table. It follows the
   // table's scroller as it stands: an empty state takes its place and gives the head back whole.
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
@@ -3635,9 +3635,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (element.parentElement) observer.observe(element.parentElement);
     onCleanup(() => observer.disconnect());
   });
+  // the kind alone: rows that change must not start the modules anew, which would take the rows' offset with them
+  const large = createMemo(() => (empty() ? undefined : virtualized() ? "virtual" : grid() ? "grid" : undefined));
   createEffect(() => {
     const rows = scroller();
-    if (!rows || empty() || !(virtualized() || grid())) return;
+    if (!rows || !large()) return;
     const column = rows.parentElement;
     const pane = column?.parentElement;
     // under the search of the list the table scrolls with its column, so the record's head stays as it is

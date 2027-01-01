@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
-import { Input, Notice, Pane, RecordHead, Section, Table, Tabs, Text, Workspace } from "../src/v2";
+import { Bar, Input, Notice, Pane, RecordHead, Section, Table, Tabs, Text, Workspace } from "../src/v2";
 
 /**
  * A large table under a record's head that shares its column with other content (src/v2/table-shares.browser.test.ts),
@@ -17,13 +17,17 @@ export type Shares = {
   wrapped?: boolean;
   /** A hidden element and one without a height stand before the table; the parts `hidden` and `empty` fill them. */
   quiet?: boolean;
+  /** A record with much to say: the way it took, four facts, a problem, and a line of status under the head. */
+  tall?: boolean;
 };
-export type SharePart = "search" | "notice" | "section" | "footer" | "hidden" | "empty";
+export type SharePart = "search" | "notice" | "section" | "footer" | "totals" | "hidden" | "empty";
 
 declare global {
   interface Window {
     /** Shows or takes away a part of the column. */
     __shares?: (part: SharePart, shown: boolean) => void;
+    /** Gives the table another number of rows, as a filter does; none shows its empty state. */
+    __sharesRows?: (count: number) => void;
   }
 }
 
@@ -32,19 +36,24 @@ const things = ["Oak dresser", "Crystal decanter", "Candlestick", "Porcelain pla
 export const Fixture = (props: Shares) => {
   const [parts, setParts] = createSignal<readonly SharePart[]>(props.parts ?? []);
   const has = (part: SharePart) => parts().includes(part);
-  if (typeof window !== "undefined")
+  const [count, setCount] = createSignal(props.rows);
+  if (typeof window !== "undefined") {
     window.__shares = (part, shown) => setParts((all) => [...all.filter((each) => each !== part), ...(shown ? [part] : [])]);
-  const rows = Array.from({ length: props.rows }, (_, index) => ({
-    key: `P-${index}`,
-    name: `Item ${index + 1} · ${things[index % 4]}`,
-    reason: index % 5 === 0 ? "sorted out" : "not sold",
-    place: `Shelf ${(index % 4) + 1}`,
-    group: Math.floor(index / 25),
-  }));
+    window.__sharesRows = setCount;
+  }
+  const rows = () =>
+    Array.from({ length: count() }, (_, index) => ({
+      key: `P-${index}`,
+      name: `Item ${index + 1} · ${things[index % 4]}`,
+      reason: index % 5 === 0 ? "sorted out" : "not sold",
+      place: `Shelf ${(index % 4) + 1}`,
+      group: Math.floor(index / 25),
+    }));
   const table = () => (
     <Table
       label="Items"
-      rows={rows}
+      rows={rows()}
+      empty="No item matches."
       rowKey={(row) => row.key}
       sticky={props.table !== "virtual"}
       virtual={props.table === "sticky" ? undefined : {}}
@@ -70,7 +79,21 @@ export const Fixture = (props: Shares) => {
               { label: "Status", value: "free from 16 February 2027" },
               { label: "Returns", value: "198 not sold, 16 sorted out" },
               { label: "Contract", value: <Text href="#contract">CT-2610-00012</Text> },
+              ...(props.tall ? [{ label: "Warehouse", value: "North gate, second floor" }] : []),
             ]}
+            steps={
+              props.tall
+                ? {
+                    label: "Progress of the return",
+                    items: [
+                      { label: "Recorded", meta: "12 Nov", state: "done" },
+                      { label: "Checked", meta: "16 of 214", state: "partial", share: 1 / 2 },
+                      { label: "Billed", state: "next" },
+                    ],
+                  }
+                : undefined
+            }
+            problem={props.tall ? "One delivery has no shelf yet." : undefined}
             tabs={
               <Tabs
                 label="Views"
@@ -82,7 +105,22 @@ export const Fixture = (props: Shares) => {
             }
           />
         }
+        status={props.tall ? <Bar start={<Text muted>214 items, sorted by delivery</Text>} /> : undefined}
       >
+        <Show when={has("totals")}>
+          <Table
+            label="Totals"
+            rows={[
+              { key: "a", name: "Not sold", value: 198 },
+              { key: "b", name: "Sorted out", value: 16 },
+            ]}
+            rowKey={(row) => row.key}
+            columns={[
+              { title: "State", cell: (row) => row.name },
+              { title: "Items", cell: (row) => row.value },
+            ]}
+          />
+        </Show>
         <Show when={has("notice")}>
           <Notice tone="warn" title="The warehouse is not reachable">
             The list shows what was known at 10:42.

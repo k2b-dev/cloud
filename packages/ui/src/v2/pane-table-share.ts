@@ -1,14 +1,16 @@
 /**
- * A large table (`Table virtual`, `Table sticky`) in a pane's column under a record's head: whether it scrolls its rows
- * from the top of the column, read from the layout for as long as the page is open. There the head gives way to the rows
- * (pane-head-shrink.ts, pane-head-away.ts). Both pull the column up under the head and give that room back inside the
- * table. With a search field or a notice above the table, that content would stand behind the head and the room would be
- * a gap. A windowed table with any other content in the column, also below it, does not scroll its rows at all: the
- * column does.
+ * A large table (`Table virtual`, `Table sticky`) in a pane's column under a record's head, and the other content of that
+ * column, read from the layout for as long as the page is open.
+ *
+ * Where the table scrolls its rows itself, the head gives way to them (pane-head-shrink.ts, pane-head-away.ts). Both
+ * pull the column up under the head and give that room back inside the table. Content above the table would then stand
+ * behind the head: this module marks it (`data-k2-above`), and v2.css moves it down by what the head still covers. A
+ * windowed table scrolls itself only while nothing else takes room in the column (`data-k2-leads` on the table says so);
+ * beside other content it flows, and the column scrolls.
  *
  * As the table begins or ends to share its column, and as content above it grows, leaves or comes, the rows that were
- * scrolled stay where they are on the screen, also where another box scrolls them from then on (a windowed table scrolls
- * itself alone, and with its column beside other content). At their start nothing holds them, so new content is seen.
+ * scrolled stay where they are on the screen, also where another box scrolls them from then on. At their start nothing
+ * holds them, so new content is seen.
  */
 
 /** What stands in the column and takes no room from the table: the same list as for the windowed table in v2.css. */
@@ -19,6 +21,14 @@ const takesRoom = (element: Element): boolean => {
   const { display, position } = getComputedStyle(element);
   if (display === "contents") return [...element.children].some(takesRoom);
   return position !== "absolute" && position !== "fixed" && element.getBoundingClientRect().height > 0;
+};
+
+/** The boxes of an element that stand in the column and can take room, now or once they show something. */
+const boxes = (element: Element): Element[] => {
+  if (element.matches(aside)) return [];
+  const { display, position } = getComputedStyle(element);
+  if (display === "contents") return [...element.children].flatMap(boxes);
+  return position === "absolute" || position === "fixed" ? [] : [element];
 };
 
 /** The element scrolls its rows itself. */
@@ -42,7 +52,7 @@ export const watchTableShare = (
   column: HTMLElement,
   rows: HTMLElement,
   options: {
-    /** Starts what follows from the table's place: whether it leads the column. The answer stops it. */
+    /** Starts what follows from the table's place: whether the head gives way to its rows. The answer stops it. */
     start: (leads: boolean) => () => void;
     window: (phone: boolean) => ShareWindow;
   },
@@ -54,13 +64,21 @@ export const watchTableShare = (
   };
   const list = rows.nextElementSibling?.matches(".k2-table-phone") ? rows.nextElementSibling : undefined;
   const others = () => [...column.children].filter((element) => element !== rows);
-  const virtual = rows.hasAttribute("data-virtual");
-  /** The table scrolls its rows from the column's top: nothing stands above it, and nothing below a windowed one. */
-  const leading = () => {
-    const beside = others().filter(takesRoom);
-    return virtual
-      ? beside.length === 0
-      : !beside.some((element) => element.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING);
+  /** The table alone scrolls its rows in this column: two would share the height, and the head can follow only one. */
+  const leading = () =>
+    rows.hasAttribute("data-virtual")
+      ? !others().some(takesRoom)
+      : !others().some((element) => element.matches(".k2-table-scroll:is([data-virtual], [data-grid])"));
+  /** The content above the table, marked: also what takes no room yet, so that it stands right in its first frame. */
+  let marked: Element[] = [];
+  const mark = () => {
+    const above = others()
+      .filter((element) => element.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .flatMap(boxes);
+    for (const element of marked) if (!above.includes(element)) element.removeAttribute("data-k2-above");
+    for (const element of above) element.setAttribute("data-k2-above", "");
+    marked = above;
+    rows.toggleAttribute("data-k2-under", above.length > 0);
   };
   const read = () => {
     const phone = list !== undefined && rows.getClientRects().length === 0;
@@ -111,10 +129,11 @@ export const watchTableShare = (
     const from = at();
     const held = hold && holds() && past(from);
     const turns = next !== leads;
+    mark();
     if (turns) {
       stop();
       // the windowed table then scrolls itself, also beside an element that takes no room (v2.css)
-      if (virtual) rows.toggleAttribute("data-k2-alone", next);
+      rows.toggleAttribute("data-k2-leads", next);
     }
     const found = read();
     if (found.scroller !== before.scroller || found.phone !== before.phone || Math.abs(found.above - before.above) >= 0.5) {
@@ -178,7 +197,9 @@ export const watchTableShare = (
     rows.removeEventListener("scroll", scrolled);
     column.removeEventListener("scroll", scrolled);
     stop();
-    rows.removeAttribute("data-k2-alone");
+    rows.removeAttribute("data-k2-leads");
+    rows.removeAttribute("data-k2-under");
+    for (const element of marked) element.removeAttribute("data-k2-above");
     if (holds()) column.style.overflowAnchor = "";
     if (holders.get(column) === self) holders.delete(column);
   };
