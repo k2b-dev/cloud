@@ -102,15 +102,17 @@ export default function BoardPane(props: Props) {
           end={<ListOrder history="manual" query={query()} state={state()} onChange={change} />}
         />
       }
+      above={
+        <Show when={view.error()}>
+          {(error) => (
+            <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void view.refresh() }]}>
+              {error().message}
+            </Notice>
+          )}
+        </Show>
+      }
     >
       {/* A failed load stands once, red, at the head of the board; columns of another address leave instead of passing for its result. */}
-      <Show when={view.error()}>
-        {(error) => (
-          <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void view.refresh() }]}>
-            {error().message}
-          </Notice>
-        )}
-      </Show>
       {/* The board is the rest of the pane and scrolls inside its own columns. k2b-ui gap: columns page with "Load
           more" and are not virtualized yet. */}
       <Canvas label={t.kanban} height="fill">

@@ -509,7 +509,7 @@ describe("the notes list on v2", () => {
           return route.fulfill({ json: { page, items, hasMore: page < 24 } });
         });
         const table = tab.locator(".nb-tbl");
-        const list = tab.locator(".nb-notes");
+        const list = tab.locator(".k2-pane > .k2-scroll:has(.nb-notes)");
         const bottom = () =>
           list.evaluate((area) => {
             area.scrollTop = area.scrollHeight;
@@ -523,12 +523,12 @@ describe("the notes list on v2", () => {
         expect(requested).toEqual([2]);
         expect(await table.locator('tr[aria-rowindex="51"] .nb-t').textContent()).toBe("Kundenanfrage Kraus (5)");
         await tab.locator(".nb-notes [data-k2-part=Failed] button").click();
-        await tab.waitForFunction(() => document.querySelector(".nb-notes")!.scrollHeight > 4000);
+        await tab.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll:has(.nb-notes)")!.scrollHeight > 4000);
         await bottom();
         const hundredth = table.locator('tr[aria-rowindex="101"]');
         expect(await hundredth.locator(".nb-t").textContent()).toBe("Kundenanfrage Kraus (10)");
         expect(await hundredth.locator("button[aria-pressed]").getAttribute("aria-pressed")).toBe("true");
-        await tab.waitForFunction(() => document.querySelector(".nb-notes")!.scrollHeight > 6000);
+        await tab.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll:has(.nb-notes)")!.scrollHeight > 6000);
         // a phone's rows are taller, since the time stands under the name
         await list.evaluate((area) => {
           area.scrollTop = 114 * area.querySelector("tr.nb-row")!.getBoundingClientRect().height;
@@ -560,7 +560,7 @@ describe("the notes list on v2", () => {
       });
       const first = tab.getByRole("link", { name: "Vorherige Einträge" });
       expect(await first.getAttribute("href")).toContain("tag=team");
-      await tab.locator(".nb-notes").evaluate((area) => {
+      await tab.locator(".k2-pane > .k2-scroll:has(.nb-notes)").evaluate((area) => {
         area.scrollTop = area.scrollHeight;
       });
       const last = tab.getByRole("link", { name: "Ende der Treffer" });
@@ -765,7 +765,7 @@ test("a deletion skips no note when the next rows load", async () => {
     });
     await deleteNote(tab, "N00000");
     await tab.waitForFunction(() => document.querySelector(".nb-tbl")?.getAttribute("aria-rowcount") === "1200");
-    await tab.locator(".nb-notes").evaluate((area) => {
+    await tab.locator(".k2-pane > .k2-scroll:has(.nb-notes)").evaluate((area) => {
       area.scrollTop = area.scrollHeight;
     });
     // the first note of the second page moved onto the first page

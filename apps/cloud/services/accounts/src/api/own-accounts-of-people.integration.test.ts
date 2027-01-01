@@ -97,7 +97,15 @@ suite("the accounts of people with rights of their own", () => {
           expect((await accountsAppService.entity.list({ actor, kinds: ["service_account"], ...wanted })).total).toBe(0);
         const found = await searchAccounts(
           { query: name, tags: [], limit: 10 },
-          { locale: "en", actor: { kind: "user", user } },
+          {
+            locale: "en",
+            authority: {
+              actor: { kind: "user", user },
+              accessSubject: { type: "user", userId },
+              credentialKind: "session",
+              scopes: [],
+            },
+          },
           accountsAppService.entity.list,
         );
         expect(found.ok).toBe(true);

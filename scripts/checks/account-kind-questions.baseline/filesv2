@@ -2,18 +2,14 @@
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
 apps/cloud/services/filesv2/src/activity-capabilities.ts | 1
-apps/cloud/services/filesv2/src/data/activity.ts | 3
-apps/cloud/services/filesv2/src/data/bases.ts | 2
+apps/cloud/services/filesv2/src/data/activity.ts | 1
 apps/cloud/services/filesv2/src/data/machine-storage.ts | 1
-apps/cloud/services/filesv2/src/file-capabilities.ts | 1
 apps/cloud/services/filesv2/src/files-call.ts | 1
-apps/cloud/services/filesv2/src/frontend/admin-v2/Machines.tsx | 3
-apps/cloud/services/filesv2/src/service/activity-export.ts | 4
-apps/cloud/services/filesv2/src/service/activity-reader.ts | 4
-apps/cloud/services/filesv2/src/service/admin-history-read.ts | 2
-apps/cloud/services/filesv2/src/service/configuration.ts | 2
-apps/cloud/services/filesv2/src/service/index.ts | 16
-apps/cloud/services/filesv2/src/service/machine-access.ts | 46
-apps/cloud/services/filesv2/src/service/s3-archive.ts | 4
-apps/cloud/services/filesv2/src/service/sharing.ts | 13
-apps/cloud/services/filesv2/src/service/templates.ts | 9
+apps/cloud/services/filesv2/src/frontend/admin-v2/Machines.tsx | 1
+apps/cloud/services/filesv2/src/service/activity-export.ts | 2
+apps/cloud/services/filesv2/src/service/activity-reader.ts | 3
+apps/cloud/services/filesv2/src/service/index.ts | 3
+apps/cloud/services/filesv2/src/service/machine-access.ts | 29
+apps/cloud/services/filesv2/src/service/s3-archive.ts | 1
+apps/cloud/services/filesv2/src/service/sharing.ts | 2
+apps/cloud/services/filesv2/src/service/templates.ts | 2

@@ -5,7 +5,7 @@ section: Platform services
 order: 550
 description: Record security-relevant and administrative actions as durable audit evidence.
 tags: [audit, security, operations]
-updated: 2026-12-27
+updated: 2027-01-01
 ---
 
 # Audit events
@@ -102,8 +102,9 @@ which also says what stays after an account is deleted.
 ## Audit a service result
 
 `audit.recordResult()` maps a Cloud `Result` to an audit outcome and returns the
-same result. Pass the transaction when the domain change and audit record must
-commit together:
+same result. An error with status `401` or `403`, or with the code
+`ONLY_FOR_PEOPLE`, is `denied`. Every other error is `failed`. Pass the
+transaction when the domain change and audit record must commit together:
 
 ```ts
 import { sql } from "@k2b/cloud";

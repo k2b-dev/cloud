@@ -339,7 +339,6 @@ export const venueProps = (patch: Partial<VenueWorkspaceProps> = {}): VenueWorks
   userId: "user-1",
   calendarUrl: "https://cloud.example.test/api/venue/calendar/calendar-token.ics",
   accessEntries: [],
-  apiKeys: [],
   initialView: "shifts",
   initialPublicPreview: fixturePreview(),
   initialCalendarView: "week",
@@ -397,8 +396,34 @@ export const fixtureSettings = (): VenueSettingsContext => ({
       createdAt: "2026-09-04T08:00:00.000Z",
       displayName: "Café-Team",
     },
+    {
+      id: "00000000-0000-4000-8000-000000000005",
+      principal: { type: "service_account", serviceAccountId: "00000000-0000-4000-9000-000000000005" },
+      permission: "read",
+      atRest: true,
+      createdAt: "2026-09-05T08:00:00.000Z",
+      displayName: "Wandanzeige",
+    },
   ],
-  apiKeys: [],
+});
+
+/** The service accounts of the venue, as the routes that Cloud adds to Venue list them. */
+export const fixtureServiceAccounts = () => ({
+  items: [
+    { name: "Kasse", level: "write", lastUsedAt: "2026-11-25T08:40:00.000Z", expiresAt: "2027-02-20T10:00:00.000Z" },
+    { name: "Anzeige im Eingang", level: "read", lastUsedAt: "2026-11-24T15:02:00.000Z", expiresAt: null },
+    { name: "Sicherung", level: "admin", lastUsedAt: null, expiresAt: "2027-02-20T10:00:00.000Z" },
+  ].map(({ name, level, ...key }, index) => ({
+    id: `00000000-0000-4000-a000-00000000000${index + 1}`,
+    name,
+    avatarHash: null,
+    level,
+    status: "active",
+    key: { id: `00000000-0000-4000-b000-00000000000${index + 1}`, state: "active", createdAt: "2026-11-01T08:00:00.000Z", ...key },
+    managedBy: null,
+    createdAt: "2026-11-01T08:00:00.000Z",
+  })),
+  pagination: { page: 1, per_page: 20, total: 3, total_pages: 1, has_next: false },
 });
 
 /** The public page as visitors see it now: open until 16:00, the menu, and the next openings. */

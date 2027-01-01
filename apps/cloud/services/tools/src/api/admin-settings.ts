@@ -1,4 +1,4 @@
-import { type AuthContext, auth, expectUserBackedActor, getLocale, jsonResponse, requiresAdmin, respond, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, jsonResponse, requiresAdmin, respond, v } from "@k2b/cloud/server";
 import { settingsService } from "@k2b/cloud/services";
 import { err, fail, i18n } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -34,6 +34,8 @@ export default new Hono<AuthContext>().put(
     const key = c.req.param("key") ?? "";
     if (!app.meta.settingKeys?.includes(key)) return respond(c, fail(err.badInput(messages.resolve([getLocale(c)]).t.unknownSetting)));
     const { value, replaceUnreadable } = c.req.valid("json");
+    const { person } = auth.getCaller(c);
+    if (!person) throw new Error("Only a person has the role that opens this route");
     return respond(
       c,
       await settingsService.entry.update({
@@ -43,7 +45,7 @@ export default new Hono<AuthContext>().put(
         audit: {
           action: "settings.update",
           outcome: "allowed",
-          actor: { userId: expectUserBackedActor(c).id },
+          actor: { userId: person.id },
           target: { type: "setting", id: key },
         },
       }),

@@ -157,6 +157,27 @@ describe("sanitizeAuditMetadata", () => {
     expect(sanitizeAuditText("Access denied")).toBe("Access denied");
   });
 
+  testFor("database")("records a refusal as denied, also of an action that only a person may take", async () => {
+    const requestId = `audit-refusal-${crypto.randomUUID()}`;
+    const errors = [
+      { code: "FORBIDDEN", message: "Access denied", status: 403, outcome: "denied" },
+      { code: "ONLY_FOR_PEOPLE", message: "This needs a person", status: 400, outcome: "denied" },
+      { code: "BAD_INPUT", message: "Invalid name", status: 400, outcome: "failed" },
+    ];
+    try {
+      for (const { outcome, ...error } of errors) {
+        const result = { ok: false as const, error };
+        const entry = { action: "inventory.item.update", target: { type: "inventory_item", id: error.code }, requestId, result };
+        expect(await audit.recordResult(entry)).toBe(result);
+        const [row] = await sql<{ outcome: string }[]>`
+          SELECT outcome FROM audit.events WHERE request_id = ${requestId} AND target_id = ${error.code}`;
+        expect({ code: error.code, outcome: row?.outcome }).toEqual({ code: error.code, outcome });
+      }
+    } finally {
+      await sql`DELETE FROM audit.events WHERE request_id = ${requestId}`;
+    }
+  });
+
   testFor("database")("lists only safe actor-owned self-service activity", async () => {
     const userId = crypto.randomUUID();
     const otherUserId = crypto.randomUUID();

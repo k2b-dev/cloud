@@ -97,6 +97,14 @@ suiteFor(
       await account(application, type, living);
       for (const object of missing) expected.push({ application, type, object, account_id: await account(application, type, object) });
     }
+    // A UUID in capitals is the same ID, and Venue also knows the public ID. In other letters that one is another ID.
+    const [hall] = await sql<{ id: string; short_id: string }[]>`
+      INSERT INTO venue.venues (short_id, slug, name) VALUES ('hArb27', 'harbour', 'Harbour') RETURNING id::text, short_id`;
+    const spellings = [hall!.id.toUpperCase(), hall!.short_id];
+    for (const object of spellings) await account("venue", "venue", object);
+    await account("spaces", "space", objects.spaces!.living.toUpperCase());
+    for (const object of [crypto.randomUUID().toUpperCase(), hall!.short_id.toUpperCase()])
+      expected.push({ application: "venue", type: "venue", object, account_id: await account("venue", "venue", object) });
     // The metrics are no object that can be deleted, and of an application from elsewhere the query knows nothing.
     await account("gateway-ops", "metrics", "cloud");
     await account("inventory", "item", "item-1");

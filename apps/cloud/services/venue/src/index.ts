@@ -6,6 +6,7 @@ import { app, ssr } from "./config";
 import pageRoutes from "./frontend";
 import { migrate } from "./migrate";
 import { menuImageCleanup } from "./service/menu-images";
+import { takeOverVenueAccounts } from "./service/service-accounts";
 import { shiftNoticeScheduler } from "./shift-notices";
 
 const router = new Hono<AuthContext>()
@@ -23,6 +24,7 @@ export default await app.start({
   lifecycle: {
     setup: async () => {
       await migrate();
+      await takeOverVenueAccounts(venueCapabilities);
     },
     start: async () => {
       await shiftNoticeScheduler.start();
