@@ -47,6 +47,8 @@ const allowed: Record<string, number> = {
   "internal/last-touch.ts": 285, // 228 B: whether a finger opened a list, shared with the v1 `Select`, measured 24.12.2026
   "internal/typed-validity.ts": 1_123, // 898 B: a typed field says that it refuses its text, and `createTypedFields` asks all of them what they still hold, measured 24.12.2026
   "internal/live-region.ts": 1_319, // 1,055 B for the shared, document-local live regions
+  // The white field of a segmented control: one glide for the controls of both entry points, neither draws it for the other.
+  "internal/segmented-glide.ts": 3_683, // 2,946 B, measured 31.12.2026
   "internal/resize-key.ts": 395, // 316 B for separator keys shared with the original workspace
   // Shared scrolling math and translated strings for SettingsDialog. No layout or control from v1.
   "internal/reveal-in-scroller.ts": 790, // 631 B, measured 16.12.2026
@@ -310,9 +312,6 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A mouse at rest never changes the choice in a menu (#7205): the page listens to the mouse from before a menu opens
 // (`behavior/resting-mouse.ts`). Every `Menu` needs this. Measured 29.12.2026 on top of main 7d43b33dcc: 72 817
 // bytes, with it 73 650 (833 more). No reserve is left, as before.
-// A step in a popover glides by itself (#7405, `behavior/steps.ts`, which only the pickers load), and what holds the bottom
-// of a sheet, which every `Menu` has too, lets it. Measured 01.01.2027 on top of main aa4568066a: 73 633 bytes, with it
-// 73 660 (27 more, 17 of them from the room main had left). No reserve is left.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -358,7 +357,7 @@ const leanBudget =
   29 +
   122 +
   833 +
-  10;
+  255; /* what a `Setting` asks of its Input (the unit in the name, a secret), which Nav's search brings: 73 633 bytes without it, 73 888 with it, measured 01.01.2027 */
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

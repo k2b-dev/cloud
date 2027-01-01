@@ -12290,18 +12290,39 @@
   margin-top: 1px;
   font-size: 14px;
 }
-/* Setting: the name (13, 500) and its hint on the left, the control in a column of 300 px beside them, so the values
-   of a settings page stand in one line and are read at a glance; "geändert · vorher …" under the control. No line
-   between settings: a section separates them from the next topic. */
+/* Setting: three places that stay. The name (13, 500) with its hint, the previous or default value, the control in a
+   column of 300 px, so the values of a settings page stand in one line. By the width of its column, not of the window:
+   from 850 px all three stand side by side; below, the previous value takes the hint's place; below 600 px the control
+   goes under the name. `data-place` names what a row can show, whether it shows now or not, so the row has its height
+   from the start. The error and the previous value lie over their place and never size it: the hint, or 16 px of its
+   own, does. One line more than the hint has room in the row's lower padding (`--k2-spare`), a longer text ends in "…"
+   (`--k2-lines`, setting-room.ts) and opens over the next rows on focus. */
 .k2-ui .k2-field[data-setting] {
+  --k2-spare: 0px;
+  --k2-lines: 1;
+  --k2-around: auto;
+  position: relative;
   grid-template-columns: minmax(0, 1fr) 300px;
-  grid-template-rows: auto auto;
-  grid-template-areas: "label control" "message was";
-  column-gap: 24px;
+  grid-template-rows: minmax(var(--k2-around), 1fr) auto auto minmax(var(--k2-around), 1fr);
+  grid-template-areas: ". control" "label control" "message control" ". control";
+  column-gap: 20px;
   row-gap: 0;
   align-items: center;
   min-height: var(--k2-h-row2);
   padding-block: 8px;
+}
+.k2-ui .k2-field[data-setting][data-place~="error"] {
+  --k2-spare: 16px;
+  min-height: 64px;
+  padding-block: 12px 16px;
+}
+/* Without a hint the previous value and the error have their place in the room around the name: 8 px above and below it,
+   which an error takes for its first line. So a name of two lines keeps the row's height too, whatever its control. */
+.k2-ui .k2-field[data-setting]:not([data-place~="hint"]):is([data-place~="error"], [data-place~="was"]) {
+  --k2-around: 8px;
+}
+.k2-ui .k2-field[data-setting]:not([data-place~="hint"])[data-place~="error"]:has(> .k2-field-message) {
+  --k2-around: 0px;
 }
 .k2-ui .k2-field[data-setting] > .k2-field-label {
   grid-area: label;
@@ -12310,83 +12331,286 @@
   color: var(--k2-text);
   white-space: normal;
 }
-/* When a label has no second line, centre it on the value spanning both tracks. */
-@container k2-pane (min-width: 600px) {
-  .k2-ui .k2-field[data-setting]:not([data-action], [data-was], :has(> .k2-field-message)) > .k2-field-label {
-    grid-row: 1 / span 2;
-  }
+.k2-ui .k2-field[data-setting] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
+  grid-area: control;
+  min-width: 0;
 }
 .k2-ui .k2-field[data-setting] > .k2-field-message {
   grid-area: message;
   align-self: start;
+  position: relative;
 }
-.k2-ui .k2-field[data-setting] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
-  grid-area: control;
-  grid-row: 1 / span 2;
-  min-width: 0;
+.k2-ui .k2-field[data-setting] > .k2-field-message[data-error] {
+  display: block;
 }
-.k2-ui .k2-field[data-setting][data-was] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
-  grid-row: 1;
+.k2-ui .k2-field[data-setting] > .k2-field-message[data-error] > .k2-icon {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+.k2-ui .k2-field[data-setting] > :is(.k2-field-message[data-error], .k2-field-was) > span {
+  position: absolute;
+  inset: 0 auto auto 0;
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--k2-lines);
+  line-clamp: var(--k2-lines);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-field[data-setting] > .k2-field-message[data-error] > span {
+  left: 18px;
+  max-width: calc(100% - 18px);
+}
+/* a cut text opens for reading over what stands below it */
+.k2-ui .k2-field[data-setting] > :is(.k2-field-message[data-error], .k2-field-was) > span:focus {
+  z-index: 2;
+  display: block;
+  overflow: visible;
+  border-radius: var(--k2-r-mark);
+  background: var(--k2-surface);
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--k2-surface);
 }
 .k2-ui .k2-field[data-setting] > .k2-field-was {
-  grid-area: was;
-  padding-top: 4px;
-}
-/* a deed of the setting (such as "Auf Standard zurücksetzen") at the end of the name's line, as in a field: the value's
-   column keeps its 300 px, so the deed coming or going moves nothing */
-.k2-ui .k2-field[data-setting][data-action] {
-  grid-template-columns: minmax(0, 1fr) auto 300px;
-  grid-template-areas: "label action control" "message message was";
-}
-.k2-ui .k2-field[data-setting] > .k2-field-action {
-  grid-area: action;
-  display: flex;
-  align-items: center;
-  height: 20px;
-}
-.k2-ui .k2-field[data-setting] > .k2-field-action > .k2-btn {
+  grid-area: message;
+  align-self: start;
   position: relative;
-  height: 20px;
-  padding: 0 6px;
-  gap: 4px;
+  height: 0;
   font: var(--k2-t-meta);
   font-weight: 500;
+  color: var(--k2-blue-ink);
 }
-.k2-ui .k2-field[data-setting] > .k2-field-action > .k2-btn > .k2-icon {
-  font-size: 14px;
+/* an error comes before the previous value, the previous value before the hint */
+.k2-ui .k2-field[data-setting]:has(> .k2-field-message[data-error]) > .k2-field-was:not([data-default]),
+.k2-ui .k2-field[data-setting][data-was] > .k2-field-message:not([data-error]) {
+  visibility: hidden;
 }
-/* the press area reaches the grip of a control while the button draws 20 px */
-.k2-ui .k2-field[data-setting] > .k2-field-action > .k2-btn::after {
-  content: "";
-  position: absolute;
-  inset: -12px -4px;
+/* The default value stands beside the name until the setting is changed. */
+.k2-ui .k2-field[data-setting] > .k2-field-was[data-default] {
+  grid-area: beside;
+  align-self: center;
+  height: 16px;
+  font-weight: 400;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-field[data-setting] > .k2-field-was[data-default] > span:not(:focus) {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-field[data-setting] > .k2-field-action {
+  grid-area: beside;
+  justify-self: start;
+  margin-left: -6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.k2-ui .k2-field[data-setting] > .k2-field-action > .k2-btn {
+  max-width: calc(100% + 6px);
+}
+/* With less than 850 px both stand on a line of their own under the hint, so the name keeps its room. */
+.k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"]) {
+  --k2-spare: 0px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 300px;
+  grid-template-rows: 1fr auto auto 20px 1fr;
+  grid-template-areas: ". . control" "label label control" "message message control" "beside beside control" ". . control";
+  padding-block: 12px;
+}
+.k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"])[data-place~="error"] > .k2-field-message {
+  min-height: 32px;
+}
+.k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"]):not([data-place~="hint"]):is([data-place~="error"], [data-place~="was"]) {
+  grid-template-rows: 1fr auto 16px 20px 1fr;
+}
+.k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"]):not([data-place~="hint"]) > .k2-field-message {
+  min-height: 16px;
+}
+.k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"] {
+  grid-template-areas: ". . control" "label label control" "message message control" "beside deed control" ". . control";
+}
+/* the deed comes first while the previous value hides the default value */
+.k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"]:where([data-was]) {
+  grid-template-areas: ". . control" "label label control" "message message control" "deed deed control" ". . control";
+}
+.k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"] > .k2-field-action {
+  grid-area: deed;
+}
+.k2-ui .k2-field[data-setting][data-compact] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
+  justify-self: end;
+  width: fit-content;
+  max-width: 100%;
+}
+/* Numbers read as one column: every number field of a setting has one width, its unit inside. */
+.k2-ui .k2-field[data-setting] .k2-input:has(> input[type="number"]) {
+  width: 168px;
+  max-width: 100%;
+}
+/* Typing never makes a row taller: tags have room for two lines, then they scroll. A text of several lines keeps the
+   height it starts with (setting-room.ts). */
+.k2-ui .k2-field[data-setting] > .k2-input[data-tags] {
+  height: 64px;
+  align-content: flex-start;
+  overflow-y: auto;
+}
+/* So it starts with the three lines of every Input at least, also where a form lets it start with one (`rows`). */
+.k2-ui .k2-field[data-setting] > .k2-input[data-multiline] {
+  padding-block: 8px 10px;
+}
+.k2-ui .k2-field[data-setting] > .k2-input[data-multiline] > textarea {
+  min-height: max(60px, calc(var(--k2-rows) * 20px));
 }
 .k2-ui .k2-sec > .k2-field[data-setting] + .k2-field[data-setting] {
   margin-top: 0;
 }
-/* By the width of its pane, not of the window: below 600 px of pane the name would get less than its room beside the
-   300 px column (a settings pane beside a sidebar and a side column at 800 px of window), so the value goes under it. */
+/* A dialog or popover that holds no pane is left out: the query would answer for the page behind it. */
+@container k2-pane (min-width: 850px) {
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)),
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)):is([data-place~="default"], [data-place~="action"]) {
+    grid-template-columns: minmax(0, 1fr) 208px 300px;
+    grid-template-rows: minmax(var(--k2-around), 1fr) auto auto minmax(var(--k2-around), 1fr);
+    grid-template-areas: ". . control" "label beside control" "message message control" ". . control";
+    padding-block: 8px;
+  }
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-place]:not([data-place~="hint"]):is([data-place~="default"], [data-place~="action"]) {
+    grid-template-rows: minmax(var(--k2-around), 1fr) auto auto minmax(var(--k2-around), 1fr);
+  }
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-place][data-place~="error"] {
+    --k2-spare: 16px;
+    padding-block: 12px 16px;
+  }
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)):is([data-place~="default"], [data-place~="action"])[data-place~="error"] > .k2-field-message {
+    min-height: 16px;
+  }
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-place]:not([data-place~="hint"])[data-place~="action"],
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-place][data-place~="action"] {
+    grid-template-rows: 1fr auto minmax(16px, auto) 1fr;
+    grid-template-areas: ". . control" "label beside control" "message deed control" ". . control";
+  }
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-place~="action"] > .k2-field-action {
+    grid-area: deed;
+    align-self: start;
+    /* as high as one line of the hint, so its coming makes no row taller */
+    margin: -2px 0 -2px 2px;
+  }
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)) > .k2-field-was {
+    grid-area: beside;
+    align-self: center;
+    height: 16px;
+  }
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)) > .k2-field-was > span {
+    margin-left: 8px;
+    max-width: calc(100% - 8px);
+  }
+  /* beside the hint there is room for both: the previous value is a chip as high as the name's line, and the hint and an
+     error stay */
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)) > .k2-field-was:not([data-default]) > span {
+    margin: -2px 0 0;
+    max-width: 100%;
+    padding: 2px 8px;
+    background: var(--k2-blue-tint);
+    border-radius: 10px;
+  }
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)) > .k2-field-was:not([data-default]) > span:not(:focus) {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)):has(> .k2-field-message[data-error]) > .k2-field-was:not([data-default]),
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-was] > .k2-field-message:not([data-error]) {
+    visibility: visible;
+  }
+}
 @container k2-pane (max-width: 599px) {
   .k2-ui .k2-field[data-setting] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "label" "message" "control" "was";
-    row-gap: 4px;
+    grid-template-rows: auto;
+    grid-template-areas: "label" "message" "control";
+    padding-block: 12px;
   }
-  .k2-ui .k2-field[data-setting] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action),
-  .k2-ui .k2-field[data-setting][data-was] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
-    grid-row: auto;
+  .k2-ui .k2-field[data-setting][data-place~="error"] {
+    padding-block: 12px 16px;
   }
-}
-/* A setting with a deed needs the deed's room too ("Auf Standard zurücksetzen", about 170 px): below 800 px of pane its
-   name would get less than its room, so the deed stays at the end of the name's line and the value goes under it. */
-@container k2-pane (max-width: 799px) {
-  .k2-ui .k2-field[data-setting][data-action] {
+  .k2-ui .k2-field[data-setting] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
+    margin-top: 4px;
+  }
+  /* the error takes the hint's two lines above the control; it has no room below */
+  .k2-ui .k2-field[data-setting][data-place~="hint"][data-place~="error"] {
+    --k2-spare: 0px;
+    padding-bottom: 12px;
+  }
+  .k2-ui .k2-field[data-setting][data-place~="hint"][data-place~="error"] > .k2-field-message {
+    min-height: 32px;
+  }
+  .k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"]) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+    grid-template-rows: auto;
+    grid-template-areas: "label beside" "message message" "control control";
+  }
+  .k2-ui .k2-field[data-setting] > .k2-field-was[data-default] > span {
+    inset: 0 0 auto auto;
+    text-align: end;
+  }
+  .k2-ui .k2-field[data-setting] > .k2-field-action {
+    justify-self: end;
+    margin: 0;
+  }
+  .k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"] {
+    grid-template-rows: auto minmax(16px, auto) auto;
+    grid-template-areas: "label beside" "message deed" "control control";
+  }
+  /* on the first line of the hint, and as high as that line, so its coming makes no row taller */
+  .k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"] > .k2-field-action {
+    align-self: start;
+    margin-block: -2px;
+  }
+  /* a short control keeps its place beside the name */
+  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]) {
+    grid-template-columns: minmax(0, 1fr) 50%;
+    grid-template-areas: "label control" "message message";
+  }
+  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]):has(> .k2-check) {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "label action" "message message" "control control" "was was";
-    row-gap: 4px;
   }
-  .k2-ui .k2-field[data-setting][data-action] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
-    grid-row: auto;
+  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]):has(> .k2-input > input[type="number"]) {
+    grid-template-columns: minmax(0, 1fr) 168px;
+  }
+  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]) > .k2-field-message,
+  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]) > .k2-field-was {
+    margin-top: 4px;
+  }
+  .k2-ui
+    .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"])
+    > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
+    margin-top: 0;
+  }
+  /* without a hint, the place of an error and of the previous value is under the control */
+  .k2-ui .k2-field[data-setting]:not([data-place~="hint"]):is([data-place~="error"], [data-place~="was"]) {
+    grid-template-rows: auto auto 20px;
+    grid-template-areas: "label" "control" "message";
+  }
+  .k2-ui .k2-field[data-setting]:not([data-place~="hint"])[data-place~="error"] {
+    --k2-spare: 16px;
+  }
+  .k2-ui .k2-field[data-setting]:not([data-place~="hint"]):is([data-place~="error"], [data-place~="was"]):is([data-place~="default"], [data-place~="action"]) {
+    grid-template-rows: auto auto 20px;
+    grid-template-areas: "label beside" "control control" "message message";
+  }
+  .k2-ui
+    .k2-field[data-setting][data-place~="default"][data-place~="action"]:not([data-place~="hint"]):is([data-place~="error"], [data-place~="was"]) {
+    grid-template-areas: "label beside" "control control" "message deed";
+  }
+  .k2-ui
+    .k2-field[data-setting][data-compact]:not([data-place~="hint"], [data-place~="default"], [data-place~="action"]):is(
+      [data-place~="error"],
+      [data-place~="was"]
+    ) {
+    grid-template-rows: auto 20px;
+    grid-template-areas: "label control" "message message";
+  }
+  .k2-ui .k2-field[data-setting]:not([data-place~="hint"]) > :is(.k2-field-message, .k2-field-was:not([data-default])) {
+    margin-top: 4px;
   }
 }
 /* Field.Beside: a form whose labels stand in one column beside their controls (the share dialog of the Files mockup:
@@ -13432,6 +13656,87 @@
     top: 50%;
     height: 44px;
     transform: translateY(-50%);
+  }
+}
+/* SettingsCategory: the title and its sentence beside the card with the settings; above it where the column has less
+   than 900 px. The card is a pane of its own to its rows, so they stand by the card's width. */
+.k2-ui .k2-setcat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  /* leaves a card of 858 px inside, wide enough for three places */
+  max-width: 1160px;
+  padding: 16px var(--k2-edge) 12px;
+}
+.k2-ui .k2-setcat-head > :is(h2, h3, h4) {
+  margin: 0;
+  font: var(--k2-t-body);
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.k2-ui .k2-setcat-head > p {
+  margin: 4px 0 0;
+  max-width: 600px;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-setcat-card {
+  --k2-edge: 16px;
+  container: k2-pane / inline-size;
+  position: relative;
+  min-width: 0;
+  border: var(--k2-hairline);
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+  overflow: clip;
+}
+/* a text opened for reading lies over the next rows, and over the next card too */
+.k2-ui .k2-setcat-card[data-reading] {
+  z-index: 1;
+  overflow: visible;
+}
+/* Every row draws the line above it, and the first line is cut away at the card's own edge. No rule asks which row is
+   the first or the last: through an island such a question makes the browser style the whole page again on every
+   change. */
+.k2-ui .k2-setcat-rows {
+  margin-top: -1px;
+  clip-path: inset(1px 0 0);
+}
+.k2-ui .k2-setcat-card[data-reading] > .k2-setcat-rows {
+  clip-path: none;
+}
+.k2-ui .k2-setcat-rows > .k2-field,
+.k2-ui .k2-setcat-rows > .k2-notice,
+.k2-ui .k2-setcat-rows > .k2-disc,
+.k2-ui .k2-setcat-rare > .k2-field {
+  border-top: var(--k2-hairline);
+}
+.k2-ui .k2-setcat-card .k2-field {
+  padding-inline: var(--k2-edge);
+}
+/* the fold is a row of the card, its settings are rows like the others */
+.k2-ui .k2-setcat-rows > .k2-disc > .k2-disc-head {
+  border-radius: 0;
+  outline-offset: -2px;
+  font: var(--k2-t-row);
+  font-weight: 500;
+}
+.k2-ui .k2-setcat-rows > .k2-disc > .k2-disc-body {
+  padding: 0;
+}
+.k2-ui .k2-disc-note {
+  flex: none;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+@container k2-pane (min-width: 900px) {
+  .k2-ui .k2-setcat:not(:where(.k2-dialog *, .k2-pop *)) {
+    grid-template-columns: 220px minmax(0, 1fr);
+    column-gap: 40px;
+  }
+  .k2-ui .k2-setcat:not(:where(.k2-dialog *, .k2-pop *)) > .k2-setcat-head {
+    padding-top: 12px;
   }
 }
 /* something that opens in place: a 44 px row with the title and a chevron, the content under it on the text edge */
@@ -17447,6 +17752,25 @@
   margin: auto;
   z-index: 70;
 }
+/* A dialog draws no line, its shadow parts it from the page. On a dark page a shadow cannot, so the hairline does, drawn
+   outside the box: it takes no room and no content lies over it. A sheet on the window's edges shows it at the top. */
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-dialog,
+  .k2-ui.dark .k2-dialog,
+  .k2-ui[data-theme="dark"] .k2-dialog {
+    box-shadow:
+      0 0 0 1px var(--k2-line),
+      var(--k2-float-large);
+  }
+}
+/* forced colours drop the shadows, the dark hairline among them: one outline in the system's ink, also on a dialog that
+   holds the focus itself */
+@media (forced-colors: active) {
+  .k2-ui .k2-dialog,
+  .k2-ui .k2-dialog:focus-visible {
+    outline: 1px solid CanvasText;
+  }
+}
 /* a dialog that holds a list, a table or settings in sections (the assistant mockup's "Alle Chats"); the sheet below
    keeps the phone's whole width */
 .k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) {
@@ -21248,12 +21572,119 @@
 }
 
 /* UnsavedBar: the unsaved changes of a settings form, "(2) changes open · Discard · Save", at the bottom of its pane in
-   the middle, 22 px above it, 16 px and the safe area to touch. It never covers what it is about: while it shows, the
-   pane keeps a room of its own at its bottom (the bar, what stands under it and 12 px over it) and its column ends
-   above that room, so the last field is never under the bar, scrolled or not. */
+   the middle, 22 px above it, 16 px and the safe area to touch. As every floating bar it lies over the page, which goes
+   on behind it to the bottom of its column (product lead, 2026-12-30). Its room (the bar, what stands under it and 12 px
+   over it) follows the end of the column: scrolled to the end, the last field stands whole above the bar. The field
+   with the focus does until somebody scrolls away from it (unsaved-room.ts). */
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
   position: relative;
-  padding-bottom: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 12px + max(22px, 16px + env(safe-area-inset-bottom, 0px)));
+  --k2-unsaved-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px);
+}
+/* What of the room is in sight when the bar goes stays until the person scrolls away from it, so the page does not
+   jump, and the room goes on in the colour the page ends with (unsaved-room.ts). The height and the colour of the room
+   inherit: WebKit does not tell a `::after` that a property has changed which does not. */
+@property --k2-unsaved-rest {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --k2-unsaved-end {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --k2-unsaved-ground {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+/* The room hangs out of the column's end and takes no place in it: a drawing that fills the pane, a foot at the bottom
+   and a short form stand as without the bar, and the column scrolls as much further. It lies over the room that a
+   column keeps for a SelectionBar or a dock, so the longer of the two counts. Under a bar that stands in the column's
+   flow (below) only the colour goes on (`--k2-unsaved-under`). */
+.k2-ui .k2-scroll:has(> .k2-unsaved),
+.k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
+  scroll-padding-bottom: var(--k2-unsaved-room);
+}
+.k2-ui .k2-scroll:is(:has(> .k2-unsaved), [data-k2-unsaved-rest]),
+.k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
+  /* so it begins, also in the server's picture; the script writes both on the element */
+  --k2-unsaved-rest: 0px;
+  --k2-unsaved-more: 0px;
+  --k2-unsaved-ground: transparent;
+  --k2-unsaved-end: max(var(--k2-unsaved-room, 0px), var(--k2-unsaved-rest));
+}
+.k2-ui .k2-scroll:is(:has(> .k2-unsaved), [data-k2-unsaved-rest])::after,
+.k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll::after {
+  content: "";
+  flex: none;
+  box-sizing: content-box;
+  padding-bottom: calc(var(--k2-unsaved-end) + var(--k2-unsaved-under, 0px));
+  margin-block: calc(-1 * var(--k2-unsaved-under, 0px)) calc(-1 * var(--k2-unsaved-end));
+  background: var(--k2-unsaved-ground);
+}
+/* a table that scrolls in itself keeps the room at its own end, as with a SelectionBar, and so do the columns of a
+   split that is all the pane holds (above). The script says so (`data-k2-unsaved-table`): under a search, beside other
+   content and in its phone form the same table scrolls with the page, whose end keeps the room. */
+.k2-ui .k2-pane > .k2-scroll[data-k2-unsaved-table]:has(> .k2-unsaved) > .k2-table-scroll:is([data-virtual], [data-grid]) {
+  padding-bottom: max(var(--k2-unsaved-room), var(--k2-unsaved-rest));
+  scroll-padding-bottom: var(--k2-unsaved-room);
+}
+.k2-ui .k2-scroll > .k2-table-scroll[data-k2-unsaved-rest] {
+  padding-bottom: max(var(--k2-selbar-room, 0px), var(--k2-unsaved-rest));
+}
+.k2-ui .k2-scroll:not([data-k2-unsaved-table]):has(> .k2-unsaved) > .k2-table-scroll {
+  --k2-unsaved-room: 0px;
+}
+.k2-ui .k2-scroll:is([data-split-only], [data-k2-unsaved-table]):has(> .k2-unsaved)::after {
+  content: none;
+}
+/* In a drawing that fills the pane an app's own part scrolls, not the pane: the script finds and marks it
+   (unsaved-room.ts), and its end keeps the room, so the drawing stays where it is. A text field has no `::after`; it
+   gets the room below its own padding. */
+.k2-ui .k2-scroll[data-k2-unsaved-inside]:not([data-k2-unsaved-more]):has(> .k2-unsaved)::after {
+  content: none;
+}
+/* What stands below such a drawing (the list of changes of a `SettingsBar`) would shorten it. It hangs out of the
+   column instead, and at the end it slides over the drawing, which stays, to its place above the bar. The script marks
+   it: a rule for whatever follows the drawing would be tried on everything that follows anything on the page. */
+.k2-ui .k2-scroll[data-k2-unsaved-more] > .k2-canvas[data-fill] {
+  position: sticky;
+  top: 0;
+  flex: 1 0 100%;
+}
+.k2-ui .k2-scroll[data-k2-unsaved-more] > [data-k2-unsaved-below] {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-canvas[data-fill] :is([data-k2-unsaved-end], [data-k2-unsaved-rest]) {
+  --k2-unsaved-own: 0px;
+  --k2-unsaved-rest: 0px;
+  --k2-unsaved-ground: transparent;
+  --k2-unsaved-end: max(calc(var(--k2-unsaved-room, 0px) + var(--k2-unsaved-more, 0px)), var(--k2-unsaved-rest));
+  scroll-padding-bottom: var(--k2-unsaved-room, 0px);
+}
+.k2-ui .k2-canvas[data-fill] :is([data-k2-unsaved-end], [data-k2-unsaved-rest])::after {
+  content: "";
+  display: block;
+  flex: none;
+  box-sizing: content-box;
+  padding-bottom: var(--k2-unsaved-end);
+  margin-bottom: calc(-1 * var(--k2-unsaved-end));
+  background: var(--k2-unsaved-ground);
+}
+.k2-ui .k2-canvas[data-fill] textarea:is([data-k2-unsaved-end], [data-k2-unsaved-rest]) {
+  /* whatever the app gives it, also on the element */
+  padding-bottom: calc(var(--k2-unsaved-own) + var(--k2-unsaved-end)) !important;
+}
+/* a bar of actions and an app's own toolbar in the same column stand above it */
+.k2-ui .k2-scroll:has(> .k2-unsaved) > .k2-actionbar {
+  bottom: calc(var(--k2-unsaved-room) + 16px);
+}
+.k2-ui .k2-scroll:has(> .k2-unsaved) > .k2-floatbar {
+  bottom: calc(var(--k2-unsaved-room) + 22px);
 }
 .k2-ui .k2-scroll > .k2-unsaved {
   position: sticky;
@@ -21272,7 +21703,7 @@
   padding: var(--k2-bars-inset) var(--k2-bars-inset) var(--k2-bars-inset) calc((var(--k2-bars-height) - 28px) / 2);
   font: var(--k2-t-row);
 }
-/* docked in the pane's room, out of the column's flow; centred by layout, which keeps its frame and words on whole
+/* on the pane's bottom, out of the column's flow; centred by layout, which keeps its frame and words on whole
    pixels (a `translate: -50%` of a width with a fraction smears them) */
 .k2-ui .k2-pane > .k2-scroll > .k2-unsaved {
   position: absolute;
@@ -21321,8 +21752,8 @@
 .k2-ui .k2-scroll > .k2-unsaved[data-failed] {
   padding-top: 12px;
 }
-/* the end fade of a column gives way while a floating bar stands at its bottom, the save bar or the bar of what is
-   chosen: the mask covers everything in the column and would wash the bar out. The bar of a list in a column of
+/* the end fade of a column gives way while a floating bar stands at its bottom: the page goes on behind it, and the
+   mask covers everything in the column and would wash the bar out. The bar of a list in a column of
    another pane (below) stands at the bottom of that outer column, so the rule names the paths down to it; never a
    search through everything the column holds, which the browser would repeat with every change in it */
 .k2-ui
@@ -21331,9 +21762,13 @@
   > .k2-scroll:has(
     > .k2-unsaved,
     > .k2-selbar[data-on],
+    > .k2-actionbar,
+    > .k2-floatbar,
     > .k2-pane > .k2-scroll > .k2-selbar[data-on],
     > .k2-split > .k2-pane > .k2-scroll > .k2-selbar[data-on]
-  ) {
+  ),
+/* and in the columns of a split under a save bar, which go on behind it */
+.k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -21359,6 +21794,19 @@
   white-space: normal;
 }
 @media not all and (min-width: 1024px) {
+  .k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
+    --k2-unsaved-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + 12px + env(safe-area-inset-bottom, 0px));
+  }
+  /* the columns of a split stand in the pane's own scroll here */
+  .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved)::after {
+    content: "";
+  }
+  .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
+    scroll-padding-bottom: 0;
+  }
+  .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll::after {
+    content: none;
+  }
   .k2-ui .k2-scroll > .k2-unsaved {
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     margin-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
@@ -21403,13 +21851,14 @@
 }
 /* On the phone a split's list is the page and the page scrolls, not its column: there the bar keeps its place at the
    bottom of the window, in the column's flow, with the room of its own height at the end (the last row stands above
-   it scrolled to the end), and the pane keeps no room of its own. */
+   it scrolled to the end). A pane that a drawing fills scrolls by itself there too, and keeps the bar on its bottom. */
 @media not all and (min-width: 1024px) {
-  .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-unsaved) {
+  .k2-ui .k2-split > .k2-pane:not([data-detail], :has(> .k2-scroll > .k2-canvas[data-fill])):has(> .k2-scroll > .k2-unsaved) {
     position: static;
-    padding-bottom: 0;
+    --k2-unsaved-room: 0px;
+    --k2-unsaved-under: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + env(safe-area-inset-bottom, 0px));
   }
-  .k2-ui .k2-split > .k2-pane:not([data-detail]) > .k2-scroll > .k2-unsaved {
+  .k2-ui .k2-split > .k2-pane:not([data-detail], :has(> .k2-scroll > .k2-canvas[data-fill])) > .k2-scroll > .k2-unsaved {
     position: sticky;
     left: auto;
     right: auto;
@@ -21589,11 +22038,28 @@
    above the bottom of what is in sight: at the column's foot while the list is short, over the rows while it is long,
    and its own height is the room at the end. A split that is all its column holds scrolls per column on a
    wide screen (above): its list scrolls itself and keeps its bar as at the top of the workspace. */
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) {
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(
+    > .k2-scroll > .k2-selbar,
+    > .k2-scroll > .k2-unsaved,
+    > .k2-scroll[data-k2-unsaved-rest]
+  ) {
   flex: 1 0 auto;
   position: static;
+  --k2-unsaved-room: 0px;
 }
-.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+/* (its bar stood in the flow, so what stays of its room does too: such a pane cuts what hangs out of it) */
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane) > .k2-scroll[data-k2-unsaved-rest]::after {
+  margin-bottom: 0;
+}
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-unsaved) {
+  --k2-unsaved-under: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px);
+}
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(
+    > .k2-scroll > .k2-selbar,
+    > .k2-scroll > .k2-unsaved,
+    > .k2-scroll[data-k2-unsaved-rest]
+  )
+  > .k2-scroll {
   flex: 1 0 auto;
   overflow: visible;
   padding-bottom: 0;
@@ -21604,6 +22070,13 @@
   right: auto;
   align-self: center;
   margin: auto 0 22px;
+}
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane) > .k2-scroll > .k2-unsaved {
+  position: sticky;
+  left: auto;
+  right: auto;
+  align-self: center;
+  margin: auto var(--k2-bars-extra) 22px 0;
 }
 /* Where the list does not scroll by itself, its end can be far outside the window: the bar is fixed to the bottom of
    what is visible, over the list's width (selection-pin.ts). The `:not(#…)` lets this one rule win over every place
@@ -21732,6 +22205,12 @@
   }
   .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
     margin: auto 0 calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane):has(> .k2-scroll > .k2-unsaved) {
+    --k2-unsaved-under: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 16px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-unsaved {
+    margin: auto var(--k2-bars-extra) calc(16px + env(safe-area-inset-bottom, 0px)) 0;
   }
 }
 
@@ -23279,11 +23758,10 @@
   .k2-ui .k2-ws-main:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) :is(.k2-ws-main > .k2-split, .k2-pane > .k2-scroll) {
     scroll-padding-bottom: var(--k2-foot-room, 0px);
   }
-  /* An UnsavedBar in the pane of the fixed foot does not dock in the pane's room under the column, which would lift it
-     off the foot: it stands fixed 8 px above the foot, in the middle of the window, and the page's room
-     under its end holds it too. */
+  /* An UnsavedBar in the pane of the fixed foot stands fixed 8 px above the foot, in the middle of the window, and the
+     page's room under its end holds it too. */
   .k2-ui .k2-pane:has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)):has(> .k2-scroll > .k2-unsaved) {
-    padding-bottom: 0;
+    --k2-unsaved-room: 0px;
   }
   .k2-ui .k2-pane:has(> .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) > .k2-scroll > .k2-unsaved {
     position: fixed;
@@ -26973,13 +27451,12 @@
 .k2-ui .k2-settings-panel > .k2-field[data-setting] + .k2-field[data-setting] {
   margin-block-start: 0;
 }
-@container k2-pane (min-width: 600px) {
-  .k2-ui .k2-settings-panel .k2-field[data-setting]:not([data-compact], [data-action]) {
-    grid-template-columns: minmax(0, 1fr) 63%;
-  }
-}
 .k2-ui .k2-settings-panel > .k2-input[data-search] {
   min-height: 38px;
+}
+/* the panel keeps its own distance between its parts */
+.k2-ui .k2-settings-panel > .k2-setcat {
+  padding-block: 0;
 }
 .k2-ui .k2-settings-panel .k2-sh {
   min-height: 21px;
@@ -26991,10 +27468,10 @@
   font-weight: 500;
   color: var(--k2-muted);
 }
-.k2-ui .k2-settings-panel[data-inline] :is(.k2-field[data-setting], .k2-list > .k2-row) {
+.k2-ui .k2-settings-panel[data-inline] :is(.k2-field[data-setting]:not(.k2-setcat *), .k2-list > .k2-row) {
   padding-inline: 0;
 }
-.k2-ui .k2-settings-panel:not([data-inline]) :is(.k2-field[data-setting], .k2-list > .k2-row) {
+.k2-ui .k2-settings-panel:not([data-inline]) :is(.k2-field[data-setting]:not(.k2-setcat *), .k2-list > .k2-row) {
   padding-inline: 7px;
   margin-inline: -7px;
   border-radius: 6px;
@@ -27083,18 +27560,12 @@
 .k2-ui .k2-settings-head > select:focus-visible {
   outline: 2px solid currentColor;
 }
-.k2-ui .k2-field[data-setting][data-compact]:not([data-action]) {
-  grid-template-columns: minmax(0, 1fr) fit-content(50%);
-  grid-template-areas: "label control" "message was";
-  column-gap: 12px;
-}
-.k2-ui .k2-field[data-setting][data-compact]:not([data-action]) > :not(.k2-field-label, .k2-field-message) {
-  justify-self: end;
-  max-width: 100%;
-}
-.k2-ui .k2-settings-panel .k2-field[data-setting]:not(:has(> .k2-field-message), [data-was]) {
-  min-height: 44px;
-  padding-block: 4px;
+/* a row that shows nothing beside its name is one line of 44 px */
+@container k2-pane (min-width: 600px) {
+  .k2-ui .k2-settings-panel .k2-field[data-setting]:not([data-place~="hint"], [data-place~="error"], [data-place~="was"]) {
+    min-height: 44px;
+    padding-block: 4px;
+  }
 }
 .k2-ui .k2-field[data-setting]:focus-within {
   background: var(--k2-canvas);
@@ -27293,6 +27764,12 @@
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-scroll > .k2-unsaved {
   bottom: calc(var(--k2-touch-bottom) + 60px);
+}
+.k2-ui .k2-ws[data-k2-touch] .k2-pane:has(> .k2-scroll > .k2-unsaved) {
+  --k2-unsaved-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + var(--k2-touch-bottom) + 60px + 12px);
+}
+.k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll:has(> .k2-unsaved) {
+  scroll-padding-bottom: max(var(--k2-selbar-room), var(--k2-unsaved-room));
 }
 @container k2-pane (max-width: 479px) {
   .k2-ui .k2-ws[data-k2-touch] .k2-selbar {
@@ -27614,8 +28091,8 @@
   }
 }
 .k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll > .k2-table-scroll:is([data-grid], [data-virtual]) {
-  padding-bottom: var(--k2-selbar-room);
-  scroll-padding-bottom: var(--k2-selbar-room);
+  padding-bottom: max(var(--k2-selbar-room), var(--k2-unsaved-room, 0px), var(--k2-unsaved-rest));
+  scroll-padding-bottom: max(var(--k2-selbar-room), var(--k2-unsaved-room, 0px));
 }
 /* A portrait or product mark stays beside the box. Selecting it must not change
    where a person reads the name or hide the picture that identifies it. */

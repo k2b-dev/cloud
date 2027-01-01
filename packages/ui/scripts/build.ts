@@ -182,7 +182,10 @@ await buildFontPreset(dist, "onest");
 await buildTablerPreset(dist);
 
 // The classless page stylesheet ships as written: it targets current engines and stays readable.
-await copyFile(resolve(root, "src/base/base.css"), resolve(dist, "base.css"));
+// It also carries the glide of a segmented control: the balance chart's choice of view draws one.
+const basePage = await readFile(resolve(root, "src/base/base.css"), "utf8");
+const segmentedGlide = await readFile(resolve(root, "src/styles/segmented-glide.css"), "utf8");
+await writeFile(resolve(dist, "base.css"), `${basePage}\n${segmentedGlide}`);
 // v2 (provisional) ships as plain CSS in its own namespace, loaded beside the v1 sheet, with one addition: every
 // relation also holds through an island wrapper, except to an inner part of a primitive. The look of a segmented control,
 // the stylesheet of the chart (styles.css has both too) and the one of the time calendar follow it. Its sources:

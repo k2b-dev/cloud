@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { shippedV2Css } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { paintedContrast } from "../../test/painted-contrast";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-table-signs.client";
@@ -13,12 +14,7 @@ import type { SignsScene } from "../../test/v2-table-signs.fixture";
 // A column can lead its words with a small sign (`Column icon`), and every word of the column starts on one line, with a
 // sign or without (#7573). Measured on the server's picture and on the live table.
 
-const fonts = Bun.resolveSync("@tabler/icons-webfont/dist/tabler-icons.min.css", import.meta.dir);
-const icons = readFileSync(fonts, "utf8").replace(
-  /src:[^}]*?format\("truetype"\)/,
-  `src:url(data:font/woff2;base64,${readFileSync(join(fonts, "../fonts/tabler-icons.woff2")).toString("base64")}) format("woff2")`,
-);
-const css = `${icons}${shippedV2Css(readFileSync(join(import.meta.dir, "v2.css"), "utf8"))}`;
+const css = `${inlineIconSheet()}${shippedV2Css(readFileSync(join(import.meta.dir, "v2.css"), "utf8"))}`;
 const root = mkdtempSync(join(tmpdir(), "table-signs-"));
 let browser: Browser;
 let client: string;

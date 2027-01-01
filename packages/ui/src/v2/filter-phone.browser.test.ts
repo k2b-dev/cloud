@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { iconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-filter-head.client";
 import { measureV2Layout } from "./testing";
@@ -21,7 +22,7 @@ const shots = process.env.K2_FILTER_SHOTS;
 const dist = resolve(import.meta.dir, "../../dist");
 const fonts = shots
   ? readFileSync(join(dist, "onest.css"), "utf8").replaceAll("./fonts/", "http://filter-phone.test/fonts/") +
-    readFileSync(join(dist, "tabler.css"), "utf8").replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "http://filter-phone.test/$1")
+    iconSheet("http://filter-phone.test/")
   : "";
 
 let browser: Browser;

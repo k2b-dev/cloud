@@ -206,7 +206,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | several short values (domains, addresses), an image, a one-time code; code or a query, drawn by the app, with suggestions | `TagsInput`, `ImageInput`, `CodeInput` in a `Field`; `CodeField` (`line` with `CodeField.Token`, `popup` of `CodeField.Option`s) | `settings.tsx`, `code-field.tsx` |
 | a number on a range, a colour or an icon | `Slider`, `ColorInput` or `IconInput` in a `Field` | `settings.tsx` |
 | stars to rate something (a visit); a given rating shown | `Rating` in a `Field` (`required`, hint, error); `Rating readOnly` | – |
-| a settings page; a field that goes back to its default | `Setting` rows (`was` for an unsaved change); `Field action` or `Setting action` ("Reset to default") | `settings-page.tsx`, `settings.tsx` |
+| a settings page; a field that goes back to its default | a `SettingsCategory` per topic with `Setting` rows (`was` for an unsaved change, `default`, `rare` for the fold); `Field action` or `Setting action` ("Reset to default") | `settings-page.tsx`, `settings.tsx` |
 | several categories of settings for one resource | Use `createSettings` with `SettingsDialog` in a window or `SettingsBar` on a page with its own address. | [Settings in a dialog](primitives.md#overlays-dialog-menu-popover-toast) |
 | an answer that opens in place (a question in a FAQ) | `Disclosure` | `settings.tsx` |
 | reading text, an email body, a page of Markdown | `Prose` | `content.tsx`, `mail.tsx` |

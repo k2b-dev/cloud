@@ -8,6 +8,7 @@ import { Dynamic, renderToString } from "solid-js/web";
 import { buildIslands } from "../../../ssr/src/build";
 import { islandIdFromFile } from "../../../ssr/src/island-id";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { inlineIconSheet } from "../../../ui/test/icon-font";
 import { plexPreloads } from "../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import * as watcher from "../_internal/runtime-watcher";
@@ -100,12 +101,7 @@ beforeAll(async () => {
     const bytes = await Bun.file(resolve(import.meta.dir, "../../../ui/dist", path!.slice(1))).arrayBuffer();
     embeddedFonts = embeddedFonts.replaceAll(path!, `data:font/woff2;base64,${Buffer.from(bytes).toString("base64")}`);
   }
-  let icons = await Bun.file(resolve(import.meta.dir, "../../../ui/dist/tabler.css")).text();
-  for (const [, path] of icons.matchAll(/url\(\.\/([^)]+)\)/g)) {
-    const bytes = await Bun.file(resolve(import.meta.dir, "../../../ui/dist", path!)).arrayBuffer();
-    icons = icons.replaceAll(`./${path}`, `data:font/woff2;base64,${Buffer.from(bytes).toString("base64")}`);
-  }
-  css = `${embeddedFonts}\n${icons}\n${css}`;
+  css = `${embeddedFonts}\n${inlineIconSheet()}\n${css}`;
   logo = `data:image/svg+xml;base64,${Buffer.from(await Bun.file(resolve(cloud, "public/logo.svg")).arrayBuffer()).toString("base64")}`;
   // Other SSR suites may compile this shared island first with a temporary root. Match that root's absolute ID
   // as well as this suite's package-relative ID so the real module mounts when suites share a Bun process.

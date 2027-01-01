@@ -7,6 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
 import { Dynamic, renderToString } from "solid-js/web";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { CloudRuntime } from "../contracts/app";
 import {
@@ -127,12 +128,9 @@ export async function maintenanceNoticeBrowserFixture() {
   const css = await styles.outputs[0]!.text();
   // The standalone UI presets, served as the app-access fixture does.
   const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
-  const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
-  const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(icons)?.[0];
-  if (!iconFont) throw new Error("Tabler preset is missing its font asset");
   const stylesheets: Record<string, string> = {
     "/public/fonts.css": (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
-    "/public/tabler-icons.css": icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/public/tabler-icons.woff2"),
+    "/public/tabler-icons.css": iconSheet(),
   };
 
   // One scripted gateway, reset when a page names its scenario.
@@ -208,7 +206,7 @@ export async function maintenanceNoticeBrowserFixture() {
         return new Response(Bun.file(resolve(import.meta.dir, "../../public/logo.svg")), { headers: { "Content-Type": "image/svg+xml" } });
       if (url.pathname === "/fixture.js") return new Response(script, { headers: { "Content-Type": "text/javascript" } });
       if (stylesheets[url.pathname]) return new Response(stylesheets[url.pathname], { headers: { "Content-Type": "text/css" } });
-      if (url.pathname === "/public/tabler-icons.woff2") return new Response(Bun.file(resolve(uiDist, iconFont)));
+      if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
       if (url.pathname.startsWith("/public/fonts/")) {
         const fontsDir = resolve(uiDist, "fonts");
         const path = resolve(fontsDir, url.pathname.slice("/public/fonts/".length));

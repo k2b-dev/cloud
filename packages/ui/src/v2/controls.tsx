@@ -37,7 +37,7 @@ import { useControlMessages } from "./control-messages";
 import { Ends } from "./ends";
 import type { LookupFace, LookupItem } from "./list-query";
 import type { LookupLoad, LookupResolve } from "./lookup-search";
-import { Avatar, Chip, custom, Icon, Mark, type MarkProps } from "./marks";
+import { Avatar, custom, Icon, Mark, type MarkProps } from "./marks";
 import { type DataColor, dataColorOf } from "./palette";
 import { useDataColorNames } from "./palette-names";
 import { labelWords, usePickerPanel } from "./picker-panel";
@@ -45,7 +45,9 @@ import { useRevealMessages } from "./reveal-messages";
 import { safeProps } from "./safe-props";
 import { SelectSearch } from "./select-search";
 import { ChosenFace, formInputStyle, SelectEntries, selectedWords, selectValues, whenIdle } from "./select-values";
+import { SettingFold } from "./setting-fold";
 import { useSettingMessages } from "./setting-messages";
+import { fitRoom } from "./setting-room";
 import { ChoiceMark, TileOption } from "./tile-button";
 import { tipText } from "./tips";
 import { textEdge } from "./tokens";
@@ -72,6 +74,11 @@ export type FieldIds = {
   labelFor?: (id: () => string) => void;
   /** A typed control says here why it refused its text, once the page asked (`createTypedFields`). */
   refusal?: (said: () => Refusal | undefined) => void;
+  /**
+   * Inside a `Setting`, asked by its `Input`: gives a number's unit the id under which it is read with the name, and
+   * keeps the values of a password out of the row.
+   */
+  setting?: (type: string | undefined, end: () => unknown) => () => string | undefined;
   /** What an empty part of a `DateTimeInput` says while the other part is filled in: no save may take it for "no moment". */
   missing?: () => string | undefined;
 };
@@ -191,38 +198,85 @@ export type SettingProps = Omit<FieldProps, "optional" | "label"> & {
   /** The name of the setting. */
   label: JSX.Element;
   /**
-   * The value before an unsaved change, such as "12 hours": the setting then says "Changed · previously 12 hours" below
-   * its control, so a page that saves as a whole shows what will change.
+   * The value before an unsaved change, such as "12 hours": the setting then says "changed · was 12 hours", so a page
+   * that saves as a whole shows what will change. On a narrow column it takes the place of the hint. Of a password it
+   * says only "changed".
    */
   was?: string;
+  /** The value the setting has when nobody sets it, such as "8 hours": it stands quietly where `was` does, until there is a change. */
+  default?: string;
   /** Keep a short control right-aligned in the space it needs. */
   compact?: boolean;
   /**
-   * One quiet deed for this setting, such as "Reset to default" while the value differs from its default: a
-   * text button at the end of the name's line, as `Field action` has it. The value's column keeps its place, so the
-   * deed coming or going moves nothing.
+   * One quiet deed for this setting, such as "Reset to default" while the value differs from its default. Its place
+   * stays, so the deed coming or going moves nothing: pass the prop always and `undefined` while there is no deed.
    */
   action?: Action;
 };
 
 /**
- * One setting of a settings page: its name and a quiet hint on the left, the control beside them in a column of
- * 300 px, so the values stand in one line down the page and are read at a glance. On a narrow column the control
- * goes under the name. The control is the same as in a `Field`: `Input`, `Select`, `DateInput`, `TimeInput`, `Check` or `Choice`.
+ * One setting of a settings page, in three fixed places: its name and a quiet hint, the previous or default value, and
+ * the control in a column of 300 px, so the values stand in one line down the page. By the width of its column the
+ * previous value takes the hint's place, and below 600 px the control goes under the name. An error comes before both.
+ * None of them moves another row; a text longer than its place is cut and opens on focus. The control is the same as in
+ * a `Field`: `Input`, `Select`, `DateInput`, `TimeInput`, `Check` or `Choice`. Pass `error` always, also while it is
+ * `undefined`: the row keeps the room for it from the start.
  */
 export const Setting = (props: SettingProps) => {
   const t = useSettingMessages();
-  // a changed setting says what it was below its control (inside the content, so the control keeps its place); made
-  // here, so a page with plain fields loads neither the chip nor the catalog
+  const fold = useContext(SettingFold);
+  const [secret, setSecret] = createSignal(false);
+  const beside = createUniqueId();
+  let row: HTMLElement | undefined;
+  const words = () => {
+    if (props.was) return secret() ? t().changed : t().changedFrom({ value: props.was });
+    return props.default && !secret() ? t().defaultIs({ value: props.default }) : undefined;
+  };
+  onMount(() => {
+    if (!row) return;
+    const fit = () => row && fitRoom(row);
+    const width = new ResizeObserver(fit);
+    width.observe(row);
+    // a text that was open for reading is cut again
+    row.addEventListener("focusout", fit);
+    onCleanup(() => width.disconnect());
+  });
+  // a changed setting says what it was (inside the content, so the control keeps its place); made here, so a page with
+  // plain fields loads neither these words nor their catalog
   return (
     <FieldFrame
       field={props}
-      setting
+      setting={{
+        ref: (element) => {
+          row = element;
+        },
+        input: (type, end) => {
+          if (type === "password") setSecret(true);
+          const unit = type === "number" ? createUniqueId() : undefined;
+          return () => (typeof end() === "string" ? unit : undefined);
+        },
+        beside: () => (words() ? beside : undefined),
+        // the places that a value of this row can take, whether it shows now or not
+        place: (typed) =>
+          [
+            props.hint && "hint",
+            (typed || "error" in props) && "error",
+            "was" in props && "was",
+            "default" in props && !secret() && "default",
+            "action" in props && "action",
+          ]
+            .filter(Boolean)
+            .join(" "),
+        settled: (error) => {
+          fold?.({ failed: () => !!error(), changed: () => !!props.was });
+          createEffect(on([error, words, () => props.hint], () => row && fitRoom(row), { defer: true }));
+        },
+      }}
       was={
-        <Show when={props.was}>
-          {(before) => (
-            <span class="k2-field-was">
-              <Chip yours>{t().changedFrom({ value: before() })}</Chip>
+        <Show when={words()}>
+          {(text) => (
+            <span class="k2-field-was" id={beside} data-default={props.was ? undefined : ""}>
+              <span>{text()}</span>
             </span>
           )}
         </Show>
@@ -231,9 +285,22 @@ export const Setting = (props: SettingProps) => {
   );
 };
 
+/** What makes a field a row of settings: `Setting` hands it in, so a plain `Field` carries none of it. */
+type SettingRow = {
+  ref: (element: HTMLElement) => void;
+  /** Handed to the row's control as `FieldIds.setting`. */
+  input: NonNullable<FieldIds["setting"]>;
+  /** The id of the previous or default value, while one shows. */
+  beside: () => string | undefined;
+  /** The places the row keeps, by whether its control can refuse a text itself. */
+  place: (typed: boolean) => string;
+  /** Called once the control is made, with the row's error. */
+  settled: (error: () => string | undefined) => void;
+};
+
 const FieldFrame = (frame: {
   field: FieldProps & { compact?: boolean; was?: string; action?: Action };
-  setting?: boolean;
+  setting?: SettingRow;
   was?: JSX.Element;
 }) => {
   const props = frame.field;
@@ -259,8 +326,8 @@ const FieldFrame = (frame: {
       .map((said) => said())
       .find((said) => said?.settled === settled)?.words;
   const error = () => refusal(false) ?? props.error;
-  /** The words of a corrected text, which only hold their room. */
-  const held = () => (error() ? undefined : refusal(true));
+  /** The words of a corrected text, which only hold their room (a row of settings keeps that room itself). */
+  const held = () => (error() || frame.setting ? undefined : refusal(true));
   const content = (
     <FieldContext.Provider
       value={{
@@ -279,8 +346,9 @@ const FieldFrame = (frame: {
           return props.name;
         },
         get described() {
-          return error() || props.hint ? message : undefined;
+          return [error() || props.hint ? message : undefined, frame.setting?.beside()].filter(Boolean).join(" ") || undefined;
         },
+        setting: frame.setting?.input,
         group: () => {
           grouped = true;
         },
@@ -299,6 +367,7 @@ const FieldFrame = (frame: {
       {props.children}
     </FieldContext.Provider>
   );
+  frame.setting?.settled(error);
   // made only where it stands: made ahead, a field without a label took a hydration key for a line the server never
   // sent, and the browser looked for it
   const labelLine = () => (
@@ -334,6 +403,7 @@ const FieldFrame = (frame: {
   );
   const part = frame.setting ? "Setting" : "Field";
   const setting = frame.setting ? "" : undefined;
+  const place = () => frame.setting?.place(refusals().length > 0);
   // the deed stands beside the name, never in it: a button inside a <label> would be pressed with it. It comes before
   // the control, as it stands, so Tab reaches the name's deed and then the value (the grid places both)
   const deed = (
@@ -352,7 +422,9 @@ const FieldFrame = (frame: {
     <div
       class="k2-field"
       data-k2-part={part}
+      ref={(element) => frame.setting?.ref(element)}
       data-setting={setting}
+      data-place={place()}
       data-compact={frame.setting && props.compact ? "" : undefined}
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
@@ -375,7 +447,9 @@ const FieldFrame = (frame: {
     <div
       class="k2-field"
       data-k2-part={part}
+      ref={(element) => frame.setting?.ref(element)}
       data-setting={setting}
+      data-place={place()}
       data-compact={frame.setting && props.compact ? "" : undefined}
       data-action={hasLabel() && props.action ? "" : undefined}
       data-unlabelled={hasLabel() ? undefined : ""}
@@ -651,6 +725,8 @@ export const Input = (incoming: InputProps) => {
     control.focus({ preventScroll: true });
   });
   const invalid = () => field?.invalid || props.invalid;
+  // the unit of a setting's number ("Stay signed in h") is read with its name
+  const unit = field?.setting?.(props.type, end);
   const shared = () => ({
     id: field?.control ?? props.id,
     name: props.name ?? field?.name,
@@ -662,6 +738,7 @@ export const Input = (incoming: InputProps) => {
     placeholder: props.placeholder ?? (props.variant === "subtle" ? "" : undefined),
     value: props.value ?? "",
     "aria-label": field?.label ? undefined : props.label,
+    "aria-labelledby": unit?.() ? `${field?.label} ${unit()}` : undefined,
     "aria-invalid": invalid() ? ("true" as const) : undefined,
     "aria-describedby": [field?.described, props.describedBy].filter(Boolean).join(" ") || undefined,
     required: field?.required || undefined,
@@ -778,7 +855,13 @@ export const Input = (incoming: InputProps) => {
         </textarea>
       </Show>
       <Show when={end() !== undefined || reveal()}>
-        <span class="k2-input-end" data-unit={props.variant === "subtle" && typeof end() === "string" ? "" : undefined}>
+        <span
+          class="k2-input-end"
+          id={unit?.()}
+          // heard once, with the name
+          aria-hidden={unit?.() ? "true" : undefined}
+          data-unit={props.variant === "subtle" && typeof end() === "string" ? "" : undefined}
+        >
           {/* in the server's markup already, so the field keeps its width when the page comes alive */}
           <Show when={reveal()}>
             <Button
