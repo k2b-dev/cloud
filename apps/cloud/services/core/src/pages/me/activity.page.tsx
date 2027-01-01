@@ -1,16 +1,20 @@
 import type { NotificationDeliveryStatus } from "@k2b/cloud/contracts";
 import { ApprovalListQuerySchema } from "@k2b/cloud/contracts/approvals";
-import { type AuthContext, getDateConfig, getLocale, loadPendingApprovals } from "@k2b/cloud/server";
-import { audit, notifications } from "@k2b/cloud/services";
+import { type AuthContext, auth, getDateConfig, getLocale, loadPendingApprovals } from "@k2b/cloud/server";
+import { audit, logger, notifications } from "@k2b/cloud/services";
+import { countPending } from "@k2b/cloud/services/approvals";
 import { getLocalizedRuntimeContext, Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
+import { HTTPException } from "hono/http-exception";
 import { ssr } from "../../config";
 import ActivityScreen, { type ActivityScreenProps } from "./ActivityScreen.island";
 import { accountUserView } from "./account-view";
 import { accountEvent } from "./activity-labels";
-import { activityDaysOf, activityKindOf, activityQuery, activityStateFor, deliveryStatusOf } from "./activity-query";
+import { activityDaysOf, activityKindOf, activityOutcomeOf, activityQuery, activityStateFor, deliveryStatusOf } from "./activity-query";
 import { accountMessages } from "./messages";
 import { notificationChannelMeta, notificationErrorText, notificationStatusMeta } from "./notification-ui";
+
+const log = logger("account-activity");
 
 const parsePositiveInt = (value: string | undefined, fallback: number): number => {
   const parsed = Number(value);
@@ -21,9 +25,12 @@ const parsePositiveInt = (value: string | undefined, fallback: number): number =
 const deliveryTone = (status: NotificationDeliveryStatus): "ok" | "warn" | "bad" | undefined =>
   status === "delivered" ? "ok" : status === "failed" ? "bad" : status === "suppressed" ? undefined : "warn";
 
+/** How many entries a page of the history and of the notifications holds. */
+const PER_PAGE = 25;
+
 /**
- * `/me/activity`: the account's open approvals (the default), the deliveries of its notifications, or its sign-in
- * activity, as the address names them. Only the named kind is read.
+ * `/me/activity`: the history of the account, the deliveries of its notifications, or its open approvals (the default),
+ * as the address names them. Only the entries of the named tab are read, and how many approvals wait.
  */
 export default ssr<AuthContext>(async (c) => {
   const user = c.get("user");
@@ -34,18 +41,26 @@ export default ssr<AuthContext>(async (c) => {
   // An unknown or malformed app filter shows every app instead of an error page.
   const app = ApprovalListQuerySchema.shape.app.safeParse(c.req.query("app")).data;
   const page = parsePositiveInt(c.req.query("page"), 1);
+  const all = c.req.query("list") === "all";
   const dateConfig = getDateConfig(c);
   const now = new Date();
-  const day = dates.formatDateKey(now, dateConfig);
+  const today = dates.formatDateKey(now, dateConfig);
   const yesterday = dates.formatDateKey(dates.addDays(now, -1, dateConfig), dateConfig);
   const stamp = (instant: string) => {
-    const date = dates.formatDateKey(instant, dateConfig);
+    const dayKey = dates.formatDateKey(instant, dateConfig);
     return {
-      day: date === day ? t.todayLabel : date === yesterday ? t.yesterdayLabel : dates.formatDate(instant, dateConfig),
+      dayKey,
+      day: dayKey === today ? t.todayLabel : dayKey === yesterday ? t.yesterdayLabel : dates.formatDate(instant, dateConfig),
       time: dates.formatTime(instant, dateConfig),
     };
   };
   const appsById = () => new Map(getLocalizedRuntimeContext(c).apps.map((entry) => [entry.id, entry]));
+  /** The page of the address, or the last one when the list has become shorter than the address. */
+  const readPage = async <T extends { total: number }>(read: (page: number) => Promise<T>) => {
+    const found = await read(page);
+    const pages = Math.max(1, Math.ceil(found.total / PER_PAGE));
+    return page > pages ? { ...(await read(pages)), page: pages, pages } : { ...found, page, pages };
+  };
 
   const loadContent = async (): Promise<ActivityScreenProps["content"]> => {
     if (kind === "open") {
@@ -54,7 +69,7 @@ export default ssr<AuthContext>(async (c) => {
         kind,
         app,
         approvals,
-        all: c.req.query("list") === "all",
+        all,
         rows: approvals.items.map((item) => ({
           id: item.id,
           at: item.createdAt,
@@ -70,23 +85,16 @@ export default ssr<AuthContext>(async (c) => {
       };
     }
     if (kind === "deliveries") {
-      const status = deliveryStatusOf(state);
-      // The failures of every page, not only this one's. With a state filter the lead speaks only of that range: filtered
-      // to "failed" it counts them (the page's total), filtered to any other state it says nothing, as none of those
-      // entries failed; only without a filter does a second count read all failures.
-      const [history, failed] = await Promise.all([
-        notifications.user.history.list({ userId: user.id, page, perPage: 25, status, locale }),
-        status === undefined
-          ? notifications.user.history.list({ userId: user.id, page: 1, perPage: 1, status: "failed", locale }).then((list) => list.total)
-          : Promise.resolve(undefined),
-      ]);
+      const history = await readPage((page) =>
+        notifications.user.history.list({ userId: user.id, page, perPage: PER_PAGE, status: deliveryStatusOf(state), locale }),
+      );
       const apps = appsById();
       return {
         kind,
-        problems: { failed: failed ?? (status === "failed" ? history.total : 0), denied: 0 },
+        problems: { failed: history.failed, denied: 0 },
         total: history.total,
         page: history.page,
-        pages: history.totalPages,
+        pages: history.pages,
         rows: history.items.map((item) => ({
           id: item.id,
           at: item.createdAt,
@@ -107,17 +115,20 @@ export default ssr<AuthContext>(async (c) => {
         })),
       };
     }
-    const activity = await audit.listSelfServiceActivity({
-      userId: user.id,
-      days: activityDaysOf(state),
-      pagination: { page, perPage: 25 },
-    });
+    const activity = await readPage((page) =>
+      audit.listSelfServiceActivity({
+        userId: user.id,
+        days: activityDaysOf(state),
+        outcome: activityOutcomeOf(state),
+        pagination: { page, perPage: PER_PAGE },
+      }),
+    );
     return {
       kind,
       problems: activity.outcomes,
       total: activity.total,
-      page,
-      pages: Math.max(1, Math.ceil(activity.total / 25)),
+      page: activity.page,
+      pages: activity.pages,
       rows: activity.items.map((entry) => ({
         ...accountEvent(entry, t),
         ...stamp(entry.createdAt),
@@ -125,7 +136,26 @@ export default ssr<AuthContext>(async (c) => {
       })),
     };
   };
-  const content = await loadContent();
+  /** How many approvals wait, for the tab of the approvals; a hint, so the page shows the rest without it. */
+  const countWaiting = async (): Promise<number | undefined> => {
+    try {
+      const authority = auth.getAuthority(c);
+      return (await countPending({ approverUserId: user.id, roleContext: { kind: "request", authority } })).total;
+    } catch (error) {
+      log.warn("Open approvals could not be counted", { error });
+      return undefined;
+    }
+  };
+  // A list that cannot be read keeps the page: its tabs and filters stay, and the list says so with a way to try again.
+  const [content, counted] = await Promise.all([
+    loadContent().catch((error: unknown): ActivityScreenProps["content"] => {
+      if (error instanceof HTTPException) throw error;
+      log.error("Account activity could not be read", { kind, error });
+      return { kind, failed: true, rows: [], page, app, all };
+    }),
+    kind === "open" ? undefined : countWaiting(),
+  ]);
+  const waiting = content.kind === "open" && !content.failed ? content.approvals.count + content.approvals.elsewhere : counted;
 
   return () => (
     <Layout c={c} fullWidth ui="v2" title={[{ title: t.start, href: "/" }, { title: t.account, href: "/me" }, { title: t.activity }]}>
@@ -133,6 +163,7 @@ export default ssr<AuthContext>(async (c) => {
         user={accountUserView(user, t)}
         state={activityStateFor(t, kind, new URL(c.req.url).searchParams)}
         content={content}
+        waiting={waiting}
         entry={c.req.query("entry") || undefined}
         find={c.req.query("find") ?? ""}
       />

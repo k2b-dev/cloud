@@ -45,8 +45,8 @@ sidebar to find a setting by name or by topic.
 - **Notifications** (`/me/notifications`) lets you search by topic, filter
   by app, choose channels and set quiet hours in your time zone.
 - **Activity** (`/me/activity`) opens on pending approvals. Choose **History**
-  to review sign-ins and account changes or notification deliveries.
-  Search covers the current page. Select a row to see details.
+  to review sign-ins and account changes, or **Notifications** to review
+  deliveries. Search covers the current page. Select a row to see details.
 - **API keys** (`/me/security?view=keys`) lets you create and revoke personal
   keys. The creation dialog defaults to 15 minutes. You can choose a
   different lifetime before creating the key. Copy the key when it appears.
