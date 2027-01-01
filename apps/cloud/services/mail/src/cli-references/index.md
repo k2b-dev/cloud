@@ -341,9 +341,10 @@ cld service-accounts replace-key mail.mailbox <mailbox-id> <account-id> --out ./
 cld service-accounts rm mail.mailbox <mailbox-id> <account-id> --yes
 ```
 
-They need `admin` on the whole mailbox and a sign-in with the scope `admin`. The
-levels are `read`, `write` and `admin`. `ls` also lists the account of the
-mailbox's Code, which cannot be changed there.
+They are for people with `admin` on the whole mailbox and need a sign-in with the
+scope `admin`. A service account gets `403`, also with `admin`. The levels are
+`read`, `write` and `admin`. `ls` also lists the account of the mailbox's Code, which
+cannot be changed there.
 
 The exception is a person's own API key without scopes. It can run `ls`, change a
 name or a level with `set`, and create an account without a key with `add --no-key`.

@@ -103,7 +103,7 @@ suiteFor(
   };
   const refusal = async (response: Response) => `${response.status} ${((await response.json()) as { code?: string }).code}`;
 
-  test("each account has its own level in this mailbox, and only somebody who manages the whole mailbox sees them", async () => {
+  test("each account has its own level in this mailbox, and only a person who manages the whole mailbox sees them", async () => {
     const { mailbox, anna } = await managed(["mine", "theirs"]);
     const { mailbox: other } = await managed();
     await give(other, "user_id", anna.id, "admin");
