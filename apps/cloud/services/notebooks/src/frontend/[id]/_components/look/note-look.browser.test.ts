@@ -225,7 +225,8 @@ test("the sign picker works by keyboard: search, arrows, Enter; Escape closes an
     await page.keyboard.type("lager");
     await page.keyboard.press("Enter");
     await dialog.waitFor({ state: "detached" });
-    await page.locator(".nb-pageicon .ti-building-warehouse").waitFor();
+    // without the icon font of a page the sign has no width
+    await page.locator(".nb-pageicon .ti-building-warehouse").waitFor({ state: "attached" });
   } finally {
     await close();
   }

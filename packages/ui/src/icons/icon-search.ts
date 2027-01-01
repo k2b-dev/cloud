@@ -6,7 +6,11 @@ const plain = (text: string) =>
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .replace(/ß/g, "ss");
-const UMLAUTS: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue" };
+const UMLAUTS = new Map([
+  ["ä", "ae"],
+  ["ö", "oe"],
+  ["ü", "ue"],
+]);
 
 /** The words of a text, each in the two ways a person may write it: "Schlüssel" is "schlussel" and "schluessel". */
 const spellings = (text: string): string[][] =>
@@ -15,7 +19,7 @@ const spellings = (text: string): string[][] =>
     .toLowerCase()
     .split(/[^\p{L}\p{M}\p{N}$€%]+/u)
     .filter(Boolean)
-    .map((word) => [...new Set([plain(word), plain(word.replace(/[äöü]/g, (letter) => UMLAUTS[letter]!))])]);
+    .map((word) => [...new Set([plain(word), plain(word.replace(/[äöü]/g, (letter) => UMLAUTS.get(letter)!))])]);
 
 const indexed = new WeakMap<Searched, { label: string[][]; words: string[][] }>();
 const indexOf = (option: Searched) => {

@@ -206,7 +206,10 @@ export default function NoteLookPickers(props: LookPickersProps) {
           />
         </Show>
         <Show when={tab() === "signs"}>
-          <SignPicker current={sign()} recent={signs.read()} onPick={(name) => pickSymbol(signIcon(name))} />
+          {/* the search has the focus, as in the emoji picker beside it */}
+          <div class="nb-signs" ref={(element) => queueMicrotask(() => element.querySelector("input")?.focus({ preventScroll: true }))}>
+            <SignPicker current={sign()} recent={signs.read()} onPick={(name) => pickSymbol(signIcon(name))} />
+          </div>
         </Show>
         <Show when={tab() === "colors"}>
           <ChoiceGrid class="nb-swatches" columns={4} label={t().colors}>
