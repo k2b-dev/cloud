@@ -264,8 +264,9 @@ its log. Choose the same job from green runs of the same day that tested the sam
 packages. If the parts were cut in a new way since then, name such a run too.
 
 The script marks each point as `met`, `not met` or `no answer`, with its numbers.
-Only when every point is met may the job start again. It starts nothing itself
-and writes nothing on GitHub.
+Only when every point is met and each `Note` is answered may the job start again.
+The last line says how many notes are open. The script starts nothing itself and
+writes nothing on GitHub.
 
 The script is strict where the logs leave a doubt:
 
@@ -293,16 +294,16 @@ except a release entry and `scripts/test-weights.json`. For a red or stopped
 test of a suite that belongs to no package, there is no answer, and the time of
 such a suite does not count.
 
-Some packages also read the source of others without declaring it. The script
-prints a `Note` when the change is in such a package or in anything that package
-depends on or reads, over any number of steps. The note names the way to the
-changed package. The point stays met, because the log does not show which test
-uses the other package.
+A test can also use a package that its own package does not declare. The log does
+not show which test does that. So the point stays met, and the script prints a
+`Note` for each such package that the change touches. Each note asks whether the
+red or stopped test, or a slow test in the lost time, uses the changed package at
+all, also through another package or through a helper in `scripts/`. The way that
+the note names is only an example.
 
-Whoever starts the job again answers each note in the comment in #6685: does the
-red or stopped test, or a slow test in the lost time, use the changed package this
-way? If it does, the change can reach this test after all, and the job does not
-start again. Without that answer it does not start again either.
+The job does not start again before each one is answered in the comment in #6685.
+If a test uses the changed package, the change can reach it after all, and the job
+does not start again at all.
 
 #### Start it once
 

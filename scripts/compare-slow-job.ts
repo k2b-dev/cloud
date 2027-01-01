@@ -7,9 +7,9 @@
  * comment in #6685. A person decides: nothing is started and nothing is written on GitHub.
  *
  * A point that the logs do not show is not met. A test that found a real fault must never come out as met, so every
- * doubt ends as "not met" or "no answer". There is one exception: a changed package that a suite reaches only because some
- * package reads another one without declaring it. The log does not show which test does that, so the point stays "met" with
- * a `Note`, and a person has to look.
+ * doubt ends as "not met" or "no answer". There is one exception: a changed package that the package of a suite does not
+ * declare. A test can use it all the same, and the log does not show which one does. So the point stays "met" with a
+ * `Note`, and the job does not start before a person has answered it.
  */
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -389,26 +389,29 @@ export const reachedBy = (suite: string, changed: readonly string[], graph: Grap
 };
 
 /**
- * For the person who decides: the changed packages that the packages of these suites use, but not through declared
- * dependencies alone, each with the way to it. This decides nothing. Mostly a single test reads the other package, and the
- * log does not show which.
+ * A question for the person who decides, for each changed package that the packages of these suites do not declare. This
+ * decides nothing: mostly a single test uses the other package, and the log does not show which. The way in the graph is
+ * only an example. There are mostly others, and the graph does not know the helpers outside the packages.
  */
-export const alsoRead = (suites: readonly string[], changed: readonly string[], graph: Graph): string[] => {
+export const openNotes = (suites: readonly string[], changed: readonly string[], graph: Graph, test: string): string[] => {
   const touched = new Set(changed.flatMap((file) => folderOf(file, graph) ?? []));
   return [...new Set(suites.flatMap((suite) => packageOf(suite, graph) ?? []))].flatMap((own) => {
     const ways = waysFrom(own, graph);
     return [...touched].toSorted().flatMap((dir) => {
-      if (ways.get(dir)?.declared !== false) return [];
+      if (ways.get(dir)?.declared) return [];
       const steps: string[] = [];
       for (let to = dir, way = ways.get(to); way?.from; to = way.from, way = ways.get(to))
         steps.unshift(way.by === "dependsOn" ? `${way.from} depends on ${to}` : `${way.from} reads ${to} without declaring it`);
-      return [`${dir} is changed, and ${steps.join(", ")}`];
+      return [
+        `${dir} is changed, and tests of ${own} can use it${steps.length > 0 ? `, for example because ${steps.join(", and ")}` : ""}. Look whether ${test} imports, reads or starts anything of ${dir}, no matter how: directly, through any other package, or through a helper in scripts/.`,
+      ];
     });
   });
 };
 
 export type Verdict = "met" | "not met" | "no answer";
-export type Point = { verdict: Verdict; title: string; details: string[] };
+/** `notes` are questions that the logs cannot answer. Each needs an answer before the job starts again. */
+export type Point = { verdict: Verdict; title: string; details: string[]; notes?: string[] };
 export type Report = { verdict: Verdict; facts: string[]; points: Point[] };
 
 export type Comparison = {
@@ -645,12 +648,10 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
         const how = reach(suite);
         return how ? [`${suite}: ${how}.`] : [];
       });
-      const notes = alsoRead(undecided, change.files, change.graph).map(
-        (note) => `Note: ${note}. Look whether the red or stopped test uses it this way.`,
-      );
+      const notes = openNotes(undecided, change.files, change.graph, "the red or stopped test");
       // Without a package it is not known what the test uses.
       const known = undecided.some((suite) => packageOf(suite, change.graph) !== undefined && reach(suite) !== undefined);
-      points.push({ verdict: known ? "not met" : found.length > 0 ? "no answer" : "met", title, details: [...found, ...notes] });
+      points.push({ verdict: known ? "not met" : found.length > 0 ? "no answer" : "met", title, details: found, notes });
     }
   }
 
@@ -768,29 +769,33 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
   }
   details.push(...reachable.slice(0, 3));
   if (reachable.length > 3) details.push(`${reachable.length - 3} more suites are not counted, because the change can reach them too.`);
-  if (typeof change !== "string")
-    details.push(
-      ...alsoRead(counted, change.files, change.graph).map(
-        (note) => `Note: ${note}. Look whether a test that uses it this way took the time.`,
-      ),
-    );
+  const notes = typeof change === "string" ? [] : openNotes(counted, change.files, change.graph, "a slow test in the lost time");
   const together = usualJob + lost / 60;
   details.push(
     `With the lost ${(lost / 60).toFixed(1)} min the usual job takes ${together.toFixed(1)} min, ${together > red.limitMinutes ? "more" : "not more"} than ${red.limitMinutes} min.`,
   );
-  points.push({ verdict: together > red.limitMinutes ? "met" : "not met", title, details });
+  points.push({ verdict: together > red.limitMinutes ? "met" : "not met", title, details, notes });
   return report();
 };
+
+/** The last line for a job whose points are all met. The notes stay open until a person answers them in the comment. */
+const allMet = (notes: number) =>
+  notes === 0
+    ? "**Every point is met.** The proof belongs into #6685 before the job starts again, once for this commit."
+    : `**Every point is met, but ${notes === 1 ? "1 note is" : `${notes} notes are`} open.** The job does not start again before each one is answered in the comment in #6685, beside the proof. If a test uses the changed package, the job does not start again at all. Otherwise it starts once for this commit.`;
 
 /** Markdown for the comment in #6685. */
 export const formatReport = ({ verdict, facts, points }: Report): string =>
   [
     ...facts.map((fact) => `- ${fact}`),
     "",
-    ...points.flatMap(({ verdict: own, title, details }) => [`- **${own}:** ${title}`, ...details.map((detail) => `  - ${detail}`)]),
+    ...points.flatMap(({ verdict: own, title, details, notes = [] }) => [
+      `- **${own}:** ${title}`,
+      ...[...details, ...notes.map((note) => `Note: ${note}`)].map((detail) => `  - ${detail}`),
+    ]),
     "",
     verdict === "met"
-      ? "**Every point is met.** The proof belongs into #6685 before the job starts again, once for this commit."
+      ? allMet(points.flatMap(({ notes = [] }) => notes).length)
       : verdict === "not met"
         ? `**Not met:** ${points.filter((point) => point.verdict === "not met").length} of ${points.length} points. The job does not start again.`
         : "**No answer.** Without an answer the job does not start again.",
@@ -839,7 +844,11 @@ A log is a file, or the number of a job, which is then read once from GitHub wit
 parts than the red job shows only that the parts were cut in a new way that day, and only if both ran all tests.
 
 It prints each point of "When a job may be started again" in contributing/testing-ci.md. It starts nothing and writes
-nothing on GitHub. Exit code 0: every point is met. 1: a point is not met. 2: no answer.`;
+nothing on GitHub. Exit code 0: every point is met. 1: a point is not met. 2: no answer.
+
+Each "Note" asks whether a test uses a changed package at all, also through another package or through a helper in
+scripts/. The logs do not show it, and exit code 0 does not answer it. The job does not start again before each one is
+answered in the comment in #6685.`;
 
 const readLog = async (source: string): Promise<{ label: string; log: JobLog }> => ({
   label: basename(source),

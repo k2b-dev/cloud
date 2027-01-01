@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { alsoRead, type Comparison, compare, formatReport, type Graph, parseJobLog, reachedBy, type Verdict } from "./compare-slow-job";
+import { type Comparison, compare, formatReport, type Graph, openNotes, parseJobLog, reachedBy, type Verdict } from "./compare-slow-job";
 import { stoppedNotice, type TestWeights } from "./run-tests";
 import { parseCutSuites } from "./test-weights";
 
@@ -326,22 +326,31 @@ describe("the change", () => {
   });
 
   const reads = "packages/a reads packages/d without declaring it";
+  /** The way is only an example, so the question is about every way. */
+  const note = (dir: string, way: string, who = "the red or stopped test") =>
+    `${dir} is changed, and tests of packages/a can use it${way}. Look whether ${who} imports, reads or starts anything of ${dir}, no matter how: directly, through any other package, or through a helper in scripts/.`;
+  const loose: Graph = new Map([...graph, ["packages/g", pack("@x/g")]]);
   const noted: [string, string, string][] = [
-    ["a package that is only read", "packages/d", reads],
+    ["a package that is only read", "packages/d", `, for example because ${reads}`],
     // As in the repository: tests of packages/ssr load packages/ui without declaring it, and that uses packages/stdlib.
-    ["a dependency of a package that is only read", "packages/e", `${reads}, packages/d depends on packages/e`],
+    ["a dependency of a package that is only read", "packages/e", `, for example because ${reads}, and packages/d depends on packages/e`],
     [
       "a package that only a dependency reads",
       "packages/f",
-      "packages/a depends on packages/b, packages/b reads packages/f without declaring it",
+      ", for example because packages/a depends on packages/b, and packages/b reads packages/f without declaring it",
     ],
+    // As in the repository: a helper in scripts/fixtures starts a program of apps/cloud/services/runner, and the graph does not know it.
+    ["a package to which the graph knows no way", "packages/g", ""],
   ];
-  test.each(noted)("%s decides nothing, and the person is told the way to it", (_, dir, way) => {
-    const note = `${dir} is changed, and ${way}`;
-    expect(alsoRead(["@x/a one", "@x/a two"], [`${dir}/x.ts`, `${dir}/y.ts`], graph)).toEqual([note]);
-    const reach = point(judge(slow(), [green()], { change: { files: [`${dir}/x.ts`], graph } }), "The change touches neither");
+  test.each(noted)("%s decides nothing, and the person is asked about every way to it", (_, dir, way) => {
+    const question = note(dir, way);
+    const files = [`${dir}/x.ts`, `${dir}/y.ts`];
+    expect(openNotes(["@x/a one", "@x/a two"], files, loose, "the red or stopped test")).toEqual([question]);
+    const report = judge(slow(), [green()], { change: { files, graph: loose } });
+    const reach = point(report, "The change touches neither");
     expect(reach.verdict).toBe("met");
-    expect(reach.details).toEqual([`Note: ${note}. Look whether the red or stopped test uses it this way.`]);
+    expect(reach.notes).toEqual([question]);
+    expect(formatReport(report)).toContain(`\n  - Note: ${question}\n`);
   });
 
   test("packages that use each other in a circle end the way, and what is declared gives no note", () => {
@@ -351,16 +360,31 @@ describe("the change", () => {
       ["packages/d", pack("@x/d", ["packages/e"], ["packages/a", "packages/b"])],
       ["packages/e", pack("@x/e", ["packages/d"], ["packages/g"])],
       ["packages/g", pack("@x/g", [], ["packages/d"])],
-      ["packages/h", pack("@x/h", ["packages/a"])],
     ]);
     const all = [...circle.keys()].map((dir) => `${dir}/x.ts`);
-    const toE = `${reads}, packages/d depends on packages/e`;
-    expect(alsoRead(["@x/a one"], all, circle)).toEqual([
-      `packages/d is changed, and ${reads}`,
-      `packages/e is changed, and ${toE}`,
-      `packages/g is changed, and ${toE}, packages/e reads packages/g without declaring it`,
+    const toD = `, for example because ${reads}`;
+    const toE = `${toD}, and packages/d depends on packages/e`;
+    expect(openNotes(["@x/a one"], all, circle, "the red or stopped test")).toEqual([
+      note("packages/d", toD),
+      note("packages/e", toE),
+      note("packages/g", `${toE}, and packages/e reads packages/g without declaring it`),
     ]);
-    expect(reachedBy("@x/a one", ["packages/h/x.ts", "packages/b/x.ts"], circle)).toContain("packages/b is a dependency of its package");
+    expect(reachedBy("@x/a one", ["packages/g/x.ts", "packages/b/x.ts"], circle)).toContain("packages/b is a dependency of its package");
+  });
+
+  const lastLine = (files: string[]) =>
+    formatReport(judge(slow(), [green()], { change: { files, graph } }))
+      .split("\n")
+      .at(-1);
+  test("the last line says that the job does not start before every note is answered", () => {
+    const condition = "The job does not start again before each one is answered in the comment in #6685, beside the proof.";
+    expect(lastLine(["packages/d/x.ts"])).toStartWith(`**Every point is met, but 1 note is open.** ${condition}`);
+    expect(lastLine(["packages/d/x.ts", "packages/e/x.ts"])).toStartWith(`**Every point is met, but 2 notes are open.** ${condition}`);
+  });
+
+  test("the last line names no note when none is open", () => {
+    expect(lastLine([".changeset/quiet-cat.md"])).toStartWith("**Every point is met.** The proof belongs into #6685 before");
+    expect(lastLine(["packages/b/x.ts", "packages/d/x.ts"])).toStartWith("**Not met:** 1 of ");
   });
 
   test("a suite of the workspace root can read every file", () => {
@@ -511,9 +535,11 @@ describe("a job that reached its limit", () => {
   test("a suite that only reads a changed package counts, with a note", () => {
     const report = judge(cutJob(30), greens, { change: { files: ["packages/d/src/x.ts"], graph } });
     expect(report.verdict).toBe("met");
-    expect(point(report, lostTitle).details.at(-2)).toBe(
-      "Note: packages/d is changed, and packages/a reads packages/d without declaring it. Look whether a test that uses it this way took the time.",
-    );
+    expect(point(report, lostTitle).notes).toEqual([
+      "packages/d is changed, and tests of packages/a can use it, for example because packages/a reads packages/d without declaring it. Look whether a slow test in the lost time imports, reads or starts anything of packages/d, no matter how: directly, through any other package, or through a helper in scripts/.",
+    ]);
+    // The same package is asked about for the stopped test and for the lost time.
+    expect(formatReport(report).split("\n").at(-1)).toStartWith("**Every point is met, but 2 notes are open.**");
   });
 
   test("too little lost time is not met", () => {
