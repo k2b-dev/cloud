@@ -768,6 +768,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     fields: () => Object.entries(composerAttachments()).filter(([key]) => key !== "__new__"),
     replace: setComposerAttachmentsFor,
     refused: (key, reason) => key === composerSessionKey() && chat.setError(reason),
+    refusalOver: (_key, reason) => chat.error() === reason && chat.setError(null),
     text: t,
   });
 

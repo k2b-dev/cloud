@@ -580,6 +580,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     fields: () => draft.fields().flatMap(([key, { attachments }]) => (key === NEW_DRAFT ? [] : [[key, attachments] as const])),
     replace: (key, attachments) => draft.edit(key, { attachments }, true),
     refused: (key, text) => setNoticeOf({ key, text }),
+    refusalOver: (key, text) => setNoticeOf((now) => (now?.key === key && now.text === text ? null : now)),
     text: t,
   });
   /** The files of a message by their uploads, finished or not. */

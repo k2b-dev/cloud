@@ -27,15 +27,23 @@ export const createFieldUploads = (input: {
   replace: (conversationId: string, attachments: AiComposerAttachment[]) => void;
   /** The server took a file not, such as over a limit, and says why. */
   refused: (conversationId: string, reason: string) => void;
+  /** The file of this refusal uploads again or left the field, so the reason is no news any more. */
+  refusalOver: (conversationId: string, reason: string) => void;
   text: () => { uploadAgain: string; waitingForNetwork: string };
 }) => {
   const [states, setStates] = createSignal<Record<string, State>>({});
   /** The local picture of an uploaded image, so that it does not load again. */
   const previews = new Map<string, string | undefined>();
+  const refusals = new Map<string, [conversationId: string, reason: string]>();
+  const endRefusal = (id: string) => {
+    const refusal = refusals.get(id);
+    if (refusals.delete(id) && refusal && ![...refusals.values()].some((other) => other[1] === refusal[1])) input.refusalOver(...refusal);
+  };
   const setState = (id: string, state: State | null) =>
     setStates(({ [id]: _, ...others }) => (state ? { ...others, [id]: state } : others));
 
   const start = (conversationId: string, record: Extract<AiComposerAttachment, { file: File }>) => {
+    endRefusal(record.id);
     if (!navigator.onLine) return setState(record.id, { state: "waiting" });
     setState(record.id, { state: "uploading", progress: 0 });
     void input.chat
@@ -53,11 +61,15 @@ export const createFieldUploads = (input: {
         },
         (error: unknown) => {
           setState(record.id, { state: navigator.onLine ? "failed" : "waiting" });
-          if (error instanceof Error && error.message) input.refused(conversationId, error.message);
+          if (!(error instanceof Error && error.message)) return;
+          refusals.set(record.id, [conversationId, error.message]);
+          input.refused(conversationId, error.message);
         },
       );
   };
   createEffect(() => {
+    const shown = new Set([...input.fields()].flatMap(([, attachments]) => attachments.map(({ id }) => id)));
+    for (const id of refusals.keys()) if (!shown.has(id)) untrack(() => endRefusal(id));
     for (const [conversationId, attachments] of input.fields())
       for (const record of attachments) if ("file" in record && !untrack(states)[record.id]) untrack(() => start(conversationId, record));
   });

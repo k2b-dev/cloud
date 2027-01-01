@@ -82,6 +82,7 @@ describe("A file that a person attaches", () => {
 
         server.held.refused = undefined;
         await again.click();
+        await page.getByText("Der Speicher dieses Chats ist voll.").waitFor({ state: "detached" });
         server.release();
         await until(() => namesIn(draft.content).length === 3);
         expect(namesIn(draft.content)).toEqual(["Angebot.txt", "Rechnung.txt", "Etikett.png"]);
