@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, expect } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { Lexer } from "marked";
 import { testFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "../migrate";
 import { repairNoteDataProperties } from "./note-properties";
@@ -56,4 +57,23 @@ postgresTest("migrates and repairs the JSONB projection without overwriting a co
     SELECT content_md, data_properties FROM notebooks.notes WHERE id = ${noteId}::uuid
   `;
   expect(scheduledRepair).toMatchObject({ content_md: newer, data_properties: { meta: { status: "published" } } });
+});
+
+postgresTest("empties the properties of a text that cannot be read, keeps the text, and computes them from it again", async () => {
+  const [before] = await sql`SELECT * FROM notebooks.notes WHERE id = ${noteId}::uuid`;
+  const contentMd = before?.content_md as string;
+  const reader = spyOn(Lexer.prototype, "blockTokens").mockImplementation(() => {
+    throw new Error("Not readable");
+  });
+  try {
+    expect(await repairNoteDataProperties({ noteId, contentMd })).toBe(true);
+  } finally {
+    reader.mockRestore();
+  }
+  const [emptied] = await sql`SELECT * FROM notebooks.notes WHERE id = ${noteId}::uuid`;
+  expect(emptied).toEqual({ ...before, data_properties: {} });
+
+  expect(await reindexNotebook({ notebookId })).toEqual({ notes: 1, failed: 0 });
+  const [computed] = await sql`SELECT * FROM notebooks.notes WHERE id = ${noteId}::uuid`;
+  expect(computed).toEqual(before);
 });

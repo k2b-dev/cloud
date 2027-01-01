@@ -2,7 +2,7 @@ import { Link, swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { AssistantMap, preloadAssistantMap } from "#chat-map";
-import { requestSearchNavigation } from "../../browser/search-bridge";
+import { requestSearchNavigation } from "../../browser/search-navigation";
 import { type AiMap, AiMapSchema, AiMapToolResultSchema } from "../map-contracts";
 import type { AiTurnBlock } from "../protocol";
 import { mapMessages } from "./map-messages";

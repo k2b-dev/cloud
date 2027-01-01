@@ -58,7 +58,7 @@ describe("the list of settings", () => {
       gruppen: "Gruppen",
       token: "API-Schlüssel",
       verlauf: "Verlauf",
-      freigaben: "Offene Freigaben",
+      freigaben: "Freigaben",
       stören: "Nicht stören",
       storen: "Nicht stören",
       zeitzone: "Zeitzone",
@@ -98,8 +98,10 @@ describe("the list of settings", () => {
     pause: "Do not disturb|Nicht stören|pause|mute|dnd|pausieren|stumm",
     "quiet-hours": "Quiet hours|Ruhezeit|quiet|weekend|schedule|Ruhe|Nachtruhe|Wochenende|Feierabend",
     "time-zone": "Time zone|Zeitzone|timezone|clock|Uhrzeit",
-    approvals: "Open approvals|Offene Freigaben|requests|waiting|freigeben|Anfragen|Genehmigung",
-    history: "History|Verlauf|sign-ins|deliveries|Protokoll|Anmeldungen|Zustellung",
+    approvals: "Approvals|Freigaben|Open approvals|Offene Freigaben|requests|waiting|freigeben|Anfragen|Genehmigung",
+    history: "History|Verlauf|sign-ins|Protokoll|Anmeldungen",
+    // its name, "Notifications", leads to the topics first
+    deliveries: "deliveries|delivered|Zustellung|Zustellungen|zugestellt",
     "api-keys": "API keys|API-Schlüssel|token|developer|cli|mcp|Zugang|Entwickler|Skript",
   };
   test.each(ACCOUNT_SETTINGS.map((setting) => setting.id))("a word that clearly means %s puts it first", (id) => {
@@ -125,7 +127,7 @@ describe("the list of settings", () => {
     for (const [page, words] of Object.entries(before))
       for (const word of words.split(" ")) {
         const found = await searchAccountSettings(browser({ provider: "ipa" }), { query: word, tags: ["profile"], limit: 31 });
-        const places = found.map((item) => item.links[0]!.href.replace(/#.*/, "").replace(/\?kind=sign-ins$/, ""));
+        const places = found.map((item) => item.links[0]!.href.replace(/#.*/, "").replace(/\?kind=[a-z-]+$/, ""));
         expect(places, `${word} → ${page}`).toContain(page);
       }
   });
