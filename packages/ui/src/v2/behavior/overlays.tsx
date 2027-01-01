@@ -85,8 +85,7 @@ export const STEP_MOVE = "k2-step";
  * module loads on its own time). So this one only notes the change and observes a part inside the sheet: an
  * observation deeper in the page answers in the next round of the same frame, after every observer of the sheet itself
  * (the ResizeObserver specification's depth rule), and that round ends the spring. The sheet's first height is no change:
- * its opening slides as before. So does a sheet that closes: core takes it away as its slide ends, so ending that here cut
- * the slide short and removed the sheet inside an observer's round, which WebKit reports as a resize loop (#7405).
+ * its opening slides as before.
  */
 export const holdSheetBottom = (element: HTMLElement) => {
   let height: number | undefined;
@@ -104,7 +103,7 @@ export const holdSheetBottom = (element: HTMLElement) => {
     const changed = height !== undefined && now !== height;
     height = now;
     const inside = [...element.children].find((part) => part.getClientRects().length > 0);
-    if (changed && inside && !element.hasAttribute("data-closed")) after.observe(inside);
+    if (changed && inside) after.observe(inside);
   });
   sizes.observe(element);
   onCleanup(() => {

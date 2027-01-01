@@ -66,6 +66,12 @@ const glide = (element: HTMLElement, before: number, parts: readonly HTMLElement
     part.style.flex = "none";
   }
   const end = () => {
+    // A sheet that closes meanwhile keeps its height and its place while it slides out. A new height would end that slide
+    // (`holdSheetBottom`) and take the sheet away inside an observer's round, which WebKit reports as a resize loop.
+    if (sheet && now < before && element.hasAttribute("data-closed")) {
+      element.style.transform = away;
+      return;
+    }
     glides.delete(element);
     element.style.height = height;
     element.style.transform = transform;
