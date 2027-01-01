@@ -235,6 +235,25 @@ describe("the account list on v2", () => {
     }
   }, 60_000);
 
+  test("the list reads every row right after Back, while it still goes to the place it was last seen at", async () => {
+    const { context, tab, errors } = await open(wide, "/app/accounts/users");
+    try {
+      await tab.locator('.k2-tab[href*="view=service-accounts"]:visible').press("Enter");
+      await tab.waitForURL((url) => url.searchParams.get("view") === "service-accounts");
+      // slow frames hold open the moment in which the list still returns to its place and undoes the reader's scroll
+      await tab.evaluate(() => {
+        const frame = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (done) => window.setTimeout(() => frame(done), 100);
+      });
+      await tab.goBack();
+      await waitForRows(tab, expectedNames("").length);
+      expect(await names(tab)).toEqual(expectedNames(""));
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("sorting keeps the current rows, header and focus until the new order arrives", async () => {
     const { context, tab, errors } = await open(wide, "/app/accounts/users?status=active");
     const release = Promise.withResolvers<void>();
