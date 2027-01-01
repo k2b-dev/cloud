@@ -76,7 +76,7 @@ for (const { width, touch } of [
           ["Passwort", "anderes-passwort"],
           ["Datum", "15.12.2026"],
           ["Uhrzeit", "10:45"],
-          ["Akzentfarbe", "#2563eb"],
+          ["Ton", "#2563eb"],
           ["Kopie", "anna@firma.example"],
         ] as const) {
           const control = field(page, label).locator(".k2-input").first();

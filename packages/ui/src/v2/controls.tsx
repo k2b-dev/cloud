@@ -2085,15 +2085,25 @@ export const ColorInput = (incoming: ColorInputProps) => {
   };
   const change = (next: ColorFill) => {
     const before = fill();
+    const recoloured = next.color !== before.color;
+    if (sameFill({ ...next, color: "" }, { ...before, color: "" })) {
+      if (recoloured) changeColor(next.color);
+      return;
+    }
+    // both at once, so nobody sees one without the other
     batch(() => {
-      if (next.color !== before.color) changeColor(next.color);
-      if (!sameFill({ ...next, color: "" }, { ...before, color: "" })) props.onGradientChange?.(next.gradient);
+      if (recoloured) changeColor(next.color);
+      props.onGradientChange?.(next.gradient);
     });
-    if (next.color !== before.color) tell("input");
+  };
+  /** A change in the picker. */
+  const changeInPicker = (next: ColorFill) => {
+    const recoloured = next.color !== fill().color;
+    change(next);
+    if (recoloured) tell("input");
   };
   const save = (saved: ColorFill) => {
     props.onCommit?.(saved.color);
-    tell("change");
   };
   /** A press on a swatch of the row, "" for no colour: one colour, also where there was a gradient. */
   const pick = (next: string) => {
@@ -2202,8 +2212,11 @@ export const ColorInput = (incoming: ColorInputProps) => {
           <Dynamic
             component={panel().ColorPanel}
             fill={fill()}
-            onChange={change}
-            onSave={save}
+            onChange={changeInPicker}
+            onSave={(saved: ColorFill) => {
+              save(saved);
+              tell("change");
+            }}
             base={base()}
             opacity={props.opacity}
             gradient={!!props.onGradientChange}
