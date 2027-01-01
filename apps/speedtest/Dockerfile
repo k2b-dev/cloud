@@ -20,3 +20,6 @@ USER bun
 EXPOSE 8080/tcp 8080/udp
 HEALTHCHECK --interval=30s --timeout=3s CMD ["bun", "-e", "fetch('http://127.0.0.1:'+(process.env.SPEEDTEST_PORT||8080)+'/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
 CMD ["bun", "server.js"]
+
+# TEMPORARY: a broken build must turn the job red.
+RUN false
