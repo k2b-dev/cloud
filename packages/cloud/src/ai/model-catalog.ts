@@ -64,9 +64,10 @@ export class AiModelConflict extends ConfigConflict {
   }
 }
 /**
- * Every provider, model and variant takes each of its revisions from `ai.catalog_revision`, so no two of them ever had the
- * same one. One that was deleted and created again under the same ID therefore refuses what was typed for the former one.
- * `modelId` names the model that `current` is or belongs to.
+ * The database takes each revision of a provider, a model and a variant from `ai.catalog_revision`, for a new one and for
+ * every save that names the column `revision`, so no two of them ever had the same one. One that was deleted and created
+ * again under the same ID therefore refuses what was typed for the former one. `modelId` names the model that `current`
+ * is or belongs to.
  */
 export const assertAiRevision = async (
   current: { revision: number; updatedBy: string | null; updatedAt: string },
@@ -117,10 +118,9 @@ const write = async (table: Table, value: Record<string, unknown>, actorId: stri
       throw error;
     }
   } else {
-    // a slot is never deleted, so its own count is enough
-    const revision = table === "model_assignments" ? "revision+1" : "nextval('ai.catalog_revision')";
+    // Only a slot counts by itself, because it is never deleted. For the other tables a trigger replaces the number.
     await db.unsafe(
-      `UPDATE ai.${table} SET ${columns.map((key, index) => `${key}=${values[index]}`).join(",")}, revision=${revision},updated_at=clock_timestamp(),updated_by=$${params.length + 1}::uuid WHERE ${table === "model_assignments" ? "slot" : "id"}=$${params.length + 2}`,
+      `UPDATE ai.${table} SET ${columns.map((key, index) => `${key}=${values[index]}`).join(",")}, revision=revision+1,updated_at=clock_timestamp(),updated_by=$${params.length + 1}::uuid WHERE ${table === "model_assignments" ? "slot" : "id"}=$${params.length + 2}`,
       [...params, actorId, id],
     );
   }

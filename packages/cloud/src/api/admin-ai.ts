@@ -83,7 +83,7 @@ export const createAdminAiRoutes = (authenticate: MiddlewareHandler<AuthContext>
         const current = await aiModelCatalog.providerDetail(id, db);
         await assertAiRevision(current, data.revision, db);
         await setAiCredential(id, data.apiKey, db);
-        await db`UPDATE ai.providers SET revision=nextval('ai.catalog_revision'),updated_by=${c.get("user").id}::uuid,updated_at=clock_timestamp(),status='unknown',status_code=NULL,status_message=NULL,status_checked_at=NULL WHERE id=${id}`;
+        await db`UPDATE ai.providers SET revision=revision+1,updated_by=${c.get("user").id}::uuid,updated_at=clock_timestamp(),status='unknown',status_code=NULL,status_message=NULL,status_checked_at=NULL WHERE id=${id}`;
         return aiModelCatalog.provider(id, db);
       });
       return c.json(saved);
@@ -99,7 +99,7 @@ export const createAdminAiRoutes = (authenticate: MiddlewareHandler<AuthContext>
           if (!providerSupportsRequestHeaders(current.type))
             throw new AiConfigError("invalid_configuration", "Extra headers require vLLM or an OpenAI-compatible provider.");
           await setAiRequestHeaders(id, patchAiRequestHeaders(await getAiRequestHeaders(id, db), data.headers), db);
-          await db`UPDATE ai.providers SET revision=nextval('ai.catalog_revision'),updated_by=${c.get("user").id}::uuid,updated_at=clock_timestamp(),status='unknown',status_code=NULL,status_message=NULL,status_checked_at=NULL WHERE id=${id}`;
+          await db`UPDATE ai.providers SET revision=revision+1,updated_by=${c.get("user").id}::uuid,updated_at=clock_timestamp(),status='unknown',status_code=NULL,status_message=NULL,status_checked_at=NULL WHERE id=${id}`;
           return aiModelCatalog.provider(id, db);
         }),
       );

@@ -67,7 +67,7 @@ const replace = async (seen: Entry): Promise<Entry> => {
 };
 const everything = async () => ({
   provider: await answer("GET", `/providers/${id}`),
-  model: await answer("GET", "/models/chat"),
+  model: await (await send("GET", "/models/chat")).json(),
   key: await getAiCredential(id),
   headers: await getAiRequestHeaders(id),
 });
@@ -206,11 +206,76 @@ databaseSuite()("a provider that was deleted and created again under the same ID
     expect(twice.map((response) => response.status).toSorted()).toEqual([201, 400]);
   });
 
+  // Each kind is the last one created and the only one saved, so nothing else takes a number in between.
+  for (const [of, table, entry, path, patch] of [
+    ["provider", "providers", id, `/providers/${id}`, { baseUrl: stored }],
+    ["model", "models", "chat", "/models/chat", { label: "Changed" }],
+    ["variant", "model_variants", "chat:deep", "/variants/chat:deep", { label: "Changed" }],
+  ] as const)
+    for (const saves of [1, 2, 3, 4])
+      test(`a ${of} that the release before saved ${saves}x in the same database never gets a number again, and a stale change is refused`, async () => {
+        const given: number[] = [];
+        const revision = async (): Promise<number> => {
+          const [row] = await sql.unsafe<{ revision: number }[]>(`SELECT revision FROM ai.${table} WHERE id=$1`, [entry]);
+          return row!.revision;
+        };
+        // the statements of the release before: a new row names no revision, and a save adds 1 by itself
+        const byTheReleaseBefore = async () => {
+          await sql`INSERT INTO ai.providers(id,type,label,base_url,data_boundary) VALUES(${id},'openai-compatible','House server',${former},'hosted')`;
+          if (of !== "provider")
+            await sql`INSERT INTO ai.models(id,provider_id,provider_model,label,kind) VALUES('chat',${id},'vendor/chat','Chat','chat')`;
+          if (of === "variant")
+            await sql`INSERT INTO ai.model_variants(id,model_id,slug,label) VALUES('chat','chat','standard','Standard'),('chat:deep','chat','deep','Deep')`;
+          given.push(await revision());
+          for (let save = 0; save < saves; save++) {
+            await sql.unsafe(`UPDATE ai.${table} SET label=label,revision=revision+1 WHERE id=$1`, [entry]);
+            given.push(await revision());
+          }
+          return revision();
+        };
+        const refusesWhatWasTypedFor = async (seen: number) => {
+          const before = await everything();
+          for (const [name, kind, method, route, body] of changes) {
+            if (kind !== of) continue;
+            const { status } = await send(method, route, { revision: seen, ...body });
+            expect({ name, status }).toEqual({ name, status: 409 });
+          }
+          expect(await everything()).toEqual(before);
+        };
+        try {
+          const seen = await byTheReleaseBefore();
+          // from here on only this release runs
+          await migrateAiModelClasses();
+          for (let save = 0; save <= saves; save++) {
+            await answer("PATCH", path, { revision: await revision(), ...patch });
+            given.push(await revision());
+            await refusesWhatWasTypedFor(seen);
+          }
+          await remove();
+
+          const deletedByThisRelease = await byTheReleaseBefore();
+          await remove();
+          given.push((await create(stored))[of].revision);
+          await refusesWhatWasTypedFor(deletedByThisRelease);
+          await remove();
+
+          const deletedByTheReleaseBefore = await byTheReleaseBefore();
+          await sql`DELETE FROM ai.providers WHERE id=${id}`;
+          given.push((await create(stored))[of].revision);
+          await refusesWhatWasTypedFor(deletedByTheReleaseBefore);
+
+          expect(new Set(given).size).toBe(given.length);
+        } finally {
+          if ((await send("GET", `/providers/${id}`)).ok) await remove();
+        }
+      });
+
   test("an installation of the release before keeps what it has stored, and its providers get numbers that none had", async () => {
     // the schema as the release before left it, with rows that count from 1
     await sql`ALTER TABLE ai.providers ALTER COLUMN revision SET DEFAULT 1`;
     await sql`ALTER TABLE ai.models ALTER COLUMN revision SET DEFAULT 1`;
     await sql`ALTER TABLE ai.model_variants ALTER COLUMN revision SET DEFAULT 1`;
+    await sql`DROP FUNCTION IF EXISTS ai.next_catalog_revision() CASCADE`;
     await sql`DROP SEQUENCE IF EXISTS ai.catalog_revision`;
     await sql`INSERT INTO ai.providers(id,type,label,base_url,data_boundary,revision) VALUES(${id},'openai-compatible','House server',${former},'hosted',2)`;
     await sql`INSERT INTO ai.models(id,provider_id,provider_model,label,kind) VALUES('chat',${id},'vendor/chat','Chat','chat')`;
@@ -228,8 +293,12 @@ databaseSuite()("a provider that was deleted and created again under the same ID
     const now = await replace(seen);
     for (const of of ["provider", "model", "variant"] as const) expect(now[of].revision).toBeGreaterThan(seen[of].revision);
     expect((await send("PUT", `/providers/${id}/credential`, { revision: seen.provider.revision, apiKey: "typed-key" })).status).toBe(409);
-    // the next start of Cloud goes on counting
-    await migrateAiModelClasses();
+    // the next start of Cloud, also of two servers at once, leaves the triggers alone and goes on counting
+    const triggers = () => sql`SELECT oid, xmin::text FROM pg_trigger WHERE tgname='ai_catalog_next_revision' ORDER BY oid`;
+    const placed = [...(await triggers())];
+    expect(placed).toHaveLength(3);
+    await Promise.all([migrateAiModelClasses(), migrateAiModelClasses()]);
+    expect([...(await triggers())]).toEqual(placed);
     const last = await replace(now);
     for (const of of ["provider", "model", "variant"] as const) expect(last[of].revision).toBeGreaterThan(now[of].revision);
     await remove();
