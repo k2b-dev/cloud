@@ -176,18 +176,41 @@ databaseSuite()("messages and answers across the changeover to one account for e
   /** Somebody had just pressed "Send now" at the second message, and the answer still worked on a step. */
   let sentNow: Chat & { turnId: string };
   let sentNowRefused: Chat & { turnId: string };
+  /** One answer for each state before the update. */
+  const states = {} as Record<"new" | "requeued" | "running" | "waiting" | "sentNow" | "stopped", { id: string; turnId: string }>;
   const TEXTS = ["First", "Second", "Third"];
 
-  const start = async (chat: Chat) => {
+  const submit = async (chat: Chat) => {
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: chat.id,
       modelId: "fixture",
       runConfig: { kind: "chat", input: "Go", actor: program("anna"), toolSource: { kind: "none" } },
       userMessage: { role: "user", content: [{ type: "text", text: "Go" }] },
     });
-    expect(await claim(chat, turn.id, "old-container")).not.toBeNull();
     return { ...chat, turnId: turn.id };
   };
+  const start = async (chat: Chat) => {
+    const work = await submit(chat);
+    expect(await claim(chat, work.turnId, "old-container")).not.toBeNull();
+    return work;
+  };
+  /** The answer as the container of the older version holds it, and the steps that the model has asked for. */
+  const oldContainer = (work: { id: string; turnId: string }) =>
+    aiConversations.createSessionStore({ conversationId: work.id, turnId: work.turnId, leaseOwner: "old-container" });
+  const askForSteps = (work: { id: string; turnId: string }) =>
+    oldContainer(work).append({
+      role: "assistant",
+      stopReason: "tool_use",
+      usage: { input: 1, output: 1, total: 2 },
+      content: ["before", "after"].map((id) => ({
+        type: "tool_call",
+        id,
+        name: "write_file",
+        args: {},
+        started: false,
+        replay: "unsafe",
+      })),
+    });
 
   beforeAll(async () => {
     database = await useMigratedDatabase("service_account_changeover_chats");
@@ -251,6 +274,34 @@ databaseSuite()("messages and answers across the changeover to one account for e
     };
     sentNow = await sendNow("anna", { kind: "user", user: anna });
     sentNowRefused = await sendNow("ben", program("ben", LIMITED, ["read", "write"]));
+
+    const empty = () => queue("anna", program("anna"), []);
+    states.new = await submit(await empty());
+    states.requeued = await start(await empty());
+    // The worker was gone, and the older version put its answer back into the queue.
+    await sql`UPDATE ai.turns SET lease_expires_at = now() - interval '1 second' WHERE id = ${states.requeued.turnId}::uuid`;
+    expect((await aiConversations.sweepTurns({ maxAttempts: 5 })).requeued.map((turn) => turn.turnId)).toEqual([states.requeued.turnId]);
+    states.running = await start(await empty());
+    states.waiting = await start(await empty());
+    await aiConversations.suspendTurn({
+      conversationId: states.waiting.id,
+      turnId: states.waiting.turnId,
+      leaseOwner: "old-container",
+      blocks: [],
+      seq: 1,
+      waitingBudgetMs: 3_600_000,
+    });
+    states.stopped = await start(await empty());
+    await aiConversations.requestTurnAbort({ conversationId: states.stopped.id, turnId: states.stopped.turnId, reason: "user" });
+    const interrupted = await start(await empty());
+    for (const work of [states.running, interrupted]) {
+      await askForSteps(work);
+      // While the container has the answer, it starts a step.
+      await oldContainer(work).markToolStarted!("before");
+    }
+    const { ids } = await queue("anna", program("anna"), ["Now"], {}, interrupted);
+    expect(await requestQueuedMessageSendNow(interrupted.id, ids[0]!)).toMatchObject({ interrupt: { turnId: interrupted.turnId } });
+    states.sentNow = interrupted;
     // 1,000 more, twenty in each of fifty chats.
     for (let n = 0; n < 50; n++) {
       const chat = await queue("gus", program("gus"), ["Many"]);
@@ -425,6 +476,10 @@ databaseSuite()("messages and answers across the changeover to one account for e
   });
 
   describe("an answer that was running", () => {
+    test.each(["running", "sentNow"] as const)("the older container starts no step with an effect any more: %s", async (name) => {
+      await expect(oldContainer(states[name]).markToolStarted!("after")).rejects.toThrow("lost its lease");
+    });
+
     test("ends as interrupted, and nothing that the older container still writes brings it back", async () => {
       const work = { conversationId: running.id, turnId: running.turnId, leaseOwner: "old-container" };
       const readTurn = async () => (await sql`SELECT status, error FROM ai.turns WHERE id = ${running.turnId}::uuid`)[0];
@@ -495,6 +550,27 @@ databaseSuite()("messages and answers across the changeover to one account for e
     test("one that waits for the person stays", async () => {
       const [turn] = await sql`SELECT status, attempt FROM ai.turns WHERE id = ${approval.turnId}::uuid`;
       expect(turn).toMatchObject({ status: "waiting_for_action", attempt: 1 });
+    });
+
+    test.each([
+      ["waits and never ran", "new", { status: "queued", attempt: 0, error: undefined, starts: true }],
+      ["waits and ran already", "requeued", { status: "failed", attempt: 1001, error: "interrupted", starts: false }],
+      ["runs", "running", { status: "failed", attempt: 1001, error: "interrupted", starts: false }],
+      ["waits for the person", "waiting", { status: "waiting_for_action", attempt: 1, error: undefined, starts: false }],
+      ['runs while "Send now" stops it', "sentNow", { status: "failed", attempt: 1001, error: "interrupted", starts: false }],
+      ["runs while the person stops it", "stopped", { status: "aborted", attempt: 1, error: undefined, starts: false }],
+    ] as const)("the end of an answer that %s", async (_, name, { starts, error, ...end }) => {
+      const { id, turnId } = states[name];
+      await sql`UPDATE ai.turns SET lease_expires_at = now() - interval '1 second' WHERE id = ${states.stopped.turnId}::uuid`;
+      if (!starts) expect(await claim({ id }, turnId, "new-container")).toBeNull();
+      // Only an end has a reason; what goes on is not among the answers that the recovery gives to a worker again.
+      const swept = await aiConversations.sweepTurns({ maxAttempts: 5 });
+      expect(swept.requeued.map((turn) => turn.turnId)).not.toContain(turnId);
+      const [turn] = await sql`SELECT status, attempt FROM ai.turns WHERE id = ${turnId}::uuid`;
+      expect(turn).toMatchObject(end);
+      const messages = await aiConversations.listMessages({ conversationId: id });
+      expect(messages.findLast((message) => message.meta?.turnError)?.meta?.turnError?.code).toBe(error!);
+      if (starts) expect(await claim({ id }, turnId, "new-container")).not.toBeNull();
     });
 
     test("a later start leaves the answers of that time alone", async () => {
