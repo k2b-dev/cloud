@@ -663,6 +663,7 @@ function AiTurnStopNotice(props: {
   const locale = useLocale();
   const t = () => aiChatMessages(locale());
   const actions = useAiChatActions();
+  // One press at a time: while one button of the notice is on its way, the other is disabled.
   const [continuing, setContinuing] = createSignal(false);
   const continueAnswer = async () => {
     if (continuing()) return;
@@ -712,7 +713,7 @@ function AiTurnStopNotice(props: {
               variant="secondary"
               size="sm"
               loading={continuing()}
-              disabled={actions.actionDisabled?.()}
+              disabled={props.trying || actions.actionDisabled?.()}
               onClick={() => void continueAnswer()}
             >
               <i class="ti ti-player-play" aria-hidden="true" />
@@ -721,7 +722,13 @@ function AiTurnStopNotice(props: {
           </Show>
           <Show when={props.notice.kind === "no_answer" && props.answerAgain}>
             {(again) => (
-              <Button variant="secondary" size="sm" loading={props.trying} disabled={actions.actionDisabled?.()} onClick={() => again()()}>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={props.trying}
+                disabled={continuing() || actions.actionDisabled?.()}
+                onClick={() => again()()}
+              >
                 <i class="ti ti-refresh" aria-hidden="true" />
                 {t().actionAnswerAgain}
               </Button>
@@ -753,6 +760,7 @@ function AiTurnErrorNotice(props: {
   const locale = useLocale();
   const t = () => aiChatMessages(locale());
   const actions = useAiChatActions();
+  // One press at a time: while one button of the notice is on its way, the other is disabled.
   const [continuing, setContinuing] = createSignal(false);
   const canContinue = () => props.continuable && aiTurnErrorCanContinue(props.error) && Boolean(actions.onContinueTurn);
   const continueTurn = async () => {
@@ -780,7 +788,13 @@ function AiTurnErrorNotice(props: {
           {actions.renderTurnErrorAction?.(props.error)}
           <Show when={aiTurnErrorCanRetry(props.error) && props.tryAgain}>
             {(again) => (
-              <Button variant="secondary" size="sm" loading={props.trying} disabled={actions.actionDisabled?.()} onClick={() => again()()}>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={props.trying}
+                disabled={continuing() || actions.actionDisabled?.()}
+                onClick={() => again()()}
+              >
                 <i class="ti ti-refresh" aria-hidden="true" />
                 {t().actionTryAgain}
               </Button>
@@ -791,7 +805,7 @@ function AiTurnErrorNotice(props: {
               variant="secondary"
               size="sm"
               loading={continuing()}
-              disabled={actions.actionDisabled?.()}
+              disabled={props.trying || actions.actionDisabled?.()}
               onClick={() => void continueTurn()}
             >
               <i class="ti ti-player-play" aria-hidden="true" />

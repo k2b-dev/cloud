@@ -33,8 +33,10 @@ const mount = async (messages: AiStoredMessage[], locale: string) => {
   const { createAiChatTimeline, AiChatActionsProvider } = await import("./presentation");
   const refusals: string[] = [];
   const pressed: string[] = [];
+  const held: Promise<void>[] = [];
   const host = (name: string) => async () => {
     pressed.push(name);
+    await held.shift();
     const refusal = refusals.shift();
     if (refusal) throw new Error(refusal);
   };
@@ -52,14 +54,24 @@ const mount = async (messages: AiStoredMessage[], locale: string) => {
     ),
     dom.root,
   );
+  const button = (label: string) => {
+    // The quiet icon of the answer can have the same name; the button with words is the one of the notice.
+    const found = [...dom.root.querySelectorAll("button")].find((node) => node.textContent?.trim() === label);
+    if (!found) throw new Error(`No button "${label}"`);
+    return found;
+  };
   return {
     refusals,
     pressed,
+    /** The next press waits for its answer until the returned function is called. */
+    hold: () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      held.push(promise);
+      return resolve;
+    },
+    disabled: (label: string) => button(label).disabled,
     press: async (label: string) => {
-      // The quiet icon of the answer can have the same name; the button with words is the one of the notice.
-      const button = [...dom.root.querySelectorAll("button")].find((node) => node.textContent?.trim() === label);
-      if (!button) throw new Error(`No button "${label}"`);
-      button.click();
+      button(label).click();
       await settle();
     },
     alerts: () => [...dom.root.querySelectorAll('[role="alert"]')].map((node) => node.textContent),
@@ -123,6 +135,44 @@ for (const [name, presses] of [
       view.cleanup();
     }
   });
+
+/** A step, and then no words: the notice offers "Answer again" beside Continue. */
+const noAnswer: AiStoredMessage[] = [
+  answer("", {
+    message: { role: "assistant", content: [{ type: "tool_call", id: "read", name: "read_file", args: { path: "/a.csv" } }] },
+    loopDoneReason: null,
+  }),
+  answer("", {
+    id: "result",
+    shortId: "Res001",
+    seq: 3,
+    message: { role: "tool_result", callId: "read", name: "read_file", result: "a", isError: false },
+    loopDoneReason: null,
+  }),
+  answer("", { id: "empty", shortId: "Emp001", seq: 4, loopDoneReason: "stop" }),
+];
+for (const [name, history, labels] of [
+  ["an interrupted answer", [question, answer("I check", { meta: interrupted })], ["Noch einmal versuchen", "Weiterarbeiten"]],
+  ["a turn that ended without an answer", [question, ...noAnswer], ["Neu antworten", "Weiterarbeiten"]],
+] as const)
+  for (const [first, second] of [labels, [labels[1], labels[0]]] as const)
+    domTest(`${name}: while "${first}" is on its way, "${second}" waits`, async () => {
+      const view = await mount([...history], "de");
+      try {
+        const release = view.hold();
+        view.refusals.push("offline");
+        await view.press(first);
+        expect(view.disabled(second)).toBe(true);
+        await view.press(second);
+        expect(view.pressed).toHaveLength(1);
+        release();
+        await settle();
+        expect(view.alerts()).toHaveLength(1);
+        expect(view.disabled(second)).toBe(false);
+      } finally {
+        view.cleanup();
+      }
+    });
 
 domTest("Continue after an interrupted answer says at its button that it was not sent", async () => {
   const view = await mount([question, answer("I check", { meta: interrupted })], "de");
