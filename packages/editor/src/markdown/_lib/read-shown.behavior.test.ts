@@ -177,6 +177,17 @@ describe("reading what is on the screen", () => {
     }
   });
 
+  test("while a language is missing, typing asks for no frame", async () => {
+    clock.mockImplementation(() => 0);
+    const { view } = await openCode(() => new Promise(() => {}), "\n\n```data\n[2]\n```".repeat(20));
+    frame();
+    expect(syntaxTreeAvailable(view.state, end(view))).toBe(false);
+    const before = asked;
+    for (let key = 0; key < 20; key++) view.dispatch({ changes: { from: view.state.doc.length, insert: "x" } });
+    for (let key = 0; key < 20; key++) view.dispatch({ changes: { from: 0, insert: key === 0 ? "\n" : "x" } });
+    expect(asked).toBe(before);
+  });
+
   for (const [length, blocks, ahead] of [
     ["as far as it had read before", 400, 0],
     ["no further ahead than CodeMirror does when it had read a long note", 6000, 100_000],
@@ -219,30 +230,34 @@ describe("reading what is on the screen", () => {
     );
   };
 
-  test("the code in a fence is read to its end, wherever the machine stood still in it", async () => {
-    const code = `# Title\n\n\`\`\`json\n${Array.from({ length: 8 }, (_, index) => `[${index + 1}1, "a"]`).join("\n")}\n\`\`\`\n\nEnd`;
-    clock.mockImplementation(() => 0);
-    const view = open(code, await markdown());
-    // The first reading asks for the language, which every editor of the page keeps.
-    for (let waited = 0; waited < 3000 && !colored(view); waited += 10) {
-      await Bun.sleep(10);
-      frame();
-    }
-    expect(colored(view)).toBe(true);
-    const unread: number[] = [];
-    let stalled = 0;
-    for (let place = 2; place < 40; place++) {
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length } });
-      frame();
-      looks = 0;
-      clock.mockImplementation(() => (++looks >= place ? 25 : 0));
-      view.dispatch({ changes: { from: 0, insert: code } });
-      clock.mockImplementation(() => 25);
-      if (!colored(view)) stalled++;
-      frame();
-      if (!colored(view)) unread.push(place);
-    }
-    expect(stalled).toBeGreaterThan(10);
-    expect(unread).toEqual([]);
-  });
+  for (const [where, above] of [
+    ["", ""],
+    [", also below code whose language is missing", "```data\n[2]\n```\n\n"],
+  ] as const)
+    test(`the code in a fence is read to its end, wherever the machine stood still in it${where}`, async () => {
+      const code = `${above}\`\`\`json\n${Array.from({ length: 8 }, (_, index) => `[${index + 1}1, "a"]`).join("\n")}\n\`\`\`\n\nEnd`;
+      clock.mockImplementation(() => 0);
+      const { codeLanguage, readShown } = await import("./read-shown");
+      const { markdown: markdownExt } = await import("@codemirror/lang-markdown");
+      const json = codeLanguage({ name: "JSON", load: async () => (await import("@codemirror/lang-json")).json() });
+      const data = codeLanguage({ name: "Data", load: () => new Promise(() => {}) });
+      await json.load();
+      const view = open(code, [markdownExt({ codeLanguages: [json, data] }), readShown]);
+      expect(colored(view)).toBe(true);
+      const unread: number[] = [];
+      let stalled = 0;
+      for (let place = 2; place < 40; place++) {
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length } });
+        frame();
+        looks = 0;
+        clock.mockImplementation(() => (++looks >= place ? 25 : 0));
+        view.dispatch({ changes: { from: 0, insert: code } });
+        clock.mockImplementation(() => 25);
+        if (!colored(view)) stalled++;
+        frame();
+        if (!colored(view)) unread.push(place);
+      }
+      expect(stalled).toBeGreaterThan(10);
+      expect(unread).toEqual([]);
+    });
 });

@@ -1,5 +1,6 @@
 import { ensureSyntaxTree, LanguageDescription, type LanguageSupport, syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
 import { type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { IterMode, NodeProp, NodeType, type Tree } from "@lezer/common";
 
 /** How long one piece may take, in ms: as long as CodeMirror reads at once within an edit. */
 const PIECE = 20;
@@ -26,6 +27,34 @@ export const codeLanguage = (spec: {
     },
   });
 
+/** Whether code above `to` waits for its language. CodeMirror gives it a tree without a type, and there is nothing to read. */
+const waitsForLanguage = (tree: Tree, to: number) => {
+  const cursor = tree.cursor(IterMode.IgnoreMounts);
+  do {
+    if (cursor.tree?.prop(NodeProp.mounted)?.tree.type === NodeType.none) return true;
+  } while (cursor.next() && cursor.from < to);
+  return false;
+};
+
+/** Whether the text between `from` and `to`, or code in it, has a tree that ends too early. */
+const endsEarly = (tree: Tree, from: number, to: number): boolean => {
+  let early = tree.length < to;
+  tree.iterate({
+    from,
+    to,
+    mode: IterMode.IgnoreMounts,
+    enter(node) {
+      const code = node.tree?.prop(NodeProp.mounted);
+      if (early || !code || code.tree.type === NodeType.none) return !early;
+      const start = node.from + (code.overlay?.[0]?.from ?? 0);
+      const end = code.overlay ? node.from + (code.overlay.at(-1)?.to ?? 0) : node.to;
+      early = endsEarly(code.tree, from - start, Math.min(to, end) - start);
+      return !early;
+    },
+  });
+  return early;
+};
+
 /**
  * Reads the part of the text that is on the screen to its end, with the code in its fences.
  *
@@ -42,9 +71,10 @@ export const readShown = ViewPlugin.fromClass(
   class {
     private frame: number | null = null;
     private pieces = 0;
-    /** How often the text may still be read to the end of the screen. CodeMirror calls it unread for as long as the language
-     *  of a fence is missing, also when nothing else is left to read. */
+    /** How often the text may still be read to the end of the screen. */
     private readings = 1;
+    /** A language has come, and the code that waits for it has not been read again. */
+    private hasNewLanguage = false;
 
     constructor(private readonly view: EditorView) {
       readers.add(this.languageCame);
@@ -57,6 +87,7 @@ export const readShown = ViewPlugin.fromClass(
     }
 
     private readonly languageCame = () => {
+      this.hasNewLanguage = true;
       // A reading that began before goes on without the language, so a second one may have to follow.
       this.allow(2);
       this.plan();
@@ -75,8 +106,13 @@ export const readShown = ViewPlugin.fromClass(
 
     private plan() {
       const { state, viewport } = this.view;
-      // The length of the tree does not tell it: the tree can reach the end while the code in a fence is unread.
       if (this.frame !== null || this.readings === 0 || syntaxTreeAvailable(state, viewport.to)) return;
+      // CodeMirror calls a text unread for as long as a language is missing, also when nothing else is left to read.
+      const tree = syntaxTree(state);
+      if (!this.hasNewLanguage && waitsForLanguage(tree, viewport.to) && !endsEarly(tree, viewport.from, viewport.to)) {
+        this.readings = 0;
+        return;
+      }
       if (this.pieces > state.doc.lineAt(this.end()).number + SPARE_PIECES) return;
       this.frame = requestAnimationFrame(this.read);
     }
@@ -87,7 +123,7 @@ export const readShown = ViewPlugin.fromClass(
       const { state } = this.view;
       const tree = ensureSyntaxTree(state, this.end(), PIECE);
       if (tree) {
-        this.readings--;
+        if (--this.readings === 0) this.hasNewLanguage = false;
         // An empty update hands the tree over to everything that draws from it.
         if (tree !== syntaxTree(state)) this.view.dispatch({});
       }
