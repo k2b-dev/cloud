@@ -66,7 +66,13 @@ and the active dialog share a scroll region.
 
 Use a regular List with `Row select={{ mode: "row", selected, onChange }}` to let
 the checkbox cover the row. Put a named `Button icon="chevron-right"` in `end`
-for details. A listbox option cannot contain another control. Keep the selection
+for details. A button, a menu or a link in the row keeps its own press, and every
+other place of the row chooses it. What is seen of a control always belongs to
+that control. Its area is 40 px wide and high where nothing stands beside it, and
+less where another control leaves less room: two controls right above each other
+share the height of the row, so put a second one in `end`. A press on a disabled
+button does nothing. A listbox option cannot
+contain another control. Keep the selection
 in `createCollectionSelection({ checklist: true, ids })`. The presentation alone
 never changes what a press does.
 
@@ -858,7 +864,10 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   and the title breaks only when it is longer than its part.
   Follow [row wrapping](look.md#4-rows-keep-one-height). Keep the full
   accessible name even when a fixed slot truncates it.
-- Without `end`, `marks` appear at the end of line two in a two-line row.
+- Without `end`, `marks` appear at the end of line two in a two-line row. While
+  they hold nothing (`marks={late && <Chip>…</Chip>}`), line two uses the whole
+  width. A `Tools` or an `Inline` with nothing in it draws nothing and counts as
+  nothing, here and in every other place.
   Reserve a third line only when content needs it.
 - `states` (chips that must be read whole, such as the checks of a domain:
   colour, symbol, word): under the lines on the title's text edge; they
@@ -1423,6 +1432,8 @@ A value may be an action: a text `Button`, or a `Menu` named by the current
 value, both with `flush`, alone or in an `Inline`. Its words stand on the
 label's baseline and the row keeps its 32 px. On a touch screen it takes a
 tap on 44 px; the row is that high only where the label stands beside it.
+A linked value is 44 px high on a touch screen too, and its first line stands
+on the label's baseline.
 
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID, an address) in monospace, broken after its

@@ -25,13 +25,15 @@ const respond = async (route: Route) => {
   if (answer === "lost") return route.abort();
   await route.fulfill(answer);
 };
-const conflict = (current: unknown): Answer => ({
+/** `provider` runs the model that `current` is or belongs to. */
+const conflict = (current: unknown, provider?: unknown): Answer => ({
   status: 409,
   json: {
     code: "conflict",
     current,
     changedBy: { id: "22222222-2222-4222-8222-222222222222", name: "Mara Beispiel" },
     changedAt: "2026-10-27T17:42:00.000Z",
+    provider,
   },
 });
 const refusal = (message: string, status = 400, code = "invalid_configuration"): Answer => ({ status, json: { code, message } });
@@ -178,13 +180,16 @@ for (const [size, lang] of [
 
     // someone else saved first: the choice comes into sight, and going on keeps what was typed
     const model = catalog.models[0]!;
-    answer = conflict({
-      ...model,
-      revision: 4,
-      description: "Von Mara",
-      variants: catalog.variants.filter((entry) => entry.modelId === model.id),
-      access: { revision: 1, entries: [] },
-    });
+    answer = conflict(
+      {
+        ...model,
+        revision: 4,
+        description: "Von Mara",
+        variants: catalog.variants.filter((entry) => entry.modelId === model.id),
+        access: { revision: 1, entries: [] },
+      },
+      catalog.providers[0],
+    );
     for (const _ of ["first", "again"]) {
       if (await save().isEnabled()) {
         await toEnd();
@@ -373,11 +378,14 @@ for (const [size, lang] of [
       await dialog.locator('input[type="password"]').first().fill("demo-key");
       sent = [];
     };
-    const leadsToPage = async () => {
-      const lead = button(dialog, t.openProvider);
-      await seen(dialog.getByRole("status").getByText(t.providerMoved, { exact: true }), lead);
-      expect(await press.count()).toBe(0);
-      return lead;
+    /** The form shows the provider that is stored now, what was typed stays, and nothing else was sent. */
+    const showsStored = async (change: { baseUrl?: string; type?: string }) => {
+      await seen(dialog.getByRole("status").getByText(t.providerMoved, { exact: true }), press);
+      const address = dialog.getByRole("alert").getByText(t.addressCheck({ url: change.baseUrl ?? mine }), { exact: true });
+      await seen(address, press);
+      expect(await address.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect(await dialog.getByRole("textbox").nth(1).inputValue()).toBe(change.baseUrl ?? mine);
+      expect(await dialog.getByText("vLLM", { exact: true }).count()).toBe(change.type === "vllm" ? 1 : 0);
     };
     // the address, the type, or another provider with the same ID and another revision
     for (const change of [{ baseUrl: theirs }, { type: "vllm" }, { createdAt: "2026-10-28T09:00:00.000Z" }]) {
@@ -385,14 +393,26 @@ for (const [size, lang] of [
       const places = await dialogPlaces(dialog);
       answer = conflict({ ...stored, revision: 2, ...change });
       await press.click();
-      const lead = await leadsToPage();
-      expect({ change, sent, ...(await dialogPlaces(dialog)) }).toEqual({ change, sent: [{ revision: 1, apiKey: "demo-key" }], ...places });
-      if (!change.baseUrl) continue;
-      await lead.click();
-      await page.waitForURL((url) => url.searchParams.get("p") === "house-server" && url.searchParams.get("pane") === "conn");
-      await dialog.waitFor({ state: "hidden" });
-      expect(sent).toHaveLength(1);
+      await showsStored(change);
+      expect({ change, sent }).toEqual({ change, sent: [{ revision: 1, apiKey: "demo-key" }] });
+      // the whole address may take more lines on a phone, and another type has a description and hints of its own
+      if (size.width === 1440 && !change.type) expect({ change, ...(await dialogPlaces(dialog)) }).toEqual({ change, ...places });
+      expect(await dialog.locator('input[type="password"]').first().inputValue()).toBe("demo-key");
+      // the person has read it, so the next press goes on with the provider that is stored now
+      answer = internal;
+      await press.click();
+      await seen(dialog.getByRole("status").getByText(t.providerCreatedRetry, { exact: true }), press);
+      expect(sent.slice(1)).toEqual([{ revision: 2, apiKey: "demo-key" }]);
     }
+    // a provider that takes no key gets none
+    await open();
+    answer = conflict({ ...stored, revision: 2, type: "ollama" });
+    await press.click();
+    await seen(dialog.getByRole("status").getByText(t.providerMoved, { exact: true }), press);
+    await press.click();
+    await page.waitForURL((url) => url.searchParams.get("p") === "house-server");
+    await dialog.waitFor({ state: "hidden" });
+    expect(sent).toHaveLength(1);
     // a change of anything else goes on; the headers wait as well once the address is another one
     await open();
     await button(dialog, t.advanced).click();
@@ -413,7 +433,8 @@ for (const [size, lang] of [
     });
     answer = conflict({ ...stored, revision: 4, baseUrl: theirs });
     await press.click();
-    await leadsToPage();
+    await showsStored({ baseUrl: theirs });
+    expect(await dialog.locator('input[type="password"]').nth(1).inputValue()).toBe("demo");
     expect(sent).toEqual([
       { revision: 1, apiKey: "demo-key" },
       { revision: 2, apiKey: "demo-key" },
@@ -436,16 +457,19 @@ for (const [size, lang] of [
     await save().click();
     await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
     expect(sent.at(-1)).toEqual({ revision: 4, apiKey: "demo-key" });
-    // an address both changed is shown by the choice, so merging goes on
+    // an address both changed waits as well, with the one the person typed in its field
     const own = detail().getByRole("textbox", { name: t.baseUrl });
     await page.route("**/api/admin/core/ai/providers/cortecs", respond);
     await own.fill(mine);
     answer = conflict({ ...provider, revision: 5, baseUrl: third });
     await save().click();
     const merge = page.getByRole("button", { name: t.conflictMerge, exact: true });
-    await merge.waitFor();
-    answer = internal;
     await merge.click();
+    await seen(page.getByRole("alert").getByText(t.checkProvider, { exact: true }), save());
+    expect(await own.inputValue()).toBe(mine);
+    expect(sent).toHaveLength(3);
+    answer = internal;
+    await save().click();
     await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
     expect(sent.at(-1)).toMatchObject({ revision: 5, baseUrl: mine });
 
