@@ -371,7 +371,11 @@ rows by the next 30-second recovery scan, immediate rows before their next attem
 ## Control application access
 
 The application list shows whether each registered application declares
-`mail:send`, along with stored policies for applications that are offline.
+`mail:send`, along with stored policies for applications that are offline. In
+**Administration → Outgoing mail → Apps**, open an application and answer
+**Which senders may this app use?** with **Default profile**, **Selected
+profiles** or **No sending**. The answer also applies to mail that still waits:
+Cloud checks it again before each attempt.
 
 ```bash
 cld admin outgoing-mail apps list --json

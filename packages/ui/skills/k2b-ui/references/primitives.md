@@ -346,8 +346,8 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   pane on the phone too. The author decides: a form whose main action must
   stay in reach takes a `foot`; there is no rule that counts fields. A
   form whose foot saves needs no `UnsavedBar`. Where a pane has both, the
-  bar stands 8 px above the fixed foot on the phone, and in the pane's
-  room under the column on a wide screen. Recipes: `form.tsx`,
+  bar stands 8 px above the fixed foot on the phone, and floats over the
+  column on a wide screen. Recipes: `form.tsx`,
   `form-detail.tsx`.
   A quiet note can be a `Text` in `foot` without `footFixed`: it wraps in its own area below a `Canvas height="fill"`, whose drawing scrolls above it; the pane supplies the separating line.
   For a status on the left and a limit on the right, give `foot` one `Bar` with both `start` and `end`. Omit `footFixed`. The bar spans the pane and sits at the bottom when the content fits. It scrolls with the last row of a long table. A bar with one side keeps the form width.
@@ -813,8 +813,9 @@ inside it.
 
 `List` holds `Row`s (`label` names it; `color` is the colour of the app the
 rows belong to, for the tint of the open row, the page's app
-by default; `flush` puts the rows on the text edge of a section, their
-faces and marks at 22 px). Rows part with the quiet line (`--k2-hairline-subtle`); the
+by default; `flush` puts the rows on the text edge of a section when the list
+is its direct child, and elsewhere on the edge of a column that already has
+padding, their faces and marks at 22 px). Rows part with the quiet line (`--k2-hairline-subtle`); the
 clear line (`--k2-hairline`) only separates two things: a head and its
 content, a list and its detail, one section and the next.
 
@@ -862,7 +863,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   grows only when they are there.
 - `action` takes one action. On the phone a two-line row without a time
   puts it under the text; `actionBeside` keeps it beside both lines at every
-  width, for a list whose every row has a deed of one short word ("Take"). For related shortcuts put controls together
+  width, for a list whose every row has a deed of one short word ("Take"). Where
+  less than 160 px would stay for the title, a deed beside an amount (`time`)
+  or `actionBeside` goes below the text, at any width. For related shortcuts put controls together
   in `end`. `titleId` lets a control reference the title with `aria-labelledby`.
   `endOnHover` reserves the space and reveals the end on hover or focus.
   It hides on touch. See [row actions](rules.md#before-building-a-screen).
@@ -1759,14 +1762,30 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   The binding sets busy while the request runs. Bind the same mutation
   on submit. Cancel calls `mutation.abort()`. See [Changes](data.md#changes)
   for `failed`, reporting and retry.
+- `SettingsCategory`: `title`, `summary` (one sentence), `warning` (one
+  sentence at the top of the card), its `Setting`s as children and `rare`
+  (settings people need rarely, folded at the end of the card). One topic
+  of a settings page: title and sentence beside one card with the rows,
+  above it where the column is narrower than 900 px. The closed fold says
+  how many of its settings changed. It opens when one has an error; the
+  first wrong field of the page then takes the focus, unless the person is
+  at work in a field or its list. It never saves: `UnsavedBar` or
+  `createSettings` does. Lists, tables and deeds stay in a `Section`.
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 hrs": an unsaved
-  change says "changed · was 12 hrs" under its control), `action`
-  (one quiet deed at the end of the name's line, such as "Reset to
-  default" while the value differs from its default, as `Field
-  action`), one control as child. One setting of a settings page: the name
-  (13, 500) and its hint on the left, the control in a column of 300 px
-  beside them, no line between settings; one column when its pane is
-  narrower than 600 px (by the pane, not the window). Never stack `Field`s
+  change says "changed · was 12 hrs"), `default` ("8 hrs", quiet at the
+  same place until there is a change), `action` (one quiet deed, such as
+  "Reset to default" while the value differs from its default), `compact`,
+  one control as child. One setting of a settings page in three fixed
+  places: the name (13, 500) with its hint, the previous or default value,
+  the control in a column of 300 px. By its column, not the window: below
+  850 px the previous value takes the hint's place, below 600 px the
+  control goes under the name; an error comes before both. Nothing in a
+  row moves another row: pass `error`, `was` and `action` always, also
+  while they are `undefined`, so their place stands from the start. An
+  error has one line more than the hint; a longer text ends in "…" and
+  opens on focus. A number's unit is plain text (`end="h"`) and is read
+  with the name; a password's `was` says only "changed"; a `multiline`
+  text has three lines at least. Never stack `Field`s
   as a settings page. Every control of a group of settings starts on one
   edge, and every word in it (a value, a placeholder, a chip of
   `TagsInput`, a chosen entry, a date) stands in the row type, 13 px on a wide screen and 16 px below 1024 px; a placeholder differs only by its quiet colour. Do not set type
@@ -1821,9 +1840,15 @@ For mutation outcomes follow [Changes](data.md#changes).
   ("9999+" from five digits), "changes open · Discard · Save". In a pane below
   600 px it is as wide as the pane allows, its buttons stand at its right end
   whatever it counts, and the words wrap between words; below 380 px the
-  buttons stand on a line under them. While it shows, the pane keeps a room of
-  its own at its bottom and the column ends above it, so it covers no field,
-  scrolled or not, also over a form a `Canvas` draws. After a failed save a red
+  buttons stand on a line under them. The page goes on behind it to the
+  bottom edge of its column. A field nobody uses may lie behind the bar; the
+  field with the focus stands whole above it (in a text longer than the
+  window the line with the caret), and scrolled to the end so does the last
+  field, also in a form a `Canvas` draws. Once somebody scrolls away from
+  their field, the page stays there until they write again or go to a field.
+  Apart from that nothing moves when the bar comes or goes. The room at the
+  end belongs to the pane, or in a `Canvas height="fill"` to the part that
+  scrolls in it: give the page no padding for the bar. After a failed save a red
   sign takes the number's place, the reason stands on lines of its own above
   the buttons, and what floats around the bar stands clear of its real height.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
@@ -2223,8 +2248,10 @@ For mutation outcomes follow [Changes](data.md#changes).
   track, the chosen one raised in white, the only control with a shadow
   (a format, a unit): `options: { value, label, icon? }[]`,
   `value`, `onChange`, `name`, `label`, `disabled`. A value, never a way
-  between views (`Tabs`). One Tab stop, arrows move and choose; nothing
-  moves. Words too long for their place end with "…" and a tip. As wide as
+  between views (`Tabs`). One Tab stop, arrows move and choose; no value
+  moves, and the white field glides to the new one (180 ms; at once with
+  reduced motion; nothing moves unless a person chooses). A control an app
+  draws itself from `--k2-seg-*` takes `ref={segmentedGlide}` from `@k2b/ui`. Words too long for their place end with "…" and a tip. As wide as
   its values; a `Field` names it.
   With `href` on every option each value is a link to its own address,
   the chosen one current (no script; reload keeps it); `wide` fills the
@@ -2641,6 +2668,8 @@ resolved labels per field. `note` holds quiet supporting text. A field with
   find the statements at `[data-slot="statements"]` and the end at
   `[data-slot="end"]` inside `[data-k2-part="FilterBar"]`.
 - `ListOrder` shares the query and state. See [list queries](list-queries.md).
+  Its two buttons are as wide as the value they show; other menus named by a
+  value keep room for the longest one.
 
 ### Lookup
 
@@ -3106,6 +3135,11 @@ spacing and level-three section headings.
   colour never reaches a bar. The controls are concentric with the bar's
   ends. `readFloatingBars` of `@k2b/ui/v2/testing` reads both for an app's own
   bar.
+  The page goes on behind a floating bar to the bottom edge of its column,
+  always: the column never ends above a bar, and no strip of bare ground
+  stands behind one. The bar's room is at the end of the scrolled content, so
+  the last row or field can stand above it. The library does both; an app adds
+  no padding for a bar.
   An app's own floating toolbar (an editor's formatting pill) takes the
   same look with the class `k2-floatbar`; its controls use the page's own
   colours (`--k2-text`, `--k2-surface`, `--k2-bad`) and have round grounds.

@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser, settled } from "../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { AccessEntry } from "../contracts/shared";
 
@@ -54,7 +54,6 @@ const render = (locale: string, initialEntries: AccessEntry[] = entries, expande
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 
 const buildHarness = async () => {
   const ui = resolve(import.meta.dir, "../../../ui");
@@ -91,11 +90,6 @@ beforeAll(async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   css = await build.outputs[0]!.text();
   harness = await buildHarness();
-  const iconCss = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));
-  const source = await Bun.file(iconCss).text();
-  const font = source.match(/url\((\.\/[^)"']+\.woff2)[^)]*\)/)?.[1];
-  if (!font) throw new Error("Missing Tabler WOFF2 file");
-  icons = { css: source.replace(font, "/tabler.woff2"), font: resolve(dirname(iconCss), font) };
   browser = await launchBrowser();
 }, 60_000);
 afterAll(async () => {
@@ -290,8 +284,8 @@ const openHarness = async (width: number, confirmation?: "immediate" | "delayed"
   const origin = "https://permission-editor.test";
   await tab.route(`${origin}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/tabler.woff2") return route.fulfill({ path: icons.font });
-    if (path === "/tabler.css") return route.fulfill({ contentType: "text/css; charset=utf-8", body: icons.css });
+    if (path.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(path) });
+    if (path === "/tabler.css") return route.fulfill({ contentType: "text/css; charset=utf-8", body: iconSheet() });
     return route.fulfill({
       contentType: "text/html; charset=utf-8",
       body: `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui"><div id="root" style="padding:16px;max-width:48rem"></div></body></html>`,

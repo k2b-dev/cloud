@@ -56,7 +56,7 @@ beforeAll(async () => {
       const cells = draws === "other" ? Array.from({ length: 12 }, () => <i>Cell</i>) : [];
       const lines = "Line\\n".repeat(draws === "fewer" ? 5 : 150);
       if (draws === "cells first") return [<p style="white-space:pre">{lines}</p>, <i>Cell</i>, <i>Cell</i>, <i>Cell</i>, <div class="area" style="height:300px;overflow:auto">{lines}</div>];
-      const content = () => [<p style="white-space:pre">{lines}</p>, cells, <button class="target">Press</button>, <input class="target" name="target" value="" />, <p style="white-space:pre">{lines}</p>];
+      const content = () => [<p style="white-space:pre">{lines}</p>, cells, <b id="place">Place</b>, <button class="target">Press</button>, <input class="target" name="target" value="" />, <p style="white-space:pre">{lines}</p>];
       return asked.get("where") === "inside" ? <div class="area" style="height:300px;overflow:auto">{content()}</div> : <section>{content()}</section>;
     }`,
   );
@@ -75,7 +75,7 @@ beforeAll(async () => {
       }
       if (url.pathname === "/places") {
         const lines = `<p style="white-space:pre">${"Line\n".repeat(150)}</p>`;
-        const content = `${lines}<button class="target">Press</button><input class="target" name="target" value="">${lines}`;
+        const content = `${lines}<b id="place">Place</b><button class="target">Press</button><input class="target" name="target" value="">${lines}`;
         const area = '<div class="area" style="height:300px;overflow:auto">';
         const where = url.searchParams.get("where");
         const drawn = where === "inside" ? `${area}${content}</div>` : `<section>${content}</section>`;
@@ -215,6 +215,7 @@ const readTarget = (selector: string) => {
     top: area.scrollTop,
     focused: document.activeElement === element,
     visible: box.top >= port.top - 1 && box.bottom <= port.bottom + 1,
+    inSight: box.bottom > port.top && box.top < port.bottom,
     value: document.querySelector("input")!.value,
   };
 };
@@ -303,6 +304,50 @@ test.each(["two", "outside"])("no scroll place is lost when an island without th
       const { before, after } = await placeAfterMount(width, `where=page&draws=the same&${page}&reads=${reads}`, "button.target");
       expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
       expect(after).toMatchObject({ focused: true, visible: true });
+    }
+});
+
+/** Opens the page at `#place`, which takes no focus, lets the island draw after the page has loaded, and says how far down the place then stands. */
+const addressAfterMount = async (width: number, query: string, scrolledBack = false) => {
+  const context = await browser.newContext(
+    width === 390 ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width, height: 800 } },
+  );
+  const page = await context.newPage();
+  const read = () => page.evaluate(readTarget, "#place");
+  try {
+    await page.goto(`${origin}/places?${query}#place`, { waitUntil: "load" });
+    await page.waitForFunction(() => {
+      const area = document.querySelector(".area") ?? document.scrollingElement!;
+      return area.scrollTop > 1000 && typeof (window as unknown as { mountIsland?: unknown }).mountIsland === "function";
+    });
+    if (scrolledBack) await page.evaluate(() => (document.querySelector(".area") ?? document.scrollingElement!).scrollTo(0, 40));
+    await scrolledToFocus(page);
+    const before = await read();
+    await page.evaluate(() => (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland());
+    await page.waitForFunction((count) => document.documentElement.dataset.mounted === count, query.includes("two") ? "2" : "1");
+    await scrolledToFocus(page);
+    return { before, after: await read() };
+  } finally {
+    await context.close();
+  }
+};
+for (const where of ["inside", "around", "page", "page&two", "page&outside"])
+  test(`the place that the address names stays in view when the island draws late: ${where}`, async () => {
+    for (const width of [1440, 390])
+      for (const reads of ["nothing", "scrollY", "innerWidth"])
+        for (const draws of ["the same", "other"]) {
+          const { before, after } = await addressAfterMount(width, `where=${where}&draws=${draws}&reads=${reads}`);
+          const found = `${width}px, reads ${reads}, draws ${draws}`;
+          // Other elements may wrap in another way and move the place by a part of its line. The area stays where it was.
+          const seen = draws === "the same" ? after.visible : after.inSight;
+          expect({ found, moved: Math.abs(after.top - before.top) > 1, seen }).toEqual({ found, moved: false, seen: true });
+        }
+  });
+test("a person who has left the place that the address names stays where they are", async () => {
+  for (const width of [1440, 390])
+    for (const where of ["inside", "page"]) {
+      const { after } = await addressAfterMount(width, `where=${where}&draws=the same&reads=scrollY`, true);
+      expect({ width, where, top: after.top }).toEqual({ width, where, top: 40 });
     }
 });
 

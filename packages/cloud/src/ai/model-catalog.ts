@@ -2,6 +2,7 @@ import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { ConfigConflict } from "../services/config-conflict";
 import { stripImageDataUrlMetadata } from "../services/image-metadata";
+import { isUniqueViolation } from "../services/postgres";
 import { AiModelPricingSchema, hasBillableAiPricing } from "../shared/ai-costs";
 import {
   AI_MODEL_CLASSES,
@@ -21,7 +22,7 @@ import {
 } from "../shared/ai-models";
 import { readAiConfigOnce } from "./config-reads";
 import { listAiCredentialProviderIds } from "./credentials";
-import { AiModelAccessConflict, type AiModelAccessDraft, aiModelAccess } from "./model-access";
+import { AiModelAccessConflict, type AiModelAccessDraft, AiModelAccessInvalid, aiModelAccess } from "./model-access";
 import { getAiRequestHeaders, listAiRequestHeaderNames } from "./request-headers";
 import type { AiModelProfile } from "./types";
 
@@ -42,7 +43,7 @@ const parameter = (value: unknown): string | number | boolean | null => {
 };
 export class AiConfigError extends Error {
   constructor(
-    readonly code: "model_not_found" | "invalid_configuration" | "boundary_fixed" | "restricted_boundary",
+    readonly code: "model_not_found" | "invalid_configuration" | "id_taken" | "boundary_fixed" | "restricted_boundary" | "access_invalid",
     message: string,
   ) {
     super(message);
@@ -85,10 +86,15 @@ const write = async (table: Table, value: Record<string, unknown>, actorId: stri
   const values = entries.map(([key], index) => `$${index + 1}${jsonColumns.has(key) ? "::text::jsonb" : ""}`);
   const params = entries.map(([, value]) => parameter(value));
   if (id === undefined) {
-    await db.unsafe(`INSERT INTO ai.${table} (${columns.join(",")},updated_by) VALUES (${values.join(",")},$${params.length + 1}::uuid)`, [
-      ...params,
-      actorId,
-    ]);
+    try {
+      await db.unsafe(
+        `INSERT INTO ai.${table} (${columns.join(",")},updated_by) VALUES (${values.join(",")},$${params.length + 1}::uuid)`,
+        [...params, actorId],
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new AiConfigError("id_taken", "This ID is already in use.");
+      throw error;
+    }
   } else {
     await db.unsafe(
       `UPDATE ai.${table} SET ${columns.map((key, index) => `${key}=${values[index]}`).join(",")}, revision=revision+1,updated_at=clock_timestamp(),updated_by=$${params.length + 1}::uuid WHERE ${table === "model_assignments" ? "slot" : "id"}=$${params.length + 2}`,
@@ -369,6 +375,7 @@ export const aiModelCatalog = {
             const detail = await this.modelDetail(id, db);
             throw new ConfigConflict(detail, null, detail.updatedAt);
           }
+          if (error instanceof AiModelAccessInvalid) throw new AiConfigError("access_invalid", error.message);
           throw error;
         }
       }

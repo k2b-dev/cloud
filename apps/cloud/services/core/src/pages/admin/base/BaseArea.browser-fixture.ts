@@ -8,6 +8,7 @@ import type { PosixCandidate } from "@k2b/cloud/services";
 import { type Context, Hono } from "hono";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { iconFontFile, iconSheet } from "../../../../../../../../packages/ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { checkFixtureSessionOrigin } from "../../../../../../../../scripts/fixtures/session-origin";
 import { adminShellAsset, adminShellRuntime } from "../admin-v2.shell-fixture";
@@ -228,11 +229,7 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
     ...(await Promise.all(styles.map((build) => build.outputs[0]!.text()))),
     await Bun.file(resolve(import.meta.dir, "../../../../../../../../packages/ui/src/v2/v2.css")).text(),
   ].join("\n");
-  const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
-  const fontCss =
-    (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/") +
-    icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/tabler-icons.woff2");
-  const iconFile = resolve(uiDist, /tabler-icons-[\w-]+\.woff2/.exec(icons)![0]);
+  const fontCss = (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/") + iconSheet();
 
   let stored = fixtureEntries("normal");
   let saves = 0;
@@ -553,7 +550,7 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
       if (shellAsset) return shellAsset;
       if (url.pathname === "/fixture.js") return new Response(script, { headers: { "Content-Type": "text/javascript" } });
       if (url.pathname === "/fonts.css") return new Response(fontCss, { headers: { "Content-Type": "text/css" } });
-      if (url.pathname === "/tabler-icons.woff2") return new Response(Bun.file(iconFile));
+      if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
       if (url.pathname.startsWith("/fonts/")) return new Response(Bun.file(resolve(uiDist, `.${url.pathname}`)));
       if (url.pathname.startsWith("/api/")) return api(request, url);
       return pages.fetch(request);

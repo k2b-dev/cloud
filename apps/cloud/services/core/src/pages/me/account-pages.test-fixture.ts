@@ -1,6 +1,7 @@
 import type {
   AppDeviceView,
   ServiceAccountCredential,
+  User,
   UserNotificationHistoryItem,
   UserNotificationPreference,
   WebAuthnPasskey,
@@ -30,6 +31,27 @@ export const pinPageClock = (at: number) => {
 
 const at = (iso: string) => `2026-${iso}:00.000Z`;
 const id = (prefix: string, index: number) => `00000000-0000-4000-8000-${prefix}${String(index).padStart(12 - prefix.length, "0")}`;
+
+/** Someone with a local account and nothing special about it: no administrator, no guest, no expiry. */
+export const person: User = {
+  id: "00000000-0000-4000-8000-000000000043",
+  uid: "abeispiel",
+  roles: ["user"],
+  provider: "local",
+  profile: "user",
+  givenname: "Anna",
+  sn: "Beispiel",
+  displayName: "Anna Beispiel",
+  mail: "anna.beispiel@example.test",
+  avatarHash: null,
+  ipa: null,
+  accountExpires: null,
+  lastLoginLocal: null,
+  memberofGroup: [],
+  memberofGroupIds: [],
+  manages: [],
+  managesGroupIds: [],
+};
 
 /** The apps of the installation, as the runtime knows them: names, symbols and colours for the rail and the sections. */
 export const runtimeApps = [

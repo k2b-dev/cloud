@@ -108,6 +108,7 @@ import {
 import { listCodeWaiting } from "./code/waiting";
 import { codeWorkloadReaderContract, readCodeWorkload } from "./code/workload-reader";
 import { runGeoQuery } from "./geo-capability-result";
+import { accountSettingQueries } from "./pages/me/account-search";
 
 type CodeOperation = "run" | "submit" | "pause" | "resume" | "redeliver" | "catchup" | "catchup_resume" | "catchup_cancel";
 
@@ -651,8 +652,14 @@ export const aiCapabilities = defineCapabilities({
       icon: "ti ti-sparkles",
       reader: "ai.skill.read",
     },
+    "account.setting": {
+      title: "Setting",
+      description: "A setting of the signed-in person's own account, by its place on the account pages.",
+      icon: "ti ti-user-circle",
+    },
   },
   queries: {
+    ...accountSettingQueries,
     ...generatedFileQueries,
     ...codeReadModelQueries,
     "code.event.catchup.read": {

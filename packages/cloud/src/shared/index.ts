@@ -36,6 +36,13 @@ export {
 export type { AiChatQuotaSnapshot } from "./ai-quotas";
 export * from "./ai-quotas";
 export {
+  AI_REQUEST_HEADERS_MAX,
+  type AiExtraBodyIssue,
+  type AiRequestHeaderIssue,
+  aiExtraBodyIssues,
+  aiRequestHeaderIssues,
+} from "./ai-request-options";
+export {
   AI_USAGE_RANGES,
   AI_USAGE_REASONS,
   AI_USAGE_VIEWS,

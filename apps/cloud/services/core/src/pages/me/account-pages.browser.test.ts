@@ -3,12 +3,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as cloud from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { DEFAULT_ACCOUNT_CATEGORY_POLICY } from "@k2b/cloud/contracts";
 import { defaultRailPreferences } from "@k2b/cloud/contracts/rail-preferences";
 import { defaultScreenPreferences } from "@k2b/cloud/contracts/screen-preferences";
 import * as server from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
+import * as approvalService from "@k2b/cloud/services/approvals";
 import { railPreferences } from "@k2b/cloud/services/rail-preferences";
 import { screenPreferences } from "@k2b/cloud/services/screen-preferences";
 import * as sharedWorkstation from "@k2b/cloud/services/session/shared-workstation";
@@ -17,11 +19,13 @@ import { LocaleProvider } from "@k2b/ui";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
-import type { Browser } from "playwright";
+import type { Browser, Page } from "playwright";
 import { createComponent, type JSX } from "solid-js";
 import { launchBrowser, settled } from "../../../../../../../packages/ui/test/browser";
 import { plexPreloads } from "../../../../../../../packages/ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
+import { searchAccountSettings } from "./account-search";
+import { ACCOUNT_SETTINGS } from "./account-settings";
 
 // The account pages on v2 as the server renders them, before any island hydrates: the v2 rules (outline and measured
 // layout), no loading state in the first picture, and what the address keeps. Only a real engine lays them out.
@@ -111,6 +115,8 @@ let requestsEnabled = false;
 let pending: { id: string; createdAt: Date } | null = null;
 /** The first page of the open approvals. */
 let approvalsPage = fixture.openApprovals;
+/** The apps that run; without the mobile app unless a test adds it. */
+let runtimeApps = fixture.runtimeApps;
 
 /** The groups the directory read answers with, in no particular order, as the database gives them. */
 let memberships: { id: string; name: string; label?: string }[] = [];
@@ -125,6 +131,7 @@ beforeEach(() => {
   requestsEnabled = false;
   pending = null;
   approvalsPage = fixture.openApprovals;
+  runtimeApps = fixture.runtimeApps;
   spies.push(
     spyOn(cloudSsr, "Layout").mockImplementation(((props: { c: Parameters<typeof server.getLocale>[0]; children: JSX.Element }) => {
       return createComponent(LocaleProvider, {
@@ -168,7 +175,8 @@ beforeEach(() => {
     // a page of the deliveries with the state the page asked for, as the service filters them
     spyOn(services.notifications.user.history, "list").mockImplementation(async ({ status }) => {
       const items = fixture.deliveries.filter((item) => status === undefined || item.status === status);
-      return { items, total: items.length, page: 1, perPage: 25, totalPages: 1 };
+      const failed = fixture.deliveries.filter((item) => item.status === "failed").length;
+      return { items, total: items.length, failed, page: 1, perPage: 25, totalPages: 1 };
     }),
     spyOn(services.notifications.user.quiet, "get").mockResolvedValue({
       doNotDisturbUntil: null,
@@ -182,6 +190,10 @@ beforeEach(() => {
       adminPairing: false,
     }),
     spyOn(server, "loadPendingApprovals").mockImplementation(async () => approvalsPage),
+    spyOn(approvalService, "countPending").mockImplementation(async () => ({
+      total: approvalsPage.count + approvalsPage.elsewhere,
+      apps: {},
+    })),
     spyOn(services.appApproval, "listDevices").mockResolvedValue({ items: fixture.appDevices, nextCursor: null }),
     spyOn(server.auth.session, "getToken").mockReturnValue("demo-session" as never),
     spyOn(server.auth.session, "authenticateRequest").mockImplementation(async () => ({ user, data: { sid: "demo-session" } }) as never),
@@ -237,7 +249,10 @@ const request = (path: Path, locale: "en" | "de", query = "") =>
   new Hono()
     .use("*", async (c, next) => {
       c.set("user" as never, user as never);
-      c.set("runtime" as never, { apps: fixture.runtimeApps } as never);
+      c.set("actor" as never, { kind: "user", user } as never);
+      c.set("accessSubject" as never, { type: "user", userId: user.id } as never);
+      c.set("credentialKind" as never, "session" as never);
+      c.set("runtime" as never, { apps: runtimeApps } as never);
       await next();
     })
     .get(path, ...(pages[path] as (typeof pages)["/me"]))
@@ -294,6 +309,108 @@ const screens: { path: Path; query?: string; name: string }[] = [
   { path: "/me/activity", query: "?kind=sign-ins", name: "activity-sign-ins" },
 ];
 
+/** What a setting's place on its page looks like for a person who came from the search. */
+const placeOf = async (tab: Page, id: string) => {
+  await tab.evaluate((place) => {
+    location.hash = "";
+    location.hash = `#${place}`;
+  }, id);
+  await settled(tab);
+  return tab.evaluate((place) => {
+    const found = document.querySelectorAll(`[id="${place}"]`);
+    const box = found[0]?.getBoundingClientRect();
+    return {
+      count: found.length,
+      text: found[0]?.textContent ?? "",
+      inView: !!box && box.height > 0 && box.top > -1 && box.top < innerHeight - 40 && box.left >= 0 && box.right <= innerWidth + 1,
+    };
+  }, id);
+};
+
+/** What the page marks as open, without the numbers beside it: the area in the navigation, then the tab if it has tabs. */
+const opened = (tab: Page) =>
+  tab.locator('main [aria-current="page"]').evaluateAll((marked) =>
+    marked.map((entry) => {
+      const name = entry.cloneNode(true) as Element;
+      for (const count of name.querySelectorAll(".k2-ni-count, .k2-tab-count")) count.remove();
+      return name.textContent?.trim();
+    }),
+  );
+
+describe("the settings of the account in the Cloud search", () => {
+  const people: { name: string; user: User; freeIpa?: boolean; requests?: boolean }[] = [
+    { name: "FreeIPA account", user: ipaUser, freeIpa: true },
+    { name: "local account", user: localUser, freeIpa: true, requests: true },
+    { name: "guest", user: { ...localUser, roles: ["local", "guest"], profile: "guest" } },
+  ];
+  const seen = new Set<string>();
+  for (const [index, person] of people.entries())
+    test(`a ${person.name} finds every setting of the own pages, and each result opens at it`, async () => {
+      user = person.user;
+      freeIpaEnabled = person.freeIpa ?? false;
+      requestsEnabled = person.requests ?? false;
+      const apps = [...fixture.runtimeApps, { ...fixture.runtimeApps[0]!, id: "pwa", routes: ["/pwa"] }];
+      runtimeApps = apps;
+      spies.push(spyOn(cloud, "listApps").mockResolvedValue(apps as never), spyOn(services.pwaDevices, "list").mockResolvedValue([]));
+      const findings: string[] = [];
+      for (const [view, locale] of [
+        [desktop, "de"],
+        [phone, "en"],
+      ] as const) {
+        const items = await searchAccountSettings(
+          {
+            actor: {
+              kind: "user",
+              user,
+              delegation: { kind: "invocation", callingAppId: "core", credentialKind: "session", invocationId: "test" },
+            },
+            origin: "http",
+            via: null,
+            locale,
+          },
+          { query: "", tags: ["profile"], limit: 31 },
+        );
+        const byPage = Map.groupBy(items, (item) => item.links[0]!.href.split("#")[0]!);
+        for (const [address, settings] of byPage) {
+          const { pathname, search } = new URL(address, origin);
+          const tab = await open(view, pathname as Path, locale, search);
+          try {
+            const marked = await opened(tab);
+            for (const { ref, title, context, links } of settings) {
+              seen.add(ref.id);
+              const id = new URL(links[0]!.href, origin).hash.slice(1);
+              const say = (what: string) => findings.push(`${view.name} ${locale} ${title} (${links[0]!.href}): ${what}`);
+              if (context?.split(" · ").at(-1) !== marked[0]) say(`${marked[0]} is open, not its page`);
+              // without a place, the setting is the open area or the open tab itself: the others are named there as well
+              if (!id) {
+                if (marked.at(-1) !== title) say(`${marked.at(-1)} is open`);
+                continue;
+              }
+              const place = await placeOf(tab, id);
+              if (place.count !== 1) say(`its place stands ${place.count} times on the page`);
+              else if (!place.text.toLowerCase().includes(title.toLowerCase())) say("its place does not name it");
+              else if (!place.inView) say("its place is not in view");
+            }
+            // the other way round: a place the page shows this person is one the search finds
+            const shown = await tab.evaluate(() =>
+              [...document.querySelectorAll("section[id]")].filter((section) => section.checkVisibility()).map((section) => section.id),
+            );
+            const places = items
+              .map((item) => new URL(item.links[0]!.href, origin))
+              .filter((place) => place.pathname + place.search === address);
+            for (const id of shown)
+              if (!places.some((place) => place.hash === `#${id}`))
+                findings.push(`${view.name} ${address}: the search finds nothing at #${id}`);
+          } finally {
+            await tab.close();
+          }
+        }
+      }
+      expect(findings).toEqual([]);
+      if (index === people.length - 1) expect([...seen].sort()).toEqual(ACCOUNT_SETTINGS.map((setting) => setting.id).sort());
+    }, 60_000);
+});
+
 describe("account pages on v2", () => {
   test("every page keeps the v2 rules at 1440, 1024 and 390 px, with no loading state in its first picture", async () => {
     const counts: string[] = [];
@@ -321,48 +438,49 @@ describe("account pages on v2", () => {
   }, 240_000);
 
   for (const view of [desktop, phone]) {
-    test(`the account history keeps outcomes, reasons, links and precise dates visible at ${view.name}px`, async () => {
-      for (const screen of screens.filter(({ name }) => ["security", "activity-sign-ins", "activity-deliveries"].includes(name))) {
-        const tab = await open(view, screen.path, "de", screen.query);
+    test(`the recent sign-ins keep links and precise dates visible at ${view.name}px`, async () => {
+      const tab = await open(view, "/me/security", "de");
+      try {
+        const events = tab.locator('[data-k2-part="Digest"][data-timeline] > [data-k2-part="Digest.Entry"][data-timeline]');
+        const expected = fixture.accountEvents.slice(0, 3);
+        const times = await events.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
+        expect(times).toEqual(expected.map((entry) => entry.createdAt));
+        expect(
+          await events.evaluateAll((rows) => rows.every((row) => row.hasAttribute("data-connected") === !!row.nextElementSibling)),
+        ).toBe(true);
+        const links = await events.locator("a").evaluateAll((items) => items.map((item) => item.getAttribute("href")));
+        expect(links).toEqual(expected.map((entry) => `/me/activity?kind=sign-ins&entry=${entry.id}`));
+      } finally {
+        await tab.close();
+      }
+    }, 60_000);
+
+    test(`each entry of the activity says what, with what, its state and its time at ${view.name}px`, async () => {
+      for (const { query, expected, problem } of [
+        { query: "?kind=sign-ins", expected: fixture.accountEvents, problem: "Anmeldung mit Passkey" },
+        { query: "?kind=deliveries", expected: fixture.deliveries, problem: "Raum für die Vollversammlung" },
+      ]) {
+        const tab = await open(view, "/me/activity", "de", query);
         try {
-          const events = tab.locator('[data-k2-part="Digest"][data-timeline] > [data-k2-part="Digest.Entry"][data-timeline]');
-          const delivery = screen.name === "activity-deliveries";
-          const recent = screen.name === "security";
-          const expected = delivery ? fixture.deliveries : recent ? fixture.accountEvents.slice(0, 3) : fixture.accountEvents;
-          const times = await events.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
+          const rows = tab.locator(view === desktop ? "main tbody tr:has(time)" : "main .k2-table-phone .k2-row").filter({ visible: true });
+          const times = await rows.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
           expect(times).toEqual(expected.map((entry) => entry.createdAt));
-          expect(
-            await events.evaluateAll((rows) => rows.every((row) => row.hasAttribute("data-connected") === !!row.nextElementSibling)),
-          ).toBe(true);
-          const links = await events.locator("a").evaluateAll((items) => items.map((item) => item.getAttribute("href")));
-          expect(links).toEqual(expected.map((entry) => `/me/activity?kind=${delivery ? "deliveries" : "sign-ins"}&entry=${entry.id}`));
-          if (recent) continue;
-          // from 700 px an entry is one line: what happened, quietly where, and the time at the end; only the reason of a
-          // failed delivery may take a second one
-          if (view === desktop) {
-            await settled(tab);
-            const heights = await events.locator("> .k2-row").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-            expect(heights.filter((_, index) => !delivery || index !== 4)).toEqual(expected.slice(delivery ? 1 : 0).map(() => 42));
-          }
-          const problem = events.filter({ hasText: delivery ? "Raum für die Vollversammlung" : "Unbekannter Sicherheitsschlüssel" });
-          const text = await problem.innerText();
-          if (delivery) {
-            expect(text).toContain("Der Zustelldienst hat einen Fehler gemeldet.");
-            expect(text).toContain("Fällig");
-            expect(text).not.toContain("550 5.1.1");
-            const detail = await content("/me/activity", "de", `?kind=deliveries&entry=${fixture.deliveries[4]!.id}`);
-            expect(detail).toContain('href="/app/spaces"');
-            expect(detail).not.toContain("550 5.1.1");
-          } else {
-            expect(text).toContain("Anmeldung mit Passkey");
-            expect(text.match(/Abgelehnt/g)).toHaveLength(1);
-          }
-          expect(await problem.getByRole("button").count()).toBe(0);
-          expect(await problem.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+          const links = await rows.locator("a").evaluateAll((items) => items.map((item) => item.getAttribute("href")));
+          expect(links).toEqual(expected.map((entry) => `/me/activity${query}&entry=${entry.id}`));
+          const text = await rows.filter({ hasText: problem }).innerText();
+          // the state stands once, with where the entry came from
+          expect(text.match(/Abgelehnt|Fehlgeschlagen/g)).toHaveLength(1);
+          expect(text).toContain(query.includes("deliveries") ? "Spaces · Fällig" : "Unbekannter Sicherheitsschlüssel");
+          expect(text).not.toContain("550 5.1.1");
+          expect(await rows.getByRole("button").count()).toBe(0);
         } finally {
           await tab.close();
         }
       }
+      const detail = await content("/me/activity", "de", `?kind=deliveries&entry=${fixture.deliveries[4]!.id}`);
+      expect(detail).toContain("Der Zustelldienst hat einen Fehler gemeldet.");
+      expect(detail).toContain('href="/app/spaces"');
+      expect(detail).not.toContain("550 5.1.1");
     }, 60_000);
   }
 
@@ -459,9 +577,12 @@ describe("account pages on v2", () => {
     expect(services.notifications.user.history.list).not.toHaveBeenCalled();
     await content("/me/activity", "en", "?kind=sign-ins&activityDays=90");
     expect(services.audit.listSelfServiceActivity).toHaveBeenLastCalledWith(expect.objectContaining({ days: 90 }));
-    await content("/me/activity", "en", "?kind=deliveries&status=failed&page=2");
-    expect(services.notifications.user.history.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed", page: 2 }));
+    await content("/me/activity", "en", "?kind=deliveries&status=failed");
+    expect(services.notifications.user.history.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed", page: 1 }));
     expect(server.loadPendingApprovals).toHaveBeenCalledTimes(1);
+    // the entries and the numbers beside them come from one read of each tab
+    expect(services.audit.listSelfServiceActivity).toHaveBeenCalledTimes(1);
+    expect(services.notifications.user.history.list).toHaveBeenCalledTimes(1);
   });
 
   test("only the chosen approval opens and a stale link cannot act on its replacement", async () => {
@@ -663,6 +784,7 @@ const worstCase = () => {
         deliveredAt: null,
       })),
       total: 1284,
+      failed: 321,
       page: 1,
       perPage: 25,
       totalPages: 52,
