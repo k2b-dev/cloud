@@ -2064,23 +2064,30 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // picture is right at any width. In the browser its rows are built only once it shows: a wide table would build
   // about ten hidden elements a row for it (#4942). Its frame is always there, so the stylesheet still knows the table
   // has a phone form; a hydrating page keeps what the server sent.
-  const [phoneShown, setPhoneShown] = createSignal(isServer || sharedConfig.context !== undefined);
+  // `undefined`: the table does not know yet which form shows. Only the layout says it, so the table asks right after it
+  // mounted, and its rows come in the same step (#7625).
+  const [phoneShown, setPhoneShown] = createSignal<boolean | undefined>(
+    isServer || sharedConfig.context !== undefined || typeof ResizeObserver === "undefined" || undefined,
+  );
+  // That question lays out the page. An empty frame would make it shorter than it is, and the browser would pull back a
+  // column that somebody had scrolled already. So until the answer the frame is higher than any list; no paint shows it.
+  const phoneRoom = () => (phoneShown() === undefined ? "1000000px" : undefined);
   const watchPhone = (element: HTMLElement) => {
     if (untrack(phoneShown)) return;
-    if (typeof ResizeObserver === "undefined") {
-      setPhoneShown(true);
-      return;
-    }
-    const reveal = () => {
-      if (element.getClientRects().length === 0) return;
-      setPhoneShown(true);
-      observer.disconnect();
-    };
-    const observer = new ResizeObserver(reveal);
-    // History restores scroll before the first resize notification. A visible phone list must already have its height.
-    if (props.scrollKey) onMount(reveal);
-    observer.observe(element);
-    onCleanup(() => observer.disconnect());
+    const shows = () => element.getClientRects().length > 0;
+    onMount(() => {
+      const now = shows();
+      setPhoneShown(now);
+      if (now) return;
+      // it reports before the paint that shows the form: a column that gets narrow, a tab or a dialog that opens
+      const observer = new ResizeObserver(() => {
+        if (!shows()) return;
+        setPhoneShown(true);
+        observer.disconnect();
+      });
+      observer.observe(element);
+      onCleanup(() => observer.disconnect());
+    });
   };
   const t = useTreeMessages();
   const ui = useUiMessages();
@@ -4169,7 +4176,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             data-k2-fit={fitPx() === undefined ? undefined : fitId}
             data-virtual={virtualized() ? "" : undefined}
             data-grouped={props.group && !treeConfig() ? "" : undefined}
-            style={virtualized() && virtual()?.phoneRowHeight ? { "--k2-phone-row": `${phoneRowHeight()}px` } : undefined}
+            style={custom({
+              "min-height": phoneRoom(),
+              "--k2-phone-row": virtualized() && virtual()?.phoneRowHeight ? `${phoneRowHeight()}px` : undefined,
+            })}
             ref={(element) => {
               phoneBody = element;
               setPhoneRoot(element);

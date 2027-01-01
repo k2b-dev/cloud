@@ -43,7 +43,7 @@ beforeAll(async () => {
   const places = join(root, "Places.island.tsx");
   writeFileSync(
     places,
-    `import { onMount } from "solid-js";
+    `import { createSignal, onMount, Show } from "solid-js";
     export default function Places(props) {
       const asked = new URLSearchParams(location.search);
       // Either makes the browser lay out the page while the island is empty.
@@ -56,6 +56,11 @@ beforeAll(async () => {
       const cells = draws === "other" ? Array.from({ length: 12 }, () => <i>Cell</i>) : [];
       const lines = "Line\\n".repeat(draws === "fewer" ? 5 : 150);
       if (draws === "cells first") return [<p style="white-space:pre">{lines}</p>, <i>Cell</i>, <i>Cell</i>, <i>Cell</i>, <div class="area" style="height:300px;overflow:auto">{lines}</div>];
+      if (asked.get("where") === "later") {
+        const [asks, setAsks] = createSignal(true);
+        onMount(() => setAsks(false));
+        return <div class="area" style="height:300px;overflow:auto"><p style="white-space:pre">{lines}</p><Show when={!asks()}><section><button class="target">Press</button><input class="target" name="target" value="" /></section></Show><p style="white-space:pre">{lines}</p></div>;
+      }
       const content = () => [<p style="white-space:pre">{lines}</p>, cells, <button class="target">Press</button>, <input class="target" name="target" value="" />, <p style="white-space:pre">{lines}</p>];
       return asked.get("where") === "inside" ? <div class="area" style="height:300px;overflow:auto">{content()}</div> : <section>{content()}</section>;
     }`,
@@ -75,10 +80,16 @@ beforeAll(async () => {
       }
       if (url.pathname === "/places") {
         const lines = `<p style="white-space:pre">${"Line\n".repeat(150)}</p>`;
-        const content = `${lines}<button class="target">Press</button><input class="target" name="target" value="">${lines}`;
+        const targets = '<button class="target">Press</button><input class="target" name="target" value="">';
+        const content = `${lines}${targets}${lines}`;
         const area = '<div class="area" style="height:300px;overflow:auto">';
         const where = url.searchParams.get("where");
-        const drawn = where === "inside" ? `${area}${content}</div>` : `<section>${content}</section>`;
+        const drawn =
+          where === "inside"
+            ? `${area}${content}</div>`
+            : where === "later"
+              ? `${area}${lines}<section>${targets}</section>${lines}</div>`
+              : `<section>${content}</section>`;
         const wrapper = (props: object, markup: string) =>
           `<solid-island data-id="${placesId}"><!--ssr-props:${JSON.stringify(toJSON(props))}-->${markup}</solid-island>`;
         const first = wrapper({ first: 150 }, lines);
@@ -218,8 +229,11 @@ const readTarget = (selector: string) => {
     value: document.querySelector("input")!.value,
   };
 };
-/** Focuses the element, scrolls on a little, lets the island draw, and says where the person then is. */
-const placeAfterMount = async (width: number, query: string, target: string) => {
+/**
+ * Focuses the element, scrolls on until it stands `from` px below the top (out of view if negative), lets the island
+ * draw, and says where the person then is.
+ */
+const placeAfterMount = async (width: number, query: string, target: string, from = 60) => {
   const context = await browser.newContext(
     width === 390 ? { viewport: { width, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width, height: 800 } },
   );
@@ -230,13 +244,16 @@ const placeAfterMount = async (width: number, query: string, target: string) => 
     await page.focus(target);
     if (target.startsWith("input")) await page.keyboard.type("typed");
     await scrolledToFocus(page);
-    await page.evaluate((target) => {
-      const area = document.querySelector(".area") ?? document.scrollingElement!;
-      const top = area === document.scrollingElement ? 0 : area.getBoundingClientRect().top;
-      area.scrollTop += document.querySelector(target)!.getBoundingClientRect().top - top - 60;
-    }, target);
+    await page.evaluate(
+      ({ target, from }) => {
+        const area = document.querySelector(".area") ?? document.scrollingElement!;
+        const top = area === document.scrollingElement ? 0 : area.getBoundingClientRect().top;
+        area.scrollTop += document.querySelector(target)!.getBoundingClientRect().top - top - from;
+      },
+      { target, from },
+    );
     const before = await page.evaluate(readTarget, target);
-    expect(before).toMatchObject({ focused: true, visible: true });
+    expect(before).toMatchObject({ focused: true, visible: from > 0 });
     expect(before.top).toBeGreaterThan(1000);
     await page.evaluate(() => (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland());
     await page.waitForFunction((count) => document.documentElement.dataset.mounted === count, query.includes("two") ? "2" : "1");
@@ -266,6 +283,15 @@ for (const where of ["inside", "around", "page"])
             }
           }
       });
+test("no scroll place is lost when the focused element stands in what the island draws in an effect of its mount", async () => {
+  for (const width of [1440, 390])
+    for (const target of ["button.target", "input.target"]) {
+      const { before, after } = await placeAfterMount(width, "where=later&reads=nothing", target, -500);
+      const found = `${target}, ${width}px`;
+      expect({ found, moved: Math.abs(after.top - before.top) > 1 }).toEqual({ found, moved: false });
+      expect({ found, ...after }).toMatchObject({ found, focused: true, visible: false });
+    }
+});
 test("nothing scrolls to what stands in the place of the focused element and cannot take the focus", async () => {
   for (const width of [1440, 390])
     for (const reads of ["nothing", "scrollY", "innerWidth"]) {

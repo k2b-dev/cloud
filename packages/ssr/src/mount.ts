@@ -166,11 +166,15 @@ const mountElement = <Props extends object>(
         // The first effect: the markup is there, and what the component scrolls itself comes after it and stays.
         createEffect(() => {
           kept = places.map(([before, top, left]) => {
-            const area = all[server.indexOf(before)] ?? before;
+            const place = server.indexOf(before);
+            const area = all[place] ?? before;
             // The browser may draw other elements than the server.
             if (area.className === before.className && Math.hypot(area.scrollTop, area.scrollLeft) < Math.hypot(top, left))
               area.scrollTo({ top, left, behavior: "instant" });
-            return (target) => area.contains(target) && Math.hypot(area.scrollTop - top, area.scrollLeft - left) < 2;
+            const holds = (found: Element | undefined, target: Element | null) =>
+              found?.contains(target) && Math.hypot(found.scrollTop - top, found.scrollLeft - left) < 2;
+            // Looked for again: an effect of the component may have drawn this part of its markup after this one.
+            return (target) => Boolean(holds(area, target) || holds(all[place], target));
           });
         });
         return createComponent(ErrorBoundary, {
