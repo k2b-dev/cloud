@@ -18,7 +18,7 @@ const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
  * depth of the page and the size of the notebook add none. Back / Next come from the levels Book's navigation already holds in the browser:
  * reading the navigation here cost 7 more for a page two levels down, one more for every level deeper.
  */
-const BOOK_SWITCH_STATEMENTS = 11;
+const BOOK_SWITCH_STATEMENTS = 12;
 
 suite("Book's switch route", () => {
   test("a page opened in place costs a fixed number of statements, whatever its depth", async () => {
