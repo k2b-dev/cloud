@@ -572,6 +572,7 @@ const frameHelpers = [
   "internal/state-sentence.tsx",
   "internal/top-layer.ts", // what is open above the viewer
   "internal/truncated-title.ts",
+  "internal/words.ts", // what a Button asks of its name
   "surfaces/Skeleton.tsx", // createDelayedLoading
 ];
 test("a Lightbox brings only its shell to the page, and its frame within its measure when it opens", async () => {
