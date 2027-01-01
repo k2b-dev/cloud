@@ -7906,7 +7906,8 @@
   .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > dd {
     padding-block: 0;
   }
-  .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > dd :is(.k2-fact-sign, .k2-fact-end) {
+  .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > dd .k2-fact-sign,
+  .k2-ui .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > dd .k2-fact-end {
     padding-block-start: 12px;
   }
   .k2-ui .k2-facts > .k2-fact-pair:has(.k2-fact-value > .k2-held > a:any-link:not(.k2-btn)) > dd > .k2-fact-main > .k2-btn {
@@ -27301,11 +27302,13 @@
   inset-inline-start: max(var(--k2-press-before, -12px), min(0px, 100% - 40px) - max(var(--k2-press-after, -40px), min(0px, 100% - 40px) / 2));
   inset-inline-end: max(var(--k2-press-after, -40px), min(0px, 100% - 40px) - max(var(--k2-press-before, -12px), min(0px, 100% - 40px) / 2));
 }
-.k2-ui .k2-row[data-select-row] > :is(.k2-row-l1, .k2-row-time) {
+.k2-ui .k2-row[data-select-row] > .k2-row-l1,
+.k2-ui .k2-row[data-select-row] > .k2-row-time {
   --k2-press-above: -8px;
 }
 .k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row] > :is(.k2-row-l3, .k2-row-marks) {
+.k2-ui .k2-row[data-select-row] > .k2-row-l3,
+.k2-ui .k2-row[data-select-row] > .k2-row-marks {
   --k2-press-below: -8px;
 }
 /* a button, a chip or a box with its label is higher than its line, so it stands nearer to the row's edge */
@@ -27327,10 +27330,12 @@
 }
 .k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 a, > .k2-row-l1 button, > .k2-row-l1 label, > .k2-row-l1 .k2-mark) > .k2-row-l2,
 .k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l3,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > :is(.k2-row-l2, .k2-row-marks) {
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-marks {
   --k2-press-above: 0px;
 }
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > :is(.k2-row-l1, .k2-row-time),
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l1,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-time,
 .k2-ui .k2-row[data-select-row]:has(> .k2-row-l3 a, > .k2-row-l3 button, > .k2-row-l3 label, > .k2-row-l3 .k2-mark) > .k2-row-l2,
 .k2-ui .k2-row[data-select-row]:has(> .k2-row-marks a, > .k2-row-marks button, > .k2-row-marks label, > .k2-row-marks .k2-mark) > .k2-row-time,
 .k2-ui .k2-row[data-select-row]:not([data-lines="1"]):has(> .k2-row-end a, > .k2-row-end button, > .k2-row-end label, > .k2-row-end .k2-mark) > .k2-row-time {
@@ -27356,7 +27361,8 @@
    beside their words for it. The words and the "…" keep their places, and so does the ring of a focused link. */
 .k2-ui .k2-row[data-select-row] > .k2-row-l1 > .k2-row-meta,
 .k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > .k2-row-l1 > .k2-row-title,
-.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > :is(.k2-row-l2, .k2-row-l3):not([data-wrap]) {
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > .k2-row-l2:not([data-wrap]),
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > .k2-row-l3:not([data-wrap]) {
   overflow: clip visible;
   padding-inline: 12px var(--k2-press-room);
   margin-inline: -12px calc(-1 * var(--k2-press-room));
