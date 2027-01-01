@@ -10417,7 +10417,7 @@
   flex-direction: column;
   min-width: 0;
 }
-/* The lines an option holds with its words: its end and its quiet line */
+/* The lines an option holds with its words: its end, its quiet line and why it cannot be chosen */
 .k2-ui .k2-choice > .k2-choice-copy {
   flex: 1;
   min-width: 0;
@@ -10434,6 +10434,7 @@
   display: block;
 }
 .k2-ui .k2-choice-meta,
+.k2-ui .k2-choice-reason,
 .k2-ui .k2-choice-end-meta {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
@@ -10465,6 +10466,10 @@
 }
 .k2-ui .k2-choice-strong {
   font-weight: 600;
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-choice-reason {
+  display: block;
   color: var(--k2-text-2);
 }
 .k2-ui :is(.k2-choice-line[data-other], .k2-choice-need) [data-text]::before {
@@ -10563,6 +10568,10 @@
   .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > .k2-tile-button-title,
   .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > .k2-choice-meta {
     grid-column: 1;
+  }
+  /* the reason is often the longest text, so it takes the full width, below the words and the end */
+  .k2-ui :is(.k2-choice-copy, .k2-tile-button-copy) > .k2-choice-end ~ .k2-choice-reason {
+    grid-area: 3 / 1 / auto / -1;
   }
 }
 /* An inline choice: its options as one row of chips to press, 36 px high like a field, the row wraps on a narrow
@@ -10875,6 +10884,23 @@
   opacity: 0.5;
   cursor: default;
 }
+/* One option that cannot be chosen, with its reason: its mark and its sign are dimmed, and its words only as far as
+   they stay readable, so it is never dimmed as a whole. While the whole choice is disabled, it is dimmed as the others. */
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) .k2-choice[data-unavailable],
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) .k2-tile-button[data-unavailable] {
+  opacity: 1;
+}
+.k2-ui .k2-choices [data-unavailable] .k2-choice-text,
+.k2-ui .k2-choices [data-unavailable] .k2-tile-button-title,
+.k2-ui .k2-choices [data-unavailable] .k2-choice-end {
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) [data-unavailable] > .k2-mark,
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) [data-unavailable] > .k2-av,
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) [data-unavailable] > .k2-tile-button-visual,
+.k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) [data-unavailable] > .k2-tile-button-picture {
+  opacity: 0.5;
+}
 /* on the tint of a chosen card the quiet text of the dark theme moves towards the muted text, as in a chosen row */
 @media screen {
   .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-choices[data-lines] .k2-tile-button[data-checked],
@@ -10884,6 +10910,20 @@
   }
 }
 @media (forced-colors: active) {
+  .k2-ui .k2-choices [data-unavailable] .k2-choice-text,
+  .k2-ui .k2-choices [data-unavailable] .k2-tile-button-title,
+  .k2-ui .k2-choices [data-unavailable] .k2-choice-end,
+  .k2-ui .k2-choices [data-unavailable] .k2-choice-end-meta,
+  .k2-ui .k2-choices [data-unavailable] .k2-choice-meta {
+    color: GrayText;
+  }
+  .k2-ui .k2-choices:not([aria-disabled="true"], :disabled *) [data-unavailable] > .k2-mark {
+    opacity: 1;
+  }
+  .k2-ui .k2-choices [data-unavailable] > .k2-mark > .k2-radio,
+  .k2-ui .k2-choices [data-unavailable] > .k2-mark > .k2-check {
+    border-color: GrayText;
+  }
   /* the colours of the point and of the chosen card are gone, so both are drawn in the system's */
   .k2-ui .k2-choices[data-lines] .k2-radio[data-checked]::after {
     background: CanvasText;
@@ -12196,6 +12236,10 @@
 .k2-ui .k2-fswap-version > .k2-frow {
   padding: 0;
 }
+/* what folds in a version keeps its own edge, so its title starts where the fields do */
+.k2-ui .k2-fswap-version > .k2-disc {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
 /* a list has the edge in its rows: it runs to the column's edges here too, as it does beside the fields of a form */
 .k2-ui .k2-fswap-version > .k2-list {
   margin-inline: calc(-1 * var(--k2-edge));
@@ -13194,8 +13238,21 @@
 }
 .k2-ui .k2-image-failed {
   grid-column: 1 / -1;
+  align-self: start;
   font: var(--k2-t-meta);
   color: var(--k2-bad);
+}
+/* Under a name, with a hint: the words about a file that cannot be read take the hint's place, as an error of the field
+   does, and the hint holds its room under them. So nothing below the field moves. */
+.k2-ui :not(.k2-fbeside) > .k2-field:not([data-setting], [data-unlabelled]):has(> .k2-image > .k2-image-failed) > .k2-image {
+  grid-row: 2 / span 2;
+  grid-column: 1 / -1;
+  grid-template-rows: subgrid;
+}
+.k2-ui :not(.k2-fbeside) > .k2-field:not([data-setting], [data-unlabelled]):has(> .k2-image > .k2-image-failed) > .k2-field-message:not([data-error]) {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  visibility: hidden;
 }
 /* a slider: a track of 4 px with one round thumb of 16 px in the control's height, the number at the end */
 .k2-ui .k2-slider {
@@ -13472,9 +13529,28 @@
   outline-offset: -2px;
 }
 .k2-ui .k2-icons[data-presentation="sheet"] .k2-btn,
-.k2-ui .k2-icons[data-presentation="sheet"] .k2-seg-item {
+.k2-ui .k2-icons[data-presentation="sheet"] .k2-seg-item,
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-icons .k2-btn,
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-icons .k2-seg-item {
   min-height: 44px;
   min-width: 44px;
+}
+/* in a panel the parts stand on its edge, as in the picker's own; only the grid gives room in a low window */
+.k2-ui .k2-pop-step.k2-icons {
+  gap: 8px;
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-head,
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-groups,
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-grid {
+  align-self: stretch;
+  width: auto;
+  margin-inline: var(--k2-edge);
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-grid {
+  flex: 0 1 auto;
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-choice {
+  margin-inline: 0;
 }
 /* a colour: its swatch and code in one line, the surface and the hue under it, the presets last */
 .k2-ui .k2-color {
@@ -13516,9 +13592,16 @@
   background: var(--color-picker-color);
 }
 /* the picker on its panel: area over hue, as wide as the panel */
-.k2-ui .k2-pop.k2-color-pop {
+.k2-ui .k2-color-parts {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
+}
+.k2-ui .k2-pop.k2-color-pop {
   padding: 12px;
+}
+.k2-ui .k2-pop-step > .k2-color-parts {
+  margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-color-head > .k2-input {
   flex: 1;
@@ -13640,7 +13723,9 @@
 }
 .k2-ui .k2-color[data-disabled] .k2-color-area,
 .k2-ui .k2-color[data-disabled] .k2-color-hue,
-.k2-ui .k2-color[data-disabled] .k2-color-swatches {
+.k2-ui .k2-color[data-disabled] .k2-color-swatches,
+.k2-ui .k2-color-parts[data-disabled] > .k2-color-area,
+.k2-ui .k2-color-parts[data-disabled] > .k2-color-hue {
   opacity: 0.5;
 }
 /* A preset row in an inspector. Seven choices and the picker fit in 240 px. More choices
@@ -20403,7 +20488,8 @@
 }
 /* A panel's head: its name, which leads back to the entries it took the place of ("‹ Datum und Uhrzeit …"); a
    menu entry in look, the words strong as a sheet's step. 44 px for a finger in the phone's sheet. */
-.k2-ui .k2-pop > .k2-panel-back {
+.k2-ui .k2-pop > .k2-panel-back,
+.k2-ui .k2-pop-step > .k2-panel-back {
   align-self: stretch;
   width: auto;
   margin-bottom: 4px;
@@ -20413,6 +20499,38 @@
 .k2-ui .k2-pop[data-presentation="sheet"] > .k2-panel-back {
   height: 44px;
   margin: 0 8px;
+}
+/* A step of a panel (behavior/steps.ts), such as the icons of an IconInput, takes the place of what the panel showed,
+   which waits unseen. Its way back stands where the panel's title stood. The panel itself then only cuts and glides. */
+.k2-ui .k2-pop[data-presentation][data-step] {
+  padding: 0;
+  overflow: hidden;
+}
+.k2-ui .k2-pop[data-step] > :not(.k2-pop-step) {
+  display: none;
+}
+.k2-ui .k2-pop-step {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  gap: 12px;
+  min-height: 0;
+  padding: 6px 0 16px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.k2-ui .k2-pop-step > * {
+  flex: none;
+}
+.k2-ui .k2-pop-step > .k2-panel-back {
+  margin: 0 8px -4px;
+}
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step {
+  padding: 16px 0 calc(24px + env(safe-area-inset-bottom));
+}
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step > .k2-panel-back {
+  height: 44px;
 }
 /* the menu a panel took the place of waits behind it, unseen, until the panel leads back */
 .k2-ui .k2-menu[data-covered] {
@@ -28902,4 +29020,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The bars of an application that still uses the release 0.102.0: its markup and its script, which measures
+   `--k2-selbar-button`, meet this sheet of Core until the application is updated, so this block can go once none does. */
+.k2-ui .k2-unsaved-text:has(> b) {
+  display: block;
+}
+.k2-ui .k2-unsaved[data-failed] > .k2-unsaved-text:has(> .k2-unsaved-why) {
+  flex: 1 0 calc(100% - 36px);
+}
+.k2-ui .k2-unsaved-text:has(> .k2-unsaved-why) > :is(b, .k2-unsaved-more) {
+  display: none;
+}
+.k2-ui .k2-unsaved-text > .k2-unsaved-why {
+  display: block;
+  contain: none;
+  white-space: normal;
+}
+.k2-ui .k2-selbar:has(> .k2-selbar-clear) {
+  --k2-selbar-button: var(--k2-bars-control);
+}
+.k2-ui .k2-selbar-clear .k2-btn > .k2-btn-label {
+  display: none;
 }
