@@ -185,6 +185,10 @@ export const DateInput = (incoming: DateInputProps) => {
     },
   );
   const popover = usePopover(() => ({ open: open(), onOpenChange: setOpen }));
+  // A field that becomes disabled takes nothing more, so a calendar that is open goes away.
+  createEffect(() => {
+    if (props.disabled) setOpen(false);
+  });
   const invalid = () => field?.invalid || unreadable() || refusal.stands();
   // it makes the form invalid too, so it never sends the date the field held before, or none for half a moment
   createEffect(() => input?.setCustomValidity(problem() ?? ""));
@@ -245,6 +249,8 @@ export const DateInput = (incoming: DateInputProps) => {
           label={props.label}
           autoFocus
           onPick={(key) => {
+            // it can still hold the focus while it closes
+            if (props.disabled) return;
             take(key);
             setOpen(false);
             input?.focus({ preventScroll: true });
