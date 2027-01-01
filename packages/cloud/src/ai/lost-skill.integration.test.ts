@@ -426,7 +426,15 @@ databaseSuite()("a selected Skill the person lost", () => {
     expect(await errorOf(turnId)).toEqual({ code: "failed" });
   });
 
-  test("a Skill of an app is only gone when the app is there and refuses the person", async () => {
+  /** One Skill of an app that the registry and Core's table know; `setApps` changes what the registry answers. */
+  const withAppSkill = async (
+    check: (app: {
+      entry: AppRegistryEntry;
+      shared: Shared;
+      setApps: (apps: AppRegistryEntry[] | Error) => void;
+      load: (turnId: string) => ReturnType<typeof aiSkills.loadForTurn>;
+    }) => Promise<void>,
+  ) => {
     const definition = appSkill({
       markdown: `---\nname: stock-${crypto.randomUUID()}\ndescription: Count stock.\n---\n\nCount.\n`,
       references: {},
@@ -453,51 +461,65 @@ databaseSuite()("a selected Skill the person lost", () => {
       const skill = await aiSkills.getByName(definition.name, subject);
       if (!skill) throw new Error("Missing app Skill");
       skillIds.push(skill.id);
-      const turnId = await submit("Count", [{ skill, title: "Stock" }]);
-      const load = () => aiSkills.loadForTurn(turnId, { id: skill.shortId }, subject);
-      expect((await load())?.name).toBe(definition.name);
-
-      // The registry does not answer, or the app is not in it yet: no answer about access.
-      live = new Error("registry unavailable");
-      await expect(load()).rejects.toThrow(AiSkillAccessUnknownError);
-      live = [];
-      await expect(load()).rejects.toThrow(AiSkillAccessUnknownError);
-      // The app is away, also for longer than its entry in the registry lives: the worker can start before the app.
-      await reconcileAppSkills([]);
-      await sql`UPDATE ai.app_skills SET updated_at = now() - interval '5 minutes' WHERE app_id = ${entry.id}`;
-      const tryAgain = async () => {
-        await expect(run(turnId)).rejects.toThrow(AiSkillAccessUnknownError);
-        expect((await stored(turnId)).status).toBe("running");
-        await sql`UPDATE ai.turns SET lease_expires_at = now() - interval '1 second' WHERE id = ${turnId}::uuid`;
-      };
-      await tryAgain();
-      live = new Error("registry unavailable");
-      await tryAgain();
-      // The app is back, but Core has not stored that yet.
-      live = [entry];
-      await tryAgain();
-      expect(requests).toHaveLength(0);
-      await reconcileAppSkills([entry]);
-      answers = [say("Counted.")];
-      await run(turnId);
-      expect(await stored(turnId)).toMatchObject({ status: "completed", attempt: 4 });
-      expect(requests).toHaveLength(1);
-
-      // The app is there and refuses this person: a clear answer, at the first attempt.
-      const closed: AppRegistryEntry = { ...entry, access: { kind: "roles", roles: ["admin"] } };
-      live = [closed];
-      await reconcileAppSkills([closed]);
-      const refused = await submit("Count", [{ skill, title: "Stock" }]);
-      const claim = await run(refused);
-      expect(claim.turn.attempt).toBe(1);
-      await expectEnded(refused, ["Stock"]);
-      expect(requests).toHaveLength(1);
+      await check({
+        entry,
+        shared: { skill, title: "Stock" },
+        setApps: (next) => {
+          live = next;
+        },
+        load: (turnId) => aiSkills.loadForTurn(turnId, { id: skill.shortId }, subject),
+      });
     } finally {
       apps.mockRestore();
       await sql`DELETE FROM ai.app_skills WHERE app_id = ${entry.id}`;
       await sql`DELETE FROM ai.app_skill_catalogs WHERE app_id = ${entry.id}`;
     }
-  });
+  };
+
+  test.each([
+    ["the app is away", () => []],
+    ["the registry does not answer", () => new Error("registry unavailable")],
+    ["the app is back, but Core has not stored that yet", (entry: AppRegistryEntry) => [entry]],
+  ] as const)("five minutes after an app left, %s: the message is tried again and gets its answer", async (_, registryAnswer) =>
+    withAppSkill(async ({ entry, shared, setApps }) => {
+      const turnId = await submit("Count", [shared]);
+      setApps([]);
+      await reconcileAppSkills([]);
+      // Longer than an entry in the registry lives: after an update, the worker can start before the app.
+      await sql`UPDATE ai.app_skills SET updated_at = now() - interval '5 minutes' WHERE app_id = ${entry.id}`;
+      const answer = registryAnswer(entry);
+      setApps(answer instanceof Error ? answer : [...answer]);
+
+      await expect(run(turnId)).rejects.toThrow(AiSkillAccessUnknownError);
+      expect(await stored(turnId)).toMatchObject({ status: "running", error: null });
+      expect(requests).toHaveLength(0);
+
+      setApps([entry]);
+      await reconcileAppSkills([entry]);
+      await sql`UPDATE ai.turns SET lease_expires_at = now() - interval '1 second' WHERE id = ${turnId}::uuid`;
+      answers = [say("Counted.")];
+      await run(turnId);
+      expect(await stored(turnId)).toMatchObject({ status: "completed", attempt: 2 });
+      expect(requests).toHaveLength(1);
+    }),
+  );
+
+  test("a Skill of an app is gone when the app is there and refuses the person", async () =>
+    withAppSkill(async ({ entry, shared, setApps, load }) => {
+      const turnId = await submit("Count", [shared]);
+      expect((await load(turnId))?.name).toBe(shared.skill.name);
+      // Right after the app left, Core's table still shows it as available: no answer about access either.
+      setApps([]);
+      await expect(load(turnId)).rejects.toThrow(AiSkillAccessUnknownError);
+
+      const closed: AppRegistryEntry = { ...entry, access: { kind: "roles", roles: ["admin"] } };
+      setApps([closed]);
+      await reconcileAppSkills([closed]);
+      const claim = await run(turnId);
+      expect(claim.turn.attempt).toBe(1);
+      await expectEnded(turnId, ["Stock"]);
+      expect(requests).toHaveLength(0);
+    }));
 
   test("reads the shown names from the message alone", () => {
     const ref = (id: string) => ({ type: "core.ai.skill", id });
