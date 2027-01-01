@@ -16,7 +16,7 @@ import { aiChatMessages } from "./messages";
  * focus then goes to the control that took the opener's place in its row. A message sent again replaces the one that
  * opened the dialog: the focus goes to the same action of the newest message, else to the chat's field.
  */
-const show = (locale: string, body: (close: () => void) => JSX.Element) => {
+const show = (locale: string, body: (close: () => void, leave: () => void, host: HTMLElement) => JSX.Element) => {
   const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   const row = opener?.parentElement;
   const action = opener?.getAttribute("aria-label");
@@ -38,7 +38,12 @@ const show = (locale: string, body: (close: () => void) => JSX.Element) => {
       (next instanceof HTMLElement ? next : field)?.focus();
     });
   };
-  stop = render(() => <LocaleProvider locale={locale}>{body(close)}</LocaleProvider>, host);
+  // Closed to make way for a question: the opener has the focus at once, so the question gives it back there.
+  const leave = () => {
+    close();
+    if (opener?.isConnected) opener.focus();
+  };
+  stop = render(() => <LocaleProvider locale={locale}>{body(close, leave, host)}</LocaleProvider>, host);
 };
 
 /**
@@ -208,13 +213,16 @@ export const messageDialogsV2: AiChatMessageDialogs = {
       );
     }),
 
-  editAndRetry: ({ locale, entry, send }) =>
-    show(locale, (close) => {
+  editAndRetry: ({ locale, entry, draft: resumed, send }) =>
+    show(locale, (close, leave, host) => {
       const t = aiChatMessages(locale);
       // The edited words go without the message's quotes, which the server keeps as it checked them.
-      const [draft, setDraft] = createSignal(userVisibleTextFromMessage(entry.message, entry.meta?.quotes));
+      const [draft, setDraft] = createSignal(resumed?.text ?? userVisibleTextFromMessage(entry.message, entry.meta?.quotes));
       const content = () => userContentWithEditedVisibleText(entry.message, draft());
-      const step = sending(() => send({ content: content() }), close);
+      const step = sending(() => send({ content: content() }, { text: draft(), leave }), close);
+      if (resumed?.send) queueMicrotask(() => void step.run());
+      // Back from the question the cursor is in the words again, also on a phone, where a dialog opens without it.
+      else if (resumed) requestAnimationFrame(() => host.querySelector("textarea")?.focus());
       return (
         <Dialog
           title={t.retryTitle}

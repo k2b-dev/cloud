@@ -87,9 +87,13 @@ test("answer details load on selection and retain their existing localized conte
     () => (
       <LocaleProvider locale="de">
         {(() => {
-          info = createAssistantMessageActions({ entry, entries: [entry], copyText: "Die Hotels sind verglichen.", actions: {} }).find(
-            (action) => action.id === "info",
-          )?.onSelect;
+          info = createAssistantMessageActions({
+            entry,
+            entries: [entry],
+            copyText: "Die Hotels sind verglichen.",
+            actions: {},
+            confirmRetry: async () => true,
+          }).find((action) => action.id === "info")?.onSelect;
           return null;
         })()}
       </LocaleProvider>
@@ -127,9 +131,13 @@ test("answer details open immediately while their optional code waits, and a fai
     () => (
       <LocaleProvider locale="de">
         {(() => {
-          info = createAssistantMessageActions({ entry, entries: [entry], copyText: "Hotels", actions: {} }).find(
-            (action) => action.id === "info",
-          )?.onSelect;
+          info = createAssistantMessageActions({
+            entry,
+            entries: [entry],
+            copyText: "Hotels",
+            actions: {},
+            confirmRetry: async () => true,
+          }).find((action) => action.id === "info")?.onSelect;
           return null;
         })()}
       </LocaleProvider>

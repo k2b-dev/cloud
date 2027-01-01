@@ -17,6 +17,7 @@ import {
 } from "solid-js";
 import { isServer } from "solid-js/web";
 import { blockWords } from "../../blocks/messages";
+import { importOnDemand } from "../../browser/reload";
 import type { AiActiveTurn } from "../client/projection";
 import { aiModelChooserMessages } from "../model-chooser-messages";
 import { type AiActiveTurnSegment, type AiTurnBlock, splitActiveTurnBlocks } from "../protocol";
@@ -27,6 +28,7 @@ import { aiChatDoneItem } from "./chat-done-line";
 import {
   type AiChatActions,
   AiChatActionsProvider,
+  type AiConfirmRetry,
   type AiSecretRequestView,
   createAssistantMessageActions,
   useAiChatActions,
@@ -181,6 +183,7 @@ const storedItems = (
   activeTurnId: string | null,
   /** The request's time zone; server and browser name the same clock time with it. */
   timeZone: string | undefined,
+  confirmRetry: AiConfirmRetry,
   renderedAt?: string,
 ): ChatTimelineItem[] => {
   const idle = activeTurnId === null;
@@ -338,7 +341,7 @@ const storedItems = (
           item.entry.meta?.origin?.kind === "wakeup" ? alarms.get(item.entry.meta.origin.id) : undefined,
         ),
         attachments: aiUserMessageAttachments(item.entry, actions),
-        actions: createAiUserMessageActions(item.entry, actions, locale),
+        actions: createAiUserMessageActions(item.entry, actions, locale, confirmRetry),
         actionDisplay: "inline",
         anchorId: item.entry.seq,
       };
@@ -461,6 +464,7 @@ const storedItems = (
               copyText: finalText(layout),
               actions,
               prompt: answerPrompt,
+              confirmRetry,
             })
           : undefined;
       const task = firstSegment ? scheduledTask : null;
@@ -507,7 +511,9 @@ const storedItems = (
               answerPrompt &&
               !answerPrompt.compactedAt &&
               actions.onRetryMessage
-                ? () => actions.onRetryMessage?.(answerPrompt, { mode: "retry" })
+                ? async () => {
+                    if (await confirmRetry(answerPrompt)) await actions.onRetryMessage?.(answerPrompt, { mode: "retry" });
+                  }
                 : undefined,
             superseded: (activeTurnId !== null && activeTurnId !== item.loopId) || lastMessage?.id !== lastEntry?.id,
             continuable:
@@ -706,7 +712,24 @@ export function createAiChatTimeline(source: AiChatTimelineSource): Accessor<rea
   const reconnecting = createMemo(() => source.activeTurn()?.providerRetry === true || source.reconnecting?.() === true);
   const clock = createActiveTurnClock(source, reconnecting);
   const activeTurnId = createMemo(() => source.activeTurn()?.turnId ?? null);
-  const stored = createMemo(() => storedItems(source.messages(), actions, views, locale(), activeTurnId(), source.timeZone, renderedAt()));
+  // One place decides for every action that answers again whether to ask first. One question at a time: a second press
+  // while its code loads, or while it is open, does nothing.
+  let asking = false;
+  const confirmRetry: AiConfirmRetry = async (entry, onAsk) => {
+    if (asking) return false;
+    asking = true;
+    // Read before anything waits: a button that shows itself busy loses the focus.
+    const pressed = document.activeElement;
+    try {
+      const question = await importOnDemand(() => import("./retry-question"));
+      return question ? await question.askToRetry(source, entry, locale(), pressed, onAsk) : null;
+    } finally {
+      asking = false;
+    }
+  };
+  const stored = createMemo(() =>
+    storedItems(source.messages(), actions, views, locale(), activeTurnId(), source.timeZone, confirmRetry, renderedAt()),
+  );
   const active = createMemo(() => activeItems(source.activeTurn(), actions, views, clock, reconnecting(), locale()));
   return createMemo(() => {
     const items = [...stored(), ...active()];

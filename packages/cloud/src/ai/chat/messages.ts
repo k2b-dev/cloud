@@ -432,6 +432,12 @@ const messages = /* @__PURE__ */ i18n.define({
       forkFailed: "The new chat could not be created.",
       close: "Close",
       retrySend: "Send again",
+      retryDeletesTitle: ({ count }: { count: number }) => (count === 1 ? "Delete 1 message?" : `Delete ${count} messages?`),
+      retryDeletesText: ({ count }: { count: number }) =>
+        count === 1
+          ? "The chat goes on after this answer. Answering again deletes the later message for good."
+          : "The chat goes on after this answer. Answering again deletes the later messages for good.",
+      retryDeletes: "Delete",
       infoSubtitle: "Technical details of this answer",
       infoDetails: "Details",
       infoProviderModel: "Provider model",
@@ -904,6 +910,12 @@ const messages = /* @__PURE__ */ i18n.define({
       forkFailed: "Der neue Chat konnte nicht erstellt werden.",
       close: "Schließen",
       retrySend: "Neu senden",
+      retryDeletesTitle: ({ count }: { count: number }) => (count === 1 ? "1 Nachricht löschen?" : `${count} Nachrichten löschen?`),
+      retryDeletesText: ({ count }: { count: number }) =>
+        count === 1
+          ? "Der Chat geht nach dieser Antwort weiter. Eine neue Antwort löscht die spätere Nachricht endgültig."
+          : "Der Chat geht nach dieser Antwort weiter. Eine neue Antwort löscht die späteren Nachrichten endgültig.",
+      retryDeletes: "Löschen",
       infoSubtitle: "Technische Angaben zu dieser Antwort",
       infoDetails: "Details",
       infoProviderModel: "Modell beim Anbieter",
