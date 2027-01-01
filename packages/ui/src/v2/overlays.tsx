@@ -614,7 +614,7 @@ export type ConfirmOptions = {
  * and enter the top layer above their parent.
  */
 export const overlayParent = (): Element => {
-  const modal = [...document.querySelectorAll(`dialog${MODAL}`)].at(-1);
+  const modal = [...document.querySelectorAll(`dialog[open]${MODAL}`)].at(-1);
   const popover = document.activeElement?.closest(`[popover]${POPOVER_OPEN}:not([popover="manual" i])`);
   return popover && (!modal || modal.contains(popover)) ? popover : (modal ?? document.body);
 };

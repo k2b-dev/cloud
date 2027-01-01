@@ -1,4 +1,5 @@
 import { MODAL } from "../internal/top-layer";
+
 // Only the active viewer participates in the browser's synchronous print events. `turn` says whether this surface is the
 // one to print, where a viewer holds a second document for a moment.
 export function printSurface(container: HTMLElement, signal: AbortSignal, fill?: (paper: HTMLElement) => void, turn = () => true) {

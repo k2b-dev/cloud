@@ -27,7 +27,7 @@ const openSearch = (event: KeyboardEvent) => {
     return;
   if (document.activeElement?.matches('[aria-expanded="true"]')) return;
   // the toasts' region stays an open popup while it shows one, and takes no keys
-  if (document.querySelector(`dialog${MODAL}, [aria-modal='true'], [popover]${POPOVER_OPEN}:not([data-k2-part='Toast'])`)) return;
+  if (document.querySelector(`dialog[open]${MODAL}, [aria-modal='true'], [popover]${POPOVER_OPEN}:not([data-k2-part='Toast'])`)) return;
   const field = [
     ...document.querySelectorAll<HTMLInputElement>(
       `${headEnd} > .k2-input[data-head-search] > input[type="search"], .k2-fbar-search > .k2-input > input[type="search"]`,

@@ -115,7 +115,7 @@ export const mark = (target: Target, payload?: DragPayload) => {
   else delete target.element.dataset.drop;
 };
 const containerFor = (origin: HTMLElement): HTMLElement => {
-  return origin.closest<HTMLDialogElement>(`dialog${MODAL}`) ?? origin.ownerDocument.body;
+  return origin.closest<HTMLDialogElement>(`dialog[open]${MODAL}`) ?? origin.ownerDocument.body;
 };
 /** A live region needs a moment between being inserted and being written to, or its first text goes unread. */
 const ANNOUNCE_DELAY_MS = 100;
