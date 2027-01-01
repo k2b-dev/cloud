@@ -8,15 +8,14 @@ import { Field, IconInput, IconPicker, Input, Popover, Setting } from "../src/v2
 
 declare global {
   interface Window {
-    __k2Picked?: string[];
-    __k2Value?: (value: string) => void;
+    __k2IconsPicked?: string[];
   }
 }
 
 const params = new URLSearchParams(location.search);
 const german = document.documentElement.lang.startsWith("de");
 const word = (en: string, de: string) => (german ? de : en);
-window.__k2Picked = [];
+window.__k2IconsPicked = [];
 
 const Page = () => {
   const [icon, setIcon] = createSignal<string | null>(params.get("value") ?? "ti ti-book");
@@ -29,7 +28,6 @@ const Page = () => {
     "ti ti-sun",
   ]);
   const [name, setName] = createSignal(word("Field trips", "Ausflüge"));
-  window.__k2Value = setIcon;
   return (
     <LocaleProvider locale={document.documentElement.lang}>
       <form onSubmit={(event) => event.preventDefault()}>
@@ -63,7 +61,7 @@ const Page = () => {
               value={icon()}
               recent={recent()}
               onPick={(value) => {
-                window.__k2Picked?.push(value);
+                window.__k2IconsPicked?.push(value);
                 setIcon(value);
                 setRecent([value, ...recent().filter((each) => each !== value)]);
               }}

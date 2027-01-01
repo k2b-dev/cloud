@@ -24,9 +24,9 @@ const allowed: Record<string, number> = {
   "inputs/emoji/emoji-index.ts": 2_600, // every-export island imports standalone `EmojiPicker` directly; Reactions loads it lazily; the data loads on first open (2,050 B, 01.12.2026)
   // The suggestions of the icon picker in both languages and their search. The names of all icons load with the first open
   // picker (see the test below).
-  "icons/icon-list.ts": 1, // TODO
-  "icons/icon-search.ts": 1,
-  "icons/icon-suggestions.ts": 1,
+  "icons/icon-list.ts": 40_039, // 32,031 B
+  "icons/icon-search.ts": 1_921, // 1,537 B
+  "icons/icon-suggestions.ts": 530, // 424 B
   // Shared with the older field of v1: the names of the groups.
   "inputs/icon-messages.ts": 895, // 716 B
   "inputs/period.ts": 3_471, // 2,803 B of pure calendar arithmetic for the period picker and list queries.

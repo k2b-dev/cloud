@@ -369,7 +369,7 @@ test("the last ones used stand in one line above the suggestions, and a search h
     await page.keyboard.press("ArrowUp");
     expect(await current(page)).toEqual({ at: 1, shows: true });
     await page.keyboard.press("Enter");
-    expect(await page.evaluate(() => window.__k2Picked)).toEqual(["ti ti-alien"]);
+    expect(await page.evaluate(() => window.__k2IconsPicked)).toEqual(["ti ti-alien"]);
     await recent.getByRole("gridcell", { name: "Außerirdischer", selected: true }).waitFor();
     expect(await recent.getByRole("gridcell").allTextContents()).toEqual(["Außerirdischer", "Lastwagen", "Zodiac leo", "Gone icon"]);
     await page.getByRole("radio", { name: "Essen" }).click();
@@ -396,7 +396,7 @@ for (const width of [390, 320])
       await shoot(page, `own-${width}`);
       await search(page).fill("lkw");
       await cell(page, "Lastwagen").tap();
-      expect(await page.evaluate(() => window.__k2Picked)).toEqual(["ti ti-truck"]);
+      expect(await page.evaluate(() => window.__k2IconsPicked)).toEqual(["ti ti-truck"]);
     });
   }, 30_000);
 

@@ -13627,7 +13627,8 @@
   min-width: 0;
   min-height: 0;
 }
-.k2-ui .k2-icons-picker[data-step] > :not(.k2-pop-step) {
+.k2-ui .k2-icons-picker[data-step] > div:not(.k2-pop-step),
+.k2-ui .k2-icons-picker[data-step] > button {
   display: none;
 }
 /* its step reaches a little over the edges, so it does not cut what stands out of a control, such as its focus */
@@ -20670,7 +20671,8 @@
   padding: 0;
   overflow: hidden;
 }
-.k2-ui .k2-pop-step[data-step] > :not(.k2-pop-step) {
+.k2-ui .k2-pop-step[data-step] > div:not(.k2-pop-step),
+.k2-ui .k2-pop-step[data-step] > button {
   display: none;
 }
 .k2-ui .k2-pop-step > .k2-pop-step,
