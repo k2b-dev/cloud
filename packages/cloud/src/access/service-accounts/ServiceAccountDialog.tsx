@@ -30,7 +30,7 @@ import type { AccountList } from "./account-list";
 import { accountImage } from "./account-words";
 import { changed, refusalText, ServiceAccountError } from "./api";
 import { KeyOnce, KeyValidityField, type ValidityChoice } from "./KeyParts";
-import { endsWithinADay, endWhen, type KeyValidity, keyEndLine, usedWhen, validUntil, zoneOf } from "./key-time";
+import { dayTooLate, endsWithinADay, endWhen, type KeyValidity, keyEndLine, usedWhen, validUntil, zoneOf } from "./key-time";
 import { RetryNotice } from "./RetryNotice";
 
 /** The picture of an account that does not exist yet, as the picture dialog reads and writes it. */
@@ -100,24 +100,43 @@ export function ServiceAccountDialog(props: {
   };
   /** The end that a key made now would have, or undefined while the chosen day cannot be used. */
   const endOf = (validity: KeyValidity) => validUntil(validity, { now: home.now(), day: wanted().day, timeZone: home.timeZone });
-  /** The person asked for a key, so the field for the day says what is wrong with it. */
-  const [dayTried, setDayTried] = createSignal(false);
-  const dayError = () => (dayTried() && endOf("date") === undefined ? t().dayRequired : undefined);
+  /**
+   * How often the person asked for a key, so the field for the day says what is wrong with it. Each time looks at the
+   * clock again: a day that was right can be over by then, and nothing else hears that.
+   */
+  const [dayTries, setDayTries] = createSignal(0);
+  const askedForDay = () => setDayTries((tries) => tries + 1);
+  const dayError = () => {
+    if (!dayTries() || endOf("date") !== undefined) return undefined;
+    return dayTooLate(wanted().day ?? "") ? t().dayTooLate : t().dayRequired;
+  };
   const dayId = createUniqueId();
   const typed = createTypedFields();
   /** Says at the field and before anything is sent that the chosen day cannot be used. */
   const dayRefused = (validity: KeyValidity | "keep") => {
     if (validity !== "date") return false;
-    setDayTried(true);
+    askedForDay();
     const readable = typed.check();
     if (readable && endOf("date") !== undefined) return false;
-    if (readable) document.getElementById(dayId)?.focus();
+    const input = document.getElementById(dayId);
+    if (readable) input?.focus();
+    // The focus alone brings the control into view. On a phone its error can still lie under the foot of the sheet.
+    input?.closest("[data-k2-part='Field']")?.scrollIntoView({ block: "nearest" });
     return true;
   };
   /** The end of a key that has no old one to follow: 90 days, or what the person chose. */
   const newValidity = (): KeyValidity => {
     const { validity } = wanted();
     return validity === null || validity === "keep" ? "90" : validity;
+  };
+  /**
+   * The server says with `state` whether a key works. The clock of the page only hears when an end that was still ahead
+   * has passed, so a device with a wrong time takes no old end from the choice.
+   */
+  const [passed, setPassed] = createSignal<string>();
+  let ahead: string | undefined;
+  const notePassed = () => {
+    if (ahead && home.now().getTime() >= Date.parse(ahead)) setPassed(ahead);
   };
   /**
    * The key that a new one takes the place of, and the end of the new one. Read from the account as it is now, because
@@ -128,7 +147,7 @@ export function ServiceAccountDialog(props: {
     const key = account()?.key;
     if (!key) return { replaces: null, validity: newValidity() };
     // The end of a key that is over is no end for a new one.
-    const keeps = key.state === "expired" ? null : key.expiresAt;
+    const keeps = key.state === "expired" || key.expiresAt === passed() ? null : key.expiresAt;
     if (keeps && (validity === null || validity === "keep")) return { replaces: key, keeps, validity: "keep" };
     // Without an end only if the person chose that, or saw a key without one from the start.
     return { replaces: key, keeps, validity: validity === null && endless && !key.expiresAt ? "never" : newValidity() };
@@ -263,18 +282,23 @@ export function ServiceAccountDialog(props: {
     });
   });
 
-  // A key can end while the dialog is open. The server says whether it has, so the dialog asks it at that moment, and
-  // the field stops offering the old end.
-  const endingSoon = createMemo(() => {
+  // A key can end while the dialog is open. Then the field offers its end no more, and the dialog reads the account.
+  const endingAt = createMemo(() => {
     const key = account()?.key;
     return key && key.state !== "expired" ? key.expiresAt : null;
   });
   createEffect(() => {
-    const end = endingSoon();
+    const end = endingAt();
     if (!end) return;
     const left = Date.parse(end) - home.now().getTime();
-    if (left <= 0 || left >= 24 * 60 * 60 * 1000) return;
-    const timer = setTimeout(look, left + 1000);
+    if (left <= 0) return;
+    ahead = end;
+    // A timer cannot wait longer than 24 days. The look before the request still sees such an end pass.
+    if (left > 2 ** 31 - 2000) return;
+    const timer = setTimeout(() => {
+      notePassed();
+      look();
+    }, left + 1000);
     onCleanup(() => clearTimeout(timer));
   });
 
@@ -330,7 +354,7 @@ export function ServiceAccountDialog(props: {
     if (withKey()) {
       const expiresAt = endOf(newValidity());
       if (expiresAt === undefined) {
-        setDayTried(true);
+        askedForDay();
         return;
       }
       key = { expiresAt };
@@ -364,6 +388,8 @@ export function ServiceAccountDialog(props: {
   });
   const makeKey = act<void>(async () => {
     const known = account();
+    // The old end can have passed since the field was drawn, and then the new key gets an end of its own.
+    notePassed();
     const next = plan();
     if (!known) return;
     const request = (): (() => ReturnType<AccountHome["createKey"]>) | undefined => {
@@ -375,7 +401,7 @@ export function ServiceAccountDialog(props: {
     };
     const send = request();
     if (!send) {
-      setDayTried(true);
+      askedForDay();
       return;
     }
     const made = await changed(next.replaces ? t().lostReplaced : t().lostKey, send);
@@ -399,7 +425,7 @@ export function ServiceAccountDialog(props: {
 
   const submit = () => {
     setTried(true);
-    if (!account() && withKey() && newValidity() === "date") setDayTried(true);
+    if (!account() && withKey() && newValidity() === "date") askedForDay();
     if (nameProblem(name(), t())) return nameInput?.focus();
     if (account()) void save.mutate();
     else if (!withKey() || !dayRefused(newValidity())) void create.mutate();
@@ -411,7 +437,7 @@ export function ServiceAccountDialog(props: {
   };
   const askForKey = () => {
     setWanted({ validity: null, endless: account()?.key?.expiresAt === null });
-    setDayTried(false);
+    setDayTries(0);
     goTo("validity");
   };
   const askToDeleteKey = async () => {

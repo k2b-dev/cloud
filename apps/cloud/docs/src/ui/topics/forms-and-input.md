@@ -586,7 +586,7 @@ You pass and get a date as `2026-12-15`, whatever the page shows.
 - **Text that is no date.** It marks the field and stops a `<form>` from being sent. `onInput` does not run, so your state still holds the last date. `onValidityChange` tells you: `false` for such text, and `true` once the field is right again.
 - **Today.** Pass the time zone of the person as `timeZone`. Without it, “today” is the day in UTC, which is wrong for some hours around midnight.
 - **Limits.** The field has no earliest or latest day. Check the date yourself and set `error` on the `Field`.
-- **Locked.** There is no `disabled`. Put the field in a `<fieldset disabled>`.
+- **Locked.** `disabled` locks the field and its calendar. Use it while your request is on its way.
 - **Keyboard.** Alt + Down opens the calendar.
 
 **A save button outside a `<form>`.** Put `createTypedFields` around the fields and call `check` first in your handler. Without it the button saves the last date without a word.
@@ -846,7 +846,6 @@ Use it at the end of a settings page for actions nobody can undo, such as deleti
 
 ## Not in v2 yet
 
-- `DateInput` takes no `disabled`.
 - An image cropper: `ImageInput` makes a square picture of the chosen file, or what its `transform` returns.
 - A template editor with a preview: until it ships, a field shows the v1 `TemplateEditor` in a `Dialog`.
 

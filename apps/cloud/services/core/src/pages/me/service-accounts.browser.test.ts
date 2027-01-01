@@ -1409,7 +1409,7 @@ describe("how long a key works", () => {
       const create = await start(tab, "Until a day");
       await create.getByRole("radio", { name: "Everything I may do" }).check();
       const day = create.getByRole("textbox", { name: "Expires on" });
-      await create.getByText("The key expires at 23:59 on the selected day (Europe/Berlin).").waitFor();
+      await create.getByText("The key works until the end of the selected day (Europe/Berlin).").waitFor();
       for (const typed of ["", "2027-03-09"]) {
         await day.fill(typed);
         await day.press("Tab");
@@ -1426,6 +1426,32 @@ describe("how long a key works", () => {
       await create.getByRole("button", { name: "Create", exact: true }).click();
       await dialog(tab, "Harbour scale is ready").waitFor();
       expect(sent(api)).toEqual([{ expiresAt: "2027-03-12T22:59:59.999Z" }]);
+    });
+  });
+
+  test("390: the whole error of the day is in sight, in German", async () => {
+    await withPage(new Server(usual()), { width: 390, locale: "de" }, async (tab) => {
+      await tab.getByRole("button", { name: "Neues Dienstkonto" }).click();
+      const create = dialog(tab, "Neues Dienstkonto");
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      await create.getByRole("radio", { name: /Alles, was ich darf/ }).check();
+      await create.getByRole("combobox", { name: "Gültig" }).click();
+      await tab.getByRole("option", { name: "Bis zu einem bestimmten Tag" }).click();
+      const day = create.getByRole("textbox", { name: "Läuft ab am" });
+      await day.fill("09.03.2027");
+      await day.press("Tab");
+      await create.getByRole("button", { name: "Erstellen", exact: true }).click();
+      const error = create.getByRole("alert");
+      await error.waitFor();
+      await settled(tab);
+      if (shots) await tab.screenshot({ path: join(shots, "validity-day-error-de-page-390.png") });
+      // How far the error reaches under the end of what scrolls in the dialog.
+      const cut = await error.evaluate((element) => {
+        let scroller = element.parentElement;
+        while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+        return scroller ? element.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom : Number.NaN;
+      });
+      expect(cut).toBeLessThanOrEqual(0.5);
     });
   });
 

@@ -69,7 +69,7 @@ for (const theme of ["light", "dark"])
       await settled(page);
       const alike = async () => {
         const { Input: plain, ...others } = await painted(page);
-        expect(Object.keys(others).sort()).toEqual(["ColorInput", "Select", "TagsInput", "TimeInput"]);
+        expect(Object.keys(others).sort()).toEqual(["ColorInput", "DateInput", "Select", "TagsInput", "TimeInput"]);
         for (const [name, field] of Object.entries(others)) expect({ name, ...field }).toEqual({ name, ...plain! });
       };
       await alike();

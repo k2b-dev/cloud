@@ -106,3 +106,13 @@ test("a key that ends in ten minutes is marked for today, or for tomorrow just b
   expect(keyEndMark(key("2027-03-10T10:10:00Z", short), at("2027-03-10T10:00:00Z"))?.label).toBe("Ends today");
   expect(keyEndMark(key("2027-03-10T23:05:00Z", short), at("2027-03-10T22:55:00Z"))?.label).toBe("Ends tomorrow");
 });
+
+test.each(["America/New_York", "Asia/Tokyo"])("the last day that a request can carry, and none after it, in %s", (timeZone) => {
+  const now = new Date("2027-03-10T10:00:00Z");
+  const until = (day: string) => validUntil("date", { now, day, timeZone });
+  // A year of four digits is all that the server reads.
+  expect(until("9999-12-30")).toStartWith("9999-12-3");
+  // The second one is what `+1` on the last day gives.
+  for (const day of ["9999-12-31", "10000-01-01"]) expect(until(day)).toBeUndefined();
+  expect(until("0001-01-01")).toBeUndefined();
+});

@@ -28,7 +28,7 @@ export function KeyValidityField(props: {
   /** Offers to keep this end of the old key, in the words of the person. */
   keep?: string;
   disabled?: boolean;
-  /** No key is made, so no day is asked for. A request that is on its way leaves the field where it is. */
+  /** No key is made, so no day is asked for. While a request is on its way, the field stays and takes no other day. */
   noKey?: boolean;
 }) {
   const words = (): Record<KeyValidity, string> => ({
@@ -64,7 +64,7 @@ export function KeyValidityField(props: {
           error={props.dayError}
           required
         >
-          <DateInput id={props.dayId} value={props.day} onInput={props.onDay} timeZone={props.timeZone} />
+          <DateInput id={props.dayId} value={props.day} onInput={props.onDay} timeZone={props.timeZone} disabled={props.disabled} />
         </Field>
       </Show>
     </>

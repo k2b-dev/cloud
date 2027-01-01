@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { Button, ColorInput, Field, Input, Pane, Section, Select, TagsInput, TimeInput, Workspace } from "../src/v2";
+import { Button, ColorInput, DateInput, Field, Input, Pane, Section, Select, TagsInput, TimeInput, Workspace } from "../src/v2";
 
 // One field of each kind that a form locks while it saves, each with a value; the button locks and frees them, so the
 // Select is also seen with its list loaded.
@@ -18,6 +18,9 @@ export function Demo() {
           </Field>
           <Field label="Uhrzeit">
             <TimeInput value="09:30" disabled={locked()} />
+          </Field>
+          <Field label="Tag">
+            <DateInput value="2026-12-15" disabled={locked()} />
           </Field>
           <Field label="Empfänger">
             <TagsInput value={["ada@example.org"]} disabled={locked()} />
