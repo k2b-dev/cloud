@@ -290,14 +290,14 @@ An approval ends when the administrator who gave it:
 An approval given in Cloud Login also ends when that device is removed. Other
 approvals of the same person stay.
 
-Code whose approval ended no longer runs. What people see depends on the place:
+What people see when the approval of a version has ended:
 
 | Where | What people see |
 | --- | --- |
 | Starting a run by hand, or switching paused Code on again | The request is refused with `code_approval_revoked`. |
 | A call of a run that is still going | The call is refused with `code_approval_revoked`. |
 | A run that was already waiting, or a schedule that is due | The run is stored as `failed` with `code_admission_refused`. |
-| An event that arrives | No run starts. The delivery appears beside the runs as `retrying`, and after the last attempt as `failed`. |
+| An event that arrives | No run starts. `core.code.run.list` shows a delivery that reaches the approval check as `retrying`, then as `failed` when its attempts run out. |
 | A page of the Code | Cloud shows that the page is not available. |
 
 Approving the same version again changes nothing. Submit the same content as a
