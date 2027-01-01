@@ -83,6 +83,7 @@ import { aiLive, subscribeAiConversationAccess } from "./live";
 import { AI_LOCAL_TOOL_NAMES, AiLocalClientSchema } from "./local-tool-contracts";
 import { aiMaintenanceJobs } from "./maintenance";
 import { aiMapRoutes } from "./map-routes";
+import { aiMemories } from "./memories";
 import { aiMemoryRoutes } from "./memory-routes";
 import { createCloudAiMemoryTool } from "./memory-tool";
 import { aiMessageDraftFileRoutes } from "./message-draft-file-routes";
@@ -577,6 +578,9 @@ export const aiRoutes = (() => {
         const client = parsedClient?.success ? parsedClient.data : undefined;
         const prefs = await aiUserPrefs.get(user.id);
         const memoryEnabled = Boolean(prefs?.memoryEnabled);
+        // A new chat belongs to the default agent. Without one nothing is stored yet, and reading creates none.
+        const agent = memoryEnabled ? await defaultAgentOf(user.id) : null;
+        const memory = agent && (await aiMemories.selectHot({ agentId: agent.id, userId: user.id }, ""));
         const state = await readAiSettingsState();
         let previewProfile: ReturnType<typeof selectAiModelProfile> | null = null;
         if (state.ok && state.enabled) {
@@ -623,7 +627,7 @@ export const aiRoutes = (() => {
           toolHints: aiToolPromptHints(tools),
           skills: skillCatalog.skills,
           omittedSkillCount: skillCatalog.omitted,
-          // The preview names no agent, so it shows what every agent of the person gets and no entries of one.
+          memory: memory?.text,
           about: prefs.about,
           timeZone,
           locale: promptLocale,

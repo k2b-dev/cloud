@@ -554,7 +554,7 @@ first time: an entry, a learning run, or the first message that they send to the
 
 Whether Cloud uses memories and whether it learns from chats are two settings of the person that do not
 depend on each other. Each counts for all agents of the person. The preview of the system prompt in the
-settings names no agent, so it shows no entries.
+settings is the one of a new chat, so it shows the entries of the default agent.
 
 ### How entries reach the model
 

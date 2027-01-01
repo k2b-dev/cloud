@@ -164,14 +164,32 @@ suiteFor(
     expect(await aiMemories.list(ours)).toHaveLength(1);
   });
 
-  test("the preview of the system prompt names no agent, so it shows no entries", async () => {
+  test("the preview of the system prompt shows what a new chat gets: the entries of the default agent and no others", async () => {
     const caller = await inBrowser(anna);
-    const content = "Keeps bees on the roof.";
-    await ask(caller, "POST", "/memories", { kind: "fact", content });
-    const preview = await ask(caller, "GET", "/prefs/system-prompt");
-    expect(preview.status).toBe(200);
-    expect(preview.body.prompt.length).toBeGreaterThan(100);
-    expect(JSON.stringify(preview.body)).not.toContain(content);
+    const preview = async (): Promise<string> => {
+      const answer = await ask(caller, "GET", "/prefs/system-prompt");
+      expect(answer.status).toBe(200);
+      return answer.body.prompt;
+    };
+    expect(await preview()).toContain("(no personalization yet)");
+    expect(await agentsOf(anna)).toEqual([]);
+
+    const [first, second] = [await agents.addPersonal(anna, { name: "First" }), await agents.addPersonal(anna, { name: "Second" })];
+    const ben = await agents.addPerson("Ben Example");
+    const other = await agents.addPersonal(ben, { name: "Third" });
+    await aiMemories.create({ agentId: first.id, userId: anna, kind: "fact", content: "Keeps bees on the roof." });
+    await aiMemories.create({ agentId: second.id, userId: anna, kind: "fact", content: "Repairs old clocks." });
+    await aiMemories.create({ agentId: other.id, userId: ben, kind: "fact", content: "Sails on a lake." });
+    const shown = await preview();
+    expect(shown).toContain("Keeps bees on the roof.");
+    expect(shown).not.toContain("(no personalization yet)");
+    expect(shown).not.toContain("Repairs old clocks.");
+    expect(shown).not.toContain("Sails on a lake.");
+
+    expect((await ask(caller, "PUT", "/prefs", { memoryEnabled: false })).status).toBe(200);
+    const without = await preview();
+    expect(without).not.toContain("# Personalization");
+    expect(without).not.toContain("Keeps bees on the roof.");
   });
 
   test("the first message with cld or an API key gives the person their one agent, and the tool can remember", async () => {

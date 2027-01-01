@@ -391,7 +391,7 @@ says for which agent a chat counts. Every person keeps all memories, and they st
 | `decide` in the same `deps` | Its type now names only `userId`, `conversationId` and `turnId` of the turn. Do not rely on anything else |
 | `GET /api/ai/memories` | Each entry has `agent` with `id` and `name`. The list holds what the default agent knows |
 | `GET /api/ai/memory-learning-runs`, `GET` and `PUT /api/ai/prefs` | The answer has `agent`, or `null` while the person has none |
-| `GET /api/ai/prefs/system-prompt` | The preview shows no memories any more |
+| `GET /api/ai/prefs/system-prompt` | The prompt holds what the default agent knows, as a new chat gets it |
 | `cld assistant personalization` | `list` has the column `agent`, and `status` and `configure` name the agent |
 
 ### How memories are stored
