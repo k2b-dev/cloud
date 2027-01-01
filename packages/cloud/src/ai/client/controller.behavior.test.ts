@@ -1033,19 +1033,27 @@ describe("what the server refused", () => {
     }
   });
 
-  test("a retry keeps the server's reason, and never shows the browser's own words", async () => {
+  test("a retry keeps the server's reason, and never shows words for developers", async () => {
     const answers = [
       () => Response.json({ code: "queue_waiting", message: "Other messages are waiting." }, { status: 409 }),
       () => {
         throw new TypeError("Failed to fetch");
       },
+      () => Response.json({ message: "relation is locked" }, { status: 500 }),
+      () => Response.json({ message: "Authentication required" }, { status: 401 }),
     ];
     const { controller, dispose } = controllerFor((path) => (path.endsWith("/retry") ? answers.shift()!() : Response.json([])));
     try {
       expect(await controller.retryUserMessage("question")).toBe(false);
       expect(controller.error()).toBe("Other messages are waiting.");
-      expect(await controller.retryUserMessage("question")).toBe(false);
-      expect(controller.error()).toBe("The request could not be sent. Try again.");
+      for (const words of [
+        "The request could not be sent. Try again.",
+        "The request could not be sent. Try again.",
+        "Your session has ended. Sign in again to continue this chat.",
+      ]) {
+        expect(await controller.retryUserMessage("question")).toBe(false);
+        expect(controller.error()).toBe(words);
+      }
     } finally {
       dispose();
     }

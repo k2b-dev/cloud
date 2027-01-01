@@ -209,8 +209,12 @@ export const assistantApi = {
     if (!response.ok) throw new Error(await readError(response, "Failed to load queued messages"));
     return response.json();
   },
-  cancelQueuedMessage: async (conversationId: string, messageId: string) => {
-    const response = await client.conversations[":conversationId"].queue[":messageId"].$delete({ param: { conversationId, messageId } });
+  /** For "edit", Cloud keeps the message if one of its files changed, because the draft only names them. */
+  cancelQueuedMessage: async (conversationId: string, messageId: string, reason?: "edit") => {
+    const response = await client.conversations[":conversationId"].queue[":messageId"].$delete({
+      param: { conversationId, messageId },
+      query: { for: reason },
+    });
     if (response.ok) return;
     // Only a refusal carries words for the person; a gateway that lost the answer says nothing about the entry.
     if (response.status < 500) throw await readFailure(response, "Failed to remove queued message");

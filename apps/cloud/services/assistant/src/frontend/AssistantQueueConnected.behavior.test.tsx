@@ -132,7 +132,7 @@ test("Remove takes an entry out for everyone's entries and reads the queue again
   const { button, calls, busy } = mount();
   button("q2", "Entfernen").click();
   await flush();
-  expect(cancel).toHaveBeenCalledWith("chat01", "q2");
+  expect(cancel).toHaveBeenCalledWith("chat01", "q2", undefined);
   expect(calls).toEqual(["reload"]);
   button("q2", "Entfernen").click();
   await flush();
@@ -158,7 +158,7 @@ test("Edit moves one's own entry into the field, and asks first when the field h
   const empty = mount();
   empty.button("q1", "Bearbeiten").click();
   await flush();
-  expect(cancel).toHaveBeenCalledWith("chat01", "q1");
+  expect(cancel).toHaveBeenCalledWith("chat01", "q1", "edit");
   expect(empty.calls).toEqual([`field:chat01:${own.text}`, "reload"]);
 });
 
@@ -241,6 +241,23 @@ for (const [locale, edit, refused, words] of [
       expect(queue.busy()).toBe(false);
     });
 
+test("Edit leaves the entry in the queue if a file changed after the draft was saved, and the field keeps its own", async () => {
+  const reason = "Die Datei „beleg.pdf“ wurde inzwischen geändert oder gelöscht.";
+  const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockRejectedValue(new AssistantApiError(reason, "draft_file_changed"));
+  const receipt = receiptOf({ state: "failed", error: null });
+  cleanup.push(
+    () => cancel.mockRestore(),
+    () => receipt.mockRestore(),
+  );
+  const { button, calls, drafts, busy } = mount();
+  button("q1", "Bearbeiten").click();
+  await flush();
+  expect(cancel).toHaveBeenCalledWith("chat01", "q1", "edit");
+  expect(calls).toEqual(["reload", `fail:${reason} Die Nachricht ist noch vorgemerkt.`]);
+  expect(drafts.map(({ parts }) => parts)).toEqual([content, null]);
+  expect(busy()).toBe(false);
+});
+
 test("Edit removes the entry only after the draft has it", async () => {
   const saved = Promise.withResolvers<boolean>();
   const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockResolvedValue(undefined);
@@ -252,7 +269,7 @@ test("Edit removes the entry only after the draft has it", async () => {
   expect(cancel).not.toHaveBeenCalled();
   saved.resolve(true);
   await flush();
-  expect(cancel).toHaveBeenCalledWith("chat01", "q1");
+  expect(cancel).toHaveBeenCalledWith("chat01", "q1", "edit");
   expect(calls).toEqual([`field:chat01:${own.text}`, "reload"]);
 });
 
@@ -320,7 +337,7 @@ test("Edit returns checked quotes together with the person's words to the compos
   const { button, fieldContents, calls } = mount({ content: quoted });
   button("q1", "Bearbeiten").click();
   await flush();
-  expect(cancel).toHaveBeenCalledWith("chat01", "q1");
+  expect(cancel).toHaveBeenCalledWith("chat01", "q1", "edit");
   expect(fieldContents).toEqual([quoted]);
   expect(calls).toEqual([`field:chat01:${own.text}`, "reload"]);
 });

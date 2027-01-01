@@ -25,7 +25,7 @@ import { AiQuotaError, aiQuotas } from "./quotas";
 import { aiNeutralizeQuoteMarkers } from "./quote-markers";
 import { readAiSettingsState } from "./settings";
 import { splitAiSourceContext } from "./source-context";
-import { aiConversations } from "./store";
+import { AiDraftFileChanged, aiConversations } from "./store";
 import { AiSenderRefused, currentAiSender } from "./stored-sender";
 import { isAssistantChatTurn } from "./turn-policy";
 import type { AiConversationService, AiDraftContentPart, AiSettingsState } from "./types";
@@ -403,8 +403,16 @@ export const mayChangeQueuedMessage = async (conversationId: string, id: string,
   return !row || mayWriteIntoAiTurn(writer, row.actor ?? undefined);
 };
 
-/** Cancellation and retry share the conversation lock with promotion. */
-export const updateQueuedMessage = async (conversationId: string, id: string, action: "cancel" | "retry") => {
+/**
+ * Cancellation and retry share the conversation lock with promotion. An entry that leaves for "Edit" goes on in the
+ * draft, which only names its files: it throws `AiDraftFileChanged` and keeps the entry if the chat no longer has them.
+ */
+export const updateQueuedMessage = async (
+  conversationId: string,
+  id: string,
+  action: "cancel" | "retry",
+  options: { forEdit?: boolean } = {},
+) => {
   const timeZone = action === "retry" ? (await coreSettings.get<string>("app.timezone")) || "UTC" : "UTC";
   return sql.begin(async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid FOR UPDATE`;
@@ -416,6 +424,13 @@ export const updateQueuedMessage = async (conversationId: string, id: string, ac
         OR (created_at AT TIME ZONE ${timeZone})::date >= (clock_timestamp() AT TIME ZONE ${timeZone})::date)
       AND NOT EXISTS (SELECT 1 FROM ai.queued_messages sending WHERE sending.conversation_id=${conversationId}::uuid AND sending.send_requested_at IS NOT NULL AND sending.status IN ('pending','failed')) RETURNING id,origin->>'kind' AS origin_kind`;
     if (action === "cancel" && changed.length) {
+      if (options.forEdit) {
+        // A file that was deleted and added again starts at the first version, so the content has to match too.
+        const [lost] = await tx<{ path: string }[]>`SELECT copy.path FROM ai.queued_message_files copy WHERE copy.message_id = ${id}::uuid
+          AND NOT EXISTS (SELECT 1 FROM ai.files file WHERE file.conversation_id = ${conversationId}::uuid
+            AND file.path = copy.path AND file.version = copy.version AND file.bytes = copy.bytes) ORDER BY copy.path LIMIT 1`;
+        if (lost) throw new AiDraftFileChanged(lost.path);
+      }
       await tx`DELETE FROM ai.queued_message_files WHERE message_id = ${id}::uuid`;
       await tx`UPDATE ai.queued_messages SET submission = CASE WHEN submission->'runConfig' ? 'send' THEN jsonb_build_object('runConfig',jsonb_build_object('send',submission#>'{runConfig,send}','turnTrigger',submission#>'{runConfig,turnTrigger}')) ELSE '{}'::jsonb END,
         content = '[]'::jsonb WHERE id = ${id}::uuid`;

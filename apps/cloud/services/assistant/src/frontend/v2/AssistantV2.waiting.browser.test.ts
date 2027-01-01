@@ -130,7 +130,7 @@ for (const locale of ["de", "en"] as const)
           expect(await layoutProblems(page)).toEqual([]);
 
           let removed = 0;
-          await page.route(`**/queue/${refusedQueue[0]!.id}`, (route) => {
+          await page.route(`**/queue/${refusedQueue[0]!.id}*`, (route) => {
             removed += route.request().method() === "DELETE" ? 1 : 0;
             return route.fulfill({ json: { ...refusedQueue[0], state: "failed" } });
           });

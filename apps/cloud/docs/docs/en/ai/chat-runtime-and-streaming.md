@@ -165,6 +165,9 @@ The owner-authorized queue API provides:
   own queued text while retaining attachments and resource references. Automation
   and other-chat entries cannot be edited.
 - `DELETE /conversations/:id/queue/:messageId`: remove an entry that has not started.
+  Cloud deletes its copies of the files with it. Add `?for=edit` if the person goes on with
+  the message in the draft, which only names the files. If one of them was changed or deleted in the
+  chat, the entry stays, and the answer is `400` with the code `draft_file_changed`.
 - `POST /conversations/:id/queue/:messageId/retry`: retry a failed dispatch. The entry
   starts as the same sender again, so after a `sender_…` error it fails again until that
   sender may go on.

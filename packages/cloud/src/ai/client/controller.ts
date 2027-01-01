@@ -1401,8 +1401,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     } catch (retryError) {
       if (invalidateInactiveCache(conversationId)) return false;
       setRunStatusRaw("failed");
-      // Without an answer of the server, the browser's own words would stand there, in its language and for developers.
-      setConversationError(conversationId, retryError instanceof AiRequestError ? retryError.message : chatTexts().continueAnswerFailed);
+      // Only a refusal carries words for the person; a fault of the server or of the network has those of developers.
+      const refusal = retryError instanceof AiRequestError && retryError.status < 500 ? retryError : null;
+      const reason = refusal?.status === 401 ? chatTexts().streamLoginRequired : refusal?.message;
+      setConversationError(conversationId, reason ?? chatTexts().continueAnswerFailed);
       return false;
     }
   };

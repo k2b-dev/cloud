@@ -88,16 +88,20 @@ export default function AssistantQueueConnected(props: {
       host().setSendingId(null);
     }
   };
-  const takeOut = (conversationId: string, entry: AssistantQueueEntry) =>
+  const takeOut = (conversationId: string, entry: AssistantQueueEntry, reason?: "edit") =>
     removeQueuedEntry({
-      remove: () => assistantApi.cancelQueuedMessage(conversationId, entry.id),
+      remove: () => assistantApi.cancelQueuedMessage(conversationId, entry.id, reason),
       receipt: () => assistantApi.queuedMessageSendReceipt(conversationId, entry.id),
     });
   /** Says what kept an entry from leaving the queue; a refusal has its own words. */
   const explain = (result: QueueRemoval, unknown: string) => {
     if (result.state === "sent") host().fail(texts().alreadySent);
     else if (result.state === "unknown") host().fail(unknown);
-    else if (result.state === "queued") host().fail(result.error instanceof AssistantApiError ? result.error.message : texts().stillQueued);
+    else if (result.state === "queued") {
+      const refusal = result.error instanceof AssistantApiError ? result.error : null;
+      if (refusal?.code === "draft_file_changed") host().fail(`${refusal.message} ${texts().staysQueued}`);
+      else host().fail(refusal?.message ?? texts().stillQueued);
+    }
   };
   const remove = async (entry: AssistantQueueEntry) => {
     const conversationId = ready();
@@ -111,7 +115,7 @@ export default function AssistantQueueConnected(props: {
   };
   /**
    * "Edit" moves an entry from the queue into the field: one's own, or one whose sender may not go on. Cloud drops the
-   * entry's files with it, so the draft takes the message first. If a file has changed since, the entry stays.
+   * entry's files with it, so the draft takes the message first. If a file has changed by then, the entry stays.
    */
   const edit = async (entry: AssistantQueueEntry) => {
     const conversationId = ready();
@@ -129,7 +133,7 @@ export default function AssistantQueueConnected(props: {
         const reason = host().draftRefusal(conversationId);
         return host().fail(reason ? `${reason} ${texts().staysQueued}` : texts().stillQueued);
       }
-      const result = await takeOut(conversationId, entry);
+      const result = await takeOut(conversationId, entry, "edit");
       // While nobody can say what became of the entry, its text may exist only here: the field takes it, and says so.
       if (result.state === "removed" || result.state === "unknown")
         host().putIntoField(conversationId, content, generation !== host().generation(conversationId));
