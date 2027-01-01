@@ -39,7 +39,10 @@ re-rendering follow:
   element is scrolled into view, unless it did not take the focus;
 - the page, the scroll areas around an island and the areas with
   `data-scroll-preserve` inside it stay where the person scrolled them, also
-  when nothing has the focus;
+  when nothing has the focus. Where the first visible content stands outside
+  the island, that content keeps its place, also when the island above it
+  changes its height. A component that scrolls by itself in an effect of its
+  mount has the last word;
 - server and client must render the same markup from the same props, or the
   page shifts when the island mounts.
 

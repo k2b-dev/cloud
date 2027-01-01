@@ -187,20 +187,22 @@ for (const island of ["screen", "table"] as const)
       });
     });
 
+    // in the rows, and in what stands below the table
     for (const width of [390, 1440])
-      test(`somebody scrolled before the page came alive: the column stays there, ${width} px`, async () => {
-        await withPage(
-          { island, rows: 40 },
-          async (page) => {
-            await page.mouse.move(150, 400);
-            await page.mouse.wheel(0, 700);
-            await page.waitForFunction((column) => document.querySelector(column)!.scrollTop === 700, column);
-            await settled(page);
-            nothingMoved(await alive(page));
-          },
-          { width },
-        );
-      });
+      for (const by of [700, 2300])
+        test(`somebody scrolled by ${by} px before the page came alive: the column stays there, ${width} px`, async () => {
+          await withPage(
+            { island, rows: 40 },
+            async (page) => {
+              await page.mouse.move(150, 400);
+              await page.mouse.wheel(0, by);
+              await page.waitForFunction(({ column, by }) => document.querySelector(column)!.scrollTop === by, { column, by });
+              await settled(page);
+              nothingMoved(await alive(page));
+            },
+            { width },
+          );
+        });
 
     for (const name of ["Order 1-20", "Other page"])
       test(`the focus on "${name}" stays, and the page with it`, async () => {

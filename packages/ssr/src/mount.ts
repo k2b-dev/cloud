@@ -42,6 +42,8 @@ type IslandRegistry = {
   props?: WeakMap<HTMLElement, string>;
   /** Internal navigation listeners called after each wrapper mounted, also when it renders nothing. */
   listeners?: Set<() => void>;
+  /** Where the person stands in the areas with islands, and how high the server drew each island; see `standing`. */
+  scrolled?: { areas: WeakMap<Element, Standing | undefined>; heights: WeakMap<Element, number> };
 };
 const islandsKey = Symbol.for("@k2b/ssr/islands");
 const registry = (): IslandRegistry => {
@@ -97,26 +99,114 @@ const notifyMount = () => {
   for (const listener of [...(registry().listeners ?? [])]) listener();
 };
 
-type ScrollPlace = { area: Element; top: number; left: number; focus: boolean };
+/** Where the person stands in a scrolled area. */
+type Standing = {
+  top: number;
+  left: number;
+  /** What they see first, which browsers hold on to when something above it changes its height. */
+  line: Element | undefined;
+  /** How far below the upper edge of the area that line stands. */
+  at: number;
+  /** How much shorter the content can get before the browser pulls the area back. */
+  room: number;
+};
+const upperEdge = (area: Element) => (area === document.scrollingElement ? 0 : area.getBoundingClientRect().top + area.clientTop);
+const lineIn = (area: Element): Element | undefined => {
+  const top = upperEdge(area);
+  const bottom = top + area.clientHeight;
+  const look = (parent: Element): Element | undefined => {
+    for (const child of parent.children) {
+      const box = child.getBoundingClientRect();
+      if (box.height ? box.bottom <= top + 1 || box.top >= bottom : getComputedStyle(child).display !== "contents") continue;
+      if (box.height && /fixed|sticky/.test(getComputedStyle(child).position)) continue;
+      const line = look(child) ?? (box.height ? child : undefined);
+      if (line) return line;
+    }
+  };
+  return look(area);
+};
+
+/** The areas in which these islands stand, up to the page, and those in them that have a scroll key. */
+const areasOf = (islands: Element[]): Set<Element> => {
+  const areas = new Set<Element>();
+  for (const island of islands) {
+    for (const area of island.querySelectorAll("[data-scroll-preserve]")) areas.add(area);
+    for (let area = island.parentElement; area && !areas.has(area); area = area.parentElement) areas.add(area);
+  }
+  return areas;
+};
+
 /**
- * How far the person has scrolled: every area around the focus, up to the page, every one around these islands, and every
- * one in them that has a scroll key. One inside an island is drawn anew. The others move when a component makes the
- * browser lay out the page while its island is empty, and in WebKit when the content that the browser held on to is gone.
+ * Where the person stands in an area, or nothing if it is not scrolled. Every question lays out the page, and a page loads
+ * each component on its own. So the first question asks for all islands at once, and a scroll forgets the answer.
  */
-const scrollPlaces = (islands: Iterable<Element>): ScrollPlace[] => {
+const standing = (area: Element): Standing | undefined => {
+  const islands = registry();
+  if (!islands.scrolled) {
+    const areas = new WeakMap<Element, Standing | undefined>();
+    const heights = new WeakMap<Element, number>();
+    islands.scrolled = { areas, heights };
+    const forget = ({ target }: Event) => {
+      const moved = target === document ? document.scrollingElement : target;
+      if (moved instanceof Element) areas.delete(moved);
+    };
+    document.addEventListener("scroll", forget, { capture: true, passive: true });
+    const all = wrappers(document);
+    for (const island of all) {
+      const markup = document.createRange();
+      markup.selectNodeContents(island);
+      heights.set(island, markup.getBoundingClientRect().height);
+    }
+    for (const other of areasOf(all)) standing(other);
+  }
+  const { areas } = islands.scrolled;
+  if (!areas.has(area) || areas.get(area)?.line?.isConnected === false) {
+    const { scrollTop: top, scrollLeft: left } = area;
+    const line = top || left ? (area.closest("solid-island,solid-client") ? area : lineIn(area)) : undefined;
+    const at = line ? line.getBoundingClientRect().top - upperEdge(area) : 0;
+    areas.set(area, top || left ? { top, left, line, at, room: area.scrollHeight - area.clientHeight - top } : undefined);
+  }
+  return areas.get(area);
+};
+
+type ScrollPlace = {
+  area: Element;
+  top: number;
+  left: number;
+  focus: boolean;
+  drawn?: boolean;
+  line?: Element;
+  at?: number;
+  back?: boolean;
+};
+/**
+ * How far the person has scrolled: every area around the focus, up to the page, and the areas around and in these islands
+ * that the browser cannot keep in place itself. Either the islands draw the first visible line anew (`drawn`), and WebKit
+ * then holds on to something else; an area inside an island is drawn anew too. Or the `line` stays, but without the islands
+ * the content is so short that the browser pulls the area back when a component makes it lay out the page. In all other
+ * cases the browser holds the line itself, also when an island above it changes its height.
+ */
+const scrollPlaces = (islands: Element[]): ScrollPlace[] => {
   const places = new Map<Element, ScrollPlace>();
   const active = document.activeElement;
   if (active !== document.body)
     for (let area = active?.parentElement; area; area = area.parentElement)
       places.set(area, { area, top: area.scrollTop, left: area.scrollLeft, focus: true });
-  const others = new Set<Element>();
-  for (const island of islands) {
-    for (const area of island.querySelectorAll("[data-scroll-preserve]")) others.add(area);
-    for (let area = island.parentElement; area && !others.has(area); area = area.parentElement) others.add(area);
+  const risk = (area: Element) => {
+    const now = standing(area);
+    if (!now) return;
+    const drawn = islands.some((island) => island.contains(now.line ?? null));
+    const heights = registry().scrolled?.heights;
+    const height = islands.reduce((sum, island) => sum + (heights?.get(island) ?? Number.POSITIVE_INFINITY), 0);
+    return drawn || (now.line && height > now.room) ? { ...now, drawn } : undefined;
+  };
+  for (const area of areasOf(islands)) {
+    if (!risk(area)) continue;
+    // Asked again: an island that mounted before may have scrolled the area in the same frame.
+    registry().scrolled?.areas.delete(area);
+    const now = risk(area);
+    if (now) places.set(area, { ...now, area, focus: places.has(area) });
   }
-  for (const area of others)
-    if (!places.has(area) && (area.scrollTop || area.scrollLeft))
-      places.set(area, { area, top: area.scrollTop, left: area.scrollLeft, focus: false });
   return [...places.values()];
 };
 
@@ -125,7 +215,7 @@ const mountElement = <Props extends object>(
   Component: Component<Props>,
   Fallback?: Component<IslandErrorProps>,
   ready?: (() => void)[],
-  scrolled?: ScrollPlace[],
+  scrolled = () => scrollPlaces([element]),
 ): void => {
   const { mounted } = registry();
   if (mounted.has(element)) return;
@@ -146,7 +236,7 @@ const mountElement = <Props extends object>(
     document.addEventListener("compositionend", () => mountElement(element, Component, Fallback), { once: true });
     return;
   }
-  const start = (after?: (() => void)[], places = scrollPlaces([element])): void => {
+  const start = (after?: (() => void)[], places = scrolled()): void => {
     const failed = (error: unknown) => {
       const retry = () => start();
       report(element, error, retry);
@@ -177,14 +267,24 @@ const mountElement = <Props extends object>(
         // The first effect: the markup is there, and what the component scrolls itself comes after it and stays.
         createEffect(() => {
           kept = [];
-          for (const { area: before, top, left, focus } of places) {
+          for (const held of places) {
+            const { area: before, top, left, focus, drawn, line, at = 0 } = held;
             const place = server.indexOf(before);
             // The key first: the browser may draw fewer elements before the area than the server.
             const key = place < 0 ? null : before.getAttribute("data-scroll-preserve");
             const area = (key && element.querySelector(`[data-scroll-preserve="${CSS.escape(key)}"]`)) || all[place] || before;
-            const off = Math.hypot(area.scrollTop - top, area.scrollLeft - left) >= 1;
-            // The browser may draw other elements than the server.
-            if (off && area.className === before.className) area.scrollTo({ top, left, behavior: "instant" });
+            // Once: another instance may have scrolled the area itself since.
+            if (!held.back) {
+              held.back = before.isConnected;
+              const off = Math.hypot(area.scrollTop - top, area.scrollLeft - left) >= 1;
+              if (!drawn && line) {
+                // The line, not the place: an island above it may be higher or lower now.
+                if (off) area.scrollTop += line.getBoundingClientRect().top - upperEdge(area) - at;
+              } else if (drawn ? off : Math.hypot(area.scrollTop, area.scrollLeft) < Math.hypot(top, left)) {
+                // The browser may draw other elements than the server.
+                if (area.className === before.className) area.scrollTo({ top, left, behavior: "instant" });
+              }
+            }
             if (!focus) continue;
             const holds = (found: Element | undefined, target: Element | null) =>
               found?.contains(target) && Math.hypot(found.scrollTop - top, found.scrollLeft - left) < 2;
@@ -243,7 +343,7 @@ const mountElement = <Props extends object>(
       notifyMount();
     }
   };
-  start(ready, scrolled);
+  start(ready);
 };
 
 const wrappers = (root: ParentNode): HTMLElement[] => {
@@ -258,16 +358,16 @@ export const mount = <Props extends object>(
   selector: string,
   Fallback?: Component<IslandErrorProps>,
 ): void => {
-  const mountOne = (element: HTMLElement) => mountElement(element, Component, Fallback);
-  registry().components.set(selector, mountOne);
+  // A swap or a refresh says itself where the page then stands, so its islands keep only the places around the focus.
+  registry().components.set(selector, (element) => mountElement(element, Component, Fallback, undefined, () => scrollPlaces([])));
   const elements = document.querySelectorAll<HTMLElement>(selector);
-  if (elements.length < 2) return elements.forEach(mountOne);
+  if (elements.length < 2) return elements.forEach((element) => mountElement(element, Component, Fallback));
   // Repeated instances can each add styles. Install them all before the first onMount reads layout.
   // Restore early input and notify scroll restoration only after those effects have run.
   const ready: (() => void)[] = [];
   // Before the first of them draws, since each one may move the page.
-  const places = scrollPlaces(elements);
-  batch(() => elements.forEach((element) => mountElement(element, Component, Fallback, ready, places)));
+  const places = scrollPlaces([...elements]);
+  batch(() => elements.forEach((element) => mountElement(element, Component, Fallback, ready, () => places)));
   for (const finish of ready) finish();
   for (let i = 0; i < ready.length; i++) notifyMount();
 };

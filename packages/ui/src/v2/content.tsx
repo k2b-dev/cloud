@@ -2071,7 +2071,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   );
   // That question lays out the page. An empty frame would make it shorter than it is, and the browser would pull back a
   // column that somebody had scrolled already. So until the answer the frame is higher than any list; no paint shows it.
-  const phoneRoom = () => (phoneShown() === undefined ? "1000000px" : undefined);
+  // Its margin takes the height back: text below would move away with it, and a browser that follows that text too.
+  const phoneRoom = (sign = "") => (phoneShown() === undefined ? `${sign}1000000px` : undefined);
   const watchPhone = (element: HTMLElement) => {
     if (untrack(phoneShown)) return;
     const shows = () => element.getClientRects().length > 0;
@@ -4178,6 +4179,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             data-grouped={props.group && !treeConfig() ? "" : undefined}
             style={custom({
               "min-height": phoneRoom(),
+              "margin-bottom": phoneRoom("-"),
               "--k2-phone-row": virtualized() && virtual()?.phoneRowHeight ? `${phoneRowHeight()}px` : undefined,
             })}
             ref={(element) => {
