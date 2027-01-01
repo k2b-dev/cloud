@@ -1935,10 +1935,29 @@ For mutation outcomes follow [Changes](data.md#changes).
   a press no row has the ring, so Enter changes nothing, and the arrow
   keys go on from the pressed row. Where the list starts over (after a
   search, and in `TagsInput` after every choice), the arrow keys start at its
-  top. Only a long `Select` without `search` marks the row that a search
-  found, and goes on from it.
-  After a choice the old rows stay until the next answer is there.
-  So `onChange` can bring a value of an earlier answer: a `load` that keeps
+  top. While the list still shows the matches of an earlier text, it is
+  `aria-busy` and Enter chooses none of them: it asks for the typed text at
+  once, and the next Enter chooses. A `Combobox` that takes any text takes
+  the typed one instead. A press still takes the row a person sees. Only a
+  long `Select` without `search` marks the row that a search found, and goes
+  on from it.
+  After a choice:
+  - `Select` with a search closes its list. With several values, a list of
+    `options` and one with `openOnFocus` stay open instead: the text is
+    emptied and the list starts over. With `load` the old rows stay until its
+    first page is there again.
+  - `Picker` keeps its list open and starts over in the same way.
+  - `Lookup` keeps its text and its rows. The chosen ones stand first after
+    the next search.
+  - `Combobox` closes its list, and the old suggestions are gone. The arrow
+    down searches for the chosen name. The same holds when the text goes back
+    to its last value, or when the app sets another one while nobody types.
+  - `TagsInput` keeps its list open. After typed text the list starts over
+    without the value just taken. Without typed text its row stays, with a
+    tick, until the next key.
+
+  A press can take a row of an earlier answer while the next search runs. So
+  `onChange` can bring a value of an earlier answer: a `load` that keeps
   more than the value, such as a whole person, adds to what it kept and
   never replaces it.
 - `Combobox`: a free text with suggestions while typing (a maker, a
@@ -2645,7 +2664,10 @@ Give the visible search field a useful placeholder.
   Show confirmation in its foot only after the destination changes.
 - The keys of a `Lookup` move the focus itself, and the row with the focus
   has the ring. Typing in the search field marks no row, and Enter there
-  chooses nothing. After a press the pressed row has the focus: Enter takes it
+  chooses nothing. While the list still shows the matches of an earlier text,
+  no key chooses from it: Enter and the arrow down ask for the typed text at
+  once, and after the arrow down the focus goes into the list as soon as the
+  matches are there. After a press the pressed row has the focus: Enter takes it
   out again (with `single` it stays chosen), and the arrow keys go on from
   it. They pass over a row that is `unavailable`, but not over a chosen one.
   From a chosen last row the arrow down goes to the first free row, or back to
