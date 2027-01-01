@@ -98,6 +98,8 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
       return;
     }
     const element = at();
+    // the same control again, which may have other words by now, or none
+    setWords(wordsOf(element));
     if (!element || silent(element)) return close();
     // sooner than the delay after the same words: the tip came without its delay
     if (!hint(element) || last?.words !== words() || performance.now() - last.at > DELAY - 50) return setOpen(true);

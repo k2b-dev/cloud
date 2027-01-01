@@ -3428,7 +3428,15 @@ export function Table<T>(incoming: TableProps<T>) {
   const sumRule = createMemo(() => {
     const places = summed();
     if (!places.size) return undefined;
-    return sumRules(fitId, personal.sized(), places, selectionWidth(), reserved() - selectionWidth(), layout() !== undefined);
+    return sumRules(
+      fitId,
+      personal.sized(),
+      places,
+      selectionWidth(),
+      reserved() - selectionWidth(),
+      layout() !== undefined,
+      props.sticky === true,
+    );
   });
   const sumColumns = createMemo((): SumColumn[] => columns().map((column) => (holdsActions(column) ? { title: column.title } : column)));
   // Keep the first sticky column clear of the select-all target, including its touch padding.
@@ -3766,8 +3774,8 @@ export function Table<T>(incoming: TableProps<T>) {
   const GroupHead = (head: { group: TableGroup }) => {
     const place = createMemo(() => (summed().size ? sumPlace(head.group, sumColumns()) : undefined));
     return (
-      <td colSpan={span()} data-sums={place() ? "" : undefined}>
-        <TableGroupRow group={head.group} folds={folds} held={retainingRows()} place={place()} />
+      <td colSpan={span()} data-sums={place() ? (props.sticky ? "held" : "") : undefined} style={place()}>
+        <TableGroupRow group={head.group} folds={folds} held={retainingRows()} />
         <Show when={place()}>
           <GroupSums
             group={head.group}

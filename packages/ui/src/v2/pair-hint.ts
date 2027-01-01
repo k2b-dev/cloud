@@ -18,8 +18,11 @@ const cuts = (element: HTMLElement) =>
   getComputedStyle(element).textOverflow === "ellipsis" &&
   !element.closest(WORDLESS);
 
-/** Texts whose tip has words only while they are cut: two texts of a table's cell, the name of a group, a sum in its head. */
-export const CUT = ".k2-cell-lines[data-pair], .k2-group-label, .k2-group-sum";
+/**
+ * What has words in its tip only while they are cut: two texts of a table's cell, the name of a group, the button that
+ * folds the group and says that name, a sum in its head.
+ */
+export const CUT = ".k2-cell-lines[data-pair], .k2-group-label, .k2-group-toggle, .k2-group-sum";
 
 /**
  * The tip of such a text: in full, two texts separated, while one of them is cut or has no room at all, else no words,
@@ -27,7 +30,8 @@ export const CUT = ".k2-cell-lines[data-pair], .k2-group-label, .k2-group-sum";
  */
 export function hintCut(cell: HTMLElement) {
   if (!cell.matches(".k2-cell-lines")) {
-    cell.dataset.k2Tip = cuts(cell) ? wordsOf(cell).replace(/\s+/g, " ").trim() : "";
+    const text = cell.matches(".k2-group-toggle") ? (cell.parentElement?.querySelector<HTMLElement>(".k2-group-label") ?? cell) : cell;
+    cell.dataset.k2Tip = cuts(text) ? wordsOf(text).replace(/\s+/g, " ").trim() : "";
     return;
   }
   const texts = [...cell.children].filter((text): text is HTMLElement => text instanceof HTMLElement);

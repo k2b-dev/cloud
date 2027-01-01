@@ -579,7 +579,8 @@ One to three symbols, one function for each place:
 - Give each sum as finished text, or as a function that returns an element, such as `() => <Text>€1,240.00</Text>`. The table calculates nothing.
 - A sum moves with its column when people drag a line, scroll sideways or change the columns. Where the column is hidden, so is its sum.
 - If you also give `meta`, it shows only where no sum does. That includes the phone form, which has no columns.
-- The first column with text holds the name of the group, so a sum for it never shows. A long name ends before the first sum, and its full text shows on hover and keyboard focus.
+- The first column with text holds the name of the group, so a sum for it never shows. A long name ends before the first sum. Its full text shows on hover, and when the keyboard is on the arrow that folds the group or on the link in the name. With `groupsFold={false}`, a name without a link takes no focus and shows its full text on hover alone, so keep such names short.
+- In a table with `select` or `sticky`, the name stays while the columns scroll sideways, and gives way where the first sum reaches it.
 - `action` stands after the name and the count.
 
 **Long tables.** `virtual={{ restoreKey }}` draws only the rows in view. `restoreKey`, `initialKey`, `paging` and `ref` work as in [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list).

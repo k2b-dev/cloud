@@ -16,7 +16,8 @@ const width = (index: number) => `var(--k2-preview-${index}, var(--k2-col-${inde
  * What the heads of groups need to know of the columns that show at a width, as properties of each head: whether the sum of
  * a column shows, and where that column starts, which is where the name of a group ends. The names of the columns' own
  * widths stand in it, so a line that moves needs no new rule. `summed` holds the places of the columns with a sum,
- * `start` and `end` the room of the cells before and after the columns.
+ * `start` and `end` the room of the cells before and after the columns. `held`: the first column stays while the others
+ * scroll sideways and go under it.
  */
 export function sumRules(
   id: string,
@@ -25,23 +26,25 @@ export function sumRules(
   start: number,
   end: number,
   personal: boolean,
+  held: boolean,
 ) {
   const all = columns.map((column, index) => ({ ...column, index }));
   const rule = (visible: typeof all) => {
     const taking = visible.indexOf(free(visible) ?? visible[0]!);
     // the first column with text holds the names of the groups, so a sum below it gives way
     const name = visible.findIndex((column) => !column.exact);
+    const sum = (list: typeof all, px: number) => list.reduce((text, one) => `${text} + ${width(one.index)}`, `${px}px`);
+    // where a column starts, counted from the side without the column that takes the free width
+    const startOf = (at: number) => `calc(${taking < at ? `100% - (${sum(visible.slice(at), end)})` : sum(visible.slice(0, at), start)})`;
     const properties = all.flatMap((column) => {
       const { index, from, below } = column;
       const at = visible.indexOf(column);
       const place = from || below !== undefined ? [`--k2-sum-cell-${index}:${at < 0 ? "none" : "table-cell"}`] : [];
       if (!summed.has(index)) return place;
-      if (name < 0 || at <= name) return [...place, `--k2-sum-${index}:none;--k2-sum-meta-${index}:initial;--k2-sum-at-${index}:initial`];
-      const sum = (list: typeof all, px: number) => list.reduce((text, one) => `${text} + ${width(one.index)}`, `${px}px`);
-      // counted from the side without the column that takes the free width
-      const left = taking < at ? `100% - (${sum(visible.slice(at), end)})` : sum(visible.slice(0, at), start);
-      return [...place, `--k2-sum-${index}:block;--k2-sum-meta-${index}:none;--k2-sum-at-${index}:calc(${left})`];
+      if (name < 0 || at <= name) return [...place, `--k2-sum-${index}:none;--k2-sum-on-${index}:initial;--k2-sum-at-${index}:initial`];
+      return [...place, `--k2-sum-${index}:block;--k2-sum-on-${index}: ;--k2-sum-at-${index}:${startOf(at)}`];
     });
+    if (held) properties.push(`--k2-sum-held:${visible[0]?.index === 0 && visible.length > 1 ? startOf(1) : `${start}px`}`);
     return `.k2-ui .k2-table[data-sums="${id}"]>tbody>tr>td[data-sums]{${properties.join(";")}}`;
   };
   return (
@@ -52,14 +55,14 @@ export function sumRules(
   );
 }
 
-/** Where the name of this group ends, and whether its one text shows: only while none of its sums does. */
+/** Where the name of this group ends, and whether one of its sums shows (empty then, else unset): its one text gives way. */
 export const sumPlace = (group: TableGroup, columns: readonly SumColumn[]) => {
   const ids = new Set(sumIds(group));
   const places = columns.flatMap(({ id }, index) => (id !== undefined && ids.has(id) ? [index] : []));
   if (!places.length) return undefined;
   return {
-    room: `min(100%, ${places.map((index) => `var(--k2-sum-at-${index}, 100%)`).join(", ")})`,
-    meta: places.reduceRight((rest, index) => `var(--k2-sum-meta-${index}, ${rest})`, "block"),
+    "--k2-group-room": `min(100%, ${places.map((index) => `var(--k2-sum-at-${index}, 100%)`).join(", ")})`,
+    "--k2-group-summed": places.reduceRight((rest, index) => `var(--k2-sum-on-${index}${rest && `, ${rest}`})`, ""),
   };
 };
 
@@ -84,25 +87,28 @@ export function GroupSums(props: {
   const ids = createMemo(() => new Set(sumIds(props.group)));
   return (
     <span class="k2-group-sums" data-held={props.held ? "" : undefined} inert={props.held}>
-      <Beside widths={props.before} />
-      <For each={props.columns}>
-        {(column, index) => (
-          <span data-align={column.align} style={{ width: width(index()), display: `var(--k2-sum-cell-${index()}, table-cell)` }}>
-            <Show when={column.id !== undefined && ids().has(column.id) ? column.id : undefined}>
-              {(id) => (
-                <span class="k2-group-sum" data-k2-tip={tipText()} style={{ display: `var(--k2-sum-${index()}, none)` }}>
-                  <span class="k2-hidden-text">{column.title}: </span>
-                  {drawn(props.group.sums?.[id()])}
-                  <Show when={props.held}>
-                    <span class="k2-skel" data-over="" aria-hidden="true" />
-                  </Show>
-                </span>
-              )}
-            </Show>
-          </span>
-        )}
-      </For>
-      <Beside widths={props.after} />
+      {/* a table box of its own: beside the cells in it stands nothing that could split their row */}
+      <span class="k2-group-sums-cells">
+        <Beside widths={props.before} />
+        <For each={props.columns}>
+          {(column, index) => (
+            <span data-align={column.align} style={{ width: width(index()), display: `var(--k2-sum-cell-${index()}, table-cell)` }}>
+              <Show when={column.id !== undefined && ids().has(column.id) ? column.id : undefined}>
+                {(id) => (
+                  <span class="k2-group-sum" data-k2-tip={tipText()} style={{ display: `var(--k2-sum-${index()}, none)` }}>
+                    <span class="k2-hidden-text">{column.title}: </span>
+                    {drawn(props.group.sums?.[id()])}
+                    <Show when={props.held}>
+                      <span class="k2-skel" data-over="" aria-hidden="true" />
+                    </Show>
+                  </span>
+                )}
+              </Show>
+            </span>
+          )}
+        </For>
+        <Beside widths={props.after} />
+      </span>
     </span>
   );
 }

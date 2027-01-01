@@ -35,6 +35,10 @@ export type SumsOptions = {
   /** The one text at the end, beside the sums. */
   meta?: boolean;
   linked?: boolean;
+  /** The name of a group is an element, not plain text. */
+  element?: boolean;
+  /** No column leaves, so a narrow pane scrolls sideways over all sums. */
+  every?: boolean;
   /** A column of actions opens the row. */
   first?: boolean;
   drop?: boolean;
@@ -75,14 +79,20 @@ export function SumsFixture(props: SumsOptions) {
     title,
     align: "end",
     width: width(80, 130),
-    ...range,
+    ...(props.every ? {} : range),
     ...(props.cells ? { icon: (row: Doc) => (cell(row) ? "arrow-up" : undefined) } : {}),
     cell,
   });
   const all: LayoutColumn<Doc>[] = [
     { id: "number", title: "Number", cell: (row) => row.id, width: width(80, 110) },
     { id: "partner", title: "Partner", cell: (row) => row.partner, width: width(120, 220), rest: true },
-    { id: "due", title: "Due", cell: (row) => row.due, width: width(70, 100), ...(props.drop ? { drop: true } : { from: 700 }) },
+    {
+      id: "due",
+      title: "Due",
+      cell: (row) => row.due,
+      width: width(70, 100),
+      ...(props.drop ? { drop: true } : props.every ? {} : { from: 700 }),
+    },
     amount("amount", "Amount", (row) => euro(row.amount), { below: 900 }),
     amount("receive", "We receive", (row) => (row.amount > 0 ? euro(row.amount) : ""), { from: 900 }),
     amount("pay", "We pay", (row) => (row.amount < 0 ? euro(-row.amount) : ""), { from: 900 }),
@@ -114,7 +124,7 @@ export function SumsFixture(props: SumsOptions) {
     const name = NAMES[row.group % 3] ?? "";
     return {
       key: String(row.group),
-      head: () => (props.linked ? <a href={`#group-${row.group}`}>{name}</a> : name),
+      head: () => (props.linked ? <a href={`#group-${row.group}`}>{name}</a> : props.element ? <Text>{name}</Text> : name),
       count: String(of.length),
       meta: props.meta === false ? undefined : `${euro(total(1) - total(-1))} together`,
       action: row.group % 3 === 1 ? undefined : { label: "Remind all", onClick: () => {} },

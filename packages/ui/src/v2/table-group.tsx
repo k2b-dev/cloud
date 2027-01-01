@@ -121,13 +121,7 @@ function revealGroup(event: FocusEvent & { currentTarget: HTMLSpanElement }) {
 }
 
 /** Shared by the table, its phone rows and the tile grid. Never put a link inside the button. */
-export const TableGroupRow = (props: {
-  group: TableGroup;
-  folds: ReturnType<typeof createGroupFolds>;
-  held?: boolean;
-  /** Where sums below columns leave room for the name and for the one text at the end (group-sums.tsx). */
-  place?: { room: string; meta: string };
-}) => {
+export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<typeof createGroupFolds>; held?: boolean }) => {
   const id = createUniqueId();
   let label: HTMLSpanElement | undefined;
   let refocusing = false;
@@ -164,8 +158,6 @@ export const TableGroupRow = (props: {
     <span
       class="k2-group-row"
       data-summary={summary() ? "" : undefined}
-      data-sums={props.place ? "" : undefined}
-      style={props.place ? { "--k2-group-room": props.place.room } : undefined}
       data-held={props.held ? "" : undefined}
       inert={props.held}
       // the person may have scrolled on since they put the focus there: getting it back does not bring them back
@@ -177,8 +169,8 @@ export const TableGroupRow = (props: {
           class="k2-group-toggle"
           aria-expanded={!collapsed()}
           aria-labelledby={plain() ? undefined : id}
-          // the name in full, while it is cut
-          data-k2-tip={plain() ? tipText(String(head())) : undefined}
+          // the name in full while it is cut, also one that stands beside the button (pair-hint.ts)
+          data-k2-tip={tipText()}
           onClick={() => props.folds.toggle(props.group)}
         >
           <Icon name={collapsed() ? "chevron-right" : "chevron-down"} />
@@ -197,9 +189,7 @@ export const TableGroupRow = (props: {
       </Show>
       <Show when={summed()}>{action()}</Show>
       <Show when={summary()}>
-        <span class="k2-group-row-meta" style={props.place ? { display: props.place.meta } : undefined}>
-          {summary()}
-        </span>
+        <span class="k2-group-row-meta">{summary()}</span>
       </Show>
       <Show when={!summed()}>{action()}</Show>
       <Show when={props.held}>
