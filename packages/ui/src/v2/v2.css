@@ -18132,13 +18132,13 @@
 /* Buttons that do not fit side by side stand below each other, in the order they are in: the keyboard goes down them,
    and the main one, the last, is nearest the thumb. Each line is filled, and a label longer than a line wraps in its
    button, so every label is read whole. */
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) {
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved, > .k2-unsaved-idle)) {
   flex-wrap: wrap;
   justify-content: flex-end;
   row-gap: 12px;
   max-width: 100%;
 }
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) > .k2-btn:not([data-icon-only]) {
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved, > .k2-unsaved-idle)) > .k2-btn:not([data-icon-only]) {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
@@ -18214,14 +18214,14 @@
   /* one line stands next to the buttons it speaks of */
   align-content: end;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved, > .k2-unsaved-idle)) {
   flex: 1;
   min-width: 0;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) > .k2-btn {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved, > .k2-unsaved-idle)) > .k2-btn {
   min-height: 48px;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) > .k2-btn:last-child {
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved, > .k2-unsaved-idle)) > .k2-btn:last-child {
   /* beside the others it takes the room they leave; only a button alone on its line fills that line too */
   flex-grow: 10000;
 }
@@ -22066,60 +22066,60 @@
    react on 44 px (counted from inside their border): that area reaches only up and down, so two of them never meet. Text that a person has enlarged makes
    the line higher, and nothing is cut. The selector outweighs the height of every other foot, a touch workspace's too. */
 .k2-ui .k2-dialog {
-  --k2-line-control: 28px;
-  --k2-line-room: 4px;
-  --k2-line-reach: 0px;
-  --k2-line-least: 0px;
-  --k2-line-font: var(--k2-t-row);
+  --k2-unsaved-button: 28px;
+  --k2-unsaved-edge: 4px;
+  --k2-unsaved-reach: 0px;
+  --k2-unsaved-least: 0px;
+  --k2-unsaved-font: var(--k2-t-row);
 }
 @media not all and (min-width: 1024px) {
   .k2-ui .k2-dialog {
-    --k2-line-control: 36px;
-    --k2-line-room: 8px;
-    --k2-line-reach: 5px;
-    --k2-line-least: 44px;
+    --k2-unsaved-button: 36px;
+    --k2-unsaved-edge: 8px;
+    --k2-unsaved-reach: 5px;
+    --k2-unsaved-least: 44px;
   }
 }
 @media (any-pointer: coarse) {
   .k2-ui .k2-dialog {
-    --k2-line-control: 36px;
-    --k2-line-room: 8px;
-    --k2-line-reach: 5px;
-    --k2-line-least: 44px;
+    --k2-unsaved-button: 36px;
+    --k2-unsaved-edge: 8px;
+    --k2-unsaved-reach: 5px;
+    --k2-unsaved-least: 44px;
   }
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-dialog {
   /* two lines of words stay within the line's height */
-  --k2-line-font: 400 14px/20px var(--k2-font);
-  --k2-line-control: 36px;
-  --k2-line-room: 8px;
-  --k2-line-reach: 5px;
-  --k2-line-least: 44px;
+  --k2-unsaved-font: 400 14px/20px var(--k2-font);
+  --k2-unsaved-button: 36px;
+  --k2-unsaved-edge: 8px;
+  --k2-unsaved-reach: 5px;
+  --k2-unsaved-least: 44px;
 }
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > :is(.k2-unsaved, .k2-unsaved-idle)) {
-  padding-block: var(--k2-line-room);
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) {
+  padding-block: var(--k2-unsaved-edge);
 }
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > :is(.k2-unsaved, .k2-unsaved-idle)) > .k2-bar-end {
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-bar-end {
   flex: 1;
   min-width: 0;
   min-height: 36px;
 }
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > :is(.k2-unsaved, .k2-unsaved-idle)) > .k2-bar-end .k2-btn {
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-bar-end .k2-btn {
   position: relative;
   height: auto;
-  min-width: max(var(--k2-line-control), var(--k2-line-least));
-  min-height: var(--k2-line-control);
+  min-width: max(var(--k2-unsaved-button), var(--k2-unsaved-least));
+  min-height: var(--k2-unsaved-button);
 }
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > :is(.k2-unsaved, .k2-unsaved-idle)) > .k2-bar-end .k2-btn:not([data-icon-only]) {
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-bar-end .k2-btn:not([data-icon-only]) {
   padding: 0 10px;
   gap: 4px;
-  font: var(--k2-line-font);
+  font: var(--k2-unsaved-font);
   font-weight: 500;
 }
 .k2-ui .k2-dialog > [data-slot="foot"] :is(.k2-unsaved-acts > .k2-btn, .k2-unsaved-idle > .k2-btn, .k2-unsaved > .k2-unsaved-show)::after {
   content: "";
   position: absolute;
-  inset: calc(-1 * var(--k2-line-reach)) 0;
+  inset: calc(-1 * var(--k2-unsaved-reach)) 0;
 }
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved,
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-idle {
@@ -22130,7 +22130,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 4px 8px;
-  font: var(--k2-line-font);
+  font: var(--k2-unsaved-font);
 }
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-idle {
   column-gap: 4px;
@@ -22147,7 +22147,7 @@
   flex: 1 1 0;
   min-width: min-content;
   max-width: max-content;
-  min-height: var(--k2-line-control);
+  min-height: var(--k2-unsaved-button);
   margin: 0 0 0 -8px;
   padding: 0 6px 0 8px;
   border-radius: var(--k2-r-control);
@@ -22156,7 +22156,7 @@
   /* at the line's end and its bottom, also when the reason beside them needs more lines */
   align-self: flex-end;
   gap: 4px;
-  margin: calc((36px - var(--k2-line-control)) / 2) 0 calc((36px - var(--k2-line-control)) / 2) auto;
+  margin: calc((36px - var(--k2-unsaved-button)) / 2) 0 calc((36px - var(--k2-unsaved-button)) / 2) auto;
 }
 /* the number is as high as a line of its words */
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved .k2-bars-count {
@@ -22189,7 +22189,10 @@
   }
 }
 /* In the smallest windows the number stands alone beside the buttons; a screen reader still hears its words. */
-@media (max-width: 359px) {
+.k2-ui .k2-dialog > [data-slot="foot"]:has(> .k2-bar > .k2-bar-end > .k2-unsaved) {
+  container: k2-unsaved-line / inline-size;
+}
+@container k2-unsaved-line (max-width: 359px) {
   .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved .k2-bars-count ~ .k2-unsaved-text {
     position: absolute;
     width: 1px;
@@ -28355,7 +28358,7 @@
   height: auto;
   padding-block: 8px var(--k2-edge);
 }
-.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> :is(.k2-unsaved, .k2-unsaved-idle))) {
+.k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved, > .k2-unsaved-idle)) {
   flex: 1;
   min-width: 0;
 }

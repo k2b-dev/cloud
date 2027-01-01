@@ -105,7 +105,7 @@ for (const width of [1440, 390]) {
       };
       const foot = () => page.locator('.k2-dialog > [data-slot="foot"] > .k2-bar').evaluate((bar) => bar.getBoundingClientRect().height);
       // an ordinary dialog keeps the height of its buttons
-      await show("form");
+      await show("question");
       expect(await foot()).toBe(width < 1024 ? 80 : 76);
       await show("unsaved");
       expect(await foot()).toBe(width < 1024 ? 52 : 44);
