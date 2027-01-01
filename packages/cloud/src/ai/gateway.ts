@@ -102,7 +102,7 @@ export const aiGateway = {
         const known = (await accountEntries(userId, tx)).find((entry) => entry.principal.serviceAccountId === account.id);
         if (known) return { id: known.id, added: false };
         const created = await createAccess(
-          { principal, permission: "read", resourceAccess: { own: accessOf(userId), inherited: null } },
+          { principal, permission: "read", resourceAccess: { own: accessOf(userId), inherited: null }, requestedBy: caller.accessSubject },
           tx,
         );
         return { id: await addEntry(userId, created, tx), added: true };
