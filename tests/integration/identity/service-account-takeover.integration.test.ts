@@ -806,7 +806,7 @@ suiteFor(
       expect(await entryIn(application, made.withoutPermission[index]!.id)).toEqual(own ? ["read"] : []);
   });
 
-  test("no name holds the title of the object any more, and no entry holds a secret", async () => {
+  test("no name keeps the title that the application put into it, and no entry holds a secret", async () => {
     expect(await sql`SELECT name FROM auth.service_accounts WHERE strpos(name, ${TITLE}) > 0`).toHaveLength(0);
     const entries = JSON.stringify(
       await sql`SELECT * FROM audit.events WHERE metadata->>'changeover' = 'true' AND metadata->>'service' <> 'core'`,

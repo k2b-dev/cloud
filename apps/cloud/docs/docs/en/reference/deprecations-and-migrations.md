@@ -71,7 +71,7 @@ What else changes:
   its own venue and its entry to Venue, and removes every other grant.
 - **A key can have a new account.** If several keys, or keys and OAuth clients, used the same
   account, the OAuth clients keep it with its ID. Without a client, the valid key that was used last
-  keeps it. Every other valid key gets a new account. To find the account of a key, run
+  usually keeps it. Every other valid key gets a new account. To find the account of a key, run
   `cld service-accounts ls venue.venue <venue-id> --json`. Search `items` for the entry with the
   ID of the key in `key.id`, and read the ID of the account from its `id`.
 - **A service account sees the venues that are shared with it,** whoever it belongs to, as far as

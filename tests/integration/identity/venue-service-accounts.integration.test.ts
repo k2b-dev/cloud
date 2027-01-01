@@ -178,7 +178,7 @@ suiteFor(
         SELECT id FROM auth.service_account_credentials WHERE token_prefix = ${token.split("_")[1]!}`;
       return items.find(({ key }) => key?.id === stored!.id)!.id;
     };
-    // Both clients keep the account with its ID. Without a client, the key that was used last keeps it.
+    // Both clients keep the account with its ID. Without a client, one key keeps it, here the one used last.
     expect(await sql`SELECT id FROM oauth.clients WHERE service_account_id = ${made.keyAndProgram!.id}::uuid`).toHaveLength(2);
     const besideProgram = await accountOf(made.keyAndProgram!.tokens[0]!);
     expect(besideProgram).not.toBe(made.keyAndProgram!.id);
@@ -187,7 +187,7 @@ suiteFor(
     expect(counter).not.toBe(made.twoKeys!.id);
     const byName = (left: { id: string; name: string }, right: { id: string; name: string }) =>
       left.name.localeCompare(right.name) || left.id.localeCompare(right.id);
-    // Everybody who sees an account reads its name, so the title of the venue does not stand in it.
+    // Everybody who sees an account reads its name, so the title that Venue put in front of the name of the key is gone.
     expect(items.map(({ id, name, level }) => ({ id, name, level })).sort(byName)).toEqual(
       [
         { id: made.same!.id, name: "Lobby screen", level: "read" },

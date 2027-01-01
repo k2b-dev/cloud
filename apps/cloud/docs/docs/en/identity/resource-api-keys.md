@@ -241,8 +241,8 @@ default, that is "Reads what is here." for **View**, "Reads and changes what is 
 and "Also changes settings and access." for **Manage**. Where nobody can choose, the dialog shows
 the level in a row, and by default only the word "Access" stands below it. This is so for an account
 that can only be read. If the type has only one level, it is also so for a new account and for one
-that has this level already. An account without access, or with a level that the type no longer
-offers, shows a card even then, and the person selects it once before saving.
+that has this level already. An account that people can edit shows a card even then if it has no
+access, or a level that the type no longer offers. The person selects the card once before saving.
 
 If a default says too little or is not true in your application, pass a sentence of your own in
 `levelDescriptions`, in the language of the person. It then stands on the card and in the row. A
@@ -267,8 +267,9 @@ People can do all of this in the section:
 - Copy a new key. The section shows it once, and asks before somebody closes it or goes
   Back in the browser without a copy.
 - Change the name, the robot and the level, replace or delete the key, and delete the
-  account. If somebody took the access of an account away elsewhere, or if the type does
-  not offer its level, the dialog says so and lets the person choose an offered level.
+  account, unless Cloud or your application manages it. If somebody took its access away
+  elsewhere, or if the type does not offer its level, the dialog says so and lets the person
+  choose an offered level.
 
 Show the section only to people with `admin` at the object. For everybody else the routes
 answer `403`, and the section then says who can see the accounts. If an administrator
@@ -672,8 +673,9 @@ sends nothing to the database for five seconds, but not a slow query, so keep th
 - **Some valid keys end:** a key that only opens AI models, and without `grants` also a key whose
   scopes gave nothing. The rest of this list is about the valid keys that go on.
 - **The OAuth clients** of an old account keep it with its ID and its grant at the object. Without
-  a client, the key that was used last keeps it. Every other key gets a new account at the object.
-  The account of a key has the name of the key.
+  a client, the key that was used last keeps it. If no key was used, or several at the same time,
+  the newest of them keeps it, and of equally new ones the one with the lowest ID. Every other key
+  gets a new account at the object. The account of a key has the name of the key.
 - **The access of a key** is the lower of the old grant and the old scopes. The key
   then has no scopes, so people see and change its access at the object. A key whose
   scopes gave nothing keeps an account without a grant.
@@ -699,7 +701,7 @@ share:
   grant of its own.
 - An old key that still works can also read what is public, even if its scopes opened nothing.
 
-New names never contain the title of an object. Every new account, every key that ended
+The takeover puts no title of an object into a name. Every new account, every key that ended
 and every account that became disabled has an entry in the audit log. So has every account
 that lost grants, with their number and the highest level among them.
 
