@@ -8,6 +8,7 @@ import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { ALREADY_SIGNED_UP, FREE_SIGNUP_DISABLED, SHIFT_ENDED, SHIFT_FULL } from "../../contracts";
 import {
   emptyDashboard,
@@ -70,17 +71,11 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 // Pictures show the screen inside the real Cloud shell; the tests without pictures keep the bare page.
 let shell: Awaited<ReturnType<typeof renderVenueShell>> | undefined;
 beforeAll(async () => {
   if (shots) shell = await renderVenueShell();
   harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // A Cloud page loads the v1 sheet and then v2.css; the calendar (a rich v1 component) needs the first.
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
   const styles = [
@@ -203,8 +198,8 @@ const open = async (view: View, address: string, options: { variant?: string; pe
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     if (url.pathname === "/branding/logo") return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg") });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
     if (url.pathname.startsWith("/api/")) return answer(route, calls);

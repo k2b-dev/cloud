@@ -535,7 +535,7 @@ new channel value. It does not apply the ACP restriction or serve the new
 approval lists.
 
 After the rollout, ask Assistant to send a Mail draft. Open
-**My account → Activity → Open approvals**, the Assistant's **Approvals** view, and the draft.
+**My account → Activity → Approvals**, the Assistant's **Approvals** view, and the draft.
 Check that each shows the waiting request.
 Try to approve a `confirm` request through a client that sends
 `x-cloud-client: acp`. It must return `403` and leave the request open.

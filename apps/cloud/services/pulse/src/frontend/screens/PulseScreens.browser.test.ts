@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { robotAvatarFromSeed } from "@k2b/cloud/contracts";
 import { renderAvatarSvg } from "@k2b/cloud/shared";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
+import { iconFontFile, iconSheet } from "../../../../../../../packages/ui/test/icon-font";
 import { cloudShellSheets } from "../../../../../../../scripts/fixtures/cloud-shell-sheets";
 import { NAV_BASES, NAV_DELETING_BASES, SOURCE_HOURS_MAX_SOURCES } from "../../contracts";
 import { fixtureAdminBases, fixtureTargets } from "../admin/admin-fixtures";
@@ -83,11 +83,6 @@ let shell: Awaited<ReturnType<typeof renderPulseShell>> | undefined;
 beforeAll(async () => {
   if (shots) shell = await renderPulseShell();
   const harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // The actual shell already includes v2 in global.css. Use the same two sheets in the bare page.
   const sheets = await cloudShellSheets({ id: "pulse", css: resolve(import.meta.dir, "../../styles/app.css") }, ui);
   // Send the real CSS, scripts and fonts over HTTP. Serializing megabytes through Playwright's
@@ -100,8 +95,8 @@ beforeAll(async () => {
       const sheet = sheets[pathname];
       if (sheet !== undefined) return new Response(sheet, { headers: { "Content-Type": "text/css" } });
       if (pathname === "/harness.js") return new Response(harness, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
-      if (pathname === "/tabler-icons.css") return new Response(icons.css, { headers: { "Content-Type": "text/css" } });
-      if (pathname === "/tabler-icons.woff2") return new Response(Bun.file(icons.font));
+      if (pathname === "/tabler-icons.css") return new Response(iconSheet(), { headers: { "Content-Type": "text/css" } });
+      if (pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(pathname)));
       if (pathname === "/branding/logo") return new Response(Bun.file(resolve(ui, "../cloud/public/logo.svg")));
       if (pathname === "/ui/onest.css" || /^\/ui\/fonts\/onest-[\w-]+\.woff2$/.test(pathname))
         return new Response(Bun.file(resolve(ui, "dist", pathname.slice(4))));

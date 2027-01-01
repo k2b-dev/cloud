@@ -399,9 +399,6 @@
 
 /* ── the view "Einstellungen" (mockup screen 5: taste.css .sec/.shead/.desc/.field/.rows/.r/.av/.btn): sections with
    their words in a 232 px column on the left and their fields on the right, 48 px apart, 28/26 px above and below ── */
-.gp .gp-body--settings {
-  padding-bottom: 96px;
-}
 .gs-sec {
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr);

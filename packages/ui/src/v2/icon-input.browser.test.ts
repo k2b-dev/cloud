@@ -3,11 +3,11 @@ import { resolve } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, offLook, pageErrors, settled } from "../../test/browser";
+import { iconFontFile, iconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-icon-input.client";
 
 const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
-const icons = resolve(import.meta.dir, "../../node_modules/@tabler/icons-webfont/dist");
 let browser: Browser;
 let bundle: string;
 let render: typeof import("../../test/v2-icon-input.server").render;
@@ -35,7 +35,8 @@ const fixture = async (width: number, locale: string, run: (page: Page) => Promi
     const { html, script } = render(locale);
     await page.route("http://icon.test/**", (route) => {
       const path = new URL(route.request().url()).pathname;
-      if (path !== "/") return route.fulfill({ path: resolve(icons, `.${path}`) });
+      if (path === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+      if (path !== "/") return route.fulfill({ path: iconFontFile(path) });
       return route.fulfill({
         contentType: "text/html",
         body: `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}

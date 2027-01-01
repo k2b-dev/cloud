@@ -3,17 +3,17 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 
 // A long `Select` opens with a search at the top of its list, also as a field of `prompts.form`: from eight options on,
 // decided when the list opens. The shipped browser build, with clicks and taps, in Chromium and in WebKit
 // (TEST_BROWSER=webkit).
 const ui = resolve(import.meta.dir, "../..");
-const embedded = (name: string) =>
-  readFileSync(resolve(ui, "dist", name), "utf8").replace(
-    /url\((["']?)(\.\/[^"')]+)\1\)/g,
-    (_, _quote: string, file: string) => `url(data:font/woff2;base64,${readFileSync(resolve(ui, "dist", file)).toString("base64")})`,
-  );
-const css = ["tabler.css", "onest.css"].map(embedded).join("\n") + readFileSync(resolve(ui, "dist/styles.css"), "utf8");
+const onest = readFileSync(resolve(ui, "dist/onest.css"), "utf8").replace(
+  /url\((["']?)(\.\/[^"')]+)\1\)/g,
+  (_, _quote: string, file: string) => `url(data:font/woff2;base64,${readFileSync(resolve(ui, "dist", file)).toString("base64")})`,
+);
+const css = `${inlineIconSheet()}\n${onest}` + readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const shots = process.env.UI_FEATURE_SHOTS;
 // Lives only in memory; its path makes bare imports resolve from this package.
 const entry = resolve(import.meta.dir, "select-long.fixture.ts");

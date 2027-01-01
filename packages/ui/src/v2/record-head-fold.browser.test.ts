@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-record-head-fold.client";
 import type { FoldFixtureProps } from "../../test/v2-record-head-fold.fixture";
@@ -14,16 +15,8 @@ import { foldScript } from "./fold-prepaint";
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 // `HEAD_FOLD_SHOTS=<dir>` also saves pictures of the head and its line
 const shots = process.env.HEAD_FOLD_SHOTS;
-/** For the pictures only: the icon font, as `scripts/v2-preview.ts` draws the recipes (the checks never need it). */
-const icons = () => {
-  const dist = resolve(import.meta.dir, "../../node_modules/@tabler/icons-webfont/dist");
-  if (!shots || !existsSync(resolve(dist, "tabler-icons.min.css"))) return "";
-  const font = readFileSync(resolve(dist, "fonts/tabler-icons.woff2")).toString("base64");
-  return readFileSync(resolve(dist, "tabler-icons.min.css"), "utf8").replace(
-    /@font-face\{[^}]*\}/,
-    `@font-face{font-family:"tabler-icons";font-display:block;src:url(data:font/woff2;base64,${font}) format("woff2")}`,
-  );
-};
+/** For the pictures only: the icon font (the checks never need it). */
+const icons = () => (shots ? inlineIconSheet() : "");
 let browser: Browser;
 let client: string;
 let server: (props: FoldFixtureProps) => { html: string; script: string };

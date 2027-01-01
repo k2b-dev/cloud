@@ -83,6 +83,41 @@ import "@k2b/ui/fonts/onest.css";  // Optional font preset, or fonts/plex.css
 import "@k2b/ui/icons/tabler.css"; // Icon preset used by built-in controls
 ```
 
+The icon font consists of about fifty files, and a browser loads only those
+whose icons a page shows. Keep them as files: a bundler that writes small fonts
+into the stylesheet makes every page load the whole icon font. With Bun, name
+them as external and copy them next to the built stylesheet:
+
+```ts
+import { cp, readdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+
+await Bun.build({
+  entrypoints: ["src/styles.css"],
+  outdir: "dist",
+  external: ["./tabler-icons-*.woff2"],
+});
+
+const icons = dirname(Bun.resolveSync("@k2b/ui/icons/tabler.css", import.meta.dir));
+for (const file of await readdir(icons)) {
+  if (/^tabler-icons-.*\.woff2$/.test(file)) await cp(join(icons, file), join("dist", file));
+}
+```
+
+`tabler-icons-complete.woff2` is the complete font. A browser asks for it only
+when one of the other files is missing. This happens to a page that stays open
+while you publish a new version of your site, so keep the name of this file.
+Because the name never changes, serve this file with `Cache-Control: no-cache`,
+also when browsers may keep other files of the folder for good. Send an `ETag`
+or `Last-Modified` with it and answer an unchanged file with 304, as most servers
+do, or a browser downloads the whole font again each time. A browser that
+keeps an old copy shows an empty place for every newer icon. The names of the
+other icon files contain a hash of their content, so browsers may keep those.
+
+The stylesheet itself contains a small `data:` font that keeps the place of an
+icon empty until its file is there. If your page has a content security policy,
+allow `data:` in `font-src`.
+
 Styles stay inside `.k2b-ui` without resetting the page's global styles.
 Customize fonts and colors through CSS variables on that scope. For dark mode,
 set `data-theme="dark"` on the scope.

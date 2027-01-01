@@ -544,39 +544,45 @@ const listSelfServiceActivity = async (config: {
   userId: string;
   pagination?: PageParams;
   days?: number;
+  /** Only the entries with this outcome. `outcomes` still counts the whole range. */
+  outcome?: AuditOutcome;
 }): Promise<Paginated<SelfServiceAuditActivity> & { outcomes: { denied: number; failed: number } }> => {
   const { page, perPage, offset } = paginate(config.pagination);
   const days = config.days && Number.isFinite(config.days) && config.days > 0 ? Math.min(Math.floor(config.days), 365) : 30;
-  const where = sql`
+  const outcome = config.outcome ?? null;
+  const own = () => sql`
     actor_user_id = ${config.userId}::uuid
     AND action = ANY(${toPgTextArray(SELF_SERVICE_ACTIONS)}::text[])
     AND created_at >= now() - ${`${days} days`}::interval
   `;
-  const [countRows, rows] = await Promise.all([
-    // the whole range's refusals and failures in the same statement as its count, not only this page's
-    sql<{ count: number; denied: number; failed: number }[]>`
-      SELECT COUNT(*)::int AS count,
-        COUNT(*) FILTER (WHERE outcome = 'denied')::int AS denied,
-        COUNT(*) FILTER (WHERE outcome = 'failed')::int AS failed
-      FROM audit.events WHERE ${where}
-    `,
-    sql<DbAuditRow[]>`
+  // One statement, so the counts and the entries come from the same moment and never contradict each other. The counts
+  // stand on every row; a page without entries still has its one row of counts.
+  const rows = await sql<({ range_total: number; range_denied: number; range_failed: number } & (DbAuditRow | { id: null }))[]>`
+    WITH counts AS (
+      SELECT COUNT(*) FILTER (WHERE ${outcome}::text IS NULL OR outcome = ${outcome})::int AS range_total,
+        COUNT(*) FILTER (WHERE outcome = 'denied')::int AS range_denied,
+        COUNT(*) FILTER (WHERE outcome = 'failed')::int AS range_failed
+      FROM audit.events WHERE ${own()}
+    ), entries AS (
       SELECT *
       FROM audit.events
-      WHERE ${where}
+      WHERE ${own()} AND (${outcome}::text IS NULL OR outcome = ${outcome})
       ORDER BY created_at DESC, id DESC
       LIMIT ${perPage}
       OFFSET ${offset}
-    `,
-  ]);
-  const total = countRows[0]?.count ?? 0;
+    )
+    SELECT counts.*, entries.*
+    FROM counts LEFT JOIN entries ON true
+    ORDER BY entries.created_at DESC, entries.id DESC
+  `;
+  const total = rows[0]?.range_total ?? 0;
   return {
-    items: rows.map(mapSelfServiceActivityRow),
+    items: rows.flatMap((row) => (row.id === null ? [] : [mapSelfServiceActivityRow(row)])),
     page,
     perPage,
     total,
     hasNext: page * perPage < total,
-    outcomes: { denied: countRows[0]?.denied ?? 0, failed: countRows[0]?.failed ?? 0 },
+    outcomes: { denied: rows[0]?.range_denied ?? 0, failed: rows[0]?.range_failed ?? 0 },
   };
 };
 

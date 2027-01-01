@@ -324,7 +324,7 @@ export default function AssistantPrefsV2(props: {
                     </For>
                   </nav>
                 </header>
-                <div ref={scroll} class="gp-body gp-body--settings" data-dirty={settings.dirty() ? "" : undefined}>
+                <div ref={scroll} class="gp-body gp-body--settings">
                   <Switch>
                     <Match when={props.tab === "personalization" || (props.tab === "api-access" && !loaded().access) ? draft() : undefined}>
                       {(form) => (
