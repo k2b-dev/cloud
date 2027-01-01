@@ -406,7 +406,7 @@ const detailOf = (id: string): Detail | null => {
         {
           ...stored(id, 2, { role: "assistant", content: [{ type: "text", text: "Nur trocken bürsten." }] }, "turn-1"),
           stopReason: "aborted",
-          loopDoneReason: "aborted",
+          loopDoneReason: "aborted" as const,
         },
         stored(id, 3, { role: "user", content: [{ type: "text", text: "Und Leder?" }] }, "turn-2"),
         stored(id, 4, { role: "assistant", content: [{ type: "text", text: "Leder braucht Fett." }] }, "turn-2"),

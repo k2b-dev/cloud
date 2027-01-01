@@ -51,7 +51,7 @@ const sent = async (page: Page) => {
 };
 /** Focus arrives a frame after a dialog closed. */
 const focused = async (page: Page, control: Locator) => {
-  await waitInPageAsync(page, "the focus on the control", (node) => Promise.resolve(node === document.activeElement), {
+  await waitInPageAsync(page, "the focus on the control", (node) => Promise.resolve(Object.is(node, document.activeElement)), {
     arg: await control.elementHandle(),
     timeout: 5_000,
   });

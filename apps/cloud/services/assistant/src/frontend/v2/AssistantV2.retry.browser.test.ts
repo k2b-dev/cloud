@@ -84,7 +84,7 @@ describe("Answer again in Assistant", () => {
         // Leaving the dialog now hands the focus back to the pencil.
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "detached" });
-        await waitInPageAsync(page, "the focus on the pencil", (node) => Promise.resolve(node === document.activeElement), {
+        await waitInPageAsync(page, "the focus on the pencil", (node) => Promise.resolve(Object.is(node, document.activeElement)), {
           arg: await pencil.elementHandle(),
           timeout: 5_000,
         });

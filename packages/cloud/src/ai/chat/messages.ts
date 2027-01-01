@@ -433,7 +433,7 @@ const messages = /* @__PURE__ */ i18n.define({
       close: "Close",
       retrySend: "Send again",
       retryDeletesTitle: ({ count }: { count: number }) => (count === 1 ? "Delete 1 message?" : `Delete ${count} messages?`),
-      retryDeletesText: ({ count }: { count: number }) =>
+      retryDeletesText: ({ count }: { count: number }): string =>
         count === 1
           ? "The chat goes on after this answer. Answering again deletes the later message for good."
           : "The chat goes on after this answer. Answering again deletes the later messages for good.",
