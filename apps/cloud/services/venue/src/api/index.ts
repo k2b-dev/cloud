@@ -253,7 +253,7 @@ const publicRoutes = new Hono<AuthContext>()
     },
   );
 
-/** `cld venue api-keys list` of an older `cld` prints this. A sign-in that only reads gets `403` before it for every change. */
+/** `cld venue api-keys list` of an older `cld` prints this. With a scope that only reads, create and revoke get `403` before it. */
 const keysHaveMoved = (c: Context<AuthContext>) =>
   respond(
     c,

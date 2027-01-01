@@ -585,9 +585,9 @@ only a part of its keys. The object then works as usual. So tell people in your 
 **bring an object back before the update. If its accounts are already deleted, they create new keys
 at the object.**
 
-A short lock conflict during the deletion is tried again in the same pass, also if `objects` throws
-its error. If it lasts longer than about ten seconds, or after any other error, the accounts stay
-for a later pass. Your application goes on, and its log says why.
+After a lock conflict during the deletion, also one that `objects` throws, Cloud tries again in the
+same pass, up to 20 times. If all tries fail, or after any other error, the accounts stay for a later
+pass. Your application goes on, and its log says why.
 
 **Restore an object with [`resourceRestored()`](#end-the-accounts-with-the-object)** if
 `resourceEnded()` was called for it. Otherwise Cloud goes on counting it as ended, also if

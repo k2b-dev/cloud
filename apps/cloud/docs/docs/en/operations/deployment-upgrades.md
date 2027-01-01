@@ -551,11 +551,11 @@ all these lines in the logs of all containers, not only the last one. Together, 
 how many have ended.
 
 If something else holds a lock for a moment, the application tries these accounts again in the same
-pass, for about ten seconds. If they are still blocked then, or after any other error, they wait for
-a later pass, and the application works all the same. Its log says why, for example that [a grant
-that only the deletion needs](#grant-access-to-separate-database-roles) is missing. A pass begins
-every 10 minutes. A failure does not start this time anew, so the next pass can begin soon after it.
-A restart does no harm.
+pass, up to 20 times. If all tries fail, or after any other error, they wait for a later pass, and
+the application works all the same. Its log says why, for example that [a grant that only the
+deletion needs](#grant-access-to-separate-database-roles) is missing. A pass begins every 10
+minutes. A failure does not start this time anew, so the next pass can begin soon after it. A
+restart does no harm.
 
 If a takeover failed in one container and this container started all the same, it deletes nothing
 before its next start, and its log says why. Another container of the application in which all

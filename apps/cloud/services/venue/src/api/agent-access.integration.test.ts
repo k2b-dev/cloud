@@ -117,7 +117,7 @@ suite("Venue REST access for standalone agents", () => {
           message: `API keys of a venue are service accounts now. Run "cld plugins install service-accounts" and then "cld service-accounts ls venue.venue ${managed.shortId}". If you choose a profile with --profile, add it to both commands.`,
         });
       }
-      // A sign-in that only reads is told so for the list. It may change nothing, so everything else stops before.
+      // A sign-in with a scope that only reads is told so for the list. Creating and revoking stop before.
       const reads = await apiAs(agent, ["openid", "read"]);
       const keys = `/venues/${managed.shortId}/api-keys`;
       expect((await reads(keys)).status).toBe(410);

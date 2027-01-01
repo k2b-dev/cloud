@@ -122,13 +122,14 @@ cld account service-accounts list
 cld venue access grant "Cafe Counter" --service-account <account-id> --permission read
 ```
 
-This share gives the account at most `write`. It rests on the entry that makes you an admin, your own
-or that of a group. If that entry no longer does, the entry of the account says **Paused** and gives
-it nothing. The account can then still read what is public: the venue if its access list has the entry
-**Public**, and the opening status if the public page is on. Admins can change or remove a paused
-entry under **Edit access**. If somebody removes the entry that made you an admin, the one of your
-account goes with it. A paused entry counts again if the same entry makes you an admin again. If you
-are an admin through another entry, share the venue with your account once more.
+This share gives the account at most `write`. It rests on the entry that makes you an admin: your own,
+that of a group, or the one for all signed-in people. If that entry no longer does, the entry of the
+account says **Paused** and gives it nothing. The account can then still read what is public: the
+venue if its access list has the entry **Public**, and the opening status if the public page is on.
+Admins can change or remove a paused entry under **Edit access**. If somebody removes the entry that
+made you an admin, the one of your account goes with it. A paused entry counts again if the same
+entry makes you an admin again. If you are an admin through another entry, share the venue with your
+account once more.
 
 ## Manage the public page and feedback
 
