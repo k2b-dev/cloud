@@ -5197,6 +5197,15 @@
     translate: 0 calc(-1 * var(--k2-h-columns));
   }
 }
+/* the same way sideways: what lies under the column that stays grows with each pixel scrolled */
+@keyframes k2-group-held {
+  from {
+    clip-path: inset(0 0 0 var(--k2-sum-held));
+  }
+  to {
+    clip-path: inset(0 0 0 calc(var(--k2-sum-held) + 100000px));
+  }
+}
 /* without scroll timelines the animations would run by the clock and carry the headings off */
 @supports (animation-timeline: --k2-table) {
   @media screen {
@@ -5226,12 +5235,21 @@
     }
     /* the next heading pushes the words of this one out, on the same timeline as both headings: a script (table-group.tsx,
        for headings that stick) would read where they stood before the scroll */
-    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td > .k2-group-row {
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td > .k2-group-row,
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td > .k2-group-sums {
       --k2-table-push: calc(var(--k2-table-group-next, 10000000px) - var(--k2-table-head, var(--k2-h-columns)));
       animation: k2-table-push linear both;
       animation-name: var(--k2-table-words, none);
       animation-timeline: --k2-table;
       animation-range: exit-crossing calc(var(--k2-table-push) - var(--k2-h-columns)) exit-crossing var(--k2-table-push);
+    }
+    /* Beside a column that stays, the sums go under the name where their figures go under that column. */
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table[data-grid] > tbody > tr[data-group] > td[data-sums="held"] > .k2-group-sums {
+      animation-name: var(--k2-table-words, none), k2-group-held;
+      animation-timeline: --k2-table, scroll(nearest inline);
+      animation-range:
+        exit-crossing calc(var(--k2-table-push) - var(--k2-h-columns)) exit-crossing var(--k2-table-push),
+        0px 100000px;
     }
   }
 }
@@ -7015,6 +7033,7 @@
   --k2-n100: var(--k2-n200);
 }
 @media (forced-colors: none) {
+  .k2-ui .k2-group-sum > .k2-skel,
   .k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-row > .k2-skel {
     --k2-skel-ink: var(--k2-n200);
   }
@@ -7097,6 +7116,111 @@
   font-weight: 400;
   color: var(--k2-subtle);
 }
+/* Sums below the columns of a table (group-sums.tsx). The head stays one cell. A layer over it is laid out as a table of its
+   own from the widths of the real columns, so the browser shares out and rounds both alike, and a sum ends where the
+   figures above and below it end. The name ends where the first sum's column starts. */
+.k2-ui .k2-table tr[data-group] > td[data-sums] {
+  /* the group says where its first sum starts, and whether one shows: empty then, else unset */
+  --k2-group-room: 100%;
+  --k2-group-summed: initial;
+  /* a cell says whether its sum shows, in the same way */
+  --k2-sum-on: initial;
+  /* the table says how much room a first column that stays takes */
+  --k2-sum-held: 0px;
+  padding-inline: 0;
+}
+.k2-ui .k2-table tr[data-group] > td[data-sums] > .k2-group-row {
+  --k2-group-fit: var(--k2-group-summed) auto;
+  /* a sum keeps room before itself, so the name needs little after it */
+  --k2-group-end: var(--k2-group-summed) 4px;
+  box-sizing: border-box;
+  /* nor wider than the place, or a long name takes its arrow out of view when the columns scroll */
+  max-width: min(var(--k2-group-room), 100cqi);
+  padding-inline: var(--k2-edge) var(--k2-group-end, var(--k2-edge));
+}
+/* The one text needs the whole width, the sums only the room of the name. */
+.k2-ui .k2-table tr[data-group] > td[data-sums] > .k2-group-row[data-summary] {
+  width: var(--k2-group-fit, 100%);
+}
+.k2-ui .k2-table[data-layout] tr[data-group] > td[data-sums] > .k2-group-row[data-summary] {
+  width: var(--k2-group-fit, 100cqi);
+}
+/* The name gives way first, down to its first letter; then the action does. The count stays whole. */
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-toggle:has(> .k2-group-label) {
+  flex: 0 1000 auto;
+  min-width: 40px;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-label {
+  flex: 0 1000 auto;
+  min-width: 14px;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-toggle:not(:has(> .k2-group-label)),
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-row-count {
+  flex: none;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-btn {
+  flex: 0 1 auto;
+  min-width: 24px;
+}
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-btn > .k2-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* where a sum shows, the one text does not */
+.k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-row-meta {
+  --k2-group-one: var(--k2-group-summed) none;
+  display: var(--k2-group-one, block);
+}
+.k2-ui .k2-group-sums {
+  position: absolute;
+  inset: 0;
+  /* the fold's target reaches around the name, under this layer */
+  pointer-events: none;
+}
+.k2-ui .k2-group-sums-cells {
+  display: table;
+  table-layout: fixed;
+  width: 100%;
+  height: 100%;
+  border-spacing: 0;
+}
+/* A name that stays while the columns scroll sideways goes under each sum, and can be pressed there no more: no sum is
+   hidden, or reads as a smaller one, while its figures show. Only the cell of a sum that shows has a ground: in all others
+   `--k2-sum-on` is unset, which leaves both properties at their start, and the name shows. */
+.k2-ui .k2-group-sums-cells > span {
+  display: table-cell;
+  box-sizing: border-box;
+  vertical-align: middle;
+  background: var(--k2-sum-on) var(--k2-group-ground);
+  pointer-events: var(--k2-sum-on) auto;
+}
+/* the room beside the text is the cell's, so both end at the same place */
+.k2-ui .k2-group-sum {
+  --k2-sum-start: 12px;
+  --k2-sum-end: 12px;
+  position: relative;
+  overflow: hidden;
+  padding-inline: var(--k2-sum-start) var(--k2-sum-end);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-group-sums-cells > :first-child > .k2-group-sum {
+  --k2-sum-start: var(--k2-edge);
+}
+.k2-ui .k2-group-sums-cells > :last-child > .k2-group-sum {
+  --k2-sum-end: var(--k2-edge);
+}
+/* the ground stays, so the bar of the name goes under the bar of a sum too */
+.k2-ui .k2-group-sums[data-held] .k2-group-sum {
+  visibility: hidden;
+}
+.k2-ui .k2-group-sums[data-held] .k2-skel {
+  visibility: visible;
+  inset-inline: var(--k2-sum-start) var(--k2-sum-end);
+  width: auto;
+}
 /* A group head kept while its rows load again belongs to the old result: its words, count and action keep their
    place unseen and out of reach, under one bar as wide as they are, so nothing moves and nothing old is read. A
    table with a grid keeps the head sticky; the bar starts on its text edge. */
@@ -7111,6 +7235,9 @@
 }
 .k2-ui .k2-table[data-grid] tr[data-group] > td > .k2-group-row[data-held] > .k2-skel[data-over] {
   inset-inline: var(--k2-edge);
+}
+.k2-ui .k2-table tr[data-group] > td[data-sums] > .k2-group-row[data-held] > .k2-skel[data-over] {
+  inset-inline: var(--k2-edge) var(--k2-group-end, var(--k2-edge));
 }
 .k2-ui .k2-table[data-grid] td .k2-av {
   width: 20px;
