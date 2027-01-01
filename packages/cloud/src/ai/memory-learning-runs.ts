@@ -120,7 +120,13 @@ const bookStartedRun = () => sql`INSERT INTO ai.memory_learning_bookings (run_id
   SELECT id, user_id, accounted_tokens, created_at FROM started
   ON CONFLICT (run_id) DO UPDATE SET tokens = EXCLUDED.tokens, booked_at = EXCLUDED.booked_at`;
 
+/** A run that failed or got stuck starts again, and only for its own agent and person: a run never changes to whom it belongs. */
+const mayStartAgain = () => sql`ai.memory_learning_runs.agent_id = EXCLUDED.agent_id AND ai.memory_learning_runs.user_id = EXCLUDED.user_id
+  AND (ai.memory_learning_runs.status = 'failed'
+    OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.created_at < now() - interval '30 minutes'))`;
+
 export const aiMemoryLearningRuns = {
+  /** Claims the run of a turn or a pattern. `null`: it is done, somebody else works on it, or it belongs to another agent or person. */
   async start(
     input: AiMemoryOwner & {
       conversationId: string;
@@ -146,10 +152,9 @@ export const aiMemoryLearningRuns = {
         WHERE c.id = ${input.conversationId}::uuid AND (${input.userId}::uuid, ${input.agentId}::uuid) IN ${chatMemoryOwnerSql("c")}
         ON CONFLICT (turn_id) WHERE turn_id IS NOT NULL AND run_kind = 'turn'
         DO UPDATE SET
-          agent_id = EXCLUDED.agent_id, user_id = EXCLUDED.user_id, status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
+          status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
           accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, created_at = now()
-        WHERE ai.memory_learning_runs.status = 'failed'
-          OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.created_at < now() - interval '30 minutes')
+        WHERE ${mayStartAgain()}
         RETURNING id, user_id, accounted_tokens, created_at), booked AS (${bookStartedRun()})
         SELECT id FROM started
       `
@@ -164,10 +169,9 @@ export const aiMemoryLearningRuns = {
         WHERE c.id = ${input.conversationId}::uuid AND (${input.userId}::uuid, ${input.agentId}::uuid) IN ${chatMemoryOwnerSql("c")}
         ON CONFLICT (evidence_key) WHERE evidence_key IS NOT NULL AND run_kind = 'workflow'
         DO UPDATE SET
-          agent_id = EXCLUDED.agent_id, user_id = EXCLUDED.user_id, status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
+          status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
           accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, created_at = now()
-        WHERE ai.memory_learning_runs.status = 'failed'
-          OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.created_at < now() - interval '30 minutes')
+        WHERE ${mayStartAgain()}
         RETURNING id, user_id, accounted_tokens, created_at), booked AS (${bookStartedRun()})
         SELECT id FROM started
       `,

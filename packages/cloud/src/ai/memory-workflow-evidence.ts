@@ -36,7 +36,8 @@ const observedInActiveChat = () => sql`conversation.archived_at IS NULL
  * Persist only successful, schema-valid capability/resource receipts, and only
  * while learning is on for the user and the chat is active: receipts from a
  * time it was off or the chat was archived never count toward a pattern. The
- * chat says to which agent and which person a receipt belongs. Without an agent
+ * chat says to which agent and which person a receipt belongs, and a stored one
+ * stays with them, also when the chat stands for others later. Without an agent
  * there is nothing to store: Core gives the person one with their message.
  */
 export const recordAiMemoryWorkflowEvidence = async (input: {
@@ -84,6 +85,7 @@ export const recordAiMemoryWorkflowEvidence = async (input: {
           AND COALESCE(prefs.memory_learning_enabled, ${AI_MEMORY_LEARNING_DEFAULT_ENABLED})
         ON CONFLICT (turn_id, capability_id, resource_type, resource_id)
         DO UPDATE SET resource_title = COALESCE(EXCLUDED.resource_title, ai.memory_workflow_evidence.resource_title)
+        WHERE ai.memory_workflow_evidence.agent_id = EXCLUDED.agent_id AND ai.memory_workflow_evidence.user_id = EXCLUDED.user_id
       `;
     }
   });

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { type AiMemoryOwner, memoryOwnerForStoring } from "./agents/chat-memory-owner";
+import { createPersonalAgent, makeDefaultAgent } from "./agents/personal-agents";
 import {
   listAiPendingWorkflowPatterns,
   listAiTurnWorkflowEvidence,
@@ -78,6 +79,32 @@ databaseSuite()("AI workflow evidence (integration)", () => {
       expect((await listAiPendingWorkflowPatterns(10)).some((item) => item.userId === firstUser.userId)).toBe(false);
     } finally {
       await sql`DELETE FROM auth.users WHERE id IN (${firstUser.userId}::uuid, ${secondUser.userId}::uuid)`;
+    }
+  });
+
+  test("a receipt that comes again changes the title for its own agent, and nothing for another agent", async () => {
+    const owner = await insertOwner(crypto.randomUUID());
+    try {
+      const turn = await insertCompletedTurn(owner);
+      const record = (title: string) =>
+        recordAiMemoryWorkflowEvidence({
+          ...turn,
+          capabilityId: "mail.conversation.search",
+          resources: [{ ref: { type: "mail.mailbox", id: "BoxTitle" }, title }],
+        });
+      const stored = () =>
+        sql`SELECT agent_id, resource_title FROM ai.memory_workflow_evidence WHERE turn_id = ${turn.turnId}::uuid`.values();
+      await record("Accounting");
+      await record("Invoices");
+      expect(await stored()).toEqual([[owner.agentId, "Invoices"]]);
+      const second = await createPersonalAgent({ userId: owner.userId, name: "Helper" });
+      if (!second.ok) throw new Error(second.error.message);
+      expect(await makeDefaultAgent({ userId: owner.userId, shortId: second.data.shortId })).toMatchObject({ ok: true });
+      await record("Late");
+      expect(await stored()).toEqual([[owner.agentId, "Invoices"]]);
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${owner.userId}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${owner.userId}::uuid`;
     }
   });
 

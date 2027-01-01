@@ -117,7 +117,14 @@ databaseSuite()("for whom a chat stands in everything that is learned", () => {
 
   test("background learning does not bring a deleted entry back at the same agent, but another agent may learn it", async () => {
     const { anna, first, second } = await prepare();
-    const learn = async (agentId: string, memoryIds: string[] = [], chatAgent = agentId) => {
+    const learn = async (
+      agentId: string,
+      {
+        memoryIds = [],
+        chatAgent = agentId,
+        content = "Prefers short answers.",
+      }: { memoryIds?: string[]; chatAgent?: string; content?: string } = {},
+    ) => {
       const sourceConversationId = await addChat({ agentId: chatAgent, userId: anna });
       return aiMemories.applyBackgroundProposal({
         agentId,
@@ -126,7 +133,7 @@ databaseSuite()("for whom a chat stands in everything that is learned", () => {
         proposal: {
           action: memoryIds.length ? "replace" : "add",
           kind: "preference",
-          content: memoryIds.length ? "Prefers long answers." : "Prefers short answers.",
+          content,
           memoryIds,
           resourceRef: null,
         },
@@ -145,9 +152,12 @@ databaseSuite()("for whom a chat stands in everything that is learned", () => {
     expect(await textsOf(two)).toEqual(["Prefers short answers."]);
     // Neither the entry of another agent nor a chat of another agent is a way in.
     const [theirs] = await aiMemories.list(two);
-    expect(await learn(first.id, [theirs!.shortId])).toEqual([]);
-    expect(await learn(first.id, [], second.id)).toEqual([]);
+    expect(await learn(first.id, { memoryIds: [theirs!.shortId], content: "Prefers long answers." })).toEqual([]);
+    // A text that neither agent ever had, so only the chat can be the reason.
+    expect(await learn(first.id, { chatAgent: second.id, content: "Prefers tables." })).toEqual([]);
+    expect(await textsOf(one)).toEqual([]);
     expect(await textsOf(two)).toEqual(["Prefers short answers."]);
+    expect(await learn(first.id, { content: "Prefers tables." })).toMatchObject([{ action: "added" }]);
   });
 
   test("an observation of one agent and two of another never make a pattern", async () => {

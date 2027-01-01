@@ -86,7 +86,7 @@ databaseSuite()("the agent of what was learned", () => {
     expect(columns.map(({ name }) => name).sort()).toEqual(["booked_at", "run_id", "tokens", "user_id"]);
   });
 
-  test("an older Core that is started by mistake changes nothing, and the next start puts its index away again", async () => {
+  test("an older Core that is started by mistake stores nothing new, can still mark observations as reviewed, and the next start puts its index away again", async () => {
     const person = await agents.addPerson();
     const [first, second] = [await agents.addPersonal(person), await agents.addPersonal(person)];
     await aiMemories.create({ agentId: first.id, userId: person, kind: "fact", content: "Example" });
@@ -104,6 +104,16 @@ databaseSuite()("the agent of what was learned", () => {
     ).rejects.toThrow("agent_check");
     await expect(oldWrites(person).run()).rejects.toThrow("agent_check");
     expect(await rows()).toEqual(before);
+    // Its learning looks at the person alone, so it still marks the open observations of every agent as reviewed.
+    const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, created_by_user_id)
+      VALUES (${createAiShortId()}, 'Example', ${person}::uuid) RETURNING id`;
+    const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status)
+      VALUES (${createAiShortId()}, ${chat!.id}::uuid, 'completed') RETURNING id`;
+    await sql`INSERT INTO ai.memory_workflow_evidence (agent_id, user_id, turn_id, conversation_id, capability_id, resource_type, resource_id)
+      VALUES (${first.id}::uuid, ${person}::uuid, ${turn!.id}::uuid, ${chat!.id}::uuid, 'mail.conversation.search', 'mail.mailbox', 'Box1')`;
+    const reviewed = await sql`UPDATE ai.memory_workflow_evidence SET reviewed_at = now() WHERE user_id = ${person}::uuid
+      AND capability_id = 'mail.conversation.search' AND resource_type = 'mail.mailbox' AND resource_id = 'Box1' AND reviewed_at IS NULL`;
+    expect(reviewed.count).toBe(1);
     await migrateAgentMemory(sql);
     expect(await indexes()).not.toContain("idx_ai_memories_user_content_active");
     await aiMemories.create({ agentId: second.id, userId: person, kind: "fact", content: "Example" });

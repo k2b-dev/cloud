@@ -51,9 +51,10 @@ const createBookings = async (db: SQL) => {
  * The rule that every row has an agent holds for new and changed rows from the first start on. It is never checked for the
  * rows that are older: the conversion gives them their agent, and a row of somebody who is being removed stays as it is.
  *
- * An older Core that somebody starts by mistake can store nothing learned, because it names no agent, and it changes nothing
- * by itself: each of its learning runs begins with a row that the database refuses. It creates its index again, or does not
- * start if the same text stands at two agents of a person. The next start here takes the index away.
+ * An older Core that somebody starts by mistake cannot store an entry or a learning run, because it names no agent, and each of
+ * its learning runs begins with a row that the database refuses. Its learning can still mark finished turns and open
+ * observations as reviewed, because it looks at the person alone. It creates its index again, or does not start if the same
+ * text stands at two agents of a person. The next start here takes the index away.
  */
 export const migrateAgentMemory = async (db: SQL): Promise<void> => {
   for (const [table, constraint] of Object.entries(LEARNED)) {

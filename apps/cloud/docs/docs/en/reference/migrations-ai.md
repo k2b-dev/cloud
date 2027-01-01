@@ -385,7 +385,10 @@ says for which agent a chat counts. Every person keeps all memories, and they st
 | `list`, `create`, `get`, `getByShortId`, `update`, `updateByShortId`, `delete`, `deleteByShortId`, `supersede`, `wasDeleted`, `selectHot` and `applyBackgroundProposal` of `aiMemories` in `@k2b/cloud/ai` | Pass `{ agentId, userId }` where you passed the id of the person. In Core, `ensureDefaultAgent({ userId })` returns the default agent of a person and creates it if it is missing |
 | `aiMemories.listFromConversation(userId, conversationId)` | `aiMemories.listFromConversation(conversationId)`. The chat says whose memories these are |
 | `start` and `list` of `aiMemoryLearningRuns` | Pass `agentId`, too |
-| `createCloudAiMemoryTool()` in a turn without a chat | The tool needs `conversationId` in its context and says otherwise that the chat has no memories |
+| `AiMemory` has the new field `agentId` | Add it where you build such an entry yourself, for example in a test |
+| `createCloudAiMemoryTool()` finds the agent and the person through the chat | Run the tool with `conversationId` in its context. Without it, the tool answers that the chat has no memories |
+| `listCandidates` and `listWorkflowPatterns` in the `deps` of `learnAiMemoriesFromPrivateChats()` | Return `agentId` with each turn and each pattern. At a turn it is `null` while the person has no agent |
+| `decide` in the same `deps` | It now gets only `userId`, `conversationId` and `turnId` of the turn. If you need the language or the number of failed tries, read them from the turn |
 | `GET /api/ai/memories` | Each entry has `agent` with `id` and `name`. The list holds what the default agent knows |
 | `GET /api/ai/memory-learning-runs`, `GET` and `PUT /api/ai/prefs` | The answer has `agent`, or `null` while the person has none |
 | `GET /api/ai/prefs/system-prompt` | The preview shows no memories any more |
@@ -405,9 +408,11 @@ Only Core uses the new table `ai.memory_learning_bookings`. It holds what each l
 time and without any content. The monthly budget counts these bookings, so a deleted chat or agent gives
 nothing back. Core takes over the bookings of the current month.
 
-If you start an older Core by mistake, it can store nothing that it learns and shows an error
-for that. It does not start at all if the same text stands at two agents of a person. In both cases
-it changes no stored memory, and the next start of the new Core goes on as before.
+If you start an older Core by mistake, it cannot store a new memory or a learning run and shows an
+error for that. It does not start at all if the same text stands at two agents of a person. An older
+Core that runs can still mark finished turns and observations as reviewed, because it looks at the
+person alone, and then nothing is learned from these any more. It changes no stored memory by itself,
+and the next start of the new Core goes on as before.
 
 ## Code downloads come from the checker, not the route's name
 

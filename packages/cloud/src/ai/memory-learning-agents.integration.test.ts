@@ -220,7 +220,20 @@ databaseSuite()("learning with several agents", () => {
     expect(estimate[0]).toBeGreaterThan(700);
     expect(await bookings(anna)).toEqual([77]);
     await addTurn(await addChat({ agentId: second.id, userId: anna }));
-    await learn({ tokens: 88, duringModel: () => deletePersonalAgent({ userId: anna, shortId: second.shortId }) });
+    const ofSecond = { agentId: second.id, userId: anna };
+    let runs = 0;
+    let removed: unknown;
+    await learn({
+      tokens: 88,
+      duringModel: async () => {
+        runs = (await aiMemoryLearningRuns.list(ofSecond)).total;
+        removed = await deletePersonalAgent({ userId: anna, shortId: second.shortId });
+      },
+    });
+    expect(runs).toBe(1);
+    expect(removed).toMatchObject({ ok: true });
+    expect(await sql`SELECT 1 FROM ai.agents WHERE id = ${second.id}::uuid`).toHaveLength(0);
+    expect((await aiMemoryLearningRuns.list(ofSecond)).total).toBe(0);
     expect(await bookings(anna)).toEqual([77, 88]);
     expect(await knows({ agentId: first.id, userId: anna })).toEqual([]);
   });

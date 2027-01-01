@@ -373,11 +373,14 @@ const learningInput = (evidence: TurnEvidence, memories: Awaited<ReturnType<type
 const estimatedTokens = (systemPrompt: string, taskInput: string): number =>
   new TextEncoder().encode(systemPrompt + taskInput).byteLength + MAX_OUTPUT_TOKENS;
 
+/**
+ * It names no agent: an observation is stored once and belongs to one agent, so two agents never have a pattern with the same
+ * turns. This way a run that failed before there were agents starts again as the same run.
+ */
 const workflowEvidenceKey = (pattern: AiMemoryWorkflowPattern): string =>
   createHash("sha256")
     .update(
       JSON.stringify([
-        pattern.agentId,
         pattern.userId,
         pattern.capabilityId,
         pattern.resourceRef.type,

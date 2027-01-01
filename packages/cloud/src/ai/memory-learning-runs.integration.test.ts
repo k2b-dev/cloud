@@ -3,6 +3,7 @@ import { meterSql, type SqlMeter } from "../../../../scripts/fixtures/sql-meter"
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { type AiMemoryOwner, memoryOwnerForStoring } from "./agents/chat-memory-owner";
+import { createPersonalAgent, makeDefaultAgent } from "./agents/personal-agents";
 import { aiMemoryLearningRuns } from "./memory-learning-runs";
 import { createAiShortId } from "./short-id";
 
@@ -41,6 +42,45 @@ databaseSuite()("AI memory learning runs, paged (integration)", () => {
     await meter?.close();
     await database?.drop();
   });
+
+  for (const runKind of ["turn", "workflow"] as const)
+    test(`a failed ${runKind} run starts again for its own agent with its one booking, and never for another agent`, async () => {
+      const owner = await insertOwner();
+      const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, created_by_user_id, title)
+        VALUES (${createAiShortId()}, ${owner.userId}::uuid, 'Example') RETURNING id`;
+      const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status)
+        VALUES (${createAiShortId()}, ${chat!.id}::uuid, 'completed') RETURNING id`;
+      const start = (agentId: string, accountedTokens: number) =>
+        aiMemoryLearningRuns.start({
+          agentId,
+          userId: owner.userId,
+          conversationId: chat!.id,
+          turnId: turn!.id,
+          runKind,
+          ...(runKind === "workflow" ? { evidenceKey: `key-${turn!.id}` } : {}),
+          modelId: "test-model",
+          accountedTokens,
+        });
+      const fail = (runId: string) => aiMemoryLearningRuns.fail({ runId, durationMs: 1, error: "Example", changes: [] });
+      const runs = () => sql`SELECT * FROM ai.memory_learning_runs WHERE user_id = ${owner.userId}::uuid`.values();
+      const bookings = () => sql`SELECT run_id, tokens FROM ai.memory_learning_bookings WHERE user_id = ${owner.userId}::uuid`.values();
+      const first = await start(owner.agentId, 100);
+      if (!first) throw new Error("The run did not start");
+      expect(await start(owner.agentId, 200)).toBeNull();
+      await fail(first);
+      expect(await start(owner.agentId, 300)).toBe(first);
+      expect(await bookings()).toEqual([[first, 300]]);
+      await fail(first);
+      // The chat has no agent, so it stands for the new default from now on. The run stays with the agent that had it.
+      const second = await createPersonalAgent({ userId: owner.userId, name: "Helper" });
+      if (!second.ok) throw new Error(second.error.message);
+      expect(await makeDefaultAgent({ userId: owner.userId, shortId: second.data.shortId })).toMatchObject({ ok: true });
+      const before = await runs();
+      expect(before).toHaveLength(1);
+      expect(await start(second.data.id, 400)).toBeNull();
+      expect(await runs()).toEqual(before);
+      expect(await bookings()).toEqual([[first, 300]]);
+    });
 
   test("by cursor, a new run shifts no page behind: every run comes once, newest first, also two at the same time", async () => {
     const owner = await insertOwner();

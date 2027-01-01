@@ -1,13 +1,48 @@
 // What was learned before agents stays with the Gustav of its person (#7540).
 
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
-import { createPersonalAgent, makeDefaultAgent, migrateCloudAgents } from "@k2b/cloud/ai";
+import {
+  type AiResolvedModel,
+  createPersonalAgent,
+  learnAiMemoriesFromPrivateChats,
+  makeDefaultAgent,
+  migrateCloudAgents,
+} from "@k2b/cloud/ai";
 import { prepareAgents } from "../../../../../../../scripts/fixtures/agents";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrate } from "./agent-changeover";
 import { defaultAgentsStep } from "./agent-changeover-default-agents";
 import { memoriesStep } from "./agent-changeover-memories";
+
+const model: AiResolvedModel = {
+  model: { id: "test-model" },
+  profile: {
+    id: "test-model",
+    modelId: "test-model",
+    providerId: "provider",
+    label: "Test",
+    variantLabel: "Standard",
+    description: "For tests",
+    icon: { kind: "provider" },
+    showInPicker: true,
+    provider: "ollama",
+    model: "test-model",
+    enabled: true,
+    capabilities: ["tools"],
+    dataBoundary: "private",
+  },
+  provider: {
+    name: "test",
+    family: "openai-compatible",
+    model: "test",
+    capabilities: { streaming: false, tools: false, images: false, thinking: false, usage: false },
+    async *stream() {
+      throw new Error("Must use the prepared answer");
+    },
+  },
+};
 
 const LEARNED = ["ai.memories", "ai.memory_learning_runs", "ai.memory_workflow_evidence"];
 
@@ -133,6 +168,57 @@ databaseSuite()("the conversion gives what was learned to an agent", () => {
     expect(await again()).toEqual({ entries: 1, runs: 0, observations: 0 });
     expect(await ownedBy(anna, "Helper")).toEqual([1, 0, 0]);
     expect(await ownedBy(anna)).toEqual([1, 1, 1]);
+  });
+
+  test("a workflow run that failed before the update starts again as the same run, with its one booking", async () => {
+    const anna = await agents.addPerson();
+    let run = "";
+    await asBefore(async () => {
+      const chat = await addChat(anna);
+      for (let index = 0; index < 3; index++) await addObservation(anna, chat);
+      await sql`UPDATE ai.turns SET run_config = '{"kind":"chat","input":[]}'::jsonb, completed_at = now() WHERE conversation_id = ${chat}::uuid`;
+      const turns = (await sql<{ id: string }[]>`SELECT id FROM ai.turns WHERE conversation_id = ${chat}::uuid`)
+        .map((turn) => turn.id)
+        .sort();
+      // The key of the release before. It knew no agent.
+      const key = createHash("sha256")
+        .update(JSON.stringify([anna, "mail.conversation.search", "mail.mailbox", "Box1", ...turns]))
+        .digest("hex");
+      run = (
+        await sql<{ id: string }[]>`INSERT INTO ai.memory_learning_runs
+            (short_id, user_id, conversation_id, turn_id, conversation_title, run_kind, evidence_key, status, accounted_tokens)
+          VALUES (${id()}, ${anna}::uuid, ${chat}::uuid, ${turns[0]!}::uuid, 'Example', 'workflow', ${key}, 'failed', 700) RETURNING id`
+      )[0]!.id;
+      // The release before had no bookings. The start takes them over from the runs.
+      await sql`DROP TABLE ai.memory_learning_bookings`.simple();
+    });
+    const bookings = () => sql`SELECT run_id, tokens FROM ai.memory_learning_bookings WHERE user_id = ${anna}::uuid`.values();
+    expect(await bookings()).toEqual([[run, 700]]);
+    await convert();
+    let asked = 0;
+    await learnAiMemoriesFromPrivateChats({
+      deps: {
+        resolveModel: async () => model,
+        decide: async () => true,
+        monthlyTokenBudget: 1_000_000,
+        readAdditionalInstructions: async () => "",
+        readDefaultLocale: async () => "en",
+        listCandidates: async () => [],
+        structured: async (request) => {
+          asked += 1;
+          return {
+            output: request.output.parse({ workflow: null }),
+            usage: { input: 79, output: 1, total: 80 },
+            model: { id: "test-model" },
+            structuredMeta: { mode: "native", repaired: false, attempts: 1, usedResponseFormat: true },
+          };
+        },
+      },
+    });
+    expect(asked).toBe(1);
+    expect(await sql`SELECT id, status FROM ai.memory_learning_runs WHERE user_id = ${anna}::uuid`.values()).toEqual([[run, "skipped"]]);
+    expect(await ownedBy(anna)).toEqual([0, 1, 3]);
+    expect(await bookings()).toEqual([[run, 80]]);
   });
 
   test("no strange row stops it, and its log has numbers and no text", async () => {
