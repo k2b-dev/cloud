@@ -1759,14 +1759,30 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   The binding sets busy while the request runs. Bind the same mutation
   on submit. Cancel calls `mutation.abort()`. See [Changes](data.md#changes)
   for `failed`, reporting and retry.
+- `SettingsCategory`: `title`, `summary` (one sentence), `warning` (one
+  sentence at the top of the card), its `Setting`s as children and `rare`
+  (settings people need rarely, folded at the end of the card). One topic
+  of a settings page: title and sentence beside one card with the rows,
+  above it where the column is narrower than 900 px. The closed fold says
+  how many of its settings changed. It opens when one has an error; the
+  first wrong field of the page then takes the focus, unless the person is
+  at work in a field or its list. It never saves: `UnsavedBar` or
+  `createSettings` does. Lists, tables and deeds stay in a `Section`.
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 hrs": an unsaved
-  change says "changed · was 12 hrs" under its control), `action`
-  (one quiet deed at the end of the name's line, such as "Reset to
-  default" while the value differs from its default, as `Field
-  action`), one control as child. One setting of a settings page: the name
-  (13, 500) and its hint on the left, the control in a column of 300 px
-  beside them, no line between settings; one column when its pane is
-  narrower than 600 px (by the pane, not the window). Never stack `Field`s
+  change says "changed · was 12 hrs"), `default` ("8 hrs", quiet at the
+  same place until there is a change), `action` (one quiet deed, such as
+  "Reset to default" while the value differs from its default), `compact`,
+  one control as child. One setting of a settings page in three fixed
+  places: the name (13, 500) with its hint, the previous or default value,
+  the control in a column of 300 px. By its column, not the window: below
+  850 px the previous value takes the hint's place, below 600 px the
+  control goes under the name; an error comes before both. Nothing in a
+  row moves another row: pass `error`, `was` and `action` always, also
+  while they are `undefined`, so their place stands from the start. An
+  error has one line more than the hint; a longer text ends in "…" and
+  opens on focus. A number's unit is plain text (`end="h"`) and is read
+  with the name; a password's `was` says only "changed"; a `multiline`
+  text has three lines at least. Never stack `Field`s
   as a settings page. Every control of a group of settings starts on one
   edge, and every word in it (a value, a placeholder, a chip of
   `TagsInput`, a chosen entry, a date) stands in the row type, 13 px on a wide screen and 16 px below 1024 px; a placeholder differs only by its quiet colour. Do not set type

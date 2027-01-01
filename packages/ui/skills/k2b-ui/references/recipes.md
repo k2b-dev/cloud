@@ -532,7 +532,8 @@ a versions section. Show sharing in the file facts. `Nav` shows drives with `col
 
 The page starts with its settings.
 A `Table` shows a switch for each account type. Its `phone` rows use the same switches. Other settings
-use `Setting` rows in a `Section` per topic. A `Pane side` lists the sign-in
+use `Setting` rows in a `SettingsCategory` per topic: a default value, an unsaved change, a unit,
+a warning and a folded setting. A `Pane side` lists the sign-in
 methods and shows who changed what in a `Digest timeline activity`.
 One draft tracks the whole form. The [`UnsavedBar`](rules.md#before-building-a-screen)
 shows the number of changes and lets you discard or save them. The example

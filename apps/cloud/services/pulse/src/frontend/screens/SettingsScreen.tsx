@@ -26,6 +26,7 @@ import {
   Section,
   Select,
   Setting,
+  SettingsCategory,
   Tabs,
   Text,
   useToast,
@@ -322,7 +323,8 @@ function BaseForm(props: {
       <Setting
         name={options.name}
         label={options.label}
-        hint={exact() ? `${options.hint} ${range}.` : options.hint}
+        // always with its range: a sentence that changed with the choice could move the rows below
+        hint={`${options.hint} ${range}.`}
         was={was(options.name, amount)}
         error={exact() && !(value() >= 1 && value() <= options.max) ? range : undefined}
         // back from a value of one's own to the usual ones
@@ -350,7 +352,7 @@ function BaseForm(props: {
             max={options.max}
             value={String(value())}
             disabled={!props.canAdmin}
-            end={<Text type="meta">{options.unit}</Text>}
+            end={options.unit}
             onInput={(next) => set(options.name, Number(next))}
           />
         </Show>
@@ -362,7 +364,7 @@ function BaseForm(props: {
       <Show
         when={props.tab === "general"}
         fallback={
-          <Section icon="clock-cog" title={words().retentionSection}>
+          <SettingsCategory title={words().retentionSection}>
             {retention({
               name: "rawRetentionDays",
               label: t().rawDataRetention,
@@ -387,11 +389,10 @@ function BaseForm(props: {
               max: 8760,
               unit: t().hours,
             })}
-          </Section>
+          </SettingsCategory>
         }
       >
-        {/* the section head is the preview: the base's symbol in its colour, as lists and the sidebar show it */}
-        <Section icon={iconName(draft().icon)} color={baseColor(draft().color)} title={words().identity}>
+        <SettingsCategory title={words().identity}>
           <Setting
             name="name"
             label={t().name}
@@ -408,7 +409,7 @@ function BaseForm(props: {
               onChange={(value) => set("color", value)}
             />
           </Setting>
-          {/* k2b-ui gap: no icon picker in v2; a selection of the curated icons by name, the section head shows the chosen one. */}
+          {/* k2b-ui gap: no icon picker in v2; a selection of the curated icons by name. */}
           <Setting name="icon" label={t().settingsIcon} hint={words().iconHint} was={was("icon", iconLabel)}>
             <Select
               options={DEFAULT_ICON_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
@@ -419,8 +420,8 @@ function BaseForm(props: {
           <Setting name="description" label={t().description} hint={words().descriptionHint} was={was("description", (value) => value)}>
             <Input multiline value={draft().description} disabled={!props.canAdmin} onInput={(value) => set("description", value)} />
           </Setting>
-        </Section>
-        <Section icon="world" title={words().timeAndIdentifier}>
+        </SettingsCategory>
+        <SettingsCategory title={words().timeAndIdentifier}>
           <Setting name="timezone" label={t().settingsTimezone} hint={t().settingsTimezoneHint} was={was("timezone", (value) => value)}>
             <Input value={draft().timezone} disabled={!props.canAdmin} onInput={(value) => set("timezone", value)} />
           </Setting>
@@ -438,7 +439,7 @@ function BaseForm(props: {
               }
             />
           </Setting>
-        </Section>
+        </SettingsCategory>
       </Show>
     </>
   );

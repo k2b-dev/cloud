@@ -62,6 +62,9 @@ unless the tab supplies a longer `heading`.
 On a phone, a section picker takes the place of both the list and the heading.
 Give every section a distinct label that makes sense without its group.
 Put fields directly in the panel or give groups distinct `Section` titles.
+For rows of settings that belong together, use a
+[`SettingsCategory`](/en/ui/v2/forms-and-input/settings-category): one card with its
+title, and a fold for settings that people need rarely.
 
 Render the dialog when the user opens settings and unmount it in `onClose`.
 It provides its own window. Give each tab a unique, stable `id` of up to

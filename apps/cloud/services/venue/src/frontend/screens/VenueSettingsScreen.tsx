@@ -27,6 +27,7 @@ import {
   Section,
   Select,
   Setting,
+  SettingsCategory,
   Text,
   useToast,
   Workspace,
@@ -334,7 +335,7 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
   };
   return (
     <>
-      <Section icon="id" title={t().identity}>
+      <SettingsCategory title={t().identity}>
         <Setting name="name" label={t().name} hint={t().nameDescription} error={nameError()} was={was("name", (value) => value)}>
           <Input value={draft().name} onInput={(value) => set("name", value)} />
         </Setting>
@@ -349,8 +350,8 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
         >
           <Input multiline value={draft().description} onInput={(value) => set("description", value)} />
         </Setting>
-      </Section>
-      <Section icon="calendar-time" title={t().scheduleRules}>
+      </SettingsCategory>
+      <SettingsCategory title={t().scheduleRules}>
         <Setting
           name="openMode"
           label={t().publicOpeningLogic}
@@ -378,8 +379,8 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
         <Setting name="timezone" label={t().timezone} hint={t().timezoneDescription} was={was("timezone", (value) => value)}>
           <Select options={zones()} value={draft().timezone} onChange={(value) => set("timezone", value)} />
         </Setting>
-      </Section>
-      <Section icon="world" title={words().visibility}>
+      </SettingsCategory>
+      <SettingsCategory title={words().visibility}>
         <Setting name="publicEnabled" label={t().publicPageOn} hint={t().publicPageOnDescription} was={was("publicEnabled", onOff)}>
           <Check
             switch
@@ -401,8 +402,8 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
             onChange={(value) => set("feedbackEnabled", value)}
           />
         </Setting>
-      </Section>
-      <Section icon="palette" title={t().publicBranding}>
+      </SettingsCategory>
+      <SettingsCategory title={t().publicBranding}>
         {/* k2b-ui gap: no icon picker in v2; a selection of the curated icons by name. */}
         <Setting name="icon" label={t().icon} hint={t().iconDescription} was={was("icon", iconLabel)}>
           <Select
@@ -420,7 +421,7 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
         <Setting name="banner" label={t().bannerImage} was={was("bannerBase64", (value) => (value ? words().otherImage : words().noImage))}>
           <ImageInput value={draft().bannerBase64} onChange={(value) => set("bannerBase64", value)} transform={bannerTransform} />
         </Setting>
-      </Section>
+      </SettingsCategory>
       <Bar
         end={
           <>
