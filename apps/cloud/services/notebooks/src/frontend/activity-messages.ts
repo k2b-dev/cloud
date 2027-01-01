@@ -38,6 +38,16 @@ export const activityMessages = i18n.define({
         "deleted a comment",
         ({ target, notebook }) => `Deleted a comment from ${target} in ${notebook}`,
       ),
+      "callout.changed": label(
+        "changed how a kind of box looks",
+        "changed how a kind of box looks",
+        ({ notebook }) => `Changed how a kind of box looks in ${notebook}`,
+      ),
+      "callout.reset": label(
+        "reset how a kind of box looks",
+        "reset how a kind of box looks",
+        ({ notebook }) => `Reset how a kind of box looks in ${notebook}`,
+      ),
       unknown: label("changed the note", "changed the note", ({ notebook }) => `Changed a note in ${notebook}`),
     },
     de: {
@@ -69,6 +79,16 @@ export const activityMessages = i18n.define({
         "hast einen Kommentar gelöscht",
         ({ target, notebook }) => `Einen Kommentar zu ${target} in ${notebook} gelöscht`,
       ),
+      "callout.changed": label(
+        "hat das Aussehen einer Art von Kasten geändert",
+        "hast das Aussehen einer Art von Kasten geändert",
+        ({ notebook }) => `Das Aussehen einer Art von Kasten in ${notebook} geändert`,
+      ),
+      "callout.reset": label(
+        "hat das Aussehen einer Art von Kasten zurückgesetzt",
+        "hast das Aussehen einer Art von Kasten zurückgesetzt",
+        ({ notebook }) => `Das Aussehen einer Art von Kasten in ${notebook} zurückgesetzt`,
+      ),
       unknown: label("hat die Notiz geändert", "hast die Notiz geändert", ({ notebook }) => `Eine Notiz in ${notebook} geändert`),
     },
   },
@@ -98,6 +118,8 @@ export const noteActivitySentences = i18n.define({
       "comment.created": "Commented",
       "comment.updated": "Comment changed",
       "comment.deleted": "Comment deleted",
+      "callout.changed": "Look of a box changed",
+      "callout.reset": "Look of a box reset",
       unknown: "Note changed",
     },
     de: {
@@ -109,6 +131,8 @@ export const noteActivitySentences = i18n.define({
       "comment.created": "Kommentiert",
       "comment.updated": "Kommentar geändert",
       "comment.deleted": "Kommentar gelöscht",
+      "callout.changed": "Aussehen eines Kastens geändert",
+      "callout.reset": "Aussehen eines Kastens zurückgesetzt",
       unknown: "Notiz geändert",
     },
   },
@@ -126,6 +150,8 @@ const activityIcons = {
   "comment.created": "ti ti-message-plus",
   "comment.updated": "ti ti-message-pencil",
   "comment.deleted": "ti ti-message-x",
+  "callout.changed": "ti ti-palette",
+  "callout.reset": "ti ti-restore",
 } satisfies Record<NotebookActivityAction, string>;
 
 /** One fixed icon per kind of activity. */

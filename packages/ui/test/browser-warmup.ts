@@ -3,10 +3,10 @@
  * Usage: bun test/browser-warmup.ts
  *
  * A fresh Playwright container has no shader cache, so whichever test draws first compiles
- * about 100 shaders and loses its 5 s to it (#2149). Each suite starts its own browser and
+ * about 100 shaders and loses seconds of its limit to it (#2149). Each suite starts its own browser and
  * shares only that on-disk cache with this process, so no test sees any other state from here.
  * Any failure exits non-zero: the runner stops, since the first test would otherwise fail in disguise. So does a runner
- * too slow for 5 s tests, which would otherwise fail them one by one as if they hung (#3526).
+ * too slow for browser tests, which would otherwise fail one by one as if they hung (#3526).
  */
 import { resolve } from "node:path";
 import { transformAsync } from "@babel/core";

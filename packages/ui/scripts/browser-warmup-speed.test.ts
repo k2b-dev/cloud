@@ -14,7 +14,7 @@ test("a normal runner's warm-up lets the browser suites run", () => {
   for (const scenes of normalRunners) expect(slowRunnerError(scenes)).toBeUndefined();
 });
 
-test("a runner that needs half a test's 5 s for each warm scene stops before the first suite", () => {
+test("a runner that needs 2.5 s or more for each warm scene stops before the first suite", () => {
   expect(slowRunnerError(slowRunner)).toContain("at least 4387 ms");
   // One slow scene on a normal runner is a hiccup; only the fastest scene speaks for the runner.
   expect(slowRunnerError([900, 4800, 1000])).toBeUndefined();

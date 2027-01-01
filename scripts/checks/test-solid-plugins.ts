@@ -7,6 +7,8 @@ import type { Finding, Rule } from "./rule";
 const registrations = new Set([
   "packages/ui/test/ssr-test-plugin.ts",
   "packages/ui/test/solid-dom-preload.ts",
+  // It compiles and resolves nothing: Bun tells only a plugin which test file it loads next, and a preload runs once (#6799).
+  "packages/ui/test/browser-test-limit.ts",
   // The public app smoke starts this file as its own Bun process with the app's production plugin.
   "packages/cloud/src/_internal/public-surface-ssr.test-fixture.ts",
   // The project's own `dev` command starts its server with this file; no test loads it.
