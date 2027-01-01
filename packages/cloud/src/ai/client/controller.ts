@@ -263,8 +263,6 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   let conversationCreationPromise: Promise<AiConversation | null> | null = null;
   /** Why the last draft save of a conversation failed; no entry after a successful save. */
   const draftSaveFailures = new Map<string, "conflict" | "failed">();
-  /** What the server said about the file that kept the last save of a chat's draft from succeeding. */
-  const draftFileRefusals = new Map<string, string>();
 
   const isActiveConversation = (conversationId: string) => activeConversationId() === conversationId;
   const timeline = () => {
@@ -897,12 +895,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       cache.set(conversationId, projection);
       if (isActiveConversation(conversationId)) setState("conversation", nextConversation);
       draftSaveFailures.delete(conversationId);
-      draftFileRefusals.delete(conversationId);
       return { conversationId, content, revision: draft.revision };
     } catch (draftError) {
-      if (draftError instanceof AiRequestError && draftError.code === "draft_file_changed")
-        draftFileRefusals.set(conversationId, draftError.message);
-      else draftFileRefusals.delete(conversationId);
       // The caller chose the expected revision, so it shows a conflict itself; it is no chat error.
       const conflict = draftError instanceof AiRequestError && draftError.status === 409;
       draftSaveFailures.set(conversationId, conflict ? "conflict" : "failed");
@@ -1362,12 +1356,16 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     }
   };
 
+  /** The newest message on this page; a note that another chat is done is none. */
+  const newestMessageId = () => state.messages.findLast((message) => !message.meta?.chatDone)?.id;
+
   const retryUserMessage = async (
     messageId: string,
     input: {
       content?: AiUserContentPart[];
       mode?: "retry" | "details" | "concise";
       model?: AiModelRequest;
+      newestMessageId?: string;
     } = {},
   ) => {
     const conversationId = activeConversationId();
@@ -1377,8 +1375,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       setConversationError(conversationId, chatTexts().retryWhileAnswering);
       return false;
     }
-    // Answering again deletes what came after the message, so the server hears what this page shows as the newest one.
-    const newestMessageId = state.messages.findLast((message) => !message.meta?.chatDone)?.id;
+    // Answering again deletes what came after the message, so the server hears what the person knew as the newest one.
+    const newestKnown = input.newestMessageId ?? newestMessageId();
     setRunStatusRaw("streaming");
     clearErrors();
     try {
@@ -1388,7 +1386,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
           method: "POST",
           body: JSON.stringify({
             mode: input.mode ?? "retry",
-            newestMessageId,
+            newestMessageId: newestKnown,
             content: input.content,
             model: input.model,
           }),
@@ -1396,8 +1394,11 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         chatTexts().continueAnswerFailed,
       );
       if (invalidateInactiveCache(conversationId)) return true;
-      // Truncate the client view to before the retried message, then show the new one.
-      setState("messages", (prev) => [...prev.filter((message) => message.seq < result.message.seq), result.message]);
+      // As on the server: everything from the retried message on goes, except notes that another chat is done.
+      setState("messages", (prev) => {
+        const from = prev.find((message) => message.id === messageId)?.seq ?? result.message.seq;
+        return [...prev.filter((message) => message.seq < from || message.meta?.chatDone), result.message];
+      });
       cache.set(conversationId, { conversation: state.conversation, messages: state.messages, activeTurn: state.activeTurn });
       void refreshTimeline(conversationId);
       return true;
@@ -1409,9 +1410,12 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       const reason = refusal?.status === 401 ? chatTexts().streamLoginRequired : refusal?.message;
       setConversationError(conversationId, reason ?? chatTexts().continueAnswerFailed);
       // The newer messages take the button away, and with it the reason that stands there: the chat's line says it then.
+      // The edit dialog stays open with its reason.
       if (reason && refusal?.code === "chat_changed")
         void refreshActiveConversation().then(
-          () => setConversationError(conversationId, reason),
+          () => {
+            if (!input.newestMessageId) setConversationError(conversationId, reason);
+          },
           () => undefined,
         );
       return false;
@@ -1786,13 +1790,13 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
      * sets it; null after a successful save.
      */
     draftSaveFailure: (conversationId: string) => draftSaveFailures.get(conversationId) ?? null,
-    draftFileRefusal: (conversationId: string) => draftFileRefusals.get(conversationId) ?? null,
     queueMessage,
     send,
     steer,
     retrySteer,
     abort,
     compactConversation,
+    newestMessageId,
     retryUserMessage,
     forkMessage,
     setMessageFeedback,

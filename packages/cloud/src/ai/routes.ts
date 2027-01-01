@@ -91,6 +91,7 @@ import {
   enqueueChatMessage,
   listQueuedMessages,
   mayChangeQueuedMessage,
+  moveQueuedMessageIntoDraft,
   queuedMessageAccepted,
   queuedMessageReceipt,
   updateQueuedMessage,
@@ -409,9 +410,15 @@ const publicPendingAction = (
   turnId: string,
 ) => ({ ...action, args: publicAiToolInput(action.name, action.args), conversationId, turnId });
 
-const prepareConversationForMessageRetry = async (conversationId: string, actor: RequestActor): Promise<"ready" | "busy"> => {
+/** Ends the answer that waits for the person, unless the retry names a newest message (`seen`) of an older turn. */
+const prepareConversationForMessageRetry = async (
+  conversationId: string,
+  actor: RequestActor,
+  seen?: Pick<AiStoredMessage, "loopId">,
+): Promise<"ready" | "busy" | "changed"> => {
   const active = await aiConversations.getActiveTurn({ conversationId });
   if (!active) return "ready";
+  if (seen && seen.loopId !== active.turn.id) return "changed";
   if (active.turn.status !== "waiting_for_action") return "busy";
   await abortAiTurn({ conversationId, turnId: active.turn.id, actor, reason: "retry" });
   return (await aiConversations.getActiveTurn({ conversationId })) ? "busy" : "ready";
@@ -1333,9 +1340,16 @@ export const aiRoutes = (() => {
         const conversation = await loadConversation(c, ctx);
         if (!conversation || !z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
         const { draftRevision } = c.req.valid("query");
-        const forEdit = draftRevision === undefined ? undefined : { draftRevision: Number(draftRevision) };
+        const id = c.req.param("messageId") ?? "";
+        let draft: AiConversation["draft"] | null = null;
         try {
-          if (!(await updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "cancel", { forEdit }))) return notFound(c);
+          if (draftRevision === undefined) {
+            if (!(await updateQueuedMessage(conversation.id, id, "cancel"))) return notFound(c);
+          } else {
+            const replaced = { ownerUserId: ctx.ownerUserId, expectedRevision: Number(draftRevision) };
+            draft = await moveQueuedMessageIntoDraft(conversation.id, id, replaced);
+            if (!draft) return notFound(c);
+          }
         } catch (error) {
           if (error instanceof AiDraftFileChanged) return draftFileChanged(c, error);
           if (error instanceof AiMessageQueueConflict && error.code === "draft_changed")
@@ -1343,7 +1357,7 @@ export const aiRoutes = (() => {
           throw error;
         }
         wakeAiMessageQueue(conversation.id);
-        return respond(c, ok({ ok: true }));
+        return respond(c, ok({ ok: true, draft }));
       })
       .post("/conversations/:conversationId/queue/:messageId/retry", async (c) => {
         const ctx = await resolveContext(c);
@@ -1530,7 +1544,9 @@ export const aiRoutes = (() => {
         const chatChanged = () => respond(c, fail({ ...err.conflict(refusalText(c).chatChanged), code: "chat_changed" }));
         // Before the retry ends a turn that waits. The store compares again under the lock, right before it deletes.
         const goneOn = (seen: AiStoredMessage) =>
-          messages.some((m) => m.seq > seen.seq && !m.meta?.chatDone && (m.loopId === null || m.loopId !== seen.loopId));
+          messages.some(
+            (m) => m.seq > seen.seq && !m.meta?.chatDone && (m.message.role === "user" || m.loopId === null || m.loopId !== seen.loopId),
+          );
         if (body.newestMessageId && (!newestSeen || goneOn(newestSeen))) return chatChanged();
         const target = messages.find((m) => m.shortId === messageId);
         if (!target || target.kind !== "message" || target.message.role !== "user") {
@@ -1576,9 +1592,9 @@ export const aiRoutes = (() => {
             body.model ?? originalProject?.defaultModel ?? undefined,
             ctx.modelPolicy,
           );
-          if ((await prepareConversationForMessageRetry(conversation.id, ctx.actor)) === "busy") {
-            return respond(c, fail(err.conflict(texts.retryWhileAnswering)));
-          }
+          const ready = await prepareConversationForMessageRetry(conversation.id, ctx.actor, newestSeen);
+          if (ready === "changed") return chatChanged();
+          if (ready === "busy") return respond(c, fail(err.conflict(texts.retryWhileAnswering)));
           const result = await submitAiChatTurn({
             assistantChat: true,
             // Editing makes the message the person's own (the store writes the person as its writer); retrying keeps

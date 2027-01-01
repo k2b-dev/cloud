@@ -1,3 +1,5 @@
+import type { AiConversation } from "@k2b/cloud/ai";
+
 /** What Cloud reports for a queued message's "Send now"; the same shape answers the later check. */
 export type QueueSendResult = { state: "sending" | "submitted" | "failed"; error?: string | null };
 
@@ -27,9 +29,13 @@ export const sendQueuedEntryNow = async (input: {
 
 /**
  * What became of an entry that should leave the queue: `removed`, `sent` because it was faster, still `queued`, or
- * `unknown` while Cloud answers nothing at all. `error` is what the removal itself said.
+ * `unknown` while Cloud answers nothing at all. `error` is what the removal itself said, `draft` the draft that "Edit"
+ * moved the entry into.
  */
-export type QueueRemoval = { state: "removed" | "sent" } | { state: "queued" | "unknown"; error: unknown };
+export type QueueRemoval =
+  | { state: "removed"; draft?: AiConversation["draft"] | null }
+  | { state: "sent" }
+  | { state: "queued" | "unknown"; error: unknown };
 
 /**
  * Takes one entry out of the queue. Cloud drops an entry's text when it removes it, so whoever holds the last copy has
@@ -37,13 +43,12 @@ export type QueueRemoval = { state: "removed" | "sent" } | { state: "queued" | "
  * the list on the page may be old, or already show another chat, and an entry that is missing there may have been sent.
  */
 export const removeQueuedEntry = async (input: {
-  remove: () => Promise<unknown>;
+  remove: () => Promise<AiConversation["draft"] | null>;
   /** The entry's receipt, or `null` when Cloud does not know the entry. */
   receipt: () => Promise<QueueSendResult | null>;
 }): Promise<QueueRemoval> => {
   try {
-    await input.remove();
-    return { state: "removed" };
+    return { state: "removed", draft: await input.remove() };
   } catch (error) {
     let receipt: QueueSendResult | null;
     try {

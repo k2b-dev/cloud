@@ -1,4 +1,3 @@
-import type { AiDraftContentPart } from "@k2b/cloud/ai";
 import { prompts, useLocale } from "@k2b/ui";
 import type { Accessor, JSX, Setter } from "solid-js";
 import { AssistantApiError, assistantApi } from "../api/client";
@@ -9,20 +8,23 @@ import { type QueueRemoval, removeQueuedEntry, sendQueuedEntryNow } from "./queu
 import AssistantQueueBoxV2 from "./v2/AssistantQueueBoxV2";
 
 /**
- * What the chat lends its queue: the chat, its queued content, a fresh read, and the field. The three states live in
+ * What the chat lends its queue: the chat, a fresh read, and the field. The three states live in
  * the chat, so a row that switches between its own line and the chip beside "Waiting for you" keeps them.
  */
 export type AssistantQueueHost = {
   conversationId: Accessor<string | null>;
-  content: (id: string) => readonly AiDraftContentPart[] | undefined;
   reload: () => Promise<unknown>;
   hasDraft: (conversationId: string) => boolean;
   generation: (conversationId: string) => number;
-  /** Saves a message as the chat's draft while the field stays as it is, or with `null` what the field holds. Null: not saved. */
-  saveDraft: (conversationId: string, content: readonly AiDraftContentPart[] | null) => Promise<{ revision: number } | null>;
-  /** Which file kept the draft from being saved, in the person's language. */
-  draftRefusal: (conversationId: string) => string | null;
-  putIntoField: (conversationId: string, content: readonly AiDraftContentPart[], preserve: boolean) => void;
+  /**
+   * Lets `take` move an entry into the draft of the revision it gets, then shows that draft in the field. What the
+   * person wrote since `generation` stays in front of it. Null: the field cannot take anything now.
+   */
+  moveIntoField: (
+    conversationId: string,
+    generation: number,
+    take: (draftRevision: number) => Promise<QueueRemoval>,
+  ) => Promise<QueueRemoval | null>;
   fail: (message: string) => void;
   sendingId: Accessor<string | null>;
   setSendingId: Setter<string | null>;
@@ -115,14 +117,12 @@ export default function AssistantQueueConnected(props: {
     });
   };
   /**
-   * "Edit" moves an entry from the queue into the field: one's own, or one whose sender may not go on. Cloud drops the
-   * entry's files with it, so the draft takes the message first. If a file or this draft has changed by then, the entry
-   * stays.
+   * "Edit" moves an entry from the queue into the field: one's own, or one whose sender may not go on. Cloud moves it
+   * into the draft in one step, so its text is never in two places.
    */
   const edit = async (entry: AssistantQueueEntry) => {
     const conversationId = ready();
-    const content = host().content(entry.id);
-    if (!conversationId || !content) return;
+    if (!conversationId) return;
     const generation = host().generation(conversationId);
     if (
       host().hasDraft(conversationId) &&
@@ -131,18 +131,12 @@ export default function AssistantQueueConnected(props: {
       return;
     if (ready() !== conversationId) return;
     await change(async () => {
-      const draft = await host().saveDraft(conversationId, content);
-      if (!draft) {
-        const reason = host().draftRefusal(conversationId);
-        return host().fail(reason ? `${reason} ${texts().staysQueued}` : texts().stillQueued);
-      }
-      const result = await takeOut(conversationId, entry, { draftRevision: draft.revision });
-      // While nobody can say what became of the entry, its text may exist only here: the field takes it, and says so.
-      if (result.state === "removed" || result.state === "unknown")
-        host().putIntoField(conversationId, content, generation !== host().generation(conversationId));
-      else await host().saveDraft(conversationId, null);
+      const result = await host().moveIntoField(conversationId, generation, (draftRevision) =>
+        takeOut(conversationId, entry, { draftRevision }),
+      );
+      if (!result) return host().fail(texts().stillQueued);
       await host().reload();
-      explain(result, texts().restoredUnknown);
+      explain(result, texts().movedUnknown);
     });
   };
 

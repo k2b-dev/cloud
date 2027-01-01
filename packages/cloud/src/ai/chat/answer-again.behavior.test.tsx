@@ -185,3 +185,35 @@ domTest("Continue after an interrupted answer says at its button that it was not
     view.cleanup();
   }
 });
+
+domTest("the edit dialog names the newest message from when it opened, and says why it was not sent again", async () => {
+  const dom = createDomTestHarness();
+  const { createAiUserMessageActions } = await import("./user-message");
+  const reason = "In diesem Chat gibt es neuere Nachrichten.";
+  let newest = "answer";
+  const sent: unknown[] = [];
+  const actions = createAiUserMessageActions(
+    question,
+    {
+      newestMessageId: () => newest,
+      onRetryMessage: async (_, input) => {
+        sent.push(input?.newestMessageId);
+        throw new Error(reason);
+      },
+    },
+    "de",
+  );
+  try {
+    actions.find(({ id }) => id === "edit")!.onSelect!();
+    const send = () => [...document.querySelectorAll("button")].find((node) => node.textContent?.trim() === "Noch einmal versuchen");
+    for (let n = 0; n < 100 && !send(); n++) await settle();
+    // A message arrives behind the open dialog.
+    newest = "newer";
+    send()!.click();
+    await settle();
+    expect(sent).toEqual(["answer"]);
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(reason);
+  } finally {
+    dom.cleanup();
+  }
+});

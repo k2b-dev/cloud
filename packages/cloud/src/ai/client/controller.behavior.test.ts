@@ -1012,27 +1012,6 @@ describe("what the server refused", () => {
     }));
   };
 
-  test("a draft says which file kept it from being saved, until it is saved or fails for another reason", async () => {
-    const reason = "The file “receipt.txt” was changed or deleted in the meantime.";
-    const answers = [
-      () => Response.json({ code: "draft_file_changed", message: reason }, { status: 400 }),
-      () => Response.json({ message: "Conversation not found" }, { status: 404 }),
-      () => Response.json({ code: "draft_file_changed", message: reason }, { status: 400 }),
-      () => Response.json({ content: [], revision: 1, updatedAt: null }),
-    ];
-    const { controller, dispose } = controllerFor((path) => (path.endsWith("/draft") ? answers.shift()!() : Response.json([])));
-    try {
-      const seen: (string | null)[] = [];
-      for (let save = 0; save < 4; save++) {
-        await controller.saveDraft({ conversationId: "refused-chat", draftContent: [{ type: "text", text: "Check it" }] });
-        seen.push(controller.draftFileRefusal("refused-chat"));
-      }
-      expect(seen).toEqual([reason, null, reason, null]);
-    } finally {
-      dispose();
-    }
-  });
-
   test("a retry keeps the server's reason, and never shows words for developers", async () => {
     const answers = [
       () => Response.json({ code: "queue_waiting", message: "Other messages are waiting." }, { status: 409 }),
@@ -1059,7 +1038,7 @@ describe("what the server refused", () => {
     }
   });
 
-  test("a retry names the newest message of the page; if the chat has gone on, the page shows it and keeps the reason", async () => {
+  test("a retry names the newest message that the person knew; if the chat has gone on, the page shows it and keeps the reason", async () => {
     const message = (id: string, seq: number, meta: AiStoredMessage["meta"] = null): AiStoredMessage => ({
       id,
       shortId: id,
@@ -1081,12 +1060,14 @@ describe("what the server refused", () => {
     const note = message("note", 3, { chatDone: { chatId: "other1", turnId: null, status: "completed", messageSeq: null } } as never);
     const reason = "This chat has newer messages.";
     const sent: unknown[] = [];
+    let answered: AiStoredMessage | null = null;
     let messages = [message("question", 1), message("answer", 2), note];
     globalThis.fetch = Object.assign(
       async (request: RequestInfo | URL, init?: RequestInit) => {
         if (new Headers(init?.headers).get("Accept") === "text/event-stream") return new Response(new ReadableStream());
         if (String(request).endsWith("/retry")) {
           sent.push(JSON.parse(String(init?.body)).newestMessageId);
+          if (answered) return Response.json({ turn: {}, message: answered }, { status: 201 });
           return Response.json({ code: "chat_changed", message: reason }, { status: 409 });
         }
         return Response.json({ conversation: conversation("refused-chat"), messages, activeTurn: null, hasMoreMessages: false });
@@ -1111,7 +1092,13 @@ describe("what the server refused", () => {
       expect(controller.messages().map(({ id }) => id)).toEqual(["question", "answer", "note", "newer"]);
       expect(controller.error()).toBe(reason);
       await controller.retryUserMessage("question");
-      expect(sent).toEqual(["answer", "newer"]);
+      // The edit dialog opened before the newer message came.
+      await controller.retryUserMessage("question", { newestMessageId: "answer" });
+      expect(sent).toEqual(["answer", "newer", "answer"]);
+      // Once it is answered again, the page shows what the server kept: the note, and the question once.
+      answered = message("again", 5);
+      expect(await controller.retryUserMessage("question")).toBe(true);
+      expect(controller.messages().map(({ id }) => id)).toEqual(["note", "again"]);
     } finally {
       dispose();
     }

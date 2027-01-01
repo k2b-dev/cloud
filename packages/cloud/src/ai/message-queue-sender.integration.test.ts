@@ -16,6 +16,7 @@ import {
   listQueuedMessages,
   mayChangeQueuedMessage,
   migrateAiMessageQueue,
+  moveQueuedMessageIntoDraft,
   queuedMessageReceipt,
   reconcileQueuedInterruptions,
   requestQueuedMessageSendNow,
@@ -150,7 +151,9 @@ suiteFor(
       await expect(add(archived, form, anna)).rejects.toThrow("full");
 
       const { draft } = (await aiConversations.getConversation({ conversationId: removed.id }))!;
-      expect(await updateQueuedMessage(removed.id, removed.first, "cancel", { forEdit: { draftRevision: draft.revision } })).toBe(true);
+      expect(
+        await moveQueuedMessageIntoDraft(removed.id, removed.first, { ownerUserId: owner, expectedRevision: draft.revision }),
+      ).toMatchObject({ content: [{ type: "text", text: "Go" }] });
       expect(await start(removed)).toMatchObject([{ input: "Second" }]);
       expect(await updateQueuedMessage(again.id, again.first, "retry")).toBe(true);
       expect(await start(again)).toMatchObject([{ input: "Go" }]);

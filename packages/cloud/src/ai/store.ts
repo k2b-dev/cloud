@@ -3303,7 +3303,8 @@ export const aiConversations: AiConversationService = {
           const [current] = await tx`SELECT 1 FROM ai.messages seen
             WHERE seen.id = ${input.newestSeenMessageId}::uuid AND seen.conversation_id = ${input.conversationId}::uuid
               AND NOT EXISTS (SELECT 1 FROM ai.messages newer WHERE newer.conversation_id = seen.conversation_id AND newer.seq > seen.seq
-                AND NOT COALESCE(newer.meta ? 'chatDone', false) AND (newer.loop_id IS NULL OR newer.loop_id IS DISTINCT FROM seen.loop_id))`;
+                AND NOT COALESCE(newer.meta ? 'chatDone', false)
+                AND (newer.role = 'user' OR newer.loop_id IS NULL OR newer.loop_id IS DISTINCT FROM seen.loop_id))`;
           if (!current) throw new AiMessageQueueConflict("The chat has newer messages than the retry knew.", "chat_changed");
         }
         await tx`

@@ -383,7 +383,9 @@ After `interrupted` and `sender_refused`, the notice offers **Try again** if the
 supplies `AiChatActions.onRetryMessage`. It answers the person's message again and
 removes what came after it, so only the newest answer offers it, while no turn runs. If
 `onRetryMessage` or `onContinueTurn` rejects, the notice says so at the button. For
-`onRetryMessage` it shows the message of the error, so word it for the person.
+`onRetryMessage` it shows the message of the error, so word it for the person. Supply
+`AiChatActions.newestMessageId` from the controller too: the edit dialog passes on the
+newest message from when it opened, so messages that arrive meanwhile are not deleted.
 
 When the failed turn is the chat's newest, no turn runs, and a new turn can
 finish the work, the notice offers **Continue**. Supply

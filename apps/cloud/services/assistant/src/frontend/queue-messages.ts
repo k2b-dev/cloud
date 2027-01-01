@@ -44,7 +44,7 @@ export const queueMessages = i18n.define({
       staysQueued: "The message is still queued.",
       alreadySent: "This message has already been sent.",
       removalUnknown: "Cloud did not answer. The message may still be queued.",
-      restoredUnknown: "Cloud did not answer. The text is back in the field, and the message may still be queued.",
+      movedUnknown: "Cloud did not answer. The message is still queued or already in the draft. Reload the page to see it.",
     },
     de: {
       queued: "Vorgemerkt",
@@ -77,7 +77,8 @@ export const queueMessages = i18n.define({
       staysQueued: "Die Nachricht ist noch vorgemerkt.",
       alreadySent: "Diese Nachricht wurde schon gesendet.",
       removalUnknown: "Cloud hat nicht geantwortet. Die Nachricht ist vielleicht noch vorgemerkt.",
-      restoredUnknown: "Cloud hat nicht geantwortet. Der Text steht wieder im Feld, die Nachricht ist vielleicht noch vorgemerkt.",
+      movedUnknown:
+        "Cloud hat nicht geantwortet. Die Nachricht ist noch vorgemerkt oder steht schon im Entwurf. Lade die Seite neu, um sie zu sehen.",
     },
   },
 });

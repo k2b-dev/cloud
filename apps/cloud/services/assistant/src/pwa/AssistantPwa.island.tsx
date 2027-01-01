@@ -1065,11 +1065,12 @@ export default function AssistantPwa(props: AssistantPwaProps) {
                       chat.setError(null);
                       throw new Error(reason);
                     },
+                    newestMessageId: chat.newestMessageId,
                     onRetryMessage: async (entry, input) => {
                       if (await chat.retryUserMessage(entry.id, { ...input, model: selectedModel() })) return;
                       const reason = chat.error() ?? t().retry;
-                      // The notice shows the reason at its button; only the edit dialog leaves it to the field's hint line.
-                      if (!input?.content) chat.setError(null);
+                      // The notice and the edit dialog show the reason at their button.
+                      chat.setError(null);
                       throw new Error(reason);
                     },
                     onContinueTurn: async (message) => {

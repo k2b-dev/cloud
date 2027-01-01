@@ -238,7 +238,7 @@ export const AiCompactionInputSchema = z
 
 export type AiCompactionInput = z.infer<typeof AiCompactionInputSchema>;
 
-/** "Edit" names the revision of the draft that took the message, so the message stays if another window changed this draft. */
+/** "Edit" moves the message into the draft and names the revision that it replaces, so no other window's draft is lost. */
 export const AiRemoveQueuedMessageQuerySchema = z
   .object({
     for: z.literal("edit").optional(),

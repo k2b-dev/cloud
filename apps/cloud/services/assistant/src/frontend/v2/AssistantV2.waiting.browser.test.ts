@@ -7,6 +7,9 @@ const TEXTS = {
   de: {
     stopped: "Cloud konnte diese Antwort nicht fertigstellen, zum Beispiel wegen eines Updates.",
     again: "Noch einmal versuchen",
+    chatChanged: "In diesem Chat gibt es neuere Nachrichten. Sie bleiben, und diese Nachricht wurde nicht neu beantwortet.",
+    editAgain: "Bearbeiten und neu senden",
+    sendEdited: "Neu senden",
     queueWaiting: "In diesem Chat warten noch andere Nachrichten. Sende oder entferne sie zuerst.",
     fileChanged: "Die Datei „beleg.pdf“ wurde inzwischen geändert oder gelöscht.",
     staysQueued: "Die Nachricht ist noch vorgemerkt.",
@@ -23,6 +26,9 @@ const TEXTS = {
   en: {
     stopped: "Cloud could not finish this answer, for example because of an update.",
     again: "Try again",
+    chatChanged: "This chat has newer messages. They stay, and this message was not answered again.",
+    editAgain: "Edit and try again",
+    sendEdited: "Send again",
     queueWaiting: "Other messages are waiting in this chat. Send or remove them first.",
     fileChanged: "The file “beleg.pdf” was changed or deleted in the meantime.",
     staysQueued: "The message is still queued.",
@@ -93,6 +99,19 @@ for (const locale of ["de", "en"] as const)
           await settled(page);
           await shoot(page, `${locale}-${view.name}-try-again-refused`);
           expect(await layoutProblems(page)).toEqual([]);
+          // the edit dialog keeps what the person wrote and says why Cloud refused it
+          await page.route("**/messages/*/retry", (route) =>
+            route.fulfill({ status: 409, json: { message: t.chatChanged, code: "chat_changed" } }),
+          );
+          await page.getByRole("button", { name: t.editAgain, exact: true }).last().click();
+          const dialog = page.getByRole("dialog", { name: t.editAgain });
+          await dialog.getByRole("textbox").fill("Nur für Mai");
+          await dialog.getByRole("button", { name: t.sendEdited, exact: true }).click();
+          await dialog.getByText(t.chatChanged).waitFor();
+          expect(await dialog.getByRole("textbox").inputValue()).toBe("Nur für Mai");
+          await settled(page);
+          await shoot(page, `${locale}-${view.name}-edit-refused`);
+          expect(await layoutProblems(page)).toEqual([]);
           expect(errors.filter((error) => !error.includes("409"))).toEqual([]);
           expect(unanswered).toEqual([]);
         } finally {
@@ -129,25 +148,27 @@ for (const locale of ["de", "en"] as const)
           await shoot(page, `${locale}-${view.name}-queue-refused`);
           expect(await layoutProblems(page)).toEqual([]);
 
-          let removed = 0;
-          await page.route(`**/queue/${refusedQueue[0]!.id}*`, (route) => {
-            removed += route.request().method() === "DELETE" ? 1 : 0;
-            return route.fulfill({ json: { ...refusedQueue[0], state: "failed" } });
+          // Cloud moves the message into the draft in one step, or keeps it: then its receipt says that it was not sent
+          const moves: string[] = [];
+          let fileChanged = true;
+          await page.route(`**/queue/${refusedQueue[0]!.id}**`, (route) => {
+            if (route.request().method() !== "DELETE") return route.fulfill({ json: { ...refusedQueue[0], state: "failed" } });
+            moves.push(new URL(route.request().url()).search);
+            return fileChanged
+              ? route.fulfill({ status: 400, json: { message: t.fileChanged, code: "draft_file_changed" } })
+              : route.fulfill({ json: { ok: true, draft: { content: refusedQueue[0]!.content, revision: 9, updatedAt: null } } });
           });
           // a file of the message has changed: it stays in the queue, and the person reads which file it is
-          await page.route("**/draft", (route) =>
-            route.fulfill({ status: 400, json: { message: t.fileChanged, code: "draft_file_changed" } }),
-          );
           await queue.getByRole("button", { name: t.edit }).first().click();
           await page.getByText(`${t.fileChanged} ${t.staysQueued}`).waitFor();
-          expect(removed).toBe(0);
+          expect(moves).toHaveLength(1);
           await settled(page);
           await shoot(page, `${locale}-${view.name}-file-changed`);
           expect(await layoutProblems(page)).toEqual([]);
           expect(await queue.getByRole("button", { name: t.edit }).count()).toBe(3);
           expect(errors.filter((error) => !error.includes("400"))).toEqual([]);
           errors.length = 0;
-          await page.unroute("**/draft");
+          fileChanged = false;
           await page.route("**/queue", (route) => route.fulfill({ json: refusedQueue.slice(1) }));
           // editing takes the program's message out of the queue and puts its words into the person's own field
           await queue.getByRole("button", { name: t.edit }).first().click();
@@ -155,7 +176,8 @@ for (const locale of ["de", "en"] as const)
             (text) => document.querySelector<HTMLTextAreaElement>(".assistant-chat-composer__column textarea")?.value === text,
             "Neue Belege vom Scanner einsortieren",
           );
-          expect(removed).toBe(1);
+          expect(moves).toHaveLength(2);
+          for (const move of moves) expect(move).toMatch(/^\?for=edit&draftRevision=\d+$/);
           expect(errors).toEqual([]);
           expect(unanswered).toEqual([]);
         } finally {

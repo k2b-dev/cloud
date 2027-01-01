@@ -33,10 +33,10 @@ import { AiQuotaError, aiQuotas } from "./quotas";
 import { aiNeutralizeQuoteMarkers } from "./quote-markers";
 import { readAiSettingsState } from "./settings";
 import { splitAiSourceContext } from "./source-context";
-import { AiDraftFileChanged, aiConversations } from "./store";
+import { AiDraftFileChanged, aiConversations, saveAiDraftInTransaction } from "./store";
 import { AiSenderRefused, currentAiSender } from "./stored-sender";
 import { isAssistantChatTurn } from "./turn-policy";
-import type { AiConversationService, AiDraftContentPart, AiSettingsState } from "./types";
+import type { AiConversationDraft, AiConversationService, AiDraftContentPart, AiSettingsState } from "./types";
 import { isAiSettingsError } from "./validate";
 import { markAiWakeupMissed } from "./wakeup-store";
 
@@ -411,39 +411,26 @@ export const mayChangeQueuedMessage = async (conversationId: string, id: string,
   return !row || mayWriteIntoAiTurn(writer, row.actor ?? undefined);
 };
 
-/**
- * Cancellation and retry share the conversation lock with promotion. An entry that leaves for "Edit" goes on in the
- * draft that took it, which only names its files. The entry stays if another window has changed this draft since
- * (`AiMessageQueueConflict`), or if the chat no longer has one of the files (`AiDraftFileChanged`).
- */
+/** Cancellation and retry share the conversation lock with promotion. `onCancel` gets the content before it is dropped. */
 export const updateQueuedMessage = async (
   conversationId: string,
   id: string,
   action: "cancel" | "retry",
-  options: { forEdit?: { draftRevision: number } } = {},
+  onCancel?: (tx: SQL, content: AiDraftContentPart[]) => Promise<void>,
 ) => {
   const timeZone = action === "retry" ? (await coreSettings.get<string>("app.timezone")) || "UTC" : "UTC";
   return sql.begin(async (tx) => {
-    const [conversation] = await tx<{ draft_revision: number | string }[]>`
-      SELECT draft_revision FROM ai.conversations WHERE id = ${conversationId}::uuid FOR UPDATE`;
-    const changed =
-      await tx`UPDATE ai.queued_messages q SET status = ${action === "cancel" ? "cancelled" : "pending"}, error = NULL, revision=revision+1
+    await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid FOR UPDATE`;
+    const changed = await tx<
+      { id: string; origin_kind: string | null; content: AiDraftContentPart[] }[]
+    >`UPDATE ai.queued_messages q SET status = ${action === "cancel" ? "cancelled" : "pending"}, error = NULL, revision=revision+1
     WHERE id = ${id}::uuid AND conversation_id = ${conversationId}::uuid AND ${queuedMessageHoldsChat(tx, "q")}
       AND (${action}='cancel' OR NOT ${isQueuedAutomation(tx, "q")})
       AND (${action}='cancel' OR NOT (submission->'runConfig' ? 'codeOrigin')
         OR (created_at AT TIME ZONE ${timeZone})::date >= (clock_timestamp() AT TIME ZONE ${timeZone})::date)
-      AND NOT EXISTS (SELECT 1 FROM ai.queued_messages sending WHERE sending.conversation_id=${conversationId}::uuid AND sending.send_requested_at IS NOT NULL AND sending.status IN ('pending','failed')) RETURNING id,origin->>'kind' AS origin_kind`;
-    if (action === "cancel" && changed.length) {
-      if (options.forEdit) {
-        if (Number(conversation?.draft_revision) !== options.forEdit.draftRevision)
-          throw new AiMessageQueueConflict("The draft changed before the message left the queue.", "draft_changed");
-        // A file that was deleted and added again starts at the first version, so content and media type have to match too.
-        const [lost] = await tx<{ path: string }[]>`SELECT copy.path FROM ai.queued_message_files copy WHERE copy.message_id = ${id}::uuid
-          AND NOT EXISTS (SELECT 1 FROM ai.files file WHERE file.conversation_id = ${conversationId}::uuid
-            AND file.path = copy.path AND file.version = copy.version
-            AND file.media_type = copy.media_type AND file.bytes = copy.bytes) ORDER BY copy.path LIMIT 1`;
-        if (lost) throw new AiDraftFileChanged(lost.path);
-      }
+      AND NOT EXISTS (SELECT 1 FROM ai.queued_messages sending WHERE sending.conversation_id=${conversationId}::uuid AND sending.send_requested_at IS NOT NULL AND sending.status IN ('pending','failed')) RETURNING id,origin->>'kind' AS origin_kind,content`;
+    if (action === "cancel" && changed[0]) {
+      await onCancel?.(tx, changed[0].content);
       await tx`DELETE FROM ai.queued_message_files WHERE message_id = ${id}::uuid`;
       await tx`UPDATE ai.queued_messages SET submission = CASE WHEN submission->'runConfig' ? 'send' THEN jsonb_build_object('runConfig',jsonb_build_object('send',submission#>'{runConfig,send}','turnTrigger',submission#>'{runConfig,turnTrigger}')) ELSE '{}'::jsonb END,
         content = '[]'::jsonb WHERE id = ${id}::uuid`;
@@ -451,6 +438,31 @@ export const updateQueuedMessage = async (
     if (action === "cancel" && changed[0]?.origin_kind === "chat") await appendAiQueuedChatDone(id, tx);
     return Boolean(changed.length);
   });
+};
+
+/**
+ * "Edit" moves an entry as it is now into the draft, in one step, so no window sees it twice or loses it. The draft only
+ * names the files. Nothing changes if another window has changed the draft (`AiMessageQueueConflict`), or if the chat no
+ * longer has one of the files (`AiDraftFileChanged`). Null: the entry no longer waits.
+ */
+export const moveQueuedMessageIntoDraft = async (
+  conversationId: string,
+  id: string,
+  draft: { ownerUserId: string; expectedRevision: number },
+): Promise<AiConversationDraft | null> => {
+  let moved: AiConversationDraft | null = null;
+  await updateQueuedMessage(conversationId, id, "cancel", async (tx, content) => {
+    const saved = await saveAiDraftInTransaction(tx, { ...draft, conversationId, content });
+    if (!saved.ok) throw new AiMessageQueueConflict("The draft changed before the message left the queue.", "draft_changed");
+    // A file that was deleted and added again starts at the first version, so content and media type have to match too.
+    const [lost] = await tx<{ path: string }[]>`SELECT copy.path FROM ai.queued_message_files copy WHERE copy.message_id = ${id}::uuid
+      AND NOT EXISTS (SELECT 1 FROM ai.files file WHERE file.conversation_id = ${conversationId}::uuid
+        AND file.path = copy.path AND file.version = copy.version
+        AND file.media_type = copy.media_type AND file.bytes = copy.bytes) ORDER BY copy.path LIMIT 1`;
+    if (lost) throw new AiDraftFileChanged(lost.path);
+    moved = saved.draft;
+  });
+  return moved;
 };
 
 /** An edit that would break the bounds of one message; the person hears why and the queued message stays as it was. */
