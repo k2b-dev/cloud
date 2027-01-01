@@ -28,6 +28,8 @@ type Lines = {
   area?: boolean;
   /** It is another component, which the page loads on its own. */
   other?: boolean;
+  /** An effect of its own root, which no error boundary holds, throws when it starts. */
+  throws?: boolean;
 };
 
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
@@ -62,9 +64,10 @@ beforeAll(async () => {
   const other = join(root, "Other.island.tsx");
   writeFileSync(
     lines,
-    `import { createSignal, For, onMount } from "solid-js";
+    `import { createEffect, createRoot, createSignal, For, onMount } from "solid-js";
     export default function Lines(props) {
       if (props.reads) document.documentElement.dataset.read = String(window.scrollY);
+      if (props.throws) createRoot(() => createEffect(() => { throw new Error("outside of the island"); }), null);
       const to = props.to ?? props.from;
       const [count, setCount] = createSignal(props.when === "draws" ? to : props.from);
       onMount(() => {
@@ -432,6 +435,25 @@ test.each([0, 1500])("once the last island has drawn, nothing of its mount is le
     });
     expect(left).toEqual({ mounted: "1", waiting: [], asked: 0 });
     expect(await page.evaluate(() => document.documentElement.getAttribute("style"))).toBe(null);
+  });
+});
+
+test("an effect that throws outside of the islands leaves nothing of the hold on the page", async () => {
+  const parts = [
+    { name: "first", from: 40, to: 60, when: "draws" as const },
+    { name: "second", from: 40, throws: true },
+    { text: "after", count: 100 },
+  ];
+  await withPage({ parts }, async (page) => {
+    await wheel(page, 2000);
+    const line = await firstLine(page);
+    const before = await lineAt(page, line);
+    const thrown = await page.evaluate(() => window.mountIslands!().catch((error: Error) => error.message));
+    await painted(page);
+    expect(thrown).toBe("outside of the island");
+    expect(await page.evaluate(() => [...document.documentElement.children].map((child) => child.tagName))).toEqual(["HEAD", "BODY"]);
+    expect(await page.evaluate(() => document.documentElement.getAttribute("style"))).toBe(null);
+    expect(await lineAt(page, line)).toBe(before);
   });
 });
 

@@ -388,9 +388,13 @@ export const mount = <Props extends object>(
   const ready: (() => void)[] = [];
   // Before the first of them draws, since each one may move the page.
   const { places, putBack } = keepPlaces([...elements]);
-  batch(() => elements.forEach((element) => mountElement(element, Component, Fallback, ready, () => ({ places }))));
-  for (const finish of ready) finish();
-  putBack?.();
+  try {
+    batch(() => elements.forEach((element) => mountElement(element, Component, Fallback, ready, () => ({ places }))));
+    for (const finish of ready) finish();
+  } finally {
+    // Also when an effect outside of the islands throws: nothing of the hold may stay on the page.
+    putBack?.();
+  }
   for (let i = 0; i < ready.length; i++) notifyMount();
 };
 
