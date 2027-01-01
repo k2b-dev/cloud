@@ -421,20 +421,14 @@ const namesAround = (node: Node): string[] => {
   return around.value === ":has" ? ["*"] : namesAround(around);
 };
 
-/** Whether an element below or beside the one that `node` asks is the subject; what stands in a `:has()` is not meant. */
-const aboveSubject = (node: Node): boolean => {
-  let above = false;
-  for (let each = node; each.parent; each = each.parent) {
-    if (each.type === "pseudo" && each.value === ":has") return false;
-    const { parent } = each;
-    if (
-      parent.type === "selector" &&
-      parent.nodes.slice(parent.nodes.indexOf(each as Selector["nodes"][number])).some(({ type }) => type === "combinator")
-    )
-      above = true;
-  }
-  return above;
-};
+/** Where a selector asks an element above its subject for a last place. What stands in a `:has()` is not meant. */
+const lastPlacesAbove = (selector: Selector, inAbove = false): Pseudo[] =>
+  selector.nodes.flatMap((node, at) => {
+    if (node.type !== "pseudo" || node.value === ":has") return [];
+    const above = inAbove || selector.nodes.slice(at).some(({ type }) => type === "combinator");
+    if (node.value === ":nth-last-child") return above ? [node] : [];
+    return node.nodes.flatMap((inner) => lastPlacesAbove(inner, above));
+  });
 
 /**
  * A selector with a `:has()` that WebKit also asks again for what stands in an element that was or becomes the last.
@@ -447,12 +441,8 @@ const aboveSubject = (node: Node): boolean => {
 const notedLastPlaces = (selector: string): string => {
   if (!selector.includes(":has(") || !selector.includes(":nth-last-child(1 of ")) return selector;
   const root = selectorParser().astSync(selector);
-  const asked: Pseudo[] = [];
-  root.walkPseudos((place) => {
-    if (place.value === ":nth-last-child" && aboveSubject(place)) asked.push(place);
-  });
-  const note = () => selectorParser.pseudo({ value: ":where(:nth-last-child(n))", nodes: [] });
-  for (const place of asked) (place.parent as Selector).insertBefore(place, note());
+  for (const place of root.nodes.flatMap((each) => lastPlacesAbove(each)))
+    place.parent?.insertBefore(place, selectorParser.pseudo({ value: ":where(:nth-last-child(n))" }));
   return String(root);
 };
 

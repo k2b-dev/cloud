@@ -317,6 +317,30 @@ const PLACES: [name: string, html: string, into: string, added: string][] = [
     "solid-island",
     row,
   ],
+  [
+    "something beside a bar in the foot of a page, in an island",
+    `<div class="k2-pane"><div class="k2-scroll"><div data-slot="foot"><div class="k2-bar"><div class="k2-bar-end">${island('<div data-k2-part="Bar"><div class="k2-bar-start"></div><div></div></div>')}</div></div></div></div></div>`,
+    ".k2-bar-end",
+    "<div></div>",
+  ],
+  [
+    "a button beside a button in the foot of a sheet, in an island",
+    `<div class="k2-dialog" data-presentation="sheet"><div data-slot="foot"><div class="k2-bar"><div class="k2-bar-end">${island('<button class="k2-btn">Ja</button>')}</div></div></div></div>`,
+    ".k2-bar-end",
+    '<button class="k2-btn">Nein</button>',
+  ],
+  [
+    "something beside the arrow of a menu button in a head, in an island",
+    `<div data-slot="head"><div class="k2-bar"><div class="k2-bar-end"><button class="k2-btn" data-menu=""><i class="k2-icon"></i>${island('<i class="k2-icon"></i>')}</button></div></div></div>`,
+    ".k2-btn",
+    "<span></span>",
+  ],
+  [
+    "a pane beside a pane with a fixed foot",
+    '<div class="k2-split"><div class="k2-pane"><div class="k2-scroll"><div class="k2-sec"></div><div data-slot="foot" data-foot-fixed=""></div></div></div></div>',
+    ".k2-split",
+    '<div class="k2-pane"></div>',
+  ],
   ...["k2-bar", "k2-fbar"].flatMap((name) => {
     const alone = `<div class="${name}"></div>`;
     return [
