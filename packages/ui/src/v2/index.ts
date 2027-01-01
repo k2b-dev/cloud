@@ -44,6 +44,7 @@ export { Button, type ButtonMutation, type ButtonProps } from "./button";
 export { Calendar, type CalendarEvent, type CalendarProps } from "./calendar";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
+export type { ActionsColumn, CellAction, CellStatus, TableColumn } from "./cell-actions";
 export { closeSide } from "./close-side";
 export { Code, type CodeProps } from "./code";
 export {

@@ -32,6 +32,7 @@ import { announce } from "./announce";
 import type { CollectionSelection } from "./behavior/collection-selection";
 import { listRows } from "./behavior/list-keys";
 import { useBehaviorMessages } from "./behavior/messages";
+import { restPresses } from "./behavior/press-rest";
 import { useTip } from "./behavior/tip";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
 import {
@@ -47,6 +48,8 @@ import {
   virtualTailHeight,
 } from "./behavior/virtual";
 import { ActionButton, Button, CopyButton } from "./button";
+import { holdsActions, widthOf } from "./cell-action-width";
+import { ActionCell, type TableColumn } from "./cell-actions";
 import { pairRules, watchPairs } from "./cell-pairs";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
@@ -64,7 +67,7 @@ import type { TableEditor } from "./table-draft";
 import { createTableEditing } from "./table-edit";
 import { hasEditor } from "./table-edit-field";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
-import type { TableLayout } from "./table-layout";
+import type { AnyLayoutColumn, TableLayout } from "./table-layout";
 import { watchTableRoom } from "./table-room";
 import { tipText } from "./tips";
 import type { TypeRole } from "./tokens";
@@ -1649,6 +1652,8 @@ export type Column<T> = {
   sort?: SortTarget;
   /** Name of a dateRange field in the query bound by Table filters. */
   filter?: string;
+  /** A column that holds text holds no actions; see `ActionsColumn`. */
+  actions?: undefined;
 } & (
   | {
       /** One field of a keyed row. Give this column a stable id. */
@@ -1680,8 +1685,11 @@ export type OpenTarget =
 type TableBase<T> = {
   /** A unique history key for the table’s own scroller. Use a different Pane.scrollKey for its surrounding column. */
   scrollKey?: string;
-  /** Declare columns in order, or share a personal layout with ColumnMenu. */
-  columns: readonly Column<T>[] | TableLayout<T>;
+  /**
+   * Declare columns in order, or share a personal layout with ColumnMenu. A column holds text (`cell`) or actions
+   * (`actions`), never both. An action fills its part of the cell, and a click there never opens the row.
+   */
+  columns: readonly TableColumn<T>[] | TableLayout<T, AnyLayoutColumn<T>>;
   /** Bind column filter buttons to the visible list with tableFilters({ query, state, onChange }). */
   filters?: (field: string) => JSX.Element;
   /**
@@ -1737,9 +1745,10 @@ type TableBase<T> = {
    */
   rowAction?: RowActionOf<T> | readonly RowActionOf<T>[];
   /**
-   * The deeds of a row, such as "Rename" and "Move to trash". A "…" always stands at the end of a row that has some;
-   * while its menu is open the row keeps the pointer's tint. With `menu` its column keeps its room on every row, so
-   * nothing moves; leave `menu` out where no row has deeds, and the table has no such column. A right-click or a long press on the row, and Shift+F10 or the menu key on the
+   * The deeds of a row, such as "Rename" and "Move to trash". A "…" always stands at the end of a row that has some and
+   * fills its cell; while its menu is open, the cell and the row keep the pointer's tint. With `menu` its column keeps
+   * its room on every row, so nothing moves; leave `menu` out where no row has deeds, and the table has no such
+   * column. A right-click or a long press on the row, and Shift+F10 or the menu key on the
    * row's focus, open the same menu; an entry's `key` (such as "F2" or "Delete") runs it there. The row's focus is its
    * link, or the row itself where it opens nothing. A field in a cell keeps the browser's menu and its keys, and a
    * control or an overlay in a cell keeps its keys. On the phone the rows work the same (`Row endOnHover`), and no
@@ -1925,7 +1934,7 @@ type MoreRow = { parent: string | null; level: number; count: true | number; pos
 // The key of the "Weitere laden" row of a level; no row key starts with a word joiner.
 const MORE_ROW = "\u2060more:";
 
-/** The width of the column of the rows' "…" (`Table menu`): its button of 32 px and the room around it. */
+/** The width of the column of the rows' "…" (`Table menu`), which its button fills. */
 const ROW_MENU_PX = 44;
 
 /**
@@ -2031,7 +2040,19 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     (): ReadonlySet<number> | undefined => (pairable() ? pairs().at : undefined),
   );
   const columns = personal.columns;
-  const sortDirection = (column: Column<T>, index: number) =>
+  /** The place of the column that names and opens the row: the first one that holds text. */
+  const lead = createMemo(() =>
+    Math.max(
+      0,
+      columns().findIndex((column) => !holdsActions(column)),
+    ),
+  );
+  /** A column's declared width, for a page whose tables have no script of their own (table-attach.ts). */
+  const declared = (column: TableColumn<T>) => {
+    const width = widthOf(column);
+    return { min: draggable(width) ? width.min : undefined, px: width && columnPx(width) };
+  };
+  const sortDirection = (column: TableColumn<T>, index: number) =>
     column.sort?.direction ?? (props.sort?.column === index ? props.sort.direction : undefined);
   const treeConfig = createMemo(() => props.tree);
   // a row that unfolds (`expand`); a tree's rows unfold into their children instead
@@ -2067,7 +2088,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const said = useBehaviorMessages();
   const grid = () => selection() !== undefined || props.sticky === true;
   let head: HTMLTableSectionElement | undefined;
-  const sized = () => !!layout() || grid() || columns().some((column) => column.width);
+  const sized = () => !!layout() || grid() || columns().some((column) => widthOf(column));
   const key = (row: T, index: number) => props.rowKey?.(row) ?? String(index);
 
   // ── Rows in levels (`tree`) ──
@@ -2569,7 +2590,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const cells = mapArray(columns, (column) =>
       createMemo(() => {
         if (process.env.NODE_ENV !== "production" && DEV) cellRenders();
-        return column.cell(row());
+        return holdsActions(column) ? undefined : column.cell(row());
       }),
     );
     return createMemo(() => cells().map((cell) => cell()));
@@ -2784,19 +2805,27 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const visibleItems = createMemo(() => windowed.indices().map((index) => items()[index]!));
   // The cells of the rows in the window are made here, before the columns are drawn, so their widths know in the server's
   // picture too which of them hold two texts.
-  const windowCells = mapArray(
-    () => (virtualized() && (!loading() || retainingRows()) ? visibleItems().filter((item) => "row" in item) : []),
-    (item) => ({ item, cells: cellsFor(createMemo(() => item.row)) }),
+  const windowCells = createMemo(
+    mapArray(
+      () => (virtualized() && (!loading() || retainingRows()) ? visibleItems().filter((item) => "row" in item) : []),
+      (item) => ({ item, cells: cellsFor(createMemo(() => item.row)) }),
+    ),
   );
-  const cellsInWindow = createMemo(() => new Map<TableItem<T>, () => CellValue[]>(windowCells().map(({ item, cells }) => [item, cells])));
+  /**
+   * The cells of a row that the window draws. A row and its cells come and go with the same window, so a row asks once and
+   * does not follow the window: else every row in view would work again at each scroll step (#7645).
+   */
+  const cellsInWindow = (item: TableItem<T>) => untrack(windowCells).find((drawn) => drawn.item === item)?.cells;
   // The columns that hold two texts, as the first rows show it. It stays so while the columns stay: another order, a filter
-  // or a later row moves no column.
+  // or a later row moves no column. Only a table that can stand them beside each other asks, and only until a row has them.
   const pairs = createMemo<{ of: string; at: ReadonlySet<number> }>(
     (known) => {
+      if (!pairable()) return known;
       const of = JSON.stringify(columns().map((column) => column.id ?? column.title));
       if (known.at.size > 0 && known.of === of) return known;
-      const rows = virtualized() ? [...cellsInWindow().values()].map((cells) => cells()) : [...values().values()];
-      return { of, at: new Set(rows.flatMap((row) => row.flatMap((value, index) => (isPair(value) ? [index] : [])))) };
+      const rows = virtualized() ? windowCells().map(({ cells }) => cells()) : [...values().values()];
+      const at = new Set(rows.flatMap((row) => row.flatMap((value, index) => (isPair(value) ? [index] : []))));
+      return at.size === 0 && known.at.size === 0 ? known : { of, at };
     },
     { of: "", at: new Set() },
   );
@@ -3189,6 +3218,26 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     else if (rowKey.startsWith(MORE_ROW)) loadMore({ parent: rowKey === MORE_ROW ? null : rowKey.slice(MORE_ROW.length) }, true);
     else event.currentTarget.querySelector<HTMLElement>(".k2-row-open")?.click();
   };
+  // one answer for every list of columns, so an app that builds its columns anew with each state keeps a rest that runs
+  const hasActions = createMemo(() => columns().some(holdsActions));
+  // A press that begins in a cell of actions or on the "…" and ends on another cell gives its click to the row.
+  let pressedAction = false;
+  createEffect(() => {
+    const element = tableRoot();
+    if (!element || !(props.menu || hasActions())) return;
+    const pressing = (event: PointerEvent) => {
+      const cell = event.target instanceof Element ? event.target.closest("td[data-actions], td[data-row-menu]:has(> button)") : null;
+      pressedAction = cell !== null;
+    };
+    element.addEventListener("pointerdown", pressing, true);
+    onCleanup(() => element.removeEventListener("pointerdown", pressing, true));
+  });
+  createEffect(() => {
+    const element = tableRoot();
+    if (element && hasActions()) {
+      onCleanup(restPresses(element, { of: (part) => rowOf(part)?.key, has: (rowKey) => rowsByKey().has(rowKey) }));
+    }
+  });
   const selected = (row: T, index: number) => selection()?.selected.includes(key(row, index)) ?? false;
   // A click anywhere on a row that opens something opens it, unless it was meant for a control in the row.
   const openRow = (event: MouseEvent & { currentTarget: HTMLTableRowElement }) => {
@@ -3198,6 +3247,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!(event.target instanceof Element)) return;
     const control = event.target.closest("a, button, input, label, select, textarea, [role=menu], [popover]");
     if (control && !control.contains(event.currentTarget)) return;
+    // a cell of actions never opens the row, also between two of them and where a press began in one and ended elsewhere
+    if (event.target.closest("td[data-actions]") || (pressedAction && event.target === event.currentTarget)) return;
     if (selectRow()) {
       if (event.type === "click" && event.button === 0 && !event.defaultPrevented && !event.altKey)
         event.currentTarget.querySelector<HTMLInputElement>(":scope > td[data-select] .k2-mark-input")?.click();
@@ -3288,20 +3339,26 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (props.phone && layout()) return 660;
     if (!props.phone || grid() || !sized()) return undefined;
     const px = columns().reduce(
-      (sum, column) => sum + (column.width && !column.from ? columnPx(column.width) : 0),
+      (sum, column) => {
+        const width = widthOf(column);
+        return sum + (width && !column.from ? columnPx(width) : 0);
+      },
       actionWidth() + (props.menu ? ROW_MENU_PX : 0),
     );
     return px > 480 ? px : undefined;
   };
   // The phone form's rules of the 480 px block (v2.css, "Narrow column"), for this table: the same selectors and weight,
-  // so the rules that outweigh them there outweigh them here.
+  // so the rules that outweigh them there outweigh them here (table-fit.render.test.tsx compares both).
   const fitRule = (px: number) => {
     const scroll = `.k2-table-scroll:where([data-k2-fit="${fitId}"])`;
     return (
       `@container k2-pane (width < ${px}px) { ` +
       `.k2-ui .k2-scroll:has(> ${scroll}) > .k2-bar:where([data-status-row]), ` +
-      `.k2-ui .k2-slot:has(+ .k2-scroll > ${scroll}) > :is(.k2-bar, .k2-fbar):last-child, ` +
-      `.k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > ${scroll}) > .k2-fbar { border-bottom: var(--k2-hairline); } ` +
+      `.k2-ui .k2-slot:where(:not([data-over-search])):has(+ .k2-scroll > ${scroll}) > .k2-bar:last-child, ` +
+      `.k2-ui .k2-slot:where(:not([data-over-search])):has(+ .k2-scroll > ${scroll}) > .k2-fbar:last-child, ` +
+      `.k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > ${scroll}) > .k2-fbar, ` +
+      `.k2-ui [data-k2-column] > .k2-slot:is([data-block], [data-slot="status"]) + .k2-scroll[data-filters]:has(> ${scroll}) > .k2-filters > .k2-fbar, ` +
+      `.k2-ui [data-k2-column] > .k2-scroll[data-filters]:first-child:has(> ${scroll}) > .k2-filters > .k2-fbar { border-bottom: var(--k2-hairline); } ` +
       `.k2-ui ${scroll}:has(+ .k2-table-phone) { display: none; } ` +
       `.k2-ui .k2-table-phone[data-k2-fit="${fitId}"] { display: flex; flex-direction: column; min-width: 0; } }`
     );
@@ -3322,6 +3379,23 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const stickyLeft = () => `${selectionWidth()}px`;
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
 
+  /**
+   * The first text of a cell is one element: it moves into the wrapper of two texts and out again, so its link stays the
+   * same and keeps the focus. Solid puts the new content where the old one stands at that moment. If the element were in
+   * its wrapper by then, Solid would put the wrapper into itself (#7658), so a drawn element moves one step later.
+   */
+  const moved = (element: JSX.Element): JSX.Element => {
+    if (isServer || sharedConfig.context || !(element instanceof Element) || !element.parentNode) return element;
+    const [placed, setPlaced] = createSignal<Element>();
+    createEffect(() => setPlaced(element));
+    // a browser takes the focus from an element that moves
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && element.contains(active))
+      queueMicrotask(() => {
+        if (active.isConnected && focusLost()) active.focus({ preventScroll: true });
+      });
+    return <>{placed()}</>;
+  };
   const cell = (
     column: Column<T>,
     value: () => CellValue,
@@ -3330,15 +3404,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     inTree = false,
     nameId?: () => string | undefined,
   ) => {
-    const lines = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
+    const { first, second } = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
     // two texts stand in one place of their own, which decides how they stand to each other, as beside a lead
     const pair = () => isPair(value());
+    // one question for the place and the second text: a table asks it in every cell that scrolls into view
     if (!column.mark && !column.avatar)
       return (
-        <Show when={pair()} fallback={lines}>
+        <Show when={pair()} fallback={moved(first)}>
           <span class="k2-cell-lead">
             <span class="k2-cell-lines" data-pair="" data-k2-tip="">
-              {lines}
+              {moved(first)}
+              {second()}
             </span>
           </span>
         </Show>
@@ -3353,13 +3429,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       return !!name && holdsName(cellText(value()), name);
     });
     return (
-      <Show when={Boolean(mark() || person() || pair())} fallback={lines}>
+      <Show when={Boolean(mark() || person() || pair())} fallback={moved(first)}>
         <span class="k2-cell-lead">
           <Show when={mark()} fallback={<Show when={person()}>{(person) => <Avatar {...person()} decorative={named()} />}</Show>}>
             {(mark) => <Mark {...mark()} />}
           </Show>
           <span class="k2-cell-lines" data-pair={pair() ? "" : undefined} data-k2-tip={pair() ? "" : undefined}>
-            {lines}
+            {moved(first)}
+            <Show when={pair()}>{second()}</Show>
           </span>
         </span>
       </Show>
@@ -3383,7 +3460,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           data-wrap={!second && column.wrap ? "" : undefined}
           data-second={second ? "" : undefined}
           // the first column names the row, in every table and whatever its rows do
-          data-name={!second && column === columns()[0] ? "" : undefined}
+          data-name={!second && column === columns()[lead()] ? "" : undefined}
         >
           {content()}
         </span>
@@ -3401,14 +3478,6 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         );
       return shown;
     };
-    const first = (content: () => JSX.Element) =>
-      line(() => (
-        <Show when={target() !== undefined} fallback={content()}>
-          <RowOpen href={target()?.href} onNavigate={target()?.onNavigate} onOpen={target()?.onOpen} rowFocus={inTree} deeds={deeds}>
-            {content()}
-          </RowOpen>
-        </Show>
-      ));
     const firstValue = () => {
       const current = value();
       return isPair(current) ? current.lines[0] : current;
@@ -3417,12 +3486,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       const current = value();
       return isPair(current) ? current.lines[1] : undefined;
     };
-    return (
-      <>
-        {first(firstValue)}
-        <Show when={isPair(value())}>{line(secondValue, true)}</Show>
-      </>
-    );
+    return {
+      first: line(() => (
+        <Show when={target() !== undefined} fallback={firstValue()}>
+          <RowOpen href={target()?.href} onNavigate={target()?.onNavigate} onOpen={target()?.onOpen} rowFocus={inTree} deeds={deeds}>
+            {firstValue()}
+          </RowOpen>
+        </Show>
+      )),
+      second: () => line(secondValue, true),
+    };
   };
 
   // Both the first load and later grouped loads use the same cell skeletons.
@@ -3445,13 +3518,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             data-sticky={firstSticky(columnIndex())}
             style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
           >
-            <span class="k2-cell-line">
-              <span class="k2-skel" />
-            </span>
-            <Show when={lines() === "2"}>
-              <span class="k2-cell-line" data-second="" data-under="">
+            <Show when={!holdsActions(column)}>
+              <span class="k2-cell-line">
                 <span class="k2-skel" />
               </span>
+              <Show when={lines() === "2"}>
+                <span class="k2-cell-line" data-second="" data-under="">
+                  <span class="k2-skel" />
+                </span>
+              </Show>
             </Show>
           </td>
         )}
@@ -3565,7 +3640,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!rows || empty() || !(virtualized() || grid())) return;
     const column = rows.parentElement;
     const pane = column?.parentElement;
-    if (!column?.matches(".k2-scroll") || !pane?.matches(".k2-pane")) return;
+    // under the search of the list the table scrolls with its column, so the record's head stays as it is
+    if (!column?.matches(".k2-scroll:not([data-filters])") || !pane?.matches(".k2-pane")) return;
     if (!pane.querySelector(':scope > [data-slot="head"] > .k2-ohead')) return;
     const stops: (() => void)[] = [];
     let gone = false;
@@ -3653,8 +3729,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               {(column, index) => (
                 <col
                   data-column={personal.sized()[index()]?.id}
-                  data-min={draggable(column.width) ? column.width.min : undefined}
-                  data-default={column.width ? columnPx(column.width) : undefined}
+                  data-min={declared(column).min}
+                  data-default={declared(column).px}
+                  data-exact={holdsActions(column) ? "" : undefined}
                   data-rest={personal.sized()[index()]?.rest ? "" : undefined}
                   data-pair={pairable() && pairs().at.has(index()) ? "" : undefined}
                   // a column that drops leaves its width too, so the cells after it keep theirs
@@ -3719,7 +3796,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         when={column.sort?.disabled ? undefined : column.sort}
                         fallback={
                           <>
-                            <span class="k2-th-title">{column.title}</span>
+                            <span class={holdsActions(column) && column.actions.symbols ? "k2-hidden-text" : "k2-th-title"}>
+                              {column.title}
+                            </span>
                             <SortArrow sorted={sortDirection(column, index())} />
                           </>
                         }
@@ -3868,7 +3947,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         // cell computations and read the current mode's cache without retaining the initial choice.
                         // A row on its way out of the window keeps the cells it had.
                         const rowCells = createMemo<() => CellValue[]>((before) =>
-                          virtualized() ? (cellsInWindow().get(item) ?? before ?? cellsFor(current)) : () => values().get(item)!,
+                          virtualized() ? (cellsInWindow(item) ?? before ?? cellsFor(current)) : () => values().get(item)!,
                         );
                         const rowKey = key(current(), item.index);
                         // in a tree: the row's place now, read by its key (the element stays while the row stays)
@@ -3900,6 +3979,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               onAuxClick={openRow}
                               data-tree-row={inTree ? "" : undefined}
                               ref={(element) => {
+                                // also without a menu: the rest of a press asks which row an action stands in
+                                keyOfElement.set(element, rowKey);
                                 if (props.menu) showsRow(rowKey, element);
                                 rowRef(rowKey)(element);
                               }}
@@ -3940,11 +4021,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                     data-drop={!layout() && column.drop ? "" : undefined}
                                     data-from={personal.from(column)}
                                     data-sticky={firstSticky(columnIndex())}
-                                    data-tree-cell={inTree && columnIndex() === 0 ? "" : undefined}
-                                    data-expand-cell={unfolds() && columnIndex() === 0 ? "" : undefined}
+                                    data-actions={holdsActions(column) ? "" : undefined}
+                                    data-tree-cell={inTree && columnIndex() === lead() ? "" : undefined}
+                                    data-expand-cell={unfolds() && columnIndex() === lead() ? "" : undefined}
                                     style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
                                   >
-                                    <Show when={unfolds() && columnIndex() === 0}>
+                                    <Show when={unfolds() && columnIndex() === lead()}>
                                       <DetailChevron
                                         rowKey={rowKey}
                                         open={unfolded()}
@@ -3954,7 +4036,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                         onToggle={() => toggleDetail(rowKey)}
                                       />
                                     </Show>
-                                    <Show when={inTree && columnIndex() === 0 ? at() : undefined}>
+                                    <Show when={inTree && columnIndex() === lead() ? at() : undefined}>
                                       {(at) => (
                                         // the arrow folds the row open and shut; Right and Left on the row do the same
                                         <span
@@ -3978,17 +4060,28 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                         </span>
                                       )}
                                     </Show>
-                                    {cell(
-                                      column,
-                                      () => rowCells()()[columnIndex()]!,
-                                      () => (columnIndex() === 0 ? target() : undefined),
-                                      current,
-                                      inTree,
-                                      () => (columnIndex() === 0 && unfolds() ? nameId() : undefined),
+                                    {holdsActions(column) ? (
+                                      <ActionCell column={column} row={current} />
+                                    ) : (
+                                      <>
+                                        {cell(
+                                          column,
+                                          () => rowCells()()[columnIndex()]!,
+                                          () => (columnIndex() === lead() ? target() : undefined),
+                                          current,
+                                          inTree,
+                                          () => (columnIndex() === lead() && unfolds() ? nameId() : undefined),
+                                        )}
+                                        <Show when={hasEditor(column) || (columnIndex() === lead() && editing.hasAction(current()))}>
+                                          <editing.CellAction
+                                            row={current()}
+                                            rowId={rowKey}
+                                            column={column}
+                                            first={columnIndex() === lead()}
+                                          />
+                                        </Show>
+                                      </>
                                     )}
-                                    <Show when={hasEditor(column) || (columnIndex() === 0 && editing.hasAction(current()))}>
-                                      <editing.CellAction row={current()} rowId={rowKey} column={column} first={columnIndex() === 0} />
-                                    </Show>
                                   </td>
                                 )}
                               </For>

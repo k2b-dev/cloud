@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
+import { listedClasses } from "../../test/listed-classes";
 import { splitTopLevel } from "../styles/css-contract-test-helpers";
 import { bottomBars } from "./selection-pin";
 import { heights, radii, textEdge, typeRoles } from "./tokens";
@@ -162,6 +163,72 @@ test("a :has() on an ancestor never targets every row lead, avatar or icon", () 
   expect(problems).toEqual([]);
 });
 
+// A row that is counted among the others (`:nth-last-child()`) makes Chromium work out the styles of all of them again
+// whenever one comes or goes, and in a window rows do so at every scroll step (#7645). The browser asks from left to right,
+// so what leaves the rows of a window out must stand before the count. `:last-child` and `:first-child` cost nothing here.
+test("no rule counts the rows of a window, so a scroll step styles only the rows that come", () => {
+  const counted: string[] = [];
+  const problems: string[] = [];
+  root.walkRules((rule) => {
+    if (!rule.selector.includes(":nth-")) return;
+    for (const selector of selectorParser().astSync(rule.selector).nodes) {
+      let compound: SelectorNode[] = [];
+      for (const node of selector.nodes) {
+        if (node.type === "combinator") compound = [];
+        else compound.push(node);
+        if (node.type !== "pseudo" || !node.value.startsWith(":nth-")) continue;
+        const before = compound.slice(0, -1).map(String);
+        if (!before.some((part) => /^\s*(tr|\.k2-virtual-item)$/.test(part))) continue;
+        counted.push(selector.toString().trim());
+        // loading rows take the place of the window's rows and do not scroll
+        const leftOut = before.some(
+          (part) => part === "[data-loading]" || (part.startsWith(":not(") && part.includes("[data-virtual-index]")),
+        );
+        if (!leftOut) problems.push(selector.toString().trim());
+      }
+    }
+  });
+  expect(counted.length).toBeGreaterThan(0);
+  expect(problems).toEqual([]);
+});
+
+// A browser files a rule under a class of its last part and tries it only on elements with that class. It cannot do so
+// for a list in `:is()` and tries the rule on every element: 169 such selectors made a scroll step of a long table 7 %
+// longer (#6986). Lists whose members weigh differently, name a tag or `[popover]`, or hold a path stay: written out,
+// they would weigh or match something else.
+test("no selector ends in an :is() of classes that weigh the same: it names each in a selector of its own", () => {
+  expect(listedClasses(root)).toEqual([]);
+});
+
+test("the guard for class lists names each one and the way to write it, and leaves the lists that must stay", () => {
+  const found = (selector: string) => listedClasses(postcss.parse(`${selector} {}`));
+  expect(found(".k2-ui :is(.k2-a, .k2-b)")).toEqual(["line 1: .k2-ui :is(.k2-a, .k2-b) → write .k2-ui .k2-a, .k2-ui .k2-b"]);
+  for (const [selector, written] of [
+    [":is(.k2-a, .k2-b)", ".k2-a, .k2-b"],
+    [".k2-ui .k2-x, .k2-ui > :IS( .k2-a,\n .k2-b )::before", ".k2-ui > .k2-a::before, .k2-ui > .k2-b::before"],
+    [".k2-ui :is(.k2-a, /* and */ .k2-b):not(.k2-c, .k2-d)", ".k2-ui .k2-a:not(.k2-c, .k2-d), .k2-ui .k2-b:not(.k2-c, .k2-d)"],
+    [".k2-ui :is(.k2-a, .k2-b) + :is(.k2-c, .k2-d)", ".k2-ui :is(.k2-a, .k2-b) + .k2-c, .k2-ui :is(.k2-a, .k2-b) + .k2-d"],
+    [".k2-ui :is(.k2-a:where(#x), .k2-b)", ".k2-ui .k2-a:where(#x), .k2-ui .k2-b"],
+    [".k2-ui :is(.k2-a:not(.k2-c), .k2-b[data-x], .k2-c:hover)", ".k2-ui .k2-a:not(.k2-c), .k2-ui .k2-b[data-x], .k2-ui .k2-c:hover"],
+    [".k2-ui :is(.k2-a:nth-child(2n), .k2-b:is(.k2-c, i))", ".k2-ui .k2-a:nth-child(2n), .k2-ui .k2-b:is(.k2-c, i)"],
+  ] as const)
+    expect(found(selector).map((each) => each.split(" → write ")[1])).toEqual([written]);
+  expect(listedClasses(postcss.parse("@media print { .k2-ui { :is(.k2-a, .k2-b) {} } }"))).toHaveLength(1);
+  for (const selector of [
+    ".k2-ui .k2-a, .k2-ui .k2-b",
+    ".k2-ui :is(.k2-a)",
+    ".k2-ui :is(.k2-a, .k2-b) > .k2-c",
+    ".k2-ui .k2-c:is(.k2-a, .k2-b)",
+    ".k2-ui :where(.k2-a, .k2-b)",
+    ".k2-ui :is(.k2-a, .k2-b[data-x])",
+    ".k2-ui :is(.k2-a:nth-child(1 of .k2-c), .k2-b:hover)",
+    ".k2-ui :is(.k2-a, [popover])",
+    ".k2-ui :is(.k2-a, button)",
+    ".k2-ui :is(.k2-a, .k2-c > .k2-b)",
+  ])
+    expect(found(selector)).toEqual([]);
+});
+
 /**
  * What keeps one selector out of v2's namespace: it must stand below `.k2-ui`, its classes are `k2-` classes, and a
  * tag or `*` only stands inside a primitive (`.k2-table th`, `.k2-prose :where(ul)`), never alone below the root, where
@@ -272,6 +339,8 @@ const foreignVariables = new Set([
   "--k2-table-group-next",
   "--k2-grip-show",
   "--k2-grip-line", // how far a dragged line reaches down the table (table-columns.tsx)
+  "--k2-filters-h", // the height of a list's search and of its scroll area, which the search stays in (filter-hold.ts)
+  "--k2-filters-view",
   "--k2-typed", // how many characters a person has typed beside the chips (select-search-field.tsx)
 ]);
 

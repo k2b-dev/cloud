@@ -113,10 +113,15 @@ let pending: { id: string; createdAt: Date } | null = null;
 /** The first page of the open approvals. */
 let approvalsPage = fixture.openApprovals;
 
+/** The groups the directory read answers with, in no particular order, as the database gives them. */
+let memberships: { id: string; name: string; label?: string }[] = [];
+const named = (names: readonly string[]) => names.map((name, index) => ({ id: `group-${index}`, name }));
+
 const spies: Array<{ mockRestore(): void }> = [];
 beforeEach(() => {
   setSystemTime(new Date(now));
   user = localUser;
+  memberships = named([...localUser.memberofGroup, "inherited-fixture-team"]);
   freeIpaEnabled = false;
   requestsEnabled = false;
   pending = null;
@@ -145,11 +150,8 @@ beforeEach(() => {
     ),
     spyOn(services.accountsAppService.accountRequest, "getPendingForUser").mockImplementation(async () => pending as never),
     spyOn(services.accountsAppService.accountRequest, "isEnabled").mockImplementation(async () => requestsEnabled),
-    spyOn(services.accountsAppService.user.group, "list").mockImplementation(async ({ recursive }) => {
-      const direct = user.memberofGroup.filter((name) => name !== "internal-fixture-group");
-      const items = recursive ? [...direct, "inherited-fixture-team"] : direct;
-      return { items, total: items.length, page: 1, perPage: items.length, hasNext: false };
-    }),
+    // the directory's groups, direct and inherited; the session's projection also holds an internal one
+    spyOn(services.accountsAppService.user.group, "named").mockImplementation(async () => memberships),
     spyOn(services.serviceAccountCredentials, "listForDelegatedUser").mockResolvedValue(fixture.apiKeys),
     spyOn(services.webauthn, "listForUser").mockResolvedValue(fixture.passkeys(localUser.id)),
     spyOn(services.audit, "listSelfServiceActivity").mockResolvedValue({
@@ -295,7 +297,6 @@ const screens: { path: Path; query?: string; name: string }[] = [
   { path: "/me", name: "profile" },
   { path: "/me/security", name: "security" },
   { path: "/me/security", query: "?view=keys", name: "keys" },
-  { path: "/me", query: "?groups=all", name: "profile-all-groups" },
   { path: "/me/notifications", name: "notifications" },
   { path: "/me/activity", name: "activity-open" },
   { path: "/me/activity", query: "?kind=deliveries", name: "activity-deliveries" },
@@ -375,33 +376,54 @@ describe("account pages on v2", () => {
     }, 60_000);
   }
 
-  test("the profile's groups omit internal groups from the session projection", async () => {
-    user = { ...localUser, memberofGroup: [...localUser.memberofGroup, "internal-fixture-group"] };
-    const html = await content("/me", "en");
-    expect(html).not.toContain(">internal-fixture-group<");
-    expect(html).not.toContain("search=internal-fixture-group");
-    expect(html).toContain("team-design");
-    expect(services.accountsAppService.user.group.list).toHaveBeenCalledWith({ userId: user.id, recursive: false });
+  /** The section of the groups as the server sent it. */
+  const groupSection = (html: string) => /<section[^>]*id="groups"[\s\S]*?<\/section>/.exec(html)![0];
+  /** The names as assistive technology gets them: the items of the list in the region of the groups. */
+  const groupNames = async (locale: "en" | "de") => {
+    const tab = await open(desktop, "/me", locale);
+    try {
+      const region = tab.getByRole("region", { name: locale === "de" ? "Gruppen" : "Groups" });
+      return await region.getByRole("list").getByRole("listitem").allInnerTexts();
+    } finally {
+      await tab.close();
+    }
+  };
+
+  test("the profile names every group once, in the order of the person's language, with nothing to press", async () => {
+    memberships = [
+      { id: "1", name: "team-10" },
+      { id: "2", name: "zentrale" },
+      { id: "3", name: "Archiv" },
+      { id: "4", name: "team-2" },
+      { id: "5", name: "übersetzung" },
+      { id: "6", name: "ubahn" },
+      // a label somebody chose stands instead of the name, and a second group of the same name is a group of its own
+      { id: "7", name: "old-name", label: "büro IT" },
+      { id: "8", name: "zentrale" },
+    ];
+    // umlauts beside their vowel, capitals beside small letters, numbers by their value
+    const german = ["Archiv", "büro IT", "Team-2", "Team-10", "Ubahn", "Übersetzung", "Zentrale", "Zentrale"];
+    expect(await groupNames("de")).toEqual(german);
+    const english = await content("/me", "en");
+    expect(await groupNames("en")).toEqual(["Archiv", "büro IT", "team-2", "team-10", "ubahn", "übersetzung", "zentrale", "zentrale"]);
+    const section = groupSection(english);
+    expect(section).not.toContain("<a ");
+    expect(section).not.toContain("<button");
+    expect(section).not.toContain("data-icon");
+    expect(section).not.toContain("<i ");
+    expect(services.accountsAppService.user.group.named).toHaveBeenLastCalledWith({ userId: user.id });
+    // an old address with the parameter of the former list shows the same
+    expect(groupSection(await content("/me", "en", "?groups=all"))).toBe(section);
   });
 
-  test("the profile shows the first six groups, and every one with the inherited ones on request", async () => {
-    // eight direct groups, of which the person manages three: those come first
-    const first = await content("/me", "en");
-    const shown = (html: string) => localUser.memberofGroup.concat("inherited-fixture-team").filter((name) => html.includes(`>${name}<`));
-    // the three managed ones, then the first three of the five others
-    expect(shown(first)).toEqual(["team-design", "team-events", "summer-party-2026", "projekt-umzug", "redaktion", "it-support"]);
-    expect(first.indexOf(">team-events<")).toBeLessThan(first.indexOf(">team-design<"));
-    expect(first).toContain('href="/me?groups=all#groups"');
-    // the old address `/me/access` and the figure of the first row lead here
-    expect(first).toContain('id="groups"');
-    const all = await content("/me", "en", "?groups=all");
-    expect(shown(all)).toHaveLength(9);
-    expect(all).toContain('href="/me#groups"');
-    // showing fewer folds the list: its chevron points up, not onwards
-    const fewer = /<a[^>]*href="\/me#groups"[^>]*>[\s\S]*?<\/a>/.exec(all)?.[0] ?? "";
-    expect(fewer).toContain("chevron-up");
-    expect(fewer).not.toContain("chevron-right");
-    expect(first).toMatch(/href="\/me\?groups=all#groups"[^>]*>[\s\S]*?chevron-right/);
+  test("the profile takes the groups from the directory, not from the session, and says when there is none", async () => {
+    user = { ...localUser, profile: "guest", memberofGroup: ["internal-fixture-group"] };
+    memberships = [];
+    const html = await content("/me", "en");
+    expect(html).not.toContain("internal-fixture-group");
+    expect(groupSection(html)).toContain("You are not a member of any groups yet.");
+    memberships = [{ id: "1", name: "gartenteam" }];
+    expect(await groupNames("en")).toEqual(["gartenteam"]);
   });
 
   test("the profile offers the FreeIPA request and shows a waiting one with its withdrawal", async () => {
@@ -419,18 +441,6 @@ describe("account pages on v2", () => {
     expect(waiting).toContain("Request pending since");
     expect(waiting).toContain(">Withdraw request<");
     expect(waiting).not.toContain(">Request FreeIPA account<");
-  });
-
-  test("inherited memberships remain reachable when all direct groups are internal", async () => {
-    user = { ...localUser, memberofGroup: ["internal-fixture-group"] };
-    const direct = await content("/me", "en");
-    expect(direct).toContain('href="/me?groups=all#groups"');
-    expect(direct).not.toContain(">internal-fixture-group<");
-    expect(direct).not.toContain(">inherited-fixture-team<");
-    const inherited = await content("/me", "en", "?groups=all");
-    expect(inherited).toContain(">inherited-fixture-team<");
-    expect(inherited).not.toContain(">internal-fixture-group<");
-    expect(inherited).toContain('href="/me#groups"');
   });
 
   test("every old address of the account leads to its new place with every parameter", async () => {
@@ -605,6 +615,9 @@ const worstUser: User = {
 };
 const worstCase = () => {
   user = worstUser;
+  // 60 groups, one of them a name of 120 characters without a space
+  memberships = named([...worstUser.memberofGroup, `quartiersarbeit-${"nachbarschaftsgarten".repeat(6)}`.slice(0, 120), "J"]);
+  memberships.push(...named(Array.from({ length: 10 }, (_, index) => `arbeitskreis-${index + 1}`)));
   spies.push(
     spyOn(services.webauthn, "listForUser").mockResolvedValue(
       Array.from({ length: 6 }, (_, index) => ({
@@ -678,7 +691,6 @@ describe("account pages with the worst case of their data", () => {
     for (const screen of [
       { path: "/me" as const, name: "worst-profile" },
       { path: "/me/security" as const, name: "worst-security" },
-      { path: "/me" as const, query: "?groups=all", name: "worst-profile-all-groups" },
       { path: "/me/activity" as const, query: "?kind=deliveries", name: "worst-deliveries" },
     ])
       for (const view of [desktop, phone]) {
@@ -741,12 +753,20 @@ describe.if(Boolean(shots))("account pages in the Cloud shell", () => {
 
   test("review pictures of the profile's groups and FreeIPA request at 1440 and 390 px, scrolled to their section", async () => {
     spies.shift()?.mockRestore();
-    // the old address of the groups leads to the profile's section, all groups shown
+    // the old address of the groups leads to the profile's section
     const moved = await createPagesRouter().request(`${origin}/me/access?groups=all`);
     expect(moved.headers.get("Location")).toBe("/me?groups=all#groups");
     const scenes: { name: string; query?: string; hash: string; setup?: () => void }[] = [
       { name: "groups", hash: "#groups" },
-      { name: "groups-all-from-access", query: "?groups=all", hash: "#groups" },
+      { name: "groups-from-access", query: "?groups=all", hash: "#groups" },
+      { name: "groups-long", hash: "#groups", setup: worstCase },
+      {
+        name: "groups-none",
+        hash: "#groups",
+        setup: () => {
+          memberships = [];
+        },
+      },
       {
         name: "freeipa-request",
         hash: "#freeipa",
@@ -767,6 +787,8 @@ describe.if(Boolean(shots))("account pages in the Cloud shell", () => {
       for (const view of [desktop, phone]) {
         freeIpaEnabled = requestsEnabled = false;
         pending = null;
+        user = localUser;
+        memberships = named([...localUser.memberofGroup, "inherited-fixture-team"]);
         scene.setup?.();
         const response = await request("/me", "de", scene.query);
         const html = (await response.text()).replace("</head>", `<style>${pageCss.v2}</style></head>`);
