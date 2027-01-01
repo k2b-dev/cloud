@@ -3928,12 +3928,16 @@ const actionDefinitions = {
       if (!result.ok) return result;
       // Attachment uploads return the draft again, without the warnings about its body.
       const { formattingWarnings } = result.data;
-      const original = await drafts.isOriginalDraftMaterialization({
-        context: requestContext(context),
-        mailboxId: scope.data.id,
-        draftId: result.data.id,
-        idempotencyKey: stableUuid(key.data),
-      });
+      // A repeated request adds its attachments no second time.
+      const original =
+        input.attachments.length > 0
+          ? await drafts.isOriginalDraftMaterialization({
+              context: requestContext(context),
+              mailboxId: scope.data.id,
+              draftId: result.data.id,
+              idempotencyKey: stableUuid(key.data),
+            })
+          : ok(false);
       if (!original.ok) return original;
       for (const attachment of original.data &&
       result.data.creationOutcome !== "existing" &&
