@@ -8,6 +8,6 @@ Use these commands as a person who manages the notebook, signed in with the `adm
 
 The valid keys of a notebook work on after the update, each with the lower one of its two levels. All keys of a notebook shared one account before. Now each has its own, with the name of the key. Only one of them keeps the ID of the old account: the key that was used last, or an OAuth client if one signs in with it. A script finds the account of a key by `key.id` in the list. After the update, an account from before has access only at its own notebook, and it can still enter Notebooks. Every other access of it is removed.
 
-Deleting a notebook ends its service accounts everywhere and removes all access stored for it. The question before it says so. If two people change the same notebook at once and one of them has to wait too long, Cloud asks to try again instead of failing with an error.
+Deleting a notebook ends its service accounts everywhere and removes all access stored for it. The question before it says so. If changes to the same notebook block each other, Cloud asks to try again instead of failing with an error.
 
 A comment on a passage, its answers and its decisions keep the name of the account and "via Assistant" readable on a phone. In the card with versions and activity, a long name gets shorter and the time stays. Before somebody approves that a program takes back a rejection of somebody else, the program learns that it may not do this.
