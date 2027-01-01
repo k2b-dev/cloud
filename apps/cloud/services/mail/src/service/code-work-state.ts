@@ -1,4 +1,5 @@
 import type { sql } from "@k2b/cloud";
+import { isCodeAccount } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { MailRequestContext } from "./auth";
 
@@ -10,7 +11,7 @@ export async function requireCodeWorkStateEligibility(options: {
   db: typeof sql;
 }): Promise<Result> {
   const { actor } = options.context;
-  const codeAccount = actor.kind === "service_account" && actor.serviceAccount.kind === "code";
+  const codeAccount = actor.kind === "service_account" && isCodeAccount(actor.serviceAccount);
   if (!codeAccount && actor.delegation?.workloadType !== "code.version") return ok();
   const refused = () => fail(err.forbidden("This message does not support automatic conversation work changes."));
   if (

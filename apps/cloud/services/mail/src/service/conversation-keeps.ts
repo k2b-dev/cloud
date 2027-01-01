@@ -2,10 +2,11 @@ import { sql } from "@k2b/cloud";
 import { audit, logger } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { MAX_CONVERSATION_ACTION_MESSAGES } from "../contracts";
-import { isCurrentPlatformAdmin, requireMailboxAccess, requireVisibleConversation } from "./access";
+import { getMailboxPermission, isCurrentPlatformAdmin, requireMailboxAccess, requireVisibleConversation } from "./access";
 import { actorRefFromRequest, auditActorFromRequest, capByCredentialScopes, type MailRequestContext } from "./auth";
 import { insertActivity } from "./collaboration";
 import { isKeptConversation } from "./conversation-keep-rules";
+import { nameHistoryAccounts } from "./history-names";
 import { mailLimitFailure } from "./limit-errors";
 import { mailLive } from "./live";
 import { enqueueMessageHydration } from "./sync-runtime";
@@ -65,11 +66,19 @@ const requireConversation = async (
     ${lock ? sql`FOR UPDATE` : sql``}`;
   return conversation ? ok() : fail(err.notFound("Conversation"));
 };
+const presentKeep = async (params: KeepParams, keep: Omit<ConversationKeep, "canLift">): Promise<ConversationKeep> => {
+  const manages = keep.keptBy.kind === "service_account" && (await getMailboxPermission(params.context, params.mailboxId)) === "admin";
+  const [keptBy] = await nameHistoryAccounts([keep.keptBy], {
+    locale: params.context.locale,
+    managedMailboxId: manages ? params.mailboxId : null,
+  });
+  return { ...keep, keptBy: keptBy ?? keep.keptBy, canLift: await canLiftConversationKeeps(params.context) };
+};
 export const getConversationKeep = async (params: KeepParams): Promise<Result<ConversationKeep | null>> => {
   const allowed = await requireConversation(params, "read", sql);
   if (!allowed.ok) return allowed;
   const keep = await loadKeep(sql, params.conversationId);
-  return ok(keep ? { ...keep, canLift: await canLiftConversationKeeps(params.context) } : null);
+  return ok(keep ? await presentKeep(params, keep) : null);
 };
 const recordKeep = async (
   db: SqlClient,
@@ -105,7 +114,7 @@ export const canReadKeptConversations = async (context: MailRequestContext): Pro
 
 /** Only people with a current Cloud admin role, including their personal API keys, may lift a keep. */
 export const canLiftConversationKeeps = async (context: MailRequestContext): Promise<boolean> =>
-  (context.actor.kind === "user" || context.actor.serviceAccount.kind === "user_delegated") && (await canReadKeptConversations(context));
+  context.accessSubject.type === "user" && (await canReadKeptConversations(context));
 
 /** Authorization for a release review is independent of mailbox visibility and includes deleted mailboxes. */
 export const getConversationKeepReleaseSubject = async (
@@ -202,7 +211,7 @@ export const keepConversation = async (params: KeepParams): Promise<Result<Conve
       }),
     );
   }
-  return ok({ ...result.data.keep, canLift: await canLiftConversationKeeps(params.context) });
+  return ok(await presentKeep(params, result.data.keep));
 };
 export const releaseConversationKeep = async (
   params: KeepParams & { reason?: string | null },

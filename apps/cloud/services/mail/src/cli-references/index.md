@@ -89,7 +89,7 @@ cld mail view set Support --large columns
 cld mail view set Support --large split --phone detailed
 ```
 
-Choices belong to the current person and mailbox. Read access, including assigned-only access, is enough. Large screens accept `auto` (columns until reading, then list + reader), `columns`, or `split`. Phones accept `compact` or `detailed`. An omitted flag keeps that device class unchanged; `set` requires at least one flag. With no stored choice, the defaults are `auto` and `compact`. JSON output is `{ "large": "auto", "phone": "compact" }`.
+Choices belong to the current person and mailbox. `read` on the mailbox, also for assigned conversations only, is enough; `set` also needs a sign-in that may write. Large screens accept `auto` (columns until reading, then list + reader), `columns`, or `split`. Phones accept `compact` or `detailed`. An omitted flag keeps that device class unchanged; `set` requires at least one flag. With no stored choice, the defaults are `auto` and `compact`. JSON output is `{ "large": "auto", "phone": "compact" }`.
 
 The API exposes the same preference through `GET` and `PATCH /api/mail/mailboxes/:mailboxId/view`. A small refresh read, `GET /api/mail/mailboxes/:mailboxId/done-today`, returns `{ "doneToday": 0, "doneByAutomation": 0 }` for the caller's visible conversations. The Core time zone defines today, with Europe/Berlin as fallback. Each conversation counts once; its latest transition to done today determines the automation attribution. Reopening does not remove it from today's count.
 
@@ -153,7 +153,7 @@ A batch continues when one conversation fails and then exits with status 1. The 
 }
 ```
 
-`assign` returns `{ "assignees": [...], "results": [{ "conversationId", "status": "ok" | "not_found" }] }`. The `assignees` array resolves the users named in the request, not the final set of each conversation. Read `conversation collaboration` to inspect that set. `tag add` returns `updatedConversationIds` and `unchangedConversationIds`; `tag rm` adds `failed`.
+`assign` returns `{ "assignees": [...], "results": [{ "conversationId", "status": "ok" | "not_found" }] }`. An assignment names only people and accounts that are assigned to one of these conversations, or were until this change. The `assignees` array resolves the users named in the request, not the final set of each conversation. Read `conversation collaboration` to inspect that set. `tag add` returns `updatedConversationIds` and `unchangedConversationIds`; `tag rm` adds `failed`.
 
 For bulk cleanup and the queue-versus-filing model, see [Working model](#working-model).
 Pass `nextCursor` with `--cursor` to page lists.
@@ -275,12 +275,27 @@ Mailbox access uses the same direct permission model as the Mail settings UI:
 - `write` can also change and send mail.
 - `admin` can configure the mailbox, providers, access, and references.
 
+This is the access at the mailbox. Every change also needs a sign-in that may
+write, even an internal comment.
+
 A grant's scope is `mailbox` (the default) or `assigned`. Assigned grants are
-available to people, groups, and service accounts of the organization with `read` or `write`; `ls` and `access list`
+available to people, groups, and service accounts with `read` or `write`; `ls` and `access list`
 show the scope. With assigned `write`, a principal can act on its currently
 assigned conversations, reply or forward, manage those drafts and attachments,
-and send or schedule them. Assigned `read` permits comments, personal reminders,
-and viewing presence on those conversations. Composing presence requires `write`.
+and send or schedule them. Assigned `read` permits comments on those conversations.
+
+Personal reminders and presence are only for people, and for a program with all
+rights of a person. `read` on the mailbox is enough for reminders and for seeing
+who else is there. Setting or cancelling a reminder also needs a sign-in that may
+write. Composing presence needs `write` on the mailbox and a sign-in that may
+write. A service account with rights of its own can use neither, whatever its
+access.
+
+A service account that a person owns and that has rights of its own can get `read`
+or `write` while this person manages the whole mailbox through a grant. Otherwise
+its entry has `atRest: true` in the JSON list and gives nothing. Granting again
+renews it. The account with which an app itself signs in gets nothing through a
+grant.
 
 Assigned access cannot change assignees, create new conversations or edit-as-new
 or resend drafts, manage mailbox resources, or browse recipient suggestions.
@@ -306,7 +321,7 @@ cld --json mail access set <mailbox-id> --access-id <access-id> --permission adm
 cld mail access revoke <mailbox-id> --access-id <access-id> --yes
 ```
 
-Use exactly one of `--user`, `--group`, `--service-account`, or `--access-id` where supported. `access grant` fails when a direct grant already exists; `access set` is the agent-friendly idempotent command. Effective access can also come from group membership or authenticated-user access, so revoking one direct entry does not necessarily remove every effective permission.
+Use exactly one of `--user`, `--group`, `--service-account`, or `--access-id` where supported. `access grant` renews a direct grant at rest and refuses one that counts with `409`; change that one with `access set`, the agent-friendly idempotent command. `access set` also renews a grant at rest, except with `--access-id`: then the grant stays at rest. Effective access can also come from group membership or authenticated-user access, so revoking one direct entry does not necessarily remove every effective permission.
 
 ## Connect a provider and identity
 
@@ -636,7 +651,7 @@ cld --json mail conversation update \
 cld --json mail conversation activity <conversation-id>
 ```
 
-`conversation users` lists active people and service accounts of the organization with mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
+`conversation users` lists active people and service accounts with rights of their own that have mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Code and the account with which an app itself signs in are never listed. An account of a person with rights of its own is listed only when its owner asks, also through a program with all rights of the owner, or when the account itself asks. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
 
 `conversation update --assignee` replaces the whole set. Repeat the flag or separate usernames, IDs, or `me` with commas; `--unassign` clears the set. Collaboration returns `assignees` in assignment-time order, with user ID breaking ties. Lists and search return `assigneeUserIds` arrays. “Mine” means the current user is in that set.
 
@@ -678,7 +693,7 @@ cld --json mail reminder cancel <conversation-id> --revision <revision>
 
 ## Save filtered views
 
-Saved-view filters use the same bounded collaboration filter contract as the Mail app. Pass JSON or YAML through a file or stdin:
+Saved-view filters use the same bounded collaboration filter contract as the Mail app. An `assignee` in a filter can be any person or service account to whom a conversation in this mailbox can be assigned. Pass JSON or YAML through a file or stdin:
 
 ```bash
 cld --json mail saved-view create "My action queue" --scope private --filter-file filter.yml
@@ -688,6 +703,8 @@ cld --json mail saved-view conversations <view-id>
 cld --json mail saved-view update <view-id> --revision <revision> --name "Priority queue"
 cld --json mail saved-view delete <view-id> --revision <revision> --yes
 ```
+
+A private view belongs to the signed-in person, also in a program with all rights of this person. A service account with rights of its own has private views of its own.
 
 ## Repair conversation membership
 
