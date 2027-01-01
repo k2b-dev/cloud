@@ -7,7 +7,9 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page, Request } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
-import { pinPageClock } from "./account-pages.test-fixture";
+import { person, pinPageClock } from "./account-pages.test-fixture";
+import { searchAccountSettings } from "./account-search";
+import { mockInstallation } from "./account-search.test-fixture";
 
 // The deeds of the account screens on v2, end to end in a browser: the screens render from frozen fixtures
 // and the test answers the API itself, so every request's address and payload is checked. Only presentation changed
@@ -48,7 +50,9 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
+let installation: ReturnType<typeof mockInstallation> = [];
 beforeAll(async () => {
+  installation = mockInstallation(() => ({ freeIpa: false, requests: false, approval: false, mobileApp: false }));
   harness = await buildHarness();
   const styles = [
     resolve(import.meta.dir, "../../styles/app.css"),
@@ -62,6 +66,7 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
+  for (const spy of installation) spy.mockRestore();
   await browser?.close();
 });
 
@@ -70,7 +75,7 @@ type Api = Record<string, Answer[]>;
 type Seen = { method: string; path: string; body: unknown }[];
 
 /** `late`: the screen is drawn after the page has loaded, when the browser is done with the anchor of the address. */
-type View = { lang?: "en" | "de"; width?: number; height?: number; late?: boolean };
+type View = { lang?: "en" | "de"; width?: number; height?: number; touch?: boolean; late?: boolean };
 const atOnce = `<script src="/harness.js"></script>`;
 const afterLoad = `<script>addEventListener("load", () => setTimeout(() => document.body.append(Object.assign(document.createElement("script"), { src: "/harness.js" })), 50))</script>`;
 const page = (screen: string, lang: string, script = atOnce) =>
@@ -84,6 +89,7 @@ const open = async (screen: string, address: string, api: Api, clock?: Date, vie
   const context: BrowserContext = await browser.newContext({
     viewport: { width: view.width ?? 1280, height: view.height ?? 860 },
     reducedMotion: "reduce",
+    hasTouch: view.touch ?? false,
   });
   // Date starts at a fixed instant, so dates the page computes are the same on every day the test runs.
   if (!clock) await context.addInitScript(pinPageClock, Date.parse(PINNED));
@@ -125,6 +131,15 @@ const eventually = async (check: () => boolean, timeoutMs = 5_000) => {
   const deadline = performance.now() + timeoutMs;
   while (!check()) {
     if (performance.now() > deadline) throw new Error("The expected step did not happen in time");
+    await Bun.sleep(25);
+  }
+};
+
+/** The same for what the page shows; a failure names it. */
+const holds = async (check: () => Promise<boolean>, timeoutMs = 5_000) => {
+  const deadline = performance.now() + timeoutMs;
+  while (!(await check())) {
+    if (performance.now() > deadline) throw new Error(`The page did not show it in time: ${check}`);
     await Bun.sleep(25);
   }
 };
@@ -390,15 +405,167 @@ describe("account deeds on v2", () => {
     }
   }, 30_000);
 
-  test("account search finds the API keys page and keeps the full destination", async () => {
+  /** Answers the Cloud search as `/api/search` does with Core and one other app; `core` can fail as a stopped app. */
+  const answerSearch = async (tab: Page, core: "ok" | "error" = "ok") => {
+    const searches: URL[] = [];
+    await tab.route(`${origin}/api/search?**`, async (route) => {
+      const url = new URL(route.request().url());
+      searches.push(url);
+      const query = url.searchParams.get("q") ?? "";
+      const tags = [...url.searchParams.getAll("tag"), ...url.searchParams.getAll("scope_tag")];
+      const only = url.searchParams.has("app") || tags.length > 0;
+      const locale = route.request().headers()["x-cloud-locale"] ?? "en";
+      const row = { appIcon: "ti ti-cloud", readable: false };
+      const found = await searchAccountSettings(
+        {
+          actor: {
+            kind: "user",
+            user: person,
+            delegation: { kind: "invocation", callingAppId: "core", credentialKind: "session", invocationId: "test" },
+          },
+          origin: "http",
+          via: null,
+          locale,
+        },
+        { query, tags, limit: only ? 31 : 11 },
+      );
+      const settings = found.map(({ links, ...item }) => ({ ...item, ...row, appId: "core", appName: "Cloud", href: links[0]!.href }));
+      const note = { ref: { type: "notebooks.note", id: "n1" }, title: `Note about ${query}`, href: "/app/notebooks/n1", tag: "note" };
+      const profile = { tag: "profile", title: "My account", description: "Find a setting of your account.", aliases: ["profil"] };
+      const providers = query || only ? ["core", ...(only ? [] : ["notebooks"])] : [];
+      const lines = [
+        {
+          type: "start",
+          query,
+          apps: [
+            { id: "core", name: "Cloud", icon: "ti ti-cloud", tags: [profile] },
+            { id: "notebooks", name: "Notes", icon: "ti ti-notebook", tags: [{ tag: "note", title: "Notes", description: "Notes." }] },
+          ],
+          providers,
+        },
+        ...providers.map((provider) =>
+          provider === "core"
+            ? {
+                type: "provider",
+                provider,
+                status: core === "error" ? core : settings.length ? "ok" : "empty",
+                results: core === "error" ? [] : settings,
+                ms: 1,
+              }
+            : { type: "provider", provider, status: "ok", results: [{ ...note, ...row, appId: provider, appName: "Notes" }], ms: 1 },
+        ),
+        { type: "done", status: core === "error" ? "partial" : "complete", count: settings.length },
+      ];
+      return route.fulfill({ contentType: "application/x-ndjson", body: lines.map((line) => `${JSON.stringify(line)}\n`).join("") });
+    });
+    const dialog = tab.locator('[data-port="global-search"]');
+    return {
+      searches,
+      dialog,
+      input: dialog.getByRole("combobox"),
+      rows: dialog.locator(".gs-list [role=option]"),
+      titles: () => dialog.locator(".gs-list [role=option] .gs-tt").allTextContents(),
+      scope: dialog.locator(".gs-scope"),
+    };
+  };
+
+  test("Find a setting opens the Cloud search with the filter of the account, and a word leads to the setting", async () => {
+    const { context, tab, errors, navigations } = await open("security", "/me/security", {});
+    try {
+      const search = await answerSearch(tab);
+      const button = tab.getByRole("button", { name: "Find a setting" }).first();
+      await button.click();
+      // without a word: every setting, each with its page
+      await search.rows.first().waitFor();
+      expect(await search.scope.textContent()).toContain("My account");
+      expect((await search.titles()).slice(0, 3)).toEqual(["Profile picture", "Name", "Email"]);
+      expect(await search.rows.first().textContent()).toContain("My account · Profile");
+      expect(Object.fromEntries(search.searches[0]!.searchParams)).toEqual({ provider_limit: "10", app: "core", scope_tag: "profile" });
+      // Escape gives the focus back to the button
+      await tab.keyboard.press("Escape");
+      await search.dialog.waitFor({ state: "detached" });
+      await holds(() => button.evaluate((element) => element === document.activeElement));
+      // the keyboard alone: open, type, go
+      await tab.keyboard.press("Enter");
+      await search.rows.first().waitFor();
+      await tab.keyboard.type("quiet");
+      await holds(async () => (await search.titles()).join() === "Quiet hours");
+      await tab.keyboard.press("Enter");
+      await eventually(() => navigations.length === 1);
+      expect(navigations).toEqual(["/me/notifications"]);
+      await tab.waitForURL(`${origin}/me/notifications#quiet-hours`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("the filter goes with Backspace and with its button, and #profile and #profil set it again", async () => {
     const { context, tab, errors } = await open("security", "/me/security", {});
     try {
+      const search = await answerSearch(tab);
+      const button = tab.getByRole("button", { name: "Find a setting" }).first();
+      await button.click();
+      await search.rows.first().waitFor();
+      await tab.keyboard.press("Backspace");
+      await search.scope.waitFor({ state: "detached" });
+      // without the filter the setting stands below what the other apps found, although Core answers first
+      await tab.keyboard.type("passkey");
+      await holds(async () => (await search.titles()).join() === "Note about passkey,Passkeys");
+      expect(await search.dialog.locator("[role=option][aria-selected=true]").textContent()).toContain("Note about passkey");
+      for (const typed of ["#profile ", "#profil "]) {
+        await search.input.fill("");
+        await tab.keyboard.type(typed);
+        await search.scope.waitFor();
+        expect(await search.scope.textContent()).toContain(typed.trim());
+        await holds(async () => (await search.titles()).length > 15);
+        await tab.keyboard.type("ruhe");
+        await holds(async () => (await search.titles()).join() === "Quiet hours");
+        await search.scope.getByRole("button").click();
+        await search.scope.waitFor({ state: "detached" });
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("on the phone the search button of the bar opens the filter, it goes with a touch, and a touch leads to the setting", async () => {
+    const { context, tab, errors, navigations } = await open("phone-search", "/me/security", {}, undefined, {
+      width: 390,
+      height: 844,
+      touch: true,
+    });
+    try {
+      const search = await answerSearch(tab);
+      await tab.locator("header").getByRole("button").tap();
+      await search.rows.first().waitFor();
+      expect(await tab.getByRole("dialog").count()).toBe(1);
+      await search.scope.getByRole("button").tap();
+      await search.scope.waitFor({ state: "detached" });
+      await search.input.fill("#profile quiet");
+      await holds(async () => (await search.titles()).join() === "Quiet hours");
+      // on the phone every result shows itself first and opens with its button
+      await search.rows.first().tap();
+      await search.dialog.getByRole("button", { name: "Open in Cloud" }).tap();
+      await tab.waitForURL(`${origin}/me/notifications#quiet-hours`);
+      expect(navigations).toEqual(["/me/notifications"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("when Core does not answer, the results of the other apps stand as before", async () => {
+    const { context, tab, errors } = await open("security", "/me/security", {});
+    try {
+      const search = await answerSearch(tab, "error");
       await tab.getByRole("button", { name: "Find a setting" }).first().click();
-      await dialog(tab).getByRole("searchbox").fill("token");
-      const item = dialog(tab).getByRole("link", { name: "API keys" });
-      expect(await item.getAttribute("href")).toBe("/me/security?view=keys");
-      await item.click();
-      await tab.waitForURL((url) => url.searchParams.get("view") === "keys");
+      await search.scope.waitFor();
+      await tab.keyboard.press("Backspace");
+      await tab.keyboard.type("passkey");
+      await holds(async () => (await search.titles()).join() === "Note about passkey");
+      await search.dialog.getByText("Cloud is not available right now.").waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();

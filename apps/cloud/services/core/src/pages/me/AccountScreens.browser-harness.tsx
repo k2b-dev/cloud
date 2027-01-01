@@ -1,3 +1,6 @@
+import { registerGlobalSearchHost } from "@k2b/cloud/browser/testing";
+import GlobalSearchTrigger from "@k2b/cloud/ssr/GlobalSearchTrigger";
+import { createGlobalSearchHost } from "@k2b/cloud/ssr/global-search-host";
 import { LocaleProvider } from "@k2b/ui";
 import { Button, Pane } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
@@ -29,10 +32,28 @@ const ExtendAccount = () => {
   );
 };
 
+if (screen === "phone-search") {
+  // the shell names the person, so its bar holds the search button
+  const shell = document.body.appendChild(document.createElement("script"));
+  shell.id = "cloud-shell-data";
+  shell.type = "application/json";
+  shell.textContent = JSON.stringify({ apps: [], legalLinks: [], searchLinks: {}, profile: { userId: "u1", name: "Anna" } });
+}
+// The search of the page shell, which "Find a setting" opens.
+const search = createGlobalSearchHost(() => []);
+registerGlobalSearchHost(search.open, search.dispose);
+
 render(
   () => (
     <LocaleProvider locale={document.documentElement.lang}>
-      {screen === "security" || screen === "keys" ? (
+      {screen === "phone-search" ? (
+        <>
+          <header style={{ position: "fixed", top: "0", right: "0", "z-index": "5" }}>
+            <GlobalSearchTrigger variant="header" page />
+          </header>
+          <SecurityScreen {...securityProps()} view="security" />
+        </>
+      ) : screen === "security" || screen === "keys" ? (
         <SecurityScreen {...securityProps()} view={screen === "keys" ? "keys" : "security"} />
       ) : screen === "phones" ? (
         <SecurityScreen {...securityProps()} phones={phones} />

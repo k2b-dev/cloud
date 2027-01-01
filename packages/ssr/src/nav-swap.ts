@@ -1,5 +1,6 @@
 import {
   disposeIslands,
+  hashTarget,
   islandsPending,
   mountedProps,
   mountIslands,
@@ -1409,12 +1410,6 @@ const commit = (
       window.dispatchEvent(new CustomEvent("ssr:nav-refresh-deferred", { detail: { root: context.root } }));
       return;
     }
-    let hashId = requested.hash.slice(1);
-    try {
-      hashId = decodeURIComponent(hashId);
-    } catch {
-      // A malformed escape stays as written, as the browser treats it.
-    }
     const snapshot = captureShownScroll(state);
     // The shown page may have scrolled while the swap loaded; this is its last snapshot.
     const shown = shownEntry(state);
@@ -1502,7 +1497,7 @@ const commit = (
         restoreScroll({ ...snapshot, regions: snapshot.regions.filter((region) => !pageKeys.has(region.key)) }, { window: false });
       }
       window.scrollTo(0, 0);
-      if (hashId) document.getElementById(hashId)?.scrollIntoView();
+      hashTarget(requested.hash)?.scrollIntoView();
     }
     const typed = carried && carrier?.restoreSwapField(root, carried);
     if (typed) {
