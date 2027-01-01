@@ -368,7 +368,7 @@ suiteFor(
       }
     });
 
-    test("an account manages only the venue that it belongs to", async () => {
+    test("the account of a venue manages only this venue, and a person's account with rights of its own manages none", async () => {
       const { at, manager } = await staff("Garden");
       const other = await venue("Cellar", { manager });
       const neighbour = await createVenueAccount(manager.headers, other.shortId, "Backup", "admin");
