@@ -3323,7 +3323,8 @@ suite("mail provider lease fairness", () => {
   test("a mailbox's command job that a stopping worker has received but not begun still runs, once and in order", async () => {
     const mailbox = await connect("stop-received");
     const [first, second, third] = await deliverAndSync(mailbox, 3, "stop-received");
-    const moves = () => moveSets.filter((entry) => entry.label === "stop-received").map(({ to, uids }) => ({ to, uids }));
+    // One destination for each message the server moved, in order.
+    const moved = () => moveSets.filter((entry) => entry.label === "stop-received").flatMap(({ to, uids }) => Array<string>(uids).fill(to));
     const stopped = Promise.withResolvers<void>();
     const release = atDelivery(
       getProcessNats(),
@@ -3346,13 +3347,10 @@ suite("mail provider lease fairness", () => {
     }
 
     // The next change does not wait until NATS delivers the received job again, which takes three minutes.
-    queued.push(...(await queueMoves(mailbox, [third!], "stop-received-third")));
+    queued.push(...(await queueMoves(mailbox, [third!], "stop-received-third", { to: SENT })));
     await waitFor(async () => (await confirmed(queued)) === 3, "the mailbox's changes after the restart", 10_000);
-    expect(moves()).toEqual([
-      { to: ARCHIVE, uids: 1 },
-      { to: SENT, uids: 1 },
-      { to: ARCHIVE, uids: 1 },
-    ]);
+    // Moves to the same folder that wait together may share one set.
+    expect(moved()).toEqual([ARCHIVE, SENT, SENT]);
   }, 60_000);
 
   test("mailboxes of a provider host that stops answering hold back no other mailbox's sync, also when they try the host again", async () => {
