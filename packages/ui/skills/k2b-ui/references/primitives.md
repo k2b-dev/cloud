@@ -197,6 +197,8 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 - `head` (a `Bar` or `Tabs`), `status` (what stays under the head while
   the column scrolls: a `StatusRow` of 52 px above a list, or a `Bar` of 40 px
   with the state of an open entry above a reader), `label`.
+- `above`: `Pending` or a `Notice` between the head and the search of the
+  list. See the [order above a table](list-queries.md#search-above-a-list-or-table).
 - `width={{ min, default }}`: only inside `Pane.Split`; puts a grip on its
   line. A drag or the keys (arrows 8 px, Shift 64 px, Home and End to the
   limits, Enter or a double click back to the default) move the width.
@@ -946,7 +948,8 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Pending
 
-Use `Pending` above a list in the same scrolling pane. Supply a `label`,
+Use `Pending` in `Pane above`. See the
+[order above a table](list-queries.md#search-above-a-list-or-table). Supply a `label`,
 which names the section for screen readers, and one item per kind of work.
 Each item is a tile with `label`, optional `mark`, `count`, `detail`,
 `amount`, `due`, `end` and a destination (`href` or `onOpen`). An empty array
@@ -971,12 +974,26 @@ and a named `rowAction` keep the round detail target separate. In this mode
 Both forms reserve 68 px per entry, and the column head is 50 px high.
 
 Every table looks the same, with groups, with boxes, as a long list and with
-personal columns. The column head and the group heads are 36 px high, and the
-head of the current group stays under the column head. One line parts the rows
+personal columns. The column head and the group heads are 36 px high. Both stay
+in view wherever the table stands in its pane; only an element of yours with
+`overflow: hidden` around it takes them along (use `clip`). One line parts the rows
 and the columns. The whole row goes one step stronger under the pointer: white
 turns grey, a chosen row and the open row keep their tint. The first column has
 weight 500, because it names the row. An app sets none of this. Inside a `Group`
 a table has a small head and no lines.
+
+For decisions on many rows, give a column `actions` instead of `cell`:
+`{ title: "Decision", width: { min: 200, default: 260 }, actions: { name: (row) => row.number, words: (row) => state()[row.id] ?? [{ label: "Approve", icon: "check", onClick: () => approve(row.id) }] } }`.
+`words` returns one or two actions, or a state: `running`, `done` (with `undo`), `failed`
+(with `reason` and `retry`) or `blocked` (with `reason`). `symbols` takes one to three
+functions, one per place, and the table sets their width. Set the running state inside the
+click: the table does not read what `onClick` returns, so show a failure as `failed` yourself.
+The table draws the states, lets one hurried click act once, and never opens the row from
+such a cell. A switch takes `pressed`. The phone rows do
+not show the column, so offer the same in `menu`.
+
+The "…" of `menu` always shows and fills its cell. Leave `menu` out where no row ever
+has entries; the table then has no such column.
 
 When a table scrolls within a column, give its own viewport a unique history key, for example
 `scrollKey="orders-rows"` on `Table`. Keep the surrounding `Pane` and the phone stack
@@ -1046,8 +1063,8 @@ to supply the target and current direction together. For manual sorting,
 `Table sort` takes the active column and direction for `aria-sort`. Use
 `columns[].sort.pending` for the requested direction during a
 [server sort](list-queries.md). Column titles stay in view when the pane
-scrolls. The `sticky` option pins the first column horizontally. A preceding
-`Pending` scrolls out of view above the pinned titles and group.
+scrolls. The `sticky` option pins the first column horizontally. What scrolls
+away above them is in the [order above a table](list-queries.md#search-above-a-list-or-table).
 
 Give supplementary columns a minimum pane width with `from: 900` (CSS pixels).
 Keep the opening column and the column that takes the rest visible. A hidden
@@ -1128,9 +1145,10 @@ one-line mark/avatar; each row is exactly its slot, every line cut to one with "
 (accessors; a row stays by its `rowKey` with its focus and an open menu, recommended for focus, menus and live data) or
 `children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
-changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
-A windowed `Table` (`virtual` or `paging`) that fills its pane alone scrolls itself, so its column head stays; the
-pane's head, status and foot, its phone form and a floating bar may stand beside it. Beside other content, such as an
+changed label, count or action. `head` is the line with the column names that a screen ported from a mockup draws above its own rows: it stays in
+view, group heads and revealed rows stand below it, and its height is measured (hidden on the phone counts as 0). Never
+make that line sticky yourself; for columns of data use `Table`. Every entry, a group head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
+A windowed `Table` (`virtual` or `paging`) that fills its pane alone scrolls itself. Beside other content, such as an
 admin page's sections or a notice over the list, it flows with the pane as they do, and the pane's column scrolls it.
 Use `lines` for standard rows, a numeric `rowHeight` for a fixed custom
 slot including the divider and `rowHeight="auto"` for expandable rows
@@ -1233,8 +1251,7 @@ search/filtering. Export/print from the dataset, not the DOM. Measured budgets a
 `columns: Column<T>[] | TableLayout<T>`, `rows: T[]`, `label`, `color` (as on `List`: the
 open row in the tint of the app it belongs to, a chosen row blue; rows part
 with the quiet line, the column head with the clear one). A column: `title`, `cell(row)`
-returning one value or `{ lines: [line, quietLine] }` (52 px data rows, also
-with `select`; text top-aligned, the checkbox centred), `align: "end"` for
+returning one value or `{ lines: [text, quietText] }` (two texts, see below), `align: "end"` for
 numbers and amounts (their figures tabular; every other column keeps proportional figures), `width={{ min, default }}` (exactly that wide, cut text
 never widens it; the line after its heading moves it, by a drag or the keys; `{ fixed }`: one width, no line to drag), `wrap` (a text column
 breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone with its width; the other columns keep theirs), `sort` (its head is pressed to sort:
@@ -1254,6 +1271,20 @@ that does not open the row (a log message after its time, an error after a
 status). The last column never gets narrower than 52 px, so its button can be
 pressed. When the declared widths exceed the pane, a table scrolls sideways; a
 personal layout first shrinks automatic widths to their minimum.
+
+Two texts of a cell stand beside each other, the quiet one 8 px after the
+first on its baseline, when the table is at least 80 px wider than its
+columns: declared widths, 160 px for a column without one, 44 px each for
+the checkboxes and the "…" menu; hidden columns and dragged widths do not
+count. All rows are then 40 px high, 44 with a `mark`. In a narrower table the
+quiet text stands under the first in rows of 52 px, text top-aligned, the
+checkbox centred. The quiet text is cut first, and the pointer shows both in
+full. With `align: "end"` it stands before the number. Its column gets up to
+160 px of the free room, unless its width is `{ fixed }`; the column with the
+free width gets the rest, so declare its `width` or `wrap` when it holds
+buttons. With a `wrap` column, `tree`, `select={{ mode: "row" }}` or no
+declared width the texts stay under each other. Put at most two facts into a
+cell; a third gets a column of its own.
 
 People move the line between two headings. 13 px around it react, and it turns
 blue under the pointer, with the focus and down the whole table during a drag.
@@ -2566,8 +2597,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
 ### FilterBar
 
 Use `query` from `defineListQuery` in `@k2b/ui/v2/list-query`, `state` and
-`onChange`. See [list queries](list-queries.md) for search, counts, statement
-placement, ordering, history and view choices. `fields` and
+`onChange`. See [list queries](list-queries.md) for the order above a table,
+search, counts, statement placement, ordering, history and view choices. `fields` and
 `statements="below"` are mutually exclusive. `statements="only"` shows what
 is set, Reset and `results` for a page that offers its filters elsewhere:
 its parts stand in the page's own wrapping flex row. Keep that row while

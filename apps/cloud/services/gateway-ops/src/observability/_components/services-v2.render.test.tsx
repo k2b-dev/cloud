@@ -99,6 +99,12 @@ describe("the service pages of Observability on the server", () => {
     expect(workflows).toContain("Läufe im Zeitverlauf");
   });
 
+  test("the last run of a workflow has a column of its own beside its state", () => {
+    const { text } = render(() => createComponent(WorkflowsScreenFixture, {}));
+    expect(text).toContain("Zuletzt Letzter Lauf");
+    expect(text).toContain("mail · mail.invoice.created · r4 Braucht Aufmerksamkeit vor 12 Minuten 214");
+  });
+
   test("charts arrive as drawings in the first HTML", () => {
     for (const name of ["valkey", "postgres", "telemetry", "browser"] as const) {
       expect({ name, drawn: render(screens[name]).html.includes("data-chart-kind") }).toEqual({ name, drawn: true });

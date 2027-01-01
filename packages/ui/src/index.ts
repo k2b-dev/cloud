@@ -4,6 +4,7 @@ export * from "./content";
 export * from "./feedback";
 export { installInputModeController } from "./input-mode";
 export * from "./inputs";
+export { afterPress } from "./internal/after-press";
 export { suppressTextSelection } from "./internal/text-selection";
 export * from "./intl";
 export * from "./layout";

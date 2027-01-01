@@ -26,6 +26,12 @@ export function prepaint(
   deed: typeof measureRowDeed,
 ): void {
   if (!scope) return;
+  // the height of a list's search, under which its column heads stand while the search stays (filter-hold.ts)
+  for (const box of scope.querySelectorAll<HTMLElement>(".k2-filters"))
+    box.parentElement?.style.setProperty("--k2-filters-h", `${box.getBoundingClientRect().height}px`);
+  // the height of what an app draws above the rows of its list, under which the heads of groups stand (virtual-list.tsx)
+  for (const head of scope.querySelectorAll<HTMLElement>(".k2-virtual-head + .k2-virtual"))
+    head.style.setProperty("--k2-virtual-head", `${head.previousElementSibling?.getBoundingClientRect().height ?? 0}px`);
   // A row's deed goes below its text where the name would get too little room (row-deed.ts), and until the row comes
   // alive a new width places it again.
   const deeds = [

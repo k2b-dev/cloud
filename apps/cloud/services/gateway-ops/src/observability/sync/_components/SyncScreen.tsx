@@ -217,24 +217,28 @@ export default function SyncScreen(props: SyncScreenProps) {
               />
             </>
           }
+          above={
+            <>
+              <Show when={props.ignored}>
+                {(text) => (
+                  <Notice tone="warn" title={t().ignoredParts}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              <For each={props.unavailable}>
+                {(app) => (
+                  <Notice tone="bad" title={t().syncAppUnavailable({ app: app.name })}>
+                    {app.error}
+                  </Notice>
+                )}
+              </For>
+              <Notice tone="note" title={t().syncLayersTitle}>
+                {t().syncLayersNotice}
+              </Notice>
+            </>
+          }
         >
-          <Show when={props.ignored}>
-            {(text) => (
-              <Notice tone="warn" title={t().ignoredParts}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-          <For each={props.unavailable}>
-            {(app) => (
-              <Notice tone="bad" title={t().syncAppUnavailable({ app: app.name })}>
-                {app.error}
-              </Notice>
-            )}
-          </For>
-          <Notice tone="note" title={t().syncLayersTitle}>
-            {t().syncLayersNotice}
-          </Notice>
           <Section
             icon="mail-x"
             title={t().syncDeadLetters}
@@ -394,8 +398,9 @@ export default function SyncScreen(props: SyncScreenProps) {
                   },
                   {
                     title: t().actions,
-                    // the button, and beside it what became of the start: a chip and a second button
+                    // the button, and beside it what became of the start: a chip and a second button, under it without room
                     rest: true,
+                    wrap: true,
                     cell: (row) => <RunNow appId={row.appId} schedulerId={row.schedulerId} scheduleId={row.id} lastRunId={row.lastRunId} />,
                     drop: true,
                   },

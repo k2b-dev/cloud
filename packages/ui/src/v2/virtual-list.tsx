@@ -1,4 +1,17 @@
-import { type Accessor, createEffect, createMemo, createSignal, DEV, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  DEV,
+  For,
+  type JSX,
+  onCleanup,
+  onMount,
+  children as resolveChildren,
+  Show,
+  untrack,
+} from "solid-js";
 import {
   focusSoon,
   type RowsHandle,
@@ -59,6 +72,12 @@ export type VirtualListProps<T> = VirtualOptions &
     /** A mark or avatar in a one-line row needs its standard 44 px place. */
     marked?: boolean;
     label: string;
+    /**
+     * What the app draws above the rows, such as the names of its columns (a screen ported from its mockup). It stays in
+     * view while the rows scroll; the heads of groups and a row that is brought into view stand below it. Columns of data
+     * belong in a `Table`.
+     */
+    head?: JSX.Element;
     /** Rows of each group must be consecutive. The current head sticks while its rows scroll. */
     group?: (item: T) => ListGroupProps & { key: string };
     /** The app's createInfinite continuation state; items stay app-owned. */
@@ -378,7 +397,28 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     },
   };
   if (typeof props.ref === "function") props.ref(handle);
-  return (
+  // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
+  // could not claim the second one
+  const head = resolveChildren(() => props.head);
+  const [headBox, setHeadBox] = createSignal<HTMLElement>();
+  // How high the app's head is now: 0 where its own styles hide it. In the server's page the script before the first
+  // paint says it (fold-prepaint.ts). Measured in the delivery that changes it and watched from the next frame, as
+  // table-room.ts does; it moves what sticks and nothing else, so no size follows from it.
+  createEffect(() => {
+    const box = headBox();
+    const list = root;
+    if (!box || !list) return;
+    const measure = () => list.style.setProperty("--k2-virtual-head", `${box.getBoundingClientRect().height}px`);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const sizes = new ResizeObserver(measure);
+    const frame = requestAnimationFrame(() => sizes.observe(box));
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      sizes.disconnect();
+    });
+  });
+  const list = (
     <div
       ref={root}
       class="k2-list k2-virtual"
@@ -500,5 +540,15 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
         </div>
       </Show>
     </div>
+  );
+  return (
+    <>
+      <Show when={head()}>
+        <div ref={setHeadBox} class="k2-virtual-head">
+          {head()}
+        </div>
+      </Show>
+      {list}
+    </>
   );
 };

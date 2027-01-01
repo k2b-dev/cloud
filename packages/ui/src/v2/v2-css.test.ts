@@ -162,6 +162,35 @@ test("a :has() on an ancestor never targets every row lead, avatar or icon", () 
   expect(problems).toEqual([]);
 });
 
+// A row that is counted among the others (`:nth-last-child()`) makes Chromium work out the styles of all of them again
+// whenever one comes or goes, and in a window rows do so at every scroll step (#7645). The browser asks from left to right,
+// so what leaves the rows of a window out must stand before the count. `:last-child` and `:first-child` cost nothing here.
+test("no rule counts the rows of a window, so a scroll step styles only the rows that come", () => {
+  const counted: string[] = [];
+  const problems: string[] = [];
+  root.walkRules((rule) => {
+    if (!rule.selector.includes(":nth-")) return;
+    for (const selector of selectorParser().astSync(rule.selector).nodes) {
+      let compound: SelectorNode[] = [];
+      for (const node of selector.nodes) {
+        if (node.type === "combinator") compound = [];
+        else compound.push(node);
+        if (node.type !== "pseudo" || !node.value.startsWith(":nth-")) continue;
+        const before = compound.slice(0, -1).map(String);
+        if (!before.some((part) => /^\s*(tr|\.k2-virtual-item)$/.test(part))) continue;
+        counted.push(selector.toString().trim());
+        // loading rows take the place of the window's rows and do not scroll
+        const leftOut = before.some(
+          (part) => part === "[data-loading]" || (part.startsWith(":not(") && part.includes("[data-virtual-index]")),
+        );
+        if (!leftOut) problems.push(selector.toString().trim());
+      }
+    }
+  });
+  expect(counted.length).toBeGreaterThan(0);
+  expect(problems).toEqual([]);
+});
+
 /**
  * What keeps one selector out of v2's namespace: it must stand below `.k2-ui`, its classes are `k2-` classes, and a
  * tag or `*` only stands inside a primitive (`.k2-table th`, `.k2-prose :where(ul)`), never alone below the root, where
@@ -268,8 +297,12 @@ const foreignVariables = new Set([
   "--k2-slider-zero",
   "--k2-table-least", // the widths of the columns, which a table writes in its style (table-distribution.ts)
   "--k2-table-own",
+  "--k2-table-group-at", // how far down its table a group's heading and the next one stand (table-room.ts)
+  "--k2-table-group-next",
   "--k2-grip-show",
   "--k2-grip-line", // how far a dragged line reaches down the table (table-columns.tsx)
+  "--k2-filters-h", // the height of a list's search and of its scroll area, which the search stays in (filter-hold.ts)
+  "--k2-filters-view",
   "--k2-typed", // how many characters a person has typed beside the chips (select-search-field.tsx)
 ]);
 
@@ -358,8 +391,9 @@ test("every animation and transition in v2.css stops under prefers-reduced-motio
   const running: string[] = [];
   root.walkRules((rule) => {
     if (reduced(rule) || (rule.parent?.type === "atrule" && (rule.parent as postcss.AtRule).name === "keyframes")) return;
+    // a timeline with a name (`--k2-table`) is one of a scroll area too
     const onScroll = rule.nodes.some(
-      (node) => node.type === "decl" && node.prop === "animation-timeline" && /scroll\(|view\(/.test(node.value),
+      (node) => node.type === "decl" && node.prop === "animation-timeline" && /scroll\(|view\(|^--/.test(node.value),
     );
     rule.walkDecls((declaration) => {
       if (!["animation", "transition"].includes(declaration.prop) || declaration.value === "none") return;
@@ -371,6 +405,31 @@ test("every animation and transition in v2.css stops under prefers-reduced-motio
     });
   });
   expect(running).toEqual([]);
+});
+
+// Without scroll timelines such an animation runs by the clock, in no time, and leaves what it moves at its far end (#7554).
+test("what follows a named scroll timeline does so only where the browser knows them", () => {
+  const open: string[] = [];
+  root.walkDecls("animation-timeline", (declaration) => {
+    if (!declaration.value.includes("--")) return;
+    let at: postcss.Node | undefined = declaration.parent;
+    while (at && !(at.type === "atrule" && (at as postcss.AtRule).params.includes("animation-timeline"))) at = at.parent;
+    if (!at) open.push((declaration.parent as postcss.Rule).selector);
+  });
+  expect(open).toEqual([]);
+});
+
+// Headings that stick count from inside the padding of what scrolls, a scroll timeline from its edge (#7554).
+test("a column with a padding at its top tells its tables", () => {
+  const silent: string[] = [];
+  root.walkRules((rule) => {
+    if (!rule.selectors.some((selector) => /(^|[\s>])[^\s>]*\.k2-(scroll|table-scroll)[^\s>]*$/.test(selector))) return;
+    const pads = rule.nodes.some(
+      (node) => node.type === "decl" && /^padding(-top|-block|-block-start)?$/.test(node.prop) && !/^0( |$)/.test(node.value),
+    );
+    if (pads && !rule.nodes.some((node) => node.type === "decl" && node.prop === "--k2-table-pad")) silent.push(rule.selector);
+  });
+  expect(silent).toEqual([]);
 });
 
 test("every custom property v2.css reads is one it defines", () => {
