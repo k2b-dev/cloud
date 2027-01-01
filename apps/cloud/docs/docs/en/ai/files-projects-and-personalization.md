@@ -341,9 +341,9 @@ Skill. This has these effects:
   Everybody else who manages the Skill can change the level of the grant or remove it.
 
 Being an administrator of Cloud, or managing a Project that contains the Skill,
-is not enough. Cloud then refuses the grant with `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
-Such an account does not read the Skills that apps bring along until somebody
-shares them with it.
+is not enough. Under **Administration > AI Skills**, Cloud then refuses the grant with
+`403` and the code `ACCOUNT_OWNER_DOES_NOT_MANAGE`. Such an account does not read
+the Skills that apps bring along until somebody shares them with it.
 
 If the sole Skill administrator is removed outside the Skill service, a
 platform administrator can restore access under **Administration > AI Skills**. The

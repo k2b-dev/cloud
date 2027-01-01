@@ -32,7 +32,8 @@ export const appAccessMessages = i18n.define({
       savedRefreshFailed: "Saved. The list could not be refreshed. Reload before making another change.",
       lastManager: "At least one person must manage access. Add another manager first.",
       forbidden: "You are not allowed to manage this list.",
-      ownerDoesNotManage: "This service account belongs to a person who does not manage access here. Give that person Manage access first.",
+      ownerDoesNotManage:
+        "You do not manage access here through this list. Add yourself with Manage access first, then your service account.",
       accountNotAvailable:
         "This service account cannot be added here. It may be disabled, or it belongs to a person, and only that person can add it.",
       accountNeedsNoAccess: "This service account already has all rights of the person who owns it, so it gets no access of its own.",
@@ -122,7 +123,7 @@ export const appAccessMessages = i18n.define({
       lastManager: "Mindestens eine Person muss den Zugriff verwalten. Zuerst eine weitere Person hinzufügen.",
       forbidden: "Keine Berechtigung, diese Liste zu verwalten.",
       ownerDoesNotManage:
-        "Dieses Dienstkonto gehört einer Person, die hier keinen Zugriff verwaltet. Zuerst dieser Person „Zugriff verwalten“ geben.",
+        "Du verwaltest den Zugriff hier nicht über diese Liste. Füge zuerst dich mit „Zugriff verwalten“ hinzu, dann dein Dienstkonto.",
       accountNotAvailable:
         "Dieses Dienstkonto lässt sich hier nicht hinzufügen. Vielleicht ist es deaktiviert, oder es gehört einer Person. Dann kann nur sie es hinzufügen.",
       accountNeedsNoAccess:

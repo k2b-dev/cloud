@@ -1090,7 +1090,7 @@ test("a lost answer does not show a paused account as added while its entry is s
 }, 20_000);
 
 for (const [refusal, reason] of [
-  ["owner-does-not-manage", "Dieses Dienstkonto gehört einer Person, die hier keinen Zugriff verwaltet."],
+  ["owner-does-not-manage", "Du verwaltest den Zugriff hier nicht über diese Liste."],
   ["account-not-available", "Dieses Dienstkonto lässt sich hier nicht hinzufügen."],
   ["account-needs-no-access", "Dieses Dienstkonto hat schon alle Rechte der Person, der es gehört"],
 ] as const)

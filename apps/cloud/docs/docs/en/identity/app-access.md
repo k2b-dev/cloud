@@ -300,8 +300,9 @@ same rules as at an object apply:
   else gets `400` with the code `ACCOUNT_NOT_AVAILABLE`, as for an account that does not
   exist. Whoever manages the list can lower or remove the entry, and sees whose account it
   is.
-- If the list was not shared with the person, the answer is `400` with the code
-  `ACCOUNT_OWNER_DOES_NOT_MANAGE`, also for an administrator of Cloud who repairs the list.
+- An administrator of Cloud who repairs the list and does not manage it through an entry
+  gets `400` with the code `ACCOUNT_OWNER_DOES_NOT_MANAGE` for their own account. They
+  first add themselves with Manage access.
 
 An optional `canManage(authority, { db })` callback adds an application-owned
 restriction to a Manage access grant. For example, an app can limit ordinary
