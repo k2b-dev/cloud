@@ -18,7 +18,7 @@ afterAll(() => {
   setSystemTime();
   rmSync(root, { recursive: true, force: true });
 });
-const [{ default: CodeList }, { LocaleProvider }] = await Promise.all([import("./AssistantAppsV2"), import("@k2b/ui")]);
+const [{ default: CodeList }, { LocaleProvider }] = await Promise.all([import("./AssistantAppsV2.port"), import("@k2b/ui")]);
 
 type Locale = "de" | "en";
 const list = (state: import("../code-overview.fixture").AppsState, locale: Locale = "de", pauseReason?: string | null) => {

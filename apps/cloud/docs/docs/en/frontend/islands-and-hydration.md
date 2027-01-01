@@ -232,6 +232,93 @@ Keep content that the page renders on mount in static imports; a dynamic
 import there only delays it. Import types with `import type`; they never reach
 the browser.
 
+A large view that only some addresses open, such as a settings page beside the
+main view, is the exception. `onDemandView` from `@k2b/cloud/browser/on-demand`
+loads its code by itself while the server's drawing of the view stays in place:
+
+```tsx
+// settings-lazy.tsx, for the browser
+import { onDemandView } from "@k2b/cloud/browser/on-demand";
+import { takeOverDrawing } from "@k2b/cloud/browser/view-handover";
+import { Failed, Loading } from "@k2b/ui/v2";
+import { Show } from "solid-js";
+
+const settings = onDemandView(() => import("./Settings"), takeOverDrawing);
+export const preloadSettings = settings.preload;
+
+export const SettingsView = (props: { inventoryId: string }) => (
+  <settings.View
+    name="inventory-settings"
+    pending={(failed, retry) => (
+      <Show when={failed()} fallback={<Loading rows={4} />}>
+        <Failed text="The settings could not be loaded." onRetry={retry} />
+      </Show>
+    )}
+  >
+    {(loaded) => <loaded.default {...props} />}
+  </settings.View>
+);
+```
+
+```tsx
+// settings-eager.tsx, for the server
+import { ServerDrawing } from "@k2b/cloud/browser/on-demand";
+import { drawingScript } from "@k2b/cloud/browser/view-handover";
+import Settings from "./Settings";
+
+export const SettingsView = (props: { inventoryId: string }) => (
+  <ServerDrawing name="inventory-settings" script={drawingScript()}>
+    <Settings {...props} />
+  </ServerDrawing>
+);
+```
+
+Let the `imports` field of your `package.json` choose between the two files:
+
+```json
+"imports": {
+  "#settings-view": {
+    "browser": "./src/frontend/settings-lazy.tsx",
+    "default": "./src/frontend/settings-eager.tsx"
+  }
+}
+```
+
+The drawing stays usable. When the code arrives, the view takes over what the
+person typed, focused, opened, or scrolled in it. It also takes over every state
+they set: boxes, switches, radio buttons, selects, and buttons with
+`aria-pressed` or `aria-checked`. Any other button needs the code, so a press on
+it does nothing until the view stands.
+
+The view takes something over only when it is certain which element is meant.
+Otherwise it does nothing, so typed text never lands in another row. A link is
+known by its address. Any other element is known by its label, its words, its
+`title`, or its `placeholder`, together with the row it stands in. A row is an
+element with `data-virtual-key`, an `li`, a `tr`, or an element with the role
+`listitem` or `row`. The innermost row counts, by its key if it has one and
+otherwise by its words. Of several elements with the same words, the one with
+the same text around it is taken. Give each row of a list something that tells
+it apart, such as its name in the label of its button.
+
+A live update may change a time in a `time` element meanwhile. It may also change
+a count or a file size in the button itself, if it has an element of its own and
+nothing else says the same without it. Any other number in a row counts as part
+of the row's name, because it may be all that tells one invoice from the next. If
+the numbers of a row change while the row stays, set `data-virtual-key` on the
+row, with a key that never changes. The virtual lists do that by themselves. A
+button whose state changed meanwhile is left alone.
+
+`VirtualList` and `VirtualTableBody` draw only the rows in sight. What a person
+typed, set, or focused in a row that is out of sight when the code arrives is
+lost.
+
+If the code cannot load, a toast offers a reload, and the next press or change
+tries again. Call `preload` after the page works, so a later
+opening waits for nothing. What registers with its surroundings, such as a `Pane`,
+stays outside the view. That includes a `Canvas` with `height="fill"`, because
+a narrow split takes the height of a pane from the canvas right in it. The view
+stands on the page at most once, and both files use the same `name`.
+
 Never load a whole package entry such as `@k2b/ui` or `@k2b/stdlib/browser` on
 demand when other browser code imports it statically. For a static import, the
 bundler reads only the names you import from the package's re-exports. An

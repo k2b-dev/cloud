@@ -9,7 +9,7 @@ import type { CodeOverviewPage } from "../code-overview";
 // v4 `gustavList`).
 const bootstrap = createDomTestHarness();
 const fixtures = await import("../code-overview.fixture");
-const { default: CodeList } = await import("./AssistantAppsV2");
+const { default: CodeList } = await import("./AssistantAppsV2.port");
 const { LocaleProvider } = await import("@k2b/ui");
 bootstrap.cleanup();
 
