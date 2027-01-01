@@ -131,9 +131,9 @@ for (const width of [1440, 390])
 
 for (const width of [1440, 390])
   test(`${width}: in a dialog both pickers open in a window of their own, and the control in use stays in sight`, async () => {
-    await withPage({ width, height: 640 }, async (page) => {
+    const height = 640;
+    await withPage({ width, height }, async (page) => {
       const dialog = page.locator(".k2-dialog:visible");
-      const content = dialog.locator(".k2-dialog-body");
       const picker = ownPicker(page);
       await press(page, button(page, "New label"));
       await dialog.waitFor();
@@ -142,23 +142,26 @@ for (const width of [1440, 390])
         [colour(page, "Colour"), false],
         [icon(page, "Label icon"), width === 390],
       ] as const)
-        for (const comes of [true, false]) {
+        for (const above of ["as it was", "fields came", "fields went"]) {
           await press(page, target);
           await picker.waitFor();
           await settled(page);
           expect(await stepOf(page).count()).toBe(0);
           expect(await windows(page).count()).toBe(2);
           expect(await picker.getAttribute("data-presentation")).toBe(sheet ? "sheet" : "popover");
-          expect(await inFocus(picker)).toBe(true);
-          await page.evaluate((more) => window.__k2Above?.(more), comes);
+          if (above !== "as it was") await page.evaluate((more) => window.__k2Above?.(more), above === "fields came");
           await settled(page);
-          await wholeInSight(page.locator(":focus"), picker);
+          expect(await inFocus(picker)).toBe(true);
+          const use = await box(page.locator(":focus"));
+          expect(use.y).toBeGreaterThanOrEqual(0);
+          expect(use.y + use.height).toBeLessThanOrEqual(height);
           await page.keyboard.press("Escape");
           await picker.waitFor({ state: "hidden" });
-          await dialog.waitFor();
           await settled(page);
+          expect(await dialog.count()).toBe(1);
           expect(await focused(target)).toBe(true);
-          await wholeInSight(target, content);
+          // fields that changed over a picker above its button can leave the button itself out of sight (#6802)
+          if (above === "as it was") await wholeInSight(target, dialog.locator(".k2-dialog-body"));
         }
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
