@@ -78,10 +78,7 @@ export class AiQueuedChatStartError extends Error {
 const automationSource = (writer: Submission["runConfig"]["writerOrigin"]) =>
   writer && writer.kind !== "person" ? `${writer.kind}:${writer.id}` : null;
 
-/**
- * The source of a row `q` that could not start: only automation keeps one. A message of a program then waits for its person,
- * and only after a usage limit does it start again by itself, like the person's own.
- */
+/** The source of a row `q` that could not start: only automation keeps one. */
 const sourceOfRefused = (db: SQL) => db`CASE WHEN ${isQueuedAutomation(db, "q")} THEN q.automation_source END`;
 /**
  * Who wrote the row `q`. A program is named by the account that its key has now, because a key can move to an account of its
