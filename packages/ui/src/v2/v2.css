@@ -8827,8 +8827,8 @@
   min-width: min-content;
 }
 /* A button with words is drawn from the end, its words first: without room for both, the symbol wraps below the
-   button's one line, which cuts it off, and the words stay. A button with a chevron after its words keeps its order. */
-.k2-ui .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], [data-forward]) {
+   button's one line, which cuts it off, and the words stay. */
+.k2-ui .k2-calendar-actions > .k2-btn:not([data-icon-only]) {
   flex: 0 1 auto;
   flex-flow: row-reverse wrap;
   align-content: flex-start;
@@ -8836,8 +8836,13 @@
   overflow: hidden;
   line-height: calc(var(--k2-h-control) - 2px);
 }
-.k2-ui .k2-calendar-actions > .k2-btn:not([data-menu], [data-forward]) > .k2-btn-label {
+.k2-ui .k2-calendar-actions > .k2-btn > .k2-btn-label {
   order: -1;
+}
+/* the chevron of a menu or of a button that leads further stays after the words */
+.k2-ui .k2-calendar-actions > .k2-btn > .ti-chevron-down,
+.k2-ui .k2-calendar-actions > .k2-btn > .ti-chevron-right {
+  order: -2;
 }
 .k2-ui .k2-calendar-grid {
   display: grid;

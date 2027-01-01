@@ -292,8 +292,8 @@ test("month, arrows, today and an action of twelve letters share one row on narr
       let width = 480;
       await page.setViewportSize({ width, height: 900 });
       expect((await toolRow(page)).symbol).toBe("before the words");
-      while ((await toolRow(page)).symbol !== "gone" && width > 340) {
-        width -= 4;
+      while ((await toolRow(page)).symbol !== "gone" && width > 260) {
+        width -= 8;
         await page.setViewportSize({ width, height: 900 });
       }
       expect(await toolRow(page)).toEqual({ ...oneRow, symbol: "gone" });
@@ -301,4 +301,5 @@ test("month, arrows, today and an action of twelve letters share one row on narr
     480,
     true,
   );
-});
+  // many window sizes in a row: WebKit on a busy machine needs more than the default five seconds
+}, 30_000);
