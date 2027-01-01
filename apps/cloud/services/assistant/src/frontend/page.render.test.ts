@@ -140,7 +140,8 @@ beforeEach(() => {
   spies.push(spyOn(ai, "getLiveDictationStatus").mockResolvedValue({ available: false, reason: "not_configured" }));
   spies.push(spyOn(server, "loadPendingApprovals").mockResolvedValue({ items: [], nextCursor: null, count: 0, elsewhere: 0 }));
   spies.push(
-    spyOn(ai.aiUserPrefs, "get").mockResolvedValue({
+    spyOn(aiServer, "readPrefsOnOpen").mockResolvedValue({
+      agent: { id: "aGent1", name: "Merle" },
       userId: user.id,
       memoryEnabled: true,
       memoryLearningEnabled: false,
@@ -445,6 +446,7 @@ test("Gustav's settings at ?prefs=<tab> render as the page's own view, so a relo
   spies.push(spyOn(ai.aiConversations, "getConversationByShortId").mockResolvedValue(null));
   mockCodeQueries([]);
   const prefs = {
+    agent: { id: "aGent1", name: "Merle" },
     userId: user.id,
     memoryEnabled: true,
     suggestNextMessage: false,
@@ -453,7 +455,7 @@ test("Gustav's settings at ?prefs=<tab> render as the page's own view, so a relo
     about: { name: "", role: "", answerStyle: null },
     updatedAt: "2026-11-14T08:00:00.000Z",
   };
-  spies.push(spyOn(ai.aiUserPrefs, "get").mockResolvedValue(prefs));
+  spies.push(spyOn(aiServer, "readPrefsOnOpen").mockResolvedValue(prefs));
   const html = await (await request("https://cloud.example.test/app/assistant?prefs=chat")).text();
   // The server reads the settings, so the first picture shows the tab's fields, without a loader; no chat opens behind it.
   expect(html).not.toMatch(/data-k2-part="Pane"[^>]*aria-label="Personalize"[\s\S]*?data-k2-part="Loading"/);
@@ -478,7 +480,8 @@ test("a Skill's editor at ?prefs=skills&skill=… shows its instructions in the 
   spies.push(spyOn(ai.aiConversations, "getConversationByShortId").mockResolvedValue(null));
   mockCodeQueries([]);
   spies.push(
-    spyOn(ai.aiUserPrefs, "get").mockResolvedValue({
+    spyOn(aiServer, "readPrefsOnOpen").mockResolvedValue({
+      agent: { id: "aGent1", name: "Merle" },
       userId: user.id,
       memoryEnabled: true,
       suggestNextMessage: false,
@@ -531,7 +534,8 @@ test('Personalization\'s "About you" comes filled from the server: name, role an
   spies.push(spyOn(ai.aiConversations, "getConversationByShortId").mockResolvedValue(null));
   mockCodeQueries([]);
   spies.push(
-    spyOn(ai.aiUserPrefs, "get").mockResolvedValue({
+    spyOn(aiServer, "readPrefsOnOpen").mockResolvedValue({
+      agent: { id: "aGent1", name: "Merle" },
       userId: user.id,
       memoryEnabled: true,
       suggestNextMessage: false,

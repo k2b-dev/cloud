@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CloudResourceRefSchema } from "../contracts/capabilities";
+import { chatMemoryOwner } from "./agents/chat-memory-owner";
 import { type AiMemory, aiMemories } from "./memories";
-import { aiPrefsUserId } from "./prefs";
 import { AI_SHORT_ID_PATTERN } from "./short-id";
 import { defineAiTool } from "./tools";
 
@@ -61,12 +61,21 @@ export const createCloudAiMemoryTool = (evidence = "") =>
     approval: "never",
     promptHint: "list, search, add, correct, pin, or forget lasting personal facts and preferences.",
   }).server(async (input, ctx) => {
-    const userId = aiPrefsUserId(ctx.actor);
-    if (!userId) return { ok: false, message: "Memory is not available for this actor." };
+    // The chat says whose memories these are, not the account that acts in it.
+    const chat = ctx.conversationId ? await chatMemoryOwner(ctx.conversationId) : null;
+    if (!chat) return { ok: false, message: "This chat has no personal memories." };
+    const { agentId, userId } = chat;
+    if (!agentId) {
+      if (input.action === "list" || input.action === "search") return { ok: true, message: "No memories found.", memories: [] };
+      // Core gives somebody their agent with their message. This process cannot do it.
+      if (input.action === "add") return { ok: false, message: "Nothing can be remembered yet. Ask the user to try again later." };
+      return { ok: false, message: "Memory not found." };
+    }
+    const owner = { agentId, userId };
 
     if (input.action === "list" || input.action === "search") {
       if (input.action === "search" && !input.query?.trim()) return { ok: false, message: "A search query is required." };
-      const memories = await aiMemories.list({ userId, query: input.action === "search" ? input.query : undefined, limit: 20 });
+      const memories = await aiMemories.list({ ...owner, query: input.action === "search" ? input.query : undefined, limit: 20 });
       return {
         ok: true,
         message: memories.length === 0 ? "No memories found." : `Found ${memories.length} memor${memories.length === 1 ? "y" : "ies"}.`,
@@ -80,7 +89,7 @@ export const createCloudAiMemoryTool = (evidence = "") =>
         return { ok: false, message: "A memory can only be added from text the user wrote in this turn." };
       }
       const memory = await aiMemories.create({
-        userId,
+        ...owner,
         kind: input.kind,
         content: input.content,
         priority: input.priority,
@@ -97,7 +106,7 @@ export const createCloudAiMemoryTool = (evidence = "") =>
       if (input.content?.trim() && !memoryMutationSupportedByEvidence(evidence, input.content)) {
         return { ok: false, message: "Memory content can only be updated from text the user wrote in this turn." };
       }
-      const memory = await aiMemories.updateByShortId(userId, input.id, {
+      const memory = await aiMemories.updateByShortId(owner, input.id, {
         kind: input.kind,
         content: input.content,
         priority: input.priority,
@@ -108,10 +117,10 @@ export const createCloudAiMemoryTool = (evidence = "") =>
       return { ok: true, message: `Updated memory: ${memory.content}`, memories: [view(memory)] };
     }
 
-    const memory = await aiMemories.getByShortId(userId, input.id);
+    const memory = await aiMemories.getByShortId(owner, input.id);
     if (memory && !memoryMutationSupportedByEvidence(evidence, input.id) && !memoryMutationSupportedByEvidence(evidence, memory.content)) {
       return { ok: false, message: "A memory can only be forgotten when the user identifies it in this turn." };
     }
-    if (!memory || !(await aiMemories.deleteByShortId(userId, input.id))) return { ok: false, message: "Memory not found." };
+    if (!memory || !(await aiMemories.deleteByShortId(owner, input.id))) return { ok: false, message: "Memory not found." };
     return { ok: true, message: `Forgot memory: ${memory.content}` };
   });

@@ -17,9 +17,13 @@ import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-
 import { prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test-fixture";
 import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents-migrate";
 import { addChat } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
+import { chatMemoryOwner, giveAgentForMemory } from "../../../packages/cloud/src/ai/agents/chat-memory-owner";
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { beginAiCall, finishAiCall } from "../../../packages/cloud/src/ai/inference-calls";
+import { aiMemories } from "../../../packages/cloud/src/ai/memories";
+import { createCloudAiMemoryTool } from "../../../packages/cloud/src/ai/memory-tool";
+import { recordAiMemoryWorkflowEvidence } from "../../../packages/cloud/src/ai/memory-workflow-evidence";
 import { migrateMessageDraftFiles } from "../../../packages/cloud/src/ai/message-draft-files-migrate";
 import { migrateMessageDrafts } from "../../../packages/cloud/src/ai/message-drafts-migrate";
 import { aiSettingsFixture } from "../../../packages/cloud/src/ai/model-fixture";
@@ -47,11 +51,13 @@ const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-up
 const AGENT_TABLES = ["ai.agent_access", "ai.agent_changeover", "ai.agent_jobs", "ai.agent_places", "ai.agent_rules"];
 /** The text in the input of a chat, and the keys of what was sent. A page asks Core for the text. */
 const MESSAGE_TABLES = ["ai.message_drafts", "ai.message_sends"];
+/** What learning cost each person in a month. Learning runs in Core. */
+const LEARNING_TABLE = "ai.memory_learning_bookings";
 /**
  * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
  * toReleaseSchema() fails as long as a new table counts as one of the release.
  */
-const ONLY_CORE = [...AGENT_TABLES.filter((name) => name !== "ai.agent_access"), ...MESSAGE_TABLES];
+const ONLY_CORE = [...AGENT_TABLES.filter((name) => name !== "ai.agent_access"), ...MESSAGE_TABLES, LEARNING_TABLE];
 /** Functions that run with the rights of Core and that every role may call, with the reason. Every other one is for Core alone. */
 const OPEN_TO_EVERY_ROLE = {
   "ai.entry_manages_agent(uuid)": "The condition of a trigger runs with the rights of whoever writes",
@@ -558,6 +564,8 @@ databaseSuite()("an application with a database role of its own", () => {
 
     const identity = { actor: { kind: "user", user: reader }, accessSubject: { type: "user", userId: reader.id } } as const;
 
+    const memoryTool = createCloudAiMemoryTool("Example answer");
+    if (memoryTool.location !== "server") throw new Error("The memory tool runs on the server");
     const page = prepareAssistantPage();
     const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
     const core = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({}, { status: 503 })) as unknown as typeof fetch);
@@ -566,6 +574,10 @@ databaseSuite()("an application with a database role of its own", () => {
       const body = await response.text();
       return { status: response.status, chat: body.includes("Example question") };
     };
+    // Core accepted the message and gave the person their agent.
+    await giveAgentForMemory(source);
+    const remember = async (input: Parameters<typeof memoryTool.run>[0]) =>
+      (await memoryTool.run(input, { conversationId: source } as never)).memories?.map((memory) => memory.content);
     const work: Record<string, [run: () => Promise<unknown>, answer: unknown]> = {
       // The first chat gets a line about the message that was never answered.
       "archives a chat": [
@@ -588,6 +600,31 @@ databaseSuite()("an application with a database role of its own", () => {
         { call: reader.id, run: reader.id },
       ],
       "asks a model in a chat": [() => askModel({ conversationId: source }), { call: reader.id, run: reader.id }],
+      "remembers something": [() => remember({ action: "add", kind: "fact", content: "Example answer" }), ["Example answer"]],
+      "corrects it": [
+        async () => {
+          const [memory] = await aiMemories.listFromConversation(source);
+          return remember({ action: "update", id: memory!.shortId, priority: "pinned" });
+        },
+        ["Example answer"],
+      ],
+      "finds what it remembers": [() => remember({ action: "search", query: "answer" }), ["Example answer"]],
+      "puts it into a turn": [
+        async () => {
+          const owner = (await chatMemoryOwner(source))!;
+          return (await aiMemories.selectHot({ ...owner, agentId: owner.agentId! }, "")).memories.length;
+        },
+        1,
+      ],
+      "shows what a chat has learned": [async () => (await aiMemories.listFromConversation(source)).length, 1],
+      "notes which mailbox a chat used": [
+        async () => {
+          const use = { conversationId: source, turnId: asked!.id, capabilityId: "mail.conversation.search" };
+          await recordAiMemoryWorkflowEvidence({ ...use, resources: [{ ref: { type: "mail.mailbox", id: "Box1" } }] });
+          return (await sql`SELECT 1 FROM ai.memory_workflow_evidence WHERE user_id = ${reader.id}::uuid AND agent_id IS NOT NULL`).length;
+        },
+        1,
+      ],
     };
     try {
       for (const grant of assistantGrants) await sql.unsafe(grant).simple();

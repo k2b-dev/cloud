@@ -15,6 +15,7 @@ const peopleWithOldData = (tx: SQL) => tx<{ id: string }[]>`
   UNION SELECT created_by FROM ai.wakeups
   UNION SELECT user_id FROM ai.memories
   UNION SELECT user_id FROM ai.memory_learning_runs
+  UNION SELECT user_id FROM ai.memory_workflow_evidence
   UNION SELECT owner_user_id FROM code.codes WHERE owner_kind = 'person'
   ORDER BY id`;
 

@@ -14,6 +14,7 @@ import * as registry from "../_internal/registry";
 import { capabilityCallDigest, capabilityValueDigest } from "../capabilities/calls";
 import { NormalizedCapabilityCallSchema } from "../contracts/capabilities";
 import { approvalReviewDigest, approvals } from "../services/approvals";
+import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
 import { projectMigratedCapabilityCalls } from "./capability-targets-history";
 import { migrateAiCapabilityTargets } from "./capability-targets-migrate";
 import { buildBlocksFromMessages } from "./protocol";
@@ -75,7 +76,9 @@ databaseSuite()("capability target upgrade with existing Assistant data", () => 
       await db`INSERT INTO ai.files(conversation_id,path,bytes,media_type,size,origin)
         VALUES(${chatId}::uuid,'fictional.txt',decode('68656c6c6f','hex'),'text/plain',5,'user')`;
       await db`INSERT INTO ai.projects(short_id,name) VALUES(${testShortId()},'Fictional project')`;
-      await db`INSERT INTO ai.memories(short_id,user_id,kind,content) VALUES(${testShortId()},${userId}::uuid,'fact','Fictional memory')`;
+      const { agentId } = await memoryOwnerForStoring({ agentId: null, userId }, db);
+      await db`INSERT INTO ai.memories(short_id,agent_id,user_id,kind,content)
+        VALUES(${testShortId()},${agentId}::uuid,${userId}::uuid,'fact','Fictional memory')`;
       await db`INSERT INTO ai.skills(short_id,name,description,instructions)
         VALUES(${testShortId()},'fictional-upgrade','Fictional Skill','Keep the fictional fixture.')`;
       await db`INSERT INTO ai.tool_approval_preferences(actor_user_id,tool_name,approval_scope)

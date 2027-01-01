@@ -49,6 +49,7 @@ test("the activity lists each run and opens its details; a failed read says so a
   const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(async () => {
     if (fail) throw new Error("offline");
     return {
+      agent: { id: "aGent1", name: "Merle" },
       runs: [
         run,
         { ...run, id: "run2", conversationTitle: "Wochenplan", status: "running" as const, addedCount: 0, changes: [] },
@@ -66,7 +67,7 @@ test("the activity lists each run and opens its details; a failed read says so a
     await dom.settlePopupTimers();
     dom.cleanup();
   });
-  const closed = openLearningActivityV2("en");
+  const closed = openLearningActivityV2("en", "Merle");
   const text = () => dom.document.body.textContent ?? "";
   await waitFor(() => dom.document.querySelector('[data-k2-part="Failed"]') !== null);
   expect(text()).toContain("Could not load learning activity.");
@@ -74,6 +75,9 @@ test("the activity lists each run and opens its details; a failed read says so a
   [...dom.document.querySelectorAll<HTMLButtonElement>('[data-k2-part="Failed"] button')].at(-1)!.click();
   await waitFor(() => text().includes("Angebot Küche"));
   expect(text()).toContain("1 added");
+  // The history belongs to one agent, which has a name.
+  expect(text()).toContain("See when Merle learned from completed private-chat turns");
+  expect(text()).not.toContain("Gustav");
   expect(text()).not.toContain("Previous");
   expect(text()).not.toContain("Next");
   // Each run says its state in words, not only by a dot's colour; a running run is not shown as finished.
@@ -121,17 +125,18 @@ test("Next and Previous page by cursor: the next page starts after the last run 
     Array.from({ length: count }, (_, index) => ({ ...run, id: `run${from + index}`, conversationTitle: `Lauf ${from + index}` }));
   let failNext = true;
   const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(async (input = {}) => {
-    if (input.before !== "run20") return { runs: runs(1, 20), page: 1, perPage: 20, total: 40, nextCursor: "run20" };
+    if (input.before !== "run20")
+      return { agent: { id: "aGent1", name: "Merle" }, runs: runs(1, 20), page: 1, perPage: 20, total: 40, nextCursor: "run20" };
     if (failNext) throw new Error("offline");
     // A run arrived meanwhile. The count says 41 now, but the pages that follow stay two.
-    return { runs: runs(21, 20), perPage: 20, total: 41, nextCursor: null };
+    return { agent: { id: "aGent1", name: "Merle" }, runs: runs(21, 20), perPage: 20, total: 41, nextCursor: null };
   });
   cleanups.push(async () => {
     list.mockRestore();
     await dom.settlePopupTimers();
     dom.cleanup();
   });
-  const closed = openLearningActivityV2("en");
+  const closed = openLearningActivityV2("en", "Merle");
   const text = () => dom.document.body.textContent ?? "";
   const button = (label: string) =>
     [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent?.trim() === label)!;
@@ -171,7 +176,7 @@ test("closing the learning history cancels a page that is still loading", async 
     await dom.settlePopupTimers();
     dom.cleanup();
   });
-  const closed = openLearningActivityV2("en");
+  const closed = openLearningActivityV2("en", "Merle");
   await waitFor(() => list.mock.calls.length > 0);
   const signal = list.mock.calls[0]?.[0]?.signal;
   expect(signal?.aborted).toBe(false);

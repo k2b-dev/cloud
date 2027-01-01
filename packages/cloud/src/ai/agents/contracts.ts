@@ -44,6 +44,9 @@ export type Agent = {
   updatedAt: Date;
 };
 
+/** An agent in an answer that only names it. The id is the public one. */
+export type AgentLabel = { id: string; name: string };
+
 /** A setting that somebody has made. An action or query without a row has none. */
 export type AgentRule = {
   agentId: string;
