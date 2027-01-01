@@ -770,6 +770,7 @@
     "@k2b/ui src/v2/chip-amount.browser.test.ts": 2,
     "@k2b/ui src/v2/chip-status-icon.browser.test.ts": 2.2,
     "@k2b/ui src/v2/choice-lines.browser.test.ts": 76.7,
+    "@k2b/ui src/v2/choice-locked.browser.test.ts": 75,
     "@k2b/ui src/v2/choice-pictures.browser.test.ts": 10.4,
     "@k2b/ui src/v2/code-field.browser.test.ts": 24.4,
     "@k2b/ui src/v2/code.browser.test.ts": 20.4,
