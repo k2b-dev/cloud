@@ -5635,7 +5635,6 @@
 }
 /* Fixed row geometry is shared by the table and list virtualizer; spacers never inherit a table cell's padding. */
 .k2-ui .k2-virtual {
-  overflow-anchor: none;
   --k2-virtual-row: var(--k2-h-row);
 }
 .k2-ui .k2-virtual[data-lines="2"] {
@@ -6577,7 +6576,7 @@
 /* The windowed rows keep their own place as rows come and go (behavior/virtual.ts), whatever scrolls them. Only the
    rows are left out, never the box around them: the browser holds on to that box, so the rows also stay when something
    above the list grows, shrinks or appears. */
-.k2-ui :is(.k2-table-scroll[data-virtual] > .k2-table, .k2-table-phone[data-virtual] > .k2-list > *, [data-k2-part="VirtualTableBody"]) {
+.k2-ui :is(.k2-virtual > *, .k2-table-scroll[data-virtual] > .k2-table, .k2-table-phone[data-virtual] > .k2-list > *, [data-k2-part="VirtualTableBody"]) {
   overflow-anchor: none;
 }
 .k2-ui .k2-table[data-grid] th {

@@ -17,8 +17,8 @@ declare global {
       append: (count: number) => void;
       /** Puts more rows before the first one, as an older page does. */
       prepend: (count: number) => void;
-      /** Puts a box of this height above the list, as a notice or a line of filters. */
-      above: (height: number) => void;
+      /** Puts a box of this height above the list, as a notice or a line of filters; it is `more` higher in a narrow page. */
+      above: (height: number, more?: number) => void;
     };
   }
 }
@@ -38,9 +38,9 @@ const entry = (index: number): Entry => ({
 const range = (from: number, count: number) => Array.from({ length: count }, (_, index) => entry(from + index));
 
 const [rows, setRows] = createSignal<readonly Entry[]>(range(1000, 150));
-const [above, setAbove] = createSignal(0);
+const [above, setAbove] = createSignal<{ height: number; more: number }>();
 window.__width = {
-  above: setAbove,
+  above: (height, more = 0) => setAbove({ height, more }),
   drop: (count) => setRows((rows) => rows.slice(0, -count)),
   append: (count) => setRows((rows) => [...rows, ...range(Number(rows.at(-1)!.id.slice(1)) + 1, count)]),
   prepend: (count) => setRows((rows) => [...range(Number(rows[0]!.id.slice(1)) - count, count), ...rows]),
@@ -111,7 +111,9 @@ const Body = () => (
 const content = () => (
   <>
     <Show when={above()}>
-      <div style={{ flex: "none", height: `${above()}px` }} />
+      <div data-above="" />
+      <style>{`[data-above] { flex: none; height: ${above()!.height}px; }
+        @media (max-width: ${kind?.startsWith("phone") ? 400 : 1100}px) { [data-above] { height: ${above()!.height + above()!.more}px; } }`}</style>
     </Show>
     <Show when={kind === "list-all"} fallback={kind === "body" ? <Body /> : kind?.startsWith("list") ? <AnyList /> : <AnyTable />}>
       <List label="Entries">

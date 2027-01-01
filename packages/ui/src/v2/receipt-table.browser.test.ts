@@ -631,3 +631,42 @@ test(
     ),
   90000,
 );
+
+test(
+  "a window that gets narrow and wide again leaves the receipts where they stood, also with tiles above them that wrap",
+  () =>
+    example(
+      "",
+      1440,
+      async (page) => {
+        await loadAll(page);
+        const out: string[] = [];
+        for (const tiles of [false, true]) {
+          if (tiles)
+            await viewport(page, 1440).evaluate((view) => {
+              const style = document.createElement("style");
+              style.textContent = ".tiles { flex: none; height: 88px; } @media (max-width: 1100px) { .tiles { height: 164px; } }";
+              const box = document.createElement("div");
+              box.className = "tiles";
+              document.head.append(style);
+              view.querySelector(".k2-table-scroll")!.before(box);
+            });
+          for (const place of [...[0, 10, 20, 40, 60, 200, 600].map((end) => ({ end })), { start: 2000 }, { start: 0 }]) {
+            await goTo(page, place);
+            const before = await seen(page);
+            for (const width of [1000, 1440]) {
+              await page.setViewportSize({ width, height: 700 });
+              await settled(page);
+            }
+            const after = await seen(page);
+            const by = Object.keys(before.rows).map((id) => (after.rows[id] ?? Number.NaN) - before.rows[id]!);
+            if (!by.some((by) => Math.abs(by) <= 2) || by.some((by) => Math.abs(by) > 2))
+              out.push(`${tiles} ${JSON.stringify(place)}: by ${by[0]}, offset ${before.at} -> ${after.at}`);
+          }
+        }
+        expect(out).toEqual([]);
+      },
+      "at once",
+    ),
+  90000,
+);

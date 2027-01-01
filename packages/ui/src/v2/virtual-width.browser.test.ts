@@ -105,24 +105,28 @@ const kinds: Kind[] = [
 for (const scene of kinds) {
   const name = `${scene.kind}${scene.page ? " in a page that scrolls" : ""}`;
   test(
-    `${name}: narrower and wider again, its rows stand where they stood`,
+    `${name}: narrower and wider again, its rows stand where they stood, also when words above it wrap`,
     () =>
       open(scene, async (page) => {
         const moved: string[] = [];
-        for (const place of [{ end: 0 }, { end: 20 }, { end: 200 }, { start: 2000 }]) {
-          const before = await look(page, place);
-          await resize(page, scene.narrow);
-          const between = await look(page);
-          await resize(page, scene.wide);
-          const after = await look(page);
-          const by = shift(before, after);
-          const note = `${JSON.stringify(place)}: by ${by}, ${[before, between, after].map(brief).join(" -> ")}`;
-          // two changes of the width, and the browser rounds the offset to a whole pixel in each
-          if (by === undefined || Math.abs(by) > 2) moved.push(note);
+        // nothing above the list, then a box that is 0, 20 or 60 px higher in the narrow page
+        for (const more of [undefined, 0, 20, 60]) {
+          if (more !== undefined) await page.evaluate((more) => window.__width.above(44, more), more);
+          for (const place of [...[0, 10, 20, 40, 60, 200].map((end) => ({ end })), { start: 2000 }, { start: 0 }]) {
+            const before = await look(page, place);
+            await resize(page, scene.narrow);
+            const between = await look(page);
+            await resize(page, scene.wide);
+            const after = await look(page);
+            const by = shift(before, after);
+            const note = `${more} ${JSON.stringify(place)}: by ${by}, ${[before, between, after].map(brief).join(" -> ")}`;
+            // two changes of the width, and the browser rounds the offset to a whole pixel in each
+            if (by === undefined || Math.abs(by) > 2) moved.push(note);
+          }
         }
         expect(moved).toEqual([]);
       }),
-    30_000,
+    90_000,
   );
 
   test(
@@ -163,9 +167,9 @@ for (const scene of kinds) {
   );
 }
 
-// The browser holds the box around the rows, so they stay when something above the list changes (#6808). `VirtualList`
-// leaves its whole box out of that, and its rows move. WebKit holds no box, so there every list moves.
-for (const scene of kinds.filter(({ kind }) => !kind.startsWith("list"))) {
+// The browser holds the box around the rows, so they stay when something above the list changes (#6808). WebKit holds no
+// box, so there every list moves.
+for (const scene of kinds) {
   const name = `${scene.kind}${scene.page ? " in a page that scrolls" : ""}`;
   test.skipIf(browserName === "webkit")(
     `${name}: what stands above it grows by 100 px and shrinks by 150 px, and its rows stay`,

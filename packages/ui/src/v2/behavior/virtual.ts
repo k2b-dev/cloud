@@ -17,7 +17,7 @@ import { isServer } from "solid-js/web";
 import { announce } from "../announce";
 import { heights } from "../tokens";
 import { layerOrigin } from "./layer-origin";
-import { searchUsedAbove } from "./search-use";
+import { listMoved, searchUsedAbove } from "./search-use";
 
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore"> & {
@@ -779,6 +779,32 @@ export const useVirtualRows = (options: {
         return offset + moved;
       }
     });
+  const startIn = (view: HTMLElement) =>
+    (options.root()?.getBoundingClientRect().top ?? 0) +
+    view.scrollTop -
+    (view === document.documentElement ? 0 : view.getBoundingClientRect().top);
+  /**
+   * Reads where the list starts in its scroller. Something above it can have grown or shrunk since the rows were held, as
+   * words that wrap in a narrower page, and the rows in view stay then. The browser moves the offset for that (v2.css),
+   * but only once the frame is drawn, and not past the end of the page. Where the offset still is the one the rows were
+   * held at, or the end has cut it off, the list moves it itself; where it is another, the browser did or a person.
+   */
+  const locate = () => {
+    if (!scroller || !inSight()) return;
+    const start = startIn(scroller);
+    const moved = start - origin;
+    if (Math.abs(moved) < 0.01) return;
+    const at = before ?? retainedOffset ?? scroller.scrollTop;
+    const own = heldAt !== undefined && !untrack(restore) && (cutOff() || Math.abs(at - heldAt) < 1);
+    origin = start;
+    if (!own) return;
+    heldAt! += moved;
+    // an update of the rows that still runs goes on from there
+    if (before !== undefined) before += moved;
+    if (retainedOffset !== undefined) retainedOffset += moved;
+    scroller.scrollTop = heldAt!;
+    listMoved(options.root()!);
+  };
   const readPosition = () => {
     // out of sight the scroller shows other content: its offset is not the list's place
     const root = options.root();
@@ -865,6 +891,7 @@ export const useVirtualRows = (options: {
       let disconnect: (() => void) | undefined;
       let target: HTMLElement | Window | undefined;
       const onScroll = () => {
+        locate();
         if (target === window) scroller?.dispatchEvent(new Event("scroll"));
         schedule();
       };
@@ -900,6 +927,8 @@ export const useVirtualRows = (options: {
         const y = event.clientY - box.top - scroller.clientTop;
         if (x < 0 || y < 0 || x >= scroller.clientWidth || y >= scroller.clientHeight) abandon(event);
       };
+      /** How far into the list each scroller stood that the list had before. */
+      const left = new WeakMap<HTMLElement, number>();
       const connect = (next: HTMLElement) => {
         if (next === scroller) return;
         disconnect?.();
@@ -908,8 +937,15 @@ export const useVirtualRows = (options: {
         target?.removeEventListener("wheel", abandon);
         target?.removeEventListener("touchmove", abandon);
         target?.removeEventListener("pointerdown", grabbed);
+        if (scroller && heldAt !== undefined) left.set(scroller, heldAt - origin);
         scroller = next;
+        // the offset of another scroller says nothing about this one, and nor does the start in it
         heldAt = undefined;
+        origin = startIn(next);
+        // A narrow page scrolls as a whole, and the wide one its column again: the browser brings back the column's old
+        // offset, moved by what changed above the list in between.
+        const was = left.get(next);
+        if (was !== undefined && next.scrollTop > 0 && !restore()) next.scrollTop = origin + was;
         target = next === document.documentElement ? window : next;
         disconnect = core?.connect(next);
         target.addEventListener("scroll", onScroll, { passive: true });
@@ -928,11 +964,8 @@ export const useVirtualRows = (options: {
           heldAt = undefined;
         }
         if (!shown || !scroller) return;
+        locate();
         options.measure?.();
-        origin =
-          root.getBoundingClientRect().top +
-          scroller.scrollTop -
-          (scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top);
         engine()?.refresh();
         measured = true;
         read();
@@ -944,7 +977,11 @@ export const useVirtualRows = (options: {
       const place = renamed ? undefined : mounted() ? placeOf(shownKey) : firstPlace();
       if (place) setRestore(place);
       if (!restore() && !renamed) setRestore(initialPlace());
-      const stop = core?.subscribe(sync);
+      // rows drawn by a new window are held at once: by the start from before they would be held at a wrong place
+      const stop = core?.subscribe(() => {
+        locate();
+        sync();
+      });
       measure();
       setMounted(true);
       window.addEventListener("pagehide", save);
@@ -993,13 +1030,17 @@ export const useVirtualRows = (options: {
         const row = element?.closest<HTMLElement>("[data-virtual-index]");
         return row && root.contains(row) ? row : undefined;
       };
+      /** Holds the focused row, unless the start of the list just moved: who moves the offset for that compares it first. */
+      const refocused = () => {
+        if (scroller && Math.abs(startIn(scroller) - origin) < 0.01) hold();
+      };
       const focusIn = (event: FocusEvent) => {
         const row = owner(event.target);
         // the focus landed outside the rows: a pin kept for a closing popup goes now
         if (!row) return setFocus(undefined);
         const index = Number(row.dataset.virtualIndex);
         setFocus({ index, key: options.key?.(index) });
-        hold();
+        refocused();
       };
       const focusOut = (event: FocusEvent) => {
         if (recycling || owner(event.relatedTarget)) return;
@@ -1010,7 +1051,7 @@ export const useVirtualRows = (options: {
         queueMicrotask(() => {
           if (owner(document.activeElement)) return;
           setFocus(undefined);
-          hold();
+          refocused();
         });
       };
       // on the document: the focus in a row's popup at the page's end is outside the list
@@ -1085,6 +1126,7 @@ export const useVirtualRows = (options: {
         setSnapshot(core.items());
         return;
       }
+      if (held.length) locate();
       const offset = keep();
       before = undefined;
       // none of the held rows is left, so there is no place to come back to either
