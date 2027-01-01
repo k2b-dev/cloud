@@ -27383,10 +27383,43 @@
 .k2-ui .k2-row[data-select][data-select-row] > :not(.k2-row-lead) :is(a, button, label, summary, .k2-mark):not([popover], [popover] *, dialog, dialog *, .k2-row-end > .k2-btn[data-icon-only], .k2-row[data-action] > .k2-row-end > .k2-btn:first-child)::after {
   content: "";
   position: absolute;
-  top: max(var(--k2-press-above, -40px), min(0px, 100% - 40px) - max(var(--k2-press-below, -40px), min(0px, 100% - 40px) / 2));
-  bottom: max(var(--k2-press-below, -40px), min(0px, 100% - 40px) - max(var(--k2-press-above, -40px), min(0px, 100% - 40px) / 2));
+  --k2-press-top: calc(var(--k2-press-above, -40px) + var(--k2-link-above, 0px));
+  --k2-press-bottom: calc(var(--k2-press-below, -40px) + var(--k2-link-below, 0px));
+  top: max(var(--k2-press-top), min(0px, 100% - 40px) - max(var(--k2-press-bottom), min(0px, 100% - 40px) / 2));
+  bottom: max(var(--k2-press-bottom), min(0px, 100% - 40px) - max(var(--k2-press-top), min(0px, 100% - 40px) / 2));
   inset-inline-start: max(var(--k2-press-before, -12px), min(0px, 100% - 40px) - max(var(--k2-press-after, -40px), min(0px, 100% - 40px) / 2));
   inset-inline-end: max(var(--k2-press-after, -40px), min(0px, 100% - 40px) - max(var(--k2-press-before, -12px), min(0px, 100% - 40px) / 2));
+}
+/* That area reaches from where a link starts to where it ends, so it misses most of a link that wraps. Padding follows
+   every line of it: with the 15 px of its smallest words it makes 40 px, within the limits above and below. The margin
+   gives the room back in whole pixels, so no word moves. The padding would lie over a control that comes earlier in the same line, so a
+   link after one takes no room above itself (below: also where that control may stand in a part of the line). The ring
+   of a focused link stands at its words. */
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) a:not(.k2-btn, .k2-chip, :focus-visible, [popover] *, dialog *) {
+  --k2-link-up: min(var(--k2-link-over, 40px), -1 * var(--k2-press-above, -40px));
+  --k2-link-above: min(var(--k2-link-up), max(13px, 25px + var(--k2-press-below, -40px)));
+  --k2-link-below: min(-1 * var(--k2-press-below, -40px), max(12px, 25px - var(--k2-link-up)));
+  padding-block: var(--k2-link-above) var(--k2-link-below);
+  margin-block: calc(-1 * var(--k2-link-above)) calc(-1 * var(--k2-link-below));
+}
+.k2-ui .k2-row[data-select-row] .k2-row-title:has(> * a, > * button, > * label, > * .k2-mark),
+.k2-ui .k2-row[data-select-row] .k2-row-l2:has(> * a, > * button, > * label, > * .k2-mark),
+.k2-ui .k2-row[data-select-row] .k2-row-l3:has(> * a, > * button, > * label, > * .k2-mark) {
+  --k2-link-part: 0px;
+}
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) a:where(:not(:first-child)),
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) :where(:not(:first-child)) a {
+  --k2-link-over: var(--k2-link-part, 40px);
+}
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) a ~ a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) a ~ * a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) button ~ a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) button ~ * a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) label ~ a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) label ~ * a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) .k2-mark ~ a,
+.k2-ui .k2-row[data-select-row] > :not(.k2-row-lead) .k2-mark ~ * a {
+  --k2-link-over: 0px;
 }
 .k2-ui .k2-row[data-select-row] > .k2-row-l1,
 .k2-ui .k2-row[data-select-row] > .k2-row-time {

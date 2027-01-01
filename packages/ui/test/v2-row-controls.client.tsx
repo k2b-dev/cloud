@@ -5,7 +5,8 @@ import { Button, Check, Chip, Inline, List, Menu, Pane, Row, type RowProps, Sect
 
 // Rows that a press anywhere chooses (`select.mode: "row"`) and that hold controls of their own
 // (src/v2/row-controls.browser.test.ts): a button, a menu, a box or a link in each line, among the marks and at the end.
-// `?beside` draws rows with controls close to each other and short links alone instead (`besides`, `alones`).
+// `?beside` draws rows with controls close to each other and short links alone instead (`besides`, `alones`), `?wraps`
+// rows with links that take more than one line (`wraps`).
 // `?long` draws the table in a window of its visible rows, `?groups` in groups, `?touch` in a workspace for fingers.
 
 declare global {
@@ -229,6 +230,49 @@ const alones: Record<string, () => Pick<RowProps, "lines" | "meta" | "end">> = {
   }),
   end: () => ({ lines: ["Kommode", "Eiche"], end: to("Ina") }),
 };
+const hall = () => to("Werkstatt für Möbel und Leuchten in der alten Halle am Hafen");
+const north = () => to("Galerie Spree und Werkstatt Nord in der Halle am Hafen");
+/** A link that takes more than one line. Under "free" nothing stands near it; the others have a second control. */
+const wraps: Record<string, () => Pick<RowProps, "lines" | "time" | "marks" | "end" | "wrapMiddle">> = {
+  "free, title": () => ({ lines: [hall(), "Eiche"], time: "1.240 €" }),
+  "free, title alone": () => ({ lines: [hall()] }),
+  "free, title behind words": () => ({ lines: [<>Lieferung für die {north()}</>, "Eiche"] }),
+  "free, line 2": () => ({ lines: ["Kommode", to("Rechnung und Lieferschein an die Galerie Spree und die Werkstatt Nord")] }),
+  "free, line 2 behind words": () => ({ lines: ["Kommode", <>Rechnung und Lieferschein an {north()}</>] }),
+  "free, in a part of line 2": () => ({
+    lines: [
+      "Kommode",
+      <>
+        Rechnung und Lieferschein an <b>{north()}</b>
+      </>,
+    ],
+  }),
+  "free, line 2 of 3": () => ({ lines: ["Kommode", <>Rechnung und Lieferschein an {north()}</>, "Lager"], wrapMiddle: true }),
+  "two in a line": () => ({
+    lines: [
+      "Kommode",
+      <>
+        Von {to("Werkstatt für Möbel und Leuchten")} an {north()}
+      </>,
+    ],
+  }),
+  "two in parts of a line": () => ({
+    lines: [
+      <>
+        <b>{to("Werkstatt für Möbel und Leuchten")}</b> an <span>{north()}</span>
+      </>,
+      "Eiche",
+    ],
+  }),
+  "both lines": () => ({ lines: [hall(), <>Rechnung und Lieferschein an {north()}</>], time: to("9 €") }),
+  "three lines": () => ({ lines: [to("Kommode"), <>Rechnung und Lieferschein an {north()}</>, to("Lager")], wrapMiddle: true }),
+  "beside buttons": () => ({
+    lines: [hall(), north()],
+    time: "9 €",
+    marks: symbol("lock", "Sperre"),
+    end: symbol("mail", "Schreiben"),
+  }),
+};
 const Cases = (props: { title: string; cut?: boolean; rows: Record<string, () => Omit<RowProps, "select">> }) => (
   <Section title={props.title}>
     <For each={Object.entries(props.rows)}>
@@ -241,6 +285,30 @@ const Cases = (props: { title: string; cut?: boolean; rows: Record<string, () =>
       )}
     </For>
   </Section>
+);
+const Wraps = () => (
+  <LocaleProvider locale="de">
+    <Workspace touch={query.has("touch") ? { back: { label: "Zurück", onClick: () => {} } } : undefined}>
+      <Pane label="Aufträge">
+        <Cases title="wraps" rows={wraps} />
+        <Section title="Tabelle">
+          <div data-case="wraps/free, table">
+            <Table
+              label="Tabelle"
+              rows={["first", "second"]}
+              rowKey={(row) => row}
+              select={{ mode: "row", selected: [], onChange: () => {}, all: "Alle", row: (row) => row }}
+              columns={[{ title: "Auftrag", cell: (row) => row, rest: true }]}
+              phone={(row) => ({
+                lines: row === "first" ? [hall(), "Eiche"] : ["Kommode", <>Rechnung und Lieferschein an {north()}</>],
+                time: "1.240 €",
+              })}
+            />
+          </div>
+        </Section>
+      </Pane>
+    </Workspace>
+  </LocaleProvider>
 );
 const Beside = () => (
   <LocaleProvider locale="de">
@@ -324,5 +392,5 @@ const Fixture = () => {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("row controls: #root is missing");
-render(() => (query.has("beside") ? <Beside /> : <Fixture />), root);
+render(() => (query.has("beside") ? <Beside /> : query.has("wraps") ? <Wraps /> : <Fixture />), root);
 window.__k2Mounted = true;

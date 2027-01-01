@@ -327,6 +327,107 @@ for (const query of ["?beside", "?beside&touch"])
     });
   }, 40_000);
 
+/**
+ * Each line of the links of `?wraps`, at every eighth pixel of its words: whether the words are the link's own, and how
+ * high the link's area is there without a gap.
+ */
+const wrapped = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("[data-case]")].flatMap((each) =>
+      [...each.querySelectorAll<HTMLElement>(".k2-row a")]
+        .filter((link) => link.getClientRects().length > 0)
+        .map((link) => {
+          const words = document.createRange();
+          words.selectNodeContents(link);
+          const lines = [...words.getClientRects()].filter((line) => line.width > 4);
+          const own = (x: number, y: number) => link.contains(document.elementFromPoint(x, y));
+          const heights: number[] = [];
+          let covered = 0;
+          for (const line of lines)
+            for (let x = line.left + 2; x < line.right - 1; x += 8) {
+              // (the boxes of two lines lie 1 px over each other)
+              for (let y = Math.ceil(line.top) + 1.5; y < line.bottom - 1; y += 1) if (!own(x, y)) covered += 1;
+              const middle = line.top + line.height / 2;
+              let [up, down] = [0, 0];
+              while (up < 90 && own(x, middle - up - 0.5)) up += 1;
+              while (down < 90 && own(x, middle + down + 0.5)) down += 1;
+              heights.push(up + down);
+            }
+          return { name: `${each.dataset.case}/${link.textContent}`, lines: lines.length, covered, least: Math.min(...heights) };
+        }),
+    ),
+  );
+
+for (const query of ["?wraps", "?wraps&touch"])
+  test(`a link that wraps has 40 px along each of its lines, and its words stay its own beside other controls (${query})`, async () => {
+    await withPage({ query, height: 2400 }, async (page) => {
+      const all = await wrapped(page);
+      expect(all.length).toBe(21);
+      // the links under "free" all take more than one line, or this measures nothing
+      expect(all.filter(({ name, lines }) => name.startsWith("wraps/free") && lines < 2)).toEqual([]);
+      expect(all.filter(({ covered }) => covered > 0)).toEqual([]);
+      expect(all.filter(({ name, least }) => name.startsWith("wraps/free") && least < 40)).toEqual([]);
+    });
+  }, 40_000);
+
+test("a tap just above and below the words of a link that wraps opens it, and the title above it chooses the row", async () => {
+  await withPage({ query: "?wraps", height: 2400 }, async (page) => {
+    for (const name of ["free, title", "free, line 2", "free, line 2 behind words"]) {
+      const row = page.locator(`[data-case="wraps/${name}"] .k2-row`);
+      const lines = await row.getByRole("link").evaluate((link) => {
+        const words = document.createRange();
+        words.selectNodeContents(link);
+        return [...words.getClientRects()]
+          .filter((line) => line.width > 4)
+          .map(({ right, top, bottom }) => ({ x: right - 6, top, bottom }));
+      });
+      const places = lines.flatMap(({ x, top, bottom }) => [
+        [x, top - 4],
+        [x, bottom + 2],
+        [x, bottom + 6],
+      ]);
+      const pressed = () => page.evaluate(() => window.__k2RowPressed.length);
+      const before = await pressed();
+      for (const [x, y] of places) await press(page, true, x!, y!);
+      expect([name, (await pressed()) - before]).toEqual([name, places.length]);
+    }
+    const before = await page.locator('[data-case="wraps/free, line 2 behind words"] .k2-row-title').boundingBox();
+    const hit = await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x!, y!)?.matches(".k2-row-lead .k2-mark-input"),
+      [before!.x + 8, before!.y + 4],
+    );
+    expect(hit).toBe(true);
+  });
+}, 20_000);
+
+test("a focused link that wraps keeps its words in place, and its ring stands at them", async () => {
+  await withPage({ query: "?wraps", touch: false, height: 2400 }, async (page) => {
+    const found = await page.evaluate(() => {
+      const out: { name: string; moved: number; ring: number }[] = [];
+      for (const link of document.querySelectorAll<HTMLElement>("[data-case] .k2-row a")) {
+        // (in a cut line the link is a box as high as the line)
+        if (link.getClientRects().length === 0 || getComputedStyle(link).display !== "inline") continue;
+        const words = document.createRange();
+        words.selectNodeContents(link);
+        const place = () => words.getBoundingClientRect();
+        const before = place();
+        link.focus({ focusVisible: true } as FocusOptions);
+        const now = place();
+        const ring = link.getBoundingClientRect();
+        out.push({
+          name: link.textContent!,
+          moved: Math.abs(now.top - before.top) + Math.abs(now.left - before.left) + Math.abs(now.height - before.height),
+          ring: ring.height - now.height,
+        });
+        link.blur();
+      }
+      return out;
+    });
+    expect(found.length).toBe(19);
+    expect(found.filter(({ moved, ring }) => moved > 0 || ring > 2)).toEqual([]);
+  });
+}, 20_000);
+
 test("the words of a cut line and its focused link keep their places", async () => {
   await withPage({ query: "?beside", touch: false, height: 4000 }, async (page) => {
     const row = page.locator('[data-case="alone, cut/line 2 of 2"] .k2-row');
