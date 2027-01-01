@@ -577,6 +577,16 @@ loaded by later files, even with `--isolate`. Compilers for a fixture bundle
 belong in that build's `Bun.build({ plugins: [...] })`; plugins in a script
 executed in a separate process stay in that process.
 
+The same check reports a test file that loads JSX without the compiler, also
+through another file, and shows the chain of imports. Such a test stops with
+`Export named 'jsxDEV' not found` when it runs first in its process. Bun
+compiles all static imports before it runs any of them, so register first and
+load the module with `await import`, or let the `bunfig.toml` of the folder
+preload the registration. A test that needs only a calculation imports it from
+a file without JSX. The check follows `import()` inside a function only from
+tests and their helpers: when a test takes the product to a page that it loads
+on demand, register the compiler yourself.
+
 ## Run integration tests
 
 See [Run integration tests](/en/docs/contributing/testing-integration#run-integration-tests).

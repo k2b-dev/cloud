@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { checkSource, rule } from "./test-solid-plugins";
@@ -98,4 +98,119 @@ test("a file that registers the SSR compiler writes no JSX of its own", () => {
   expect(checkSource("packages/ui/src/content/b.render.test.tsx", `${register}void (() => createComponent(Calendar, {}));\n`)).toEqual([]);
   // JSX is fine where nothing registers in the file: a module it imports after the registration
   expect(checkSource("packages/ui/src/content/c.test-fixture.tsx", "export const C = () => <div />;\n")).toEqual([]);
+});
+
+// #7508: a test that loads JSX and gets no compiler is red by itself, or only behind a file that registered one
+const register = (up: string) =>
+  `import { registerSsrTestPlugin } from "${up}/packages/ui/test/ssr-test-plugin";\nregisterSsrTestPlugin({ dev: true, rootDir: import.meta.dir });\n`;
+
+/** The test files of `files` that the rule reports for loading JSX, each with the chain of its message. */
+const loadsJsx = async (files: Record<string, string>): Promise<Record<string, string>> => {
+  const root = await mkdtemp(join(tmpdir(), "cloud-test-jsx-graph-"));
+  const all = {
+    "package.json": JSON.stringify({ workspaces: { packages: ["packages/*"] } }),
+    "packages/ui/package.json": JSON.stringify({ name: "@demo/ui", exports: { ".": "./src/index.ts", "./*": "./src/*.tsx" } }),
+    "packages/ui/test/ssr-test-plugin.ts": "export const registerSsrTestPlugin = (options) => Bun.plugin(options);",
+    "packages/ui/src/View.tsx": "export const View = () => <div />;",
+    "packages/ui/src/Types.tsx": "export type Size = number; export const size = (value: Size) => value;",
+    "packages/ui/src/index.ts": 'export * from "./View";',
+    "packages/ui/src/middle.ts": 'import { View } from "./View";\nexport const view = () => View;',
+    "packages/app/package.json": JSON.stringify({ name: "@demo/app", imports: { "#views": "../ui/src/View.tsx" } }),
+    "packages/app/tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
+    ...files,
+  };
+  for (const [path, source] of Object.entries(all)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), source);
+  }
+  const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
+  await rm(root, { recursive: true, force: true });
+  return Object.fromEntries(
+    findings
+      .filter(({ message }) => message.startsWith("Loads JSX"))
+      .map(({ file, message }) => [file!.slice(root.length + 1), message.split(": ")[1]!.split(". Call")[0]!.replaceAll(`${root}/`, "")]),
+  );
+};
+
+test("follows static imports, re-exports, import() and package names to the file with JSX", async () => {
+  expect(
+    await loadsJsx({
+      "packages/ui/src/direct.test.ts": 'import { View } from "./View";\nView();',
+      "packages/ui/src/through.test.ts": 'import { view } from "./middle";\nview();',
+      "packages/ui/src/later.test.ts": 'test("a", async () => { await import("./middle"); });',
+      "packages/ui/src/required.test.ts": 'test("a", () => require("./View"));',
+      "packages/app/src/package.test.ts": 'import { View } from "@demo/ui";\nView();',
+      "packages/app/src/subpath.test.ts": 'import { View } from "@demo/ui/View";\nView();',
+      "packages/app/src/alias.test.ts": 'import { screen } from "@/screen";\nscreen();',
+      "packages/app/src/screen.ts": 'import { View } from "#views";\nexport const screen = () => View;',
+      "packages/app/src/own.test.tsx": "export const own = <div />;",
+    }),
+  ).toEqual({
+    "packages/ui/src/direct.test.ts": "packages/ui/src/direct.test.ts -> packages/ui/src/View.tsx",
+    "packages/ui/src/through.test.ts": "packages/ui/src/through.test.ts -> packages/ui/src/middle.ts -> packages/ui/src/View.tsx",
+    "packages/ui/src/later.test.ts": "packages/ui/src/later.test.ts -> packages/ui/src/middle.ts -> packages/ui/src/View.tsx",
+    "packages/ui/src/required.test.ts": "packages/ui/src/required.test.ts -> packages/ui/src/View.tsx",
+    "packages/app/src/package.test.ts": "packages/app/src/package.test.ts -> packages/ui/src/index.ts -> packages/ui/src/View.tsx",
+    "packages/app/src/subpath.test.ts": "packages/app/src/subpath.test.ts -> packages/ui/src/View.tsx",
+    "packages/app/src/alias.test.ts": "packages/app/src/alias.test.ts -> packages/app/src/screen.ts -> packages/ui/src/View.tsx",
+    "packages/app/src/own.test.tsx": "packages/app/src/own.test.tsx",
+  });
+});
+
+test("reports nothing for what a test process does not load", async () => {
+  expect(
+    await loadsJsx({
+      "packages/ui/src/types.test.ts": `
+        import type { View } from "./View";
+        import { type View as Other } from "./View";
+        import { View as Unused } from "./View";
+        import { size, type Size } from "./Types";
+        const value: Size | Unused | Other | typeof View | undefined = undefined;
+        size(1);`,
+      "packages/ui/src/text.test.ts": `
+        import source from "./View.tsx" with { type: "text" };
+        await Bun.file(new URL("./View.tsx", import.meta.url)).text();
+        await Bun.build({ entrypoints: ["./View.tsx"] });
+        Bun.spawn(["bun", "-e", 'await import("./View")']);`,
+      // A page the product loads on demand runs only when a test takes it there.
+      "packages/ui/src/server.ts": 'export const serve = async () => (await import("./View")).View;',
+      "packages/ui/src/server.test.ts": 'import { serve } from "./server";\nserve;',
+      "packages/ui/src/page.behavior.test.tsx": "export const page = <div />;",
+      "packages/ui/src/mocked.test.ts": 'mock.module("./View", () => ({ View: 1 }));\nawait import("./middle");',
+    }),
+  ).toEqual({});
+  // A static import of the replaced module is compiled before the replacement runs.
+  expect(
+    await loadsJsx({ "packages/ui/src/mocked.test.ts": 'import { view } from "./middle";\nmock.module("./View", () => ({}));' }),
+  ).toEqual({
+    "packages/ui/src/mocked.test.ts": "packages/ui/src/mocked.test.ts -> packages/ui/src/middle.ts -> packages/ui/src/View.tsx",
+  });
+});
+
+test("counts a registration only when it runs before the JSX is loaded", async () => {
+  const up = "../../..";
+  expect(
+    await loadsJsx({
+      "packages/ui/src/after.test.ts": `${register(up)}const { View } = await import("./View");`,
+      "packages/ui/src/hoisted.test.ts": `${register(up)}import { View } from "./View";\nView();`,
+      "packages/ui/src/too-early.test.ts": `import { registerSsrTestPlugin } from "${up}/packages/ui/test/ssr-test-plugin";\nawait import("./View");\nregisterSsrTestPlugin({});`,
+      "packages/ui/src/setup.ts": register(up),
+      "packages/ui/src/imported-setup.test.ts": 'import "./setup";\nawait import("./View");',
+      "packages/ui/src/side-effect-first.test.ts": 'import "./setup";\nimport { View } from "./View";\nView();',
+      "packages/ui/src/in-order.test.ts": 'test("a", async () => { await import("./setup"); await import("./View"); });',
+      "packages/ui/src/out-of-order.test.ts": 'test("a", async () => { await import("./View"); await import("./setup"); });',
+      "packages/ui/src/server-fixture.ts": `${register(up)}export const start = () => import("./View");`,
+      "packages/ui/src/suite-fixture.ts": 'export const { start } = await import("./server-fixture");',
+      "packages/ui/src/suite.test.ts":
+        'import { start } from "./suite-fixture";\ntest("a", () => Promise.all([start(), import("./View")]));',
+      "packages/app/bunfig.toml": '[test]\npreload = ["./test/preload.ts"]',
+      "packages/app/test/preload.ts": register("../../.."),
+      "packages/app/src/preloaded.test.ts": 'import { View } from "@demo/ui";\nView();',
+    }),
+  ).toEqual({
+    "packages/ui/src/hoisted.test.ts": "packages/ui/src/hoisted.test.ts -> packages/ui/src/View.tsx",
+    "packages/ui/src/too-early.test.ts": "packages/ui/src/too-early.test.ts -> packages/ui/src/View.tsx",
+    "packages/ui/src/out-of-order.test.ts": "packages/ui/src/out-of-order.test.ts -> packages/ui/src/View.tsx",
+    "packages/ui/src/side-effect-first.test.ts": "packages/ui/src/side-effect-first.test.ts -> packages/ui/src/View.tsx",
+  });
 });

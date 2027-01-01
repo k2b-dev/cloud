@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import ts from "@typescript/typescript6";
 import { listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
+import { testGraph } from "./test-jsx-graph";
 
 const registrations = new Set([
   "packages/ui/test/ssr-test-plugin.ts",
@@ -24,7 +25,8 @@ const message =
 
 /** Strings passed to a subprocess and build-local plugins do not change this test process. */
 export const checkSource = (file: string, source: string): Finding[] => {
-  if (registrations.has(file)) return [];
+  // Every finding names a plugin or a preload, and parsing all test files took most of the rule's time.
+  if (registrations.has(file) || !/\bplugin\b|-preload|registerSsrTestPlugin\(/.test(source)) return [];
   const { sourceFile, findings } = parseSource(file, source);
   const domTest = /\.behavior\.test\.tsx?$|^packages\/ssr\/test\/browser\//.test(file);
   const report = (node: ts.Node) =>
@@ -80,13 +82,30 @@ export const checkSource = (file: string, source: string): Finding[] => {
   return findings;
 };
 
+/** A test that loads JSX and gets no compiler fails by itself, or only after a file that happened to register it (#7508). */
+const checkImports = (root: string, tests: string[]): Finding[] =>
+  testGraph(root, (file) => testFile.test(file))(tests).map(({ test, chain }) => {
+    const loads = chain.map((file) => relative(root, file)).join(" -> ");
+    return {
+      file: test,
+      message: `Loads JSX without the SSR compiler: ${loads}. Call registerSsrTestPlugin from packages/ui/test/ssr-test-plugin, then load the module with await import; a static import runs before the call. A test that needs only a calculation imports a module without JSX.`,
+    };
+  });
+
 export const rule: Rule = {
   name: "test-solid-plugins",
-  description: "tests share the island-aware SSR compiler; process-wide compile modes belong to sanctioned test helpers",
-  run: async ({ workspaceRoot }) =>
-    ["packages", "apps", "scripts", "tests"]
-      .flatMap((root) => listFiles(join(workspaceRoot, root), /\.tsx?$/))
+  description: "tests share the island-aware SSR compiler and register it before they load JSX",
+  run: async ({ workspaceRoot }) => {
+    const files = ["packages", "apps", "scripts", "tests"].flatMap((root) => listFiles(join(workspaceRoot, root), /\.tsx?$/));
+    const checked = files
       .filter((file) => testFile.test(relative(workspaceRoot, file)))
       .flatMap((file) => checkSource(relative(workspaceRoot, file), readFileSync(file, "utf8")))
-      .map((finding) => ({ ...finding, file: join(workspaceRoot, finding.file!) })),
+      .map((finding) => ({ ...finding, file: join(workspaceRoot, finding.file!) }));
+    // The runner gives behavior tests and the DOM tests of @k2b/ssr their compiler or browser setup.
+    const loaded = files.filter((file) => {
+      const path = relative(workspaceRoot, file);
+      return /\.(?:test|spec)\.tsx?$/.test(path) && !/\.behavior\.test\.tsx?$/.test(path);
+    });
+    return [...checked, ...checkImports(workspaceRoot, loaded)];
+  },
 };
