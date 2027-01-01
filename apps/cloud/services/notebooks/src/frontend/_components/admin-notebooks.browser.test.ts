@@ -302,8 +302,8 @@ test("the open notebook's menu deletes after asking, and a refused delete says s
   try {
     await page.getByRole("button", { name: "Aktionen für Altes Wiki" }).click();
     await page.getByRole("menuitem", { name: "Löschen" }).click();
-    // nothing happens before the question is answered
-    await page.getByRole("alertdialog").waitFor();
+    // nothing happens before the question is answered, and it says what ends with the notebook
+    await page.getByRole("alertdialog").getByText("Auch die Dienstkonten des Notizbuchs enden").waitFor();
     expect(deletes).toEqual([]);
     // the menu has closed: the question stands alone
     expect(await page.getByRole("menu").filter({ visible: true }).count()).toBe(0);

@@ -4,6 +4,7 @@ import { serviceAccounts } from "@k2b/cloud/services";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
 import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { notebooksService } from "./service";
 import { readableNotebookPrincipals } from "./service/access";
@@ -539,11 +540,8 @@ suite("What service accounts reach in Notebooks", () => {
 
   test("an ID in other letters deletes no notebook and ends no account", async () => {
     const book = await world.addNotebook(anna, `Letters ${word}`);
-    // A fixed ID with letters, so that the other case is another ID.
-    const shortId = `hAr${crypto
-      .randomUUID()
-      .replace(/[^a-f]/g, "x")
-      .slice(0, 3)}`;
+    // It starts with a letter, so the other case is another ID.
+    const shortId = testShortId();
     await sql`UPDATE notebooks.notebooks SET short_id = ${shortId} WHERE id = ${book.id}::uuid`;
     const account = await world.addAccount("of a notebook", { person: anna, notebook: { ...book, shortId } });
     expect((await world.share(anna, { shortId }, account.id, "read")).status).toBe(200);
@@ -600,6 +598,30 @@ suite("What service accounts reach in Notebooks", () => {
       await sql`DROP FUNCTION notebooks.test_lock_conflict()`;
     }
     for (const [, , , change] of Object.values(changes)) expect((await change()).ok).toBe(true);
+  });
+
+  test("a notebook from a template that the database ends for a lock asks to try again and leaves nothing behind", async () => {
+    const [template] = (await (await anna.api("/templates")).json()) as { id: string }[];
+    const create = () => anna.api(`/templates/${template!.id}`, "POST", { name: `From a template ${word}` });
+    const made = () => sql`SELECT 1 FROM notebooks.notebooks WHERE created_by = ${anna.id}::uuid AND name = ${`From a template ${word}`}`;
+    await sql`CREATE FUNCTION notebooks.test_template_conflict() RETURNS trigger AS $$ BEGIN
+      RAISE EXCEPTION 'deadlock detected' USING ERRCODE = '40P01'; END $$ LANGUAGE plpgsql`.simple();
+    try {
+      // Its start page is set at the end, when the notebook and its notes are there already.
+      await sql.unsafe(`CREATE TRIGGER test_template_conflict BEFORE UPDATE ON notebooks.notebooks FOR EACH ROW
+        WHEN (NEW.created_by = '${anna.id}' AND NEW.homepage_note_id IS NOT NULL) EXECUTE FUNCTION notebooks.test_template_conflict()`);
+      const refused = await create();
+      expect({ status: refused.status, body: await refused.json() }).toMatchObject({
+        status: 409,
+        body: { code: "CONFLICT", retryable: true },
+      });
+      expect(await made()).toHaveLength(0);
+    } finally {
+      await sql`DROP FUNCTION notebooks.test_template_conflict() CASCADE`;
+    }
+    const created = await create();
+    expect(created.status).toBe(201);
+    expect((await anna.api(`/${((await created.json()) as { id: string }).id}`, "DELETE")).status).toBe(200);
   });
 
   test("a change of access while the notebook is deleted never fails with an error of the database and leaves no entry", async () => {

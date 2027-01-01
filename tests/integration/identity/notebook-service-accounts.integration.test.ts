@@ -229,14 +229,17 @@ suiteFor(
       ["a revoked key", token("ended", 1), "none", 401],
       ["a blocked account", token("blocked"), "none", 401],
       ["a key beside an OAuth client", token("keyAndProgram"), "read"],
-      ["the public ID", token("publicId"), "write"],
-      ["the internal ID in capitals", token("inCapitals"), "read"],
       ["another public ID", token("otherPublicId"), "none", 401],
       ["a deleted notebook", token("deletedNotebook"), "none", 401],
     ] as const) {
       expect({ name, ...(await calls(key, handbook)) }).toEqual({ name, ...answers(level, refused) });
       expect({ name, ...(await calls(key, ledger)) }).toEqual({ name, ...answers("none", refused) });
     }
+  });
+
+  test("an internal ID in capitals and a public ID belong to the same object", async () => {
+    expect(await calls(made.inCapitals!.tokens[0]!, handbook)).toEqual(answers("read"));
+    expect(await calls(made.publicId!.tokens[0]!, handbook)).toEqual(answers("write"));
   });
 
   test("each key has an account of its own with its name, and the key used last keeps the account", async () => {
