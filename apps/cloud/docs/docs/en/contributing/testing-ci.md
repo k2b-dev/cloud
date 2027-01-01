@@ -316,6 +316,10 @@ The script is strict where the logs leave a doubt:
   fine. Its usual time is the median time from the result before it to its own
   result in the green runs of the same day; one run is enough. If no green run shows
   which test it was, there is no answer.
+- In a suite that was stopped, nothing counts the results at the end. So the script
+  gives no answer, or says not met, when it cannot assign a line of this suite: an
+  error that belongs to no red test, a result behind other text on its line, or
+  results that are not the same and in the same order as in the green runs.
 - Of a suite that was stopped, only the tests that passed there and in a green run
   count as lost time. By its weight, only the time beyond the whole weight counts.
 

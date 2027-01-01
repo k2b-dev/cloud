@@ -50,7 +50,12 @@ type Suite = {
   finished: number;
   /** A summary did not count what the log holds up to there. */
   mismatch?: string;
+  /** Errors that Bun printed before the result of a test that is not red, and results behind other text on their line. */
+  strays: Stray[];
+  hidden: string[];
 };
+/** An error that belongs to no red test. A test can print one on purpose; then a green run has it at the same place. */
+type Stray = { line: string; before: string };
 
 export type JobLog = {
   /** The commit that the job checked out, and for a pull request its head. */
@@ -80,6 +85,11 @@ const resultLine = /^\((pass|fail|skip|todo)\) (.+?)(?: \[([\d.]+)ms\])?$/s;
 const errorHead = /^(?:[\w.]*(?:Error|Exception)|error|panic)\b/;
 /** Deliberately wide: a harmless line that matches only costs a second start. */
 const suspicious = /\berror\b|\w+Error\b|exception|panic|crash|has been closed|disconnect|\bsignal\b|abort/i;
+/** Bun prints the stack below an error, also when the name of the error says nothing. */
+const stackLine = /^\s+at .+:\d+:\d+\)?$/;
+const printedError = (line: string) => errorHead.test(line) || stackLine.test(line);
+/** A result behind text that a test or its program wrote without a line break. */
+const hiddenResult = /.\((?:pass|fail|skip|todo)\) /s;
 const crash = /^panic\b|Bun has crashed|Segmentation fault|core dumped|terminated by signal/i;
 
 /** What the runner does before the first suite. It prints the same kind of heading, but runs no tests. */
@@ -99,7 +109,7 @@ const miscount = (job: JobLog, suite: Suite): string | undefined => {
  *
  * - It ended by itself, before or after its time was up. Each of its test processes printed a summary, the summaries count
  *   what the log holds, and they explain the exit code.
- * - The runner stopped it and said so. Then one test process at most has no summary.
+ * - The runner stopped it and said so. Then one test process at most has no summary, and `compare` asks a green run instead.
  *
  * Every other end may hide a failure: a test that ends its process has no result, and the tests behind it never run.
  */
@@ -215,6 +225,8 @@ export const parseJobLog = (text: string): JobLog => {
           followUps: 0,
           started: 0,
           finished: 0,
+          strays: [],
+          hidden: [],
         });
       else if (suite && suite.name === end![1]) suite.seconds = Number(end![2]);
       dropEarly();
@@ -293,6 +305,7 @@ export const parseJobLog = (text: string): JobLog => {
 
     const result = resultLine.exec(line);
     if (!result) {
+      if (hiddenResult.test(line)) suite.hidden.push(line);
       const note = /^\s+\^ (.+)$/.exec(line);
       const limit = note ? /^this test timed out after (\d+)ms\.$/.exec(note[1]!) : undefined;
       if (last && note) {
@@ -300,11 +313,14 @@ export const parseJobLog = (text: string): JobLog => {
         else last.errors.push(note[1]!);
       } else if (/^killed \d+ dangling process/.test(line)) browserKilled = true;
       else if (suspicious.test(line) && !line.startsWith("$ ")) doubts.push(line);
+      else if (stackLine.test(line) && !doubts.some(printedError)) doubts.push(line);
       continue;
     }
     const status = result[1]!;
     const ms = Number(result[3] ?? 0);
     last = undefined;
+    if (status !== "fail")
+      suite.strays.push(...doubts.filter(printedError).map((error) => ({ line: error, before: `${file}\n${result[2]!}` })));
     if (status === "pass") job.results.push({ suite: suite.name, file, name: result[2]!, status, ms, at });
     if (status === "fail") {
       // Bun lists the failed tests of a suite once more at its end.
@@ -460,6 +476,50 @@ const sameFiles = (red: Suite, green: Suite): boolean =>
   red.command === green.command &&
   (red.seconds === undefined || red.files.length === green.files.length) &&
   red.files.every((file, index) => file === green.files[index]);
+
+/** The errors of a suite that stand at no such place in the other log. */
+const withoutMatch = (strays: readonly Stray[], other: readonly Stray[]): Stray[] => {
+  const left = other.map(({ line, before }) => `${before}\n${line}`);
+  return strays.filter(({ line, before }) => {
+    const match = left.indexOf(`${before}\n${line}`);
+    if (match !== -1) left.splice(match, 1);
+    return match === -1;
+  });
+};
+
+/**
+ * Whether the log of a stopped suite can be read without a doubt. Its last test process has no summary that would count
+ * the results, so a lost one shows only here: each line that can be a result must be understood, and the results must be
+ * the same as in the green runs, in the same order, up to where the suite was stopped.
+ */
+const readStopped = (suite: Suite, red: JobLog, greens: readonly { label: string; log: JobLog }[]): Point => {
+  const names = (log: JobLog) => log.results.filter((result) => result.suite === suite.name).map((result) => key(result));
+  const short = (name: string | undefined) => (name === undefined ? "nothing" : `"${name.split("\n").slice(2).join(" ")}"`);
+  const errors =
+    greens
+      .map(({ log }) => withoutMatch(suite.strays, log.suites.find(({ name }) => name === suite.name)?.strays ?? []))
+      .toSorted((a, b) => a.length - b.length)[0] ?? suite.strays;
+  const here = names(red);
+  const unknown = greens.flatMap(({ label, log }) => {
+    const there = names(log);
+    const index = here.findIndex((name, position) => name !== there[position]);
+    return index === -1
+      ? []
+      : [
+          `Result ${index + 1} of the suite is ${short(here[index])}, but ${short(there[index])} in ${label}. A result may be missing, stand there twice, or come in another order.`,
+        ];
+  });
+  if (greens.length === 0) unknown.push("No green run of the same day with the same files in this suite shows which results belong here.");
+  return {
+    verdict: errors.length + suite.hidden.length > 0 ? "not met" : unknown.length > 0 ? "no answer" : "met",
+    title: "Every line of the stopped suite that can be a result is understood",
+    details: [
+      ...errors.slice(0, 5).map(({ line }) => `An error belongs to no red test: ${line.trim().slice(0, 200)}`),
+      ...suite.hidden.slice(0, 5).map((line) => `A result stands behind other text: ${line.trim().slice(0, 200)}`),
+      ...unknown,
+    ],
+  };
+};
 
 /** Judges the red job. It never says "met" for something that the logs do not show. */
 export const compare = ({ commit, red, greens, change, weights }: Comparison): Report => {
@@ -662,6 +722,13 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
   const suite = red.suites.findLast((candidate) => candidate.name === budget.suite);
   if (!suite) return unusable(`The log does not hold the start of ${budget.suite}, which was running at the limit.`);
   if (!budget.endedItself) {
+    points.push(
+      readStopped(
+        suite,
+        red,
+        usable.filter(({ otherFiles }) => !otherFiles.includes(suite.name)),
+      ),
+    );
     const title = "The test that was stopped shows no error and had not run longer than this machine explains";
     const previous = red.results.findLast((result) => result.suite === suite.name);
     const ran = (budget.stoppedAt ?? 0) - (previous?.at ?? suite.at);

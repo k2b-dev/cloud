@@ -664,6 +664,56 @@ describe("a job that reached its limit", () => {
     expect(point(judge(text, greens), "The test that was stopped").verdict).toBe(verdict);
   });
 
+  // The last test process of a stopped suite has no summary, so nothing counts its results.
+  describe("a stopped suite with a line that can be a result", () => {
+    const understood = "Every line of the stopped suite";
+    const assertion = ["error: expect(received).toBe(expected)", "      at <anonymous> (/made-up/src/x.test.ts:5:12)"];
+    /** Puts other lines in place of the result of "case 24", or of more lines from there on. */
+    const change24 = (text: string, lines: string[], count = 1) => {
+      const all = text.split("\n");
+      const at = all.findIndex((line) => line.includes("(pass) case 24 "));
+      const stamp = all[at]!.slice(0, 29);
+      all.splice(at, count, ...lines.map((line) => `${stamp}${line}`));
+      return all.join("\n");
+    };
+    const result = (name: string, status = "pass", ms = 40_000) => `(${status}) ${name} [${ms}.00ms]`;
+    const forms: [string, string[], number, Verdict][] = [
+      ["as it was", [result("case 24")], 1, "met"],
+      ["a failure behind other text", [...assertion, `cleaned up${result("case 24", "fail")}`], 1, "not met"],
+      ["an assertion without a result", assertion, 1, "not met"],
+      ["an assertion of a test whose name for the error says nothing", ["Lost: no row", assertion[1]!, result("case 24")], 1, "not met"],
+      ["an assertion before a test that is skipped", [...assertion, "(skip) case 24b", result("case 24")], 1, "not met"],
+      ["a passed test behind other text", [`done${result("case 24")}`], 1, "not met"],
+      ["a skipped test behind other text", ["done(skip) case 24b", result("case 24")], 1, "not met"],
+      ["a result that is missing", [], 1, "no answer"],
+      ["a result that stands there twice", [result("case 24"), result("case 24")], 1, "no answer"],
+      ["two results in another order", [result("case 25"), result("case 24")], 2, "no answer"],
+    ];
+    test.each(forms)("%s", (_, lines, count, verdict) => {
+      const report = judge(change24(cutJob(30), lines, count), greens);
+      expect(point(report, understood).verdict).toBe(verdict);
+      expect(report.verdict).toBe(verdict);
+    });
+
+    test("an error that a green run prints at the same place is no failure, but a second one is", () => {
+      const printed = [assertion[0]!, result("case 24")];
+      const runs = [greens[0]!, change24(greens[1]!, [assertion[0]!, result("case 24", "pass", 10_000)])];
+      expect(judge(change24(cutJob(30), printed), runs).verdict).toBe("met");
+      expect(judge(change24(cutJob(30), [assertion[0]!, ...printed]), runs).verdict).toBe("not met");
+      const later = change24(cutJob(30), [result("case 24"), assertion[0]!, result("case 25")], 2);
+      expect(point(judge(later, runs), understood).details).toEqual([`An error belongs to no red test: ${assertion[0]}`]);
+    });
+
+    test("names the first result that differs, and each green run has to agree", () => {
+      const other = greens[1]!.replace("(pass) case 24 ", "(pass) new case ");
+      const differs = point(judge(cutJob(30), [greens[0]!, other]), understood);
+      expect(differs.verdict).toBe("no answer");
+      expect(differs.details).toEqual([
+        'Result 5 of the suite is "case 24", but "new case" in run 2. A result may be missing, stand there twice, or come in another order.',
+      ]);
+    });
+  });
+
   test("a suite that crashed after its time was up is not stopped", () => {
     const report = judge(cutJob(30, [stoppedNotice("@x/a two", 134)]), greens);
     expect(report.verdict).toBe("not met");

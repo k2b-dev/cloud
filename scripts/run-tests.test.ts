@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { filesIntegrationCommand } from "../apps/cloud/services/filesv2/scripts/test-integration";
 import { testShardCounts } from "./affected-workspaces";
-import { parseJobLog } from "./compare-slow-job";
+import { compare, type Graph, parseJobLog } from "./compare-slow-job";
 import { hasIntegrationTarget } from "./fixtures/test-infra-env";
 import {
   behaviorIgnore,
@@ -1171,6 +1171,104 @@ describe("a suite that ends by itself after its time was up (#7412)", () => {
     expect(output).toContain("made-up suite ended by itself with exit code 1 after its time was up");
     expect(others).toEqual([]);
   }, 60_000);
+});
+
+describe("a lost result in a suite that was stopped (#7412)", () => {
+  /** A job of a slow machine whose last suite is real output, and two green runs in which all tests of that suite pass. */
+  const judgeStopped = (output: string, tests: string[]) => {
+    const sha = "c".repeat(40);
+    const job = (start: string, factor: number, last: string[], ending: string[]) => {
+      let at = Date.parse(start);
+      const lines: string[] = [];
+      const print = (...texts: string[]) => {
+        for (const text of texts) lines.push(`${new Date(at).toISOString()} ${text}`);
+      };
+      print(`[command]/usr/bin/git fetch origin +${sha}:refs/remotes/origin/gh-readonly-queue/main/pr-7-${"b".repeat(40)}`);
+      print('$ bun --no-env-file scripts/run-tests.ts --shard "4/9" --workspaces all --max-minutes "20"');
+      print("shard 4/9: 2 suites, about 6.7 min by scripts/test-weights.json", "=== other ===", "bun test v1.4.4 (38afee6c8)");
+      for (let index = 0; index < 40; index += 1) {
+        at += 10_000 * factor;
+        print(`(pass) case ${index} [${10_000 * factor}.00ms]`);
+      }
+      print(
+        " 40 pass",
+        " 0 fail",
+        "Ran 40 tests across 1 file. [400.00s]",
+        `=== other: ${400 * factor}s`,
+        "=== made-up suite ===",
+        ...last,
+      );
+      print(...ending);
+      return parseJobLog(lines.join("\n"));
+    };
+    const log = output.replaceAll("::group::", "##[group]").replace(outOfTime, `##[error]${outOfTime.split("::").at(-1)}`);
+    const file = /^##\[group\].*$/m.exec(log)?.[0];
+    const passed = [
+      "bun test v1.4.4 (38afee6c8)",
+      ...(file ? [file] : []),
+      ...tests.map((name) => `(pass) ${name} [20.00ms]`),
+      ` ${tests.length} pass`,
+      " 0 fail",
+      `Ran ${tests.length} tests across 1 file. [1.00s]`,
+      "=== made-up suite: 1.0s",
+    ];
+    const greens = ["01", "02"].map((hour) => ({
+      label: `run ${hour}`,
+      log: job(`2026-12-30T${hour}:00:00Z`, 1, passed, ["shard 4/9 took 6.7 min (limit 20 min)", "All 2 test suites passed."]),
+    }));
+    const graph: Graph = new Map(["other", "made-up"].map((name) => [`packages/${name}`, { name, dependsOn: [], references: [] }]));
+    return compare({
+      commit: sha,
+      red: job("2026-12-30T03:00:00Z", 3.5, log.split("\n"), ["##[error]Process completed with exit code 1."]),
+      greens,
+      change: { files: [".changeset/quiet-cat.md"], graph },
+      weights: { browser: {}, unit: {}, integration: {} },
+    });
+  };
+
+  const fault = `test("fault", () => expect(1).toBe(2));`;
+  const rest = `test("passes", () => {}); test("slow", () => Bun.sleep(300_000), 300_000);`;
+  // The test process writes its results to the standard error, so the text has to go there to stand before one.
+  const cases: [string, string, string, string][] = [
+    ["nothing is lost", `test("fault", () => {}); ${rest}`, "(pass) fault", "met"],
+    ["a failure at the start of its line", `${fault} ${rest}`, "\n(fail) fault", "not met"],
+    [
+      "a failure behind text of its cleanup",
+      `let hooks = 0; afterEach(() => { if (hooks++ === 0) process.stderr.write("cleaned up"); }); ${fault} ${rest}`,
+      "cleaned up(fail) fault",
+      "not met",
+    ],
+    [
+      "a failure behind text of a program that the test started",
+      `let program; afterEach(() => program?.exited);
+       test("fault", () => {
+         program = Bun.spawn(["sh", "-c", "sleep 0.2; printf stopping >&2"], { stderr: "inherit" });
+         expect(1).toBe(2);
+       });
+       afterEach(() => { program = undefined; }); ${rest}`,
+      "stopping(fail) fault",
+      "not met",
+    ],
+    [
+      "a failure that is still cleaning up while another test of its group passes",
+      `import { describe } from "bun:test";
+       let hooks = 0; afterEach(async () => { if (hooks++ === 0) await Bun.sleep(300_000); }, 300_000);
+       describe.concurrent("", () => {
+         ${fault} test("passes", () => Bun.sleep(200)); test("slow", () => Bun.sleep(300_000), 300_000);
+       });`,
+      "error: expect(received).toBe(expected)",
+      "not met",
+    ],
+  ];
+  for (const [which, source, printed, verdict] of cases) {
+    test.concurrent(`${which}: ${verdict}`, async () => {
+      const { output } = await runOutOfTime(source, 2_000);
+      expect(output).toContain(printed);
+      expect(output).toContain("\n(pass) passes");
+      expect(output).toContain(stopped);
+      expect(judgeStopped(output, ["fault", "passes", "slow"]).verdict).toBe(verdict as "met");
+    }, 60_000);
+  }
 });
 
 describe("a process that a test starts after the time was up (#7412)", () => {
