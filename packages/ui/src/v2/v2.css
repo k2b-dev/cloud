@@ -12180,6 +12180,10 @@
 .k2-ui .k2-fswap-version > .k2-frow {
   padding: 0;
 }
+/* what folds in a version keeps its own edge, so its title starts where the fields do */
+.k2-ui .k2-fswap-version > .k2-disc {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
 /* a list has the edge in its rows: it runs to the column's edges here too, as it does beside the fields of a form */
 .k2-ui .k2-fswap-version > .k2-list {
   margin-inline: calc(-1 * var(--k2-edge));
@@ -13178,8 +13182,21 @@
 }
 .k2-ui .k2-image-failed {
   grid-column: 1 / -1;
+  align-self: start;
   font: var(--k2-t-meta);
   color: var(--k2-bad);
+}
+/* Under a name, with a hint: the words about a file that cannot be read take the hint's place, as an error of the field
+   does, and the hint holds its room under them. So nothing below the field moves. */
+.k2-ui :not(.k2-fbeside) > .k2-field:not([data-setting], [data-unlabelled]):has(> .k2-image > .k2-image-failed) > .k2-image {
+  grid-row: 2 / span 2;
+  grid-column: 1 / -1;
+  grid-template-rows: subgrid;
+}
+.k2-ui :not(.k2-fbeside) > .k2-field:not([data-setting], [data-unlabelled]):has(> .k2-image > .k2-image-failed) > .k2-field-message:not([data-error]) {
+  grid-row: 3;
+  grid-column: 1 / -1;
+  visibility: hidden;
 }
 /* a slider: a track of 4 px with one round thumb of 16 px in the control's height, the number at the end */
 .k2-ui .k2-slider {
