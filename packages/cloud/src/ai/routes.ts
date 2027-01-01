@@ -104,10 +104,12 @@ import { aiProjects } from "./projects";
 import type { AiResourceContext } from "./projects-authorization";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
 import { publicAiToolInput } from "./public-tool-input";
+import { AiQuotaError } from "./quotas";
 import { type AiMessageQuote, aiQuoteModelText } from "./quote-markers";
 import { AiQuoteError, type AiQuoteErrorReason, resolveAiQuotes } from "./quote-sources";
 import { AiRecentResourceSchema, listAiRecentResources } from "./recent-resources";
 import { RECENT_SENT_REF_LIMIT } from "./recent-sent-refs";
+import { aiRefusalMessages } from "./refusal-messages";
 import { type AiChatRequestContext, resolveAiChatRequestContext as resolveContext } from "./request-context";
 import { isConversationResourceCursor } from "./resource-refs";
 import {
@@ -132,6 +134,7 @@ import {
   AI_TOOL_CHECK_STALE_MS,
   AiConversationCreationError,
   AiConversationRestoreConflict,
+  AiDraftFileChanged,
   aiConversations,
   claimAiToolCheck,
   readAiToolCheck,
@@ -322,6 +325,7 @@ const MemoryIdSchema = z.string().regex(AI_SHORT_ID_PATTERN);
 const resourceContext = (c: Context<AuthContext>): AiResourceContext => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
 
 const notFound = (c: Context<AuthContext>) => respond(c, fail(err.notFound("Conversation")));
+const refusalText = (c: Context<AuthContext>) => aiRefusalMessages.resolve([getLocale(c)]).t;
 const fileNotFound = (c: Context<AuthContext>) => respond(c, fail(err.notFound("File")));
 
 const publicConversation = (conversation: AiConversation, projectId: string | null = null) => ({
@@ -1375,6 +1379,8 @@ export const aiRoutes = (() => {
           }
           return respond(c, ok(saved.draft));
         } catch (error) {
+          if (error instanceof AiDraftFileChanged)
+            return respond(c, { ok: false, error: refusalText(c).draftFileChanged(error), status: 400, code: "draft_file_changed" });
           return respond(c, fail(err.badInput(error instanceof Error ? error.message : "Invalid conversation draft.")));
         }
       })
@@ -1541,7 +1547,7 @@ export const aiRoutes = (() => {
             ctx.modelPolicy,
           );
           if ((await prepareConversationForMessageRetry(conversation.id, ctx.actor)) === "busy") {
-            return respond(c, fail(err.conflict("Stop the active response before trying a message again.")));
+            return respond(c, fail(err.conflict(aiChatMessages(getLocale(c)).retryWhileAnswering)));
           }
           const result = await submitAiChatTurn({
             assistantChat: true,
@@ -1602,8 +1608,15 @@ export const aiRoutes = (() => {
             201,
           );
         } catch (error) {
-          if (error instanceof AiMessageQueueConflict)
-            return respond(c, fail({ ...err.conflict(error.message), ...(error.code ? { code: error.code } : {}) }));
+          if (error instanceof AiMessageQueueConflict) {
+            // The chat shows this where the person pressed "Try again".
+            const text = error.code === "queue_waiting" ? refusalText(c).queueWaiting : error.message;
+            return respond(c, fail({ ...err.conflict(text), ...(error.code ? { code: error.code } : {}) }));
+          }
+          if (error instanceof AiQuotaError && error.code === "quota_exhausted") {
+            const message = aiChatMessages(getLocale(c)).turnErrorReason({ code: error.code });
+            return c.json({ ok: false, error: message, message, code: error.code }, 429);
+          }
           return toAiErrorResponse(c, error);
         }
       })

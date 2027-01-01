@@ -82,7 +82,7 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "step_limit") return "The model reached its step limit for one answer.";
         if (code === "capability_changed") return "The action now needs an explicit target. Please ask again.";
         if (code === "wait_expired") return "The approval or answer did not arrive in time.";
-        if (code === "interrupted") return "Cloud stopped while it worked on this answer, for example for an update.";
+        if (code === "interrupted") return "Cloud could not finish this answer, for example because of an update.";
         if (code === "not_allowed")
           return "This chat may no longer use its model, project, or apps. Choose another model or ask your administrator.";
         if (code === "sender_refused")
@@ -99,6 +99,7 @@ const messages = /* @__PURE__ */ i18n.define({
       outputLimitReasoning: "Reasoning used most of the available output.",
       continueAnswer: "Continue writing",
       continueAnswerFailed: "The request could not be sent. Try again.",
+      retryWhileAnswering: "Gustav is still working in this chat. Wait for the answer or stop it first.",
       byteRange: ({ start, end }: { start: string; end: string }) => `Bytes ${start}–${end}`,
       worked: "Worked",
       workedStopped: ({ duration }: { duration: string }) => (duration ? `Worked ${duration} · stopped` : "Stopped"),
@@ -561,7 +562,7 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "step_limit") return "Das Modell hat sein Schrittlimit für eine Antwort erreicht.";
         if (code === "capability_changed") return "Die Aktion braucht jetzt ein festes Ziel. Bitte neu anfragen";
         if (code === "wait_expired") return "Die Freigabe oder Antwort kam nicht rechtzeitig.";
-        if (code === "interrupted") return "Cloud wurde beendet, während es an dieser Antwort arbeitete, zum Beispiel für ein Update.";
+        if (code === "interrupted") return "Cloud konnte diese Antwort nicht fertigstellen, zum Beispiel wegen eines Updates.";
         if (code === "not_allowed")
           return "Dieser Chat darf sein Modell, sein Projekt oder seine Apps nicht mehr nutzen. Ein anderes Modell wählen oder die Administration kontaktieren.";
         if (code === "sender_refused")
@@ -578,6 +579,7 @@ const messages = /* @__PURE__ */ i18n.define({
       outputLimitReasoning: "Das Nachdenken hat den größten Teil davon verbraucht.",
       continueAnswer: "Weiterschreiben",
       continueAnswerFailed: "Die Anfrage konnte nicht gesendet werden. Bitte erneut versuchen.",
+      retryWhileAnswering: "Gustav arbeitet in diesem Chat noch. Warte die Antwort ab oder stoppe sie zuerst.",
       byteRange: ({ start, end }) => `Bytes ${start}–${end}`,
       worked: "Gearbeitet",
       workedStopped: ({ duration }) => (duration ? `${duration} gearbeitet · gestoppt` : "Gestoppt"),

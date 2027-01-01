@@ -38,11 +38,12 @@ const receiptOf = (answer: { state: "sending" | "submitted" | "failed"; error?: 
   spyOn(assistantApi, "queuedMessageSendReceipt").mockResolvedValue((answer && { id: "q1", turnId: null, ...answer }) as never);
 
 /** The queue as the chat mounts it, with a host that records what the queue asks of the chat. */
-const mount = (options: { draft?: boolean; content?: AiDraftContentPart[] } = {}) => {
+const mount = (options: { draft?: boolean; content?: AiDraftContentPart[]; locale?: "de" | "en"; draftRefused?: string | null } = {}) => {
   const dom = createDomTestHarness();
   cleanup.push(dom.cleanup);
   const calls: string[] = [];
   const fieldContents: (readonly AiDraftContentPart[])[] = [];
+  const drafts: { id: string; parts: readonly AiDraftContentPart[] | null }[] = [];
   const [entries, setEntries] = createSignal<readonly AssistantQueueEntry[]>([own, automation]);
   const [sendingId, setSendingId] = createSignal<string | null>(null);
   const [failedIds, setFailedIds] = createSignal<ReadonlySet<string>>(new Set());
@@ -55,6 +56,11 @@ const mount = (options: { draft?: boolean; content?: AiDraftContentPart[] } = {}
     },
     generation: () => 0,
     hasDraft: () => options.draft ?? false,
+    saveDraft: async (id, parts) => {
+      drafts.push({ id, parts });
+      return options.draftRefused === undefined;
+    },
+    draftRefusal: () => options.draftRefused ?? null,
     putIntoField: (id, parts) => {
       calls.push(`field:${id}:${parts.map((part) => (part.type === "text" ? part.text : "")).join("")}`);
       fieldContents.push(parts);
@@ -70,7 +76,7 @@ const mount = (options: { draft?: boolean; content?: AiDraftContentPart[] } = {}
   cleanup.push(
     render(
       () => (
-        <LocaleProvider locale="de">
+        <LocaleProvider locale={options.locale ?? "de"}>
           <AssistantQueueConnected host={host} entries={entries()} layout="line" />
         </LocaleProvider>
       ),
@@ -79,7 +85,7 @@ const mount = (options: { draft?: boolean; content?: AiDraftContentPart[] } = {}
   );
   const button = (id: string, name: string) =>
     dom.root.querySelector<HTMLButtonElement>(`[data-entry="${id}"] button[aria-label="${name}"]`)!;
-  return { host, dom, calls, fieldContents, button, sendingId, failedIds, busy, setEntries };
+  return { host, dom, calls, fieldContents, drafts, button, sendingId, failedIds, busy, setEntries };
 };
 
 test("Send now holds the ring until Cloud answers, then reads the queue again", async () => {
@@ -192,10 +198,63 @@ for (const [reason, error] of [
       await flush();
       expect(receipt).toHaveBeenCalledWith("chat01", "q1");
       expect(queue.calls).toEqual([...calls]);
+      // The draft took the message before the removal; if the message did not leave the queue, the draft gets back its own.
+      const inField = calls[0].startsWith("field:");
+      expect(queue.drafts.map(({ parts }) => parts)).toEqual(inField ? [content] : [content, null]);
       expect(queue.busy()).toBe(false);
       receipt.mockRestore();
     }
   });
+
+// Cloud drops the files of an entry with it, so the draft must hold them before the entry goes.
+for (const [locale, edit, refused, words] of [
+  [
+    "de",
+    "Bearbeiten",
+    "Die Datei „beleg.pdf“ wurde inzwischen geändert oder gelöscht.",
+    "Die Datei „beleg.pdf“ wurde inzwischen geändert oder gelöscht. Die Nachricht ist noch vorgemerkt.",
+  ],
+  [
+    "en",
+    "Edit",
+    "The file “beleg.pdf” was changed or deleted in the meantime.",
+    "The file “beleg.pdf” was changed or deleted in the meantime. The message is still queued.",
+  ],
+  ["de", "Bearbeiten", null, "Cloud konnte die Nachricht nicht herausnehmen. Sie ist noch vorgemerkt."],
+] as const)
+  for (const mine of [true, false])
+    test(`Edit leaves ${mine ? "one's own" : "a program's"} message in the queue if the draft refuses it (${locale}, ${refused ? "file" : "other"})`, async () => {
+      const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockResolvedValue(undefined);
+      cleanup.push(() => cancel.mockRestore());
+      const withFile: AiDraftContentPart[] = [
+        { type: "text", text: own.text },
+        { type: "file", path: "beleg.pdf", mediaType: "application/pdf", size: 6, version: 1 },
+      ];
+      const queue = mount({ content: withFile, locale, draftRefused: refused });
+      if (!mine) queue.setEntries([{ ...own, ...automation, id: own.id, state: "failed", error: "sender_key_ended" }]);
+      queue.button("q1", edit).click();
+      await flush();
+      expect(queue.drafts).toEqual([{ id: "chat01", parts: withFile }]);
+      expect(cancel).not.toHaveBeenCalled();
+      expect(queue.fieldContents).toEqual([]);
+      expect(queue.calls).toEqual([`fail:${words}`]);
+      expect(queue.busy()).toBe(false);
+    });
+
+test("Edit removes the entry only after the draft has it", async () => {
+  const saved = Promise.withResolvers<boolean>();
+  const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockResolvedValue(undefined);
+  cleanup.push(() => cancel.mockRestore());
+  const { host, button, calls } = mount();
+  host.saveDraft = () => saved.promise;
+  button("q1", "Bearbeiten").click();
+  await flush();
+  expect(cancel).not.toHaveBeenCalled();
+  saved.resolve(true);
+  await flush();
+  expect(cancel).toHaveBeenCalledWith("chat01", "q1");
+  expect(calls).toEqual([`field:chat01:${own.text}`, "reload"]);
+});
 
 test("Edit puts the text into the field and says so while Cloud answers nothing at all", async () => {
   const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockRejectedValue(new TypeError("Failed to fetch"));

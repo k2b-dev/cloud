@@ -336,13 +336,13 @@ type Scene = {
   codeMoreFails?: boolean;
   /** The language of the page and its browser; German by default. */
   locale?: "de" | "en";
-  /** Cloud stopped while Gustav wrote the last answer. */
+  /** Gustav's last answer was interrupted. */
   interrupted?: boolean;
   /** The queued messages in place of the scene's own. */
   queue?: readonly unknown[];
 };
 
-/** The chat's messages; with `interrupted`, Cloud stopped during the last answer and its first words are kept. */
+/** The chat's messages; with `interrupted`, the last answer was interrupted and its first words are kept. */
 const messagesOf = (scene: Scene) =>
   scene.interrupted
     ? FIXTURE_MESSAGES.map((entry, index) =>

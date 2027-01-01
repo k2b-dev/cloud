@@ -188,12 +188,14 @@ const isActiveConversationLoading = (activeConversationId: string | null, loadin
   activeConversationId !== null && loadingConversationId === activeConversationId;
 
 /**
- * Why the stream ended, in the request's locale: the server renders it into
- * `<html lang>`, which is also what `useLocale()` of `@k2b/ui` resolves in an
- * island. The controller stays headless and does not load the component library.
+ * The chat's texts in the request's locale: the server renders it into `<html lang>`, which is also what `useLocale()` of
+ * `@k2b/ui` resolves in an island. The controller stays headless and does not load the component library.
  */
+const chatTexts = () => aiChatMessages(typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
+
+/** Why the stream ended. */
 const streamErrorText = (code: AiStreamErrorCode): string => {
-  const t = aiChatMessages(typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
+  const t = chatTexts();
   if (code === "login_required") return t.streamLoginRequired;
   return code === "access_denied" ? t.streamAccessDenied : t.streamNotFound;
 };
@@ -261,6 +263,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   let conversationCreationPromise: Promise<AiConversation | null> | null = null;
   /** Why the last draft save of a conversation failed; no entry after a successful save. */
   const draftSaveFailures = new Map<string, "conflict" | "failed">();
+  /** What the server said about the file that kept the last save of a chat's draft from succeeding. */
+  const draftFileRefusals = new Map<string, string>();
 
   const isActiveConversation = (conversationId: string) => activeConversationId() === conversationId;
   const timeline = () => {
@@ -893,8 +897,12 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       cache.set(conversationId, projection);
       if (isActiveConversation(conversationId)) setState("conversation", nextConversation);
       draftSaveFailures.delete(conversationId);
+      draftFileRefusals.delete(conversationId);
       return { conversationId, content, revision: draft.revision };
     } catch (draftError) {
+      if (draftError instanceof AiRequestError && draftError.code === "draft_file_changed")
+        draftFileRefusals.set(conversationId, draftError.message);
+      else draftFileRefusals.delete(conversationId);
       // The caller chose the expected revision, so it shows a conflict itself; it is no chat error.
       const conflict = draftError instanceof AiRequestError && draftError.status === 409;
       draftSaveFailures.set(conversationId, conflict ? "conflict" : "failed");
@@ -1366,7 +1374,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     if (!conversationId) return false;
     const status = runStatus();
     if (status === "streaming" || status === "stopping") {
-      setConversationError(conversationId, "Stop the current response before trying a message again.");
+      setConversationError(conversationId, chatTexts().retryWhileAnswering);
       return false;
     }
     setRunStatusRaw("streaming");
@@ -1382,7 +1390,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
             model: input.model,
           }),
         },
-        "AI retry failed",
+        chatTexts().continueAnswerFailed,
       );
       if (invalidateInactiveCache(conversationId)) return true;
       // Truncate the client view to before the retried message, then show the new one.
@@ -1393,7 +1401,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     } catch (retryError) {
       if (invalidateInactiveCache(conversationId)) return false;
       setRunStatusRaw("failed");
-      setConversationError(conversationId, retryError instanceof Error ? retryError.message : "AI retry failed");
+      // Without an answer of the server, the browser's own words would stand there, in its language and for developers.
+      setConversationError(conversationId, retryError instanceof AiRequestError ? retryError.message : chatTexts().continueAnswerFailed);
       return false;
     }
   };
@@ -1766,6 +1775,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
      * sets it; null after a successful save.
      */
     draftSaveFailure: (conversationId: string) => draftSaveFailures.get(conversationId) ?? null,
+    draftFileRefusal: (conversationId: string) => draftFileRefusals.get(conversationId) ?? null,
     queueMessage,
     send,
     steer,

@@ -159,7 +159,7 @@ test("an automatic budget stop survives reload as a grey pause and offers only e
   expect(overtaken).not.toContain("ti-alert-triangle");
 });
 
-test("an answer that Cloud stopped offers Try again, also when nothing of it was stored yet", () => {
+test("an answer that Cloud interrupted offers Try again, also when nothing of it was stored yet", () => {
   const question: AiStoredMessage = {
     ...truncatedAnswer,
     id: "question",
@@ -180,8 +180,24 @@ test("an answer that Cloud stopped offers Try again, also when nothing of it was
   };
   for (const history of [[question, begun], [{ ...question, meta: { turnError: { code: "interrupted" as const } } }]]) {
     const html = renderHistory(history);
-    expect(html).toContain("Cloud wurde beendet");
+    expect(html).toContain("Cloud konnte diese Antwort nicht fertigstellen");
     expect(html).toContain("Noch einmal versuchen");
+    // Trying again would delete what came after the question, so only the newest answer offers it.
+    const later: AiStoredMessage = {
+      ...question,
+      id: "later",
+      seq: 3,
+      loopId: "later-turn",
+      message: { role: "user", content: ["Und jetzt?"] },
+    };
+    const answer: AiStoredMessage = { ...truncatedAnswer, id: "later-answer", seq: 4, loopId: "later-turn", stopReason: null };
+    for (const after of [[later], [later, answer]]) {
+      const older = renderHistory([...history, ...after]);
+      expect(older).toContain("Cloud konnte diese Antwort nicht fertigstellen");
+      expect(older).not.toContain("Noch einmal versuchen");
+    }
+    const running: AiActiveTurn = { turnId: "new", seq: 5, attempt: 1, status: "running", blocks: [], modelId: null };
+    expect(renderHistory(history, running)).not.toContain("Noch einmal versuchen");
   }
   // A form already ran its action, so its answer is not started again.
   const form = { ...question, meta: { form: { cardId: "card" }, turnError: { code: "interrupted" } } } as unknown as AiStoredMessage;

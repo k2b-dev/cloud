@@ -651,7 +651,14 @@ function AiTurnActionView(props: { action: Accessor<AiTurnAction | undefined>; t
  * Output-limit notices use the established multiline message surface, so their explanation stays readable on phones.
  * Continue sends a visible follow-up through the host's normal send path, only while the newest turn is idle.
  */
-function AiTurnStopNotice(props: { notice: AiStopNotice; continuable: boolean; answerAgain?: () => void | Promise<void> }) {
+function AiTurnStopNotice(props: {
+  notice: AiStopNotice;
+  continuable: boolean;
+  answerAgain?: () => void;
+  trying: boolean;
+  /** Why the message could not be answered again. */
+  refused: string | null;
+}) {
   const locale = useLocale();
   const t = () => aiChatMessages(locale());
   const actions = useAiChatActions();
@@ -714,7 +721,7 @@ function AiTurnStopNotice(props: { notice: AiStopNotice; continuable: boolean; a
           </Show>
           <Show when={props.notice.kind === "no_answer" && props.answerAgain}>
             {(again) => (
-              <Button variant="secondary" size="sm" disabled={actions.actionDisabled?.()} onClick={() => void again()()}>
+              <Button variant="secondary" size="sm" loading={props.trying} disabled={actions.actionDisabled?.()} onClick={() => again()()}>
                 <i class="ti ti-refresh" aria-hidden="true" />
                 {t().actionAnswerAgain}
               </Button>
@@ -723,24 +730,39 @@ function AiTurnStopNotice(props: { notice: AiStopNotice; continuable: boolean; a
         </>
       }
     >
-      <Show when={failed()}>
-        <p role="alert">{t().continueAnswerFailed}</p>
-      </Show>
+      <AiTurnRefusal reason={failed() ? t().continueAnswerFailed : props.refused} />
     </NoticeCard>
   );
 }
 
-function AiTurnErrorNotice(props: { error: AiTurnError; continuable: boolean; kept: boolean; tryAgain?: () => void; trying: boolean }) {
+/** Why the button above it did not work, in the notice where the person pressed it. */
+function AiTurnRefusal(props: { reason: string | null }) {
+  return <Show when={props.reason}>{(reason) => <p role="alert">{reason()}</p>}</Show>;
+}
+
+function AiTurnErrorNotice(props: {
+  error: AiTurnError;
+  continuable: boolean;
+  kept: boolean;
+  tryAgain?: () => void;
+  trying: boolean;
+  /** Why the message could not be answered again. */
+  refused: string | null;
+}) {
   const locale = useLocale();
   const t = () => aiChatMessages(locale());
   const actions = useAiChatActions();
   const [continuing, setContinuing] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
   const canContinue = () => props.continuable && aiTurnErrorCanContinue(props.error) && Boolean(actions.onContinueTurn);
   const continueTurn = async () => {
     if (continuing()) return;
     setContinuing(true);
+    setFailed(false);
     try {
       await actions.onContinueTurn?.(t().continueTurnMessage);
+    } catch {
+      setFailed(true);
     } finally {
       setContinuing(false);
     }
@@ -778,7 +800,9 @@ function AiTurnErrorNotice(props: { error: AiTurnError; continuable: boolean; ke
           </Show>
         </>
       }
-    />
+    >
+      <AiTurnRefusal reason={failed() ? t().continueAnswerFailed : props.refused} />
+    </NoticeCard>
   );
 }
 
@@ -913,16 +937,23 @@ export function AiTurnView(props: { segment: Accessor<AiTurnSegment>; disclosure
   const live = () => isLive(props.segment().phase);
   // One "Answer again" at a time: a second click while the first is on its way would ask the controller to stop it.
   const [answering, setAnswering] = createSignal(false);
+  // Why Cloud did not answer again, as the host says it; it stands at the button that the person pressed.
+  const [refused, setRefused] = createSignal<string | null>(null);
   const answerAgain = async (run: () => unknown) => {
     if (answering()) return;
     setAnswering(true);
+    setRefused(null);
     try {
       await run();
-    } catch {
-      // The chat controller shows why the message could not be answered again.
+    } catch (error) {
+      setRefused(error instanceof Error ? error.message : aiChatMessages(locale()).continueAnswerFailed);
     } finally {
       setAnswering(false);
     }
+  };
+  const tryAgain = () => {
+    const again = props.segment().answerAgain;
+    return again && (() => void answerAgain(again));
   };
   // The sources the finished answer cites, numbered as in its text. Read once the turn ends, from the same sanitized HTML
   // the answer shows, so a link the sanitizer drops never comes back as a source.
@@ -1048,6 +1079,7 @@ export function AiTurnView(props: { segment: Accessor<AiTurnSegment>; disclosure
                 </Show>
               }
             />
+            <AiTurnRefusal reason={refused()} />
           </Show>
           <Show when={notice()}>
             {(error) => (
@@ -1055,8 +1087,9 @@ export function AiTurnView(props: { segment: Accessor<AiTurnSegment>; disclosure
                 error={error()}
                 continuable={props.segment().continuable === true}
                 kept={kept()}
-                tryAgain={props.segment().answerAgain && (() => void answerAgain(props.segment().answerAgain!))}
+                tryAgain={tryAgain()}
                 trying={answering()}
+                refused={refused()}
               />
             )}
           </Show>
@@ -1068,7 +1101,9 @@ export function AiTurnView(props: { segment: Accessor<AiTurnSegment>; disclosure
                   <AiTurnStopNotice
                     notice={notice()}
                     continuable={props.segment().continuable === true}
-                    answerAgain={props.segment().answerAgain}
+                    answerAgain={tryAgain()}
+                    trying={answering()}
+                    refused={refused()}
                   />
                 }
               >

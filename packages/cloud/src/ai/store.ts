@@ -1379,6 +1379,13 @@ const toolMessageMeta = (
   return Object.keys(toolPresentations).length > 0 ? { toolPresentations } : null;
 };
 
+/** A draft names a file that the chat no longer has in this version. */
+export class AiDraftFileChanged extends Error {
+  constructor(readonly path: string) {
+    super(`Conversation file changed or no longer exists: ${path}`);
+  }
+}
+
 export const saveAiDraftInTransaction = async (
   tx: SQL,
   input: Parameters<AiConversationService["saveDraft"]>[0],
@@ -1421,7 +1428,7 @@ export const saveAiDraftInTransaction = async (
               AND version = ${part.version}
           ) AS exists
         `;
-    if (!file?.exists) throw new Error(`Conversation file changed or no longer exists: ${part.path}`);
+    if (!file?.exists) throw new AiDraftFileChanged(part.path);
   }
 
   const [saved] = await tx<{ draft_content: unknown; draft_revision: number | string; draft_updated_at: Date | string }[]>`

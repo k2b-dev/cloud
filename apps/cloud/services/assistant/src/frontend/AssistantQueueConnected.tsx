@@ -18,6 +18,10 @@ export type AssistantQueueHost = {
   reload: () => Promise<unknown>;
   hasDraft: (conversationId: string) => boolean;
   generation: (conversationId: string) => number;
+  /** Saves a message as the chat's draft while the field stays as it is, or with `null` what the field holds. False: not saved. */
+  saveDraft: (conversationId: string, content: readonly AiDraftContentPart[] | null) => Promise<boolean>;
+  /** Which file kept the draft from being saved, in the person's language. */
+  draftRefusal: (conversationId: string) => string | null;
   putIntoField: (conversationId: string, content: readonly AiDraftContentPart[], preserve: boolean) => void;
   fail: (message: string) => void;
   sendingId: Accessor<string | null>;
@@ -105,7 +109,10 @@ export default function AssistantQueueConnected(props: {
       explain(result, texts().removalUnknown);
     });
   };
-  /** "Edit" takes one's own entry out of the queue and puts it into the field. */
+  /**
+   * "Edit" moves an entry from the queue into the field: one's own, or one whose sender may not go on. Cloud drops the
+   * entry's files with it, so the draft takes the message first. If a file has changed since, the entry stays.
+   */
   const edit = async (entry: AssistantQueueEntry) => {
     const conversationId = ready();
     const content = host().content(entry.id);
@@ -118,10 +125,15 @@ export default function AssistantQueueConnected(props: {
       return;
     if (ready() !== conversationId) return;
     await change(async () => {
+      if (!(await host().saveDraft(conversationId, content))) {
+        const reason = host().draftRefusal(conversationId);
+        return host().fail(reason ? `${reason} ${texts().staysQueued}` : texts().stillQueued);
+      }
       const result = await takeOut(conversationId, entry);
       // While nobody can say what became of the entry, its text may exist only here: the field takes it, and says so.
       if (result.state === "removed" || result.state === "unknown")
         host().putIntoField(conversationId, content, generation !== host().generation(conversationId));
+      else await host().saveDraft(conversationId, null);
       await host().reload();
       explain(result, texts().restoredUnknown);
     });

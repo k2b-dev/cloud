@@ -992,6 +992,66 @@ describe("AI controller conversation transitions", () => {
   });
 });
 
+describe("what the server refused", () => {
+  const controllerFor = (answer: (path: string) => Response) => {
+    globalThis.fetch = Object.assign(
+      async (request: RequestInfo | URL, init?: RequestInit) =>
+        init?.headers && new Headers(init.headers).get("Accept") === "text/event-stream"
+          ? new Response(new ReadableStream())
+          : answer(String(request)),
+      { preconnect: originalFetch.preconnect },
+    );
+    const current = conversation("refused-chat");
+    return createRoot((dispose) => ({
+      dispose,
+      controller: createAiChatController({
+        baseUrl: "/api/ai",
+        initialConversationId: current.id,
+        initialDetail: { conversation: current, messages: [], activeTurn: null },
+      }),
+    }));
+  };
+
+  test("a draft says which file kept it from being saved, until it is saved or fails for another reason", async () => {
+    const reason = "The file “receipt.txt” was changed or deleted in the meantime.";
+    const answers = [
+      () => Response.json({ code: "draft_file_changed", message: reason }, { status: 400 }),
+      () => Response.json({ message: "Conversation not found" }, { status: 404 }),
+      () => Response.json({ code: "draft_file_changed", message: reason }, { status: 400 }),
+      () => Response.json({ content: [], revision: 1, updatedAt: null }),
+    ];
+    const { controller, dispose } = controllerFor((path) => (path.endsWith("/draft") ? answers.shift()!() : Response.json([])));
+    try {
+      const seen: (string | null)[] = [];
+      for (let save = 0; save < 4; save++) {
+        await controller.saveDraft({ conversationId: "refused-chat", draftContent: [{ type: "text", text: "Check it" }] });
+        seen.push(controller.draftFileRefusal("refused-chat"));
+      }
+      expect(seen).toEqual([reason, null, reason, null]);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("a retry keeps the server's reason, and never shows the browser's own words", async () => {
+    const answers = [
+      () => Response.json({ code: "queue_waiting", message: "Other messages are waiting." }, { status: 409 }),
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ];
+    const { controller, dispose } = controllerFor((path) => (path.endsWith("/retry") ? answers.shift()!() : Response.json([])));
+    try {
+      expect(await controller.retryUserMessage("question")).toBe(false);
+      expect(controller.error()).toBe("Other messages are waiting.");
+      expect(await controller.retryUserMessage("question")).toBe(false);
+      expect(controller.error()).toBe("The request could not be sent. Try again.");
+    } finally {
+      dispose();
+    }
+  });
+});
+
 describe("AI controller message feedback", () => {
   test("persists and clears feedback while updating the active transcript", async () => {
     const requests: Array<{ method: string; path: string; body: unknown }> = [];

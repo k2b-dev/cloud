@@ -890,10 +890,12 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     );
     return next;
   };
-  type ComposerOverride = { text: string; mentions: readonly ChatMention[] };
+  type ComposerOverride = { text: string; mentions: readonly ChatMention[] } & Partial<
+    Pick<ReturnType<typeof aiComposerDraft>, "attachments" | "quotes">
+  >;
   /** The composer's input with the draft's quotes, which the composer itself does not know. */
-  const withQuotes = (key: string, input: AiComposerSendInput): AiComposerSendInput =>
-    quotesFor(key).length ? { ...input, quotes: [...quotesFor(key)] } : input;
+  const withQuotes = (key: string, input: AiComposerSendInput, quotes = quotesFor(key)): AiComposerSendInput =>
+    quotes.length ? { ...input, quotes: [...quotes] } : input;
   const composerInput = (key: string, override?: ComposerOverride) =>
     withQuotes(
       key,
@@ -901,8 +903,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         intent: "send",
         text: override?.text ?? composerDraft(key),
         mentions: override?.mentions ?? mentionsFor(key),
-        attachments: aiChatAttachments(composerAttachmentsFor(key)),
+        attachments: aiChatAttachments(override?.attachments ?? composerAttachmentsFor(key)),
       }),
+      override?.quotes,
     );
   /**
    * Only a save the server rejected for its revision is a conflict. Any other failure, such as an unreachable app,
@@ -1861,6 +1864,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     reload: () => queuedMessages.refresh(),
     hasDraft: (id) => composerDraft(id).trim().length > 0 || composerAttachmentsFor(id).length > 0 || quotesFor(id).length > 0,
     generation: (id) => session(id).editGeneration,
+    saveDraft: async (id, content) => Boolean(await saveComposer(id, id, content ? aiComposerDraft(content) : undefined)),
+    draftRefusal: chat.draftFileRefusal,
     putIntoField: (id, content, preserve) => {
       const next = restoreIntoDraft(
         preserve
@@ -3795,7 +3800,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                               });
                               if (!retried) {
                                 const reason = chat.error() ?? t().retryMessageFailed;
-                                if (v2Tabs()) chat.setError(null);
+                                // The notice shows the reason at its button; only v1's edit dialog leaves it to the chat's line.
+                                if (v2Tabs() || !input?.content) chat.setError(null);
                                 throw new Error(reason);
                               }
                             },
