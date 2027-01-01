@@ -602,7 +602,7 @@ suiteFor(
     expect(await save(backup, "Refused to the backup")).toBe("400 ONLY_FOR_PEOPLE");
     // The person here is the owner of the account, not somebody whose rights applied: the entry says that it was refused.
     expect(await entry("Refused to the backup")).toEqual({
-      outcome: "failed",
+      outcome: "denied",
       userId: anna,
       account: { kind: "service_account", id: backup },
     });
