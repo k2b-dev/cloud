@@ -11,14 +11,18 @@
  * screen `pane-head-shrink.ts` takes over.
  */
 
-import { scrollsItself } from "./pane-table-share";
-
 const phoneQuery = "(max-width: 1023.98px)";
 const names = ["--k2-away-stack", "--k2-away"];
 
+/** The element scrolls its rows itself. */
+export const scrollsItself = (element: HTMLElement) => {
+  const { display, overflowY } = getComputedStyle(element);
+  return display !== "none" && /^(auto|scroll)$/.test(overflowY);
+};
+
 /**
- * `leads`: the head may go with a table that scrolls itself (pane-table-share.ts). Where the column scrolls, all of its
- * content starts that far down, so the head always goes with it.
+ * `leads`: the head goes with the table that scrolls itself (pane-table-share.ts). Otherwise it goes with the column, all
+ * of whose content starts that far down.
  */
 export const watchHeadAway = (pane: HTMLElement, rows: HTMLElement, leads: boolean): (() => void) => {
   const column = pane.querySelector<HTMLElement>(":scope > .k2-scroll");
@@ -49,8 +53,7 @@ export const watchHeadAway = (pane: HTMLElement, rows: HTMLElement, leads: boole
   // rows stand where they stand whatever `stack` is, since their scroller starts that much further down.
   const measure = () => {
     if (!phone.matches) return clear();
-    const next = scrollsItself(rows) ? rows : column;
-    if (next === rows && !leads) return clear();
+    const next = leads && scrollsItself(rows) ? rows : column;
     if (next !== scroller) clear();
     const above = Math.round(column.getBoundingClientRect().top - pane.getBoundingClientRect().top) + stack;
     if (above <= 0) return clear();

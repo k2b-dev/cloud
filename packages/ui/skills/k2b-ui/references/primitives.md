@@ -289,11 +289,15 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   `Table sticky`, moves up with the head's lower edge and stays, so the
   rows can be read in a low window too. A `Table virtual` beside other
   content scrolls with the column: the head stays whole on a wide screen
-  and scrolls away on the phone. Two large tables in one column each
-  scroll in their part, and the head stays whole. The pane reads that
-  from the layout while the page is open: what is hidden or has no
-  height does not count. The column head and the group's row stay in
-  view either way, and content that comes or goes above scrolled rows
+  and scrolls away on the phone. With two large tables in one column
+  each `Table sticky` scrolls in its own part, which has room for at
+  least four rows, and each `Table virtual` stands in full height and
+  scrolls with the column; the head then stays whole on a wide screen
+  and scrolls away with the column on the phone. The pane reads
+  all that from the layout while the page is open: the head can arrive
+  after the table or change to another record's, and what is hidden or
+  has no height does not count. The column head and the group's row stay
+  in view either way, and content that comes or goes above scrolled rows
   moves none of them.
 - `scrollKey` (such as "mail-list"): back and forward bring the column
   back to where it was scrolled.

@@ -6566,6 +6566,11 @@
   flex: 1 1 auto;
   min-height: 0;
 }
+/* Two large tables in one column under a record's head: each that scrolls itself keeps its column head, a group's row and
+   four rows, and where that is more than the column has, the column scrolls too (pane-table-share.ts). */
+.k2-ui .k2-pane:has(> [data-slot="head"] > .k2-ohead) > .k2-scroll:where(:not([data-filters])) > .k2-table-scroll[data-grid]:not(:nth-child(1 of .k2-table-scroll:is([data-virtual], [data-grid]):not([hidden])):nth-last-child(1 of .k2-table-scroll:is([data-virtual], [data-grid]):not([hidden]))) {
+  min-height: calc(var(--k2-h-columns) + 36px + 4 * var(--k2-h-row));
+}
 /* A table that flows with its pane needs the pane to scroll both axes. A horizontal scrollport
    on the table would also trap the sticky head vertically. The stacked split still scrolls as one page. */
 .k2-ui .k2-pane > .k2-scroll:has(> .k2-table-scroll) {
@@ -16898,6 +16903,11 @@
   /* The column head reaches the pane's top once the whole record has scrolled away. */
   --k2-table-offset: calc(-1 * var(--k2-away-stack));
   --k2-table-pad: var(--k2-away-stack);
+}
+/* a table that scrolls itself in there keeps its column head at its own top */
+.k2-ui .k2-pane[data-head-away="column"] > .k2-scroll > .k2-table-scroll[data-grid]:not([data-virtual]) {
+  --k2-table-offset: 0px;
+  --k2-table-pad: 0px;
 }
 /* Content above a large table that scrolls itself (pane-table-share.ts), such as a search field: the column reaches up
    under the head, so this content stands lower by what the head still covers and goes up with the head's lower edge. It

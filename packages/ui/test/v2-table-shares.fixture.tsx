@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { batch, createSignal, For, Match, Show, Switch } from "solid-js";
 import { Bar, Input, Notice, Pane, RecordHead, Section, Table, Tabs, Text, Workspace } from "../src/v2";
 
 /**
@@ -19,8 +19,13 @@ export type Shares = {
   quiet?: boolean;
   /** A record with much to say: the way it took, four facts, a problem, and a line of status under the head. */
   tall?: boolean;
+  /** What stands above the column from the start; `window.__sharesHead` changes it. */
+  head?: ShareHead;
 };
-export type SharePart = "search" | "notice" | "section" | "footer" | "totals" | "hidden" | "empty";
+/** `second` is another large table of the same kind, `filters` a line of status under the head. */
+export type SharePart = "search" | "notice" | "section" | "footer" | "totals" | "hidden" | "empty" | "second" | "filters";
+/** The record, another record with more to say, or a plain bar as a page shows it until its record is there. */
+export type ShareHead = "record" | "other" | "bar";
 
 declare global {
   interface Window {
@@ -28,6 +33,8 @@ declare global {
     __shares?: (part: SharePart, shown: boolean) => void;
     /** Gives the table another number of rows, as a filter does; none shows its empty state. */
     __sharesRows?: (count: number) => void;
+    /** Shows another head, in the same step with another number of rows. */
+    __sharesHead?: (head: ShareHead, count: number) => void;
   }
 }
 
@@ -37,22 +44,28 @@ export const Fixture = (props: Shares) => {
   const [parts, setParts] = createSignal<readonly SharePart[]>(props.parts ?? []);
   const has = (part: SharePart) => parts().includes(part);
   const [count, setCount] = createSignal(props.rows);
+  const [head, setHead] = createSignal<ShareHead>(props.head ?? "record");
   if (typeof window !== "undefined") {
     window.__shares = (part, shown) => setParts((all) => [...all.filter((each) => each !== part), ...(shown ? [part] : [])]);
     window.__sharesRows = setCount;
+    window.__sharesHead = (head, count) =>
+      batch(() => {
+        setHead(head);
+        setCount(count);
+      });
   }
-  const rows = () =>
+  const rows = (word: string) =>
     Array.from({ length: count() }, (_, index) => ({
       key: `P-${index}`,
-      name: `Item ${index + 1} · ${things[index % 4]}`,
+      name: `${word} ${index + 1} · ${things[index % 4]}`,
       reason: index % 5 === 0 ? "sorted out" : "not sold",
       place: `Shelf ${(index % 4) + 1}`,
       group: Math.floor(index / 25),
     }));
-  const table = () => (
+  const table = (word = "Item") => (
     <Table
-      label="Items"
-      rows={rows()}
+      label={`${word}s`}
+      rows={rows(word)}
       empty={{ text: "No item matches." }}
       rowKey={(row) => row.key}
       sticky={props.table !== "virtual"}
@@ -66,46 +79,55 @@ export const Fixture = (props: Shares) => {
       ]}
     />
   );
+  const record = (name: string, tall?: boolean) => (
+    <RecordHead
+      avatar={{ name }}
+      name={name}
+      meta="Customer 10511 · Returns from the warehouse"
+      facts={[
+        { label: "Status", value: "free from 16 February 2027" },
+        { label: "Returns", value: "198 not sold, 16 sorted out" },
+        { label: "Contract", value: <Text href="#contract">CT-2610-00012</Text> },
+        ...(tall ? [{ label: "Warehouse", value: "North gate, second floor" }] : []),
+      ]}
+      steps={
+        tall
+          ? {
+              label: "Progress of the return",
+              items: [
+                { label: "Recorded", meta: "12 Nov", state: "done" },
+                { label: "Checked", meta: "16 of 214", state: "partial", share: 1 / 2 },
+                { label: "Billed", state: "next" },
+              ],
+            }
+          : undefined
+      }
+      problem={tall ? "One delivery has no shelf yet." : undefined}
+      tabs={
+        <Tabs
+          label="Views"
+          items={[
+            { label: "Open", count: 33, href: "#open" },
+            { label: "All", count: 214, href: "#all", current: true },
+          ]}
+        />
+      }
+    />
+  );
   return (
     <Workspace>
       <Pane
         label="Nora Lindqvist"
         head={
-          <RecordHead
-            avatar={{ name: "Nora Lindqvist" }}
-            name="Nora Lindqvist"
-            meta="Customer 10511 · Returns from the warehouse"
-            facts={[
-              { label: "Status", value: "free from 16 February 2027" },
-              { label: "Returns", value: "198 not sold, 16 sorted out" },
-              { label: "Contract", value: <Text href="#contract">CT-2610-00012</Text> },
-              ...(props.tall ? [{ label: "Warehouse", value: "North gate, second floor" }] : []),
-            ]}
-            steps={
-              props.tall
-                ? {
-                    label: "Progress of the return",
-                    items: [
-                      { label: "Recorded", meta: "12 Nov", state: "done" },
-                      { label: "Checked", meta: "16 of 214", state: "partial", share: 1 / 2 },
-                      { label: "Billed", state: "next" },
-                    ],
-                  }
-                : undefined
-            }
-            problem={props.tall ? "One delivery has no shelf yet." : undefined}
-            tabs={
-              <Tabs
-                label="Views"
-                items={[
-                  { label: "Open", count: 33, href: "#open" },
-                  { label: "All", count: 214, href: "#all", current: true },
-                ]}
-              />
-            }
-          />
+          <Switch>
+            <Match when={head() === "record"}>{record("Nora Lindqvist", props.tall)}</Match>
+            <Match when={head() === "other"}>{record("Ada Brandt", true)}</Match>
+            <Match when={head() === "bar"}>
+              <Bar start={<Text>Customer</Text>} />
+            </Match>
+          </Switch>
         }
-        status={props.tall ? <Bar start={<Text muted>214 items, sorted by delivery</Text>} /> : undefined}
+        status={props.tall || has("filters") ? <Bar start={<Text muted>214 items, sorted by delivery</Text>} /> : undefined}
       >
         <Show when={has("totals")}>
           <Table
@@ -147,6 +169,7 @@ export const Fixture = (props: Shares) => {
         <Show when={props.wrapped} fallback={table()}>
           <div>{table()}</div>
         </Show>
+        <Show when={has("second")}>{table("Good")}</Show>
         <Show when={has("footer")}>
           <Text muted>Prices without tax.</Text>
         </Show>

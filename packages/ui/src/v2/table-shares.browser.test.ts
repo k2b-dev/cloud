@@ -6,7 +6,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-table-shares.client";
-import type { SharePart, Shares } from "../../test/v2-table-shares.fixture";
+import type { ShareHead, SharePart, Shares } from "../../test/v2-table-shares.fixture";
 
 // A large table under a record's head that shares its column with other content (#6903, pane-table-share.ts): a search
 // field, a notice, a line below it. Nothing opens a gap or stands behind the head, the column head and the group's row
@@ -47,7 +47,7 @@ const place = (page: Page) =>
       return found && found.height > 0 ? { top: found.top, bottom: found.bottom } : undefined;
     };
     return {
-      head: box(':scope > [data-slot="head"] > .k2-ohead')!.bottom,
+      head: box(':scope > [data-slot="head"] > .k2-ohead')?.bottom ?? 0,
       over: Math.max(
         pane.getBoundingClientRect().top,
         ...[...pane.querySelectorAll(":scope > [data-slot] > *")].map((part) => part.getBoundingClientRect().bottom),
@@ -112,7 +112,7 @@ const rows = (page: Page) =>
     Object.fromEntries(
       [...document.querySelectorAll(".k2-table tbody tr, .k2-table-phone .k2-row")].flatMap((row) => {
         const box = row.getBoundingClientRect();
-        const name = row.textContent?.match(/Item \d+/)?.[0];
+        const name = row.textContent?.match(/(Item|Good) \d+/)?.[0];
         return name && box.height > 0 && box.bottom > 0 && box.top < innerHeight ? [[name, Math.round(box.top)]] : [];
       }),
     ),
@@ -123,7 +123,7 @@ const readable = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll(".k2-table tbody tr")].flatMap((row) => {
       const box = row.getBoundingClientRect();
-      const name = row.textContent?.match(/Item \d+/)?.[0];
+      const name = row.textContent?.match(/(Item|Good) \d+/)?.[0];
       const open = [3, box.height - 3].every((y) => row.contains(document.elementFromPoint(60, box.top + y)));
       return name && box.height > 0 && box.top >= 0 && box.bottom <= innerHeight && open ? [name] : [];
     }),
@@ -372,4 +372,132 @@ test("a hidden element and one without a height take no room: the head gives way
       expect((await place(page)).head).toBeLessThan(whole - 40);
     }
   });
+}, 30_000);
+
+/** Shows another head, in one step with another number of rows. */
+const turnHead = async (page: Page, head: ShareHead, count: number) => {
+  await page.evaluate(([head, count]) => window.__sharesHead!(head, count), [head, count] as const);
+  await frames(page);
+  await settled(page);
+};
+/** What a person sees: where the head ends, the column head, and the rows with their places. */
+const seen = async (page: Page) => ({ ...(await place(page)), ...(await top(page)), rows: await rows(page) });
+const sizes = [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+  { width: 667, height: 375 },
+] as const;
+
+for (const table of ["virtual", "sticky", "both"] as const)
+  test(`${table}: a head that comes later than the table, or gives way to another record's, makes room for the rows as one from the start`, async () => {
+    for (const size of sizes) {
+      const column = { ...size, table, group: true } as const;
+      /** The page with this record from the start, scrolled. */
+      const expected = async (props: Partial<Shares>, count: number) => {
+        let found: Awaited<ReturnType<typeof seen>> | undefined;
+        await withPage({ ...column, rows: count, ...props }, async (page) => {
+          await scrollTo(page, 700);
+          found = await seen(page);
+          expect({ size, ...(await top(page)) }).toEqual({ size, ...inView });
+        });
+        return found;
+      };
+      const record = await expected({}, 320);
+      for (const [from, at] of [
+        [0, 0],
+        [320, 0],
+        [300, 700],
+      ] as const)
+        await withPage({ ...column, rows: from, head: "bar" }, async (page) => {
+          await scrollTo(page, at);
+          await turnHead(page, "record", 320);
+          if (at === 0) await scrollTo(page, 700);
+          expect({ size, from, at, ...(await seen(page)) }).toEqual({ size, from, at, ...record! });
+        });
+      const other = await expected({ head: "other" }, 250);
+      const filtered = await expected({ head: "other", parts: ["filters"] }, 250);
+      for (const at of [0, 700])
+        await withPage({ ...column, rows: 300 }, async (page) => {
+          await scrollTo(page, at);
+          await turnHead(page, "other", 250);
+          if (at === 0) await scrollTo(page, 700);
+          expect({ size, at, ...(await seen(page)) }).toEqual({ size, at, ...other! });
+          // a line of status that comes under the head while it gives way
+          await change(page, { part: "filters", shown: true });
+          expect({ size, at, filters: true, ...(await seen(page)) }).toEqual({ size, at, filters: true, ...filtered! });
+        });
+    }
+  }, 60_000);
+
+test("a head that goes for a while, as a page that loads again shows it, leaves the rows where they are scrolled", async () => {
+  for (const size of sizes)
+    await withPage({ ...size, table: "virtual", rows: 300, group: true, quiet: true }, async (page) => {
+      await scrollTo(page, 3000);
+      const before = await seen(page);
+      await turnHead(page, "bar", 300);
+      await turnHead(page, "record", 300);
+      expect({ size, ...(await seen(page)) }).toEqual({ size, ...before });
+    });
+}, 30_000);
+
+/** Scrolls the rows of one of two tables, and the column so far that this table stands at its top, or ends at its bottom. */
+const scrollOne = async (page: Page, which: 0 | 1, to: number, edge: "top" | "bottom") => {
+  await page.evaluate(
+    ([which, to, edge]) => {
+      const column = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!;
+      const table = column.querySelectorAll<HTMLElement>(":scope > .k2-table-scroll")[which]!;
+      table.scrollTop = to;
+      column.scrollTop += table.getBoundingClientRect()[edge] - column.getBoundingClientRect()[edge];
+    },
+    [which, to, edge] as const,
+  );
+  await frames(page);
+};
+
+for (const tall of [false, true])
+  test(`two sticky tables under ${tall ? "a tall" : "an ordinary"} head: every row of both can be read in a low window`, async () => {
+    for (const [width, height] of [
+      [667, 375],
+      [932, 430],
+      [390, 440],
+      [1280, 500],
+    ] as const)
+      for (const parts of tall ? ([["search", "second"]] as const) : ([["second"], ["search", "second"]] as const))
+        await withPage({ width, height, tall, table: "sticky", rows: 60, group: true, parts }, async (page, server) => {
+          expect({ width, height, ...(await place(page)) }).toEqual({ width, height, ...server });
+          for (const which of [0, 1] as const) {
+            const word = ["Item", "Good"][which]!;
+            const read = new Set<string>();
+            let most = 0;
+            for (let to = 0; to <= 2700; to += 110)
+              for (const edge of ["top", "bottom"] as const) {
+                await scrollOne(page, which, to, edge);
+                const open = (await readable(page)).filter((name) => name.startsWith(word));
+                for (const name of open) read.add(name);
+                most = Math.max(most, open.length);
+              }
+            // a tall head stays whole on a wide screen, so a low one shows less than the table's part
+            const enough = most >= (width < 1024 ? 4 : 1);
+            expect({ width, height, parts, word, most, read: read.size, enough }).toEqual({
+              width,
+              height,
+              parts,
+              word,
+              most,
+              read: 60,
+              enough: true,
+            });
+          }
+        });
+  }, 120_000);
+
+test("two large tables on the phone: the head goes with the column", async () => {
+  for (const table of ["virtual", "sticky"] as const)
+    await withPage({ width: 667, height: 375, table, rows: 60, group: true, parts: ["second"] }, async (page) => {
+      await page.evaluate(() => {
+        document.querySelector(".k2-pane > .k2-scroll")!.scrollTop = 4000;
+      });
+      await frames(page);
+      expect({ table, head: (await place(page)).over }).toEqual({ table, head: 0 });
+    });
 }, 30_000);

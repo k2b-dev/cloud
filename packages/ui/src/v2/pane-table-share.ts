@@ -11,10 +11,16 @@
  * As the table begins or ends to share its column, and as content above it grows, leaves or comes, the rows that were
  * scrolled stay where they are on the screen, also where another box scrolls them from then on. At their start nothing
  * holds them, so new content is seen.
+ *
+ * The record's head can come later than the table, go, or give way to the head of another record: this module alone
+ * watches for that, and starts both head modules anew.
  */
 
-/** What stands in the column and takes no room from the table: the same list as for the windowed table in v2.css. */
-const aside = ".k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover]";
+import { scrollsItself, watchHeadAway } from "./pane-head-away";
+import { watchHeadShrink } from "./pane-head-shrink";
+
+/** What stands in the column and takes no room from the table: as for the windowed table in v2.css. */
+const aside = ".k2-slot, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover]";
 
 const takesRoom = (element: Element): boolean => {
   if (element.matches(aside)) return false;
@@ -31,12 +37,6 @@ const boxes = (element: Element): Element[] => {
   return position === "absolute" || position === "fixed" ? [] : [element];
 };
 
-/** The element scrolls its rows itself. */
-export const scrollsItself = (element: HTMLElement) => {
-  const { display, overflowY } = getComputedStyle(element);
-  return display !== "none" && /^(auto|scroll)$/.test(overflowY);
-};
-
 /** The window of a windowed table, in the form that shows (the table or the phone's list). */
 export type ShareWindow = {
   /** The offset it is about to set again, once rows that change have settled. */
@@ -49,31 +49,34 @@ export type ShareWindow = {
 const holders = new WeakMap<HTMLElement, object>();
 
 export const watchTableShare = (
+  pane: HTMLElement,
   column: HTMLElement,
   rows: HTMLElement,
-  options: {
-    /** Starts what follows from the table's place: whether the head gives way to its rows. The answer stops it. */
-    start: (leads: boolean) => () => void;
-    window: (phone: boolean) => ShareWindow;
-  },
+  windowOf: (phone: boolean) => ShareWindow,
 ): (() => void) => {
   const self = {};
   const holds = () => {
     if (!holders.has(column)) holders.set(column, self);
     return holders.get(column) === self;
   };
+  /** The table's own form for the phone, which shows in its place. */
   const list = rows.nextElementSibling?.matches(".k2-table-phone") ? rows.nextElementSibling : undefined;
-  const others = () => [...column.children].filter((element) => element !== rows);
-  /** The table alone scrolls its rows in this column: two would share the height, and the head can follow only one. */
-  const leading = () =>
-    rows.hasAttribute("data-virtual")
-      ? !others().some(takesRoom)
-      : !others().some((element) => element.matches(".k2-table-scroll:is([data-virtual], [data-grid])"));
+  const others = () => [...column.children].filter((element) => element !== rows && element !== list);
+  /**
+   * The table alone scrolls its rows in this column. The head can follow only one: two large tables each keep a part of
+   * some rows (v2.css), and on the phone the head goes with the column. Without a record's head, or under the search of
+   * the list, there is nothing to lead.
+   */
+  const leading = () => {
+    if (column.hasAttribute("data-filters") || !pane.querySelector(':scope > [data-slot="head"] > .k2-ohead')) return undefined;
+    const counts = rows.hasAttribute("data-virtual") ? "*" : ".k2-table-scroll:is([data-virtual], [data-grid])";
+    return !others().some((element) => element.matches(counts) && takesRoom(element));
+  };
   /** The content above the table, marked: also what takes no room yet, so that it stands right in its first frame. */
   let marked: Element[] = [];
-  const mark = () => {
+  const mark = (leads?: boolean) => {
     const above = others()
-      .filter((element) => element.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .filter((element) => leads && element.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING)
       .flatMap(boxes);
     for (const element of marked) if (!above.includes(element)) element.removeAttribute("data-k2-above");
     for (const element of above) element.setAttribute("data-k2-above", "");
@@ -88,6 +91,7 @@ export const watchTableShare = (
     return { phone, scroller, above: top - Number.parseFloat(getComputedStyle(column).paddingTop) };
   };
   let now = read();
+  /** Nothing at all while no record's head stands there: this module then changes nothing. */
   let leads: boolean | undefined;
   /** The rows' offset at the last scroll: a box that stops scrolling, or whose content got shorter, has lost it. */
   let offset = now.scroller.scrollTop;
@@ -100,16 +104,16 @@ export const watchTableShare = (
   // while the rows are past the column's top this module holds them alone: a browser that does it too (scroll anchoring)
   // does it at a moment nobody can tell, and the move would count twice
   const anchor = () => {
-    if (holds()) column.style.overflowAnchor = past(offset) ? "none" : "";
+    if (holds()) column.style.overflowAnchor = leads !== undefined && past(offset) ? "none" : "";
   };
   const at = () => {
     const live = now.scroller.scrollTop;
     const cut = live < offset && live >= now.scroller.scrollHeight - now.scroller.clientHeight - 1;
-    return options.window(now.phone).pending() ?? (cut ? offset : live);
+    return windowOf(now.phone).pending() ?? (cut ? offset : live);
   };
   const follow = () => {
     stale = false;
-    options.window(now.phone).moved(offset);
+    windowOf(now.phone).moved(offset);
   };
   const later = () => {
     frame ||= requestAnimationFrame(() => {
@@ -121,19 +125,25 @@ export const watchTableShare = (
   /**
    * Reads the column again. `resized`: inside a resize observer's delivery, where a box that changes its size stays
    * undelivered. There only the offset is set, and what changes the layout or draws rows waits for the next frame.
+   * `anew`: a part of the pane or of the column came or went, so both head modules measure what stands there now.
    */
-  const check = ({ resized = false, hold = true } = {}) => {
+  const check = ({ resized = false, hold = true, anew = false } = {}) => {
     const next = leading();
     if (resized && next !== leads) return later();
+    if (leads === undefined) {
+      if (next === undefined) return;
+      now = read();
+      offset = now.scroller.scrollTop;
+    }
     const before = now;
     const from = at();
     const held = hold && holds() && past(from);
-    const turns = next !== leads;
-    mark();
+    const turns = anew || next !== leads;
+    mark(next);
     if (turns) {
       stop();
       // the windowed table then scrolls itself, also beside an element that takes no room (v2.css)
-      rows.toggleAttribute("data-k2-leads", next);
+      rows.toggleAttribute("data-k2-leads", next === true);
     }
     const found = read();
     if (found.scroller !== before.scroller || found.phone !== before.phone || Math.abs(found.above - before.above) >= 0.5) {
@@ -148,7 +158,10 @@ export const watchTableShare = (
     } else offset = from;
     if (turns) {
       leads = next;
-      stop = options.start(next);
+      const stops = [...(next ? [watchHeadShrink(pane, rows)] : []), ...(next === undefined ? [] : [watchHeadAway(pane, rows, next)])];
+      stop = () => {
+        for (const each of stops) each();
+      };
     }
     anchor();
     if (!stale) return;
@@ -160,20 +173,24 @@ export const watchTableShare = (
   let watching = 0;
   const changes = new MutationObserver((records) => {
     const added = records.flatMap((record) => (record.target === column ? [...record.addedNodes] : []));
-    if (added.length > 0 || records.some((record) => record.target === column && record.removedNodes.length > 0)) watch();
+    const anew = records.some(({ target }) => target === pane || target.parentNode === pane);
     // new content that took the focus is what the person should see now: nothing scrolls it away
-    check({ hold: !added.some((node) => node.contains(document.activeElement)) });
+    check({ anew, hold: !added.some((node) => node.contains(document.activeElement)) });
+    if (anew) watch();
   });
   const watch = () => {
     changes.disconnect();
     sizes.disconnect();
-    changes.observe(column, { childList: true });
+    changes.observe(pane, { childList: true });
+    for (const slot of pane.querySelectorAll(":scope > [data-slot]")) changes.observe(slot, { childList: true });
+    changes.observe(column, { childList: true, attributes: true, attributeFilter: ["data-filters"] });
+    cancelAnimationFrame(watching);
+    if (leads === undefined) return;
     // another table draws rows as it scrolls, which changes nothing here; its size says what does
     const parts = others().filter((element) => !element.matches(".k2-table-scroll, .k2-table-phone"));
     for (const part of parts)
       changes.observe(part, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class", "style"] });
     // in the next frame: content can arrive inside another observer's delivery, where a box first observed stays undelivered
-    cancelAnimationFrame(watching);
     watching = requestAnimationFrame(() => {
       // the table too: at another width the phone's list takes its place, or the other way round
       for (const part of column.children) sizes.observe(part);
@@ -183,7 +200,7 @@ export const watchTableShare = (
     // a turn that waits for its frame keeps the offset from before it
     if (event.target !== now.scroller || frame) return;
     offset = now.scroller.scrollTop;
-    anchor();
+    if (leads !== undefined) anchor();
   };
   rows.addEventListener("scroll", scrolled, { passive: true });
   column.addEventListener("scroll", scrolled, { passive: true });

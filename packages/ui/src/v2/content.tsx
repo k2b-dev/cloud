@@ -3697,8 +3697,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
 
   // A large table (windowed, or `sticky`) in a pane's column under a record's head: where it scrolls its rows itself
   // (pane-table-share.ts), the head gives way to its rows as they scroll, on a wide screen down to its line
-  // (pane-head-shrink.ts), on the phone all the way (pane-head-away.ts); loaded only for such a table. It follows the
-  // table's scroller as it stands: an empty state takes its place and gives the head back whole.
+  // (pane-head-shrink.ts), on the phone all the way (pane-head-away.ts). The head can come later than the table, so only
+  // the table's place decides here; loaded only for such a table. It follows the table's scroller as it stands: an empty
+  // state takes its place and gives the head back whole.
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
   createEffect(() => {
     const place = scroller();
@@ -3734,25 +3735,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!rows || !large()) return;
     const column = rows.parentElement;
     const pane = column?.parentElement;
-    // under the search of the list the table scrolls with its column, so the record's head stays as it is
-    if (!column?.matches(".k2-scroll:not([data-filters])") || !pane?.matches(".k2-pane")) return;
-    if (!pane.querySelector(':scope > [data-slot="head"] > .k2-ohead')) return;
+    if (!column?.matches(".k2-scroll") || !pane?.matches(".k2-pane")) return;
     let stop: (() => void) | undefined;
     let gone = false;
-    void Promise.all([import("./pane-table-share"), import("./pane-head-shrink"), import("./pane-head-away")]).then(
-      ([{ watchTableShare }, { watchHeadShrink }, { watchHeadAway }]) => {
-        if (gone) return;
-        stop = watchTableShare(column, rows, {
-          start: (leads) => {
-            const stops = [...(leads ? [watchHeadShrink(pane, rows)] : []), watchHeadAway(pane, rows, leads)];
-            return () => {
-              for (const each of stops) each();
-            };
-          },
-          window: (phone) => (phone ? phoneWindow : windowed),
-        });
-      },
-    );
+    void import("./pane-table-share").then(({ watchTableShare }) => {
+      if (!gone) stop = watchTableShare(pane, column, rows, (phone) => (phone ? phoneWindow : windowed));
+    });
     onCleanup(() => {
       gone = true;
       stop?.();
