@@ -453,7 +453,8 @@ async function requireEventPlaces(code: Code, versionId: string): Promise<void> 
     await requireCodeEventAccess(code, versionId);
   } catch (error) {
     if (error instanceof CodeEventPlaceUnavailableError)
-      for (const place of error.places) if (await wasAppRemoved(cloudResourceRefAppId(place))) refuse(null, "event_app_removed");
+      for (const appId of new Set(error.places.map(cloudResourceRefAppId)))
+        if (await wasAppRemoved(appId)) refuse(null, "event_app_removed");
     throw error;
   }
 }

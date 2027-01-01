@@ -16,6 +16,7 @@ import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { auth } from "@k2b/cloud/server";
 import { coreSettings } from "@k2b/cloud/services";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
+import * as identity from "@k2b/cloud/services/identity/issue-invocation";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { z } from "zod";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
@@ -2143,7 +2144,6 @@ suiteFor("database", "nats")("durable Code activation", () => {
   test.each(["resource", "person"] as const)("no further event place is asked once the time is over (Code of a %s)", async (kind) => {
     const code = await newCode(kind),
       submitted = await version(code, [], null, undefined, [eventPlace, { type: "other.item", id: "second" }]);
-    registeredApps.set("other", { ...exampleApp, id: "other" });
     await withEventApp(async (app) => {
       const ask = async (read: typeof everybodyReads) => {
         const request = new AbortController();
@@ -2152,10 +2152,12 @@ suiteFor("database", "nats")("durable Code activation", () => {
           return read(input);
         });
         readersSpy.mockClear();
-        registrySpy.mockClear();
+        const person = spyOn(identity, "resolveIssuanceAuthority");
         const error = await requireCodeEventAccess(code, submitted.version.id, request.signal).catch((reason: unknown) => reason);
         expect(readersSpy).toHaveBeenCalledTimes(1);
-        expect(registrySpy).not.toHaveBeenCalledWith("other");
+        // Personal Code loads its owner once for every place that it asks.
+        expect(person).toHaveBeenCalledTimes(kind === "person" ? 1 : 0);
+        person.mockRestore();
         return error;
       };
       expect(await ask(fails("aborted"))).toBeInstanceOf(CodeEventPlaceUnavailableError);
