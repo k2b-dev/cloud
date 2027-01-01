@@ -648,8 +648,9 @@ export type ListProps = {
   treeLines?: boolean;
   /**
    * The rows start and end at the edge of the content around the list, as a list set into a column of other content
-   * does, such as who has access in a settings section; every face and mark leads at 22 px, on the phone too. Without
-   * it a list draws its rows with the page's edge and its faces at their own size.
+   * does, such as who has access in a settings section; every face and mark leads at 22 px, on the phone too. Directly
+   * in a `Section` that is where its title and its words stand. Without it a list draws its rows with the page's edge
+   * and its faces at their own size.
    */
   flush?: boolean;
   /**

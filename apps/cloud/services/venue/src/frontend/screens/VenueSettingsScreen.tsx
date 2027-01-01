@@ -1,6 +1,6 @@
-import { principalLabel, type ResourceApiKey } from "@k2b/cloud/access/ui";
-import { openAccessDialog, ResourceApiKeys } from "@k2b/cloud/access/v2";
-import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
+import { principalKey, type ResourceApiKey } from "@k2b/cloud/access/ui";
+import { AccessList, openAccessDialog, ResourceApiKeys } from "@k2b/cloud/access/v2";
+import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
@@ -32,7 +32,7 @@ import {
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, type JSX, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import { openStateAt } from "../../availability";
 import type { DateOverride, OpeningRule, ShiftTemplate, Venue, VenueDashboard } from "../../contracts";
@@ -448,14 +448,19 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
 /** Who works with the venue (people and groups through the access dialog) and the integrations' API keys. */
 function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; reread: (success?: string) => Promise<void> }) {
   const { t, words } = useVenueWords();
-  const locale = useLocale();
   const toast = useToast();
   const [editing, setEditing] = createSignal(false);
   // the share entry names its target by `currentVenue()`, where the shared resource-sharing test reads it
   const currentVenue = () => props.settings.venue;
   const venueId = () => currentVenue().id;
   const people = () => props.settings.accessEntries.filter((entry) => entry.serviceAccountKind !== "resource_bound");
-  const level = (permission: PermissionLevel) => (permission === "admin" ? t().admin : permission === "write" ? t().staff : t().read);
+  // as many as `AccessList` has rows: one per principal, without denials
+  const count = () =>
+    new Set(
+      people()
+        .filter((entry) => entry.permission !== "none")
+        .map((entry) => principalKey(entry.principal)),
+    ).size;
   const levels = [
     { level: "read" as const, label: t().read },
     { level: "write" as const, label: t().staff },
@@ -505,24 +510,12 @@ function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; r
       <Section
         icon="users"
         title={t().peopleAndGroups}
-        count={people().length}
+        count={count()}
         summary={t().peopleAndGroupsDescription}
         actions={[{ label: t().editAccess, icon: "lock-access", disabled: props.blocked || editing(), onClick: () => void edit() }]}
       >
-        <Show when={people().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={words().nobodyHasAccess} />}>
-          <List label={t().peopleAndGroups}>
-            <For each={people()}>
-              {(entry) => (
-                <Row
-                  // a person shows a face, a group the group's symbol (never the initial of its name)
-                  {...(entry.principal.type === "group"
-                    ? { mark: { icon: "users-group", color: "var(--k2-muted)" } }
-                    : { avatar: { name: principalLabel(entry, locale()) } })}
-                  lines={[principalLabel(entry, locale()), level(entry.permission)]}
-                />
-              )}
-            </For>
-          </List>
+        <Show when={count() > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={words().nobodyHasAccess} />}>
+          <AccessList entries={people()} allowedLevels={levels} label={t().peopleAndGroups} />
         </Show>
       </Section>
       <ResourceApiKeys

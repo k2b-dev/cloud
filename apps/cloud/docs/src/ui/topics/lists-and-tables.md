@@ -211,7 +211,7 @@ The list draws the lines between its rows. Never add your own. The open row and 
 
 #### Details
 
-- **Inside other content.** A list normally runs to the edges of its pane. Set `flush` when it stands in a column that already has padding, such as a setting or a dialog.
+- **Inside other content.** A list normally runs to the edges of its pane. Set `flush` when it stands in a column that already has padding, such as a setting or a dialog. Directly in a [`Section`](/en/ui/v2/record-and-detail/section), its rows then stand in line with the title of the section.
 - **Long titles.** The title of a one- or two-line row wraps. Set `cut` to keep every line on one line, for example for file names.
 - **Messages.** With `messages`, give each row an `href`, `lines={[sender, subject, preview]}`, `unread` and `message={{ state, detail, toggle }}`. `state` is the read state in words, `detail` adds context such as the sender's address, and `toggle` marks the message as read without opening it.
 - **Selection.** `select` on a row shows a checkbox. Pass `active` while anything is selected, so every row shows its box. When `onChange` reports `range: true`, select all rows from the last one changed without Shift up to this one. Show the count and the actions in a [`SelectionBar`](/en/ui/v2/actions-and-menus/selection-bar).

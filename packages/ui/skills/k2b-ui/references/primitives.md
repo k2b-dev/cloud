@@ -813,8 +813,9 @@ inside it.
 
 `List` holds `Row`s (`label` names it; `color` is the colour of the app the
 rows belong to, for the tint of the open row, the page's app
-by default; `flush` puts the rows on the text edge of a section, their
-faces and marks at 22 px). Rows part with the quiet line (`--k2-hairline-subtle`); the
+by default; `flush` puts the rows on the text edge of a section when the list
+is its direct child, and elsewhere on the edge of a column that already has
+padding, their faces and marks at 22 px). Rows part with the quiet line (`--k2-hairline-subtle`); the
 clear line (`--k2-hairline`) only separates two things: a head and its
 content, a list and its detail, one section and the next.
 

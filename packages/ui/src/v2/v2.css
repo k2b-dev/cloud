@@ -4465,6 +4465,11 @@
   --k2-flush-lead-type: 9px;
   --k2-flush-lead-icon: 14px;
 }
+/* A section gives what it holds no padding, each part keeps the text edge itself. So directly in a section the rows
+   start and end at that edge, in line with the title and the words, and not at the border of the pane. */
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-list[data-flush] {
+  --k2-edge: inherit;
+}
 .k2-ui .k2-list[data-flush] > .k2-row > .k2-row-lead > .k2-av {
   width: var(--k2-flush-lead);
   height: var(--k2-flush-lead);

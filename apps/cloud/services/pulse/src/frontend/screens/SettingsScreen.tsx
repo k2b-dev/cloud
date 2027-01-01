@@ -1,5 +1,5 @@
-import { principalLabel } from "@k2b/cloud/access/ui";
-import { openAccessDialog } from "@k2b/cloud/access/v2";
+import { type AllowedLevel, principalKey } from "@k2b/cloud/access/ui";
+import { AccessList, openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
@@ -32,7 +32,7 @@ import {
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { BASE_COLORS } from "../../base-settings";
 import type { PulseBase, PulseNav } from "../../contracts";
 import type { SqlLimits } from "../../service/sql-service";
@@ -448,7 +448,6 @@ function BaseForm(props: {
 /** Who has access to the base; admins change it in the access dialog, the list reloads once afterwards. */
 function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEntry[] | null; refreshBase: () => Promise<void> }) {
   const t = usePulseMessages();
-  const locale = useLocale();
   const toast = useToast();
   const [entries, setEntries] = createSignal(props.initial);
   const [editing, setEditing] = createSignal(false);
@@ -462,7 +461,16 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
       if (!owner.signal.aborted) toast(t().accessChangedRefreshFailed, { status: "bad" });
     }
   };
-  const levelWord = (permission: string) => ({ read: t().view, write: t().edit, admin: t().manage })[permission] ?? permission;
+  const levels = (): AllowedLevel[] => [
+    { level: "read", label: t().view, icon: "ti-eye" },
+    { level: "write", label: t().edit, icon: "ti-pencil" },
+    { level: "admin", label: t().manage, icon: "ti-shield" },
+  ];
+  // as many as `AccessList` has rows: one per principal, without denials and API keys
+  const count = () => {
+    const shown = entries()?.filter((entry) => entry.permission !== "none" && entry.serviceAccountKind !== "resource_bound");
+    return shown && new Set(shown.map((entry) => principalKey(entry.principal))).size;
+  };
   const edit = async () => {
     const current = entries();
     if (!current || editing()) return;
@@ -491,11 +499,7 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
           await jsonFetch<void>(`${path}/${accessId}`, { method: "DELETE", signal: owner.signal });
           wrote = true;
         },
-        allowedLevels: [
-          { level: "read", label: t().view, icon: "ti-eye" },
-          { level: "write", label: t().edit, icon: "ti-pencil" },
-          { level: "admin", label: t().manage, icon: "ti-shield" },
-        ],
+        allowedLevels: levels(),
         signal: owner.signal,
       });
     } finally {
@@ -508,26 +512,12 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
       <Section
         icon="users"
         title={t().peopleAndGroups}
-        count={entries()?.length}
+        count={count()}
         summary={t().peopleAndGroupsDescription}
         actions={[{ label: t().editAccess, icon: "lock-access", disabled: !entries() || editing(), onClick: () => void edit() }]}
       >
         <Show when={entries()} fallback={<Failed text={t().accessLoadFailed} onRetry={() => void load()} />}>
-          {(list) => (
-            <List label={t().peopleAndGroups}>
-              <For each={list()}>
-                {(entry) => (
-                  <Row
-                    // a person shows a face, a group the group's symbol (never the initial of its name)
-                    {...(entry.principal.type === "group"
-                      ? { mark: { icon: "users-group", color: "var(--k2-muted)" } }
-                      : { avatar: { name: principalLabel(entry, locale()) } })}
-                    lines={[principalLabel(entry, locale()), levelWord(entry.permission)]}
-                  />
-                )}
-              </For>
-            </List>
-          )}
+          {(list) => <AccessList entries={list()} allowedLevels={levels()} label={t().peopleAndGroups} />}
         </Show>
       </Section>
     </Show>
