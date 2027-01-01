@@ -5,7 +5,7 @@ section: Reference
 order: 1254
 description: Apply the ai and code migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # AI and Code migrations
@@ -160,7 +160,7 @@ the database. The new Core neither reads nor writes them.
 ## Tables for agents
 
 Core creates the tables of agents when it starts. Every person gets a personal agent
-called Gustav. Nothing uses the agent yet, and people notice nothing.
+called Gustav. So far, it only [keeps what it learns](#what-an-agent-learns).
 
 | Table in the schema `ai` | What it holds |
 | --- | --- |
@@ -299,6 +299,7 @@ log names the step.
 | Step | What it does |
 | --- | --- |
 | `default agents` | Gives a default agent called Gustav to every person who has no agent and has old data |
+| `memories` | Gives every memory with its earlier versions, every learning run and every observation without an agent to the default agent of its person |
 
 Old data is a chat, also an archived one, a wake-up, something that Gustav has learned, a
 learning run, or Code that the person owns. People who are locked or have expired get an
@@ -314,6 +315,42 @@ JOIN auth.users person ON person.id = agent.owner_user_id
 JOIN auth.service_accounts account ON account.id = agent.account_id
 ORDER BY person.uid, agent.name;
 ```
+
+## What an agent learns
+
+**Breaking:** What an agent learns belongs to the agent and the person. Before, it belonged to the person
+alone. [Files, Skills, and personalization](/en/docs/ai/files-skills-and-personalization#to-which-agent-an-entry-belongs)
+says for which agent a chat counts. Every person keeps all memories, and they stand at their Gustav.
+
+### Change your apps and scripts
+
+| Changed | What to do |
+| --- | --- |
+| `list`, `create`, `get`, `getByShortId`, `update`, `updateByShortId`, `delete`, `deleteByShortId`, `supersede`, `wasDeleted`, `selectHot` and `applyBackgroundProposal` of `aiMemories` in `@k2b/cloud/ai` | Pass `{ agentId, userId }` where you passed the id of the person. In Core, `ensureDefaultAgent({ userId })` returns the default agent of a person and creates it if it is missing |
+| `aiMemories.listFromConversation(userId, conversationId)` | `aiMemories.listFromConversation(conversationId)`. The chat says whose memories these are |
+| `start` and `list` of `aiMemoryLearningRuns` | Pass `agentId`, too |
+| `createCloudAiMemoryTool()` in a turn without a chat | The tool needs `conversationId` in its context and says otherwise that the chat has no memories |
+| `GET /api/ai/memories` | Each entry has `agent` with `id` and `name`. The list holds what the default agent knows |
+| `GET /api/ai/memory-learning-runs`, `GET` and `PUT /api/ai/prefs` | The answer has `agent`, or `null` while the person has none |
+| `GET /api/ai/prefs/system-prompt` | The preview shows no memories any more |
+| `cld assistant personalization` | `list` has the column `agent`, and `status` and `configure` name the agent |
+
+### What is stored
+
+`ai.memories`, `ai.memory_learning_runs` and `ai.memory_workflow_evidence` get the column `agent_id`. A row
+ends with its agent and with its person. From the first start of the new Core on, the database refuses a
+new row without an agent, in every installation. The [conversion](#the-conversion-of-old-data) gives the
+older rows their agent, so an installation without old data needs nothing else.
+
+The same text can now stand at two agents of a person. So the unique index `uniq_ai_memories_agent_content_active` over
+agent, person and text replaces `idx_ai_memories_user_content_active`.
+
+Only Core uses the new table `ai.memory_learning_bookings`. It holds what each learning run cost a person, with the
+time and without any content. The monthly budget counts these bookings, so a deleted chat or agent gives
+nothing back. Core takes over the bookings of the current month.
+
+If you start an older Core by mistake, it can store nothing that it learns and shows an error
+for that. It changes no stored memory, and the next start of the new Core goes on as before.
 
 ## Code downloads come from the checker, not the route's name
 

@@ -8,10 +8,10 @@ import type {
   AiEnrichmentRun,
   AiEnrichmentStatus,
   AiFileStat,
-  AiMemory,
   AiMemoryKind,
-  AiMemoryLearningRunPage,
+  AiMemoryLearningRunPageView,
   AiMemoryPriority,
+  AiMemoryView,
   AiRecentResource,
   AiRoutes,
   AiSkill,
@@ -21,6 +21,7 @@ import type {
   AiSkillSummary,
   AiSkillsRoutes,
   AiUserPrefs,
+  AiUserPrefsView,
 } from "@k2b/cloud/ai";
 import { coreClient } from "@k2b/cloud/clients/core";
 import { AuthenticatedPrincipalSchema } from "@k2b/cloud/contracts";
@@ -430,7 +431,7 @@ export const assistantApi = {
     if (!response.ok) throw new Error(await readError(response, "Failed to dismiss the suggestion"));
   },
 
-  getPrefs: async (): Promise<AiUserPrefs> => {
+  getPrefs: async (): Promise<AiUserPrefsView> => {
     const response = await client.prefs.$get();
     if (!response.ok) throw new Error(await readError(response, "Failed to load AI preferences"));
     return response.json();
@@ -441,13 +442,13 @@ export const assistantApi = {
     memoryEnabled?: boolean;
     memoryLearningEnabled?: boolean;
     about?: Partial<AiUserPrefs["about"]>;
-  }): Promise<AiUserPrefs> => {
+  }): Promise<AiUserPrefsView> => {
     const response = await client.prefs.$put({ json: input });
     if (!response.ok) throw new Error(await readError(response, "Failed to save AI preferences"));
     return response.json();
   },
 
-  listMemories: async (input: { q?: string; limit?: number; offset?: number; signal?: AbortSignal } = {}): Promise<AiMemory[]> => {
+  listMemories: async (input: { q?: string; limit?: number; offset?: number; signal?: AbortSignal } = {}): Promise<AiMemoryView[]> => {
     const response = await client.memories.$get(
       { query: { q: input.q, offset: input.offset?.toString(), limit: input.limit ? String(input.limit) : undefined } },
       { init: { signal: input.signal } },
@@ -456,7 +457,7 @@ export const assistantApi = {
     return response.json();
   },
 
-  createMemory: async (input: { kind: AiEditableMemoryKind; content: string; priority?: AiMemoryPriority }): Promise<AiMemory> => {
+  createMemory: async (input: { kind: AiEditableMemoryKind; content: string; priority?: AiMemoryPriority }): Promise<AiMemoryView> => {
     const response = await client.memories.$post({ json: input });
     if (!response.ok) throw new Error(await readError(response, "Failed to create memory"));
     return response.json();
@@ -465,7 +466,7 @@ export const assistantApi = {
   updateMemory: async (
     memoryId: string,
     input: { kind?: AiEditableMemoryKind; content?: string; priority?: AiMemoryPriority },
-  ): Promise<AiMemory> => {
+  ): Promise<AiMemoryView> => {
     const response = await client.memories[":memoryId"].$patch({ param: { memoryId }, json: input });
     if (!response.ok) throw new Error(await readError(response, "Failed to update memory"));
     return response.json();
@@ -478,7 +479,7 @@ export const assistantApi = {
 
   listMemoryLearningRuns: async (
     input: { before?: string; perPage?: number; signal?: AbortSignal } = {},
-  ): Promise<AiMemoryLearningRunPage> => {
+  ): Promise<AiMemoryLearningRunPageView> => {
     const response = await client["memory-learning-runs"].$get(
       { query: { ...(input.before ? { before: input.before } : {}), perPage: String(input.perPage ?? 20) } },
       { init: { signal: input.signal } },

@@ -1102,11 +1102,6 @@ export const migrateCloudAi = async (): Promise<void> => {
     ALTER TABLE ai.memories ADD COLUMN IF NOT EXISTS stem_document TSVECTOR
     GENERATED ALWAYS AS (to_tsvector('english', content) || to_tsvector('german', content)) STORED
   `.simple();
-  await sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_memories_user_content_active
-    ON ai.memories(user_id, lower(content))
-    WHERE deleted_at IS NULL AND superseded_by_id IS NULL
-  `.simple();
 
   // pg_textsearch only improves ranking. Native GIN FTS above remains the
   // correctness baseline and optional setup must never block AI startup.

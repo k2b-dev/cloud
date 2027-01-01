@@ -5,7 +5,7 @@ section: AI
 order: 1030
 description: Create personal conversations, save composer drafts, and stream agent work.
 tags: [ai, chat, streaming]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Chat runtime and streaming
@@ -601,8 +601,8 @@ limit before creating anything.
 | Group | Purpose |
 | --- | --- |
 | `/status`, `/models` | Read sanitized runtime and model state |
-| `/prefs` | Read or update personalization enablement and learning settings |
-| `/memories`, `/memories/:id` | Search and manage structured personal facts, preferences, and workflow defaults. For GET, `q` filters results, `limit` sets the page size (default 20, maximum 50) and `offset` skips that many matching memories (default 0). The offset counts from the ordered results as they are at each request, so after a memory is added, changed or removed a client restarts at offset 0. |
+| `/prefs` | Read or update personalization enablement and learning settings, and read the default `agent` |
+| `/memories`, `/memories/:id` | Search and manage what the default agent of the person knows about them: facts, preferences, and workflow defaults. Every entry names its `agent`. For GET, `q` filters results, `limit` sets the page size (default 20, maximum 50) and `offset` skips that many matching memories (default 0). The offset counts from the ordered results as they are at each request, so after a memory is added, changed or removed a client restarts at offset 0. |
 | `/conversations` | List and create conversations |
 | `/conversations/:id` | Read or manage one conversation |
 | `/conversations/:id/draft` | Optimistically save text, files, and Cloud resources |

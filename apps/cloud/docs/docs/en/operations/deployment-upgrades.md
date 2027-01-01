@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Coordinate deployment upgrades
@@ -364,11 +364,14 @@ GRANT SELECT (agent_id, access_id) ON ai.agent_access TO assistant_role;
 
 **`ai.agents`** and **`ai.agent_access`** are new. They hold the
 [agents](/en/docs/reference/migrations-ai#tables-for-agents) of all people and who may use each
-shared agent. The Assistant needs them for two things:
+shared agent. The Assistant needs them for three things:
 
 - When somebody opens a chat, it asks whether they may use it, also if the chat has no agent.
   Without the grants, a chat with messages does not open, the reminders of a chat are missing, and
   an AI call that names a chat but no person fails.
+- When it answers, it asks for which agent and which person the chat stands, because every agent
+  [remembers for itself](/en/docs/ai/files-skills-and-personalization#to-which-agent-an-entry-belongs).
+  Without the first grant, the answer fails.
 - When somebody opens the Assistant, it looks whether they have an agent, and asks Core for one if
   not. Without the first grant, people without an agent never get one. The log of the Assistant
   then says "The Assistant could not find or create the agent of a person."

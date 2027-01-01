@@ -5,7 +5,7 @@ section: AI
 order: 1050
 description: Give AI controlled access to chat files, shared Skills, and durable personal preferences.
 tags: [ai, files, skills, memory]
-updated: 2026-12-30
+updated: 2027-01-01
 ---
 
 # Files, Skills, and personalization
@@ -16,7 +16,7 @@ These features have separate ownership and lifetimes.
 | --- | --- | --- |
 | Conversation files | One private chat | Inputs and generated artifacts |
 | Skills | Shared through Cloud permissions | Reusable agent instructions with optional Markdown references |
-| Personalization | One user | Small durable facts, preferences, and workflow defaults |
+| Personalization | One agent and one person | Small durable facts, preferences, and workflow defaults |
 
 Skills require an authenticated identity on every access path,
 including their HTTP APIs. Share them with users, groups, service accounts, or
@@ -518,7 +518,7 @@ out, and without any field the block is absent.
 ## Use personalization for durable user context
 
 Personalization stores `fact`, `preference`, or `workflow` records for exactly
-one user. Each entry has a readable id, at most 500 characters, normal or pinned
+one agent and one person. Each entry has a readable id, at most 500 characters, normal or pinned
 priority, source, and timestamps. A workflow associates a
 reusable request category with one typed Cloud resource reference, such as a
 mailbox, notebook, address book, or Space. That reference is a default, not an
@@ -526,9 +526,36 @@ authorization token: Assistant must still use the target application's current
 capability and permission checks. Manually added facts and preferences start
 pinned.
 
+### To which agent an entry belongs
+
+What one agent knows about a person, no other agent knows. The chat decides, and never the
+account that acts in it:
+
+| Chat | Entries |
+| --- | --- |
+| With a personal agent | What this agent knows about its person |
+| A private chat with a shared agent | What this agent knows about the person of the chat. Somebody else with the same agent has entries of their own |
+| With a team agent | None. Nothing is learned, the model sees no entries, and the `memory` tool is missing |
+| Without an agent | What the default agent of its person knows |
+
+The same text can stand at two agents of a person, and each is deleted alone. Entries, learning runs,
+and observations end with their agent and with their person.
+
+**Assistant settings > Personalization**, `cld assistant personalization`, `GET /api/ai/memories`, and
+`GET /api/ai/memory-learning-runs` show the entries of the default agent and name it. In the
+answers, each memory and each page of runs has `agent` with the `id` and the `name` of the agent, and so has
+`GET /api/ai/prefs`. It is `null` for a person who has no agent yet. Such a person has no entries
+either, and reading does not change that. They get their default agent when Cloud stores something for the
+first time: an entry, a learning run, or the first message that they send to the Assistant.
+
+Whether Cloud may use and learn memories is one choice of the person for all their agents. The preview
+of the system prompt in the settings names no agent, so it shows no entries.
+
+### How entries reach the model
+
 For up to 20 active records, Cloud adds the bounded set directly to the prompt.
 Above 20 records, Cloud takes pinned records first, then records that share the
-most words with the message, where words that appear in few of the user's
+most words with the message, where words that appear in few of these
 records count more, then the newest records, up to 20 records and 6,000
 characters. English and German word forms such as "deployments" and "deployment"
 or "Farben" and "Farbe" count as the same word. A common word in either English
@@ -563,8 +590,8 @@ release stored stays off, because those releases also stored "off" for people
 who never chose; see
 [Deprecations](/en/docs/reference/deprecations-and-migrations#assistant-learns-from-private-chats-by-default).
 
-Learning considers turns from the user's own chats that finish while it is on,
-each once. A turn that finishes while learning is off is never learned from, also not after learning is turned on again, and
+Learning considers turns from the person's own chats that finish while it is on,
+each once. A private chat with a shared agent is one of them, and the chat of a team agent is not. A turn that finishes while learning is off is never learned from, also not after learning is turned on again, and
 workflow receipts are recorded only while it is on. Turning learning off stops
 it right away: the background run reads the setting again just before it sends
 a turn or workflow pattern to the model and before it saves any change. Learning still needs a working
@@ -615,20 +642,23 @@ it previously created. User-created, agent-created, and pinned entries are
 protected. Explicit corrections can replace or retire obsolete background
 information, and repeated routing to a new resource can replace an older
 workflow; age alone never deletes a memory because it is not evidence that the
-information became false. Exact deleted content is not silently recreated.
+information became false. Exact deleted content is not silently recreated by the
+same agent. Another agent of the person can still learn it.
 Every candidate, source chat, source message, run, and mutation is checked
-against the same user id, so another user's turns or memories cannot become
-learning input or mutation targets.
+against the same agent and the same person. So neither another person's nor another agent's
+turns or memories can become learning input or mutation targets. Observations of two agents never
+add up to one pattern.
 
-Each user has a conservative monthly learning budget. Cloud reserves estimated
+Each person has one conservative monthly learning budget for all their agents. Cloud reserves estimated
 input plus maximum output before a model call, records actual provider usage
 when available, and leaves an unprocessed turn pending for a later budget
-window. The operator setting `ai.memory_learning_monthly_token_budget` defaults
+window. A deleted chat or agent gives nothing back: Cloud keeps what each run cost, without
+any content. The operator setting `ai.memory_learning_monthly_token_budget` defaults
 to 100,000 tokens per user per month. Turn inputs and outputs, batch size,
 workflow examples, retries, and backoff are independently bounded.
 
 When learning is enabled, **Assistant settings > Personalization > Learning
-activity** shows only the current user's runs, newest first. Each entry
+activity** shows only the runs of the person's default agent, newest first. Each entry
 shows the source chat, time, type, outcome, and a summary of changes. Open
 the chat from its title or expand a run in place to inspect token usage,
 duration, and the changes. Each change includes the previous value and Cloud

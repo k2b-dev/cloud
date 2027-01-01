@@ -39,6 +39,7 @@ import { resolveAppIdentityPresentation } from "../shared/app-presentation";
 import { readThemeFromCookieHeader } from "../shared/theme";
 import { type AiStoredActionReview, isLegacyActionReview, isUnknownActionOutcome, storedActionReview } from "./action-review";
 import { agentRoutes } from "./agents/agent-routes";
+import { agentLabel, defaultAgentOf } from "./agents/personal-agents";
 import { AI_WEBSITE_APPROVAL_TOOL } from "./approvals";
 import { assistantAiSettingsState, peopleAiModels, resolveAssistantAudioModel, selectAssistantAiModel } from "./assistant-models";
 import { AI_AUDIO_MAX_BYTES } from "./audio-format";
@@ -81,8 +82,7 @@ import { aiLive, subscribeAiConversationAccess } from "./live";
 import { AI_LOCAL_TOOL_NAMES, AiLocalClientSchema } from "./local-tool-contracts";
 import { aiMaintenanceJobs } from "./maintenance";
 import { aiMapRoutes } from "./map-routes";
-import { AI_MEMORY_CONTENT_MAX_CHARS, aiMemories } from "./memories";
-import { aiMemoryLearningRuns } from "./memory-learning-runs";
+import { aiMemoryRoutes } from "./memory-routes";
 import { createCloudAiMemoryTool } from "./memory-tool";
 import { messageDraftMessages } from "./message-draft-messages";
 import { aiMessageDraftRoutes, formerMessageClient, messageDraftRefusal } from "./message-draft-routes";
@@ -111,7 +111,15 @@ import { type AiPageReader, aiMessagesForPage, aiTurnForPage } from "./page-view
 import { loadPlaceAssistant } from "./place-assistant";
 import { AiConversationPlaceFilterSchema } from "./place-filter";
 import { placeAssistantRoutes } from "./place-routes";
-import { AI_ABOUT_LIMITS, AI_ANSWER_STYLES, aiActorUser, aiPrefsUserId, aiUserPrefs } from "./prefs";
+import {
+  AI_ABOUT_LIMITS,
+  AI_ANSWER_STYLES,
+  type AiUserPrefs,
+  type AiUserPrefsView,
+  aiActorUser,
+  aiPrefsUserId,
+  aiUserPrefs,
+} from "./prefs";
 import type { AiResourceContext } from "./projects-authorization";
 import { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
@@ -252,73 +260,6 @@ const AiUserPrefsInputSchema = z.object({
     .optional(),
 });
 
-const MemoryListQuerySchema = z.object({
-  offset: z.coerce.number().int().nonnegative().optional(),
-  q: z.string().trim().max(200).optional(),
-  limit: z.coerce.number().int().min(1).max(50).optional(),
-});
-const MemoryLearningChangeSchema = z.object({
-  action: z.enum(["added", "updated", "merged", "retired"]),
-  kind: z.string(),
-  content: z.string(),
-  previousContent: z.string().optional(),
-  resourceRef: z.object({ type: z.string(), id: z.string() }).optional(),
-});
-const MemoryLearningRunPageSchema = z.object({
-  runs: z.array(
-    z.object({
-      id: z.string(),
-      conversationId: z.string().nullable(),
-      conversationTitle: z.string(),
-      kind: z.enum(["turn", "workflow"]),
-      status: z.enum(["running", "ok", "skipped", "failed"]),
-      modelId: z.string().nullable(),
-      durationMs: z.number().int().nullable(),
-      addedCount: z.number().int(),
-      updatedCount: z.number().int(),
-      mergedCount: z.number().int(),
-      retiredCount: z.number().int(),
-      inputTokens: z.number().int().nullable(),
-      outputTokens: z.number().int().nullable(),
-      accountedTokens: z.number().int(),
-      changes: z.array(MemoryLearningChangeSchema),
-      error: z.string().nullable(),
-      createdAt: z.string(),
-    }),
-  ),
-  page: z.number().int().min(1).optional().describe("The page number, when the page was asked for by number."),
-  perPage: z.number().int(),
-  total: z.number().int(),
-  nextCursor: z.string().nullable().describe("The last run's id while older runs follow (pass it as `before`), else null."),
-});
-const MemoryLearningRunsQuerySchema = z
-  .object({
-    before: z
-      .string()
-      .trim()
-      .min(1)
-      .max(64)
-      .optional()
-      .describe("The runs after this one: the `nextCursor` of the page before. New runs never shift these pages."),
-    page: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .optional()
-      .describe("Page number from the newest run. A new run moves every later page by one entry; `before` is the stable way."),
-    perPage: z.coerce.number().int().min(1).max(50).optional(),
-  })
-  .refine((query) => query.before === undefined || query.page === undefined, {
-    message: "Give either before or page, not both.",
-  });
-const MemoryCreateSchema = z.object({
-  kind: z.enum(["fact", "preference"]),
-  content: z.string().trim().min(1).max(AI_MEMORY_CONTENT_MAX_CHARS),
-  priority: z.enum(["normal", "pinned"]).optional(),
-});
-const MemoryUpdateSchema = MemoryCreateSchema.partial().refine((value) => Object.keys(value).length > 0, "Pass a changed field.");
-const MemoryIdSchema = z.string().regex(AI_SHORT_ID_PATTERN);
-
 const resourceContext = (c: Context<AuthContext>): AiResourceContext => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
 
 const notFound = (c: Context<AuthContext>) => respond(c, fail(err.notFound("Conversation")));
@@ -342,17 +283,12 @@ const withFormerDraft = async (c: Context<AuthContext>, conversation: AiConversa
   ...publicConversation(conversation),
   ...(readsDraftSeparately(c) ? {} : { draft: await formerDraft(c, conversation.id) }),
 });
-const publicMemories = async (userId: string, memories: Awaited<ReturnType<typeof aiMemories.list>>) => {
-  const sourceIds = memories.flatMap((memory) => (memory.sourceConversationId ? [memory.sourceConversationId] : []));
-  const sourceShortIds = await aiMemories.resolveSourceConversationShortIds(userId, sourceIds);
-  return memories.map((memory) => ({
-    ...memory,
-    id: memory.shortId,
-    sourceConversationId: memory.sourceConversationId ? (sourceShortIds.get(memory.sourceConversationId) ?? null) : null,
-  }));
+
+/** The settings count for every agent of the person. The page names the one whose entries it shows. */
+const prefsView = async (userId: string, prefs: AiUserPrefs): Promise<AiUserPrefsView> => {
+  const agent = await defaultAgentOf(userId);
+  return { ...prefs, agent: agent && agentLabel(agent) };
 };
-const publicMemory = async (userId: string, memory: Awaited<ReturnType<typeof aiMemories.create>>) =>
-  (await publicMemories(userId, [memory]))[0]!;
 
 /** Fire-and-forget: remember the model this user actually ran a turn with (preselected for new chats). */
 const rememberLastUsedModel = (actor: RequestActor, model: import("../shared/ai-models").AiModelRequest | undefined): void => {
@@ -484,6 +420,7 @@ export const aiRoutes = (() => {
       .use(rateLimit())
       .use("*", auth.requireRole("authenticated"))
       .route("/agents", agentRoutes)
+      .route("/", aiMemoryRoutes)
       .route("/places", placeAssistantRoutes)
       .route("/conversations", aiMapRoutes)
       .route("/conversations", aiMessageDraftRoutes)
@@ -592,92 +529,14 @@ export const aiRoutes = (() => {
         if (ctx instanceof Response) return ctx;
         const userId = aiPrefsUserId(ctx.actor);
         if (!userId) return respond(c, fail(err.forbidden("AI preferences require a user context.")));
-        return respond(c, ok(await aiUserPrefs.get(userId)));
+        return respond(c, ok(await prefsView(userId, await aiUserPrefs.get(userId))));
       })
       .put("/prefs", v("json", AiUserPrefsInputSchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
         const userId = aiPrefsUserId(ctx.actor);
         if (!userId) return respond(c, fail(err.forbidden("AI preferences require a user context.")));
-        return respond(c, ok(await aiUserPrefs.update(userId, c.req.valid("json"))));
-      })
-      .get(
-        "/memories",
-        describeRoute({
-          tags: ["AI"],
-          summary: "List or search personal memories",
-          description:
-            "The current user's memories, pinned first and then newest first, or by relevance when `q` is set. `limit` sets the page size (default 20, maximum 50). `offset` skips that many entries of the ordered results as they are at the time of each request: a memory that is added, changed or removed between two requests shifts the later pages, so restart at `offset=0` after such a change.",
-          ...requiresAuth,
-        }),
-        v("query", MemoryListQuerySchema),
-        async (c) => {
-          const ctx = await resolveContext(c);
-          if (ctx instanceof Response) return ctx;
-          const userId = aiPrefsUserId(ctx.actor);
-          if (!userId) return respond(c, fail(err.forbidden("AI memories require a user context.")));
-          const query = c.req.valid("query");
-          return respond(
-            c,
-            ok(await publicMemories(userId, await aiMemories.list({ userId, query: query.q, limit: query.limit, offset: query.offset }))),
-          );
-        },
-      )
-      .get(
-        "/memory-learning-runs",
-        describeRoute({
-          tags: ["AI"],
-          summary: "List personalization learning runs",
-          description:
-            "The current user's learning runs, newest first. Page with `before` (the `nextCursor` of the page before): new runs never shift those pages. `page` counts from the newest run, so a new run moves every later page by one entry. Give one of the two; both answer 400.",
-          ...requiresAuth,
-          responses: {
-            200: jsonResponse(MemoryLearningRunPageSchema, "One page of learning runs"),
-            400: jsonResponse(ErrorResponseSchema, "Both `before` and `page`, or an invalid value"),
-            401: jsonResponse(ErrorResponseSchema, "Authentication required"),
-            403: jsonResponse(ErrorResponseSchema, "No user context"),
-          },
-        }),
-        v("query", MemoryLearningRunsQuerySchema),
-        async (c) => {
-          const ctx = await resolveContext(c);
-          if (ctx instanceof Response) return ctx;
-          const userId = aiPrefsUserId(ctx.actor);
-          if (!userId) return respond(c, fail(err.forbidden("AI personalization activity requires a user context.")));
-          return respond(c, ok(await aiMemoryLearningRuns.list({ userId, ...c.req.valid("query") })));
-        },
-      )
-      .post("/memories", v("json", MemoryCreateSchema), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const userId = aiPrefsUserId(ctx.actor);
-        if (!userId) return respond(c, fail(err.forbidden("AI memories require a user context.")));
-        const body = c.req.valid("json");
-        return respond(
-          c,
-          ok(await publicMemory(userId, await aiMemories.create({ userId, ...body, priority: body.priority ?? "pinned", source: "user" }))),
-        );
-      })
-      .patch("/memories/:memoryId", v("json", MemoryUpdateSchema), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const userId = aiPrefsUserId(ctx.actor);
-        if (!userId) return respond(c, fail(err.forbidden("AI memories require a user context.")));
-        const memoryId = MemoryIdSchema.safeParse(c.req.param("memoryId"));
-        if (!memoryId.success) return respond(c, fail(err.badInput("Invalid memory id.")));
-        const memory = await aiMemories.updateByShortId(userId, memoryId.data, { ...c.req.valid("json"), source: "user" });
-        return memory ? respond(c, ok(await publicMemory(userId, memory))) : respond(c, fail(err.notFound("Memory")));
-      })
-      .delete("/memories/:memoryId", async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const userId = aiPrefsUserId(ctx.actor);
-        if (!userId) return respond(c, fail(err.forbidden("AI memories require a user context.")));
-        const memoryId = MemoryIdSchema.safeParse(c.req.param("memoryId"));
-        if (!memoryId.success) return respond(c, fail(err.badInput("Invalid memory id.")));
-        return (await aiMemories.deleteByShortId(userId, memoryId.data))
-          ? respond(c, ok({ deleted: true }))
-          : respond(c, fail(err.notFound("Memory")));
+        return respond(c, ok(await prefsView(userId, await aiUserPrefs.update(userId, c.req.valid("json")))));
       })
       .get("/prefs/system-prompt", async (c) => {
         const ctx = await resolveContext(c);
@@ -702,7 +561,6 @@ export const aiRoutes = (() => {
         const client = parsedClient?.success ? parsedClient.data : undefined;
         const prefs = await aiUserPrefs.get(user.id);
         const memoryEnabled = Boolean(prefs?.memoryEnabled);
-        const memory = memoryEnabled ? await aiMemories.selectHot(user.id, "") : null;
         const state = await readAiSettingsState();
         let previewProfile: ReturnType<typeof selectAiModelProfile> | null = null;
         if (state.ok && state.enabled) {
@@ -749,7 +607,7 @@ export const aiRoutes = (() => {
           toolHints: aiToolPromptHints(tools),
           skills: skillCatalog.skills,
           omittedSkillCount: skillCatalog.omitted,
-          memory: memory?.text,
+          // The preview names no agent, so it shows what every agent of the person gets and no entries of one.
           about: prefs.about,
           timeZone,
           locale: promptLocale,
