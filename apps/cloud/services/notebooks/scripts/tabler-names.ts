@@ -9,13 +9,22 @@ Prints the names of the Tabler signs Cloud ships (the @tabler/icons-webfont that
 
 export const TABLER_NAMES_FILE = resolve(import.meta.dir, "../src/lib/tabler-names.ts");
 
-/** The outline sign names of the webfont @k2b/ui ships, sorted, without the `ti-` prefix. */
+/**
+ * Tabler gives a few signs a character that Unicode counts as a combining mark. Chromium and WebKit draw such a sign one
+ * width too far left, over the text before it, so it is not offered. These two are older than this rule and stay, because
+ * a note may hold them; `quotes` is drawn in its place all the same.
+ */
+const listedCombiningSigns = new Set(["quotes", "stroke-dynamic"]);
+
+/** The outline sign names of the webfont @k2b/ui ships, sorted, without the `ti-` prefix and without combining marks. */
 export const shippedTablerNames = async (): Promise<string[]> => {
   const ui = `${resolve(import.meta.dir, "../../../../../packages/ui")}/`;
-  const css = await Bun.file(Bun.resolveSync("@tabler/icons-webfont/dist/tabler-icons.min.css", ui)).text();
-  const names = new Set([...css.matchAll(/\.ti-([a-z0-9]+(?:-[a-z0-9]+)*):before/g)].map((match) => match[1]!));
-  if (names.size < 1000) throw new Error(`Unexpected Tabler stylesheet: ${names.size} signs`);
-  return [...names].sort();
+  const css = await Bun.file(Bun.resolveSync("@tabler/icons-webfont/dist/tabler-icons-outline.min.css", ui)).text();
+  const signs = [...css.matchAll(/\.ti-([a-z0-9]+(?:-[a-z0-9]+)*):before\{content:"\\([0-9a-f]+)"/g)];
+  if (signs.length < 1000) throw new Error(`Unexpected Tabler stylesheet: ${signs.length} signs`);
+  const drawnInItsBox = (name: string, point: string) =>
+    listedCombiningSigns.has(name) || !/\p{M}/u.test(String.fromCodePoint(Number.parseInt(point, 16)));
+  return [...new Set(signs.filter(([, name, point]) => drawnInItsBox(name!, point!)).map(([, name]) => name!))].sort();
 };
 
 /** The source of `src/lib/tabler-names.ts` for these names. */

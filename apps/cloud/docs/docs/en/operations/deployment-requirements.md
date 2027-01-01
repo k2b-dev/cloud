@@ -5,7 +5,7 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-24
+updated: 2026-12-30
 ---
 
 # Deployment requirements
@@ -646,6 +646,10 @@ adds a Content Security Policy, keep `'unsafe-inline'` in `script-src` and in
 browser ignores `'unsafe-inline'` and blocks the island loader, so no page
 becomes interactive. Cloud pages have no nonce; only the gateway's maintenance
 page uses one.
+
+Allow `data:` in `font-src` too. The icon stylesheet contains a small font that
+keeps the place of an icon empty while its file loads. Without it, a browser can
+show a letter there for that moment.
 
 Every Cloud page runs these inline scripts:
 

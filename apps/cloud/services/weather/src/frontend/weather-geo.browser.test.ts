@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { basename, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../packages/ui/test/icon-font";
 import { weatherScreenFixtures } from "./weather-screen.fixture";
 import { renderWeatherShell } from "./weather-shell.browser-fixture";
 
@@ -74,11 +74,6 @@ beforeAll(async () => {
     // leaves out (its @import stands after @plugin there)
     (shell ? await Bun.file(resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/v2-app-ink.css")).text() : "");
   // the Tabler font, so the screenshots show the symbols
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   await mkdir(screenshots, { recursive: true });
   server = Bun.serve({
     hostname: "127.0.0.1",
@@ -86,8 +81,8 @@ beforeAll(async () => {
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/styles.css") return new Response(styles, { headers: { "Content-Type": "text/css" } });
-      if (url.pathname === "/tabler-icons.css") return new Response(icons.css, { headers: { "Content-Type": "text/css" } });
-      if (url.pathname === "/tabler-icons.woff2") return new Response(Bun.file(icons.font));
+      if (url.pathname === "/tabler-icons.css") return new Response(iconSheet(), { headers: { "Content-Type": "text/css" } });
+      if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
       if (url.pathname === "/api/weather/geo/search") {
         searches++;
         return searchFailure
