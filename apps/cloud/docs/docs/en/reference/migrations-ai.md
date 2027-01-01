@@ -199,7 +199,7 @@ to it, the agent found it, and a copy of the chat had it too.
 
 | Removed or changed | Use instead |
 | --- | --- |
-| `sourcePath` of a dictation, in the answers of `/api/ai/conversations/:id/dictations` | `GET /api/ai/conversations/:id/recordings` for the list, `GET` and `DELETE` of `/recordings/:recordingId` for one sound |
+| `sourcePath` of a dictation, in the answers of `/api/ai/conversations/:id/dictations` | `GET /api/ai/conversations/:id/recordings` for the list, `GET /recordings/:recordingId/content` for one sound, and `DELETE /recordings/:recordingId` to delete it |
 | The sound of a new recording among the files of a chat | The same routes, or `readRecordings()` from `@k2b/cloud/ai/server` for a page |
 | `/api/ai/conversations/:id/dictations` from a program | Nothing: these routes answer `403` with the code `draft_only_in_person`. Make a text from audio with `runAiTranscription()` in your own service. |
 | `conversation-dictations` in `AI_INVALIDATION_DOMAINS` and `AiInvalidationDomainSchema` | `AiRecordingsChangedSchema` on the channel `draft` of `/api/ai/live`. The channel carries two kinds of data now. Check it with both schemas and look at `type`. |
