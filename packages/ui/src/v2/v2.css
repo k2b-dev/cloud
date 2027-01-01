@@ -8840,8 +8840,8 @@
   order: -1;
 }
 /* the chevron of a menu or of a button that leads further stays after the words */
-.k2-ui .k2-calendar-actions > .k2-btn > .ti-chevron-down,
-.k2-ui .k2-calendar-actions > .k2-btn > .ti-chevron-right {
+.k2-ui .k2-calendar-actions > .k2-btn > .k2-icon[data-name="chevron-down"],
+.k2-ui .k2-calendar-actions > .k2-btn > .k2-icon[data-name="chevron-right"] {
   order: -2;
 }
 .k2-ui .k2-calendar-grid {
