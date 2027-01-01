@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { Readable } from "node:stream";
-import { parseStorageBucketId, type StorageBucketId, sql, storage } from "@k2b/cloud";
+import { Readable } from "node:stream";
+import { ObjectWriteError, parseStorageBucketId, type StorageBucketId, sql, storage } from "@k2b/cloud";
 import { coreSettings } from "@k2b/cloud/services";
 import { OBJECT_STORAGE_NAME, OBJECT_STORAGE_VERSION } from "./blob-storage-schema";
 import type { StoredBlob } from "./message-blobs";
@@ -13,7 +13,7 @@ export function mailObject(row: ObjectLocationRow): MailObject | undefined {
   return { id: row.object_id, bucket: storedBucket(row.object_bucket) };
 }
 
-/** An integrity failure quarantines the object until an independent verification succeeds. */
+/** An integrity failure quarantines the object until an independent verification succeeds or a verified copy takes its place. */
 export function readableMailObject(row: ObjectLocationRow & { copy_error: string | null }) {
   if (row.object_id && row.copy_error === "integrity") throw unavailableMailStorage();
   return mailObject(row);
@@ -58,7 +58,8 @@ export const MAIL_STORAGE_UNAVAILABLE = "MAIL_STORAGE_UNAVAILABLE";
 export const unavailableMailStorage = () =>
   Object.assign(new Error("Mail file storage is unavailable. Try again later."), { code: MAIL_STORAGE_UNAVAILABLE });
 
-const mismatch = () => Object.assign(new Error("Mail file size or checksum mismatch"), { code: "MAIL_BLOB_INCOMPLETE" });
+const MAIL_BLOB_INCOMPLETE = "MAIL_BLOB_INCOMPLETE";
+const mismatch = () => Object.assign(new Error("Mail file size or checksum mismatch"), { code: MAIL_BLOB_INCOMPLETE });
 
 /** ETags can name a multipart result. Only a read of the complete file proves its bytes. */
 export async function verifyMailObject(
@@ -146,17 +147,39 @@ export async function claimObject(db: typeof sql, object: MailObject) {
   if (!owned) throw new Error("Mail object reservation expired");
 }
 
-/** Deduplicate by the existing content hash. Preserve the ID, including on an upgrade from database-only bytes. */
+type PublishedRow = { id: string; object_bucket: string; object_id: string; chunk_size: number; chunk_count: number };
+
+/**
+ * Puts a verified copy in the place of an object that Mail marked as damaged. The row no longer has the claim of a check
+ * that is still reading the old object, so its late result cannot reach the new one. The old object stays for the
+ * usual time, for everyone who is reading it. The caller holds the lock of the row.
+ */
+async function replaceDamagedObject(db: typeof sql, object: MailObject, digest: ObjectDigest) {
+  const [damaged] = await db<{ id: string; object_bucket: string; object_id: string }[]>`
+    SELECT id, object_bucket, object_id FROM mail.message_part_blobs
+    WHERE content_hash = ${digest.contentHash} AND byte_length = ${digest.byteLength} AND complete
+      AND object_id IS NOT NULL AND copy_error = 'integrity'
+  `;
+  if (!damaged) return;
+  const days = await retentionDays(db);
+  await db`INSERT INTO mail.object_cleanup (object_id, bucket_id, retired_at, due_at)
+    VALUES (${damaged.object_id}::uuid, ${damaged.object_bucket}, now(), now() + make_interval(days => ${days}::integer))`;
+  const [row] = await db<PublishedRow[]>`
+    UPDATE mail.message_part_blobs
+    SET object_bucket = ${object.bucket}, object_id = ${object.id}::uuid, object_verified_at = now(), completed_at = now(),
+      copy_after = NULL, copy_claim = NULL, copy_error = NULL
+    WHERE id = ${damaged.id}::uuid
+    RETURNING id, object_bucket, object_id, chunk_size, chunk_count
+  `;
+  return row;
+}
+
+/**
+ * Deduplicate by the existing content hash. Preserve the ID, including on an upgrade from database-only bytes.
+ * `object` was written and read back in full, and `digest` names what was read. Needs a transaction.
+ */
 export async function publishMailObject(db: typeof sql, object: MailObject, digest: ObjectDigest): Promise<StoredBlob> {
-  const [row] = await db<
-    {
-      id: string;
-      object_bucket: string;
-      object_id: string;
-      chunk_size: number;
-      chunk_count: number;
-    }[]
-  >`
+  const [published] = await db<PublishedRow[]>`
     INSERT INTO mail.message_part_blobs AS blob
       (content_hash, byte_length, chunk_size, chunk_count, complete, completed_at, database_copy, object_bucket, object_id, object_verified_at)
     VALUES (${digest.contentHash}, ${digest.byteLength}, ${BLOB_CHUNK_SIZE}, 0, true, now(), false, ${object.bucket}, ${object.id}::uuid, now())
@@ -172,8 +195,11 @@ export async function publishMailObject(db: typeof sql, object: MailObject, dige
       AND (blob.object_id IS NULL OR blob.copy_error IS DISTINCT FROM 'integrity')
     RETURNING id, object_bucket, object_id, chunk_size, chunk_count
   `;
-  // A verified duplicate cannot vouch for a different key under verification.
-  if (!row) throw unavailableMailStorage();
+  // A verified duplicate cannot vouch for a different key, so an object without the mark stays. A row that the
+  // statement above left alone is locked by it all the same.
+  const row = published ?? (await replaceDamagedObject(db, object, digest));
+  // The same hash with another length: waiting for the storage would not change that.
+  if (!row) throw mismatch();
   if (row.object_id === object.id) await claimObject(db, object);
   return {
     id: row.id,
@@ -184,14 +210,40 @@ export async function publishMailObject(db: typeof sql, object: MailObject, dige
   };
 }
 
+const errorCode = (error: unknown) => (error && typeof error === "object" && "code" in error ? error.code : null);
+
+/**
+ * The storage answered, but refused the file or gave back other bytes than it got. An overloaded storage answers too,
+ * but takes the same file later.
+ */
+function answeredWithoutStoring(error: unknown) {
+  if (errorCode(error) === MAIL_BLOB_INCOMPLETE) return true;
+  if (!(error instanceof ObjectWriteError)) return false;
+  if (error.code === "storage_write_too_large") return true;
+  const status = error.cause instanceof Error && "status" in error.cause ? Number(error.cause.status) : 0;
+  return error.code === "storage_write_failed" && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/** Such an answer can be about one file or about all of them, for example with a wrong key. Only another file tells. */
+async function takesOtherFiles(bucket: StorageBucketId, signal?: AbortSignal) {
+  try {
+    await writeMailObject(await reserveObject(sql, bucket), Readable.from(["Mail storage check"]), undefined, signal);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function storeObjectBlob(bucket: StorageBucketId, stream: Readable, expectedSize?: number | null, signal?: AbortSignal) {
   try {
     const object = await reserveObject(sql, bucket);
-    const digest = await writeMailObject(object, stream, { byteLength: expectedSize }, signal).catch((error: unknown) => {
+    const digest = await writeMailObject(object, stream, { byteLength: expectedSize }, signal).catch(async (error: unknown) => {
       // Source failures belong to the provider or parser. Do not spend a message's
       // retry budget on a storage outage or expose signed transport diagnostics.
       if (stream.errored) throw stream.errored;
-      if (error && typeof error === "object" && "code" in error && error.code === "BLOB_SIZE_MISMATCH") throw error;
+      if (errorCode(error) === "BLOB_SIZE_MISMATCH") throw error;
+      if (answeredWithoutStoring(error) && (await takesOtherFiles(bucket, signal)))
+        throw Object.assign(new Error("The storage does not keep this mail file"), { code: "MAIL_FILE_NOT_STORED" });
       throw unavailableMailStorage();
     });
     if (signal?.aborted) throw unavailableMailStorage();
@@ -201,8 +253,8 @@ export async function storeObjectBlob(bucket: StorageBucketId, stream: Readable,
   }
 }
 
-export async function retentionDays() {
-  const days = await coreSettings.get<number>("storage.deleted_object_retention_days");
+export async function retentionDays(db?: typeof sql) {
+  const days = await coreSettings.get<number>("storage.deleted_object_retention_days", db);
   if (!Number.isSafeInteger(days) || days < 1) throw new Error("Invalid object retention period");
   return days;
 }
