@@ -69,6 +69,12 @@ describe("toPublicWorkspaceEvent", () => {
     expect(toPublicWorkspaceEvent(retainedNotebook, reader)).toEqual({ v: 1, type: "notebook.updated", notebookId: "book01" });
   });
 
+  test("a changed look of the boxes reaches every reader and takes nobody's access", () => {
+    const event: NotebookWorkspaceEvent = { ...invalidated(["callouts"]), reason: "bulk" };
+    expect(toPublicWorkspaceEvent(event, { ...reader, userId: null })).toEqual({ ...event, notebookId: "book01" });
+    expect(isPermissionInvalidation(event)).toBe(false);
+  });
+
   test("a favorite reaches only the person who set it", () => {
     const favorite: NotebookWorkspaceEvent = {
       v: 1,
