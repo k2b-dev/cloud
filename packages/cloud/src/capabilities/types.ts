@@ -15,7 +15,7 @@ export type CapabilityReviewClientResult = CapabilityResultState<CapabilityActio
 export type CapabilityCatalogClientResult = CapabilityResultState<CapabilityCatalog>;
 export type CapabilityCatalogApp = CapabilityCatalog["apps"][number];
 /**
- * `data` is null when the person may not use the application, and when it is not registered. `absent` marks the second
+ * `data` is null when the person may not use the application, and when it or its capabilities are not registered. `absent` marks the second
  * case, for example while the application restarts: then nobody decided anything about the person.
  */
 export type CapabilityCatalogAppClientResult = CapabilityResultState<CapabilityCatalogApp | null> & { absent?: true };

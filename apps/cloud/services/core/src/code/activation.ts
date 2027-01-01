@@ -524,11 +524,13 @@ async function priorMandate(code: Code, row: ActivationRow, db: SQL, lock = fals
     refuse(null, "mandate_inactive");
   return mandate;
 }
-/** What Core knows without another application. The switch asks all of it again under its locks. */
-async function requireSwitchable(code: Code, row: ActivationRow): Promise<void> {
-  requireExpectedVersion(code, row);
+/** What Core knows right now without another application. The switch asks all of it again under its locks. */
+async function requireSwitchable(row: ActivationRow): Promise<void> {
   await sql.begin(async (tx) => {
     await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
+    const code = await findCode(row.code_id, tx);
+    if (!code) refuse(null, "code_unavailable");
+    requireExpectedVersion(code, row);
     await requireCodeVersionApproval(code, row.version_id, tx);
     await priorMandate(code, row, tx);
   });
@@ -593,7 +595,7 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
       const subscriber = await findCode(row.code_id);
       // Other applications answer here and may take long. Who activates is asked after that, right before the switch.
       const [places] = await Promise.allSettled([subscriber && requireEventPlaces(subscriber, row.version_id)]);
-      const [stored] = await Promise.allSettled([subscriber && requireSwitchable(subscriber, current)]);
+      const [stored] = await Promise.allSettled([requireSwitchable(current)]);
       const [activator] = await Promise.allSettled([checkpoint(current, deps)]);
       // What stops the activation counts before what only makes it wait. The person who activates counts first.
       const reasons = [activator, stored, places].flatMap((check) => (check.status === "rejected" ? [check.reason] : []));

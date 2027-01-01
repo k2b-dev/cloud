@@ -155,7 +155,7 @@ Whoever started it, an activation also waits while nobody can say whether the
 executing account may read a place whose events start the Code. It stops if the
 application answers that the account may not read the place, if it has no check
 for it, or if it was removed from the application list. A clear no stops the
-activation at once, also while another application does not answer.
+activation, also while another application does not answer.
 
 `failed` means that Core switched nothing on. The Code page and the CLI show the
 reason. If the person who started it was locked, reached their end date or lost

@@ -129,6 +129,12 @@ export async function requireCodeEventAccess(code: Code, versionId: string, sign
     const key = JSON.stringify([place.type, place.id]);
     if (checked.has(key)) continue;
     checked.add(key);
+    // Nobody is asked any more once the time is over or the request ended. Such a place has no answer.
+    if (signal.aborted) {
+      cause ??= signal.reason;
+      silent.push(place);
+      continue;
+    }
     const answer = await askEventPlace(code, place, signal).catch((error: unknown) => {
       if (error instanceof CodeDataError && !(error instanceof CodeEventPlaceUnavailableError)) throw error;
       cause ??= error;

@@ -55,7 +55,7 @@ import { addAuthor, joinObject, LEAVINGS, leave, levelAtObject, share } from "./
 import * as authoringChecks from "./authoring-check";
 import { chatPageManifest } from "./chat-pages.test-fixture";
 import type { Code } from "./contracts";
-import { CodeEventPlaceUnavailableError } from "./event-access";
+import { CodeEventPlaceUnavailableError, requireCodeEventAccess } from "./event-access";
 import { createCodeResourceContext } from "./permissions";
 import * as explanations from "./read-model/explanation";
 import { CODE_SETTINGS, codeSettings } from "./settings";
@@ -737,7 +737,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
         }),
       );
       // The switch asks once more for the sign-in and the grants after it took its locks. Only the application is asked once.
-      expect(statements).toHaveLength(57);
+      expect(statements).toHaveLength(58);
       expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(2);
       expect(ownerReads).toBe(1);
       expect(restorations).toBe(2);
@@ -995,6 +995,22 @@ suiteFor("database", "nats")("durable Code activation", () => {
       const [job] = await sql<{ id: string }[]>`SELECT id FROM code.activations WHERE version_id=${third.version.id}::uuid`;
       await run(job!.id);
       expect(await findCode(code.id)).toMatchObject({ activeVersionId: third.version.id, state: "active" });
+      // Paused when the worker starts, and resumed while the application of the event place answers.
+      const fourth = await version(code, [], third.version.id, undefined, eventPlace);
+      expect(
+        (await approveAndUpdateCode(fourth.binding, third.version.id, createCodeResourceContext(administrator, deps.readOwner))).started,
+      ).toBe(true);
+      const [resumed] = await sql<{ id: string }[]>`SELECT id FROM code.activations WHERE version_id=${fourth.version.id}::uuid`;
+      await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.id}`;
+      await withEventApp(async (app) => {
+        app.set(true, async (input) => {
+          await sql`UPDATE code.codes SET state='active',pause_reason=NULL WHERE id=${code.id}`;
+          return everybodyReads(input);
+        });
+        await run(resumed!.id);
+      });
+      expect(await status(code, resumed!.id)).toMatchObject({ state: "active", failure: null });
+      expect(await findCode(code.id)).toMatchObject({ activeVersionId: fourth.version.id, state: "active" });
     } finally {
       dispose();
       await sql`UPDATE code.policy_rules SET value=${rule!.value} WHERE row='silent_draft' AND group_id IS NULL`;
@@ -2122,6 +2138,30 @@ suiteFor("database", "nats")("durable Code activation", () => {
       } finally {
         await sql`DELETE FROM core.known_apps WHERE id='other'`;
       }
+    });
+  });
+  test.each(["resource", "person"] as const)("no further event place is asked once the time is over (Code of a %s)", async (kind) => {
+    const code = await newCode(kind),
+      submitted = await version(code, [], null, undefined, [eventPlace, { type: "other.item", id: "second" }]);
+    registeredApps.set("other", { ...exampleApp, id: "other" });
+    await withEventApp(async (app) => {
+      const ask = async (read: typeof everybodyReads) => {
+        const request = new AbortController();
+        app.set(true, async (input) => {
+          request.abort();
+          return read(input);
+        });
+        readersSpy.mockClear();
+        registrySpy.mockClear();
+        const error = await requireCodeEventAccess(code, submitted.version.id, request.signal).catch((reason: unknown) => reason);
+        expect(readersSpy).toHaveBeenCalledTimes(1);
+        expect(registrySpy).not.toHaveBeenCalledWith("other");
+        return error;
+      };
+      expect(await ask(fails("aborted"))).toBeInstanceOf(CodeEventPlaceUnavailableError);
+      // The first place still said yes, and the second one was not asked.
+      expect(await ask(everybodyReads)).toBeInstanceOf(CodeEventPlaceUnavailableError);
+      expect(await ask(nobodyReads)).toMatchObject({ code: "FORBIDDEN", place: eventPlace });
     });
   });
   test("an event place that can never start the Code stops the activation and says why", async () => {
