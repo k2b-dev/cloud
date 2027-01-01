@@ -1,7 +1,7 @@
 import { createSignal, For, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, Check, Chip, Inline, List, Menu, Pane, Row, type RowProps, Section, Table, Text, Tools, Workspace } from "../src/v2";
+import { Button, Check, Chip, Icon, Inline, List, Menu, Pane, Row, type RowProps, Section, Table, Text, Tools, Workspace } from "../src/v2";
 
 // Rows that a press anywhere chooses (`select.mode: "row"`) and that hold controls of their own
 // (src/v2/row-controls.browser.test.ts): a button, a menu, a box or a link in each line, among the marks and at the end.
@@ -232,7 +232,43 @@ const alones: Record<string, () => Pick<RowProps, "lines" | "meta" | "end">> = {
 };
 const hall = () => to("Werkstatt für Möbel und Leuchten in der alten Halle am Hafen");
 const north = () => to("Galerie Spree und Werkstatt Nord in der Halle am Hafen");
-/** A link that takes more than one line. Under "free" nothing stands near it; the others have a second control. */
+const spree = () => to("Galerie Spree und Werkstatt Nord in der alten Halle am Kanal");
+/** A first link in an element of the application, and behind it a link that takes more than one line. */
+const behind = (around: (first: JSX.Element) => JSX.Element) => (
+  <>
+    {around(to("RE-2041"))} für {spree()}
+  </>
+);
+const behindPart = () => (
+  <>
+    <Text muted>Rechnung und Lieferschein an</Text> <Text weight="strong">{spree()}</Text>
+  </>
+);
+const behindSymbol = () => (
+  <>
+    <Icon name="truck" /> <Text>{spree()}</Text>
+  </>
+);
+/** The phone form of a `Table` with these second lines. */
+const Phones = (props: { lines: Record<string, () => JSX.Element> }) => (
+  <Section title="Tabellen">
+    <For each={Object.entries(props.lines)}>
+      {([name, line]) => (
+        <div data-case={`wraps/${name}`}>
+          <Table
+            label={name}
+            rows={[name]}
+            rowKey={(row) => row}
+            select={{ mode: "row", selected: [], onChange: () => {}, all: "Alle", row: (row) => row }}
+            columns={[{ title: "Auftrag", cell: (row) => row, rest: true }]}
+            phone={() => ({ lines: ["Kommode", line()] })}
+          />
+        </div>
+      )}
+    </For>
+  </Section>
+);
+/** A link that takes more than one line. Under "free" no control stands before it; the others have a second control. */
 const wraps: Record<string, () => Pick<RowProps, "lines" | "time" | "marks" | "end" | "wrapMiddle">> = {
   "free, title": () => ({ lines: [hall(), "Eiche"], time: "1.240 €" }),
   "free, title alone": () => ({ lines: [hall()] }),
@@ -244,6 +280,24 @@ const wraps: Record<string, () => Pick<RowProps, "lines" | "time" | "marks" | "e
       "Kommode",
       <>
         Rechnung und Lieferschein an <b>{north()}</b>
+      </>,
+    ],
+  }),
+  "words before a part": () => ({ lines: ["Kommode", behindPart()] }),
+  "a symbol before a part": () => ({ lines: ["Kommode", behindSymbol()] }),
+  "free, small words": () => ({
+    lines: [
+      "Kommode",
+      <>
+        Rechnung und Lieferschein an <small>{spree()}</small>
+      </>,
+    ],
+  }),
+  "free, line 2 between parts": () => ({
+    lines: [
+      "Kommode",
+      <>
+        <Icon name="truck" /> <Text muted>Lieferung an</Text> {spree()} <Text muted>am 3.</Text>
       </>,
     ],
   }),
@@ -262,6 +316,40 @@ const wraps: Record<string, () => Pick<RowProps, "lines" | "time" | "marks" | "e
         <b>{to("Werkstatt für Möbel und Leuchten")}</b> an <span>{north()}</span>
       </>,
       "Eiche",
+    ],
+  }),
+  "behind code": () => ({ lines: ["Kommode", behind((first) => <code>{first}</code>)] }),
+  "behind small": () => ({ lines: ["Kommode", behind((first) => <small>{first}</small>)] }),
+  "behind i, title": () => ({ lines: [behind((first) => <i>{first}</i>), "Eiche"] }),
+  "behind cite in q": () => ({
+    lines: [
+      "Kommode",
+      behind((first) => (
+        <q>
+          <cite>{first}</cite>
+        </q>
+      )),
+    ],
+  }),
+  "behind a button in small": () => ({
+    lines: [
+      "Kommode",
+      <>
+        <small>
+          <Button variant="text" onClick={pressed("Ändern")}>
+            Ändern
+          </Button>
+        </small>{" "}
+        für <em>{spree()}</em>
+      </>,
+    ],
+  }),
+  "before a part with a link": () => ({
+    lines: [
+      "Kommode",
+      <>
+        <Text muted>Lieferung für die</Text> {north()} <small>{to("Ina")}</small>
+      </>,
     ],
   }),
   "both lines": () => ({ lines: [hall(), <>Rechnung und Lieferschein an {north()}</>], time: to("9 €") }),
@@ -291,6 +379,13 @@ const Wraps = () => (
     <Workspace touch={query.has("touch") ? { back: { label: "Zurück", onClick: () => {} } } : undefined}>
       <Pane label="Aufträge">
         <Cases title="wraps" rows={wraps} />
+        <Phones
+          lines={{
+            "table, words before a part": behindPart,
+            "table, a symbol before a part": behindSymbol,
+            "table, behind code": () => behind((first) => <code>{first}</code>),
+          }}
+        />
         <Section title="Tabelle">
           <div data-case="wraps/free, table">
             <Table
