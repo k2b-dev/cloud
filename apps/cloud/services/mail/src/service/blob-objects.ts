@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomFillSync, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
 import { ObjectWriteError, parseStorageBucketId, type StorageBucketId, sql, storage } from "@k2b/cloud";
 import { coreSettings } from "@k2b/cloud/services";
@@ -94,6 +94,7 @@ export async function writeMailObject(
   source: Readable,
   expected?: { byteLength?: number | null; contentHash?: string },
   signal?: AbortSignal,
+  onRead?: (byteLength: number) => void,
 ): Promise<ObjectDigest> {
   const hash = new Bun.CryptoHasher("sha256");
   let byteLength = 0;
@@ -115,6 +116,7 @@ export async function writeMailObject(
         if (typeof value !== "string" && !(value instanceof Uint8Array)) throw new TypeError("Expected bytes or text");
         const bytes = typeof value === "string" ? Buffer.from(value) : value;
         byteLength += bytes.byteLength;
+        onRead?.(byteLength);
         hash.update(bytes);
         controller.enqueue(bytes);
       },
@@ -210,24 +212,37 @@ export async function publishMailObject(db: typeof sql, object: MailObject, dige
   };
 }
 
+const SMALL_FILE_BYTES = 64;
+
 const errorCode = (error: unknown) => (error && typeof error === "object" && "code" in error ? error.code : null);
 
 /**
- * The storage answered, but refused the file or gave back other bytes than it got. An overloaded storage answers too,
- * but takes the same file later.
+ * Whether the storage answers and only this file is the problem. Most answers do not say so: a full bucket refuses
+ * every file that is larger than the space left (Garage answers 403, like for a wrong key). So another file of the
+ * same size has to tell. An overloaded storage answers too, but takes the same file later.
  */
-function answeredWithoutStoring(error: unknown) {
-  if (errorCode(error) === MAIL_BLOB_INCOMPLETE) return true;
+async function onlyThisFileFails(error: unknown, bucket: StorageBucketId, byteLength: number, signal?: AbortSignal) {
+  if (errorCode(error) === MAIL_BLOB_INCOMPLETE) return takesOtherFile(bucket, byteLength, signal);
   if (!(error instanceof ObjectWriteError)) return false;
-  if (error.code === "storage_write_too_large") return true;
-  const status = error.cause instanceof Error && "status" in error.cause ? Number(error.cause.status) : 0;
-  return error.code === "storage_write_failed" && status >= 400 && status < 500 && status !== 408 && status !== 429;
+  // "Too large" is about the file itself, and every file of its size gets the same answer. So a small one has to tell.
+  if (error.code === "storage_write_too_large") return takesOtherFile(bucket, SMALL_FILE_BYTES, signal);
+  if (error.code !== "storage_write_failed" || !(error.cause instanceof Error)) return false;
+  const status = "status" in error.cause ? Number(error.cause.status) : 0;
+  if (status < 400 || status >= 500 || status === 408 || status === 429) return false;
+  const tooLarge = status === 413 || ("s3Code" in error.cause && error.cause.s3Code === "EntityTooLarge");
+  return takesOtherFile(bucket, tooLarge ? SMALL_FILE_BYTES : byteLength, signal);
 }
 
-/** Such an answer can be about one file or about all of them, for example with a wrong key. Only another file tells. */
-async function takesOtherFiles(bucket: StorageBucketId, signal?: AbortSignal) {
+/** Stores and reads back a file of random bytes, and removes it at once: space may be what is missing. */
+async function takesOtherFile(bucket: StorageBucketId, byteLength: number, signal?: AbortSignal) {
+  function* randomBytes() {
+    for (let left = byteLength; left > 0; left -= BLOB_CHUNK_SIZE) yield randomFillSync(Buffer.alloc(Math.min(left, BLOB_CHUNK_SIZE)));
+  }
   try {
-    await writeMailObject(await reserveObject(sql, bucket), Readable.from(["Mail storage check"]), undefined, signal);
+    const object = await reserveObject(sql, bucket);
+    await writeMailObject(object, Readable.from(randomBytes(), { highWaterMark: 1 }), { byteLength }, signal);
+    await objectFile(object).delete();
+    await sql`DELETE FROM mail.object_cleanup WHERE object_id = ${object.id}::uuid`;
     return true;
   } catch {
     return false;
@@ -237,12 +252,15 @@ async function takesOtherFiles(bucket: StorageBucketId, signal?: AbortSignal) {
 export async function storeObjectBlob(bucket: StorageBucketId, stream: Readable, expectedSize?: number | null, signal?: AbortSignal) {
   try {
     const object = await reserveObject(sql, bucket);
-    const digest = await writeMailObject(object, stream, { byteLength: expectedSize }, signal).catch(async (error: unknown) => {
+    let sent = 0;
+    const digest = await writeMailObject(object, stream, { byteLength: expectedSize }, signal, (byteLength) => {
+      sent = byteLength;
+    }).catch(async (error: unknown) => {
       // Source failures belong to the provider or parser. Do not spend a message's
       // retry budget on a storage outage or expose signed transport diagnostics.
       if (stream.errored) throw stream.errored;
       if (errorCode(error) === "BLOB_SIZE_MISMATCH") throw error;
-      if (answeredWithoutStoring(error) && (await takesOtherFiles(bucket, signal)))
+      if (await onlyThisFileFails(error, bucket, sent, signal))
         throw Object.assign(new Error("The storage does not keep this mail file"), { code: "MAIL_FILE_NOT_STORED" });
       throw unavailableMailStorage();
     });

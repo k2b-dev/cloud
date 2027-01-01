@@ -72,9 +72,11 @@ suiteFor(
   /**
    * The storage behind a server that answers for it. `refuse` is the status for a message with the text "unstorable",
    * `down` the status for everything. Of a message with the text "unreadable" it gives back other bytes than it got,
-   * and with `spoils` of every file.
+   * and with `spoils` of every file. `space` is how large a file may be: a larger one gets the status and the code
+   * in `full`, or is cut short without a word when that is null.
    */
-  const faults: { refuse: number | null; down: number | null; spoils: boolean } = { refuse: null, down: null, spoils: false };
+  const noFaults = { refuse: null, down: null, spoils: false, space: Number.POSITIVE_INFINITY, full: null };
+  const faults: { refuse: number | null; down: number | null; spoils: boolean; space: number; full: string | null } = { ...noFaults };
   let front: ReturnType<typeof Bun.serve>;
   let direct = "";
 
@@ -110,6 +112,7 @@ suiteFor(
     );
     direct = await coreSettings.get<string>("storage.endpoint");
     const altered = new Set<string>();
+    const uploaded = new Map<string, number>();
     front = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -119,6 +122,15 @@ suiteFor(
         const body = Buffer.from(await request.arrayBuffer());
         if (request.method === "PUT" && body.includes("unstorable") && faults.refuse !== null)
           return new Response("<Error><Code>Refused</Code></Error>", { status: faults.refuse });
+        // A large file comes in parts, and the storage counts all of them once the file is complete.
+        const upload = url.searchParams.get("uploadId") ?? "";
+        const size = (uploaded.get(upload) ?? 0) + (request.method === "PUT" ? body.length : 0);
+        if (upload && request.method === "PUT") uploaded.set(upload, size);
+        else if (size > faults.space && ["PUT", "POST"].includes(request.method)) {
+          const [status, code] = faults.full?.split(" ") ?? [];
+          if (status) return new Response(`<Error><Code>${code}</Code></Error>`, { status: Number(status) });
+          altered.add(url.pathname);
+        }
         if (request.method === "PUT" && (faults.spoils || body.includes("unreadable"))) altered.add(url.pathname);
         const answer = await fetch(new URL(url.pathname + url.search, direct), {
           method: request.method,
@@ -134,7 +146,7 @@ suiteFor(
       },
     });
   });
-  beforeEach(() => Object.assign(faults, { refuse: null, down: null, spoils: false }));
+  beforeEach(() => Object.assign(faults, noFaults));
   afterAll(async () => {
     for (const spy of spies) spy.mockRestore();
     await front?.stop(true);
@@ -395,12 +407,71 @@ suiteFor(
       const blob = await storeReadableBlob(Readable.from(["unrelated"]));
       await sql`UPDATE mail.message_part_blobs SET content_hash = ${sha256(content)}, byte_length = ${content.length}, copy_error = 'integrity'
         WHERE id = ${blob.id}::uuid`;
+      const copies = (await sql`SELECT 1 FROM mail.object_cleanup`).length;
       await expect(storeReadableBlob(Readable.from([content]))).rejects.toMatchObject({ code: "MAIL_FILE_NOT_STORED" });
+      // Only the copy that failed waits for its deletion. The file that Mail stored to find out is gone.
+      expect(await sql`SELECT 1 FROM mail.object_cleanup`).toHaveLength(copies + 1);
       expect(await fileRow(content)).toMatchObject({ object_id: blob.object!.id, copy_error: "integrity" });
       expect(await queued(blob.object!.id)).toEqual([false]);
       await sql`DELETE FROM mail.message_part_blobs WHERE id = ${blob.id}::uuid`;
       await objects.objectFile(blob.object!).delete();
     } finally {
+      await coreSettings.set("storage.endpoint", direct);
+    }
+  }, 60_000);
+
+  test("an almost full storage counts no attempt, and everything loads when there is space again", async () => {
+    await coreSettings.set("storage.endpoint", front.url.origin);
+    try {
+      // Garage and MinIO refuse with different answers, and a storage that is broken cuts large files short.
+      for (const full of ["403 AccessDenied", "400 XMinioAdminBucketQuotaExceeded", null]) {
+        Object.assign(faults, { space: 15_000, full });
+        const mailbox = await newMailbox();
+        const [small, ...large] = await arrive(mailbox, [
+          ordinary("This one fits"),
+          ...Array.from({ length: 5 }, () => withFile(newFile(20_000))),
+        ]);
+        const waiting = await Promise.all(large.map(messageState));
+        for (let job = 0; job < 6; job += 1) expect(await runJob(mailbox)).toBe("MAIL_STORAGE_UNAVAILABLE");
+        expect(await Promise.all(large.map(messageState))).toEqual(waiting);
+        Object.assign(faults, noFaults);
+        expect(await runJob(mailbox)).toBeNull();
+        for (const id of [small!, ...large]) expect(await messageState(id)).toEqual({ ...complete, attempt: 1 });
+      }
+      // A file that is sent in parts.
+      Object.assign(faults, { space: 15 * 1024 * 1024, full: "403 AccessDenied" });
+      const content = newFile(18 * 1024 * 1024);
+      const store = () => storeReadableBlob(Readable.from([content]));
+      await expect(store()).rejects.toMatchObject({ code: "MAIL_STORAGE_UNAVAILABLE" });
+      Object.assign(faults, noFaults);
+      expect((await store()).byteLength).toBe(content.length);
+    } finally {
+      await coreSettings.set("storage.endpoint", direct);
+    }
+  }, 60_000);
+
+  test("a message with a file that is too large for the storage does not hold up the others", async () => {
+    const tooLarge = async () => {
+      const mailbox = await newMailbox();
+      const ids = await arrive(mailbox, [ordinary("First"), withFile(newFile(20_000)), ordinary("Last")]);
+      expect(await runJob(mailbox)).toBeNull();
+      expect(await Promise.all(ids.map(messageState))).toEqual([
+        { ...complete, attempt: 1 },
+        { status: "failed", attempt: 1, code: "MAIL_FILE_NOT_STORED" },
+        { ...complete, attempt: 1 },
+      ]);
+    };
+    try {
+      await coreSettings.set("storage.max_object_bytes", 15_000);
+      await tooLarge();
+      await coreSettings.set("storage.max_object_bytes", objects.MAIL_OBJECT_LIMIT);
+      await coreSettings.set("storage.endpoint", front.url.origin);
+      for (const full of ["413 TooLarge", "400 EntityTooLarge"]) {
+        Object.assign(faults, { space: 15_000, full });
+        await tooLarge();
+      }
+    } finally {
+      await coreSettings.set("storage.max_object_bytes", objects.MAIL_OBJECT_LIMIT);
       await coreSettings.set("storage.endpoint", direct);
     }
   }, 60_000);

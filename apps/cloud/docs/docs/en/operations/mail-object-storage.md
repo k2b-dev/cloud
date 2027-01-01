@@ -137,6 +137,12 @@ mark the file as verified by hand. The hourly cleanup worker retries abandoned w
 and due deletions. `cleanupPending` also includes future deadlines.
 Investigate persistent `cleanupFailed` counts.
 
+While the bucket is full or the storage does not answer, mailboxes wait. No
+message counts a failed attempt, and loading goes on by itself once the
+storage takes files again. If the storage refuses only one file, for example
+because it is larger than `storage.max_object_bytes`, only that message counts
+a failed attempt and the others load.
+
 ## Verify and restore
 
 After `copy` completes, confirm zero `databaseOnly`, `pendingUploads`,
