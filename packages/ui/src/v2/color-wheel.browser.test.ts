@@ -321,6 +321,7 @@ test("a colour from elsewhere: it shows at once, leaves a typed text alone, and 
     expect(await code.inputValue()).toBe("#00f");
     await page.keyboard.press("Enter");
     expect(await heard(page)).toEqual(["plain change #0000ff", "plain save #0000ff"]);
+    await settled(page);
     await drag(page, [await onWheel(page, 300, 0.93), await onWheel(page, 30, 0.93)], false);
     await give(page, "plain", "#00ff00");
     expect(await slider(page, "Hue").getAttribute("aria-valuenow")).toBe("30");
@@ -343,6 +344,7 @@ test("without a colour the wheel starts at blue, its first press changes somethi
     expect(await heard(page)).toEqual(["row change #2563eb", "row save #2563eb"]);
     expect(await text(page, "Colour code").inputValue()).toBe("#2563eb");
     expect(await field(page, "Row").getByRole("option", { selected: true }).getAttribute("aria-label")).toBe("Blue");
+    await settled(page);
     await page.mouse.click(...(await onWheel(page, 300, 0.93)));
     await settled(page);
     expect(saves(await heard(page))).toHaveLength(1);
@@ -379,6 +381,7 @@ test("the opacity stands in the value below 100 %, and a code typed without one 
       await page.keyboard.press(key);
       expect(await heard(page)).toEqual([`line change ${value}`, `line save ${value}`]);
     }
+    await settled(page);
     const track = (await page.locator(".k2-color-alpha").boundingBox())!;
     const middle = track.y + track.height / 2;
     await drag(page, [
@@ -410,6 +413,7 @@ test("a gradient: each of its colours, its direction and the swap are one save e
     expect(await heard(page)).toEqual(["fill change #1e3a8a", "fill gradient #c2410c 130", "fill save #1e3a8a"]);
     // the dial: a drag rests at the eighths, a key and the field reach each degree
     const dial = slider(page, "Direction");
+    await settled(page);
     const box = (await dial.boundingBox())!;
     const at = (degrees: number) => {
       const angle = ((degrees - 90) * Math.PI) / 180;
