@@ -392,6 +392,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
       data-icon-only={iconOnly() ? "" : undefined}
       data-menu={props.menu ? "" : undefined}
+      data-forward={props.forward ? "" : undefined}
       data-keep={props.keep ? "" : undefined}
       data-floats={props.floats ? "" : undefined}
       data-wide-only={props.wideOnly ? "" : undefined}

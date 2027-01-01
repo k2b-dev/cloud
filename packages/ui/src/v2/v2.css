@@ -8821,17 +8821,14 @@
   margin-inline: 4px;
 }
 .k2-ui .k2-calendar-actions {
-  margin-inline-start: auto;
-  min-width: 0;
-}
-/* One action with a symbol and words takes the room the row has left, and no more than its words need to stay on it.
-   Without room for both, the symbol wraps below the button's one line, which cuts it off; the words stay. */
-.k2-ui .k2-calendar-actions:has(> .k2-btn:not([data-icon-only])):not(:has(> .k2-btn:not(:only-child))) {
+  /* the room the row has left; on the row as long as its widest button's words fit */
   flex: 1 1 0;
   justify-content: flex-end;
   min-width: min-content;
 }
-.k2-ui .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu]):has(> .k2-icon:first-child):not(:has(> .k2-icon:last-child)) {
+/* A button with words is drawn from the end, its words first: without room for both, the symbol wraps below the
+   button's one line, which cuts it off, and the words stay. A button with a chevron after its words keeps its order. */
+.k2-ui .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], [data-forward]) {
   flex: 0 1 auto;
   flex-flow: row-reverse wrap;
   align-content: flex-start;
@@ -8839,8 +8836,7 @@
   overflow: hidden;
   line-height: calc(var(--k2-h-control) - 2px);
 }
-/* Drawn from the end: the words, then the symbol, so the symbol is what wraps. */
-.k2-ui .k2-calendar-actions > .k2-btn:not([data-menu]):has(> .k2-icon:first-child):not(:has(> .k2-icon:last-child)) > .k2-btn-label {
+.k2-ui .k2-calendar-actions > .k2-btn:not([data-menu], [data-forward]) > .k2-btn-label {
   order: -1;
 }
 .k2-ui .k2-calendar-grid {

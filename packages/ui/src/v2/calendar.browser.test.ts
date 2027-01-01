@@ -256,45 +256,49 @@ test("the weekdays stay below the month line while the page or a box around the 
   });
 });
 
-test("month, arrows, today and an action of twelve letters share one row on narrow phones, without its symbol", async () => {
-  for (const width of [390, 360]) {
-    await withPage(
-      async (page) => {
-        for (let step = 0; step < 3; step++) await page.getByRole("button", { name: "Vorheriger Monat" }).click();
-        expect(await page.locator(".k2-calendar-month").textContent()).toBe("September 2026");
-        await settled(page);
-        const row = await page.locator(".k2-calendar-tools").evaluate((tools) => {
-          const parts = [...tools.querySelectorAll(":scope > .k2-btn, .k2-calendar-month, .k2-calendar-actions > .k2-btn")];
-          const middles = parts.map((part) => part.getBoundingClientRect()).map(({ top, height }) => Math.round(top + height / 2));
-          const action = parts.at(-1)!;
-          const button = action.getBoundingClientRect();
-          const label = action.querySelector(".k2-btn-label")!.getBoundingClientRect();
-          const icon = action.querySelector(".k2-icon")!.getBoundingClientRect();
-          return {
-            parts: parts.length,
-            rows: new Set(middles).size,
-            words: label.left >= button.left && label.right <= button.right && label.bottom <= button.bottom,
-            symbolShown: icon.top < button.bottom - 1,
-            overflow: document.body.scrollWidth - window.innerWidth,
-          };
-        });
-        expect(row).toEqual({ parts: 5, rows: 1, words: true, symbolShown: false, overflow: 0 });
-      },
-      width,
-      true,
-    );
-  }
+/** The month line: how many rows it takes, and whether the action shows its words and its symbol. */
+const toolRow = async (page: Page) => {
+  await settled(page);
+  return page.locator(".k2-calendar-tools").evaluate((tools) => {
+    const parts = [...tools.querySelectorAll(":scope > .k2-btn, .k2-calendar-month, .k2-calendar-actions > .k2-btn")];
+    const middles = parts.map((part) => part.getBoundingClientRect()).map(({ top, height }) => Math.round(top + height / 2));
+    const button = parts.at(-1)!.getBoundingClientRect();
+    const label = parts.at(-1)!.querySelector(".k2-btn-label")!.getBoundingClientRect();
+    const icon = parts.at(-1)!.querySelector(".k2-icon")!.getBoundingClientRect();
+    const shown = icon.top < button.bottom - 1;
+    return {
+      parts: parts.length,
+      rows: new Set(middles).size,
+      words: label.left >= button.left && label.right <= button.right && label.bottom <= button.bottom,
+      symbol: !shown ? "gone" : icon.right <= label.left && icon.left >= button.left ? "before the words" : "cut",
+      overflow: document.body.scrollWidth - window.innerWidth,
+    };
+  });
+};
+
+test("month, arrows, today and an action of twelve letters share one row on narrow phones, and the symbol goes first", async () => {
   await withPage(
     async (page) => {
-      await settled(page);
-      const action = page.locator(".k2-calendar-actions > .k2-btn");
-      const [button, icon, label] = await Promise.all(
-        [action, action.locator(".k2-icon"), action.locator(".k2-btn-label")].map((part) => part.boundingBox()),
-      );
-      expect(icon!.y).toBeLessThan(button!.y + button!.height);
-      expect(icon!.x + icon!.width).toBeLessThanOrEqual(label!.x);
+      for (let step = 0; step < 3; step++) await page.getByRole("button", { name: "Vorheriger Monat" }).click();
+      expect(await page.locator(".k2-calendar-month").textContent()).toBe("September 2026");
+      const oneRow = { parts: 5, rows: 1, words: true, overflow: 0 };
+      for (const width of [390, 360]) {
+        await page.setViewportSize({ width, height: 900 });
+        const { symbol, ...row } = await toolRow(page);
+        expect(row).toEqual(oneRow);
+        expect(symbol).not.toBe("cut");
+      }
+      // how wide the words are depends on the font, so find the width at which the symbol no longer fits
+      let width = 480;
+      await page.setViewportSize({ width, height: 900 });
+      expect((await toolRow(page)).symbol).toBe("before the words");
+      while ((await toolRow(page)).symbol !== "gone" && width > 340) {
+        width -= 4;
+        await page.setViewportSize({ width, height: 900 });
+      }
+      expect(await toolRow(page)).toEqual({ ...oneRow, symbol: "gone" });
     },
-    600,
+    480,
     true,
   );
 });
