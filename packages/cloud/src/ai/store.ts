@@ -29,12 +29,12 @@ import {
   projectMigratedCapabilityCalls,
 } from "./capability-targets-history";
 import { aiTurnErrorText } from "./chat/turn-error";
-import { placeAiAttachments } from "./file-context";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS, AI_SIDEBAR_CONVERSATIONS_MAX } from "./limits";
 import { projectAiMaps } from "./map-store";
 import { placeUploads } from "./message-draft-files";
 import { copyMessageDraft, createMessageDraft, draftPerson, takeMessageDraft } from "./message-drafts";
 import { assertNewMessageSend, recordMessageSend } from "./message-sends";
+import { placeAiAttachments } from "./place-attachments";
 import { AI_MEMORY_LEARNING_DEFAULT_ENABLED } from "./prefs";
 import type { AiTurnBlock } from "./protocol";
 import { AiMessageQueueConflict } from "./queue-conflict";

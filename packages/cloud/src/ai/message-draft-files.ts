@@ -1,9 +1,10 @@
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
 import { stripImageMetadata } from "../services/image-metadata";
+import { assertAiConversationStorage, freeAiFilePaths, missingAiConversationStorage } from "./conversation-storage";
 import { aiDraftUploads, aiUploadPath } from "./draft-content";
 import { isAiImage } from "./file-media-type";
-import { type AiFileStat, assertAiConversationStorage, freeAiFilePaths, missingAiConversationStorage } from "./files-store";
+import type { AiFileStat } from "./files-store";
 import type { AiDraftContentPart, AiDraftUpload } from "./types";
 
 /**
