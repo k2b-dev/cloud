@@ -28117,8 +28117,8 @@
    lies at the bottom, the areas of the row's controls lie on it, and what is seen of each control lies above both, so
    no area covers another control. The words let the press through to the input.
    Every row of a list is styled by these rules, so their last part names one tag or one class: a list in `:is()` there
-   is tried on every element of the page and made a new row a third slower. What opens from a row is left out by asking for
-   a panel inside the row; a row may itself stand in a panel or a dialog. */
+   is tried on every element, which costs time whenever a row comes or goes. What opens from a row is left out by asking
+   for a panel inside the row; a row may itself stand in a panel or a dialog. */
 .k2-ui .k2-row[data-select-row] {
   --k2-box: 1;
   pointer-events: none;
