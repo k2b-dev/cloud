@@ -91,21 +91,32 @@ export function GroupSums(props: {
       <span class="k2-group-sums-cells">
         <Beside widths={props.before} />
         <For each={props.columns}>
-          {(column, index) => (
-            <span data-align={column.align} style={{ width: width(index()), display: `var(--k2-sum-cell-${index()}, table-cell)` }}>
-              <Show when={column.id !== undefined && ids().has(column.id) ? column.id : undefined}>
-                {(id) => (
-                  <span class="k2-group-sum" data-k2-tip={tipText()} style={{ display: `var(--k2-sum-${index()}, none)` }}>
-                    <span class="k2-hidden-text">{column.title}: </span>
-                    {drawn(props.group.sums?.[id()])}
-                    <Show when={props.held}>
-                      <span class="k2-skel" data-over="" aria-hidden="true" />
-                    </Show>
-                  </span>
-                )}
-              </Show>
-            </span>
-          )}
+          {(column, index) => {
+            const summed = () => (column.id !== undefined && ids().has(column.id) ? column.id : undefined);
+            return (
+              <span
+                data-align={column.align}
+                style={{
+                  width: width(index()),
+                  display: `var(--k2-sum-cell-${index()}, table-cell)`,
+                  // the cell lies over the name only where its sum shows
+                  "--k2-sum-on": summed() === undefined ? undefined : `var(--k2-sum-on-${index()})`,
+                }}
+              >
+                <Show when={summed()}>
+                  {(id) => (
+                    <span class="k2-group-sum" data-k2-tip={tipText()} style={{ display: `var(--k2-sum-${index()}, none)` }}>
+                      <span class="k2-hidden-text">{column.title}: </span>
+                      {drawn(props.group.sums?.[id()])}
+                      <Show when={props.held}>
+                        <span class="k2-skel" data-over="" aria-hidden="true" />
+                      </Show>
+                    </span>
+                  )}
+                </Show>
+              </span>
+            );
+          }}
         </For>
         <Beside widths={props.after} />
       </span>

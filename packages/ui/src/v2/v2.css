@@ -7065,6 +7065,8 @@
   /* the group says where its first sum starts, and whether one shows: empty then, else unset */
   --k2-group-room: 100%;
   --k2-group-summed: initial;
+  /* a cell says whether its sum shows, in the same way */
+  --k2-sum-on: initial;
   /* the table says how much room a first column that stays takes */
   --k2-sum-held: 0px;
   padding-inline: 0;
@@ -7074,7 +7076,8 @@
   /* a sum keeps room before itself, so the name needs little after it */
   --k2-group-end: var(--k2-group-summed) 4px;
   box-sizing: border-box;
-  max-width: var(--k2-group-room);
+  /* nor wider than the place, or a long name takes its arrow out of view when the columns scroll */
+  max-width: min(var(--k2-group-room), 100cqi);
   padding-inline: var(--k2-edge) var(--k2-group-end, var(--k2-edge));
 }
 /* The one text needs the whole width, the sums only the room of the name. */
@@ -7083,16 +7086,6 @@
 }
 .k2-ui .k2-table[data-layout] tr[data-group] > td[data-sums] > .k2-group-row[data-summary] {
   width: var(--k2-group-fit, 100cqi);
-}
-/* The sums lie over the name, except while the keyboard is on something in it: the arrow, the action, or what the
-   application puts into the name. Each is named, for WebKit asks a `:has()` without a name on every change of a page. */
-.k2-ui
-  .k2-table
-  tr[data-group]
-  > td[data-sums]
-  > .k2-group-row:has(button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible) {
-  z-index: 1;
-  background: var(--k2-group-ground);
 }
 /* The name gives way first, down to its first letter; then the action does. The count stays whole. */
 .k2-ui .k2-table td[data-sums] > .k2-group-row > .k2-group-toggle:has(> .k2-group-label) {
@@ -7134,19 +7127,15 @@
   height: 100%;
   border-spacing: 0;
 }
-/* A name that stays while the columns scroll sideways goes under the first sum, and can be pressed there no more: no sum
-   is hidden, or reads as a smaller one, while its figures show. */
-.k2-ui .k2-group-sums::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 0 var(--k2-group-room);
-  background: var(--k2-group-ground);
-  pointer-events: auto;
-}
+/* A name that stays while the columns scroll sideways goes under each sum, and can be pressed there no more: no sum is
+   hidden, or reads as a smaller one, while its figures show. Only the cell of a sum that shows has a ground: in all others
+   `--k2-sum-on` is unset, which leaves both properties at their start, and the name shows. */
 .k2-ui .k2-group-sums-cells > span {
   display: table-cell;
   box-sizing: border-box;
   vertical-align: middle;
+  background: var(--k2-sum-on) var(--k2-group-ground);
+  pointer-events: var(--k2-sum-on) auto;
 }
 /* the room beside the text is the cell's, so both end at the same place */
 .k2-ui .k2-group-sum {
@@ -7158,7 +7147,6 @@
   color: var(--k2-subtle);
   white-space: nowrap;
   text-overflow: ellipsis;
-  pointer-events: auto;
 }
 .k2-ui .k2-group-sums-cells > :first-child > .k2-group-sum {
   --k2-sum-start: var(--k2-edge);
@@ -7166,11 +7154,9 @@
 .k2-ui .k2-group-sums-cells > :last-child > .k2-group-sum {
   --k2-sum-end: var(--k2-edge);
 }
-.k2-ui .k2-group-sums[data-held] {
+/* the ground stays, so the bar of the name goes under the bar of a sum too */
+.k2-ui .k2-group-sums[data-held] .k2-group-sum {
   visibility: hidden;
-}
-.k2-ui .k2-group-sums[data-held]::before {
-  visibility: visible;
 }
 .k2-ui .k2-group-sums[data-held] .k2-skel {
   visibility: visible;

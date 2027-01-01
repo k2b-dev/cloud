@@ -37,6 +37,10 @@ export type SumsOptions = {
   linked?: boolean;
   /** The name of a group is an element, not plain text. */
   element?: boolean;
+  /** The columns from the start, in this order, in place of all. */
+  order?: readonly string[];
+  /** The columns with a sum, in place of the amounts. */
+  sums?: readonly string[];
   /** No column leaves, so a narrow pane scrolls sideways over all sums. */
   every?: boolean;
   /** A column of actions opens the row. */
@@ -83,7 +87,7 @@ export function SumsFixture(props: SumsOptions) {
     ...(props.cells ? { icon: (row: Doc) => (cell(row) ? "arrow-up" : undefined) } : {}),
     cell,
   });
-  const all: LayoutColumn<Doc>[] = [
+  const known: LayoutColumn<Doc>[] = [
     { id: "number", title: "Number", cell: (row) => row.id, width: width(80, 110) },
     { id: "partner", title: "Partner", cell: (row) => row.partner, width: width(120, 220), rest: true },
     {
@@ -107,6 +111,7 @@ export function SumsFixture(props: SumsOptions) {
         }
       : amount("tax", "Tax", (row) => euro(row.amount / 10), {}),
   ];
+  const all = props.order?.flatMap((id) => known.filter((column) => column.id === id)) ?? known;
   const tools: ActionsColumn<Doc> = {
     title: "Tools",
     actions: {
@@ -115,7 +120,7 @@ export function SumsFixture(props: SumsOptions) {
     },
   };
   const [order, setOrder] = createSignal<readonly string[]>(all.map(({ id }) => id));
-  const shown = () => order().flatMap((id) => all.filter((column) => column.id === id));
+  const shown = () => order().flatMap((id) => known.filter((column) => column.id === id));
   const columns = () => [...(props.first ? [tools] : []), ...shown(), ...(props.actions ? [tools] : [])];
   const layout = props.personal ? createTableLayout<Doc>({ key: "documents", initial: props.initial, columns: all }) : undefined;
   const group = (row: Doc): TableGroup => {
@@ -129,11 +134,13 @@ export function SumsFixture(props: SumsOptions) {
       meta: props.meta === false ? undefined : `${euro(total(1) - total(-1))} together`,
       action: row.group % 3 === 1 ? undefined : { label: "Remind all", onClick: () => {} },
       // the third group gives a sum for one of the two directions alone
-      sums: {
-        amount: euro(total(1) - total(-1)),
-        receive: euro(total(1)),
-        ...(row.group % 3 === 2 ? {} : { pay: () => <Text>{euro(total(-1))}</Text> }),
-      },
+      sums: props.sums
+        ? Object.fromEntries(props.sums.map((id) => [id, euro(total(1) + total(-1))]))
+        : {
+            amount: euro(total(1) - total(-1)),
+            receive: euro(total(1)),
+            ...(row.group % 3 === 2 ? {} : { pay: () => <Text>{euro(total(-1))}</Text> }),
+          },
     };
   };
   onMount(() => {

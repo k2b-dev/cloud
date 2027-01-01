@@ -99,12 +99,29 @@ export function watchGroupHeads(root: HTMLElement, grouped: () => boolean, drawn
   });
 }
 
+// Sums that scroll sideways pass over the name of their group, also over a control in it. At the start of the way none
+// stands over it, so the columns go back there when Tab reaches one that is covered.
+function uncover(control: HTMLElement, band: HTMLElement) {
+  const box = control.getBoundingClientRect();
+  const covered = [...band.querySelectorAll(".k2-group-sum")].some((sum) => {
+    const { left, right } = sum.getBoundingClientRect();
+    if (left >= box.right || right <= box.left) return false;
+    // not one that is itself under a column that stays
+    const top = document.elementFromPoint(Math.min(right, box.right) - 1, box.top + box.height / 2);
+    return sum.parentElement?.contains(top);
+  });
+  let area: HTMLElement | null = covered ? band : null;
+  while (area && !area.scrollLeft) area = area.parentElement;
+  if (area) area.scrollLeft = 0;
+}
+
 // Tab can reach a link or toggle in an earlier, fully covered sticky band. Reveal its own position in the
 // list before the user acts on it. In a table the row is still in flow, on phones and tiles the band itself sticks.
 function revealGroup(event: FocusEvent & { currentTarget: HTMLSpanElement }) {
   const row = event.currentTarget;
   const band = row.parentElement;
   if (!band || !(event.target instanceof HTMLElement) || !event.target.matches(":focus-visible")) return;
+  uncover(event.target, band);
   const box = event.target.getBoundingClientRect();
   const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
   // pushed out by the next heading: by the script above, or in a wide table by its scroll timeline (v2.css)
