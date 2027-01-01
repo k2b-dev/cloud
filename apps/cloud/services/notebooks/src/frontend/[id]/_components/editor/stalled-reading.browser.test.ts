@@ -224,13 +224,13 @@ test("code gets its colors after a freeze, also when its language comes later", 
     const colors = () =>
       line.evaluate((line) => new Set([...line.querySelectorAll("span")].map((part) => getComputedStyle(part).color)).size);
     await page.waitForTimeout(700);
-    expect(loads.length).toBeGreaterThan(0);
     expect(await colors()).toBe(1);
     for (const load of loads) load();
     await page.waitForFunction(() => {
       const line = [...document.querySelectorAll(".cm-line")].find((line) => line.textContent?.startsWith("const team"));
       return new Set([...line!.querySelectorAll("span")].map((part) => getComputedStyle(part).color)).size > 2;
     });
+    expect(loads.length).toBeGreaterThan(0);
   });
 }, 20_000);
 
