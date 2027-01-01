@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { browserName, hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { sentVsLive } from "../../test/sent-vs-live";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-link-line.client";
@@ -119,14 +120,10 @@ test("at rest under a mouse a link alone has no line, a link in a sentence keeps
 if (shots)
   test("a picture of each place", async () => {
     mkdirSync(shots, { recursive: true });
-    const icons = resolve(import.meta.dir, "../../node_modules/@tabler/icons-webfont/dist");
-    const font = readFileSync(join(icons, "fonts/tabler-icons.woff2")).toString("base64");
-    const names = readFileSync(join(icons, "tabler-icons.min.css"), "utf8").replace(/@font-face\s*{[^}]*}/, "");
     await withPage({ viewport: { width: 560, height: 900 }, deviceScaleFactor: 2 }, async (page) => {
-      await page.addStyleTag({
-        content: `@font-face{font-family:tabler-icons;src:url(data:font/woff2;base64,${font})}${names}`,
-      });
-      await page.evaluate(() => document.fonts.load("16px tabler-icons"));
+      await page.addStyleTag({ content: inlineIconSheet() });
+      await settled(page);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
       for (const { id } of cases.filter(({ id }) => id !== "filter"))
         await page.locator(`#case-${id}`).screenshot({ path: join(shots, `place-${id}.png`) });
       // a narrow window hides the shortcut of a filter bar
