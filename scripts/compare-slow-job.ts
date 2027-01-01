@@ -84,6 +84,13 @@ export const parseJobLog = (text: string): JobLog => {
   /** Suspicious lines since the last result: they belong to the test that comes next. */
   let doubts: string[] = [];
   let browserKilled = false;
+  /** Late errors that Bun printed before the result of their own test. */
+  let early: { raw: string; message: string }[] = [];
+  /** No red test followed, so these errors belong to none. */
+  const dropEarly = () => {
+    job.others.push(...early.map((error) => `${error.raw}: ${error.message}`));
+    early = [];
+  };
   let last: RedTest | undefined;
   const failedSuites = new Set<string>();
   const seen = new Set<string>();
@@ -144,6 +151,7 @@ export const parseJobLog = (text: string): JobLog => {
     if (start || end) {
       if (start) job.suites.push({ name: start[1]!, at, files: [], fails: 0, errors: 0, followUps: 0 });
       else if (suite && suite.name === end![1]) suite.seconds = Number(end![2]);
+      dropEarly();
       file = "";
       doubts = [];
       browserKilled = false;
@@ -202,7 +210,9 @@ export const parseJobLog = (text: string): JobLog => {
       // the same event a second time. Only this exact form counts as that; every other late error is one of its own.
       const consequence =
         rules === 2 && last?.limit && last.browserKilled && heads.length > 0 && heads.every((head) => /has been closed\b/.test(head));
-      if (consequence) suite.followUps += 1;
+      // Bun ends the processes of a test at its limit. Without a result since then, that test is the one that comes next.
+      if (browserKilled) early.push({ raw, message: heads[0] ?? line });
+      else if (consequence) suite.followUps += 1;
       else if (last) last.errors.push(heads[0] ?? line);
       else job.others.push(`${raw}: ${heads[0] ?? "without a message"}`);
       continue;
@@ -229,13 +239,17 @@ export const parseJobLog = (text: string): JobLog => {
       if (!seen.has(repeated)) {
         seen.add(repeated);
         last = { suite: suite.name, file, name: result[2]!, status, ms, at, line: raw, errors: doubts, browserKilled };
+        last.errors.push(...early.map(({ message }) => message));
+        early = [];
         job.red.push(last);
         job.results.push(last);
       }
     }
+    dropEarly();
     doubts = [];
     browserKilled = false;
   }
+  dropEarly();
   // The job reported its end only when the step ended too.
   job.complete &&= job.green || ended;
 

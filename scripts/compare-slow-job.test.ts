@@ -174,6 +174,35 @@ describe("a red test on a slow machine", () => {
     expect(judge(text, [green()]).verdict).toBe("met");
   });
 
+  test("a late error that Bun prints before the result belongs to the test that comes next", () => {
+    const killed = ["killed 1 dangling process"];
+    const first: Entry = { ...atLimit, red: { before: killed, after: [limitNote] } };
+    const second: Entry = {
+      ...atLimit,
+      name: "waits too",
+      red: { before: [...killed, ...late("error: expect(received)")], after: [limitNote] },
+    };
+    const job = (tests: Entry[], summary: string[]) =>
+      jobLog({
+        suites: [
+          { name: "@x/a one", tests: [...usualTests(0, 3), ...tests], summary },
+          { name: "@x/a two", tests: usualTests(20, 3) },
+        ],
+      });
+    const report = judge(job([first, second], [" 20 pass", " 2 fail", " 1 error"]), [green()]);
+    expect(point(report, '"waits"').details.join("\n")).not.toContain("another error");
+    expect(point(report, '"waits too"').details).toContain("It has another error: error: expect(received)");
+    expect(point(report, "Nothing is red beside").verdict).toBe("met");
+    expect(report.verdict).toBe("not met");
+
+    // Without a red test behind it, the error belongs to none and still counts.
+    const lines = jobLog({ suites: [{ name: "@x/a one", tests: usualTests(0, 3) }] }).split("\n");
+    const passed = lines.findIndex((line) => line.includes("(pass) case 1 "));
+    const stamp = lines[passed]!.slice(0, 29);
+    lines.splice(passed, 0, ...[...killed, ...late("error: expect(received)")].map((line) => `${stamp}${line}`));
+    expect(parseJobLog(lines.join("\n")).others.join("\n")).toContain("error: expect(received)");
+  });
+
   test("a test without a usual time, or with a name that is used twice, gives no answer", () => {
     const unknown = judge(slow({ ...atLimit, name: "new" }), [green()]);
     expect(point(unknown, '"new"').verdict).toBe("no answer");
