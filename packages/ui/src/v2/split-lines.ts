@@ -1,14 +1,20 @@
 import { boxesOf, columnBeside, lineOf, pairable, seamPane } from "./seam-pane";
 
-/** Holds a grip until the returned function lets it go, which says whether the grip was alive (`attachWorkspace`). */
-export type Hold = (grip: HTMLElement, alive?: boolean) => () => boolean;
+/** A grip that answers the pointer and the keys (`attachWorkspace`). */
+export type HeldGrip = {
+  /** The column it moves and the two beside its line, as they stood when it came alive; none before that. */
+  readonly columns: readonly (HTMLElement | undefined)[] | undefined;
+  /** Binds it to the columns that stand beside its line now; a drag ends, and its width stays. */
+  again: () => void;
+};
 
 type Line = {
   seam: HTMLElement;
   grip: HTMLElement;
-  /** What the grip is held for: the column it moves, the columns beside the line, and what it says of that one. */
-  key: readonly unknown[];
-  letGo?: () => boolean;
+  /** What the grip stands for: the column it moves, the columns beside the line, and what it says of that one. */
+  key?: readonly unknown[];
+  /** Answers from the first time the grip stands in its line. */
+  held?: HeldGrip;
 };
 
 /** A grip as `Pane.Split` draws it, for a line whose column the server did not know. */
@@ -41,32 +47,35 @@ const wordsOf = (seam: Element, pane: HTMLElement) => {
  *
  * It all happens in the turn in which an island draws, before the browser paints, so nothing flashes.
  */
-export const followLines = (split: HTMLElement, hold: Hold): (() => void) => {
+export const followLines = (split: HTMLElement, hold: (grip: HTMLElement) => HeldGrip): (() => void) => {
   const lines = [...split.querySelectorAll<HTMLElement>(":scope > .k2-seam")].map(
-    (seam): Line => ({ seam, grip: seam.querySelector<HTMLElement>(":scope > [data-k2-grip]") ?? newGrip(), key: [] }),
+    (seam): Line => ({ seam, grip: seam.querySelector<HTMLElement>(":scope > [data-k2-grip]") ?? newGrip() }),
   );
   const look = () => {
     for (const line of lines) {
       const { seam, grip } = line;
       const pane = seamPane(seam);
       const words = pane && wordsOf(seam, pane);
-      const key = words ? [pane, columnBeside(seam, "before"), columnBeside(seam, "after"), ...Object.values(words)] : [];
-      const same = key.length === line.key.length && key.every((part, index) => part === line.key[index]);
-      if (same && grip.isConnected === (pane !== undefined)) continue;
+      const columns = [pane, columnBeside(seam, "before"), columnBeside(seam, "after")];
+      const key = words ? [...columns, ...Object.values(words)] : [];
+      // a grip that came alive before this file was there keeps its drag while its columns are the same
+      if (grip.isConnected) line.held ??= hold(grip);
+      const bound = line.key ? undefined : line.held?.columns;
+      const before = bound && words ? [...bound, ...Object.values(words)] : line.key;
       line.key = key;
-      const alive = line.letGo?.();
-      line.letGo = undefined;
+      if (before?.length === key.length && key.every((part, index) => part === before[index])) continue;
       if (!pane || !words) {
         grip.remove();
         seam.setAttribute("aria-hidden", "true");
-        continue;
+      } else {
+        for (const [name, value] of Object.entries(words)) grip.setAttribute(name, value);
+        // the most it had beside the columns before; a grip that is alive measures it again
+        grip.removeAttribute("aria-valuemax");
+        if (!grip.isConnected) seam.append(grip);
+        seam.removeAttribute("aria-hidden");
+        line.held ??= hold(grip);
       }
-      for (const [name, value] of Object.entries(words)) grip.setAttribute(name, value);
-      // the most it had beside the columns before; a grip that is alive measures it again
-      grip.removeAttribute("aria-valuemax");
-      if (!grip.isConnected) seam.append(grip);
-      seam.removeAttribute("aria-hidden");
-      line.letGo = hold(grip, alive);
+      line.held?.again();
     }
   };
   // a column that is shown or hidden changes its size from or to none
@@ -96,6 +105,5 @@ export const followLines = (split: HTMLElement, hold: Hold): (() => void) => {
   return () => {
     changes.disconnect();
     sizes.disconnect();
-    for (const { letGo } of lines) letGo?.();
   };
 };

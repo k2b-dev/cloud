@@ -11,8 +11,11 @@ import { readWidthCookie } from "./width-cookie";
 
 let browser: Browser;
 let built: SplitPage;
+// the same page with its script in files, as a page loads it
+let inFiles: SplitPage;
 beforeAll(async () => {
   built = await buildSplitPage();
+  inFiles = await buildSplitPage({ files: true });
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
@@ -35,7 +38,7 @@ const persist = { key: "split-islands", max: 560 };
 const withPage = async (props: PageProps, run: (page: Page) => Promise<void>, options?: OpenOptions) => {
   const { page, errors } = await openSplitPage(
     browser,
-    built,
+    options?.until ? inFiles : built,
     (cookie) => ({ ...props, persist: props.persist && { ...props.persist, widths: readWidthCookie(cookie, props.persist.key) } }),
     options,
   );
@@ -417,3 +420,211 @@ for (const width of [1440, 1100, 390])
       expect(seen[2]).toEqual(seen[0]);
     }
   }, 30_000);
+
+/** Holds the page's files that `names` name until they are released, as on a slow connection. */
+const slowFiles = (...names: string[]) => {
+  const held = new Map(
+    names.map((name) => {
+      let release = () => {};
+      const arrives = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return [name, { arrives, release }] as const;
+    }),
+  );
+  return {
+    until: (text: string) => [...held].find(([name]) => text.includes(`// src/v2/${name}`))?.[1].arrives,
+    release: (...which: string[]) => {
+      for (const name of which.length > 0 ? which : names) held.get(name)?.release();
+    },
+  };
+};
+const only = (label: string) => [list, main, info].map((column): Place => ({ ...column, as: column.label === label ? "island" : "plain" }));
+
+for (const [name, columns] of Object.entries({
+  "every column in an island": island([list, main, info]),
+  "List in an island": only("List"),
+  "Main in an island": only("Main"),
+  "Info in an island": only("Info"),
+}))
+  test(`${name}: a press and a key on a line that comes alive move the column once the page's files are there`, async () => {
+    for (const wakes of [false, true]) {
+      const slow = slowFiles("split-lines.ts", "attach-live.tsx");
+      await withPage(
+        { columns },
+        async (page) => {
+          await attach(page);
+          await settled(page);
+          const { x, y } = await center(page, 0);
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.mouse.move(x + 30, y);
+          if (wakes) await wakeAll(page);
+          slow.release();
+          await page.locator(".k2-grip[data-dragging]").waitFor();
+          await page.mouse.move(x + 60, y);
+          await page.mouse.up();
+          await settled(page);
+          expect((await widths(page))[0]).toBe(420);
+          expect(await page.evaluate(() => String(getSelection()))).toBe("");
+        },
+        { until: slow.until },
+      );
+      const keys = slowFiles("split-lines.ts", "attach-live.tsx");
+      await withPage(
+        { columns },
+        async (page) => {
+          await attach(page);
+          await grips(page).first().focus();
+          await page.keyboard.press("ArrowRight");
+          if (wakes) await wakeAll(page);
+          keys.release();
+          await page.waitForFunction(() => document.querySelector(".k2-grip")?.getAttribute("aria-valuenow") === "368");
+          await settled(page);
+          expect((await widths(page))[0]).toBe(368);
+        },
+        { until: keys.until },
+      );
+    }
+  }, 30_000);
+
+test("a drag that runs when the file that follows the columns arrives goes on", async () => {
+  const slow = slowFiles("split-lines.ts");
+  await withPage(
+    { columns: island([list, main, info]) },
+    async (page) => {
+      await attach(page);
+      await settled(page);
+      const { x, y } = await center(page, 0);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.locator(".k2-grip[data-dragging]").waitFor();
+      await page.mouse.move(x + 20, y);
+      const arrived = page.waitForResponse(async (response) => (await response.text()).includes("// src/v2/split-lines.ts"));
+      slow.release();
+      await arrived;
+      await settled(page);
+      expect(await page.locator(".k2-grip[data-dragging]").count()).toBe(1);
+      await page.mouse.move(x + 60, y);
+      await page.mouse.up();
+      await settled(page);
+      expect((await widths(page))[0]).toBe(420);
+    },
+    { until: slow.until },
+  );
+}, 20_000);
+
+const fixed = { label: "Fixed", width: { fixed: 200 } };
+const firsts: Record<string, Place> = {
+  "a client component": { ...list, as: "client" },
+  "an island that is empty at first": { ...list, as: "island", state: "empty" },
+};
+for (const [name, first] of Object.entries(firsts))
+  test(`the server's first picture has the grips on the right lines after ${name}`, async () => {
+    for (const rest of [
+      [main, info],
+      [fixed, main, info],
+      [main, { ...info, persistIndex: undefined }, wide],
+    ]) {
+      const after = rest.map((column): Place => ({ ...column, as: "plain" }));
+      /** What the grip of each line after the first two columns says; the first line depends on the column before it. */
+      const lines = (page: Page) =>
+        page.evaluate(() =>
+          [...document.querySelectorAll(".k2-split > .k2-seam")].slice(1, -1).map((seam) => {
+            const grip = seam.querySelector(".k2-grip");
+            return grip && ["aria-label", "aria-valuemin", "tabindex"].map((says) => grip.getAttribute(says));
+          }),
+        );
+      let drawn: Awaited<ReturnType<typeof lines>> = [];
+      await withPage({ columns: [{ ...list, as: "plain" }, ...after] }, async (page) => {
+        drawn = await lines(page);
+      });
+      await withPage({ columns: [first, ...after] }, async (page) => {
+        expect(await lines(page)).toEqual(drawn);
+        expect(await page.locator(".k2-split > .k2-seam").first().locator(".k2-grip").count()).toBe(0);
+        await attach(page);
+        await settled(page);
+        expect(await lines(page)).toEqual(drawn);
+      });
+    }
+  }, 20_000);
+
+test("1100 px: a context column beside two others stays beside them, also when a client component draws the first", async () => {
+  const [reader, side] = context(false);
+  const columns = island([{ ...list, width: { min: 200, default: 240 } }], "client");
+  for (const column of [reader, side]) if (column) columns.push({ ...column, as: "plain" });
+  await withPage(
+    { columns },
+    async (page) => {
+      const tops = () =>
+        page.evaluate(() => [...document.querySelectorAll(".k2-split .k2-pane")].map((pane) => pane.getBoundingClientRect().y));
+      const [first, ...others] = await tops();
+      expect(others).toEqual([first!]);
+      await attach(page);
+      await wakeAll(page);
+      expect(new Set(await tops()).size).toBe(1);
+    },
+    { width: 1100 },
+  );
+}, 20_000);
+
+for (const width of [390, 1024])
+  test(`${width} px: the context column that is open stays open while its island, or the one around the split, comes alive`, async () => {
+    const places = context(true).map((column, index): Place => ({ ...column, as: "island", field: index === 1 ? "Note" : undefined }));
+    const drawer = (page: Page) => page.getByRole("dialog", { name: "Info" });
+    const note = (page: Page) => drawer(page).getByRole("textbox", { name: "Note" });
+    for (const shape of ["both", "reverse", "whole", "late"]) {
+      const slow = slowFiles("attach-live.tsx");
+      if (shape !== "late") slow.release();
+      await withPage(
+        { columns: places, whole: shape === "whole" },
+        async (page) => {
+          await attach(page);
+          await settled(page);
+          await page.getByRole("button", { name: "Details" }).click();
+          if (shape === "late") {
+            // the islands come alive while the drawer's own file is still on its way
+            await wakeAll(page);
+            slow.release();
+          }
+          await drawer(page).waitFor();
+          await settled(page);
+          await note(page).fill("Paid");
+          await note(page).evaluate((field) => field instanceof HTMLInputElement && field.setSelectionRange(1, 3));
+          if (shape !== "late")
+            for (const index of shape === "whole" ? [0] : shape === "both" ? [0, 1] : [1, 0]) {
+              await page.evaluate((at) => window.__wake(at), index);
+              await settled(page);
+              expect(await drawer(page).count()).toBe(1);
+              expect(await drawer(page).getByText("Info 1").count()).toBe(1);
+              // what the person typed and the focus are where they were
+              expect(await note(page).inputValue()).toBe("Paid");
+              expect(
+                await note(page).evaluate(
+                  (field) =>
+                    field instanceof HTMLInputElement && field === document.activeElement && [field.selectionStart, field.selectionEnd],
+                ),
+              ).toEqual([1, 3]);
+            }
+          // it is the island's own column now: what the island draws shows in it, and drawn anew it stays open as well
+          await change(page, { label: "Info", again: true });
+          await settled(page);
+          expect(await drawer(page).getByText("Info 1").count()).toBe(1);
+          expect(await drawer(page).evaluate((popup) => popup.contains(document.activeElement))).toBe(true);
+          await page.keyboard.press("Escape");
+          await drawer(page).waitFor({ state: "detached" });
+          await settled(page);
+          expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Details");
+          await page.getByRole("button", { name: "Details" }).click();
+          await drawer(page).waitFor();
+          expect(await drawer(page).getByText("Info 1").count()).toBe(1);
+          // the split has room again, and the island's column holds its content
+          await page.setViewportSize({ width: 1600, height: 800 });
+          await drawer(page).waitFor({ state: "detached" });
+          await settled(page);
+          expect(await page.locator('.k2-split .k2-pane[aria-label="Info"]').getByText("Info 1").isVisible()).toBe(true);
+        },
+        { width, until: slow.until },
+      );
+    }
+  }, 60_000);

@@ -31,6 +31,8 @@ export type GripHandle = {
   key: (event: KeyboardEvent) => void;
   /** A click that a line between two column heads hands on to the heading under it. */
   click?: (event: MouseEvent) => void;
+  /** The column it moves and the two beside its line (`followLines`). */
+  columns: readonly (HTMLElement | undefined)[];
   stop: () => void;
 };
 
@@ -38,8 +40,11 @@ export type Live = {
   /** Brings a grip of the server's workspace alive; nothing when the page holds no column for it. */
   bindGrip: (grip: HTMLElement) => GripHandle | undefined;
   openDrawer: () => void;
-  /** Opens the context column `pane` as a drawer for its `Button opensSide` (`trigger`). */
-  openSide: (pane: HTMLElement, trigger: HTMLElement) => void;
+  /**
+   * Opens the context column of `split` as a drawer for its `Button opensSide` (`trigger`). `around`: the island around
+   * the split, which may have drawn it anew since the press.
+   */
+  openSide: (split: Element, around: Element | null, trigger: HTMLElement) => void;
   ask: (options: ConfirmOptions) => Promise<boolean>;
   show: (message: string, options: ToastOptions | undefined, id: string) => void;
   dismiss: (id: string) => void;
@@ -63,13 +68,71 @@ const openerOf = (pane: HTMLElement, trigger: HTMLElement): HTMLElement | undefi
   return [...document.querySelectorAll<HTMLElement>("[data-k2-host-menu-button]")].find(shown);
 };
 
+/**
+ * The island around `element` that has not drawn itself yet: what it holds is the server's. `@k2b/ssr` takes the
+ * island's properties, a comment before its markup, out of it as it draws.
+ */
+const asleepAround = (element: Element) => {
+  const around = element.closest("solid-island, solid-client");
+  return around?.firstChild?.nodeValue?.startsWith("ssr-props:") ? around : null;
+};
+/**
+ * The context column of a split (`Pane side`) as it stands now, also after an island drew it anew. When the island
+ * `around` the whole split drew itself, its split with the same context column has taken the place of this one.
+ */
+const sideOf = (split: Element, around: Element | null): HTMLElement | undefined => {
+  const side = boxesOf(split).find((box): box is HTMLElement => box instanceof HTMLElement && box.matches(".k2-pane[data-side]"));
+  if (split.isConnected || !side || !around?.isConnected) return split.isConnected ? side : undefined;
+  return [...around.querySelectorAll(".k2-split")]
+    .map((each) => sideOf(each, null))
+    .find((each) => each?.getAttribute("aria-label") === side.getAttribute("aria-label"));
+};
+const typedIn = 'textarea, input:is(:not([type]), [type="text"], [type="search"], [type="email"], [type="url"], [type="tel"])';
+/**
+ * How the person left what `column` holds, for the same column drawn anew: its scroll position, the focus, and, where the
+ * server drew it (`sent`), the text typed into its fields. `@k2b/ssr` carries these over for what stands in an island
+ * when it comes alive; the dialog holds the column meanwhile.
+ */
+const leftIn = (column: HTMLElement, sent: unknown): (() => void) => {
+  const scroller = () => column.querySelector<HTMLElement>(":scope > .k2-scroll");
+  const fields = () => [...column.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(typedIn)];
+  const same = (field: HTMLElement) => [field.localName, field.getAttribute("name"), field.getAttribute("aria-label")].join();
+  const top = scroller()?.scrollTop ?? 0;
+  const before = fields();
+  const typed = sent ? before.map((field) => (field.value === field.defaultValue ? undefined : field.value)) : [];
+  const active =
+    document.activeElement instanceof HTMLElement && column.contains(document.activeElement) ? document.activeElement : undefined;
+  const at = active ? [...column.querySelectorAll("*")].indexOf(active) : -1;
+  const field = before.find((each) => each === active);
+  const [start, end] = [field?.selectionStart ?? null, field?.selectionEnd ?? null];
+  return () => {
+    const after = fields();
+    if (after.length === before.length)
+      typed.forEach((text, index) => {
+        const next = after[index];
+        const old = before[index];
+        if (text === undefined || !next || !old || same(next) !== same(old) || next.disabled || next.readOnly) return;
+        next.value = text;
+        next.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
+      });
+    const scroll = scroller();
+    if (scroll) scroll.scrollTop = top;
+    if (!active) return;
+    const next = [...column.querySelectorAll<HTMLElement>("*")][at];
+    const target = next?.localName === active.localName ? next : [...column.querySelectorAll<HTMLElement>(focusable)].find(shown);
+    target?.focus({ preventScroll: true });
+    if (start !== null && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement))
+      target.setSelectionRange(start, end);
+  };
+};
+
 const Parts = (props: {
   element: HTMLElement;
   host: HTMLElement;
   toggle?: HTMLElement;
   aside?: HTMLElement;
   drawer: (set: (open: (was: boolean) => boolean) => void) => void;
-  side: (open: (pane: HTMLElement, trigger: HTMLElement) => void) => void;
+  side: (open: Live["openSide"]) => void;
 }) => {
   const t = useUiMessages();
   const element = props.element;
@@ -83,8 +146,11 @@ const Parts = (props: {
   // on the drawer's own trigger answers it; another button binds the drawer anew.
   const [side, setSide] = createSignal<{ pane: HTMLElement; trigger: HTMLElement }>();
   const [sideOpen, setSideOpen] = createSignal(false);
-  props.side((pane, trigger) => {
+  props.side((split, around, trigger) => {
     const now = side();
+    // an island may have drawn the column anew while this file loaded
+    const pane = sideOf(split, around);
+    if (!pane) return;
     if (now?.trigger === trigger && now.pane === pane) return;
     setSide({ pane, trigger });
     setSideOpen(true);
@@ -92,14 +158,21 @@ const Parts = (props: {
   let sideFocus: Element | null = null;
   // The column stays open until the person closes it. By itself it closes only when its split has room for it again:
   // the column then stands there, empty while the dialog holds its content. Where its button stands says nothing, as the
-  // button's bar moves it into a "…" menu whenever it has no room (#7547). A split or a column that leaves the page takes
-  // the dialog with it.
+  // button's bar moves it into a "…" menu whenever it has no room (#7547). A column that its island draws anew takes the
+  // place of the one before in the dialog; a split or a column that leaves the page takes the dialog with it.
   createEffect(() => {
     const current = side();
     const split = current && rowOf(current.pane);
     if (!split || !sideOpen()) return;
+    const around = asleepAround(split);
     const look = () => {
-      if (!sideOpen() || (shown(split) && current.pane.isConnected && !shown(current.pane))) return;
+      if (!sideOpen()) return;
+      const pane = sideOf(split, around);
+      if (pane && pane !== current.pane) {
+        setSide({ pane, trigger: current.trigger });
+        return;
+      }
+      if (shown(split) && pane && !shown(pane)) return;
       sideFocus = document.activeElement;
       setSideOpen(false);
     };
@@ -239,10 +312,22 @@ const Parts = (props: {
       ? useDialog(() => ({ open: sideOpen(), onOpenChange: setSideOpen, presentation: "sheet" }))
       : useDrawer(() => ({ open: sideOpen(), onOpenChange: setSideOpen, side: "end" }));
     onCleanup(overlay.bindTrigger(props.trigger));
-    const pane = props.pane;
     const hold = (column: HTMLElement) => {
+      let pane = props.pane;
+      let waiting = asleepAround(pane);
       column.append(...pane.childNodes);
       sideHeld = true;
+      // its island drew the column anew: the dialog holds the new one, as the person left the one before
+      createRenderEffect(() => {
+        const next = props.pane;
+        if (next === pane) return;
+        const keep = leftIn(column, waiting);
+        if (pane.isConnected) pane.append(...column.childNodes);
+        pane = next;
+        waiting = asleepAround(pane);
+        column.replaceChildren(...pane.childNodes);
+        keep();
+      });
       onCleanup(() => {
         const held = sideFocus;
         sideFocus = null;
@@ -261,9 +346,9 @@ const Parts = (props: {
         class={props.sheet ? "k2-drawer k2-dialog" : "k2-drawer"}
         data-k2-part="Drawer"
         data-k2-side=""
-        aria-label={pane.getAttribute("aria-label") ?? undefined}
-        style={custom({ "--k2-drawer-w": pane.style.getPropertyValue("--k2-pane-w") || undefined })}
-        finalFocus={() => openerOf(pane, props.trigger)}
+        aria-label={props.pane.getAttribute("aria-label") ?? undefined}
+        style={custom({ "--k2-drawer-w": props.pane.style.getPropertyValue("--k2-pane-w") || undefined })}
+        finalFocus={() => openerOf(props.pane, props.trigger)}
         backdrop={{ class: "k2-backdrop" }}
       >
         <Show when={props.sheet}>
@@ -291,10 +376,14 @@ const Parts = (props: {
           <Navigation sheet />
         </Show>
       </Show>
-      <Show when={side()} keyed>
+      <Show when={side()}>
         {(column) => (
-          <Show when={sideSheet()} fallback={<Side pane={column.pane} trigger={column.trigger} />}>
-            <Side pane={column.pane} trigger={column.trigger} sheet />
+          <Show when={column().trigger} keyed>
+            {(trigger) => (
+              <Show when={sideSheet()} fallback={<Side pane={column().pane} trigger={trigger} />}>
+                <Side pane={column().pane} trigger={trigger} sheet />
+              </Show>
+            )}
           </Show>
         )}
       </Show>
@@ -490,7 +579,9 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
       // a drag that ends because its column left: the grip stays and stands for the next one
       grip.removeAttribute("data-dragging");
     });
-    return { press: handle.onPointerDown, key: handle.onKeyDown, click, stop: dispose };
+    const line = grip.parentElement;
+    const columns = line ? [seamPane(line), columnBeside(line, "before"), columnBeside(line, "after")] : [];
+    return { press: handle.onPointerDown, key: handle.onKeyDown, click, columns, stop: dispose };
   });
 };
 
@@ -571,7 +662,7 @@ export const mountLive = (element: HTMLElement, host: HTMLElement): Live => {
   const toggle = element.querySelector<HTMLElement>(':scope > .k2-ws-main > [data-slot="head"] > .k2-ws-toggle') ?? undefined;
   const aside = element.querySelector<HTMLElement>(":scope > .k2-ws-side") ?? undefined;
   let setDrawer: (next: (was: boolean) => boolean) => void = () => {};
-  let openSide: (pane: HTMLElement, trigger: HTMLElement) => void = () => {};
+  let openSide: Live["openSide"] = () => {};
   const stop = render(
     () => (
       <Parts
@@ -589,7 +680,7 @@ export const mountLive = (element: HTMLElement, host: HTMLElement): Live => {
   return {
     bindGrip,
     openDrawer: () => setDrawer(() => true),
-    openSide: (pane, trigger) => openSide(pane, trigger),
+    openSide: (split, around, trigger) => openSide(split, around, trigger),
     // a question or a toast after `stop` finds no dialog or toaster: it is not asked (false) and not shown
     ask: (options) => {
       const ask: unknown = Reflect.get(host, confirmKey);

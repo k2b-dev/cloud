@@ -1,5 +1,5 @@
 import { createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
-import { Bar, Button, Pane, type PaneProps, Row, Text } from "../../src/v2";
+import { Bar, Button, Input, Pane, type PaneProps, Row, Text } from "../../src/v2";
 
 // One column of the split in src/v2/split-islands.browser.test.ts: plain in the server's page, in an island or a client
 // of its own, or with its neighbours in one island. A test changes what it draws with the event `column`.
@@ -14,6 +14,8 @@ export type ColumnProps = {
   state?: ColumnState;
   /** Its status row holds the button that opens the context column beside it. */
   opens?: boolean;
+  /** It holds a field after its rows. */
+  field?: string;
 };
 export type ColumnChange = { label: string; state?: ColumnState; again?: boolean };
 
@@ -47,6 +49,7 @@ export const Column = (props: ColumnProps) => {
       {Array.from({ length: 4 }, (_, index) => (
         <Row lines={[`${props.label} ${index + 1}`]} />
       ))}
+      {props.field && <Input label={props.field} />}
     </Pane>
   );
   return (

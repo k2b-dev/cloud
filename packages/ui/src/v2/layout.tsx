@@ -1354,9 +1354,11 @@ const PaneSplit = (props: {
   const columns = useContext(ColumnsContext);
   // exactly one main column and one context column after it, and no place of a detail: only then the context gives way
   // (a list, its reader and an info column keep their own columns and scrollers)
+  // a client component is a column the server does not know: the two others are then not all there is
+  let late: Accessor<boolean> = () => false;
   const contextual = () => {
     const [main, context, ...rest] = entries();
-    return rest.length === 0 && main !== undefined && !main.side && Boolean(context?.side) && !columns?.empty();
+    return !late() && rest.length === 0 && main !== undefined && !main.side && Boolean(context?.side) && !columns?.empty();
   };
   // inside a column: what its panes need beside each other, each at its minimum (a column without a width at 400 px)
   // with the lines between them; a context column that gives way needs nothing
@@ -1378,6 +1380,9 @@ const PaneSplit = (props: {
           entries={entries()}
           empty={columns?.empty()}
           contextual={contextual()}
+          late={(read) => {
+            late = read;
+          }}
           top={Boolean(columns)}
           host={host}
         >
@@ -1392,7 +1397,8 @@ const PaneSplit = (props: {
  * Renders the panes first (each registers its width), then puts a seam after every pane; the stylesheet hides the one
  * after the last. Panes may come and go (`Show`): each takes its own seam with it, and the grips follow. Every entry
  * of the list is the same two nodes, so nothing in it comes and goes on its own (that would not be removed cleanly
- * after hydration). In the browser a pane's entry is found by its element, on the server by its order.
+ * after hydration). A pane's entry is found by its element, on the server by its markup, never by its order: a client
+ * component, or an island that is empty at first, stands in the list and has no entry there.
  */
 const SplitBody = (props: {
   scrollKey?: string;
@@ -1401,6 +1407,8 @@ const SplitBody = (props: {
   empty: DetailEmpty | undefined;
   /** One main column and one context column after it (see `Pane side`). */
   contextual: boolean;
+  /** Told how to ask whether a client component stands among the columns. */
+  late: (read: Accessor<boolean>) => void;
   /** At the top of a workspace: the workspace gives its columns their room (its sidebar gives way). */
   top: boolean;
   /** Where the split tells the column it stands in what it renders (`InnerContext`); none at the top of a workspace. */
@@ -1413,16 +1421,21 @@ const SplitBody = (props: {
   const entryOf = (index: number) => {
     const pane = panes()[index];
     if (pane === undefined) return undefined;
-    // an island holds its column; one that the server draws without a column, as every client, has no entry
-    const island = isServer ? islandMarkup(pane) : undefined;
-    if (island !== undefined)
-      return props.entries.find((entry) => {
+    if (!isServer)
+      return props.entries.find(
+        ({ element }) => element !== undefined && pane instanceof Node && (element === pane || pane.contains(element)),
+      );
+    const markup = markupOf(pane);
+    return (
+      props.entries.find((entry) => entry.sent === pane) ??
+      props.entries.find((entry) => {
         const column = markupOf(entry.sent);
-        return column !== undefined && island.includes(column);
-      });
-    return props.entries.find((entry) => entry.element !== undefined && entry.element === pane) ?? props.entries[index];
+        return column !== undefined && markup?.includes(column);
+      })
+    );
   };
   const islands = () => panes().some((pane) => islandMarkup(pane) !== undefined);
+  if (isServer) props.late(() => panes().some((pane) => islandMarkup(pane)?.startsWith("<solid-client")));
   // A column with a width the grip may move, and no `narrow` of its own.
   const pairable = (entry: SplitEntry): boolean => draggable(entry.width) && entry.width?.narrow === undefined;
   // `left` is the pane at `index`, the column after it; every pane but the first stands after a line
