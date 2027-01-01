@@ -772,170 +772,112 @@ describe("the first words of a reply on a phone", () => {
     }
   }, 60_000);
 
-  test("a Reply all that is answered late leaves the words for another person where they are", async () => {
-    const { page, room, release } = await openPhone({ path: `${TWO_PEOPLE}&oldestCopy=1` });
-    const team = Promise.withResolvers<void>();
-    const all = { asked: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
-    try {
-      await replyTo(page, "DemoMsg1");
-      await editorHasFocus(page);
-      await page.route("**/draft-seeds", async (route) => {
-        if (route.request().postDataJSON().origin.input.intent === "reply_all") {
-          all.asked.resolve();
-          await all.answer.promise;
-        } else await team.promise;
-        await route.fallback();
-      });
-      await letter(page, "DemoMsg1").getByRole("button", { name: "Nachrichtenaktionen" }).click();
-      await page.getByRole("menuitem", { name: "Allen antworten", exact: true }).click();
-      await all.asked.promise;
-      await replyTo(page, "DemoMsg3");
-      await replyTo(page, "DemoMsg3");
-      await page.locator(FIRST).waitFor();
-      await page.keyboard.type("Nur fürs Team");
-      const answer = page.waitForResponse((response) => response.request().postData()?.includes('"reply_all"') ?? false);
-      all.answer.resolve();
-      await answer;
-      await settled(page);
-      expect(await page.locator(FIRST).inputValue()).toBe("Nur fürs Team");
-      expect(await page.locator(".reply .mail-first-words .mail-target").textContent()).toBe("An Team");
-      team.resolve();
-      await editorStands(page);
-      await untilStored(room, "Nur fürs Team");
-      expect(recipients(room)).toEqual(["team@solberg-kramer.example"]);
-      expect(errorsOf.get(page)).toEqual([]);
-    } finally {
-      release();
-      team.resolve();
-      all.answer.resolve();
-      await page.close();
-    }
-  }, 60_000);
-
-  const chooseReplyAll = async (page: Page, id: string) => {
-    await letter(page, id).getByRole("button", { name: "Nachrichtenaktionen" }).click();
-    await page.getByRole("menuitem", { name: "Allen antworten", exact: true }).click();
+  // From the first Send on there is no first field any more, and the box works as it does without the quick start.
+  const PEOPLE = {
+    DemoMsg1: { name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" },
+    DemoMsg3: { name: "Team", address: "team@solberg-kramer.example" },
+  } as const;
+  type Undo = "gives the reply back" | "comes too late" | "gets no answer";
+  /** Answers one message, sends, and presses Undo, whose answer waits. The editor for the team stands then. */
+  const undoOnItsWay = async (page: Page, room: Room, sent: keyof typeof PEOPLE, undo: Undo) => {
+    const cancel = { asked: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
+    await page.route("**/scheduled-sends/Dlv001/cancel", async (route) => {
+      cancel.asked.resolve();
+      await cancel.answer.promise;
+      if (undo === "gives the reply back") await route.fulfill({ json: { draftId: "DrfNew", state: "cancelled" } });
+      else await route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Schon gesendet." } });
+    });
+    const target = page.locator(".reply .mail-target strong");
+    await editorStands(page);
+    await replyTo(page, sent);
+    await editorHasFocus(page);
+    await target.getByText(PEOPLE[sent].name, { exact: true }).waitFor();
+    await page.keyboard.type("Schon weg");
+    await untilStored(room, "Schon weg");
+    await page.route("**/workspace-detail/Demo01**", (route) => route.continue());
+    const next = page.waitForResponse("**/draft-seeds");
+    await page.locator(".reply").getByRole("button", { name: "Senden", exact: true }).click();
+    await next;
+    await target.getByText("Team", { exact: true }).waitFor();
+    await editorHasFocus(page);
+    expect(await written(page)).toBe("");
+    await page.locator("[data-k2b-toast-container]").getByRole("button", { name: "Rückgängig" }).click();
+    await cancel.asked.promise;
+    const answer = async () => {
+      if (undo !== "gets no answer") {
+        const answered = page.waitForResponse("**/scheduled-sends/Dlv001/cancel");
+        cancel.answer.resolve();
+        await answered;
+      }
+      // The reply that came back stands in the box, and the words wait beside it.
+      if (undo === "gives the reply back") {
+        await page.locator("[data-mail-reply-meanwhile]").getByText("passt").waitFor();
+        await target.getByText(PEOPLE[sent].name, { exact: true }).waitFor();
+        await page.locator(EDITOR).getByText("Schon weg").waitFor();
+      } else await settled(page);
+    };
+    return { answer, release: () => cancel.answer.resolve() };
   };
 
-  for (const width of [390, 1440]) {
-    test(`Reply while an earlier Reply all is on its way puts the caret into the editor and keeps the words, at ${width} px`, async () => {
-      const { page, room, answered } = await openPhone({ path: `${TWO_PEOPLE}&oldestCopy=1`, width });
-      const all = { asked: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
-      try {
-        await editorStands(page);
-        await replyTo(page, "DemoMsg1");
-        await editorHasFocus(page);
-        await page.route("**/draft-seeds", async (route) => {
-          all.asked.resolve();
-          await all.answer.promise;
-          await route.fallback();
-        });
-        await chooseReplyAll(page, "DemoMsg1");
-        await all.asked.promise;
-        await replyTo(page, "DemoMsg1");
-        await page.keyboard.type("Hallo Herr ");
-        expect(await written(page)).toBe("Hallo Herr ");
-        await editorHasFocus(page);
-        const answer = page.waitForResponse((response) => response.request().postData()?.includes('"reply_all"') ?? false);
-        all.answer.resolve();
-        await answer;
-        await settled(page);
-        await page.keyboard.type("Brandt");
-        expect(await written(page)).toBe("Hallo Herr Brandt");
-        await untilStored(room, "Hallo Herr Brandt");
-        expect(recipients(room)).toEqual(["einkauf@holzwerk-brandt.example"]);
-        expect(answered).toEqual(["reply DemoMsg3", "reply DemoMsg1", "reply_all DemoMsg1"]);
-        expect(errorsOf.get(page)).toEqual([]);
-      } finally {
-        all.answer.resolve();
-        await page.close();
-      }
-    }, 60_000);
-
-    // The server changes a stored draft itself, so its editor is given up meanwhile, as before.
-    test(`Reply while a stored draft changes to Reply all follows that change, and the caret comes by itself, at ${width} px`, async () => {
-      const { page, room } = await openPhone({ path: `${TWO_PEOPLE}&oldestCopy=1`, width });
-      const change = room.hold("POST /intent");
-      try {
-        await editorStands(page);
-        await replyTo(page, "DemoMsg1");
-        await editorHasFocus(page);
-        await page.keyboard.type("Hallo");
-        await untilStored(room, "Hallo");
-        await chooseReplyAll(page, "DemoMsg1");
-        await change.reached;
-        await replyTo(page, "DemoMsg1");
-        const last = page.waitForResponse((response) => response.request().postData()?.includes('"intent":"reply"') ?? false);
-        change.release();
-        await last;
-        await editorHasFocus(page);
-        await page.keyboard.press("End");
-        await page.keyboard.type(" Herr Brandt");
-        await untilStored(room, "Hallo Herr Brandt");
-        expect(await written(page)).toBe("Hallo Herr Brandt");
-        expect(await notice(page).count()).toBe(0);
-        expect(errorsOf.get(page)).toEqual([]);
-      } finally {
-        change.release();
-        await page.close();
-      }
-    }, 60_000);
-
-    for (const undo of ["gives the reply back", "comes too late"] as const)
-      test(`Reply while an Undo that ${undo} is on its way puts the caret into the editor and keeps the words, at ${width} px`, async () => {
-        const { page, room } = await openPhone({ path: TWO_PEOPLE, width });
-        const cancel = { asked: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
-        await page.route("**/scheduled-sends/Dlv001/cancel", async (route) => {
-          cancel.asked.resolve();
-          await cancel.answer.promise;
-          if (undo === "comes too late") await route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Schon gesendet." } });
-          else await route.fulfill({ json: { draftId: "DrfNew", state: "cancelled" } });
-        });
-        let save: ReturnType<Room["hold"]> | undefined;
-        try {
-          await editorStands(page);
-          await replyTo(page, "DemoMsg1");
-          await editorHasFocus(page);
-          await page.keyboard.type("Nur für Brandt");
-          await untilStored(room, "Nur für Brandt");
-          await page.route("**/workspace-detail/Demo01**", (route) => route.continue());
-          await page.locator(".reply").getByRole("button", { name: "Senden", exact: true }).click();
-          await page.locator(".reply .mail-target strong").getByText("Team", { exact: true }).waitFor();
-          await editorStands(page);
-          // The first save of the next reply would find the one before it still in its place, so it waits.
-          save = room.hold("POST /draft-seeds/materialize");
-          await page.locator("[data-k2b-toast-container]").getByRole("button", { name: "Rückgängig" }).click();
-          await cancel.asked.promise;
-          await replyTo(page, "DemoMsg3");
-          await page.keyboard.type("Hallo ");
-          expect(await written(page)).toBe("Hallo ");
-          await editorHasFocus(page);
-          await page.keyboard.type("Team");
-          const answer = page.waitForResponse("**/scheduled-sends/Dlv001/cancel");
-          cancel.answer.resolve();
-          await answer;
-          await settled(page);
-          await page.keyboard.type(" und Mira");
-          expect(await written(page)).toBe("Hallo Team und Mira");
-          expect(await page.locator(".reply .mail-target strong").innerText()).toBe("Team");
-          if (undo === "gives the reply back") {
-            save.release();
-            // The first save finds the reply that came back and offers it; the new words then wait beside it.
-            await page.locator(".reply").getByRole("button", { name: "Vorhandenen Antwortentwurf öffnen" }).click();
-            await page.locator("[data-mail-reply-meanwhile]").getByText("Hallo Team und Mira").waitFor();
-            await page.locator(".reply .mail-target strong").getByText("Holzwerk Brandt", { exact: true }).waitFor();
-            await editorHasFocus(page);
-            expect(await written(page)).toBe("Nur für Brandt");
-            expect(room.content()?.body).toBe("Nur für Brandt");
+  for (const width of [390, 1440])
+    for (const undo of ["gives the reply back", "comes too late", "gets no answer"] as const)
+      test(`no word typed after Reply stands in a reply to somebody else while an Undo ${undo}, at ${width} px`, async () => {
+        for (const sent of ["DemoMsg1", "DemoMsg3"] as const)
+          for (const tapped of ["DemoMsg1", "DemoMsg3"] as const) {
+            const { page, room } = await openPhone({ path: `${TWO_PEOPLE}&oldestCopy=1`, width });
+            let held: Awaited<ReturnType<typeof undoOnItsWay>> | undefined;
+            const replies: { to: string; body: string }[] = [];
+            const look = async () => {
+              await editorStands(page);
+              replies.push({ to: await page.locator(".reply .mail-target strong").innerText(), body: await written(page) });
+            };
+            try {
+              held = await undoOnItsWay(page, room, sent, undo);
+              page.on("request", (request) => {
+                const draft = request.method() === "GET" ? undefined : request.postDataJSON()?.draft;
+                if (draft) replies.push({ to: draft.to.map((to: { address: string }) => to.address).join(), body: draft.body });
+              });
+              await replyTo(page, tapped);
+              // Typed at once, as a person does. The "r" in it is the key for Reply too.
+              await page.keyboard.type("Guten Tag Herr Brandt, passt", { delay: 40 });
+              await look();
+              await held.answer();
+              await look();
+              if (undo !== "gives the reply back") await page.keyboard.type(" bis bald", { delay: 40 });
+              await look();
+              // fixed wait: longer than the box waits before it stores what was typed
+              await page.waitForTimeout(900);
+              await look();
+              const own: string[] = Object.values(PEOPLE[tapped]);
+              const elsewhere = replies.filter(({ to, body }) => !own.includes(to) && body !== "" && body !== "Schon weg");
+              expect({ sent, tapped, elsewhere }).toEqual({ sent, tapped, elsewhere: [] });
+              expect(errorsOf.get(page)).toEqual([]);
+            } finally {
+              held?.release();
+              await page.close();
+            }
           }
-          expect(errorsOf.get(page)).toEqual([]);
-        } finally {
-          save?.release();
-          cancel.answer.resolve();
-          await page.close();
-        }
-      }, 60_000);
-  }
+      }, 120_000);
+
+  for (const width of [390, 1440])
+    test(`an Undo that comes too late leaves the caret where the person writes, at ${width} px`, async () => {
+      const { page, room } = await openPhone({ path: TWO_PEOPLE, width });
+      let held: Awaited<ReturnType<typeof undoOnItsWay>> | undefined;
+      try {
+        held = await undoOnItsWay(page, room, "DemoMsg1", "comes too late");
+        await replyTo(page, "DemoMsg3");
+        await editorHasFocus(page);
+        await page.keyboard.type("Guten Morgen zusammen");
+        for (let step = 0; step < 5; step++) await page.keyboard.press("ArrowLeft");
+        await held.answer();
+        await page.keyboard.type("X");
+        expect(await written(page)).toBe("Guten Morgen zusXammen");
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        held?.release();
+        await page.close();
+      }
+    }, 60_000);
 
   test("while the saved reply to one person loads, the key R opens no field for another", async () => {
     const { page, room } = await openPhone({ path: "?forwarded=1" });
