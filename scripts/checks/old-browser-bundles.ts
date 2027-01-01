@@ -170,6 +170,7 @@ const exceptions: Exception[] = [
     ["packages/ui/dist/browser/internal/top-layer.js", "showPopover"],
     ["packages/ui/dist/browser/internal/visible.js", "checkVisibility"],
     ["packages/ui/dist/browser/intl/weekend.js", "getWeekInfo"],
+    ["packages/ui/dist/browser/v2/behavior/steps.js", "CloseWatcher"],
     ["packages/ui/dist/browser/v2/controls.js", "requestSubmit"],
     ["packages/ui/dist/browser/v2/lightbox-frame.js", "exitFullscreen"],
     ["packages/ui/dist/browser/v2/lightbox-frame.js", "requestFullscreen"],
