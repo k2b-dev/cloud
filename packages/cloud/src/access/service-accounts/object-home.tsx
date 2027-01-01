@@ -12,7 +12,7 @@ export const objectAccount = (account: Account) => ({ ...account, access: accoun
 const levelOf = ({ access }: Pick<HomeAccount, "access">): Level | null =>
   access === "read" || access === "write" || access === "admin" ? access : null;
 
-/** The accounts of one object. They work only there, with a level that the person can change. */
+/** The accounts of one object. They belong there, with a level that the person can change. */
 export const objectHome = (props: {
   object: CloudResourceRef;
   levels: readonly Level[];
@@ -21,14 +21,20 @@ export const objectHome = (props: {
   /** Runs after a request that creates or deletes an account, or changes its name or its level. */
   onChange?: () => void;
   accessNote?: (access: { accountId: string | null; level: Level }) => string | undefined;
+  readonly levelDescriptions?: Partial<Record<Level, string>>;
 }): AccountHome => {
   const { object, levels } = props;
   const time = () => ({ t: props.t, locale: props.locale });
   const changing = <T,>(run: () => Promise<T>): Promise<T> => run().finally(() => props.onChange?.());
   const offered = (value: string | null | undefined) => levels.find((known) => known === value);
-  const accessRow = (value: Level | null, meta = props.t.access) => (
-    <Row icon={value ? LEVEL_ICONS[value] : "lock"} lines={[levelWords(value, props.t), meta]} />
+  const accessRow = (value: Level | null, ...meta: [string] | [string, string]) => (
+    <Row icon={value ? LEVEL_ICONS[value] : "lock"} lines={[levelWords(value, props.t), ...meta]} wrapMiddle />
   );
+  /** A level that nobody can choose: what it means here, and below that how far it reaches at this account. */
+  const fixedRow = (value: Level | null, note?: string) => {
+    const description = value ? props.levelDescriptions?.[value] : undefined;
+    return description && note ? accessRow(value, description, note) : accessRow(value, description ?? note ?? props.t.access);
+  };
   const noteOf = (account: Pick<HomeAccount, "id" | "access">) => {
     const level = levelOf(account);
     return level ? props.accessNote?.({ accountId: account.id, level }) : undefined;
@@ -42,7 +48,7 @@ export const objectHome = (props: {
     return levels.map((value) => ({
       value,
       label: words[value][0],
-      meta: words[value][1],
+      meta: props.levelDescriptions?.[value] ?? words[value][1],
       picture: (
         <>
           <Picture.Sign icon="robot" />
@@ -135,7 +141,7 @@ export const objectHome = (props: {
       return (
         <>
           <Show when={missing() && field.account}>{(known) => accessRow(levelOf(known()), props.t.levelMissing)}</Show>
-          <Show when={levels.length > 1 || missing()} fallback={accessRow(levelOf({ access: field.value }), note())}>
+          <Show when={levels.length > 1 || missing()} fallback={fixedRow(levelOf({ access: field.value }), note())}>
             <Field label={props.t.access} hint={note()}>
               <Choice
                 cards
@@ -163,7 +169,7 @@ export const objectHome = (props: {
     ReadOnly: (shown) => (
       <>
         <Row avatar={{ name: shown.account.name, image: accountImage(shown.account) }} lines={[shown.account.name, props.t.belongsHere]} />
-        {accessRow(levelOf(shown.account), noteOf(shown.account))}
+        {fixedRow(levelOf(shown.account), noteOf(shown.account))}
         <Row
           icon={isCode(shown.account) ? "code" : "apps"}
           lines={

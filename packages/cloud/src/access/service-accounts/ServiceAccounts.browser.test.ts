@@ -239,6 +239,8 @@ type Options = {
   clipboard?: "refuses";
   views?: true;
   second?: Server;
+  /** What the application says about the level "Edit". */
+  edit?: string;
   /** What the clock of the person's device says. */
   clock?: Date;
 };
@@ -246,7 +248,7 @@ type Options = {
 /** Opens the page, runs `run`, and fails for every error of the page. */
 const withPage = async (
   server: Server,
-  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard, views, second, clock = NOW }: Options,
+  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard, views, second, edit = "", clock = NOW }: Options,
   run: (tab: Page) => Promise<void>,
 ) => {
   const phoneView = view.width < 1024;
@@ -285,7 +287,7 @@ const withPage = async (
         return route.fulfill({
           contentType: "text/html; charset=utf-8",
           body:
-            `<!doctype html><html lang="${locale}" data-object="${server.objectId}" class="${dark ? "dark" : "light"}"><head><meta charset="utf-8"><title>Shelf</title>` +
+            `<!doctype html><html lang="${locale}" data-object="${server.objectId}" data-edit="${edit}" class="${dark ? "dark" : "light"}"><head><meta charset="utf-8"><title>Shelf</title>` +
             `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/tabler-icons.css">` +
             `<style>${css}</style><style>html,body{margin:0;height:100%}[data-object] .k2-ui:has(>.k2-ws){position:fixed;inset:0;display:flex}</style></head>` +
             `<body class="k2b-ui"><script src="/harness.js"></script></body></html>`,
@@ -636,6 +638,77 @@ describe("the section", () => {
     });
   });
 
+  test("where nobody can choose a level, the dialog says the sentence of the application too", async () => {
+    const edit = "Books boxes and reads the drafts.";
+    for (const [options, sentence] of [
+      [{}, "Access"],
+      [{ edit }, edit],
+    ] as const) {
+      const server = new Server(usual());
+      server.levels = ["write"];
+      await withPage(server, options, async (tab) => {
+        await tab.getByRole("button", { name: "New service account" }).click();
+        const create = dialog(tab, "New service account");
+        await create.getByText("Can edit").waitFor();
+        expect(await create.getByText(sentence, { exact: true }).count()).toBe(1);
+        await create.getByRole("button", { name: "Close" }).first().click();
+        // One that people manage, one of Code and one of the app.
+        for (const name of ["Website form", "Weekly order", "Restock reminder"]) {
+          await row(tab, name).click();
+          const opened = dialog(tab, "Service account");
+          await opened.getByText("Can edit").waitFor();
+          expect([name, await opened.getByText(sentence, { exact: true }).count()]).toEqual([name, 1]);
+          await opened.getByRole("button", { name: "Close" }).first().click();
+          await opened.waitFor({ state: "detached" });
+        }
+      });
+    }
+  });
+
+  test("where nobody can choose a level, the sentence of the application and what the level covers both show", async () => {
+    const edit = "Books boxes and reads the drafts.";
+    const server = new Server(usual());
+    server.levels = ["write"];
+    await withPage(server, { edit }, async (tab) => {
+      await tab.evaluate(
+        (code) => Reflect.get(window, "setLimits")({ [code]: { write: "Only two boxes" }, new: { write: "All boxes" } }),
+        uuid(6),
+      );
+      await tab.getByRole("button", { name: "New service account" }).click();
+      const create = dialog(tab, "New service account");
+      await create.getByText("All boxes", { exact: true }).waitFor();
+      expect(await visibleCount(create.getByText(edit, { exact: true }))).toBe(1);
+      await create.getByRole("button", { name: "Close" }).first().click();
+      await create.waitFor({ state: "detached" });
+      await row(tab, "Weekly order").click();
+      const opened = dialog(tab, "Service account");
+      await opened.getByText("Only two boxes", { exact: true }).waitFor();
+      expect(await visibleCount(opened.getByText(edit, { exact: true }))).toBe(1);
+    });
+  });
+
+  test("the application can say what a program does with a level, and the other levels keep their sentence", async () => {
+    const edit = "Books boxes and reads the drafts.";
+    for (const [options, sentences] of [
+      [{}, ["Reads what is here.", "Reads and changes what is here.", "Also changes settings and access."]],
+      [{ edit }, ["Reads what is here.", edit, "Also changes settings and access."]],
+    ] as const)
+      await withPage(new Server([]), options, async (tab) => {
+        await tab.getByRole("button", { name: "New service account" }).click();
+        const create = dialog(tab, "New service account");
+        await create.getByText(sentences[0]).waitFor();
+        const said = await create
+          .getByRole("radio")
+          .evaluateAll((radios) =>
+            radios.map((radio) => [
+              radio.getAttribute("aria-label"),
+              document.getElementById(radio.getAttribute("aria-describedby")?.split(" ")[0] ?? "")?.textContent,
+            ]),
+          );
+        expect(said).toEqual(["View", "Edit", "Manage"].map((level, index) => [level, sentences[index]]));
+      });
+  });
+
   test("many accounts load as the list is scrolled, each once", async () => {
     const server = new Server(Array.from({ length: 120 }, (_, index) => account(index + 1, `Sensor ${index + 1}`)));
     await withPage(server, {}, async (tab) => {
@@ -765,6 +838,8 @@ describe("a new account", () => {
       await create.getByRole("button", { name: "Create", exact: true }).click();
       const ready = dialog(tab, "Harbour scale is ready");
       await ready.waitFor();
+      // Somebody can share something else with it later, so the dialog does not say that it works only here.
+      await ready.getByText("It belongs here.").waitFor();
       const [created] = server.changes();
       expect(created?.body).toMatchObject({
         name: "Harbour scale",
@@ -1734,6 +1809,8 @@ describe("an account", () => {
 
           const again = dialog(tab, now ? "Replace the API key?" : "Create an API key");
           await again.waitFor();
+          // The refusal shows before the account has loaded again, and the title can be the same before and after.
+          await field(tab).filter({ hasText: shows }).waitFor();
           expect((await field(tab).innerText()).trim()).toBe(shows);
           await again.getByRole("button", { name: now ? "Replace key" : "Create an API key" }).click();
           await dialog(tab, "New API key").waitFor();

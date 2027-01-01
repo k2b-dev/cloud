@@ -101,8 +101,9 @@ with their account.
 
 An app signs in with an account of its own, `cloud.app/<appId>`. This account only
 proves which app is calling, so it gets nothing through shares. It reads and uses
-what is public. This holds for every object, for the list of who may use an app, and
-for AI models.
+what is public. This holds for the list of who may use an app, for AI models, and for the
+objects of each application whose [`binding`](/en/docs/identity/permission-context#define-a-resource-rule)
+admits it.
 
 `createAccess()`, `updateAccess()` and `renewAccess()` refuse every level except
 `none` for it with the code `ACCOUNT_ONLY_SIGNS_APP_IN` and status `403`. An entry
@@ -610,15 +611,15 @@ application passes on and no order in the background works with it. Its access s
 as it is. Until a version of the application takes it over, a new key at the object works,
 because it gets an account of its own.
 
-Afterwards the old keys work again if their object is there. Every valid key has an account of
-its own at the object. The access of this account is at most what the key opened before. A key
-whose scopes did not open the object gets an account without access or ends, and an account
-without a valid key or an OAuth client is disabled.
+Afterwards the old keys work again if their object is there. Every old key that still works has
+an account of its own at the object. The access of this account is at most what the key opened
+before. A key whose scopes did not open the object gets an account without access or ends, and an
+account without a valid key or an OAuth client is disabled.
 
 Like every account of an object, it only reads what is public. So an old key that could
 write only through a public share can only read afterwards and needs a permission of its
-own. And every old key can read what is public, also one whose scopes opened nothing.
-Administrators can
+own. And an old key that still works can also read what is public, even if its scopes opened
+nothing. Administrators can
 [find the public shares that allow more](/en/docs/operations/deployment-upgrades#find-what-is-shared-publicly-with-edit-or-manage)
 before the update.
 
@@ -1044,8 +1045,8 @@ its admin grant. A personal API key creates a base for its person, who
 receives the admin grant. Cloud admins can restrict creation under
 Administration → Pulse → Bases; "people only" excludes every service account,
 personal API keys included. API keys at a resource
-cannot create bases. In Venue it lists its venues and reads
-their dashboards.
+cannot create bases. In Venue it lists the venues it was granted, reads their
+dashboards, and with an `admin` grant changes them.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
 person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, managing Pulse source tokens, personal
 views such as favorites and the Spaces work overview, editing or deleting
@@ -1057,14 +1058,20 @@ Managing the resource itself follows the grant: deleting a Space, Notebook, or
 contact book, renaming, importing, or exporting a contact book, administering a
 mailbox (its settings, access, sender identities, automations, and restoring it
 after deletion), deleting or clearing a Pulse base, changing a venue's
-settings, hours, shift templates, and page sections, listing a venue's API
-keys, and managing access in Pulse and Venue need an `admin` grant and a token
-with the `admin` scope. New clients from `cld admin service-accounts create` include
+settings, hours, shift templates, and page sections, deleting a venue, and
+managing access in Pulse and Venue need an `admin` grant. A new API key has no
+scopes, so only the grant of its account counts. A sign-in that carries scopes,
+such as an access token of an OAuth client, has them as an upper limit on top: it
+also needs the `admin` scope. In Venue this holds for a service account whoever it
+belongs to, except for
+[the account with which an app signs in](#the-account-with-which-an-app-signs-in).
+New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
-An API key at a resource keeps its binding to that resource. In Notebooks and
-Mail it also reaches the notebooks and mailboxes that were shared with its
-account. In another application it cannot create a resource at the top level.
-Only in Mail does its account have personal views of its own.
+An API key at a resource belongs to that resource and ends with it. Whether its account can
+also use other resources that somebody shares with it is
+[decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
+in Grids, Mail, Notebooks and Venue it can. In these as elsewhere, it cannot create a resource at
+the top level. Only in Mail does it have personal views of its own.
 
 Mail asks only for access entries, also for the account of a mailbox and for an
 [account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).

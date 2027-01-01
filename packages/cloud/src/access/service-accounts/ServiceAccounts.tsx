@@ -30,6 +30,11 @@ export type ServiceAccountsProps = {
    * It stands beside the level in the list and below the chosen level in the dialog. `accountId` is null for a new account.
    */
   accessNote?: (access: { accountId: string | null; level: Level }) => string | undefined;
+  /**
+   * What a program can do with a level here, one sentence in the language of the person. Without it, a card to choose from
+   * says the usual sentence, and a level that nobody can choose only "Access".
+   */
+  levelDescriptions?: Partial<Record<Level, string>>;
 };
 
 /**
@@ -148,6 +153,9 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
             },
             get locale() {
               return locale();
+            },
+            get levelDescriptions() {
+              return props.levelDescriptions;
             },
           });
           return (
