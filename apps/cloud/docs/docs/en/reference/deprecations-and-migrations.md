@@ -164,8 +164,7 @@ See [Service accounts of a person](/en/docs/identity/service-accounts#service-ac
 
 ## Service accounts of a notebook
 
-**Breaking:** The API keys of a notebook are replaced by service accounts. Every key from
-before that is still valid gets an account of its own. The settings of a notebook show them
+**Breaking:** The API keys of a notebook are replaced by service accounts. The settings of a notebook show them
 under **Sharing → Service accounts**. `cld notebooks api-keys` and the routes under
 `/api/notebooks/<id>/api-keys` are gone. An older `cld` gets `410` with the code
 `API_KEYS_MOVED` and reads which commands to use. If its sign-in may only read, `create` and
@@ -216,16 +215,17 @@ What else changes:
   key of an account, it is 90 days too.
 - **`cld service-accounts rm --yes` deletes the whole account,** with its key and all its
   access. To end only the key and keep the account, use the route in the last row of the
-  table. `cld service-accounts ls --json` shows the ID of the key in `key.id`.
+  table. `cld service-accounts ls notebooks.notebook <notebook-id> --json` shows both IDs: in each
+  entry of `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
 - **The valid keys from before work on.** Notebooks
   [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
   when it starts. A key keeps the lower of its two levels, the one of its access and the one of
   its scopes.
-- **Each valid key has an account of its own,** with the name of the key. All keys of a
-  notebook shared one account before. Only one keeps the ID of the old account: an OAuth client
-  if one signs in with it, otherwise the key that was used last among those that are still
-  valid. A script that stored the ID of the account finds the right one by the ID of the key:
-  `cld service-accounts ls --json` shows it in `key.id`.
+- **Each of these keys has an account of its own,** with the name of the key. All keys of a
+  notebook shared one account before. OAuth clients that sign in with the old account keep it with
+  its ID. Without a client, the key that was used last usually keeps it. A script that stored the
+  ID of the account finds the right one by the ID of the key, in the same list. See
+  [What happens to each account](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
 - **An account from before has access only at its own notebook** after the update, and it can still
   enter Notebooks. Every other access of it is removed. If its program needs another notebook,
   share that one with the account again.

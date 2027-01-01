@@ -6,7 +6,7 @@
 
 Use these commands as a person who manages the notebook, signed in with the `admin` scope. A personal API key can do only a part of it, and the migration guide says which. A script finds the new key in `key.token` and no longer in `token`, and it has to read the list page by page.
 
-The valid keys of a notebook work on after the update, each with the lower one of its two levels. All keys of a notebook shared one account before. Now each valid key has its own, with the name of the key. Only one keeps the ID of the old account: an OAuth client if one signs in with it, otherwise the key that was used last among those that are still valid. A script finds the account of a key by `key.id` in the list. After the update, an account from before has access only at its own notebook, and it can still enter Notebooks. Every other access of it is removed.
+The valid keys of a notebook work on after the update, each with the lower one of its two levels. All keys of a notebook shared one account before. Now each of these keys has its own, with the name of the key. OAuth clients that sign in with the old account keep it with its ID. Without a client, the key that was used last usually keeps it. A script finds the account of a key by `key.id` in the list. After the update, an account from before has access only at its own notebook, and it can still enter Notebooks. Every other access of it is removed.
 
 Deleting a notebook ends its service accounts everywhere and removes all access stored for it. The question before it says so. If changes to the same notebook block each other, Cloud asks to try again instead of failing with an error.
 

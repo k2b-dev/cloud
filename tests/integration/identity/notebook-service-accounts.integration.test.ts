@@ -242,7 +242,7 @@ suiteFor(
     expect(await calls(made.publicId!.tokens[0]!, handbook)).toEqual(answers("write"));
   });
 
-  test("each key has an account of its own with its name, and the key used last keeps the account", async () => {
+  test("each key has an account of its own with its name, and without an OAuth client the key used last keeps the old one", async () => {
     const [screen, latest, backup] = await Promise.all(made.threeKeys!.tokens.map(accountOf));
     expect(latest).toBe(made.threeKeys!.id);
     expect(new Set([screen, latest, backup]).size).toBe(3);

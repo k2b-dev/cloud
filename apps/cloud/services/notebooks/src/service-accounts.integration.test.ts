@@ -298,7 +298,7 @@ suite("What service accounts reach in Notebooks", () => {
   const accountEntries = async (by: Person, notebook: Notebook, query = "") =>
     ((await (await by.api(`/${notebook.shortId}/access${query}`)).json()) as Entry[]).filter(({ principal }) => principal.serviceAccountId);
 
-  test("each account of a notebook has its own level there, and only somebody who manages the notebook sees and changes them", async () => {
+  test("each account of a notebook has its own level there, and only a person who manages the notebook sees and changes them", async () => {
     const book = await world.addNotebook(anna, `Accounts ${word}`);
     const [ben, admin] = [await world.addPerson("Ben"), await world.addPerson("Ada", true)];
     expect(
