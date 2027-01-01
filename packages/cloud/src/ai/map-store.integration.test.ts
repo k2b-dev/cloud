@@ -1,12 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
-import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import { mapFixture } from "./map.test-fixture";
 import { aiMapToolResult } from "./map-contracts";
 import { AiMapConflict, aiMaps } from "./map-store";
-import { migrateCloudAi } from "./migrate";
 import { createAiShortId } from "./short-id";
 import { aiConversations } from "./store";
 
@@ -33,18 +30,12 @@ const fixture = async () => {
   };
 };
 suite("Assistant durable map isolation", () => {
-  let fresh: Awaited<ReturnType<typeof useFreshDatabase>>;
-  afterAll(async () => {
-    await sql.close();
-    await fresh?.drop();
-  });
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   beforeAll(async () => {
-    fresh = await useFreshDatabase("ai_maps");
-    await migrateAuth();
-    await sql`CREATE SCHEMA settings`;
-    await sql`CREATE TABLE settings.entries(key text PRIMARY KEY,value text)`;
-    await migrateEvents();
-    await migrateCloudAi();
+    database = await useMigratedDatabase("ai_maps");
+  }, 30_000);
+  afterAll(async () => {
+    await database?.drop();
   });
   test("an overrun stops further paid maps in its turn until browser recovery clears it", async () => {
     const f = await fixture();

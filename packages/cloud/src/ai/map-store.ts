@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { toPgTextArray } from "../services/postgres";
+import { storedPersonChatAccessSql } from "./agents/chat-access";
 import type { AiMap, AiMapCommand } from "./map-contracts";
 import { AiMapSchema, aiMapToolResult } from "./map-contracts";
 import type { AiStoredMessage } from "./types";
@@ -55,7 +56,7 @@ export const aiMaps = {
       >`SELECT snapshot,retry FROM ai.maps WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid AND revision=${revision} FOR UPDATE`;
       if (!row) throw new AiMapConflict();
       const [owner] =
-        await tx`SELECT id FROM ai.conversations WHERE id=${conversationId}::uuid AND created_by_user_id=${ownerUserId}::uuid AND archived_at IS NULL FOR SHARE`;
+        await tx`SELECT chat.id FROM ai.conversations chat WHERE chat.id=${conversationId}::uuid AND ${storedPersonChatAccessSql(ownerUserId, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL FOR SHARE`;
       if (!owner) throw new Error("MAP_FORBIDDEN");
       const before = { map: AiMapSchema.parse(decode(row.snapshot)), retry: row.retry ?? undefined };
       if (before.map.pendingTurnId) {
@@ -71,7 +72,7 @@ export const aiMaps = {
   async save(conversationId: string, ownerUserId: string, value: AiMapStored, expected?: number) {
     return sql.begin(async (tx) => {
       const [owner] =
-        await tx`SELECT id FROM ai.conversations WHERE id=${conversationId}::uuid AND created_by_user_id=${ownerUserId}::uuid AND archived_at IS NULL FOR SHARE`;
+        await tx`SELECT chat.id FROM ai.conversations chat WHERE chat.id=${conversationId}::uuid AND ${storedPersonChatAccessSql(ownerUserId, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL FOR SHARE`;
       if (!owner) throw new Error("MAP_FORBIDDEN");
       const snapshot = JSON.stringify(AiMapSchema.parse(value.map));
       const rows =

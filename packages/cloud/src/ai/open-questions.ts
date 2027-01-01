@@ -16,6 +16,7 @@ import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
 import { openRequests } from "../services/approvals/content";
 import { logger } from "../services/logging";
+import { storedPersonChatAccessSql } from "./agents/chat-access";
 import { reviewShortText, toolActionCard, toolBlockReview } from "./chat/action-card";
 import { aiToolIcon } from "./chat/message-utils";
 import { aiChatMessages } from "./chat/messages";
@@ -66,19 +67,21 @@ const legacyReviewSchema = z.object({
   links: z.array(CapabilitySemanticLinkSchema).optional(),
 });
 
+/** A list shows what waits in the chat `c`. Whether somebody may answer is decided where the answer arrives. */
+const readsChat = (ownerUserId: string) => storedPersonChatAccessSql(ownerUserId, { atLeast: "read", alias: "c" });
 const ownedRequests = (ownerUserId: string) => sql`
   SELECT r.* FROM (${openRequests(ownerUserId)}) r
   WHERE EXISTS (
     SELECT 1 FROM ai.pending_actions p JOIN ai.conversations c ON c.id=p.conversation_id
     WHERE p.approval_id=r.id AND p.status='pending' AND p.kind IN ('approval','custom_approval')
-      AND c.created_by_user_id=${ownerUserId}::uuid
+      AND ${readsChat(ownerUserId)}
   )`;
 
 const ownedSecretQuestions = (ownerUserId: string) => sql`
   SELECT p.id, p.created_at, p.call_id, p.args->>'name' AS name, c.short_id, c.title
   FROM ai.pending_actions p JOIN ai.conversations c ON c.id=p.conversation_id
     JOIN ai.turns t ON t.id=p.turn_id
-  WHERE c.created_by_user_id=${ownerUserId}::uuid AND c.archived_at IS NULL
+  WHERE ${readsChat(ownerUserId)} AND c.archived_at IS NULL
     AND p.kind='client_tool' AND p.tool_name='code_secret' AND p.status='pending'
     AND t.status='waiting_for_action'
     AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.live_blocks)='array' THEN t.live_blocks ELSE '[]'::jsonb END) b
@@ -198,7 +201,7 @@ export const listAiOpenQuestions = async (input: {
       FROM ai.pending_actions p JOIN ai.conversations c ON c.id=p.conversation_id
         JOIN ai.turns t ON t.id=p.turn_id
       WHERE p.approval_id=r.id AND p.status='pending' AND p.kind IN ('approval','custom_approval')
-        AND c.created_by_user_id=${input.ownerUserId}::uuid
+        AND ${readsChat(input.ownerUserId)}
       ORDER BY p.created_at DESC, p.id DESC LIMIT 1
     ) question ON true
     ORDER BY date_trunc('milliseconds', r.created_at) ASC, r.id ASC`;

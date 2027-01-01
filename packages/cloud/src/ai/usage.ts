@@ -2,6 +2,7 @@ import { sql } from "../runtime/clients";
 
 import { unlistedAccountOfPersonSql } from "../services/accounts/group-sql";
 import { type AiUsageQuery, AiUsageQuerySchema } from "../shared/ai-usage";
+import { chatCountsForPersonSql } from "./agents/chat-access";
 import { aiQuotas } from "./quotas";
 
 export { AI_USAGE_RANGES, type AiUsageRange } from "../shared/ai-usage";
@@ -289,17 +290,19 @@ const reportParts = (range = "30d", options: AiUsageReportOptions = {}) => {
         AND ${globalFilter({ ...q, userId: undefined })}`;
       return row?.count ?? 0;
     },
-    launches: () =>
-      pageOf<AiUsageLaunch>(
-        sql`SELECT c.launched_by_app_id AS "appId",count(*)::int AS chats,count(DISTINCT c.created_by_user_id)::int AS users
+    launches: () => {
+      const person = chatCountsForPersonSql("c");
+      return pageOf<AiUsageLaunch>(
+        sql`SELECT c.launched_by_app_id AS "appId",count(*)::int AS chats,count(DISTINCT ${person})::int AS users
         FROM ai.conversations c WHERE c.created_at >= ${since} AND c.created_at <= ${until} AND c.launched_by_app_id IS NOT NULL
-        AND (${q.userId ?? null}::text IS NULL OR (${q.userId === "unassigned"} AND c.created_by_user_id IS NULL) OR c.created_by_user_id::text=${q.userId ?? null})
+        AND (${q.userId ?? null}::text IS NULL OR (${q.userId === "unassigned"} AND ${person} IS NULL) OR ${person}::text=${q.userId ?? null})
         AND (${q.appId ?? null}::text IS NULL OR c.launched_by_app_id=${q.appId ?? null})
         AND ((${q.modelId ?? null}::text IS NULL AND ${q.providerModel ?? null}::text IS NULL) OR EXISTS (
           SELECT 1 FROM (${filtered}) e WHERE e.kind='chat' AND e.conversation_id=c.id
         )) GROUP BY c.launched_by_app_id ORDER BY chats DESC,c.launched_by_app_id`,
         q,
-      ),
+      );
+    },
     unit: async () => (await aiQuotas.config()).unit ?? "EUR",
     /** The name of the person or service account the `userId` filter names, as the report's rows name them; null without one. */
     userLabel: async (): Promise<string | null> => {

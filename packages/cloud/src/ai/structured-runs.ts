@@ -1,7 +1,9 @@
 import type { Usage } from "@k2b/nessi";
+import type { SQLQuery } from "bun";
 import { sql } from "../runtime/clients";
 
 import { logger } from "../services/logging";
+import { chatCountsForPersonSql } from "./agents/chat-access";
 
 export type AiUsageAttribution = {
   userId?: string;
@@ -34,8 +36,20 @@ const usageNumber = (usage: Usage | undefined, key: "input" | "output" | "total"
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 };
 
+/**
+ * Whom a call counts for, as an SQL value: whoever is named, and otherwise the person of the chat. The chat is looked up only
+ * if nobody is named and a chat is. PostgreSQL checks the rights for every table that a statement names, and an application
+ * that asks a model itself has none on the agents.
+ */
+export const aiCallCountsForSql = (userId: string | null | undefined, conversationId: string | null | undefined): SQLQuery => {
+  if (userId) return sql`${userId}::uuid`;
+  if (!conversationId) return sql`NULL::uuid`;
+  return sql`(SELECT ${chatCountsForPersonSql("chat")} FROM ai.conversations chat WHERE chat.id = ${conversationId}::uuid)`;
+};
+
 /** Metadata-only durable accounting. Prompt, input, and output content never enter this ledger. */
 export const recordAiStructuredRun = async (record: AiStructuredRunRecord): Promise<void> => {
+  const { userId, conversationId = null } = record.attribution ?? {};
   await sql`
     INSERT INTO ai.structured_runs (
       task, app_id, model_profile_id, provider_model, status, duration_ms, audio_ms,
@@ -48,9 +62,8 @@ export const recordAiStructuredRun = async (record: AiStructuredRunRecord): Prom
       ${usageNumber(record.usage, "total")},
       ${record.mode ?? null}, ${record.repaired ?? null}, ${record.attempts ?? null},
       ${record.errorCode ?? null}, ${record.error?.slice(0, 2_000) ?? null},
-      COALESCE(${record.attribution?.userId ?? null}::uuid,
-        (SELECT created_by_user_id FROM ai.conversations WHERE id = ${record.attribution?.conversationId ?? null}::uuid)),
-      ${record.attribution?.conversationId ?? null}::uuid, ${record.attribution?.turnId ?? null}::uuid,
+      ${aiCallCountsForSql(userId, conversationId)},
+      ${conversationId}::uuid, ${record.attribution?.turnId ?? null}::uuid,
       ${record.attribution?.workflowRunId ?? null}::uuid, ${record.traceId ?? null}
     )
   `;

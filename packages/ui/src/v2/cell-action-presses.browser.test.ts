@@ -503,6 +503,37 @@ for (const delay of [50, 900]) {
       expect(await log(page)).toEqual(["approve o1", "approve o4", "approve o7"]);
     }));
 
+  // A browser scrolls in steps, and one of them may leave the pointer on the line between two rows, over no action.
+  test(`a scroll that stops between two rows on its way changes no rest, with an answer after ${delay} ms`, () =>
+    within({ scene: "long", count: 2000, delay }, async (page) => {
+      const at = await place(page, "Oak shelf");
+      const { y, height } = (await row(page, "Oak shelf").boundingBox())!;
+      const line = Math.round(y + height) - 1 - at.y;
+      const stop = async () => {
+        await scrollList(page, line);
+        await settled(page);
+        expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".k2-act") === null, at)).toBe(true);
+      };
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.click(at.x, at.y);
+      await stop();
+      await scrollList(page, 120 - line);
+      expect(await arrived(page, at, 120)).toBe("Approve: Maple chair");
+      await settled(page);
+      await page.mouse.click(at.x, at.y);
+      expect(await log(page)).toEqual(["approve o1"]);
+      await page.clock.runFor(301);
+      await page.mouse.click(at.x, at.y);
+      expect(await log(page)).toEqual(["approve o1", "approve o4"]);
+      // back on the row that was pressed the place rests as long as after any click
+      await stop();
+      await scrollList(page, -line);
+      await settled(page);
+      await page.clock.runFor(700);
+      await page.mouse.click(at.x, at.y);
+      expect(await log(page)).toEqual(["approve o1", "approve o4"]);
+    }));
+
   test(`after a key that scrolls the next row takes a click after 0.3 s, with an answer after ${delay} ms`, () =>
     within({ scene: "long", count: 40, delay }, async (page) => {
       const at = await place(page, "Oak shelf");

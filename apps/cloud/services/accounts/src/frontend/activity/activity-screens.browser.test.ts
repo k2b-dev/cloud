@@ -561,7 +561,11 @@ describe("the activity page on v2", () => {
           });
           expect(await tab.getByRole("link", { name: "Weiter", exact: true }).count()).toBe(0);
           const viewport = tab
-            .locator(view.touch ? (deleted ? ".k2-ws-main > .k2-split" : ".k2-pane > .k2-scroll:visible") : ".k2-table-scroll:visible")
+            .locator(
+              view.touch && deleted
+                ? ".k2-ws-main > .k2-split"
+                : ".k2-pane > .k2-scroll:has(.k2-table-scroll:visible, .k2-table-phone:visible)",
+            )
             .last();
           await viewport.evaluate((el) => {
             el.scrollTop = el.scrollHeight;

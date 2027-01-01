@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { prepareAgents } from "./agents/agents.test-fixture";
 import { appendAiChatDone, sweepAiChatDone } from "./chat-done";
 import { enqueueAiChatSend } from "./chat-send";
 import {
@@ -20,6 +21,7 @@ import type { AiChatTurnRunConfig } from "./types";
 
 suiteFor("database")("delegated chat completion", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  const agents = prepareAgents();
   const owner = "99000000-0000-4000-8000-000000000001";
   beforeAll(async () => {
     database = await useMigratedDatabase("chat_done");
@@ -29,16 +31,16 @@ suiteFor("database")("delegated chat completion", () => {
     await database?.drop();
   });
 
-  const queuedFixture = async (withActiveTarget = false) => {
-    const source = await aiConversations.createConversation({ ownerUserId: owner, title: "Reise nach Lyon" });
-    const target = await aiConversations.createConversation({ ownerUserId: owner, title: "Hotels in Lyon" });
+  const queuedFixture = async (withActiveTarget = false, person = owner) => {
+    const source = await aiConversations.createConversation({ ownerUserId: person, title: "Reise nach Lyon" });
+    const target = await aiConversations.createConversation({ ownerUserId: person, title: "Hotels in Lyon" });
     await sql`UPDATE ai.conversations SET title_source='user' WHERE id=${source.id}::uuid OR id=${target.id}::uuid`;
     const config: AiChatTurnRunConfig = {
       kind: "chat",
       input: "Find hotels",
       toolSource: { kind: "none" },
-      writerOrigin: { kind: "person", id: owner },
-      turnTrigger: { kind: "person", id: owner },
+      writerOrigin: { kind: "person", id: person },
+      turnTrigger: { kind: "person", id: person },
     };
     const activeTarget = withActiveTarget
       ? await aiConversations.submitChatTurn({
@@ -61,7 +63,7 @@ suiteFor("database")("delegated chat completion", () => {
       chatId: target.shortId,
       writerOrigin: { kind: "chat", id: source.shortId, turnId: sourceWork.turn.shortId },
       turnTrigger: { kind: "chat", id: source.shortId },
-      send: { id, accountId: owner, keyHash: id, requestHash: id },
+      send: { id, accountId: person, keyHash: id, requestHash: id },
     };
     const submission = {
       conversationId: target.id,
@@ -79,8 +81,8 @@ suiteFor("database")("delegated chat completion", () => {
     const facts = async () => (await aiConversations.listMessages({ conversationId: source.id })).filter((m) => m.meta?.chatDone);
     return { source, target, sourceWork, submission, id, facts, activeTarget };
   };
-  const fixture = async (summary = "Three hotels compared.\nA long list follows.") => {
-    const queued = await queuedFixture();
+  const fixture = async (summary = "Three hotels compared.\nA long list follows.", person = owner) => {
+    const queued = await queuedFixture(false, person);
     const { source, target, sourceWork, submission, id, facts } = queued;
     const work = await aiConversations.submitChatTurn({ ...submission, queuedMessageId: id });
     await aiConversations
@@ -232,6 +234,170 @@ suiteFor("database")("delegated chat completion", () => {
       }
     },
   );
+
+  /** The person on whose account a test changes something, so that no other test sees it. */
+  const sender = async () => {
+    const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile)
+      VALUES(${`chat-done-${crypto.randomUUID()}`},'local','user') RETURNING id`;
+    if (!person) throw new Error("The prepared person is missing");
+    return person.id;
+  };
+  const account = {
+    locked: (id: string) => sql`UPDATE auth.users SET status='locked' WHERE id=${id}::uuid`,
+    expired: (id: string) => sql`UPDATE auth.users SET account_expires=now()-interval '1 minute' WHERE id=${id}::uuid`,
+    back: (id: string) => sql`UPDATE auth.users SET status='active',account_expires=NULL WHERE id=${id}::uuid`,
+  };
+  /** Two chats of the person. `end` ends the work in the second one, as a turn or as a request that never started. */
+  const delegated = async (kind: "turn" | "queue", person: string) => {
+    if (kind === "turn") {
+      const f = await fixture(undefined, person);
+      return { ...f, workId: f.work.turn.id, end: async () => void (await f.end("completed")) };
+    }
+    const f = await queuedFixture(false, person);
+    return { ...f, workId: f.id, end: async () => void (await updateQueuedMessage(f.target.id, f.id, "cancel")) };
+  };
+  const stateOf = async (kind: "turn" | "queue", id: string) => {
+    const table = sql.unsafe(kind === "turn" ? "ai.turns" : "ai.queued_messages");
+    const [row] = await sql<{ open: boolean; failures: number }[]>`
+      SELECT delegated_done_at IS NULL AS open,delegated_done_fail_count AS failures FROM ${table} WHERE id=${id}::uuid`;
+    return row;
+  };
+
+  for (const kind of ["turn", "queue"] as const) {
+    test.each(["locked", "expired"] as const)(`the line of a ${kind} waits while its person is %s, and comes once`, async (state) => {
+      const person = await sender();
+      const f = await delegated(kind, person);
+      await account[state](person);
+      await f.end();
+      const warnings = spyOn(console, "warn");
+      try {
+        for (let attempt = 0; attempt < 6; attempt++) await sweepAiChatDone(200);
+        expect(await f.facts()).toHaveLength(0);
+        // Waiting is no failed attempt, so it can take as long as it wants.
+        expect(await stateOf(kind, f.workId)).toEqual({ open: true, failures: 0 });
+        expect(warnings).not.toHaveBeenCalled();
+      } finally {
+        warnings.mockRestore();
+      }
+      await account.back(person);
+      await Promise.all([sweepAiChatDone(200), sweepAiChatDone(200)]);
+      await sweepAiChatDone(200);
+      expect(await f.facts()).toHaveLength(1);
+      expect(await stateOf(kind, f.workId)).toEqual({ open: false, failures: 0 });
+    });
+
+    test.each(["another person", "a deleted person"])(`the line of a ${kind} ends for good when a chat has %s`, async (change) => {
+      const person = await sender();
+      const f = await delegated(kind, person);
+      if (change === "another person")
+        await sql`UPDATE ai.conversations SET created_by_user_id=${owner}::uuid WHERE id=${f.target.id}::uuid`;
+      else {
+        // The chat stays, as it does when somebody else takes it over.
+        for (const id of [f.source.id, f.target.id])
+          await sql`UPDATE ai.conversations SET created_by_user_id=${owner}::uuid WHERE id=${id}::uuid`;
+        await sql`DELETE FROM auth.users WHERE id=${person}::uuid`;
+      }
+      await f.end();
+      expect(await stateOf(kind, f.workId)).toEqual({ open: false, failures: 0 });
+      await sql`UPDATE ai.conversations SET created_by_user_id=${owner}::uuid WHERE id=${f.source.id}::uuid`;
+      await sweepAiChatDone(200);
+      expect(await f.facts()).toHaveLength(0);
+    });
+
+    test.each(["archived", "deleted"])(`the line of a ${kind} that waits ends for good when the chat it goes to is %s`, async (change) => {
+      const person = await sender();
+      const f = await delegated(kind, person);
+      await account.locked(person);
+      await f.end();
+      expect(await stateOf(kind, f.workId)).toEqual({ open: true, failures: 0 });
+      if (change === "archived") await sql`UPDATE ai.conversations SET archived_at=now() WHERE id=${f.source.id}::uuid`;
+      else await sql`DELETE FROM ai.conversations WHERE id=${f.source.id}::uuid`;
+      await sweepAiChatDone(200);
+      expect(await stateOf(kind, f.workId)).toEqual({ open: false, failures: 0 });
+      await sql`UPDATE ai.conversations SET archived_at=NULL WHERE id=${f.source.id}::uuid`;
+      await account.back(person);
+      await sweepAiChatDone(200);
+      expect(await f.facts()).toHaveLength(0);
+    });
+
+    test(`the line of a ${kind} that waits ends for good when its person is deleted`, async () => {
+      const person = await sender();
+      const f = await delegated(kind, person);
+      await account.locked(person);
+      await f.end();
+      for (const id of [f.source.id, f.target.id])
+        await sql`UPDATE ai.conversations SET created_by_user_id=${owner}::uuid WHERE id=${id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id=${person}::uuid`;
+      await sweepAiChatDone(200);
+      expect(await stateOf(kind, f.workId)).toEqual({ open: false, failures: 0 });
+      expect(await f.facts()).toHaveLength(0);
+    });
+  }
+
+  test.each(["private_chats", "team"] as const)("the line comes in chats that their person only uses (%s)", async (kind) => {
+    const person = await sender();
+    const grants = [{ principal: { type: "user" as const, userId: person }, level: "read" as const }];
+    const agent = await (kind === "team" ? agents.addTeam({ grants }) : agents.addPrivateChats({ grants }));
+    const f = await fixture(undefined, person);
+    for (const id of [f.source.id, f.target.id])
+      await sql`UPDATE ai.conversations SET agent_id=${agent.id}::uuid,private_to=${kind === "team" ? null : person}::uuid,
+        created_by_user_id=NULL WHERE id=${id}::uuid`;
+    await f.end("completed");
+    expect(await f.facts()).toHaveLength(1);
+  });
+
+  test("lines that wait for a locked person take no place in the batch", async () => {
+    const [resting, active] = [await sender(), await sender()];
+    const waiting = [];
+    for (const kind of ["turn", "queue", "turn", "queue"] as const) {
+      const f = await delegated(kind, resting);
+      waiting.push(f);
+    }
+    await account.locked(resting);
+    for (const { end } of waiting) await end();
+    const healthy = await fixture(undefined, active);
+    await sql`UPDATE ai.turns SET status='completed',completed_at=now() WHERE id=${healthy.work.turn.id}::uuid`;
+    // All of them are older, and there are more than the batch holds.
+    await sweepAiChatDone(1);
+    expect(await healthy.facts()).toHaveLength(1);
+    for (const { facts } of waiting) expect(await facts()).toHaveLength(0);
+    await account.back(resting);
+    await sweepAiChatDone(200);
+    for (const { facts } of waiting) expect(await facts()).toHaveLength(1);
+  });
+
+  /** A turn that ended without its line, as after a crash. `send` replaces parts of what the turn stores about its message. */
+  const endedEarlier = async (turnId: string, hoursAgo: number, send: Record<string, string | null> = {}) =>
+    void (await sql`UPDATE ai.turns SET status='completed',completed_at=now()-${hoursAgo}*interval '1 hour',
+      run_config=jsonb_set(run_config,'{send}',(run_config->'send')||${JSON.stringify(send)}::text::jsonb) WHERE id=${turnId}::uuid`);
+
+  test.each([
+    ["is missing", null],
+    ["is no ID", "invalid"],
+    ["is somebody else", owner],
+  ])("the receipt says for whom a line waits, also when the sender in the turn %s", async (_, accountId) => {
+    const [resting, active] = [await sender(), await sender()];
+    const [waiting, healthy] = [await fixture(undefined, resting), await fixture(undefined, active)];
+    await account.locked(resting);
+    await endedEarlier(waiting.work.turn.id, 2, { accountId });
+    await endedEarlier(healthy.work.turn.id, 1);
+    await sweepAiChatDone(1);
+    expect(await healthy.facts()).toHaveLength(1);
+    expect(await stateOf("turn", waiting.work.turn.id)).toEqual({ open: true, failures: 0 });
+    await account.back(resting);
+    await sweepAiChatDone(1);
+    expect(await waiting.facts()).toHaveLength(1);
+  });
+
+  test("a turn whose receipt is no ID counts its attempts and does not stop the sweep", async () => {
+    const [broken, healthy] = [await fixture(), await fixture()];
+    await endedEarlier(broken.work.turn.id, 2, { id: "invalid" });
+    await endedEarlier(healthy.work.turn.id, 1);
+    await sweepAiChatDone(200);
+    expect(await healthy.facts()).toHaveLength(1);
+    expect(await stateOf("turn", broken.work.turn.id)).toEqual({ open: true, failures: 1 });
+    await sql`DELETE FROM ai.conversations WHERE id=${broken.target.id}::uuid`;
+  });
 
   test("a busy origin defers its line without blocking the target; the next sweep repairs it", async () => {
     const f = await fixture();

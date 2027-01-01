@@ -83,7 +83,11 @@ const query = async (strings: TemplateStringsArray, ...values: unknown[]): Promi
   if (text.includes("SELECT p.args,p.review")) return [{ args: state.args, review: state.pending_review }];
   return [];
 };
-const fakeSql = Object.assign(query, { begin: async (fn: (tx: typeof query) => Promise<unknown>) => fn(query) });
+const fakeSql = Object.assign(query, {
+  begin: async (fn: (tx: typeof query) => Promise<unknown>) => fn(query),
+  // Only names a column. The chat itself is asked with a real database in chat-owner-answers.integration.test.ts.
+  unsafe: async (): Promise<unknown[]> => [],
+});
 mock.module("../runtime/clients", () => ({ sql: fakeSql }));
 const { draftEditValues, editAiApprovalDraft, editedDraftArguments } = await import("./draft-edit");
 afterEach(() => mock.restore());
