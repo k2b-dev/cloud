@@ -176,7 +176,8 @@ programs, as `cld` does. A page that is open during the update uploads there unt
 and goes on working.
 
 Core creates the table `ai.message_draft_files` when it starts. A row ends with the chat and with
-the person. Only Core uses it, so an application with a database role of its own needs no right.
+the person. If the Assistant has a database role of its own, this role needs
+[one more right](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
 Drafts that already name files keep them, and these files stay in the chat.
 
 ## Tables for agents

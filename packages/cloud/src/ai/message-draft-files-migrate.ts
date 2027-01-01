@@ -14,11 +14,13 @@ export const migrateMessageDraftFiles = async (db: SQL): Promise<void> => {
     name TEXT NOT NULL,
     media_type TEXT NOT NULL,
     size BIGINT NOT NULL,
-    bytes BYTEA STORAGE EXTERNAL NOT NULL,
+    bytes BYTEA NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     last_named_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (conversation_id, user_id, id)
   )`.simple();
+  // PostgreSQL 15 cannot set this while it creates the table.
+  await db`ALTER TABLE ai.message_draft_files ALTER COLUMN bytes SET STORAGE EXTERNAL`.simple();
   await createIndexes(db, "ai.message_draft_files", [
     { name: "idx_ai_message_draft_files_user", definition: "(user_id)" },
     { name: "idx_ai_message_draft_files_last_named", definition: "(last_named_at)" },

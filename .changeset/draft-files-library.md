@@ -9,5 +9,6 @@
 - `launchAssistant()` puts its files into the draft of the person who clicked. If an upload or the save fails, it removes only the chat that it has just created.
 - The chat controller has `uploadFile()`, `draftFileUrl()` and the option `uploadFile`. `draftSaveFailure()` can answer `files_missing`. `aiChatAttachments()` takes `uploadUrl`. New in `@k2b/cloud/ai/ui`: `aiUploadAttachment`, `aiComposerUploads` and `aiComposerImageBytes`.
 - The storage limit of a chat also counts the files of drafts and of waiting messages.
+- With separate database roles, the Assistant and every application that calls `createAiConversationArtifact()` or `writeAiConversationFile()` needs one more right. The update notes name it.
 
 How to change over stands in the documentation under "AI and Code migrations", section "The files of a draft belong to the draft".

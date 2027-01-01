@@ -355,10 +355,11 @@ Each table is needed for something else:
   all applications, because the database does not know which role belongs to which
   application. So give it only to applications that you run yourself.
 
-The role of the Assistant needs one more right (replace `assistant_role`):
+The role of the Assistant needs two more rights (replace `assistant_role`):
 
 ```sql
 GRANT SELECT (owner_user_id, is_default) ON ai.agents TO assistant_role;
+GRANT SELECT (conversation_id, size) ON ai.message_draft_files TO assistant_role;
 ```
 
 **`ai.agents`** is new and holds the [agents](/en/docs/reference/migrations-ai#tables-for-agents)
@@ -366,6 +367,13 @@ of all people. When somebody opens the Assistant, it looks whether they have an 
 Core for one if not. Without the grant, the Assistant opens but never asks Core, so people without
 an agent never get one. Its log then says "The Assistant could not find or create the agent of a
 person." Grant only these two columns. The others hold what people write into their agents.
+
+**`ai.message_draft_files`** is new and holds the
+[files of messages that are not sent yet](/en/docs/reference/migrations-ai#the-files-of-a-draft-belong-to-the-draft).
+When Code in a chat saves a file, the Assistant adds up the storage of the chat, and these files
+count too. Without the grant, Code cannot save files into a chat. Grant only these two columns.
+The others hold the names and the contents of the files. An application of your own needs the
+same right if it calls `createAiConversationArtifact()` or `writeAiConversationFile()`.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere

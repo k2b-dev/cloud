@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { sql } from "../runtime/clients";
+import { bindPlatformClients, createSql, redis, sql } from "../runtime/clients";
 import { settleBackgroundIndexBuilds } from "../services/concurrent-index";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
 import { createTestSession } from "../services/session/session.test-fixture";
@@ -10,7 +10,7 @@ import { publicCloudOrigin } from "../shared/app-url";
 import { prepareAgents } from "./agents/agents.test-fixture";
 import { addChat } from "./agents/chat-access.test-fixture";
 import { launchAssistant } from "./browser";
-import { aiFileStore } from "./files-store";
+import { aiFileStore, createAiConversationArtifact, writeAiConversationFile } from "./files-store";
 import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "./limits";
 import { AI_DRAFT_FILE_RETENTION_DAYS, pruneDraftFiles } from "./message-draft-files";
 import { attach, draftOf, fileForm, writeDraft } from "./message-drafts.test-fixture";
@@ -517,6 +517,46 @@ suiteFor(
     }
     expect(await draftOf(before.id, anna)).toEqual(written);
     expect((await aiConversations.getConversation({ conversationId: before.id }))?.archivedAt).toBeNull();
+  });
+
+  test("an application with a database role of its own saves files into a chat with exactly the grant from the update notes", async () => {
+    const notes = await Bun.file(new URL("../../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url)).text();
+    const grant = /^GRANT .* ON ai\.message_draft_files TO assistant_role;$/m.exec(notes)![0];
+    const chat = await newChat();
+    await attach(chat.id, anna, "draft.txt", "not sent yet");
+    const role = `assistant_${crypto.randomUUID().slice(0, 8)}`;
+    await sql
+      .unsafe(
+        `CREATE ROLE ${role} NOLOGIN; GRANT USAGE ON SCHEMA ai, auth, events TO ${role};
+        GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ai, auth, events TO ${role};
+        GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ai, auth, events TO ${role};
+        REVOKE ALL ON ai.message_draft_files FROM ${role}`,
+      )
+      .simple();
+    const application = createSql({ max: 2, connection: { role } });
+    const save = async (path: string) => {
+      const file = { conversationId: chat.id, ownerUserId: anna, path, bytes: Buffer.from("from Code"), mediaType: "text/plain" };
+      const restore = bindPlatformClients({ sql: application, redis });
+      try {
+        await createAiConversationArtifact({ ...file, producerCallKey: crypto.randomUUID() });
+        await writeAiConversationFile({ ...file, path: `/second${path}`, expectedVersion: null });
+      } finally {
+        restore();
+      }
+    };
+    try {
+      await expect(save("/before.txt")).rejects.toThrow("permission denied for table message_draft_files");
+      await sql.unsafe(grant.replace("assistant_role", role)).simple();
+      await save("/result.txt");
+      expect(await aiFileStore.list({ conversationId: chat.id }).then((files) => files.map(({ path }) => path).sort())).toEqual([
+        "/result.txt",
+        "/second/result.txt",
+      ]);
+      await expect(application`SELECT name FROM ai.message_draft_files`.execute()).rejects.toThrow("permission denied");
+    } finally {
+      await application.close({ timeout: 0 });
+      await sql.unsafe(`DROP OWNED BY ${role}; DROP ROLE ${role}`).simple();
+    }
   });
 
   test("the files end with the chat and with the person, and an archived chat keeps them", async () => {
