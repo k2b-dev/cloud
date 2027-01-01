@@ -2,9 +2,11 @@ import {
   ACCOUNT_ACTION_NOTICE_SAMPLE,
   AccountActionNoticeSchema,
   emailFooterWords,
+  fillTemplate,
   nestTemplateValues,
   renderAccountActionNotice,
-  renderLiquidTemplate,
+  templateProblem,
+  templateProblemMessage,
 } from "@k2b/cloud/shared";
 import {
   Button,
@@ -241,12 +243,15 @@ const buildEmailPreviewHtml = (content: string, locale: string) => {
 const createTemplateSampleData = (variables: readonly string[], locale: string): Record<string, string> =>
   Object.fromEntries(variables.map((name) => [name, sampleValueFor(name, locale)]));
 
-const renderTemplatePreview = (template: string, sampleData: Record<string, string>, locale: string) => {
+/** The email as Cloud would send it, or why it cannot: the same answer that saving gives. */
+const renderTemplatePreview = (template: string, variables: readonly string[], sampleData: Record<string, string>, locale: string) => {
+  const refused = (message: string) => buildEmailPreviewHtml(`<p style="color:#b91c1c;">${escapePreviewText(message)}</p>`, locale);
+  const problem = templateProblem(template, variables);
+  if (problem) return refused(templateProblemMessage(problem, locale));
   try {
-    return buildEmailPreviewHtml(renderLiquidTemplate(template, nestTemplateValues(sampleData)), locale);
+    return buildEmailPreviewHtml(fillTemplate(template, nestTemplateValues(sampleData)), locale);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Template preview failed";
-    return buildEmailPreviewHtml(`<p style="color:#b91c1c;">${escapePreviewText(message)}</p>`, locale);
+    return refused(error instanceof Error ? error.message : "Template preview failed");
   }
 };
 
@@ -268,7 +273,7 @@ function TemplateSettingInput(props: FieldInputProps) {
   const initialSampleData = (): Record<string, string> =>
     isActionNotice() ? { ...ACCOUNT_ACTION_NOTICE_SAMPLE } : createTemplateSampleData(variables(), locale());
   const previewHtml = (template: string, data = initialSampleData()) => {
-    if (!isActionNotice()) return renderTemplatePreview(template, data, locale());
+    if (!isActionNotice()) return renderTemplatePreview(template, variables(), data, locale());
     try {
       const markdown = renderAccountActionNotice(template, AccountActionNoticeSchema.parse(data));
       return buildEmailPreviewHtml(

@@ -68,9 +68,14 @@ of this kind carry `storageBuckets`, the list from `storage.buckets()`, for
 
 With `templateVars`, Cloud saves a template only when it can be filled. It
 refuses a variable that `templateVars` does not name, also inside a condition.
-It also fills the template once with a value for every variable and then with
-empty ones. The message names the wrong variable and the allowed ones. Without
-`templateVars`, Cloud checks only the syntax.
+The message names the wrong variable and the allowed ones. A variable stands for
+a text, so a template can read its `size` and its characters, such as
+`{{ name[0] }}`, but no other part. Without `templateVars`, Cloud checks only the
+syntax.
+
+The check does not depend on values. If a template takes a part that one value
+does not have, such as the second word of a name, that place stays empty. A
+filter that fails on a value passes the value on.
 
 A template that was stored earlier stays readable and unchanged. Its entry then
 carries `templateProblem`, the same message in the language of the request.

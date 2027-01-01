@@ -212,6 +212,21 @@ describe("Liquid template rendering", () => {
     );
   });
 
+  test("a lenient template leaves gaps and passes on what a filter refuses, but keeps the limits", () => {
+    const lenient = { lenient: true };
+    expect(renderLiquidTemplate("[{{ missing }}][{{ missing.part }}][{{ NAME | append }}]", { NAME: "a&b" }, lenient)).toBe(
+      "[][][a&amp;b]",
+    );
+    expect(renderLiquidTemplate("[{{ missing }}]", {}, { lenient: true, escapeOutput: (value) => `<${value}>` })).toBe("[]");
+    expect(() => renderLiquidTemplate("{{ NAME | append }}", { NAME: "a" })).toThrow("append expect 2 arguments");
+    expect(() => renderLiquidTemplate("{% assign r = (1..1000000000) %}{{ r | join }}", {}, lenient)).toThrow(
+      expect.objectContaining({ reason: "render_memory_limit" }),
+    );
+    expect(() => renderLiquidTemplate("{{ r | where_exp: 'i', 'i' }}", { r: [1] }, { lenient: true, renderTimeoutMs: -1 })).toThrow(
+      expect.objectContaining({ reason: "render_timeout" }),
+    );
+  });
+
   test("preserves ordinary render errors", () => {
     try {
       renderLiquidTemplate("{{ missing }}", {});

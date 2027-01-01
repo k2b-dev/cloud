@@ -57,4 +57,25 @@ describe("core template setting editor", () => {
       dom.cleanup();
     }
   }, 20_000);
+
+  test("the preview shows the email as it would go out, or why it cannot", async () => {
+    for (const [value, shown] of [
+      ["{% assign words = name | split: ' ' %}<p>Hi {{ words[0] }}[{{ words[5] }}]</p>", "<p>Hi name[]</p>"],
+      ["<p>Hi {{ name.first }}</p>", "This template does not know {{ name.first }}. It knows: {{ name }}."],
+    ] as const) {
+      // The window comes first: the library reads it while it loads.
+      const dom = createDomTestHarness();
+      const { FieldInput } = await import("./setting-inputs");
+      const dispose = render(
+        () => createComponent(FieldInput, { entry, value: () => value, error: () => undefined, onChange: () => undefined }),
+        dom.root,
+      );
+      try {
+        expect(dom.root.querySelector("iframe")!.getAttribute("srcdoc")).toContain(shown);
+      } finally {
+        dispose();
+        dom.cleanup();
+      }
+    }
+  });
 });

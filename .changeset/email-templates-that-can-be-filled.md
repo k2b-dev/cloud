@@ -8,4 +8,4 @@ A mistake in an email template no longer stops sign-in links, password resets, a
 
 The reminder about an expiring account names the kind of account in words, and the links and the sentence at the end of an email are in the language of its subject. The link suggestion of `TemplateEditor` inserts an address that the template knows.
 
-For applications: a setting of the kind `template` with `templateVars` refuses a placeholder that `templateVars` does not name, so list every one. `renderTemplateSetting` fills such a setting and falls back to its default. The entry of a setting can carry `templateProblem`.
+For applications: a setting of the kind `template` with `templateVars` refuses a placeholder that `templateVars` does not name, so list every one. `renderTemplateSetting` fills such a setting and falls back to its default. What one value does not have, such as the second word of a name, leaves a gap. `renderLiquidTemplate` does the same with `lenient: true`. The entry of a setting can carry `templateProblem`.

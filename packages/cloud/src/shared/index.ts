@@ -69,7 +69,7 @@ export { type PreviewSourceKind, type PreviewVariant, previewSourceKind } from "
 export { principalLabel } from "./principal-label";
 export * from "./redirect";
 export type { TemplateProblem } from "./template-placeholders";
-export { nestTemplateValues, templateProblem, templateProblemMessage } from "./template-placeholders";
+export { fillTemplate, nestTemplateValues, templateProblem, templateProblemMessage } from "./template-placeholders";
 export type { LiquidTemplateErrorReason, LiquidTemplateFilter, LiquidTemplateOptions } from "./template-rendering";
 export {
   escapeTemplateOutput,

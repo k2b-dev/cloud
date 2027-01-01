@@ -83,23 +83,105 @@ describe("templates that cannot be filled", () => {
     expect(refusal(key, "{{#CONTACT_EMAIL}}{{CONTACT_EMAIL}}{{/CONTACT_EMAIL}}")).toBeNull();
   });
 
-  test("a template that works only with every value is refused, and the message names the empty one", () => {
-    // `help` exists only when there is a contact address.
-    const template = "{% if CONTACT_EMAIL != blank %}{% assign help = CONTACT_EMAIL %}{% endif %}{{ help }}";
-    expect(refusal(key, template)).toStartWith("Cloud cannot fill this template when its placeholders are empty: ");
-    const other = "{% if CONTACT_EMAIL != blank or APP_NAME == blank %}{% assign help = APP_NAME %}{% endif %}{{ help }}";
-    expect(refusal(key, other)).toStartWith("Cloud cannot fill this template when {{ CONTACT_EMAIL }} is empty: ");
+  test("a placeholder stands for a text: its length and its characters are known, every other part is not", () => {
+    for (const part of [".size", ".length", "[0]", "[0].size", "[i]"]) {
+      expect(refusal(key, `{% for i in (0..2) %}{{ APP_NAME${part} }}{% endfor %}`)).toBeNull();
+    }
+    for (const part of [".name", ".first", ".size.name", "[-1]", "['full name']", "[CONTACT_EMAIL]"]) {
+      expect(refusal(key, `{{ APP_NAME${part} }}`)).toStartWith(`This template does not know {{ APP_NAME${part} }}. It knows: `);
+    }
+    expect(refusal(key, "{{ APP_NAMES }}")).toContain("{{ APP_NAMES }}");
+    expect(refusal("ai.global_instructions", "{{ user.displayName }}{% assign part = 'uid' %}{{ user[part] }}")).toBeNull();
+    expect(refusal("ai.global_instructions", "{{ user.displayNam }}")).toContain("{{ user.displayNam }}");
+    expect(refusal("ai.global_instructions", "{{ user[appId] }}")).toContain("{{ user[appId] }}");
   });
 
-  test("a part of a placeholder is known, a name that only starts alike is not", () => {
-    expect(refusal(key, "{{ APP_NAME.size }}")).toBeNull();
-    expect(refusal(key, "{{ APP_NAMES }}")).toContain("{{ APP_NAMES }}");
-    expect(refusal("ai.global_instructions", "{{ user.displayName }}")).toBeNull();
-    expect(refusal("ai.global_instructions", "{{ user.displayNam }}")).toContain("{{ user.displayNam }}");
+  test("a part that cannot exist is also found on a name that the template sets itself", () => {
+    expect(refusal(key, "{% assign link = RESET_LINK %}{{ link.url }}")).toContain("{{ link.url }}");
+    expect(refusal("ai.global_instructions", "{% assign person = user %}{{ person.uid }}")).toBeNull();
+    expect(refusal(key, "{% assign p = APP_NAME | split: ' ' %}{{ p.first }}{{ p[0].size }}{{ p[-1] }}{{ p.last }}")).toBeNull();
+  });
+
+  test("a template that exceeds a limit is refused", () => {
+    expect(refusal(key, "{% for i in (1..1000000000) %}{% endfor %}")).toBe(
+      "Cloud cannot fill this template: Template rendering exceeded its memory limit",
+    );
   });
 
   test("without any placeholder the message says so", () => {
     expect(templateProblemMessage(templateProblem("{{ X }}", [])!)).toBe("This template does not know {{ X }}. It has no placeholders.");
+  });
+});
+
+describe("whether a template can be saved does not depend on guessed values", () => {
+  // Real values have a form of their own. A condition on it hides a branch from every sample, and a part of it is not in one.
+  const values: Record<string, string> = {
+    TOKEN: "3f1c9a52-7d10-4b7e-9f0e-5a1f0c2d8e44",
+    MAGIC_LINK: "https://cloud.example.test/auth/synthetic-link",
+    RESET_LINK: "https://cloud.example.test/auth/synthetic-link",
+    EXTEND_URL: "https://cloud.example.test/auth/extend",
+    APP_NAME: "Cloud",
+    CONTACT_EMAIL: "support@example.test",
+    DISPLAY_NAME: "Ada Fixture",
+    ACCOUNT_KIND: "Full account",
+    EXPIRY: "31.01.2027",
+    USERNAME: "ada",
+    "user.mail": "ada@example.test",
+    today: "Friday, January 1, 2027",
+  };
+  const fill = (key: string, template: string, change: Record<string, string> = {}) =>
+    fillTemplateSetting(
+      key,
+      template,
+      nestTemplateValues(Object.fromEntries(ofKey(key).templateVars!.map((name) => [name, change[name] ?? values[name] ?? ""]))),
+    );
+
+  test.each([
+    ["mail.user_welcome_local", '{% if CONTACT_EMAIL contains "@" %}{{ CONTACT_EMAIL.name }}{% endif %}', "CONTACT_EMAIL.name"],
+    [
+      "mail.account_expiry_reminder",
+      "{% case ACCOUNT_KIND %}{% when 'Full account' %}{{ EXTEND_URL.short }}{% endcase %}",
+      "EXTEND_URL.short",
+    ],
+    ["mail.magic_link_login", "{% if APP_NAME == 'Cloud' %}{{ TOKEN.code }}{% else %}{{ TOKEN }}{% endif %}", "TOKEN.code"],
+    ["ai.global_instructions", "{% if user.mail contains '@' %}{{ user.mail.domain }}{% endif %}", "user.mail.domain"],
+  ])("%s: a part that does not exist is refused, also behind a condition on the real value", (key, template, part) => {
+    expect(refusal(key, template)).toStartWith(`This template does not know {{ ${part} }}. It knows: `);
+    expect(templateProblem(template, ofKey(key).templateVars)).toMatchObject({ kind: "placeholders", names: [part] });
+  });
+
+  test.each([
+    ["mail.magic_link_login", '{% assign parts = TOKEN | split: "-" %}<p>{{ parts[0] }}</p>', "<p>3f1c9a52</p>"],
+    ["mail.account_expiry_reminder", "{% assign p = DISPLAY_NAME | split: ' ' %}{{ p[0] }}", "Ada"],
+    [
+      "mail.user_welcome_freeipa",
+      "{% assign p = EXPIRY | split: '.' %}{% if EXPIRY != blank %}{{ p[2] }}{% endif %}{{USERNAME}}",
+      "2027ada",
+    ],
+    ["ai.global_instructions", "{% assign p = today | split: ', ' %}{{ p[2] }}", "2027"],
+    ["mail.magic_link_login", "{% if TOKEN != blank %}{% assign code = TOKEN %}{% endif %}{{ code[0] }}", "3"],
+  ])("%s: a part of a real value stays allowed", (key, template, filled) => {
+    expect(refusal(key, template)).toBeNull();
+    expect(templateProblem(template, ofKey(key).templateVars)).toBeNull();
+    expect(fill(key, template)).toBe(filled);
+  });
+
+  test("what does not exist for one email leaves a gap, and the rest of the own text goes out", () => {
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const help = "Own text{% if CONTACT_EMAIL != blank %}{% assign help = CONTACT_EMAIL %}{% endif %} [{{ help }}]";
+      expect(refusal("mail.password_reset", help)).toBeNull();
+      expect(fill("mail.password_reset", help)).toBe("Own text [support@example.test]");
+      expect(fill("mail.password_reset", help, { CONTACT_EMAIL: "" })).toBe("Own text []");
+      // Filters that fail on a value pass it on. This branch is hidden from a sample as well.
+      const filters =
+        '{% if CONTACT_EMAIL contains "@" %}{{ APP_NAME | append }}|{{ CONTACT_EMAIL | base64_decode }}|{{ EXPIRY | where_exp: "i", "((" }}{% endif %}';
+      expect(refusal("mail.user_welcome_freeipa", filters)).toBeNull();
+      expect(fill("mail.user_welcome_freeipa", filters)).toBe("Cloud|support@example.test|31.01.2027");
+      expect(warned).not.toHaveBeenCalled();
+    } finally {
+      warned.mockRestore();
+    }
   });
 });
 
@@ -126,7 +208,11 @@ describe("filling a stored template", () => {
   test.each([
     ["an unknown placeholder", "{{ TOKEN }} {{ MAGIC_LNK }}", { reason: "placeholders", unknownPlaceholders: ["MAGIC_LNK"] }],
     // Liquid's own error for this one reads "undefined variable: APP_NAME.<the code>".
-    ["a name that is looked up with a value", "{{ APP_NAME[TOKEN] }}", { reason: "unfillable" }],
+    [
+      "a name that is looked up with a value",
+      "{{ APP_NAME[TOKEN] }}",
+      { reason: "placeholders", unknownPlaceholders: ["APP_NAME[TOKEN]"] },
+    ],
     ["broken syntax", "{% if TOKEN %}open", { reason: "unreadable" }],
   ])("%s gives way to the shipped text, and the log names the setting without a value", (_, template, logged) => {
     const filled = fillTemplateSetting(key, template, values);

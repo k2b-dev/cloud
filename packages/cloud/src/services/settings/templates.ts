@@ -1,4 +1,4 @@
-import { templateProblem } from "../../shared/template-placeholders";
+import { fillTemplate, templateProblem } from "../../shared/template-placeholders";
 import { type LiquidTemplateOptions, renderLiquidTemplate } from "../../shared/template-rendering";
 import { logger } from "../logging";
 import { get } from ".";
@@ -19,20 +19,25 @@ export const fillTemplateSetting = (
   values: Record<string, unknown>,
   options: LiquidTemplateOptions = {},
 ): string => {
-  try {
-    return renderLiquidTemplate(template, values, options);
-  } catch {
-    const def = SETTINGS_MAP.get(key);
-    if (def?.kind !== "template") throw new Error(`Setting "${key}" is not a template`);
-    // The error itself stays out of the log: for `{{ A[TOKEN] }}` its text contains the value of TOKEN.
-    const problem = templateProblem(template, def.templateVars);
-    log.warn("A stored template cannot be filled; using the text that Cloud ships with", {
-      setting: key,
-      reason: problem?.kind ?? "values",
-      ...(problem?.kind === "placeholders" ? { unknownPlaceholders: problem.names } : {}),
-    });
-    return renderLiquidTemplate(def.default, values, options);
+  const def = SETTINGS_MAP.get(key);
+  if (def?.kind !== "template") throw new Error(`Setting "${key}" is not a template`);
+  const problem = templateProblem(template, def.templateVars);
+  let reason: string | undefined = problem?.kind;
+  if (!problem) {
+    try {
+      // Without `templateVars` nobody has checked the names, so a missing one stays an error.
+      return def.templateVars ? fillTemplate(template, values, options) : renderLiquidTemplate(template, values, options);
+    } catch {
+      // The error itself stays out of the log: its text can contain a value.
+      reason = "values";
+    }
   }
+  log.warn("A stored template cannot be filled; using the text that Cloud ships with", {
+    setting: key,
+    reason,
+    ...(problem?.kind === "placeholders" ? { unknownPlaceholders: problem.names } : {}),
+  });
+  return renderLiquidTemplate(def.default, values, options);
 };
 
 /** Read and fill a template setting. Pass a value for exactly the names in its `templateVars`; an optional one may be empty. */

@@ -5,7 +5,7 @@ section: Platform services
 order: 590
 description: Render documents from application data with shared template and PDF services.
 tags: [pdf, templates, gotenberg]
-updated: 2026-11-11
+updated: 2027-01-01
 ---
 
 # PDF and templates
@@ -180,6 +180,10 @@ event loop. Time checks run on each template, loop iteration (including
 empty bodies), filter call, and operator. Custom filters must finish promptly:
 a synchronous filter cannot be interrupted, and its elapsed time is checked
 when it returns.
+
+A variable without a value and a filter that fails are errors. With
+`lenient: true`, the variable leaves a gap and the filter passes its value on, so
+only a limit stops a valid template.
 
 `LiquidTemplateError.reason` identifies budget failures as `render_timeout`,
 `render_too_large`, or `render_memory_limit`. Other syntax, variable, and
