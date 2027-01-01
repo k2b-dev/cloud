@@ -355,7 +355,7 @@ describe("Service accounts in Spaces", () => {
     );
 
   accountTest(
-    "a public entry with Edit lets people and accounts of the organization write and every other account only read, and one for everyone signed in means people only",
+    "a public entry with Edit lets people and accounts of the organization write, an account of a Space, an own account and Code only read, and one for everyone signed in means people only",
     async () => {
       const open = await fixture("Public");
       const entry = (await share(open, { type: "public" }, "write"))!;
@@ -744,7 +744,7 @@ describe("Service accounts in Spaces", () => {
   );
 
   accountTest(
-    "an own account rests while its person does not manage the Space, and wakes with the right or a new grant",
+    "the share with an own account is paused while the entry of its person gives no Manage, and goes with that entry",
     async () => {
       const open = await fixture("Shared");
       const bens = (await share(open, { type: "user", userId: ben.id }, "admin"))!;
@@ -763,8 +763,9 @@ describe("Service accounts in Spaces", () => {
       must(await updateSpaceAccessPermission({ spaceId: open.id, accessId: bens.id, permission: "admin", caller: manager }));
       expect(await reached()).toBe("write");
 
-      // The entry on which the access rests goes away for good, and Ben manages the Space again by another one.
+      // The entry on which the share rests goes away and takes the share with it. Ben manages the Space again by another one.
       must(await revokeSpaceAccess({ spaceId: open.id, accessId: bens.id, caller: manager }));
+      expect(await entry()).toBeUndefined();
       expect(await reached()).toBe("none");
       await share(open, { type: "user", userId: ben.id }, "admin");
       expect(await reached()).toBe("none");

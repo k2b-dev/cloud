@@ -333,17 +333,20 @@ manage it. Grant another manager before removing the last one (`LAST_MANAGER`,
 409). Creating an API key of a Space requires a person or a personal API key.
 
 The access of a Space decides for every service account, also for the API key of
-another Space. With Edit, a service account claims tasks, comments, and reacts
-under its own name. Only people and their personal API keys create Spaces.
+another Space. A sign-in with scopes never gets more than they allow. With Edit,
+a service account claims tasks, comments, and reacts under its own name. Only
+people and their personal API keys create Spaces.
 
 If a Space is public, every service account can read it. An account of the
 organization gets the level of the public entry, so it can also change a Space
-that is shared publicly with Edit. The API key of a Space, a service account that
-belongs to a person, and Code only read, and need Edit of their own to change
-something.
+that is shared publicly with Edit. The API key of a Space, a service account of a
+person with rights of its own, and Code only read, and need Edit of their own to
+change something.
 
-A service account that belongs to a person, with rights of its own, rests while
-this person does not manage the Space.
+A share with a service account of a person with rights of its own rests on the entry
+through which this person manages the Space. While that entry does not give Manage,
+the share is paused. If that entry is deleted, the share is deleted too, and the
+person shares again.
 
 ### Code access to a Space
 
