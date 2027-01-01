@@ -32,8 +32,11 @@ kind() {
   # A layer that a push had just found or uploaded is gone.
   elif grep -q 'blob unknown to registry' <<<"$text"; then
     echo registry
+  # `docker pull` does not name the registry when it passes on a 5xx answer.
+  elif grep -qE 'received unexpected HTTP status: 5[0-9][0-9]' <<<"$text"; then
+    echo registry
   # Time limits and 5xx answers count only on a line that names the registry.
-  elif grep -F "$registry" <<<"$text" | grep -qE 'status: 5[0-9][0-9]|5[0-9][0-9] (Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?[Oo]ut)|i/o timeout|TLS handshake timeout|context deadline exceeded|Client\.Timeout exceeded|timeout awaiting response headers'; then
+  elif grep -F "$registry" <<<"$text" | grep -qE 'status: 5[0-9][0-9]|5[0-9][0-9] (Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?[Oo]ut)|i/o timeout|TLS handshake timeout|context deadline exceeded|Client\.Timeout exceeded|timeout awaiting response headers|: unavailable: |unknown: unknown error'; then
     echo registry
   else
     echo none

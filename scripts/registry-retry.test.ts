@@ -16,7 +16,8 @@ const bash = (args: string[], input = "") => {
 
 const layer = "sha256:e5816a81675e3ff54be30c4bd0268490cbe525cc63df6124e837d17ff00d70b2";
 
-// The answers as the tools printed them, most of them in Main on 2026-12-31.
+// The answers as the tools printed them: the first three in Main on 2026-12-31, the others against a stand-in
+// for the registry on a CI machine, written here with the address of the registry.
 const answers: [string, "registry" | "cache" | "none", string][] = [
   [
     "a push lost a layer",
@@ -34,6 +35,25 @@ unknown: blob unknown to registry - sha256:d578f9b706c9d51dbc55231149df048646a54
     "cache",
     `failed to compute cache key: failed to copy: httpReadSeeker: failed open: could not fetch content descriptor ${layer} (application/vnd.oci.image.layer.v1.tar+gzip) from remote: not found`,
   ],
+  [
+    "a login ran into its time limit",
+    "registry",
+    'Error response from daemon: Get "https://ghcr.io/v2/": context deadline exceeded (Client.Timeout exceeded while awaiting headers)',
+  ],
+  ["a login is refused", "none", "Error response from daemon: login attempt to https://ghcr.io/v2/ failed with status: 401 Unauthorized"],
+  ["a broken Dockerfile", "none", "dockerfile parse error on line 2: unknown instruction: RUNN (did you mean RUN?)"],
+  [
+    "a red test inside a build, whatever it prints",
+    "none",
+    'process "/bin/sh -c echo \\"test failed: ghcr.io answered status: 503 Service Unavailable\\"; exit 1" did not complete successfully: exit code: 1',
+  ],
+  [
+    "a file that the Dockerfile copies is missing",
+    "none",
+    'failed to compute cache key: failed to calculate checksum of ref 89anhzd72hkmxt2b886bkqb3d::yihd31mze2llw14xi29s5uyzx: "/nowhere": not found',
+  ],
+  ["a pull got 503", "registry", "Error response from daemon: received unexpected HTTP status: 503 Service Unavailable"],
+  ["a push got 503 from BuildKit", "registry", "failed to push ghcr.io/k2b-dev/cloud-core: unavailable: unavailable"],
 ];
 
 for (const [name, kind, answer] of answers)

@@ -19,7 +19,7 @@ class Registry(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def error(self, status, code):
-        self.reply(status, json.dumps({"errors": [{"code": code, "message": code.lower().replace("_", " ")}]}).encode(),
+        self.reply(status, json.dumps({"errors": [{"code": code, "message": {"BLOB_UNKNOWN": "blob unknown to registry"}.get(code, code.lower())}]}).encode(),
                    {"Content-Type": "application/json"})
 
     def handle_request(self):
