@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
+import { foldScript } from "./fold-prepaint";
 import { heights, textEdge } from "./tokens";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -28,7 +29,7 @@ for (const width of [1440, 1024, 390])
         return path === "/"
           ? route.fulfill({
               contentType: "text/html",
-              body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+              body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><script>${foldScript}</script><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
             })
           : route.fulfill({ path: resolve(dist, `.${path}`) });
       });
@@ -47,6 +48,7 @@ for (const width of [1440, 1024, 390])
               hairline: Number.parseFloat(getComputedStyle(row).borderBottomWidth),
               lines: Number(row.getAttribute("data-lines")),
               action: box(".k2-row-end"),
+              below: row.hasAttribute("data-deed-below"),
               time: row.hasAttribute("data-time") ? box(".k2-row-time") : null,
               marks: box(".k2-row-marks"),
               chips: row.querySelector(".k2-row-marks > .k2-chip") !== null,
@@ -64,7 +66,14 @@ for (const width of [1440, 1024, 390])
         );
       const sent = await shape();
       expect(sent).toHaveLength(8);
+      // On the phone an amount and a worded button leave the name less than 160 px: there the button goes below the text.
+      expect(sent.some((found) => found.below)).toBe(width === 390);
       for (const found of sent) {
+        if (found.below) {
+          expect(found.title).toBeLessThanOrEqual(0);
+          for (const text of found.text) expect(found.action.top).toBeGreaterThanOrEqual(text.bottom);
+          continue;
+        }
         if (found.time) {
           expect(found.action.left).toBeGreaterThanOrEqual(found.time.right);
           expect(found.action.bottom).toBeGreaterThan(found.time.top);

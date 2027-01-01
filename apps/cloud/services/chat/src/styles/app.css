@@ -1128,17 +1128,6 @@
 .chat-for-you__row[data-unread] .chat-for-you__count { visibility: visible; }
 .chat-discover__subscribe { width: 8.5rem; flex-shrink: 0; }
 
-/* The audience line keeps its height while it counts, shows the count, or offers Try again. */
-.chat-channel-audience {
-  display: flex;
-  /* Two lines: a failure with Try again may wrap on a phone. */
-  min-height: 3rem;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-
-}
-
 /* Import, retry and dialog content occupy the same destination. */
 .chat-deferred-view { display: contents; }
 .chat-deferred-feedback { display: flex; flex: 1; align-items: center; padding: 1rem; }

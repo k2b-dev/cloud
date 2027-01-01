@@ -374,6 +374,58 @@ describe("streamed search in a browser", () => {
     }
   }, 60_000);
 
+  test("rows that stand last wait for the other apps, so the person's own result is first and Enter opens it", async () => {
+    // Files answers first, as Core does with the settings of the account; the others follow, fail or run out of time.
+    const setting = { ...result("files", "Passkeys", "My account"), priority: 0, href: "/app/files/setting" };
+    const outcomes = [
+      {
+        mail: line("mail", [{ ...result("mail", "Passkey list", "Anna Beispiel"), href: "/app/mail/note" }]),
+        rows: ["Passkey list", "Passkeys"],
+      },
+      { mail: line("mail", []), rows: ["Passkeys"] },
+      { mail: line("mail", [], "timeout"), rows: ["Passkeys"] },
+      { mail: line("mail", [], "error"), rows: ["Passkeys"] },
+    ];
+    for (const view of views)
+      for (const outcome of outcomes) {
+        const mail = gate();
+        answer = async (_url, write) => {
+          write({ type: "start", query: "passkey", apps, providers: ["files", "mail", "notebooks"] });
+          write(line("files", [setting]));
+          write(line("notebooks", []));
+          await mail.opened;
+          write(outcome.mail);
+        };
+        const { page, close } = await open(view);
+        const opened: string[] = [];
+        page.on("request", (request) => {
+          const { pathname } = new URL(request.url());
+          if (pathname.startsWith("/app/")) opened.push(pathname);
+        });
+        try {
+          await page.keyboard.type("passkey");
+          await waitForSearching(page, 1);
+          await settled(page);
+          // The setting is there but not shown: the search still runs, says so, and Enter has nothing to open.
+          expect((await layout(page)).rows).toEqual([]);
+          expect(await page.locator(frame).textContent()).not.toContain("No results");
+          await page.keyboard.press("Enter");
+          await settled(page);
+          expect(opened).toEqual([]);
+
+          mail.open();
+          await waitForRows(page, outcome.rows.length);
+          const titles = await page.locator('[role="option"] .gs-tt').allTextContents();
+          expect({ width: view.width, titles }).toEqual({ width: view.width, titles: outcome.rows });
+          expect((await layout(page)).selected).toContain(outcome.rows[0]!);
+          await Promise.all([page.waitForRequest((request) => request.url().includes("/app/")), page.keyboard.press("Enter")]);
+          expect(opened[0]).toBe(outcome.rows.length > 1 ? "/app/mail/note" : "/app/files/setting");
+        } finally {
+          await close();
+        }
+      }
+  }, 60_000);
+
   test("says that nothing was found only after every app has answered", async () => {
     const mail = gate();
     answer = async (_url, write) => {

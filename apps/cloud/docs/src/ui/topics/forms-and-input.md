@@ -56,7 +56,7 @@ Keep the camera and its controls in place when a scan fails. Pass a short correc
 
 ## A settings page
 
-Sign-in of an administration: the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
+Sign-in of an administration: the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row in the card of its `SettingsCategory`, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was, and no row moves. Switch the state: nothing changed yet.
 
 <Example recipe="settings-page" height="720" default="Changed" />
 
@@ -78,7 +78,7 @@ The positions of an offer: each row is one box in field height, quiet vertical l
 - **Required and optional:** `required` keeps the form from being sent empty; it adds no visible mark automatically. A field that may stay empty says "optional", or its unit, in `optional`.
 - **Conflict:** what blocks the whole form, such as a change by someone else, is a `Notice tone="warn"` above the fields with the action that solves it. The save button is `disabled` while it lasts.
 - **Saving:** `Button busy` while the save runs. The button keeps its width and focus, and a second press does nothing.
-- **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (above the safe area on the phone), and shows only while something changed, in the one look of the floating bars: a small white pill with a fine edge, a soft shadow and round ends. The number of changes stands in a blue circle, the only blue area, followed by "changes open", a quiet "Discard" and "Save" in blue words. While it shows, the pane keeps a room of its own at its bottom and the column ends above that room, so it covers no field, scrolled or not, also where a `Canvas` draws the form; nothing moves when it comes. A save that throws keeps it with the reason and "Try again": a red sign takes the place of the number and the reason stands whole on a line above the buttons. The bar keeps its width, so "Discard" never comes under the pointer that pressed "Save", and a retry moves neither button. A save that takes a step first names it with `saveLabel` ("Preview" for a schema change checked in a dialog); its `onSave` resolves `false` when the person steps back, and the bar and the changes stay. Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
+- **Unsaved changes:** settings that change stored values keep them in a `createDraft` and save with the `UnsavedBar`, last in the form's `Pane`. It floats at the bottom of the pane, in the middle (above the safe area on the phone), and shows only while something changed, in the one look of the floating bars: a small white pill with a fine edge, a soft shadow and round ends. The number of changes stands in a blue circle, the only blue area, followed by "changes open", a quiet "Discard" and "Save" in blue words. The page goes on behind it to the bottom edge of its column, as with every floating bar. A field nobody uses may lie behind the bar; the field with the focus stands whole above it, in a text longer than the window the line with the caret, and scrolled to the end so does the last field. Once somebody scrolls away from their field, the page stays there until they write again or go to a field. Apart from that nothing moves when it comes or goes. A save that throws keeps it with the reason and "Try again": a red sign takes the place of the number and the reason stands whole on a line above the buttons. The bar keeps its width, so "Discard" never comes under the pointer that pressed "Save", and a retry moves neither button. A save that takes a step first names it with `saveLabel` ("Preview" for a schema change checked in a dialog); its `onSave` resolves `false` when the person steps back, and the bar and the changes stay. Escape discards and asks first when more than one change would go. Leaving the page with changes asks first: a page swap with `Dialog.confirm`, a reload or a closed tab with the browser's own question.
 - **One primary:** a form that makes something new has "Save" as its one primary in its pane's `foot`, the main action last. On a wide screen the foot is a bar at the end of the content, its buttons at the end of the form's column. Marked `footFixed`, it stands fixed on the phone at the bottom of the window across the whole width, its buttons 48 px high, whatever scrolls; the page keeps 24 px and the bar free under its end and a focused field scrolls above the bar, so the bar covers no field, and toasts and a `ProgressTray` stand above it. An on-screen keyboard covers the bar. A form whose foot saves needs no `UnsavedBar`; where a pane has both, the `UnsavedBar` stands 8 px above the foot on the phone. While the marked foot shows, `Workspace primary` does not float, so the page has one main action. The author marks at most one foot a page shows; a marked foot beside an open detail, under `hidden` or in a `wideOnly` pane does not count, so a list and its detail may both mark theirs. In development a second one that shows is a console warning. The author decides which form takes a foot; nothing counts fields. A page whose main action stands at the top right of its head on a wide screen gives the head's buttons `wideOnly` and the foot `footPhoneOnly` and `footFixed`: the foot is not drawn from 1024 px on, so each width shows the action once (recipe `form-head-action`). Settings with the `UnsavedBar` have no foot.
 
 ## Choice or select?
@@ -165,9 +165,43 @@ Put every control of a form in a field. It connects the label, the hint and the 
 
 <Props of="Field Field.Row Field.Beside Field.Swap" />
 
+### SettingsCategory
+
+Use one category per topic of a settings page. It shows the title and one sentence, and one card with the [Settings](/en/ui/v2/forms-and-input/setting) of the topic. Put the categories directly in a [Pane](/en/ui/v2/frame/pane) or in a tab of a [SettingsDialog](/en/ui/v2/dialogs-and-overlays#settings-in-one-window).
+
+- Put a consequence that concerns the whole topic in `warning`. It stands at the top of the card.
+- Put settings that people need rarely in `rare`. They stand folded at the end of the card.
+- For lists, tables and actions, use a [Section](/en/ui/v2/record-and-detail/section).
+
+#### Details
+
+**Narrow columns.** The title stands beside the card when the column has 900 px or more, and above it otherwise. The width of the column counts, not that of the window.
+
+**Rarely needed settings.** While the fold is closed, it says how many of its settings have an unsaved change (`was`). It opens by itself when one of them has an `error`. After a save, the first field of the page with an error then takes the focus, inside or outside the fold. While a person fills in a field or chooses from a list, the focus stays there.
+
+```tsx
+<SettingsCategory
+  title="Sessions"
+  summary="How long people stay signed in on their devices."
+  rare={
+    <Setting label="Devices per person" default="5" error={errors().devices}>
+      <Input type="number" value={devices()} onInput={setDevices} />
+    </Setting>
+  }
+>
+  <Setting label="Stay signed in" hint="After that, people sign in again." default="8 h" error={errors().hours}>
+    <Input type="number" value={hours()} onInput={setHours} end="h" />
+  </Setting>
+</SettingsCategory>
+```
+
+**Saving.** The category only shows. The page saves with an [UnsavedBar](/en/ui/v2/forms-and-input/unsaved-bar), a dialog with `createSettings()`.
+
+<Props of="SettingsCategory" />
+
 ### Setting
 
-Use one setting per line on a settings page, inside a [Section](/en/ui/v2/record-and-detail/section) that names the topic. It takes the same controls as a [Field](/en/ui/v2/forms-and-input/field), and `error`, `required`, `name` and `action` work the same way.
+Use one setting per line on a settings page, inside a [SettingsCategory](/en/ui/v2/forms-and-input/settings-category) that names the topic. It takes the same controls as a [Field](/en/ui/v2/forms-and-input/field), and `error`, `required`, `name` and `action` work the same way.
 
 - For a form people fill in and send, use a `Field`.
 - Set `compact` for a small control such as a switch. It then sits at the right edge.
@@ -175,15 +209,27 @@ Use one setting per line on a settings page, inside a [Section](/en/ui/v2/record
 
 #### Details
 
-**Narrow panes.** The setting follows the width of its [Pane](/en/ui/v2/frame/pane), not of the window. Below 600 px, or below 800 px with an `action`, the control moves under the name.
+**Three fixed places.** A row has a place for its name and hint, one for the previous or default value, and one for the control. Typing, a reset, an error and the save bar do not move another row. Pass `error`, `was` and `action` always, with `undefined` while there is nothing to show: the row keeps their place from the start.
 
-**Unsaved changes.** On a page that saves as a whole, pass the stored value as `was` while it differs. “changed · was 7 days” then appears under the control. A draft tells you both:
+**Long texts.** An error has room for one line more than the hint. A longer error or previous value ends in “…”. The whole text shows under the pointer, and opens over the rows below when the text has the focus. A screen reader always hears all of it. Keep an error to one short sentence.
+
+**Narrow columns.** The row follows the width of its column, not of the window. Below 850 px the previous value takes the place of the hint, and an error comes before both. Below 600 px the control moves under the name.
+
+**Unsaved changes.** On a page that saves as a whole, pass the stored value as `was` while it differs. The row then says “changed · was 7 days”. A draft tells you both:
 
 ```tsx
 <Setting label="Session length" was={draft.changed("length") ? draft.stored().length : undefined}>
   <Select options={lengths} value={draft.value().length} onChange={(length) => draft.set("length", length)} />
 </Setting>
 ```
+
+**Default value.** Pass what applies when nobody sets the value as `default`, such as `default="8 hours"`. It stands where the previous value does and gives way to it.
+
+**Secrets.** With an `Input type="password"`, the row says only “changed”. It never shows `was` or `default`.
+
+**Numbers and units.** All number fields have the same width. Pass the unit as plain text, such as `end="h"`. A screen reader then hears it with the name: “Stay signed in h”.
+
+**Long values.** A text of several lines starts with three lines at least and keeps its height, then it scrolls. Tags have room for two lines.
 
 <Props of="Setting" />
 
@@ -192,6 +238,7 @@ Use one setting per line on a settings page, inside a [Section](/en/ui/v2/record
 Use it on a settings page that saves all its changes at once. Keep the values in a `createDraft`, let the fields read and write that draft, and pass the same draft to the bar. The bar appears with the first change and disappears after saving or discarding.
 
 - Put it last in the [Pane](/en/ui/v2/frame/pane) of the form. It only floats there.
+- Leave no room for it yourself, also not in a `Canvas` with `height="fill"` that scrolls by itself. The page goes on behind the bar, the field people are in stays above it until they scroll away, and at the end the last field can be scrolled above it.
 - A form that creates something new has a save button in the foot of its pane and needs no bar.
 
 #### Details

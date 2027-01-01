@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-record-compact.client";
 import { measureV2Layout } from "./testing";
@@ -13,11 +14,7 @@ import { measureV2Layout } from "./testing";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 // the symbols' font, so the chevron has its width as in an app
-const fonts = dirname(Bun.resolveSync("@tabler/icons-webfont/dist/tabler-icons.min.css", import.meta.dir));
-const iconCss = readFileSync(join(fonts, "tabler-icons.min.css"), "utf8").replace(
-  /src:url\("\.\/fonts\/tabler-icons\.woff2[^)]*\)/,
-  `src:url(data:font/woff2;base64,${readFileSync(join(fonts, "fonts/tabler-icons.woff2")).toString("base64")})`,
-);
+const iconCss = inlineIconSheet();
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
 
 let browser: Browser;

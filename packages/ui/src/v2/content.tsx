@@ -26,6 +26,7 @@ import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { cellRenders, holdsCell } from "../internal/cell-input-watch";
 import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
+import { wireSegmentedGlide } from "../internal/segmented-glide";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -58,6 +59,7 @@ import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { type MenuEntry, RowDeedsButton, RowsMenu, rowFocus } from "./menu";
 import { noMemo } from "./no-memo";
 import { PageLayer } from "./page-layer";
+import { watchRowDeed } from "./row-deed";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
@@ -327,7 +329,14 @@ export type ToolsProps = {
  * column's head.
  */
 export const Tools = (props: ToolsProps) => (
-  <span class="k2-tools" data-k2-part="Tools" role="group" aria-label={props.label}>
+  <span
+    // a named choice of views in a head is drawn as a segmented control (v2.css)
+    ref={(element) => wireSegmentedGlide(element, () => element.matches(".k2-bar-end > .k2-tools[aria-label]"))}
+    class="k2-tools"
+    data-k2-part="Tools"
+    role="group"
+    aria-label={props.label}
+  >
     {props.children}
   </span>
 );
@@ -640,8 +649,9 @@ export type ListProps = {
   treeLines?: boolean;
   /**
    * The rows start and end at the edge of the content around the list, as a list set into a column of other content
-   * does, such as who has access in a settings section; every face and mark leads at 22 px, on the phone too. Without
-   * it a list draws its rows with the page's edge and its faces at their own size.
+   * does, such as who has access in a settings section; every face and mark leads at 22 px, on the phone too. Directly
+   * in a `Section` that is where its title and its words stand. Without it a list draws its rows with the page's edge
+   * and its faces at their own size.
    */
   flush?: boolean;
   /**
@@ -1212,6 +1222,17 @@ export const Row = (incoming: RowProps) => {
     const given = props.level;
     return given !== undefined && Number.isInteger(given) && given >= 1 && given <= 6 ? given : undefined;
   };
+  // a deed beside an amount (`data-time`, `data-beside`) goes below the text where the name gets too little room
+  let element: HTMLDivElement | undefined;
+  createEffect(() => {
+    const row = element;
+    if (!row) return;
+    // the parts that come and go are watched anew
+    marks();
+    end();
+    if (props.action && lines() > 1 && (time() !== undefined || props.actionBeside)) onCleanup(watchRowDeed(row));
+    else row.removeAttribute("data-deed-below");
+  });
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-level is set only with the listitem role, which supports it (ARIA 1.2).
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys act on the row's own link and box (Space chooses, Shift+arrow extends); the row takes no focus itself
@@ -1255,6 +1276,7 @@ export const Row = (incoming: RowProps) => {
       data-menu-open={deeds?.open() ? "" : undefined}
       data-pending={deeds?.pending() ? "" : undefined}
       ref={(row) => {
+        element = row;
         chooseInRange.set(row, (range) => {
           const select = chosen();
           if (!select || select.unavailable !== undefined) return;

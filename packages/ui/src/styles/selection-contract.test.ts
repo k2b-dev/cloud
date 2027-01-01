@@ -88,7 +88,7 @@ describe("selection hooks", () => {
         selector,
       ).toEqual([]);
     }
-    // Only these chosen values read the one shadow of a control, in either sheet.
+    // Only these chosen values read the one shadow of a control, in either sheet, and the field that glides to one of them.
     const v2 = parseCssRules("v2.css", readFileSync(resolve(import.meta.dir, "../v2/v2.css"), "utf8"));
     const readers = [...rules, ...v2].filter((rule) => rule.body.includes("var(--k2-seg-shadow)")).map((rule) => rule.selector);
     expect(readers.sort()).toEqual(
@@ -97,6 +97,7 @@ describe("selection hooks", () => {
         '.k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"])',
         '.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only]',
         '.k2b-ui .k2b-balance-flow__views button[aria-pressed="true"]',
+        '[data-k2-seg-glide]:is( [aria-checked="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"]), [data-selected="true"], :has(> input:checked) )::before',
       ].sort(),
     );
   });

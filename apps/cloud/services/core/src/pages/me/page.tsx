@@ -1,16 +1,17 @@
-import { type AuthContext, getLocale, isAppSessionActor, loadPendingApprovals } from "@k2b/cloud/server";
+import { type AuthContext, getLocale, loadPendingApprovals } from "@k2b/cloud/server";
 import { accountsAppService, coreSettings, readAccountCategoryPolicy, webauthn } from "@k2b/cloud/services";
 import { screenPreferences } from "@k2b/cloud/services/screen-preferences";
-import { sharedWorkstationIdleSeconds } from "@k2b/cloud/services/session/shared-workstation";
 import { groupDisplayName, readThemePreferenceFromCookieHeader } from "@k2b/cloud/shared";
 import { Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { keyboardPlatform } from "@k2b/ui";
 import { ssr } from "../../config";
+import { hasContactDetails, hasFreeIpaRequest } from "./account-conditions";
 import { accountCategoryWords, accountRoles, accountUserView } from "./account-view";
 import { type AccountMessages, accountMessages } from "./messages";
 import ProfileScreen from "./ProfileScreen.island";
 import { profileActionsUser } from "./profile-actions-user";
+import { sharedComputerSeconds } from "./shared-computer";
 
 // The page shell starts warning about an expiry 14 days ahead; the notice here only turns
 // urgent from the same point, so an account with a distant expiry reads as a fact.
@@ -39,8 +40,6 @@ export default ssr<AuthContext>(async (c) => {
   const user = c.get("user");
   const locale = getLocale(c);
   const { t } = accountMessages.resolve([locale]);
-  // Only a browser session can mark its browser as a shared workstation; the mobile app's phone never is one.
-  const browserSession = !isAppSessionActor(c.get("actor"));
   // Every read of the first view is independent of the others: one round.
   const [
     categoryPolicy,
@@ -64,7 +63,7 @@ export default ssr<AuthContext>(async (c) => {
     webauthn.listForUser({ userId: user.id }),
     screenPreferences.get(user.id),
     accountsAppService.user.group.named({ userId: user.id }),
-    browserSession ? sharedWorkstationIdleSeconds() : Promise.resolve(null),
+    sharedComputerSeconds(c.get("actor")),
     coreSettings.get<number>(
       user.provider === "ipa"
         ? "user.account.ipa_expires_days"
@@ -77,9 +76,12 @@ export default ssr<AuthContext>(async (c) => {
   const freeIpaEnabled = Boolean(freeIpaEnabledRaw);
   const platform = keyboardPlatform(c.req.header("User-Agent") ?? "");
   const sharedWorkstation = idleSeconds === null ? undefined : { userId: user.id, minutes: Math.round(idleSeconds / 60) };
-  // A local account may ask for a FreeIPA account while the installation takes requests, and may always withdraw one.
-  const freeIpaOffered =
-    user.provider === "local" && ((requestsEnabled && freeIpaEnabled && categoryPolicy.freeipa.enabled) || pendingRequest !== null);
+  const freeIpaOffered = hasFreeIpaRequest(user, {
+    requestsEnabled,
+    freeIpaEnabled,
+    categories: categoryPolicy,
+    pending: pendingRequest !== null,
+  });
   // by name in the person's language; the database orders by its own rules
   const collator = new Intl.Collator(locale, { numeric: true });
   const groups = memberships.map((group) => groupDisplayName(group, locale)).sort(collator.compare);
@@ -133,7 +135,7 @@ export default ssr<AuthContext>(async (c) => {
           ...(user.accountExpires ? [{ label: t.validUntil, value: dates.formatDate(user.accountExpires, { locale }) }] : []),
         ]}
         contacts={
-          user.provider === "ipa"
+          hasContactDetails(user)
             ? [
                 { label: t.phone, value: user.ipa?.phone ?? t.notSet },
                 ...(user.ipa?.mobile && user.ipa.mobile !== user.ipa.phone ? [{ label: t.mobile, value: user.ipa.mobile }] : []),

@@ -16,6 +16,7 @@ import AccountHistory from "./AccountHistory";
 import AccountWorkspace, { sideWidth, useAccountMessages } from "./AccountWorkspace";
 import { useApiKeys } from "./ApiKeysSection";
 import { useAppDevices } from "./AppDevicesSection";
+import { hasFreeIpaSignIn } from "./account-conditions";
 import type { AccountUserView } from "./account-view";
 import type { ActivityRow } from "./activity-labels";
 import { ACCOUNT_KINDS } from "./kinds";
@@ -185,7 +186,7 @@ export default function SecurityScreen(props: SecurityScreenProps | SignInViewPr
           <Show when={props.disabledAppSignIn}>{(disabled) => <DisabledAppSignIn noDevices={disabled().noDevices} />}</Show>
           <Show when={props.phones}>{(phones) => <Phones userId={props.userId} phones={phones()} />}</Show>
           <FreeIpaSection
-            enabled={props.provider === "ipa" && props.freeIpaEnabled}
+            enabled={hasFreeIpaSignIn(props, props.freeIpaEnabled)}
             password={props.password}
             sshKeyCount={props.sshKeyCount ?? 0}
           />

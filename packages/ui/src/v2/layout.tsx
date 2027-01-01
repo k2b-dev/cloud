@@ -1075,7 +1075,8 @@ const PaneColumn = (incoming: PaneProps) => {
     const split = hosted();
     if (!split || rolls() || foot()) return false;
     const items = content.toArray().filter(rendered);
-    return items.length === (split.styled() ? 2 : 1) && items.some((item) => item === split.box);
+    // (a bar of unsaved changes floats over the column)
+    return items.length === (split.styled() ? 2 : 1) + (float.unsaved() ? 1 : 0) && items.some((item) => item === split.box);
   };
   const above = resolveChildren(() => <PaneFloatContext.Provider value={float}>{props.above}</PaneFloatContext.Provider>);
   // A FilterBar with a search leaves the head and stands in the column, above its table (`k2-filters`, v2.css): the
