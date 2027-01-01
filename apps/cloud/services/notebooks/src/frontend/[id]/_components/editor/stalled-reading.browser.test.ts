@@ -26,8 +26,11 @@ const noteWith = (kind: Kind, above = 12) =>
 
 /** The moments at which the machine stands still, as the clock of the page shows them. */
 type Stalls = {
-  /** The next readings are put aside after one step, and the first one in the background loses 3.5 s. No frame comes before. */
-  freeze(): void;
+  /** The next reading is put aside after one step, or once it has looked at the clock `after` times, and the first one in
+   *  the background loses 3.5 s. No frame comes before. */
+  freeze(after?: number): void;
+  /** Lets the frames come again when no reading was put aside. */
+  release(): void;
   /** How many looks at the clock after that find another 3.5 s gone. */
   more: number;
   /** How many readings in the background lost 3.5 s. */
@@ -49,14 +52,20 @@ const stallingClock = (opening: number | null) => {
   const held: FrameRequestCallback[] = [];
   let ahead = 0;
   let waiting = false;
+  let before = 0;
   let putAside = false;
   /** How often the reading in the background has looked at the clock; null outside of one. */
   let looks: number | null = null;
   const stalls: Stalls = {
     more: opening ?? 0,
     frozen: 0,
-    freeze() {
+    freeze(after = 0) {
       waiting = true;
+      before = after;
+    },
+    release() {
+      waiting = false;
+      for (const callback of held.splice(0)) frame(callback);
     },
     aside(act) {
       putAside = true;
@@ -68,12 +77,11 @@ const stallingClock = (opening: number | null) => {
     if (looks !== null) {
       // CodeMirror looks twice before it reads, and then after each step.
       if (++looks === 3 && waiting) {
-        waiting = false;
         stalls.frozen++;
         ahead += 3500;
-        for (const callback of held.splice(0)) frame(callback);
+        stalls.release();
       }
-    } else if (waiting || putAside) ahead += 25;
+    } else if (putAside || (waiting && before-- <= 0)) ahead += 25;
     else if (stalls.more > 0) {
       stalls.more--;
       ahead += 3500;
@@ -239,6 +247,43 @@ test("code gets its colors after a freeze, also when its language comes later", 
     expect(loads.length).toBeGreaterThan(0);
   });
 }, 20_000);
+
+test("the code in a fence gets its colors wherever the machine stood still in it", async () => {
+  await withNote(`# Title\n\n${KIND_SAMPLES.code}\n\nBelow the block.`, async (page) => {
+    await page.waitForFunction(
+      () => new Set([...document.querySelectorAll(".cm-line span")].map((part) => getComputedStyle(part).color)).size > 2,
+    );
+    const note = `# Title\n\n\`\`\`js\n${Array.from({ length: 8 }, (_, index) => `const value${index} = await notes.list("${index}");`).join("\n")}\n\`\`\`\n\nEnd`;
+    const seen = await page.evaluate(async (note) => {
+      const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      const plain = () =>
+        [...document.querySelectorAll(".cm-line")].filter(
+          (line) =>
+            line.textContent?.startsWith("const value") &&
+            new Set([...line.querySelectorAll("span")].map((part) => getComputedStyle(part).color)).size < 3,
+        ).length;
+      const plainAt: number[] = [];
+      let putAside = 0;
+      for (const after of [16, 2, 4, 6, 8, 10, 12, 14, 18, 20, 22, 24, 26, 28]) {
+        window.noteHarness.reset("# Title");
+        // The frames that this asked for come before the machine stands still.
+        await pause(50);
+        window.stalls.freeze(after);
+        window.noteHarness.reset(note);
+        if (plain() > 0) putAside++;
+        // The first freeze takes all the time that CodeMirror has for half a minute. It begins after half a second at the latest.
+        for (let waited = 0; waited < 700 && window.stalls.frozen === 0; waited += 20) await pause(20);
+        window.stalls.release();
+        for (let waited = 0; waited < 400 && plain() > 0; waited += 20) await pause(20);
+        if (plain() > 0) plainAt.push(after);
+      }
+      return { frozen: window.stalls.frozen, putAside, plainAt };
+    }, note);
+    expect(seen.plainAt).toEqual([]);
+    expect(seen.frozen).toBe(1);
+    expect(seen.putAside).toBeGreaterThan(4);
+  });
+}, 60_000);
 
 /** What a person sees after each frame while another person writes and the machine stands still for a moment. */
 const watchFrames = (page: Page, block: string, where: "above" | "end") =>

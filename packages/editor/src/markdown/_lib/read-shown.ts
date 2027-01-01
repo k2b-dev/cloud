@@ -1,15 +1,17 @@
-import { forceParsing, LanguageDescription, type LanguageSupport, syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, LanguageDescription, type LanguageSupport, syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
 import { type EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 
 /** How long one piece may take, in ms: as long as CodeMirror reads at once within an edit. */
 const PIECE = 20;
 /** Code in a fence is read in steps smaller than a line, so a text gets these on top of one piece for each line. */
 const SPARE_PIECES = 1000;
+/** How far below the screen a text that was read before is read again: as far as CodeMirror reads ahead by itself. */
+const AHEAD = 100_000;
 
-/** The editors of the page that wait for a language of fenced code. */
+/** What each editor of the page does when a language of fenced code arrives. */
 const readers = new Set<() => void>();
 
-/** A language of fenced code. Every editor reads its text again once the language is there. */
+/** A language of fenced code. Every editor that shows code without it reads that again once the language is there. */
 export const codeLanguage = (spec: {
   name: string;
   alias?: readonly string[];
@@ -25,7 +27,7 @@ export const codeLanguage = (spec: {
   });
 
 /**
- * Reads the part of the text that is on the screen to its end.
+ * Reads the part of the text that is on the screen to its end, with the code in its fences.
  *
  * CodeMirror reads for 20 ms with an edit and the rest in the background, where it gives itself 3 s. It measures both with
  * the clock, which also runs while the machine stands still. So after a short stall a block shows its source until the
@@ -40,9 +42,9 @@ export const readShown = ViewPlugin.fromClass(
   class {
     private frame: number | null = null;
     private pieces = 0;
-    /** How often the whole text has to be read again, because a language came after its code had been read without it. Twice:
-     *  the first time can be a reading that had begun before. */
-    private again = 0;
+    /** How often the text may still be read to the end of the screen. CodeMirror calls it unread for as long as the language
+     *  of a fence is missing, also when nothing else is left to read. */
+    private readings = 1;
 
     constructor(private readonly view: EditorView) {
       readers.add(this.languageCame);
@@ -50,30 +52,45 @@ export const readShown = ViewPlugin.fromClass(
     }
 
     update({ docChanged, viewportChanged }: ViewUpdate) {
-      if (docChanged || viewportChanged) this.pieces = 0;
+      if (docChanged || viewportChanged) this.allow(1);
       this.plan();
     }
 
     private readonly languageCame = () => {
-      this.again = 2;
-      this.pieces = 0;
+      // A reading that began before goes on without the language, so a second one may have to follow.
+      this.allow(2);
       this.plan();
     };
 
+    private allow(readings: number) {
+      this.pieces = 0;
+      this.readings = Math.max(this.readings, readings);
+    }
+
+    /** The end of the screen. What was read below it is read again too, because its drawings would go away otherwise. */
+    private end() {
+      const { state, viewport } = this.view;
+      return Math.max(viewport.to, Math.min(syntaxTree(state).length, viewport.to + AHEAD));
+    }
+
     private plan() {
       const { state, viewport } = this.view;
-      if (this.frame !== null || (this.again === 0 && syntaxTree(state).length >= viewport.to)) return;
-      const end = this.again > 0 ? state.doc.length : viewport.to;
-      if (this.pieces > state.doc.lineAt(end).number + SPARE_PIECES) return;
+      // The length of the tree does not tell it: the tree can reach the end while the code in a fence is unread.
+      if (this.frame !== null || this.readings === 0 || syntaxTreeAvailable(state, viewport.to)) return;
+      if (this.pieces > state.doc.lineAt(this.end()).number + SPARE_PIECES) return;
       this.frame = requestAnimationFrame(this.read);
     }
 
     private readonly read = () => {
       this.frame = null;
       this.pieces++;
-      const { state, viewport } = this.view;
-      const done = forceParsing(this.view, this.again > 0 ? state.doc.length : viewport.to, PIECE);
-      if (done && this.again > 0) this.again--;
+      const { state } = this.view;
+      const tree = ensureSyntaxTree(state, this.end(), PIECE);
+      if (tree) {
+        this.readings--;
+        // An empty update hands the tree over to everything that draws from it.
+        if (tree !== syntaxTree(state)) this.view.dispatch({});
+      }
       this.plan();
     };
 

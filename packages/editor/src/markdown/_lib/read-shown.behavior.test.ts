@@ -3,7 +3,7 @@
  * look at the clock finds 25 ms gone, so each piece of reading ends after one step.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { defineLanguageFacet, Language, type LanguageSupport, syntaxTree } from "@codemirror/language";
+import { defineLanguageFacet, forceParsing, Language, type LanguageSupport, syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { NodeType, Parser, type PartialParse, Tree } from "@lezer/common";
@@ -117,8 +117,9 @@ describe("reading what is on the screen", () => {
             steps++;
             return stopped ? new Tree(NodeType.none, [], [], 0) : null;
           },
-          stopAt() {
-            stopped = true;
+          // It never gets further than the start, so it can only stop there.
+          stopAt(pos) {
+            stopped = pos === 0;
           },
         };
       }
@@ -135,20 +136,20 @@ describe("reading what is on the screen", () => {
   });
 
   /** A note whose first lines are code in a language that loads with `load`, and what the editor has read there. */
-  const openCode = async (load: () => Promise<LanguageSupport>) => {
+  const openCode = async (load: () => Promise<LanguageSupport>, below = "") => {
     const { markdown: markdownExt, markdownLanguage } = await import("@codemirror/lang-markdown");
     const { codeLanguage, readShown } = await import("./read-shown");
-    const view = open("```data\n[1]\n```\n\nEnd", [
+    const view = open(`\`\`\`data\n[1]\n\`\`\`\n\nEnd${below}`, [
       markdownExt({ base: markdownLanguage, codeLanguages: [codeLanguage({ name: "Data", load })] }),
       readShown,
     ]);
-    return () => syntaxTree(view.state).resolveInner(view.state.doc.toString().indexOf("1"), 1).name;
+    return { view, read: () => syntaxTree(view.state).resolveInner(view.state.doc.toString().indexOf("1"), 1).name };
   };
 
   test("code is read again once its language is there", async () => {
     const { json } = await import("@codemirror/lang-json");
     const language = Promise.withResolvers<LanguageSupport>();
-    const read = await openCode(() => language.promise);
+    const { read } = await openCode(() => language.promise);
     frame();
     expect(read()).not.toBe("Number");
     language.resolve(json());
@@ -174,5 +175,74 @@ describe("reading what is on the screen", () => {
     } finally {
       logged.mockRestore();
     }
+  });
+
+  for (const [length, blocks, ahead] of [
+    ["as far as it had read before", 400, 0],
+    ["no further ahead than CodeMirror does when it had read a long note", 6000, 100_000],
+  ] as const)
+    test(`when a language comes, the editor reads ${length}`, async () => {
+      clock.mockImplementation(() => 0);
+      const { json } = await import("@codemirror/lang-json");
+      const language = Promise.withResolvers<LanguageSupport>();
+      const { view, read } = await openCode(() => language.promise, "\n\n```data\n[2]\n```\n\nEnd".repeat(blocks));
+      frame();
+      if (ahead > 0) forceParsing(view, view.state.doc.length, 1000);
+      const before = ahead > 0 ? end(view) + ahead : syntaxTree(view.state).length;
+      expect(syntaxTree(view.state).length).toBeWithin(before, view.state.doc.length + 1);
+      language.resolve(json());
+      // No timer comes in between, or CodeMirror would read in the background first.
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+      frame(5000);
+      expect(read()).toBe("Number");
+      // CodeMirror finishes the line that it stops in.
+      expect(syntaxTree(view.state).length).toBeWithin(before, before + 20);
+      expect(syntaxTreeAvailable(view.state, before)).toBe(true);
+      expect(syntaxTreeAvailable(view.state)).toBe(false);
+    });
+
+  test("code without a language, or in one that nobody knows, counts as read", async () => {
+    clock.mockImplementation(() => 0);
+    const view = open("```\n[1]\n```\n\n```nobody-knows\n[2]\n```\n\nEnd", await markdown());
+    expect(asked).toBe(0);
+    clock.mockImplementation(() => 25 * looks++);
+    view.dispatch({ changes: { from: 4, insert: "x" } });
+    expect(frame(5000)).toBeWithin(1, 60);
+    expect(syntaxTreeAvailable(view.state)).toBe(true);
+  });
+
+  /** Whether each of the eight numbers of the code is read as a number. */
+  const colored = (view: EditorView) => {
+    const text = view.state.doc.toString();
+    return Array.from({ length: 8 }, (_, index) => text.indexOf(`[${index + 1}1`) + 1).every(
+      (at) => at > 0 && syntaxTree(view.state).resolveInner(at, 1).name === "Number",
+    );
+  };
+
+  test("the code in a fence is read to its end, wherever the machine stood still in it", async () => {
+    const code = `# Title\n\n\`\`\`json\n${Array.from({ length: 8 }, (_, index) => `[${index + 1}1, "a"]`).join("\n")}\n\`\`\`\n\nEnd`;
+    clock.mockImplementation(() => 0);
+    const view = open(code, await markdown());
+    // The first reading asks for the language, which every editor of the page keeps.
+    for (let waited = 0; waited < 3000 && !colored(view); waited += 10) {
+      await Bun.sleep(10);
+      frame();
+    }
+    expect(colored(view)).toBe(true);
+    const unread: number[] = [];
+    let stalled = 0;
+    for (let place = 2; place < 40; place++) {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length } });
+      frame();
+      looks = 0;
+      clock.mockImplementation(() => (++looks >= place ? 25 : 0));
+      view.dispatch({ changes: { from: 0, insert: code } });
+      clock.mockImplementation(() => 25);
+      if (!colored(view)) stalled++;
+      frame();
+      if (!colored(view)) unread.push(place);
+    }
+    expect(stalled).toBeGreaterThan(10);
+    expect(unread).toEqual([]);
   });
 });
