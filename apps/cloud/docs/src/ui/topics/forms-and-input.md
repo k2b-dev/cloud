@@ -553,6 +553,8 @@ The value is always a code such as `#2563eb`.
 
 **Typing.** The code field takes any CSS colour, such as `teal` or `rgb(0 128 128)`, and turns it into a code on Enter or on leaving the field.
 
+**Where the picker opens.** It finds its own place, and you set nothing for it. It opens in a panel at the field. In a `Popover`, or its sheet on the phone, it takes the place of the content instead. An arrow or Escape leads back, and only the next Escape closes the `Popover`. The content waits meanwhile, so nothing people typed is lost.
+
 <Props of="ColorInput" />
 
 ### IconInput
@@ -567,6 +569,7 @@ The value is a full class such as `ti ti-book`, but `Icon` and most other compon
 - **No icon.** People can clear the choice, and `onChange` then gets `null`. Set `clearable={false}` when there must always be one.
 - **Search.** The names follow the language of the page. English words find an icon in every language.
 - **Phone.** The catalogue opens as a sheet from the bottom.
+- **In a `Popover`** no second window opens. The catalogue takes the place of the content, as the picker of a [`ColorInput`](/en/ui/v2/forms-and-input/color-input) does, with as many columns as fit.
 
 <Props of="IconInput" />
 

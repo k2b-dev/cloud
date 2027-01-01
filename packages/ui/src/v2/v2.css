@@ -13466,9 +13466,28 @@
   outline-offset: -2px;
 }
 .k2-ui .k2-icons[data-presentation="sheet"] .k2-btn,
-.k2-ui .k2-icons[data-presentation="sheet"] .k2-seg-item {
+.k2-ui .k2-icons[data-presentation="sheet"] .k2-seg-item,
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-icons .k2-btn,
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-icons .k2-seg-item {
   min-height: 44px;
   min-width: 44px;
+}
+/* in a panel the parts stand on its edge, as in the picker's own; only the grid gives room in a low window */
+.k2-ui .k2-pop-step.k2-icons {
+  gap: 8px;
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-head,
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-groups,
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-grid {
+  align-self: stretch;
+  width: auto;
+  margin-inline: var(--k2-edge);
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-grid {
+  flex: 0 1 auto;
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-choice {
+  margin-inline: 0;
 }
 /* a colour: its swatch and code in one line, the surface and the hue under it, the presets last */
 .k2-ui .k2-color {
@@ -13510,9 +13529,16 @@
   background: var(--color-picker-color);
 }
 /* the picker on its panel: area over hue, as wide as the panel */
-.k2-ui .k2-pop.k2-color-pop {
+.k2-ui .k2-color-parts {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
+}
+.k2-ui .k2-pop.k2-color-pop {
   padding: 12px;
+}
+.k2-ui .k2-pop-step > .k2-color-parts {
+  margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-color-head > .k2-input {
   flex: 1;
@@ -13634,7 +13660,9 @@
 }
 .k2-ui .k2-color[data-disabled] .k2-color-area,
 .k2-ui .k2-color[data-disabled] .k2-color-hue,
-.k2-ui .k2-color[data-disabled] .k2-color-swatches {
+.k2-ui .k2-color[data-disabled] .k2-color-swatches,
+.k2-ui .k2-color-parts[data-disabled] > .k2-color-area,
+.k2-ui .k2-color-parts[data-disabled] > .k2-color-hue {
   opacity: 0.5;
 }
 /* A preset row in an inspector. Seven choices and the picker fit in 240 px. More choices
@@ -20362,7 +20390,8 @@
 }
 /* A panel's head: its name, which leads back to the entries it took the place of ("‹ Datum und Uhrzeit …"); a
    menu entry in look, the words strong as a sheet's step. 44 px for a finger in the phone's sheet. */
-.k2-ui .k2-pop > .k2-panel-back {
+.k2-ui .k2-pop > .k2-panel-back,
+.k2-ui .k2-pop-step > .k2-panel-back {
   align-self: stretch;
   width: auto;
   margin-bottom: 4px;
@@ -20372,6 +20401,38 @@
 .k2-ui .k2-pop[data-presentation="sheet"] > .k2-panel-back {
   height: 44px;
   margin: 0 8px;
+}
+/* A step of a panel (behavior/steps.ts), such as the icons of an IconInput, takes the place of what the panel showed,
+   which waits unseen. Its way back stands where the panel's title stood. The panel itself then only cuts and glides. */
+.k2-ui .k2-pop[data-presentation][data-step] {
+  padding: 0;
+  overflow: hidden;
+}
+.k2-ui .k2-pop[data-step] > :not(.k2-pop-step) {
+  display: none;
+}
+.k2-ui .k2-pop-step {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  gap: 12px;
+  min-height: 0;
+  padding: 6px 0 16px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.k2-ui .k2-pop-step > * {
+  flex: none;
+}
+.k2-ui .k2-pop-step > .k2-panel-back {
+  margin: 0 8px -4px;
+}
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step {
+  padding: 16px 0 calc(24px + env(safe-area-inset-bottom));
+}
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step > .k2-panel-back {
+  height: 44px;
 }
 /* the menu a panel took the place of waits behind it, unseen, until the panel leads back */
 .k2-ui .k2-menu[data-covered] {

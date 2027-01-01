@@ -2090,9 +2090,12 @@ For mutation outcomes follow [Changes](data.md#changes).
   Pass `options={[{ value: "book", label: "Book", icon: "ti ti-book" }]}`
   for a smaller set that keeps the application's exact values. A phone
   opens a sheet. Search, arrow keys and Enter work in either layout.
+  In a `Popover` the picker takes the place of the content, with an arrow
+  back, and no second window opens. Set nothing for it.
 - `ColorInput`: a colour as `#rrggbb`: `value`, `onChange`, `onCommit`,
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
+  In a `Popover` the picker behaves as that of `IconInput`.
   In a narrow inspector, `compact` puts a custom colour button after
   the presets and moves the code into its panel. Add `none` for an
   empty swatch that sends `""`. Use `custom={false}` to omit the button.
