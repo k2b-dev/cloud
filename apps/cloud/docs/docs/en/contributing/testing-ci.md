@@ -1124,12 +1124,30 @@ the stack over loopback, `relayPublicOrigin` in `scripts/fixtures/browser-smoke.
 sends the page's mutations and opens its live sockets with that origin and the
 fixture's session cookie. The application's origin checks still apply.
 
-### Read what a failed suite left running
+### Read what held a cleanup up
 
-After an integration suite fails, the runner prints `Database activity:` next
-to the suite's output: every statement still running on the test server, how
-long it has run, what it waits on, and which backends block it. A statement
-listed there outlived its test.
+Bun reports a hook that ran out of time only as `(unnamed)`. With a database
+target, the log therefore says what the database does while a `beforeAll`,
+`beforeEach`, `afterEach` or `afterAll` still runs, 5 seconds before its limit
+or halfway to a limit below 10 seconds:
+
+```text
+[test-infra] afterAll at apps/cloud/services/mail/src/service/example.integration.test.ts:40 still runs after 25 s, its limit is 30 s.
+Database activity: 2 connection(s) at work.
+  [412] mail_0123456789abcdef_test: idle in transaction for 26 s, its transaction is open for 26 s
+      last statement: UPDATE mail.mailboxes SET name = ? WHERE id = $1
+  [415] mail_0123456789abcdef_test: running for 25 s, waits for Lock:transactionid, held up by [412]
+      statement: DELETE FROM mail.mailboxes WHERE id = $1::uuid
+```
+
+Look at the place first: the hook can belong to a preload and not to the test
+file whose tests ran before it. `held up by` names the connection that holds the
+lock, and its line shows its last statement. Values are left out: `?` stands for
+a value that was written into the statement, `$1` for a parameter. The shared
+fixture (`scripts/fixtures/test-work.ts`) does this for every integration test.
+
+After an integration suite fails, the runner prints `Database activity:` once
+more, next to the suite's output. A statement listed there outlived its test.
 
 Such a statement cannot stall the suites after it in the `integration` and
 `packed` jobs: their PostgreSQL sets `client_connection_check_interval`, so it

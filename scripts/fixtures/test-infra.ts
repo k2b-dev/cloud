@@ -40,7 +40,7 @@
  *   CLOUD_TEST_S3_ACCESS_KEY_ID / CLOUD_TEST_S3_SECRET_ACCESS_KEY / CLOUD_TEST_S3_REGION
  *   CLOUD_TEST_RSQL_URL       http://host:8081
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, test } from "bun:test";
+import { describe, test } from "bun:test";
 import { S3Client, SQL } from "bun";
 import {
   applyTestRuntimeEnv,
@@ -52,7 +52,7 @@ import {
 } from "./test-infra-env";
 import { connectTestNats } from "./test-nats";
 import { isolateValkey } from "./test-valkey";
-import { cancellingTestWork, finishTestWork, observeTestWork } from "./test-work";
+import { cancellingTestWork, finishTestWork, hooks, observeTestWork } from "./test-work";
 
 export type { InfraKind } from "./test-infra-env";
 export { connectTestNats } from "./test-nats";
@@ -61,6 +61,8 @@ export const initializeTestPlatform = async (appId?: string): Promise<void> => {
   const platform = await import("./platform");
   await platform.initializeTestPlatform(appId);
 };
+
+const { afterAll, afterEach, beforeAll, beforeEach } = hooks;
 
 const testOnlyDefaults: Record<string, string> = {
   APP_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
