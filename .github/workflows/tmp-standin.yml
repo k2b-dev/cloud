@@ -112,7 +112,10 @@ jobs:
       - name: "A push that loses a layer runs once more: make the stand-in fail"
         if: always()
         timeout-minutes: 1
-        run: curl -fsX POST 'http://localhost:5000/_fail?method=PUT&path=/manifests/latest&status=404&window=8'
+        run: |
+          curl -fsX POST http://localhost:5000/_clear
+          echo lost > ctx/ok/stamp
+          curl -fsX POST 'http://localhost:5000/_fail?method=PUT&path=/manifests/latest&status=404&window=8'
       - name: "A push that loses a layer runs once more"
         id: build2
         if: always()
@@ -153,6 +156,7 @@ jobs:
         if: always()
         timeout-minutes: 1
         run: |
+          curl -fsX POST http://localhost:5000/_clear
           curl -fsX POST http://localhost:5000/_drop; echo
           echo two > ctx/ok/stamp
       - name: "A cache with a missing layer is left out"
