@@ -64,21 +64,23 @@ What else changes:
   such as `--expires 2027-06-30` sets another end. `replace-key` without `--expires` keeps the
   end of the old key, also if it never ends. After a key that has ended, and for the first key
   of an account, it is 90 days too.
-- **`cld service-accounts rm --yes` deletes the whole account,** with its key and all its
-  access. `cld service-accounts ls --json` shows the ID of the key in `key.id`.
+- **`cld service-accounts rm … --yes` deletes the whole account,** with its key and all its
+  access. To end only the key and keep the account, use the route in the last row of the table.
+  `cld service-accounts ls contacts.book <id> --json` shows both IDs for it: in each entry of
+  `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
 - **The valid keys from before work on.** Contacts
   [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
   when it starts. A key keeps the lower of its two levels, the one of its access and the one of
-  its scopes. An account with only one key keeps its ID and gets the name of the key, without
-  the title of the book.
-- **A key can have a new account.** If several keys, or a key and an OAuth client, used the same
-  account, only one of them keeps it with its ID. The others get accounts of their own. A script
-  finds the account of a key by `key.id`.
+  its scopes, and its account gets the name of the key.
+- **A key can have a new account.** If several keys, or keys and OAuth clients, used the same
+  account, the OAuth clients keep it with its ID. Without a client, the valid key that was used
+  last usually keeps it. Every other valid key gets a new account. To find the account of a key,
+  search the same list for the ID of the key.
 - **Stored access can end.** After the takeover, an account has access only at its own object,
   and it can still enter its own application. Every other grant is removed. If a program needs
   such access, share the other book with its account.
-- **A service account sees the books that are shared with it,** whoever it belongs to. Before,
-  the service account of a book saw no other book, and an account of a person with rights of
+- **A service account sees the books that are shared with it,** whoever it belongs to, as far as
+  the scopes of its sign-in allow. Before, the service account of a book saw no other book, and an account of a person with rights of
   its own could not list any. One account is an exception:
   [the account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
   gets nothing through a share with it and uses only what is public.

@@ -35,7 +35,21 @@ type Made = { id: string; tokens: string[] };
 const SAME_OBJECT = ["publicId", "inCapitals"];
 const RANK = { none: 0, read: 1, write: 2, admin: 3 };
 const ENTRIES = [undefined, "read", "write", "admin"] as const;
-const SCOPES = [[], ["openid"], ["read"], ["write"], ["admin"], ["read", "write"], ["write", "admin"], ["read", "write", "admin"]];
+const SCOPES = [
+  [],
+  ["openid"],
+  ["read"],
+  ["write"],
+  ["admin"],
+  ["read", "write"],
+  ["write", "admin"],
+  ["read", "write", "admin"],
+  // Contacts never counted a scope with its own name in front.
+  ["contacts:admin"],
+  ["contacts:*"],
+  ["read", "contacts:admin"],
+  ["write", "contacts:*"],
+];
 
 suiteFor(
   "database",

@@ -357,7 +357,7 @@ suiteFor(
       }
     });
 
-    test("an account manages only the book that it belongs to", async () => {
+    test("the account of a book manages only this book, and the own account of a person none", async () => {
       const { at, manager } = await staff("Guests");
       const other = await book(`Archive ${crypto.randomUUID()}`, { manager });
       const neighbour = await createBookAccount(manager, other.shortId, "Backup", "admin");
