@@ -25,7 +25,7 @@ import { requestCacheRedis } from "../request-cache-redis";
 import { resolveWebAuthnRp } from "../webauthn-rp";
 import { bindSettingValue, resolveBoundSetting, settingOwners, unwrapSettingValue } from "./binding";
 import { decryptValue, encryptValue } from "./crypto";
-import { SETTINGS, SETTINGS_MAP, type SettingDef, validateSettingInput, validateSettingValue } from "./defaults";
+import { getSettingLabel, SETTINGS, SETTINGS_MAP, type SettingDef, validateSettingInput, validateSettingValue } from "./defaults";
 import { SettingUnreadableError } from "./errors";
 import { lockLegalDocuments, touchesLegalDocuments } from "./legal-lock";
 import { ENCRYPTED_SETTING_PREFIX, encodeSecretCache, readSecretCache } from "./secret-cache";
@@ -362,7 +362,8 @@ export const writeKey = async (key: string, value: unknown, db?: SqlClient, opti
   const def = SETTINGS_MAP.get(key);
   if (!def) throw new Error(`Unknown setting: ${key}`);
   const validated = validateSettingInput(def, value);
-  if (!validated.ok) throw new Error(validated.error);
+  // What is wrong with a template is worded for its field. Here no field names the setting, so the error does.
+  if (!validated.ok) throw new Error(def.kind === "template" ? `${getSettingLabel(def)}: ${validated.error}` : validated.error);
 
   const storedValue =
     def.kind === "image" && typeof validated.value === "string" ? stripImageDataUrlMetadata(validated.value) : validated.value;

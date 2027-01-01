@@ -92,7 +92,7 @@ suite("templates with a placeholder they do not know", () => {
   test("the service and the store refuse them", async () => {
     const result = await settingsService.entry.update({ key, value: broken });
     expect(result.ok ? null : result.error.message).toContain(words.en);
-    await expect(settings.set(key, broken)).rejects.toThrow(words.en);
+    await expect(settings.set(key, broken)).rejects.toThrow(`Template probe: ${words.en}`);
     expect(await row()).toBeUndefined();
   });
 
