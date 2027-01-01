@@ -8,7 +8,7 @@ env:
   GIT_HTTP_LOW_SPEED_LIMIT: "500000"
   GIT_HTTP_LOW_SPEED_TIME: "20"
   REGISTRY_HOST: localhost:5000
-  REGISTRY_RETRY_PAUSE: "5"
+  REGISTRY_RETRY_PAUSE: "15"
 jobs:
   standin:
     runs-on: ubuntu-24.04
@@ -32,29 +32,29 @@ jobs:
           printf 'FROM ghcr.io/k2b-dev/mirror/valkey/valkey:8-alpine@sha256:081c2f5cb575efc901aa80ff9cdbd1ec6a301682fd35e1ebb4b0990a4a4a8507\nCOPY nowhere /x\n' > ctx/missing/Dockerfile
       - name: A login answered with 503 runs once more
         run: |
-          fail() { curl -fsX POST "http://localhost:5000/_fail?$1"; }
-          fail 'method=GET&path=/v2/&status=503'; fail 'method=GET&path=/v2/&status=503'
-          out=$(.github/registry-retry.sh bash -c 'docker login localhost:5000 --username x --password-stdin <<<x' 2>&1)
-          echo "$out"; grep -q 'Attempt 2 of 2' <<<"$out"
+          curl -fsX POST 'http://localhost:5000/_fail?method=GET&path=/v2/&status=503&window=8'
+          status=0; out=$(.github/registry-retry.sh bash -c 'docker login localhost:5000 --username x --password-stdin <<<x' 2>&1) || status=$?
+          echo "$out"; [[ $status == 0 ]]; grep -q 'Attempt 2 of 2' <<<"$out"
       - name: A login that runs into its time limit runs once more
         if: always()
         timeout-minutes: 3
         run: |
           curl -fsX POST 'http://localhost:5000/_fail?method=GET&path=/v2/&status=503&delay=30'
-          out=$(.github/registry-retry.sh bash -c 'docker login localhost:5000 --username x --password-stdin <<<x' 2>&1)
-          echo "$out"; grep -q 'Attempt 2 of 2' <<<"$out"
+          status=0; out=$(.github/registry-retry.sh bash -c 'docker login localhost:5000 --username x --password-stdin <<<x' 2>&1) || status=$?
+          echo "$out"; [[ $status == 0 ]]; grep -q 'Attempt 2 of 2' <<<"$out"
       - name: A refused login fails at the first attempt
         if: always()
         timeout-minutes: 3
         run: |
           curl -fsX POST http://localhost:5000/_clear
-          fail() { curl -fsX POST "http://localhost:5000/_fail?$1"; }
-          fail 'method=GET&path=/v2/&status=401'; fail 'method=GET&path=/v2/&status=401'
+          curl -fsX POST 'http://localhost:5000/_fail?method=GET&path=/v2/&status=401&window=8'
           if out=$(.github/registry-retry.sh bash -c 'docker login localhost:5000 --username x --password-stdin <<<x' 2>&1); then echo "$out"; echo "login succeeded"; exit 1; fi
           echo "$out"
           ! grep -q 'Attempt 2' <<<"$out"
           curl -fsX POST http://localhost:5000/_clear
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: always()
+        timeout-minutes: 3
         with:
           driver-opts: |
             image=ghcr.io/k2b-dev/mirror/moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea
@@ -63,7 +63,9 @@ jobs:
             [registry."localhost:5000"]
               http = true
       - name: "A push answered with 503 runs once more: make the stand-in fail"
-        run: curl -fsX POST 'http://localhost:5000/_fail?method=PUT&path=/manifests/latest&status=503'
+        if: always()
+        timeout-minutes: 1
+        run: curl -fsX POST 'http://localhost:5000/_fail?method=PUT&path=/manifests/latest&status=503&window=8'
       - name: "A push answered with 503 runs once more"
         id: build1
         if: always()
@@ -96,19 +98,21 @@ jobs:
         timeout-minutes: 3
         run: |
           curl -fsX POST http://localhost:5000/_clear
-          for method in HEAD GET; do curl -fsX POST "http://localhost:5000/_fail?method=$method&path=/manifests/latest&status=503"; done
-          out=$(.github/registry-retry.sh docker pull localhost:5000/standin:latest 2>&1)
-          echo "$out"; grep -q 'Attempt 2 of 2' <<<"$out"
+          for method in HEAD GET; do curl -fsX POST "http://localhost:5000/_fail?method=$method&path=/manifests/latest&status=503&window=8"; done
+          status=0; out=$(.github/registry-retry.sh docker pull localhost:5000/standin:latest 2>&1) || status=$?
+          echo "$out"; [[ $status == 0 ]]; grep -q 'Attempt 2 of 2' <<<"$out"
       - name: An index upload answered with 503 runs once more
         if: always()
         timeout-minutes: 3
         run: |
           curl -fsX POST http://localhost:5000/_clear
-          curl -fsX POST 'http://localhost:5000/_fail?method=PUT&path=/manifests/release&status=503'
-          out=$(.github/registry-retry.sh docker buildx imagetools create --tag localhost:5000/standin:release localhost:5000/standin:latest 2>&1)
-          echo "$out"; grep -q 'Attempt 2 of 2' <<<"$out"
+          curl -fsX POST 'http://localhost:5000/_fail?method=PUT&path=/manifests/release&status=503&window=8'
+          status=0; out=$(.github/registry-retry.sh docker buildx imagetools create --tag localhost:5000/standin:release localhost:5000/standin:latest 2>&1) || status=$?
+          echo "$out"; [[ $status == 0 ]]; grep -q 'Attempt 2 of 2' <<<"$out"
       - name: "A push that loses a layer runs once more: make the stand-in fail"
-        run: curl -fsX POST 'http://localhost:5000/_fail?method=PUT&path=/manifests/latest&status=404'
+        if: always()
+        timeout-minutes: 1
+        run: curl -fsX POST 'http://localhost:5000/_fail?method=PUT&path=/manifests/latest&status=404&window=8'
       - name: "A push that loses a layer runs once more"
         id: build2
         if: always()
@@ -136,6 +140,8 @@ jobs:
         run: |
           [[ '${{ steps.build2.outcome }}' == failure && '${{ steps.again2.outcome }}' == success ]]
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: always()
+        timeout-minutes: 3
         with:
           driver-opts: |
             image=ghcr.io/k2b-dev/mirror/moby/buildkit:v0.33.1@sha256:cec9f139f45e93c5c69c60f8b07cfad9f43f4ef6b6a6cd917527fea5ff2e3dea
@@ -144,6 +150,8 @@ jobs:
             [registry."localhost:5000"]
               http = true
       - name: "A cache with a missing layer is left out: make the stand-in fail"
+        if: always()
+        timeout-minutes: 1
         run: |
           curl -fsX POST http://localhost:5000/_drop; echo
           echo two > ctx/ok/stamp

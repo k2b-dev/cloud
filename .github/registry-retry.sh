@@ -51,7 +51,7 @@ case "${1:-}" in
   ;;
 --build)
   # A `uses:` step gives its error to no later step, but BuildKit records it.
-  message=$(docker buildx history inspect --format '{{json .}}' | jq -r '.Error.Message // empty')
+  message=$(docker buildx history inspect --format json | jq -r '.Error.Message // empty')
   printf 'Answer to attempt 1:\n%s\n' "$message"
   found=$(kind <<<"$message")
   if [[ "$found" == none ]]; then

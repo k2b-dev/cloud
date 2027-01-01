@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { workspaceRoot } from "./workspace";
@@ -75,4 +75,27 @@ test("there is never a third attempt", () => {
 test("any other error ends the command at the first attempt with its own status", () => {
   const run = flaky("Error response from daemon: denied: permission_denied", 1);
   expect([run.status, run.count]).toEqual([7, 1]);
+});
+
+/** `--build` with a stand-in for `docker` that holds the record of a failed build. */
+const build = (message: string) => {
+  const dir = mkdtempSync(join(tmpdir(), "registry-retry-"));
+  const output = join(dir, "output");
+  writeFileSync(join(dir, "record.json"), JSON.stringify({ Status: "failed", Error: { Message: message } }));
+  writeFileSync(join(dir, "docker"), `#!/bin/sh\n[ "$*" = "buildx history inspect --format json" ] && cat "${dir}/record.json"\n`, {
+    mode: 0o755,
+  });
+  writeFileSync(output, "");
+  const run = Bun.spawnSync(["bash", script, "--build"], {
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: output, REGISTRY_RETRY_PAUSE: "0" },
+  });
+  const written = readFileSync(output, "utf8").trim();
+  rmSync(dir, { recursive: true, force: true });
+  return [run.exitCode, written];
+};
+
+test("a failed build runs again only for the registry, without the cache only when a layer of it is gone", () => {
+  expect(build(answers[0]![2])).toEqual([0, ""]);
+  expect(build(answers[2]![2])).toEqual([0, "cache=skip"]);
+  expect(build('process "/bin/sh -c bun test" did not complete successfully: exit code: 1')).toEqual([1, ""]);
 });

@@ -42,14 +42,20 @@ class Registry(BaseHTTPRequestHandler):
         if path == "/_drop":
             for name, (data, _) in manifests.items():
                 if name.endswith(":cache"):
-                    gone = [m["digest"] for m in json.loads(data)["manifests"] if "layer" in m["mediaType"]]
+                    cache = json.loads(data)
+                    gone = [m["digest"] for m in cache.get("layers") or cache["manifests"] if "layer" in m["mediaType"]]
                     for digest in gone:
                         blobs.pop(digest, None)
                     return self.reply(200, " ".join(gone).encode())
             return self.reply(404)
-        for fault in faults:
+        for fault in list(faults):
             if fault["method"] == self.command and fault["path"] in path:
-                faults.remove(fault)
+                # fails every such request for `window` seconds, as a registry that is down does; tools retry by themselves
+                since = fault.setdefault("since", time.time())
+                if time.time() - since > int(fault.get("window", 0)):
+                    faults.remove(fault)
+                    if "window" in fault:
+                        continue
                 if "delay" in fault:
                     time.sleep(int(fault["delay"]))
                 status = int(fault["status"])
