@@ -537,6 +537,24 @@ for (const width of [1440, 390]) {
   }, 30_000);
 }
 
+test("after Escape the next press counts at once, also on a page too busy for its timers", async () => {
+  await withPage({}, async (page) => {
+    await symbol(page).click();
+    await allIcons(page).waitFor();
+    await settled(page);
+    await page.evaluate(() => {
+      const real = window.setTimeout.bind(window);
+      Object.assign(window, { setTimeout: (run: () => void, ms?: number) => real(run, ms || 400) });
+    });
+    for (let round = 0; round < 3; round++) {
+      await allIcons(page).click();
+      await everything(page).waitFor();
+      await page.keyboard.press("Escape");
+      await everything(page).waitFor({ state: "detached" });
+    }
+  });
+}, 30_000);
+
 test("Enter that stays down opens one thing and chooses nothing", async () => {
   await withPage({}, async (page) => {
     await symbol(page).focus();

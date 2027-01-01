@@ -116,6 +116,8 @@ const swallow = (event: Event) => {
 
 const forget = () => {
   taken = undefined;
+  // a busy page hears the next key before the timer that ends the click
+  pressed = undefined;
   lists?.forget();
 };
 
