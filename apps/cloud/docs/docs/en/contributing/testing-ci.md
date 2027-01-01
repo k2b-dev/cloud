@@ -93,7 +93,8 @@ The full set in the merge queue is there to find such a failure.
   as in [the review lock](#a-line-beside-main).
 - It changes a file outside every package and application, such as `bun.lock`,
   the root configuration, `patches/`, `.github/`, `scripts/`, `tests/`, or
-  `skills/`. An entry in `.changeset/` does not count.
+  `skills/`. An entry in `.changeset/` does not count, and the
+  [planned test times](#planned-test-times-in-a-pull-request) have a rule of their own.
 - It changes a file of `packages/ui` that runs the tests of every package, such
   as `test/browser.ts`, or a file that it imports by path. `testRunnerFiles` in
   `scripts/affected-workspaces.ts` lists them.
@@ -110,6 +111,24 @@ git commit --allow-empty -m "ci: run all tests"
 
 Setting the label starts no run of its own, because that run would cancel one
 that may already do everything. Removing it also counts from the next push.
+
+#### Planned test times in a pull request
+
+A pull request that adds or splits a test can enter its time in
+`scripts/test-weights.json` without running everything. Each line that it adds,
+changes, or removes counts as a change to the package that the line names before
+its first space: `"@k2b/ui src/…"` runs the tests of `@k2b/ui`. So a wrong time
+shows in the pull request and not only in the merge queue. Moved lines and
+spaces change nothing.
+
+The pull request still runs everything when
+
+- it changes only this file, apart from entries in `.changeset/`, as a refresh
+  of the weights does;
+- a changed line names no package, such as `workspace root scripts …`;
+- a section is added or removed, a value is no number, or a line stands there
+  twice;
+- the file is new or removed, or one of its two versions cannot be read.
 
 #### When the merge queue rejects your pull request
 
@@ -318,7 +337,7 @@ repository. `scripts/affected-workspaces.ts` prints the selection and the shard
 counts:
 
 ```bash
-git -c core.quotePath=false diff --name-only --no-renames origin/main...HEAD | bun scripts/affected-workspaces.ts --event pull_request
+bun scripts/affected-workspaces.ts --event pull_request --compare "$(git merge-base origin/main HEAD)" HEAD
 bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
 ```
 
@@ -501,6 +520,9 @@ These are planning estimates, not new CI wall times or a guarantee for files of
 any size. Keep contexts isolated between tests, as required above.
 Refresh the weights when the measured workload grows; keep the execution budget
 at 20 minutes.
+
+[Planned test times in a pull request](#planned-test-times-in-a-pull-request)
+says which tests such a change runs.
 
 ### How much slower a shard runs than planned
 
@@ -1124,12 +1146,33 @@ the stack over loopback, `relayPublicOrigin` in `scripts/fixtures/browser-smoke.
 sends the page's mutations and opens its live sockets with that origin and the
 fixture's session cookie. The application's origin checks still apply.
 
+### Read what held a cleanup up
+
+Bun reports a hook that ran out of time only as `(unnamed)`. With a database
+target, the log therefore says what the database does while a `beforeAll`,
+`beforeEach`, `afterEach` or `afterAll` still runs, 5 seconds before its limit
+or halfway to a limit below 10 seconds:
+
+```text
+[test-infra] afterAll at apps/cloud/services/mail/src/service/example.integration.test.ts:40 still runs after 25 s, its limit is 30 s.
+Database activity: 2 connection(s) at work.
+  [412] mail_0123456789abcdef_test: idle in transaction for 26 s, its transaction is open for 26 s
+      last statement: UPDATE mail.mailboxes SET name = ? WHERE id = $1
+  [415] mail_0123456789abcdef_test: running for 25 s, waits for Lock:transactionid, held up by [412]
+      statement: DELETE FROM mail.mailboxes WHERE id = $1::uuid
+```
+
+Look at the place first: the hook can belong to a preload and not to the test
+file whose tests ran before it. `held up by` names the connection that holds the
+lock, and its line shows its last statement. Values are left out: `?` stands for
+a value that was written into the statement, `$1` for a parameter. The shared
+fixture (`scripts/fixtures/test-work.ts`) does this for every integration test.
+
 ### Read what a failed suite left running
 
-After an integration suite fails, the runner prints `Database activity:` next
-to the suite's output: every statement still running on the test server, how
-long it has run, what it waits on, and which backends block it. A statement
-listed there outlived its test.
+After an integration suite fails, the runner prints the same lines under
+`Database activity:` once more, next to the suite's output. A statement listed
+there outlived its test.
 
 Such a statement cannot stall the suites after it in the `integration` and
 `packed` jobs: their PostgreSQL sets `client_connection_check_interval`, so it

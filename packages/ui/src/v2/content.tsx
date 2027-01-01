@@ -26,6 +26,7 @@ import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { cellRenders, holdsCell } from "../internal/cell-input-watch";
 import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
+import { wireSegmentedGlide } from "../internal/segmented-glide";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -68,7 +69,7 @@ import type { TableEditor } from "./table-draft";
 import { createTableEditing } from "./table-edit";
 import { hasEditor } from "./table-edit-field";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
-import type { AnyLayoutColumn, TableLayout } from "./table-layout";
+import { type AnyLayoutColumn, type TableLayout, widthRange } from "./table-layout";
 import { watchTableRoom } from "./table-room";
 import { createCellSign } from "./table-sign";
 import { tipText } from "./tips";
@@ -337,7 +338,14 @@ export const Tools = (props: ToolsProps) => {
   const deeds = resolveChildren(() => props.children);
   return (
     <Show when={holdsContent(deeds)}>
-      <span class="k2-tools" data-k2-part="Tools" role="group" aria-label={props.label}>
+      <span
+        // a named choice of views in a head is drawn as a segmented control (v2.css)
+        ref={(element) => wireSegmentedGlide(element, () => element.matches(".k2-bar-end > .k2-tools[aria-label]"))}
+        class="k2-tools"
+        data-k2-part="Tools"
+        role="group"
+        aria-label={props.label}
+      >
         {deeds()}
       </span>
     </Show>
@@ -1646,6 +1654,12 @@ export type Column<T> = {
   drop?: boolean;
   /** Show this supplementary column from this pane width in CSS pixels. Keep the primary and rest columns visible. */
   from?: number;
+  /**
+   * The counterpart of `from`: show this column only below this pane width in CSS pixels; at exactly this width it is
+   * gone. With the same number in both, one of the two forms shows at every width. A column with both shows between
+   * them, and none when `below` is not larger than `from`. A table that no pane holds counts as wide.
+   */
+  below?: number;
   /**
    * The rows can be sorted by this column: its head is pressed to sort. Give the address of the page sorted so
    * (`href`, which reload, back and links keep; with `onNavigate` it opens in place) or a deed (`onSort`). The app
@@ -3358,7 +3372,13 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const spares = createMemo(() =>
     columns().flatMap((column) => {
       const from = personal.from(column);
-      return [...(from ? [String(from)] : []), ...(!layout() && column.drop ? ["drop"] : [])];
+      const below = personal.below(column);
+      // with `below`, `from` stands for `drop` too (`createTableColumns`), so the column takes one place, not two
+      return [
+        ...(from ? [String(from)] : []),
+        ...(below ? [`below-${below}`] : []),
+        ...(!layout() && column.drop && !below ? ["drop"] : []),
+      ];
     }),
   );
   // A table with a phone form also takes it where its pane is narrower than its declared columns, not only below
@@ -3371,12 +3391,20 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const fitPx = () => {
     if (props.phone && layout()) return 660;
     if (!props.phone || grid() || !sized()) return undefined;
-    const px = columns().reduce(
-      (sum, column) => {
-        const width = widthOf(column);
-        return sum + (width && !column.from ? columnPx(width) : 0);
-      },
-      actionWidth() + (props.menu ? ROW_MENU_PX : 0),
+    // Columns with `from` join only a wider table. One with `below` counts only in a pane narrower than its number.
+    const narrow = columns().flatMap((column) => {
+      const width = widthOf(column);
+      return width && !column.from ? [{ px: columnPx(width), below: widthRange(column).below ?? Number.POSITIVE_INFINITY }] : [];
+    });
+    const reserved = actionWidth() + (props.menu ? ROW_MENU_PX : 0);
+    // the widest pane that is still narrower than the columns it would show
+    const px = Math.max(
+      ...[Number.POSITIVE_INFINITY, ...narrow.map((column) => column.below)].map((limit) =>
+        Math.min(
+          limit,
+          narrow.reduce((sum, column) => (column.below >= limit ? sum + column.px : sum), reserved),
+        ),
+      ),
     );
     return px > 480 ? px : undefined;
   };
@@ -3599,6 +3627,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             data-align={column.align}
             data-drop={!layout() && column.drop ? "" : undefined}
             data-from={personal.from(column)}
+            data-below={personal.below(column)}
             data-sticky={firstSticky(columnIndex())}
             style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
           >
@@ -3821,6 +3850,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   // a column that drops leaves its width too, so the cells after it keep theirs
                   data-drop={!layout() && column.drop ? "" : undefined}
                   data-from={personal.from(column)}
+                  data-below={personal.below(column)}
                   style={{ width: `var(--k2-preview, var(--k2-col-${index()}, auto))` }}
                 />
               )}
@@ -3869,6 +3899,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     data-edit-column={hasEditor(column) ? column.id : undefined}
                     data-drop={!layout() && column.drop ? "" : undefined}
                     data-from={personal.from(column)}
+                    data-below={personal.below(column)}
                     data-after-grip={personal.after(index()) ? "" : undefined}
                     data-sticky={firstSticky(index())}
                     style={firstSticky(index()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
@@ -4104,6 +4135,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                     data-edit-column={hasEditor(column) ? column.id : undefined}
                                     data-drop={!layout() && column.drop ? "" : undefined}
                                     data-from={personal.from(column)}
+                                    data-below={personal.below(column)}
                                     data-sticky={firstSticky(columnIndex())}
                                     data-actions={holdsActions(column) ? "" : undefined}
                                     data-tree-cell={inTree && columnIndex() === lead() ? "" : undefined}

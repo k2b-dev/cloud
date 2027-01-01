@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
+import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { GeoPlaceSearchInput } from "../contracts/geo";
 import { GeoRouteResolvedStopSchema } from "../contracts/geo-route";
@@ -53,10 +54,6 @@ export async function startMapBrowserFixture() {
   const css = await style.outputs[0]!.text();
   const uiDist = resolve(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")), "..");
   const fonts = (await Bun.file(join(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/public/fonts/");
-  const iconSource = await Bun.file(join(uiDist, "tabler.css")).text();
-  const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(iconSource)?.[0];
-  if (!iconFont) throw new Error("Tabler preset has no font asset");
-  const icons = iconSource.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/public/tabler-icons.woff2");
   const assets = new Map(await Promise.all(build.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
   // The chunk that brings the map's code, which a test can hold back or cut off.
   const mapCode = (await Promise.all(build.outputs.map(async (asset) => ({ name: basename(asset.path), code: await asset.text() })))).find(
@@ -211,8 +208,8 @@ export async function startMapBrowserFixture() {
       const url = new URL(request.url);
       const path = url.pathname;
       if (path === "/public/fonts.css") return new Response(fonts, { headers: { "content-type": "text/css; charset=utf-8" } });
-      if (path === "/public/tabler-icons.css") return new Response(icons, { headers: { "content-type": "text/css; charset=utf-8" } });
-      if (path === "/public/tabler-icons.woff2") return new Response(Bun.file(join(uiDist, iconFont)));
+      if (path === "/public/tabler-icons.css") return new Response(iconSheet(), { headers: { "content-type": "text/css; charset=utf-8" } });
+      if (path.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(path)));
       if (/^\/public\/fonts\/[\w-]+\.woff2$/.test(path)) return new Response(Bun.file(join(uiDist, "fonts", basename(path))));
       if (path === "/styles.css") return new Response(css, { headers: { "content-type": "text/css" } });
       if (path === "/api/geo/style") {

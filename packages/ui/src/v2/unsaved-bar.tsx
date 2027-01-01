@@ -1,5 +1,5 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
-import { type Accessor, createComputed, createEffect, createSignal, on, onCleanup, onMount, Show, useContext } from "solid-js";
+import { type Accessor, createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, useContext } from "solid-js";
 import { useLocale } from "../intl/locale";
 import { announce } from "./announce";
 import { BarsCount, BarsFailed, barsChars, barsNumber, barsRoom } from "./bars-count";
@@ -58,9 +58,10 @@ const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
 /**
  * The floating bar of a settings form with unsaved changes: the number in a blue circle, "changes open · Discard ·
  * Save", a small white pill at the bottom of its pane, in the middle; on the phone above the safe area. It is there while the
- * draft differs from what is stored and renders nothing otherwise (also on the server). While it shows, the pane keeps
- * a room of its own at its bottom and its column ends above it, so the bar covers no field, scrolled or not, and
- * nothing moves when it comes. Put it last in the `Pane` of the form.
+ * draft differs from what is stored and renders nothing otherwise (also on the server). It floats over the page, which
+ * goes on behind it to the bottom of its column; scrolled to the end, the last field stands whole above it. The field
+ * with the focus does until somebody scrolls away from it, in a long text the line with the caret (unsaved-room.ts).
+ * Apart from that nothing moves when it comes or goes. Put it last in the `Pane` of the form.
  *
  * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar, with a red sign in the
  *   number's place and the reason on a line above the buttons; the bar keeps its width, so Speichern turns Erneut
@@ -84,7 +85,7 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   };
   const count = () => (props.changes ? props.changes.count() : (props.draft?.changes() ?? 0));
   const dirty = () => (props.changes ? props.changes.count() > 0 : props.draft?.dirty() === true);
-  const shown = () => dirty() || saving();
+  const shown = createMemo(() => dirty() || saving());
   const locale = useLocale();
   // the width the bar had when its save failed: it keeps it, so the reason takes more lines, never more width, and
   // "Discard" does not come under the pointer that pressed "Save" (#6199)
@@ -92,12 +93,15 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   let bar: HTMLElement | undefined;
   /** Where the focus was before it reached the bar, to take it back there when the bar leaves. */
   let before: HTMLElement | undefined;
+  /** Keeps the room of the bar while the page is measured without it. */
+  let hold: (() => void) | undefined;
 
   /** Runs `change`, which may take the bar away: the focus it held goes back to where it was before. */
   const leaving = (change: () => void) => {
     const held = bar?.contains(document.activeElement) === true;
     change();
-    if (held && !bar?.isConnected && before?.isConnected) before.focus();
+    // the page stays where the person has it
+    if (held && !bar?.isConnected && before?.isConnected) before.focus({ preventScroll: true });
   };
   const discard = () =>
     leaving(() => {
@@ -189,9 +193,17 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     }),
   );
 
-  // the room around the bar follows its real height, while it is there
+  // The room around the bar follows its real height, while it is there, and the field with the focus stands above it.
+  // That second part loads on its own, mostly before the first change; without it the last field can still be scrolled
+  // above the bar (v2.css).
+  const [room, setRoom] = createSignal<typeof import("./unsaved-room")>();
+  onMount(() => {
+    import("./unsaved-room").then(setRoom, () => {});
+  });
   createEffect(() => {
-    if (shown() && bar) onCleanup(barsRoom(bar));
+    if (!shown() || !bar) return;
+    onCleanup(barsRoom(bar));
+    hold = room()?.watchRoom(bar);
   });
 
   onMount(() => {
@@ -227,7 +239,11 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   return (
     <Show when={shown()}>
       <section
-        ref={bar}
+        ref={(element) => {
+          bar = element;
+          // before it leaves the page, so nothing jumps in between
+          onCleanup(() => hold?.());
+        }}
         class="k2-unsaved"
         data-k2-part="UnsavedBar"
         aria-label={t().region}

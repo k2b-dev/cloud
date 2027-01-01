@@ -1,3 +1,4 @@
+import { segmentedGlide } from "@k2b/ui";
 import { For, type JSX, Show } from "solid-js";
 import type { CodePolicyRow, CodePolicyRule } from "../../../code/policy-contracts";
 import { codeAreaHref } from "./area";
@@ -56,7 +57,7 @@ export function PolicyForm(props: { editor: CodePolicyEditor; pausedHref: string
           </p>
         </div>
         <div>
-          <fieldset class="cpo-choice" role="radiogroup" aria-labelledby={`${name}-label`} disabled={e.saving()}>
+          <fieldset ref={segmentedGlide} class="cpo-choice" role="radiogroup" aria-labelledby={`${name}-label`} disabled={e.saving()}>
             <For each={e.columns()}>
               {(cell) => (
                 <label>

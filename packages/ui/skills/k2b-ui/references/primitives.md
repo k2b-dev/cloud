@@ -352,8 +352,8 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   pane on the phone too. The author decides: a form whose main action must
   stay in reach takes a `foot`; there is no rule that counts fields. A
   form whose foot saves needs no `UnsavedBar`. Where a pane has both, the
-  bar stands 8 px above the fixed foot on the phone, and in the pane's
-  room under the column on a wide screen. Recipes: `form.tsx`,
+  bar stands 8 px above the fixed foot on the phone, and floats over the
+  column on a wide screen. Recipes: `form.tsx`,
   `form-detail.tsx`.
   A quiet note can be a `Text` in `foot` without `footFixed`: it wraps in its own area below a `Canvas height="fill"`, whose drawing scrolls above it; the pane supplies the separating line.
   For a status on the left and a limit on the right, give `foot` one `Bar` with both `start` and `end`. Omit `footFixed`. The bar spans the pane and sits at the bottom when the content fits. It scrolls with the last row of a long table. A bar with one side keeps the form width.
@@ -1016,7 +1016,7 @@ to one column, as in every table. A column without a width has no line to drag.
 The line between two headings changes just the two columns beside it. Both
 widths keep priority over automatic sizes until the user resets the pair
 with Enter or a double click.
-Explicit choices override `from`. A hidden sort field has a shortcut to show it.
+Explicit choices override `from` and `below`. A hidden sort field has a shortcut to show it.
 Follow [list queries](list-queries.md) for sort links. Use the same
 layout in the compact menu. See [phone rows](#table-columns).
 
@@ -1261,7 +1261,12 @@ with the quiet line, the column head with the clear one). A column: `title`, `ce
 returning one value or `{ lines: [text, quietText] }` (two texts, see below), `align: "end"` for
 numbers and amounts (their figures tabular; every other column keeps proportional figures), `width={{ min, default }}` (exactly that wide, cut text
 never widens it; the line after its heading moves it, by a drag or the keys; `{ fixed }`: one width, no line to drag), `wrap` (a text column
-breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone with its width; the other columns keep theirs), `sort` (its head is pressed to sort:
+breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone with its width; the other columns keep theirs), `from` (shows from this pane
+width in px on) and `below` (its counterpart: shows only under that width, gone
+at exactly that width, so `{ title: "Amount", below: 900 }` gives way to "We
+receive" and "We pay" with `from: 900`; both: between the two, and never when
+`below` is not larger than `from`; a table that no pane holds counts as wide;
+give both forms the same `sort`), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
@@ -1827,9 +1832,15 @@ For mutation outcomes follow [Changes](data.md#changes).
   ("9999+" from five digits), "changes open · Discard · Save". In a pane below
   600 px it is as wide as the pane allows, its buttons stand at its right end
   whatever it counts, and the words wrap between words; below 380 px the
-  buttons stand on a line under them. While it shows, the pane keeps a room of
-  its own at its bottom and the column ends above it, so it covers no field,
-  scrolled or not, also over a form a `Canvas` draws. After a failed save a red
+  buttons stand on a line under them. The page goes on behind it to the
+  bottom edge of its column. A field nobody uses may lie behind the bar; the
+  field with the focus stands whole above it (in a text longer than the
+  window the line with the caret), and scrolled to the end so does the last
+  field, also in a form a `Canvas` draws. Once somebody scrolls away from
+  their field, the page stays there until they write again or go to a field.
+  Apart from that nothing moves when the bar comes or goes. The room at the
+  end belongs to the pane, or in a `Canvas height="fill"` to the part that
+  scrolls in it: give the page no padding for the bar. After a failed save a red
   sign takes the number's place, the reason stands on lines of its own above
   the buttons, and what floats around the bar stands clear of its real height.
   `onSave(value)` stores and resolves with what is stored now, or nothing;
@@ -2229,8 +2240,10 @@ For mutation outcomes follow [Changes](data.md#changes).
   track, the chosen one raised in white, the only control with a shadow
   (a format, a unit): `options: { value, label, icon? }[]`,
   `value`, `onChange`, `name`, `label`, `disabled`. A value, never a way
-  between views (`Tabs`). One Tab stop, arrows move and choose; nothing
-  moves. Words too long for their place end with "…" and a tip. As wide as
+  between views (`Tabs`). One Tab stop, arrows move and choose; no value
+  moves, and the white field glides to the new one (180 ms; at once with
+  reduced motion; nothing moves unless a person chooses). A control an app
+  draws itself from `--k2-seg-*` takes `ref={segmentedGlide}` from `@k2b/ui`. Words too long for their place end with "…" and a tip. As wide as
   its values; a `Field` names it.
   With `href` on every option each value is a link to its own address,
   the chosen one current (no script; reload keeps it); `wide` fills the
@@ -3112,6 +3125,11 @@ spacing and level-three section headings.
   colour never reaches a bar. The controls are concentric with the bar's
   ends. `readFloatingBars` of `@k2b/ui/v2/testing` reads both for an app's own
   bar.
+  The page goes on behind a floating bar to the bottom edge of its column,
+  always: the column never ends above a bar, and no strip of bare ground
+  stands behind one. The bar's room is at the end of the scrolled content, so
+  the last row or field can stand above it. The library does both; an app adds
+  no padding for a bar.
   An app's own floating toolbar (an editor's formatting pill) takes the
   same look with the class `k2-floatbar`; its controls use the page's own
   colours (`--k2-text`, `--k2-surface`, `--k2-bad`) and have round grounds.

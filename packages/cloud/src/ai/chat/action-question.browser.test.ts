@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../ui/test/icon-font";
 
 // Layout and painted styles at the shared ApprovalCard seam require a real browser.
 const ui = resolve(import.meta.dir, "../../../../ui");
@@ -41,7 +41,6 @@ const buildHarness = async (): Promise<string> => {
 
 let browser: Browser;
 let harness: string;
-let icons: { css: string; font: string };
 let css = "";
 beforeAll(async () => {
   const [bundle, styles] = await Promise.all([
@@ -51,11 +50,6 @@ beforeAll(async () => {
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");
   css = await styles.outputs[0]!.text();
   harness = bundle;
-  const iconCss = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));
-  const iconSource = await Bun.file(iconCss).text();
-  const font = iconSource.match(/url\((\.\/[^)"']+\.woff2)[^)]*\)/)?.[1];
-  if (!font) throw new Error("The Tabler preset references no WOFF2 file.");
-  icons = { css: iconSource.replace(font, "/tabler.woff2"), font: resolve(dirname(iconCss), font) };
   browser = await launchBrowser();
 }, 60_000);
 afterAll(async () => {
@@ -83,8 +77,8 @@ const open = async (width: number, query = "", reducedMotion: "reduce" | "no-pre
   await page.route(`${origin}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/harness.js") return route.fulfill({ contentType: "text/javascript", body: harness });
-    if (path === "/tabler.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (path === "/tabler.woff2") return route.fulfill({ path: icons.font });
+    if (path === "/tabler.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
+    if (path.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(path) });
     if (path === "/api/approvals/counts") return route.fulfill({ json: { total: 1, apps: { mail: 1 } } });
     if (path !== "/") return route.fulfill({ status: 404 });
     return route.fulfill({
