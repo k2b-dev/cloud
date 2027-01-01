@@ -17,8 +17,10 @@ export type AliveScene = {
   hidden?: "tab" | "dialog";
   /** A search stands above the table in its column. */
   search?: boolean;
+  /** Each row has a shortcut, a menu and details that unfold. */
+  deeds?: boolean;
 };
-export type OrdersProps = { rows: number; at: number };
+export type OrdersProps = { rows: number; at: number; deeds?: boolean };
 
 const customers = ["Northwind Studio", "Blue Harbor Books", "Maple and Stone"];
 
@@ -39,6 +41,9 @@ export const Orders = (props: OrdersProps) => (
       { title: "Amount", align: "end", cell: (row) => row.amount },
     ]}
     phone={(row) => ({ lines: [`Order ${row.id}`, row.customer], time: row.amount })}
+    rowAction={props.deeds ? (row) => ({ label: `Mark ${row.id}`, icon: "flag", onClick: () => {} }) : undefined}
+    menu={props.deeds ? () => [{ label: "Rename", icon: "pencil", onClick: () => {} }] : undefined}
+    expand={props.deeds ? { content: (row) => `Details of ${row.id}` } : undefined}
   />
 );
 
@@ -56,7 +61,7 @@ export const Screen = (scene: AliveScene) => {
     <For each={Array.from({ length: scene.tables ?? 1 }, (_, index) => index + 1)}>
       {(at) => (
         <Island of="table" scene={scene}>
-          <Orders rows={scene.rows} at={at} />
+          <Orders rows={scene.rows} at={at} deeds={scene.deeds} />
         </Island>
       )}
     </For>
@@ -85,7 +90,7 @@ export const Screen = (scene: AliveScene) => {
             </dialog>
           </Show>
         </Show>
-        <Section title="History">
+        <Section title="History" id="history">
           <Button href="/other">Other page</Button>
           <For each={Array.from({ length: 30 }, (_, index) => index + 1)}>{(at) => <Row lines={[`Entry ${at}`, "Changed"]} />}</For>
         </Section>

@@ -37,13 +37,20 @@ may hydrate islands instead.
 This has two consequences:
 
 - State that exists only in the server HTML inside an island is replaced when
-  the island mounts. The runtime carries over two things: focus moves to the
-  element at the same place in the new markup, and typed text moves to the
-  same field, as described below. Everything else is lost, for example a
-  scroll position or the value of a checkbox. Keep islands small so that they
-  mount soon after the page appears, and derive the island's initial state
-  from its props or the URL. `AppWorkspace.SidebarBody` restores its own
-  scroll offset again on mount.
+  the island mounts. The runtime carries over three things:
+  - Focus moves to the element at the same place in the new markup.
+  - Typed text moves to the same field, as described below.
+  - Scroll positions stay: the page, the scroll areas around the island, and
+    the areas inside it with `data-scroll-preserve`, such as a `Pane` with
+    `scrollKey`. The first line that the person sees outside an island keeps
+    its place, also when an island above it changes its height. If a component
+    scrolls one of these areas in `onMount`, that position wins.
+
+  Everything else is lost, for example the value of a checkbox, or the scroll
+  position of an area inside the island without `data-scroll-preserve`.
+  `AppWorkspace.SidebarBody` restores its own scroll offset again on mount.
+  Keep islands small so that they mount soon after the page appears, and
+  derive the island's initial state from its props or the URL.
 - The server and the browser must render the same markup from the same props.
   When they differ, the page moves as the island mounts. Do not read
   browser-only values such as the window width, `localStorage`, or the

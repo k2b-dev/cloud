@@ -46,12 +46,12 @@ const documentOf = (content: string, script: string) =>
 const sent = (scene: AliveScene) => {
   let at = 0;
   return render(scene).replace(/<solid-island[^>]*data-id="(\w+)"[^>]*>/g, (tag, of) => {
-    const props = of === "screen" ? scene : { rows: scene.rows, at: ++at };
+    const props = of === "screen" ? scene : { rows: scene.rows, at: ++at, deeds: scene.deeds };
     return `${tag}<!--ssr-props:${JSON.stringify(toJSON(props))}-->`;
   });
 };
 
-const withPage = async (scene: AliveScene, run: (page: Page) => Promise<void>, { width = 390 } = {}) => {
+const withPage = async (scene: AliveScene, run: (page: Page) => Promise<void>, { width = 390, hash = "" } = {}) => {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
@@ -60,7 +60,7 @@ const withPage = async (scene: AliveScene, run: (page: Page) => Promise<void>, {
       const other = new URL(route.request().url()).pathname !== "/";
       route.fulfill({ contentType: "text/html", body: documentOf(other ? "<h1>Other page</h1>" : sent(scene), client) });
     });
-    await page.goto(`${origin}/`);
+    await page.goto(`${origin}/${hash}`);
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
@@ -92,7 +92,10 @@ const alive = (page: Page) =>
       return {
         texts,
         scrolled: Math.round(document.querySelector(column)!.scrollTop),
-        focus: active === document.body ? undefined : `${active?.tagName} ${(active?.closest("tr, .k2-row") ?? active)?.textContent}`,
+        focus:
+          active === document.body
+            ? undefined
+            : `${active?.tagName} ${active?.getAttribute("aria-label")} ${(active?.closest("tr, .k2-row") ?? active)?.textContent}`,
       };
     };
     let shift = 0;
@@ -199,6 +202,69 @@ for (const island of ["screen", "table"] as const)
               await page.waitForFunction(({ column, by }) => document.querySelector(column)!.scrollTop === by, { column, by });
               await settled(page);
               nothingMoved(await alive(page));
+            },
+            { width },
+          );
+        });
+
+    for (const width of [390, 1440])
+      for (const rows of [2, 12, 40]) {
+        test(`somebody reads below a table of ${rows} rows: nothing moves, ${width} px`, async () => {
+          await withPage(
+            { island, rows },
+            async (page) => {
+              // the first entries of the section stand at the upper edge, and most of it is still to come
+              const by = await page.evaluate(() => {
+                const column = document.querySelector<HTMLElement>('[data-scroll-preserve="orders"]')!;
+                const section = document.getElementById("history")!.getBoundingClientRect().top;
+                return Math.round(section - column.getBoundingClientRect().top + column.scrollTop) + 130;
+              });
+              await page.mouse.move(150, 400);
+              await page.mouse.wheel(0, by);
+              await page.waitForFunction(({ column, by }) => document.querySelector(column)!.scrollTop === by, { column, by });
+              await settled(page);
+              nothingMoved(await alive(page));
+            },
+            { width },
+          );
+        });
+
+        test(`an address with the part below a table of ${rows} rows: the part stays at the top, ${width} px`, async () => {
+          await withPage(
+            { island, rows },
+            async (page) => {
+              expect(await scrolled(page)).toBeGreaterThan(0);
+              nothingMoved(await alive(page));
+            },
+            { width, hash: "#history" },
+          );
+        });
+      }
+
+    for (const width of [390, 1440])
+      for (const control of ["link", "shortcut", "menu", "details"] as const)
+        test(`the focus on the ${control} of a row stays, and the page with it, ${width} px`, async () => {
+          await withPage(
+            { island, rows: 40, deeds: true },
+            async (page) => {
+              const row = page.locator(width < 480 ? ".k2-table-phone .k2-row" : "tbody tr", { hasText: "Order 1-18" });
+              const found = {
+                link: row.getByRole("link"),
+                shortcut: row.getByRole("button", { name: "Mark 1-18" }),
+                // it is hidden from a screen reader, which has the keys of the menu
+                menu: row.locator("[data-row-deeds]"),
+                details: row.locator("[data-expand-key]"),
+              }[control];
+              const by = width < 480 ? 700 : 500;
+              await page.mouse.move(150, 400);
+              await page.mouse.wheel(0, by);
+              await page.waitForFunction(({ column, by }) => document.querySelector(column)!.scrollTop === by, { column, by });
+              await found.evaluate((element: HTMLElement) => element.focus({ preventScroll: true }));
+              await settled(page);
+              const seen = await alive(page);
+              expect(seen.before.focus).toContain("Order 1-18");
+              expect(seen.before.scrolled).toBe(by);
+              nothingMoved(seen);
             },
             { width },
           );

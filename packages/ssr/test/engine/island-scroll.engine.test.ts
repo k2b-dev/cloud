@@ -18,8 +18,8 @@ type Lines = {
   name: string;
   from: number;
   to?: number;
-  /** When it draws the other number: at once, in an effect of its mount, or a frame later. */
-  when?: "draws" | "effect" | "frame";
+  /** When it draws the other number: at once, in an effect of its mount, a frame later, or after some frames. */
+  when?: "draws" | "effect" | "frame" | "later";
   /** It makes the browser lay out the page while it is empty. */
   reads?: boolean;
   /** It scrolls by itself when it starts: to one of its lines, or its area to the end. */
@@ -70,6 +70,7 @@ beforeAll(async () => {
       onMount(() => {
         if (props.when === "effect") setCount(to);
         if (props.when === "frame") requestAnimationFrame(() => setCount(to));
+        if (props.when === "later") requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => setCount(to))));
         const line = document.getElementById(props.name + "-" + (props.starts === "end" ? 0 : props.starts));
         if (props.starts === "end") line.closest(".area").scrollTop = 1e6;
         else line?.scrollIntoView();
@@ -126,12 +127,14 @@ declare global {
   interface Window {
     mountIslands?: () => Promise<unknown>;
     swapTo?: (path: string) => Promise<unknown>;
+    /** What the page was asked for its layout while islands drew. */
+    asked?: string[];
   }
 }
 
 const painted = (page: Page) =>
   page.evaluate(async () => {
-    for (let frame = 0; frame < 4; frame++) await new Promise((done) => requestAnimationFrame(done));
+    for (let frame = 0; frame < 6; frame++) await new Promise((done) => requestAnimationFrame(done));
   });
 /** How far below the upper edge of its area, or of the window, a line stands. */
 const lineAt = (page: Page, id: string) =>
@@ -202,7 +205,7 @@ const arriving = (
 
 for (const area of [false, true])
   describe(area ? "in an area that scrolls" : "on the page", () => {
-    for (const when of ["draws", "effect", "frame"] as const)
+    for (const when of ["draws", "effect", "frame", "later"] as const)
       test(`the line that somebody reads stays when an island above it changes its height: ${when}`, async () => {
         const wrong: string[] = [];
         // In the middle, near the end, and at the end. Near the end, WebKit loses the line when an island gets lower only
@@ -288,6 +291,54 @@ for (const area of [false, true])
         expect(wrong).toEqual([]);
       });
   });
+
+// After many islands have drawn between blocks of text, WebKit takes half a second for one layout. The next frame needs it
+// in any case, but a question in between holds up all islands that wait for their turn.
+test("a scrolled page is not laid out again between the first and the last of many islands", async () => {
+  const parts = Array.from({ length: 60 }, (_, at) => [
+    { name: `island${at}`, from: 1 },
+    { text: `text${at}`, count: 2 },
+  ]).flat();
+  // the first visible line in the text, in an island, and the end of the page
+  for (const by of [1220, 1260, 9000])
+    await withPage({ parts }, async (page) => {
+      await wheel(page, by);
+      await page.evaluate(() => {
+        const asked: string[] = [];
+        let drawing = false;
+        const note = (name: string) => {
+          if (drawing && document.documentElement.dataset.mounted !== "60") asked.push(name);
+        };
+        const wrap = (owner: object, name: string, kind: "get" | "set" | "value", before: (value: unknown) => void) => {
+          const own = Object.getOwnPropertyDescriptor(owner, name)!;
+          const call = own[kind];
+          Object.defineProperty(owner, name, {
+            ...own,
+            [kind](...values: unknown[]) {
+              before(values[0]);
+              return Reflect.apply(call, this, values);
+            },
+          });
+        };
+        for (const name of ["scrollTop", "scrollLeft", "scrollHeight", "clientHeight", "clientTop"])
+          wrap(Element.prototype, name, "get", () => note(name));
+        for (const name of ["getBoundingClientRect", "getClientRects", "scrollTo", "scrollIntoView"])
+          wrap(Element.prototype, name, "value", () => note(name));
+        wrap(Range.prototype, "getBoundingClientRect", "value", () => note("range"));
+        // from the moment in which the first island is emptied
+        wrap(Element.prototype, "innerHTML", "set", (value) => {
+          drawing ||= value === "";
+        });
+        Object.assign(window, { asked });
+      });
+      const line = await firstLine(page);
+      const before = await lineAt(page, line);
+      await page.evaluate(() => window.mountIslands!());
+      await mounted(page, 60);
+      expect(await page.evaluate(() => window.asked)).toEqual([]);
+      expect(await lineAt(page, line)).toBe(before);
+    });
+});
 
 for (const arrives of ["load", "early", "swap"] as const) {
   test(`an address with #part ends at that part: ${arrives}`, async () => {
