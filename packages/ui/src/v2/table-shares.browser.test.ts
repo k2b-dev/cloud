@@ -430,14 +430,15 @@ for (const table of ["virtual", "sticky", "both"] as const)
   }, 60_000);
 
 test("a head that goes for a while, as a page that loads again shows it, leaves the rows where they are scrolled", async () => {
-  for (const size of sizes)
-    await withPage({ ...size, table: "virtual", rows: 300, group: true, quiet: true }, async (page) => {
-      await scrollTo(page, 3000);
-      const before = await seen(page);
-      await turnHead(page, "bar", 300);
-      await turnHead(page, "record", 300);
-      expect({ size, ...(await seen(page)) }).toEqual({ size, ...before });
-    });
+  for (const size of [...sizes, { width: 390, height: 844, phone: true }])
+    for (const table of ["virtual", "sticky"] as const)
+      await withPage({ ...size, table, rows: 300, group: true, quiet: true }, async (page) => {
+        await scrollTo(page, 3000);
+        const before = await seen(page);
+        await turnHead(page, "bar", 300);
+        await turnHead(page, "record", 300);
+        expect({ size, kind: table, ...(await seen(page)) }).toEqual({ size, kind: table, ...before });
+      });
 }, 30_000);
 
 /** Scrolls the rows of one of two tables, and the column so far that this table stands at its top, or ends at its bottom. */

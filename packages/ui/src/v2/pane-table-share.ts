@@ -162,6 +162,10 @@ export const watchTableShare = (
       stop = () => {
         for (const each of stops) each();
       };
+      // Both head modules change the room above the rows, which a browser can answer by moving the rows itself (WebKit does).
+      // Any scroll lets it forget where they stood, so the offset is set once more, by way of another one.
+      if (offset > 0) now.scroller.scrollTop = offset - 1;
+      now.scroller.scrollTop = offset;
     }
     anchor();
     if (!stale) return;
