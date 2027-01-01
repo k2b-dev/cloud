@@ -49,11 +49,19 @@ export const draftPerson = async (authority: RequestAuthority | null, conversati
 };
 
 /**
- * Every writer locks the chat first, then the person, and the draft last. The removal of a person holds the person and then
- * takes the drafts along, also in chats that stay. So nobody may wait for the person with a draft in hand.
+ * `draftPerson()` for everybody who writes a draft or its files, and the person stays until the transaction ends. Such a
+ * writer locks the chat first, then the person, and the draft and its files last. The removal of a person holds the person
+ * and then takes the drafts and their files along, also in chats that stay. So nobody may wait for the person with one of
+ * them in hand. Who only takes files away waits for nobody after it and needs no lock. Who is gone by then finds no chat.
  */
-const lockDraft = async (tx: SQL, conversationId: string, userId: string): Promise<AiConversationDraft> => {
+export const lockDraftPerson = async (authority: RequestAuthority | null, conversationId: string, tx: SQL): Promise<string> => {
+  const userId = await draftPerson(authority, conversationId, tx);
   if (!(await tx`SELECT 1 FROM auth.users WHERE id = ${userId}::uuid FOR KEY SHARE`).length) throw new AiMessageDraftError("not_found");
+  return userId;
+};
+
+/** After `lockDraftPerson()`. */
+const lockDraft = async (tx: SQL, conversationId: string, userId: string): Promise<AiConversationDraft> => {
   const [row] = await tx<DraftRow[]>`SELECT content, revision, updated_at FROM ai.message_drafts
     WHERE conversation_id = ${conversationId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
   return toDraft(row);
@@ -107,7 +115,7 @@ export const saveMessageDraft = async (
 ): Promise<AiConversationDraft> => {
   const [chat] = await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR SHARE`;
   if (!chat) throw new AiMessageDraftError("not_found");
-  const userId = await draftPerson(input.authority, input.conversationId, tx);
+  const userId = await lockDraftPerson(input.authority, input.conversationId, tx);
   const stored = await lockDraft(tx, input.conversationId, userId);
   if (await sameContent(tx, stored.content, input.content)) return stored;
   if (stored.revision !== input.expectedRevision) throw new AiMessageDraftError("conflict");
@@ -123,7 +131,7 @@ export const takeMessageDraft = async (
   tx: SQL,
   input: { authority: RequestAuthority; conversationId: string; revision: number },
 ): Promise<void> => {
-  const userId = await draftPerson(input.authority, input.conversationId, tx);
+  const userId = await lockDraftPerson(input.authority, input.conversationId, tx);
   const stored = await lockDraft(tx, input.conversationId, userId);
   if (stored.revision !== input.revision || stored.content.length === 0) throw new AiMessageDraftError("conflict");
   await storeDraft(tx, input.conversationId, userId, [], stored.revision);
@@ -144,7 +152,7 @@ export const returnIntoMessageDraft = async (
     problem: (content: readonly AiDraftContentPart[]) => string | null;
   },
 ): Promise<{ draft: AiConversationDraft; returned: AiDraftContentPart[]; missingFiles: string[] } | { problem: string }> => {
-  const userId = await draftPerson(input.authority, input.conversationId, tx);
+  const userId = await lockDraftPerson(input.authority, input.conversationId, tx);
   const stored = await lockDraft(tx, input.conversationId, userId);
   const returned: AiDraftContentPart[] = [];
   const missingFiles: string[] = [];

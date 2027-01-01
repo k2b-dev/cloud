@@ -12,7 +12,7 @@ import { AiDraftUploadIdSchema } from "./http";
 import { AiDraftFileTaken, addDraftFile, deleteDraftFile, listDraftFiles, readDraftFile } from "./message-draft-files";
 import { messageDraftMessages } from "./message-draft-messages";
 import { chatId, chatParams, messageDraftRefusal, refuse } from "./message-draft-routes";
-import { AiMessageDraftError, draftPerson } from "./message-drafts";
+import { AiMessageDraftError, draftPerson, lockDraftPerson } from "./message-drafts";
 
 const fileParams = chatParams.extend({ fileId: AiDraftUploadIdSchema });
 
@@ -63,8 +63,8 @@ export const aiMessageDraftFileRoutes = new Hono<AuthContext>()
     try {
       const stored = await sql.begin(async (tx) => {
         await lockChat(tx, conversationId);
-        // Once more under the lock: the right may have gone while the file was on its way.
-        return addDraftFile(tx, { conversationId, userId: await draftPerson(authority, conversationId, tx) }, upload);
+        // Once more under the lock: the right or the person may have gone while the file was on its way.
+        return addDraftFile(tx, { conversationId, userId: await lockDraftPerson(authority, conversationId, tx) }, upload);
       });
       return respond(c, ok({ file: stored }));
     } catch (error) {

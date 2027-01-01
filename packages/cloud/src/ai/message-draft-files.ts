@@ -49,7 +49,7 @@ const makeRoom = async (tx: SQL, owner: Owner, bytes: number): Promise<void> => 
         AND removed.freed_before < ${bytes} AND removed.freed_by_all >= ${bytes}`;
 };
 
-/** Stores an upload. The same ID again gives the first result, so a lost answer costs nothing. The caller locked the chat. */
+/** Stores an upload. The same ID again gives the first result, so a lost answer costs nothing. The caller locked the chat and the person. */
 export const addDraftFile = async (
   tx: SQL,
   owner: Owner,

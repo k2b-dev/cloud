@@ -25,7 +25,7 @@ import { canonicalizeAiConversationAttachments } from "./file-context";
 import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "./files-store";
 import { aiDraftContentProblem, aiInputToUserMessage, aiTurnInputToContent } from "./http";
 import { queueUploads, unqueueUploads } from "./message-draft-files";
-import { draftPerson, returnIntoMessageDraft, takeMessageDraft } from "./message-drafts";
+import { draftPerson, lockDraftPerson, returnIntoMessageDraft, takeMessageDraft } from "./message-drafts";
 import { type AiOriginViewer, projectAiMessageOrigins } from "./message-origin";
 import { assertNewMessageSend, recordMessageSend } from "./message-sends";
 import { AiMessageQueueConflict } from "./queue-conflict";
@@ -452,7 +452,7 @@ export const takeBackQueuedMessage = async (input: {
   sql.begin(async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
     // Before anything about the message: a chat that a person may not open answers like one that does not exist.
-    const author = await draftPerson(input.authority, input.conversationId, tx);
+    const author = await lockDraftPerson(input.authority, input.conversationId, tx);
     const [row] = await tx<{ content: StoredAiDraftContentPart[] }[]>`SELECT content FROM ai.queued_messages
       WHERE id = ${input.id}::uuid AND conversation_id = ${input.conversationId}::uuid AND automation_source IS NULL
         AND author_user_id = ${author}::uuid AND status IN ('pending','failed') FOR UPDATE`;
