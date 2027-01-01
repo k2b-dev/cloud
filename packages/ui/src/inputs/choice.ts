@@ -167,7 +167,14 @@ export function createChoiceLoader<T extends string, O extends ChoiceOption<T> =
   return { options, loading, error, load, retry: () => load(lastQuery, true), cancel };
 }
 
-const popoverIsOpen = (popover: HTMLElement | undefined): boolean => popover?.matches(POPOVER_OPEN) ?? false;
+const popoverIsOpen = (popover: HTMLElement | undefined): boolean => {
+  if (!popover) return false;
+  try {
+    return popover.matches(POPOVER_OPEN);
+  } catch {
+    return false;
+  }
+};
 
 export type ChoicePopoverPlacement = {
   /**

@@ -3,8 +3,8 @@
  * `:popover-open` since 17, and `:modal` since 15.6. Every call and selector for them goes through this file, because an
  * unknown selector throws and would end the script that asks (`old-browser-bundles` finds one that does not).
  *
- * In such a browser a popover keeps its place in the page, and its own style shows and hides it. Nothing closes it on a
- * press outside.
+ * In such a browser a popover keeps its place in the page, and a style of its own shows and hides it. Nothing closes it
+ * on a press outside.
  */
 const OPEN = "data-k2b-popover-open";
 /** Only a browser that says no gets the other selector. The server and a test page without `CSS` keep the real one. */
@@ -17,26 +17,27 @@ export const MODAL: string = /* @__PURE__ */ unknown(":modal") ? ":is(dialog[ope
 
 const toggleByHand = (element: HTMLElement, open: boolean): void => {
   if (!element.isConnected || element.hasAttribute(OPEN) === open) return;
-  const [oldState, newState] = open ? ["closed", "open"] : ["open", "closed"];
-  const event = (name: string, cancelable: boolean) => Object.assign(new Event(name, { cancelable }), { oldState, newState });
-  if (!element.dispatchEvent(event("beforetoggle", open))) return;
+  const states = open ? { oldState: "closed", newState: "open" } : { oldState: "open", newState: "closed" };
+  const say = (name: string, cancelable = false) => element.dispatchEvent(Object.assign(new Event(name, { cancelable }), states));
+  if (!say("beforetoggle", open)) return;
   element.toggleAttribute(OPEN, open);
-  if (open) element.style.removeProperty("display");
-  else element.style.setProperty("display", "none", "important");
+  const display = (value: string) => element.style.setProperty("display", value, "important");
+  display(open ? "" : "none");
+  // Some styles show a popover only through `:popover-open`, which this browser drops together with its rule.
+  if (open && getComputedStyle(element).display === "none") display("block");
   // As in the browser, a task later.
-  setTimeout(() => element.dispatchEvent(event("toggle", false)));
+  setTimeout(say, 0, "toggle");
 };
 
 /** Whether the browser shows this popover above the page itself. */
 export const hasPopovers = (element: HTMLElement): boolean => typeof element.showPopover === "function";
 
-export const showPopover = (element: HTMLElement): void => {
-  if (hasPopovers(element)) element.showPopover();
-  else toggleByHand(element, true);
+/** Only a browser that does not know the selector is helped out, so both always say the same about a popover. */
+const turn = (element: HTMLElement, open: boolean): void => {
+  if (POPOVER_OPEN !== ":popover-open") toggleByHand(element, open);
+  else if (hasPopovers(element)) element[open ? "showPopover" : "hidePopover"]();
 };
-
+export const showPopover = (element: HTMLElement): void => turn(element, true);
 export const hidePopover = (element: HTMLElement | undefined): void => {
-  if (!element) return;
-  if (hasPopovers(element)) element.hidePopover();
-  else toggleByHand(element, false);
+  if (element) turn(element, false);
 };

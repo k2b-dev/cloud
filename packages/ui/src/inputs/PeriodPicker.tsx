@@ -111,7 +111,14 @@ const placePeriodPopover = (trigger: HTMLElement, popover: HTMLElement): void =>
   popover.style.top = `${Math.max(margin, top)}px`;
 };
 
-const popoverIsOpen = (popover: HTMLElement | undefined): boolean => popover?.matches(POPOVER_OPEN) ?? false;
+const popoverIsOpen = (popover: HTMLElement | undefined): boolean => {
+  if (!popover) return false;
+  try {
+    return popover.matches(POPOVER_OPEN);
+  } catch {
+    return false;
+  }
+};
 
 /**
  * PeriodPicker — one control for the period an evaluation or dashboard shows: presets such as "This month" plus a

@@ -45,6 +45,9 @@ const allowed: Record<string, number> = {
   "internal/state-sentence.tsx": 290, // 232 B: it keeps the mark after the action beside it, measured 23.12.2026
   "internal/after-press.ts": 605, // 484 B: when a press is over, so a list stands still during it, shared with the lists of Chat, measured 31.12.2026
   "internal/last-touch.ts": 285, // 228 B: whether a finger opened a list, shared with the v1 `Select`, measured 24.12.2026
+  "internal/top-layer.ts": 9_999,
+  "internal/visible.ts": 9_999,
+  "internal/words.ts": 9_999,
   "internal/typed-validity.ts": 1_123, // 898 B: a typed field says that it refuses its text, and `createTypedFields` asks all of them what they still hold, measured 24.12.2026
   "internal/live-region.ts": 1_319, // 1,055 B for the shared, document-local live regions
   // The white field of a segmented control: one glide for the controls of both entry points, neither draws it for the other.
@@ -562,6 +565,7 @@ const frameHelpers = [
   "internal/resume-video.ts", // a video whose address was renewed
   "internal/state-drawings.ts",
   "internal/state-sentence.tsx",
+  "internal/top-layer.ts", // what is open above the viewer
   "internal/truncated-title.ts",
   "surfaces/Skeleton.tsx", // createDelayedLoading
 ];

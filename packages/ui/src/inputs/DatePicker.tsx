@@ -104,7 +104,14 @@ export type DateRangePickerProps = DatePickerBaseProps<DateRangeValue> &
     durationPresets?: readonly DurationPreset[];
   };
 
-const popoverIsOpen = (popover: HTMLElement | undefined): boolean => popover?.matches(POPOVER_OPEN) ?? false;
+const popoverIsOpen = (popover: HTMLElement | undefined): boolean => {
+  if (!popover) return false;
+  try {
+    return popover.matches(POPOVER_OPEN);
+  } catch {
+    return false;
+  }
+};
 
 /** `below` is a line under the trigger that the panel must not cover, such as a typed field's status line. */
 export const placeDatePopover = (trigger: HTMLElement, popover: HTMLElement, wide: boolean, below?: HTMLElement): void => {

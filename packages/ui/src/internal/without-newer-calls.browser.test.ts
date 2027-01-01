@@ -33,7 +33,7 @@ const asSafari154 = () => {
         return Reflect.apply(real, this, [selector]);
       });
     }
-  Object.defineProperty(Element.prototype, "asked", { value: Element.prototype.checkVisibility });
+  Object.defineProperty(Element.prototype, "asked", { value: Reflect.get(Element.prototype, "checkVisibility") });
   for (const name of ["showPopover", "hidePopover", "togglePopover", "attachInternals"])
     Reflect.deleteProperty(HTMLElement.prototype, name);
   Reflect.deleteProperty(Element.prototype, "checkVisibility");
@@ -55,13 +55,14 @@ const onPage = async (body: string, run: (page: Page) => Promise<void>) => {
 };
 
 test("a popover opens and closes with its events, and the open one is found", async () => {
-  await onPage(`<div id="menu">Menu</div>`, async (page) => {
+  // As the stylesheet has it where the browser dropped the rule for `:popover-open`.
+  await onPage(`<style>#menu { display: none }</style><div id="menu">Menu</div>`, async (page) => {
     const seen = await page.evaluate(async () => {
       const menu = document.querySelector<HTMLElement>("#menu")!;
       const events: string[] = [];
       for (const name of ["beforetoggle", "toggle"])
         menu.addEventListener(name, (event) => events.push(`${name} ${Reflect.get(event, "oldState")} ${Reflect.get(event, "newState")}`));
-      const state = () => [menu.matches(parts.POPOVER_OPEN), menu.style.display !== "none"];
+      const state = () => [menu.matches(parts.POPOVER_OPEN), getComputedStyle(menu).display !== "none"];
       const toggled = () => new Promise((done) => menu.addEventListener("toggle", done, { once: true }));
       const states = [];
       for (const call of [parts.showPopover, parts.hidePopover]) {
