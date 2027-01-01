@@ -5,7 +5,7 @@ section: Reference
 order: 1254
 description: Apply the ai and code migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-12
+updated: 2027-01-01
 ---
 
 # AI and Code migrations
