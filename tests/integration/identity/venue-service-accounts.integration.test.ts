@@ -93,6 +93,11 @@ suiteFor(
     const response = await api({ authorization: `Bearer ${token}` }, "GET", `/venues/${at.shortId}/dashboard`);
     return response.ok ? ((await response.json()) as { venue: { permission: string } }).venue.permission : response.status;
   };
+  const listedAccounts = async () => {
+    const listed = await api(manager.headers, "GET", accountsAt(harbour.shortId));
+    expect(listed.status).toBe(200);
+    return ((await listed.json()) as { items: { id: string; name: string; level: string | null; key: { id: string } | null }[] }).items;
+  };
   /** Every row that the takeover could write, with the transaction that wrote it. */
   const snapshot = async () => {
     const [row] = await sql<{ all: unknown }[]>`SELECT jsonb_build_object(
@@ -150,7 +155,8 @@ suiteFor(
     await Promise.all([takeOverVenueAccounts(venueCapabilities), takeOverVenueAccounts(venueCapabilities)]);
 
     const levels: Record<string, unknown> = {};
-    for (const [name, { tokens }] of Object.entries(made))
+    const { publicId, inCapitals, ...others } = made;
+    for (const [name, { tokens }] of Object.entries(others))
       for (const [index, token] of tokens.entries()) levels[index ? `${name}, ${index + 1}` : name] = await levelOf(token);
     expect(levels).toEqual({
       same: "read",
@@ -158,17 +164,13 @@ suiteFor(
       entryBelowScope: "read",
       manages: "admin",
       withoutEntry: 403,
-      publicId: "write",
       keyAndProgram: "read",
       twoKeys: "read",
       "twoKeys, 2": "write",
-      inCapitals: "read",
       otherPublicId: 401,
       deletedVenue: 401,
     });
-    const listed = await api(manager.headers, "GET", accountsAt(harbour.shortId));
-    expect(listed.status).toBe(200);
-    const { items } = (await listed.json()) as { items: { id: string; name: string; level: string | null; key: { id: string } | null }[] };
+    const items = (await listedAccounts()).filter(({ id }) => id !== publicId!.id && id !== inCapitals!.id);
     // A script finds the account of a key by the ID of the key.
     const accountOf = async (token: string) => {
       const [stored] = await sql<{ id: string }[]>`
@@ -191,8 +193,6 @@ suiteFor(
         { id: made.entryBelowScope!.id, name: "Website", level: "read" },
         { id: made.manages!.id, name: "Backup", level: "admin" },
         { id: made.withoutEntry!.id, name: "Old display", level: null },
-        { id: made.publicId!.id, name: "Import", level: "write" },
-        { id: made.inCapitals!.id, name: "Kiosk", level: "read" },
         // An OAuth client has no key whose name could stand here.
         { id: made.program!.id, name: "API key", level: "write" },
         { id: made.keyAndProgram!.id, name: "API key", level: "write" },
@@ -201,6 +201,18 @@ suiteFor(
         { id: counter, name: "Counter", level: "read" },
       ].sort(byName),
     );
+  });
+
+  test("an internal ID in capitals and a public ID belong to the same object", async () => {
+    const items = await listedAccounts();
+    for (const [name, key, level] of [
+      ["publicId", "Import", "write"],
+      ["inCapitals", "Kiosk", "read"],
+    ] as const) {
+      const { id, tokens } = made[name]!;
+      expect(await levelOf(tokens[0]!)).toBe(level);
+      expect(items.find((item) => item.id === id)).toMatchObject({ name: key, level });
+    }
   });
 
   test("at its own venue, a key never allows more than Venue allowed before", async () => {
@@ -223,7 +235,7 @@ suiteFor(
     expect(waiting.map(({ id }) => id).sort()).toEqual([made.deletedVenue!.id, made.otherPublicId!.id].sort());
   });
 
-  test("the deletion after the start ends only these, and the key with the ID of its venue in capitals works on", async () => {
+  test("the deletion after the start ends only these, and not the account with the ID of its venue in capitals", async () => {
     expect(await endMissingAccounts(accountsWithoutObject(), () => false)).toEqual([]);
     const accounts = await sql<
       { id: string }[]
