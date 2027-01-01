@@ -102,7 +102,7 @@ import { compactCapabilityReview } from "./review-content";
 import { AiRunTimeout } from "./run-timeout";
 import { isAiVisionModelConfigured, type resolveAiModel } from "./settings";
 import { mergeAiSkillCatalog, selectAiSkillCatalog } from "./skill-catalog";
-import { createCloudAiLoadSkillTool, createCloudAiSearchSkillsTool, loadSelectedAiSkills } from "./skill-tool";
+import { createCloudAiLoadSkillTool, createCloudAiSearchSkillsTool, loadSelectedAiSkills, selectedAiSkillNames } from "./skill-tool";
 import { aiSkills } from "./skills";
 import {
   AI_TOOL_CHECK_STALE_MS,
@@ -124,6 +124,7 @@ import { AiTranscriptionError } from "./transcription";
 import { AI_ACTION_BUDGET_MS } from "./turn-action-budget";
 import { aggregateAiTurn } from "./turn-aggregate";
 import {
+  AiSelectedSkillGone,
   AiTurnFailure,
   type AiTurnFailureInfo,
   type AiTurnFailureReason,
@@ -1696,13 +1697,31 @@ export class AiTurnExecutor {
         })
       : prepared.tools;
 
-    const loadedSkills = await loadSelectedAiSkills(
-      config.selectedSkillIds ?? [],
-      turnId,
-      skillSubject,
-      activeTools.some((tool) => tool.def.name === "load_skill"),
-      toolAuthority,
-    );
+    let loadedSkills: Awaited<ReturnType<typeof loadSelectedAiSkills>>;
+    try {
+      loadedSkills = await loadSelectedAiSkills(
+        config.selectedSkillIds ?? [],
+        turnId,
+        skillSubject,
+        // Not whether load_skill is offered: without any Skill left it is not, and the selected one is gone.
+        toolsSupported && (!allowed || allowed.has("load_skill")),
+        toolAuthority,
+        selectedAiSkillNames(config.input),
+      );
+    } catch (error) {
+      if (!(error instanceof AiSelectedSkillGone)) throw error;
+      signal.removeEventListener("abort", onSignal);
+      await this.finalize(
+        conversationId,
+        turnId,
+        pipeline,
+        "failed",
+        aiTurnFailureFromThrown(error, "Selected Skill unavailable"),
+        "chat",
+        promptLocale,
+      );
+      return;
+    }
     const chat = await aiConversations.getConversation({ conversationId });
     const workingPlan = chat?.todoPlan;
     const skillCatalogOffered = activeTools.some((tool) => ["load_skill", "load_local_skill"].includes(tool.def.name));

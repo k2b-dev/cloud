@@ -199,3 +199,41 @@ export const completedEmojiShortcode = (text: string, caret: number): { start: n
   if (!match) return null;
   return { start: caret - match[1]!.length - 2, end: caret, shortcode: match[1]! };
 };
+
+/** Emoji per row of the picker. Keyboard navigation moves by rows of this length. */
+export const EMOJI_COLUMNS = 8;
+
+/** Where `index` moves for an arrow key in rows of `EMOJI_COLUMNS`, where every section starts a new row. */
+export const nextEmojiIndex = (
+  sizes: readonly number[],
+  index: number,
+  key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown",
+): number => {
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  if (total === 0) return -1;
+  if (index < 0) return 0;
+  if (key === "ArrowLeft") return Math.max(0, index - 1);
+  if (key === "ArrowRight") return Math.min(total - 1, index + 1);
+  const starts: number[] = [];
+  sizes.reduce((start, size) => (starts.push(start), start + size), 0);
+  const section = starts.findLastIndex((start, position) => start <= index && sizes[position]! > 0);
+  const offset = index - starts[section]!;
+  const column = offset % EMOJI_COLUMNS;
+  const size = sizes[section]!;
+  if (key === "ArrowUp") {
+    if (offset >= EMOJI_COLUMNS) return index - EMOJI_COLUMNS;
+    for (let previous = section - 1; previous >= 0; previous--) {
+      if (!sizes[previous]) continue;
+      const lastRow = Math.floor((sizes[previous]! - 1) / EMOJI_COLUMNS) * EMOJI_COLUMNS;
+      return starts[previous]! + Math.min(lastRow + column, sizes[previous]! - 1);
+    }
+    return index;
+  }
+  if (offset + EMOJI_COLUMNS < size) return index + EMOJI_COLUMNS;
+  // A shorter last row: the last emoji of the section is below.
+  if (Math.floor(offset / EMOJI_COLUMNS) < Math.floor((size - 1) / EMOJI_COLUMNS)) return starts[section]! + size - 1;
+  for (let next = section + 1; next < sizes.length; next++) {
+    if (sizes[next]) return starts[next]! + Math.min(column, sizes[next]! - 1);
+  }
+  return index;
+};

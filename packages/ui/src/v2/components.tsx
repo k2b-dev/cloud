@@ -1,7 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import {
   batch,
-  type ChildrenReturn,
   createComputed,
   createEffect,
   createMemo,
@@ -33,6 +32,7 @@ import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { type FoldParts, measureSteps, measureTabs, settleTabs } from "./fold-measure";
 import { HeadScrollsContext } from "./head-scrolls";
+import { holdsContent } from "./holds-content";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
 import { linkAlone } from "./link-alone";
@@ -1080,13 +1080,6 @@ export type StatusRowProps = {
    */
   selection?: StatusSelection;
 };
-
-/**
- * Whether resolved children hold anything to draw: `cond && <Chip/>` passes `false` while the condition is off, and a
- * place holding only `false`, `null` or `undefined` must draw no group, so nothing moves when it comes or goes.
- */
-const holdsContent = (resolved: ChildrenReturn) =>
-  resolved.toArray().some((child) => child != null && typeof child !== "boolean" && child !== "");
 
 /** The sign of a status row's state; the same as a tile's figure brings. */
 const statusSign: Record<Status, string> = { ok: "circle-check", warn: "alert-circle", bad: "alert-triangle" };
