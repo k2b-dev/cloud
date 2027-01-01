@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testin
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { iconFontFile, iconSheet } from "../../../../../../../../packages/ui/test/icon-font";
 import { fixtureList, fixtureMinutes } from "./runs-fixture-data";
 
 // An operator narrows the runs list, the address keeps the state, and a reload shows the same runs. The test answers the
@@ -47,15 +48,9 @@ const buildHarness = async (): Promise<string> => {
 let browser: Browser;
 let css: string;
 let harness: string;
-let icons: { css: string; font: string };
 let fonts: string;
 beforeAll(async () => {
   harness = await buildHarness();
-  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
-  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
-  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
-  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
-  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // the page's fonts as Cloud serves them (Onest), the Latin faces inlined so the page needs no more files
   const plexUrl = import.meta.resolve("@k2b/ui/fonts/onest.css");
   fonts = (await Bun.file(fileURLToPath(plexUrl)).text()).replace(/@font-face\{[^}]*\}/g, (face) =>
@@ -125,9 +120,9 @@ const open = async (view: View, address: string, options: { locale?: string; sta
     if (url.pathname === "/admin/observability/runs")
       return route.fulfill({ contentType: "text/html; charset=utf-8", body: document(options.locale ?? "en", options.state ?? "normal") });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
     if (url.pathname === "/fonts.css") return route.fulfill({ contentType: "text/css", body: fonts });
-    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname.startsWith("/icon-font/")) return route.fulfill({ path: iconFontFile(url.pathname) });
     if (/^\/api\/gateway\/runs(\/minutes)?\/?$/.test(url.pathname)) {
       calls.push(url.search);
       times.push(performance.now());

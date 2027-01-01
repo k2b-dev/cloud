@@ -7,14 +7,13 @@ import {
   type AiModelRequest,
   type AiModelUnavailableReason,
   type AiPeopleModels,
-  aiModelClassFallbackChain,
 } from "../shared/ai-models";
 import { AiModelCard, AiModelCardError, type AiModelCardStop, aiModelClassLabel, aiModelClassSubtitle } from "./model-card";
+import { type AiModelChooserState, resolveAiModelChoice } from "./model-choice";
 import { aiModelChooserMessages } from "./model-chooser-messages";
 import { AiModelIcon } from "./model-icon";
 
 type Option = AiPeopleModels["options"][number];
-export type AiModelChooserState = { status: "ready"; models: AiPeopleModels } | { status: "loading" } | { status: "error" };
 
 /** "Budget aufgebraucht · wieder Mo., 00:00": the reason that replaces a subtitle. */
 export const aiModelUnavailableText = (locale: string, reason: AiModelUnavailableReason): string => {
@@ -29,44 +28,6 @@ export const aiModelUnavailableText = (locale: string, reason: AiModelUnavailabl
 };
 
 const optionName = (option: Option) => (option.variantLabel ? `${option.label} · ${option.variantLabel}` : option.label);
-
-/**
- * What a request shows: the class that answers, the option behind it, the class it fell back from, and why it cannot
- * answer. A model the person may no longer use is not among the options; only its class carries the reason.
- */
-export const resolveAiModelChoice = (
-  models: AiPeopleModels,
-  request: AiModelRequest | null,
-): {
-  option: Option | undefined;
-  class: AiModelClass | null;
-  requested: AiModelClass | null;
-  fellBack: boolean;
-  unavailable?: AiModelUnavailableReason;
-} => {
-  const chosen = request ?? models.effectiveDefault;
-  if ("id" in chosen) {
-    const option = models.options.find((entry) => entry.id === chosen.id);
-    const modelClass = AI_MODEL_CLASSES.find(
-      (entry) => option?.classes.includes(entry) && models.classes.some((stop) => stop.class === entry),
-    );
-    return { option, class: modelClass ?? null, requested: modelClass ?? null, fellBack: false, unavailable: option?.unavailable };
-  }
-  for (const modelClass of [chosen.class, ...aiModelClassFallbackChain(chosen.class)]) {
-    const stop = models.classes.find((entry) => entry.class === modelClass);
-    if (stop) {
-      const option = models.options.find((entry) => entry.id === stop.variantId);
-      return {
-        option,
-        class: modelClass,
-        requested: chosen.class,
-        fellBack: modelClass !== chosen.class,
-        unavailable: stop.unavailable ?? option?.unavailable,
-      };
-    }
-  }
-  return { option: undefined, class: null, requested: chosen.class, fellBack: false };
-};
 
 /** A person's pick of one model: its class whenever it holds one, so the choice follows the administration. */
 export const aiModelRequestFor = (models: AiPeopleModels, optionId: string): AiModelRequest => {
@@ -547,14 +508,6 @@ export function AiModelNote(props: {
     </Show>
   );
 }
-
-/** Whether the chosen model holds a draft back: no model at all, a used-up budget, or a model no longer allowed. */
-export const aiModelBlocksSending = (state: AiModelChooserState, value: AiModelRequest | null): boolean => {
-  if (state.status !== "ready") return false;
-  if (state.models.options.length === 0) return true;
-  const reason = resolveAiModelChoice(state.models, value).unavailable;
-  return reason?.code === "budget_exhausted" || reason?.code === "access_revoked";
-};
 
 const NONE = "__none";
 

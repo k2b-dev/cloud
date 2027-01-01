@@ -19,6 +19,24 @@ const watch = (...args: Parameters<typeof watchCommand>) => {
   return describeOpen;
 };
 
+/**
+ * Waits until the report shows `state`: a program that was just started can still be loading, and the report says so.
+ * When it never shows it, the test ends at its limit and prints the last report.
+ */
+const reportWith = async (describeOpen: () => string | null, state: string) => {
+  let report = "";
+  let over = false;
+  onTestFinished(() => {
+    over = true;
+    if (!report.includes(state)) console.error(`The report never showed "${state}". The last one:\n${report}`);
+  });
+  while (!over && !report.includes(state)) {
+    report = describeOpen() ?? "Nothing is open.";
+    await Bun.sleep(5);
+  }
+  return report;
+};
+
 /** Waits for an output that never comes to its end. Take it after the watch has begun, as `cld` does. */
 const unreadEnd = () => new ReadableStream<Uint8Array<ArrayBuffer>>();
 /** Reads both outputs to their end, as `cld` does. */
@@ -43,12 +61,10 @@ describe.skipIf(!existsSync("/proc/1/stat"))("the report about an open local com
     const describeOpen = watch(child);
     child.stderr.getReader();
     await child.stdout.getReader().read();
-    while (!describeOpen()?.includes("sleep")) await Bun.sleep(5);
 
-    const report = describeOpen();
+    const report = await reportWith(describeOpen, "sleep: is waiting (S");
     expect(report).toContain("Still open: the process, its output, its errors.");
     expect(report).toContain("The command had NOT ended");
-    expect(report).toContain("sleep: is waiting (S");
     expect(report).not.toContain("30.5");
   });
 
@@ -91,7 +107,7 @@ describe.skipIf(!existsSync("/proc/1/stat"))("the report about an open local com
     const errors = child.stderr.getReader();
     await Promise.all([child.exited, errors.read(), errors.closed]);
 
-    const report = describeOpen();
+    const report = await reportWith(describeOpen, "sleep: is waiting (S");
     expect(report).toContain("Still open: its output.");
     expect(report).toContain("The command had ended.\nAnother program still holds its output:\n  sleep: is waiting (S");
   });

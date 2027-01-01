@@ -8,6 +8,11 @@ test("the sign list is the one of the Tabler font Cloud ships (run the script wi
   expect(await Bun.file(new URL("./tabler-names.ts", import.meta.url)).text()).toBe(tablerNamesSource(shipped));
 });
 
+test("a sign that a browser draws beside its box is not offered, but a note keeps one it may already have", () => {
+  for (const name of ["file-text-plus", "photo-flame"]) expect(isTablerName(name), name).toBe(false);
+  for (const name of ["quotes", "stroke-dynamic"]) expect(isTablerName(name), name).toBe(true);
+});
+
 test("a symbol is one emoji or a shipped Tabler sign", () => {
   expect(parseNoteIcon("emoji:📦")).toEqual({ kind: "emoji", emoji: "📦" });
   expect(parseNoteIcon("ti:truck-loading")).toEqual({ kind: "sign", name: "truck-loading" });

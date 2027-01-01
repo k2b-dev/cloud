@@ -133,7 +133,7 @@ function FlatSecretRow(props: {
       .filter(Boolean)
       .join(" · ");
   return (
-    <li class="cp-grant">
+    <li class="cp-grant" data-virtual-key={props.secret.name}>
       <span class="cp-w cp-mono">{props.secret.name}</span>
       <span class="cp-o">{meta()}</span>
       <span class="cp-s">

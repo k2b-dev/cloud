@@ -39,7 +39,3 @@ export const readUpload = async (request: Request): Promise<CheckedFile> => {
       .join("") || "file";
   return { key: key.data, name, bytes: data, type, declaredType: file.type.slice(0, 128) };
 };
-export const fileDisposition = (file: { name: string; type: string }): string => {
-  const encoded = encodeURIComponent(file.name).replace(/['()*]/g, (value) => `%${value.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `${file.type.startsWith("image/") ? "inline" : "attachment"}; filename="file"; filename*=UTF-8''${encoded}`;
-};

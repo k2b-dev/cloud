@@ -43,6 +43,19 @@ export const slowRunnerError = (warmSceneMs: number[]): string | undefined => {
   return `${browserName} needed at least ${Math.round(fastest)} ms for each warm-up scene after the first, half of a test's ${defaultTestMs / 1000} s or more; a normal runner needs about 1 s. This runner is too slow for browser tests, so no suite runs.`;
 };
 
+/**
+ * The order of the warm-up: every scene, then the verdict on their times, then the map only on a runner that is quick enough.
+ * The map comes last because a very slow runner does not reach its end within the warm-up's time limit, and that limit would
+ * then speak for the machine (#6799). A scene returns its own time, so a scene that never ends gives no verdict at all.
+ */
+export const warmUp = async (scenes: (() => Promise<number>)[], map: () => Promise<void>): Promise<string | undefined> => {
+  const sceneMs: number[] = [];
+  for (const scene of scenes) sceneMs.push(await scene());
+  const slow = slowRunnerError(sceneMs.slice(1));
+  if (!slow) await map();
+  return slow;
+};
+
 // Bun's default hook timeout is 5 s, and most afterAll hooks keep it. Graceful close and kill each get 2 s of one
 // deadline, which leaves 1 s for the rest of the hook; a launch still pending after 4 s reports before the hook fails (#1473).
 const gracefulCloseMs = 2000;

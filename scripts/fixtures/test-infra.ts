@@ -40,7 +40,7 @@
  *   CLOUD_TEST_S3_ACCESS_KEY_ID / CLOUD_TEST_S3_SECRET_ACCESS_KEY / CLOUD_TEST_S3_REGION
  *   CLOUD_TEST_RSQL_URL       http://host:8081
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, test } from "bun:test";
+import { describe, test } from "bun:test";
 import { S3Client, SQL } from "bun";
 import {
   applyTestRuntimeEnv,
@@ -52,7 +52,7 @@ import {
 } from "./test-infra-env";
 import { connectTestNats } from "./test-nats";
 import { isolateValkey } from "./test-valkey";
-import { cancellingTestWork, finishTestWork, observeTestWork } from "./test-work";
+import { cancellingTestWork, finishTestWork, hooks, observeTestWork } from "./test-work";
 
 export type { InfraKind } from "./test-infra-env";
 export { connectTestNats } from "./test-nats";
@@ -61,6 +61,8 @@ export const initializeTestPlatform = async (appId?: string): Promise<void> => {
   const platform = await import("./platform");
   await platform.initializeTestPlatform(appId);
 };
+
+const { afterAll, afterEach, beforeAll, beforeEach } = hooks;
 
 const testOnlyDefaults: Record<string, string> = {
   APP_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -480,7 +482,7 @@ export const createDisposableDatabase = async (
   const name = `${prefix}_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}_test`;
   const identifier = quoteTestDatabase(name);
   const source = template ? ` TEMPLATE ${quoteTestDatabase(template)}` : "";
-  const sql = new SQL(admin.toString());
+  const sql = new SQL(admin.toString(), { max: 1 });
   try {
     await sql.unsafe(`CREATE DATABASE ${identifier}${source}`);
   } finally {
@@ -492,7 +494,9 @@ export const createDisposableDatabase = async (
     url: url.toString(),
     name,
     drop: async () => {
-      const drop = new SQL(admin.toString());
+      // DROP DATABASE waits until every connection of the server has answered it. A pool opens all its connections with
+      // its first statement, and one of them that was still signing in held this statement up for good (#6799).
+      const drop = new SQL(admin.toString(), { max: 1 });
       try {
         await drop.unsafe(`DROP DATABASE IF EXISTS ${identifier} WITH (FORCE)`);
       } finally {

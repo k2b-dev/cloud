@@ -142,7 +142,7 @@ describe("Assistant frontend contracts", () => {
 
   test("frames structured memories as personalization", async () => {
     const [page, tabs, activity, client] = await Promise.all([
-      read("./v2/AssistantPrefsV2.tsx"),
+      read("./v2/AssistantPrefsV2.port.tsx"),
       read("./v2/assistant-prefs-tabs.port.tsx"),
       read("./v2/AssistantLearningActivityV2.tsx"),
       read("../api/client.ts"),
@@ -175,7 +175,7 @@ describe("Assistant frontend contracts", () => {
 
   test("keeps a Skill's editor as a view of the settings' Skills tab", async () => {
     const [preferences, tabs, editor, files, client] = await Promise.all([
-      read("./v2/AssistantPrefsV2.tsx"),
+      read("./v2/AssistantPrefsV2.port.tsx"),
       read("./v2/assistant-prefs-tabs.port.tsx"),
       read("./v2/assistant-skill-editor.port.tsx"),
       read("./assistant-skill-files.ts"),

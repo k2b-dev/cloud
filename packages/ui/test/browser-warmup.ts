@@ -13,7 +13,7 @@ import { transformAsync } from "@babel/core";
 import typescript from "@babel/preset-typescript";
 import solid from "babel-preset-solid";
 import tailwind from "bun-plugin-tailwind";
-import { browserName, launchBrowser, settled, slowRunnerError } from "./browser";
+import { browserName, launchBrowser, settled, warmUp } from "./browser";
 import { startMapDialogFixture } from "./map-dialog-fixture";
 
 if (Bun.argv.includes("--help")) {
@@ -53,11 +53,11 @@ if (!styles.success) throw new AggregateError(styles.logs, "Browser warm-up styl
 const bundle = await script.outputs[0]!.text();
 const css = await styles.outputs[0]!.text();
 
-const sceneMs: number[] = [];
 const browser = await launchBrowser();
+let slow: string | undefined;
 try {
-  for (const width of [390, 1440])
-    for (const dark of [false, true]) {
+  const scenes = [390, 1440].flatMap((width) =>
+    [false, true].map((dark) => async () => {
       const sceneBegan = performance.now();
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       const errors: string[] = [];
@@ -81,42 +81,43 @@ try {
       await page.close();
       if (errors.length) throw new Error(`Browser warm-up page errors: ${errors.join("; ")}`);
       const ms = Math.round(performance.now() - sceneBegan);
-      sceneMs.push(ms);
       console.log(`browser warm-up ${browserName} ${width} ${dark ? "dark" : "light"}: ${ms} ms`);
-    }
-
-  // The dialog scenes above do not draw WebGL. Pay the map's first render here too, before a suite's five-second tests.
-  const mapBegan = performance.now();
-  const mapFixture = await startMapDialogFixture();
-  try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+      return ms;
+    }),
+  );
+  slow = await warmUp(scenes, async () => {
+    // The dialog scenes above do not draw WebGL. Pay the map's first render here too, before a suite's five-second tests.
+    const mapBegan = performance.now();
+    const mapFixture = await startMapDialogFixture();
     try {
-      await page.goto(mapFixture.url);
-      await page.evaluate(() => {
-        if (!("mountScene" in window) || typeof window.mountScene !== "function") throw new Error("Warm-up map fixture missing");
-        window.mountScene("route");
-      });
-      await page.locator('.k2b-map-view[data-state="ready"]').first().waitFor();
-      await settled(page);
-      await page.locator(".k2b-map-tile__open").click();
-      await page.locator('dialog[open] .k2b-map-view[data-state="ready"]').waitFor();
-      await page.locator('dialog[open] [data-place-id="b"]').click();
-      await page.locator('dialog[open] [data-place-id="b"][aria-selected="true"]').waitFor();
-      if (errors.length) throw new Error(`Browser warm-up map errors: ${errors.join("; ")}`);
+      const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      try {
+        await page.goto(mapFixture.url);
+        await page.evaluate(() => {
+          if (!("mountScene" in window) || typeof window.mountScene !== "function") throw new Error("Warm-up map fixture missing");
+          window.mountScene("route");
+        });
+        await page.locator('.k2b-map-view[data-state="ready"]').first().waitFor();
+        await settled(page);
+        await page.locator(".k2b-map-tile__open").click();
+        await page.locator('dialog[open] .k2b-map-view[data-state="ready"]').waitFor();
+        await page.locator('dialog[open] [data-place-id="b"]').click();
+        await page.locator('dialog[open] [data-place-id="b"][aria-selected="true"]').waitFor();
+        if (errors.length) throw new Error(`Browser warm-up map errors: ${errors.join("; ")}`);
+      } finally {
+        await page.close();
+      }
     } finally {
-      await page.close();
+      mapFixture.stop();
     }
-  } finally {
-    mapFixture.stop();
-  }
-  console.log(`browser warm-up ${browserName} map: ${Math.round(performance.now() - mapBegan)} ms`);
+    console.log(`browser warm-up ${browserName} map: ${Math.round(performance.now() - mapBegan)} ms`);
+  });
 } finally {
   await browser.close();
 }
 console.log(`browser warm-up ${browserName}: ${((performance.now() - began) / 1000).toFixed(1)} s`);
-const slow = slowRunnerError(sceneMs.slice(1));
 if (slow) {
   console.log(`::error title=Browser runner too slow::${slow}`);
   process.exit(1);

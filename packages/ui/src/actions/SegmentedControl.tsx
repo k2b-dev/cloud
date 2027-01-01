@@ -1,5 +1,6 @@
 import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Tooltip } from "../feedback/Tooltip";
+import { segmentedGlide } from "../internal/segmented-glide";
 import { useUiMessages } from "../intl/messages";
 
 export type SegmentOption<T extends string = string> = {
@@ -90,6 +91,7 @@ export function SegmentedControl<T extends string = string>(props: SegmentedCont
 
   return (
     <div
+      ref={segmentedGlide}
       class={`k2b-segmented-control ${props.class ?? ""}`}
       data-size={props.size ?? "md"}
       data-stretch={props.stretch ? "" : undefined}

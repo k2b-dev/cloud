@@ -45,6 +45,11 @@ const dress = (target: Tree, nodes: readonly SelectorNode[]): Tree[] => {
     if (node.type === "tag") target.tag = node.value;
     if (node.type === "class") target.classes.push(node.value);
     if (node.type === "attribute") target.attributes.push([node.attribute, node.value ?? ""]);
+    // only a box can be checked, and its attribute checks it, also in a copy
+    if (node.type === "pseudo" && node.value === ":checked") {
+      target.tag = "input";
+      target.attributes.push(["type", "checkbox"], ["checked", ""]);
+    }
     // what is not the last or not the only child has something after it
     if (node.type === "pseudo" && /^:not\(:(?:last|only)-child\)$/.test(String(node).trim())) after.push(element());
     if (node.type !== "pseudo" || !node.nodes.length || node.value === ":not") continue;
