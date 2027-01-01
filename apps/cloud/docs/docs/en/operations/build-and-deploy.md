@@ -810,6 +810,13 @@ strings out of proxy logs and error reports. See the
 
 ## Roll out a release
 
+Update Core first, then the applications. An application uses `@k2b/cloud` and
+`@k2b/ui` of the release that Core runs, or of an earlier one, never of a later
+one. With a later one, tables and dialogs can lose their shape, and buttons
+cannot be pressed. The file `release.json` of each
+[Cloud release](https://github.com/k2b-dev/cloud/releases) names the package
+versions of that release under `npm`.
+
 Before starting the production runner service, install the matching release's
 AppArmor policy on every runner host and place its seccomp file at the path
 configured in Compose. Coordinate Core and runner upgrades; see

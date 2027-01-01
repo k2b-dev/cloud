@@ -278,16 +278,18 @@ Visitor pages built with `MinimalLayout ui="v2"` link Core's `/public/v2.css`
 instead of `global.css`. Core up to `cloud-v0.86.0` serves no `v2.css`; the
 next release serves it and declares the route beside `/public/global.css`,
 with the same caching. Deploy Core first in
-a rolling upgrade. An application on this `@k2b/cloud` that finds an older
-Core in the registry, which does not declare `/public/v2.css`, keeps linking
+a rolling upgrade, as for every release
+([Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release)).
+An application on this `@k2b/cloud` that finds an older Core in the registry, which does not declare `/public/v2.css`, keeps linking
 that Core's `global.css`. That sheet has neither the v2 frame of a visitor page
 nor its v2 footer, so such a page shows the v1 footer and brings its frame
 inline; it stays usable until Core is upgraded. The centered card of a page
 with `measure` is a rule of the same sheet: until Core serves it, such a page
 spans the window. Nothing else changes: no environment variable, no external
 service.
-This fallback is removed once the oldest supported Core is the release that
-serves `v2.css`.
+This fallback covers only that frame and footer; it does not make a later
+application release safe to run beside an earlier Core. It is removed once the
+oldest supported Core is the release that serves `v2.css`.
 
 ## App-paid capabilities
 
@@ -297,7 +299,8 @@ add `app` handlers. These calls require the enrolled Ed25519 app key and
 Before declaring `geo:query`, upgrade any registry readers older than the
 resource-reader release described below: those versions reject unknown
 platform permissions. Built-in and third-party applications follow this same
-upgrade order.
+upgrade order, as in
+[Roll out a release](/en/docs/operations/build-and-deploy#roll-out-a-release).
 
 The opted-in Core geo Queries have new schema hashes. Update older catalog
 consumers to this release so they retain these Queries; recreate any prepared
