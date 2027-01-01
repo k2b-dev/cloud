@@ -1,5 +1,7 @@
 import { deleteCookie, writeJsonCookie } from "@k2b/stdlib/browser";
 import { createMemo, createSignal } from "solid-js";
+import { widthOf } from "./cell-action-width";
+import type { ActionsColumn } from "./cell-actions";
 import type { Column } from "./content";
 import type { SizedColumn } from "./table-distribution";
 import { draggable } from "./types";
@@ -13,7 +15,10 @@ export type TableLayoutValue = {
 };
 
 export type LayoutColumn<T> = Column<T> & { id: string };
-export type TableLayout<T> = ReturnType<typeof createTableLayout<T>>;
+/** A column of a personal layout, with text or with actions. */
+export type AnyLayoutColumn<T> = LayoutColumn<T> | (ActionsColumn<T> & { id: string });
+/** `columns()` returns what the application declared: columns with text, or `AnyLayoutColumn` where one holds actions. */
+export type TableLayout<T, C extends AnyLayoutColumn<T> = LayoutColumn<T>> = ReturnType<typeof layoutOf<T, C>>;
 
 // Match width-cookie.ts, with one encoded value budget across all tables.
 const name = "k2_table_layouts";
@@ -105,14 +110,15 @@ export function widthRange(column: { from?: number; below?: number; drop?: boole
   return below > from ? { from, below } : { from: 0, below: 1 };
 }
 
-function normalize<T>(columns: readonly LayoutColumn<T>[], input: TableLayoutValue): TableLayoutValue {
+function normalize<T>(columns: readonly AnyLayoutColumn<T>[], input: TableLayoutValue): TableLayoutValue {
   const widths: [string, number][] = [];
   const hidden: string[] = [];
   const shown: string[] = [];
   const hide = new Set(input.hidden);
   const show = new Set(input.shown);
   for (const column of columns) {
-    const { id, width, hideable } = column;
+    const { id, hideable } = column;
+    const width = widthOf(column);
     const px = input.widths?.[id];
     if (draggable(width) && typeof px === "number" && pixelWidth(Math.round(px))) {
       widths.push([id, Math.max(Math.ceil(width.min), Math.round(px))]);
@@ -156,13 +162,12 @@ export function resizeLayout(
   if (changed) return widths.size ? { widths: Object.fromEntries(widths), ...rest } : rest;
 }
 
-type Options<T> = { columns: readonly LayoutColumn<T>[] } & (
+type Options<C> = { columns: readonly C[] } & (
   | { key?: string; initial?: TableLayoutValue; value?: never; onChange?: never }
   | { key?: never; initial?: never; value: () => TableLayoutValue; onChange: (next: TableLayoutValue) => void }
 );
 
-/** Define columns once. Without a key or a controlled value, preferences last for this instance. */
-export function createTableLayout<T>(options: Options<T>) {
+function layoutOf<T, C extends AnyLayoutColumn<T>>(options: Options<C>) {
   const columns = createMemo(() => {
     const declared = options.columns;
     const ids = new Set<string>();
@@ -207,7 +212,7 @@ export function createTableLayout<T>(options: Options<T>) {
     if (reach < Infinity) delete last?.below;
     return steps;
   });
-  const visible = (column: LayoutColumn<T>, width = space()) => {
+  const visible = (column: AnyLayoutColumn<T>, width = space()) => {
     const range = thresholds().get(column.id);
     if (!range) return false;
     return width === undefined || (width >= range.from && (range.below === undefined || width < range.below));
@@ -224,7 +229,12 @@ export function createTableLayout<T>(options: Options<T>) {
     change({ ...current, hidden, shown });
   };
   const resize = (changes: ReadonlyMap<string, number | null>, source?: "grip") => {
-    const next = resizeLayout(columns(), value(), changes, source);
+    const next = resizeLayout(
+      columns().map((column) => ({ id: column.id, width: widthOf(column) })),
+      value(),
+      changes,
+      source,
+    );
     if (next) change(next);
   };
   const retry = () => {
@@ -235,4 +245,11 @@ export function createTableLayout<T>(options: Options<T>) {
   /** The width below which a column shows; `undefined` for one without such a limit. */
   const below = (id: string) => thresholds().get(id)?.below;
   return { key: options.key, columns, value, visible, from, below, show, resize, reset: () => change({}), retry, unsaved, measure, space };
+}
+
+/** Define columns once. Without a key or a controlled value, preferences last for this instance. */
+export function createTableLayout<T>(options: Options<LayoutColumn<T>>): TableLayout<T>;
+export function createTableLayout<T>(options: Options<AnyLayoutColumn<T>>): TableLayout<T, AnyLayoutColumn<T>>;
+export function createTableLayout<T>(options: Options<AnyLayoutColumn<T>>): TableLayout<T, AnyLayoutColumn<T>> {
+  return layoutOf<T, AnyLayoutColumn<T>>(options);
 }

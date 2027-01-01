@@ -6,6 +6,8 @@ import {
   recurrenceMessages,
   repeatSentence,
   sameRecurrence,
+  sameSeries,
+  seenSeries,
   summarizeRecurrence,
 } from "./recurrence";
 
@@ -157,5 +159,41 @@ describe("whether an event still repeats as somebody read it", () => {
       false,
     );
     expect(sameRecurrence({ rrule: "FREQ=WEEKLY;BYDAY=MO" }, rule("FREQ=WEEKLY"), berlin)).toBe(true);
+  });
+});
+
+describe("the series that a time names an event of", () => {
+  const berlin = { timeZone: "Europe/Berlin" };
+  const [start, second, third] = ["2027-03-01T08:00:00.000Z", "2027-03-02T08:00:00.000Z", "2027-03-03T08:00:00.000Z"];
+  const daily = (dtstart: string | undefined, exdate?: string[], rrule = "FREQ=DAILY;COUNT=8") => ({ rrule, dtstart, exdate });
+
+  test("a series that only moved is another one, although it repeats the same way", () => {
+    for (const moved of [second, "2027-03-01T09:00:00.000Z", "2027-02-26T08:00:00.000Z"]) {
+      expect(sameRecurrence(daily(start), daily(moved), berlin)).toBe(true);
+      expect(sameSeries(daily(start, []), daily(moved, []), berlin)).toBe(false);
+    }
+    // Weekly on the day it starts: the rule reads the same after a week.
+    expect(sameSeries(daily(start, [], "FREQ=WEEKLY"), daily("2027-03-08T08:00:00.000Z", [], "FREQ=WEEKLY"), berlin)).toBe(false);
+  });
+
+  test("another rule is another series, another way to write it is not", () => {
+    for (const rrule of ["FREQ=DAILY;COUNT=5", "FREQ=DAILY;INTERVAL=2;COUNT=8", "FREQ=WEEKLY;COUNT=8"])
+      expect(sameSeries(daily(start, []), daily(start, [], rrule), berlin)).toBe(false);
+    expect(sameSeries(daily(start, []), null, berlin)).toBe(false);
+    expect(sameSeries(daily("2027-03-01T09:00:00+01:00", [], "COUNT=8;INTERVAL=1;FREQ=DAILY"), daily(start, []), berlin)).toBe(true);
+  });
+
+  test("dates that were deleted since do not count, and a start that nobody named is no other one", () => {
+    expect(sameSeries(daily(start, [third]), daily(start, [start, second, third]), berlin)).toBe(true);
+    expect(sameSeries(daily(undefined), daily(start, [second]), berlin)).toBe(true);
+  });
+
+  test("the first event was deleted and the next one went to its place: the start is the same, and the events are not", () => {
+    const seen = daily(start, [start]);
+    expect(sameSeries(seen, daily(start, ["2027-02-28T08:00:00.000Z"]), berlin)).toBe(false);
+    // What a request sends is enough to see that.
+    expect(seenSeries(daily(start, [start, third]))).toEqual({ rrule: seen.rrule, dtstart: start, exdate: [start] });
+    expect(sameSeries(seenSeries(seen)!, daily(start, ["2027-02-28T08:00:00.000Z"]), berlin)).toBe(false);
+    expect(seenSeries(null)).toBeUndefined();
   });
 });

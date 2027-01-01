@@ -241,3 +241,44 @@ test(
     }),
   stepsMs,
 );
+
+test(
+  "two texts stand beside each other by the columns of the form that shows, with a column of actions and headings in view",
+  () =>
+    withPage("together", {}, async (page) => {
+      const beside = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll('table[aria-label^="Amount "]')].map(
+            (table) => getComputedStyle(table).getPropertyValue("--k2-pair-on").trim() === "1",
+          ),
+        );
+      // the columns that show plus 80 px: 599 and 719 px with an Amount of 120 px, 879 and 719 px with one of 400 px
+      for (const [width, narrow, wideAmount] of [
+        [598.5, false, false],
+        [599, true, false],
+        [719, true, false],
+        [878.5, true, false],
+        [879, true, true],
+        [899.5, true, true],
+        [900, true, true],
+      ] as const) {
+        await pane(page, width);
+        expect([width, ...(await beside())]).toEqual([width, narrow, wideAmount]);
+      }
+      for (const [width, form] of [
+        [899.5, ["Number", "Partner", "Amount", "Actions"]],
+        [900, ["Number", "Partner", "We receive", "We pay", "Actions"]],
+      ] as const) {
+        await pane(page, width);
+        await page.locator(".k2-pane > .k2-scroll").evaluate((area) => area.scrollTo(0, 600));
+        await settled(page);
+        expect((await tables(page))["Amount 120"]).toEqual(shown([...form]));
+        const [area, head] = await page.evaluate(() => [
+          document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect().top,
+          document.querySelector("table.k2-table thead th")!.getBoundingClientRect().top,
+        ]);
+        expect(Math.abs(head! - area!)).toBeLessThanOrEqual(1);
+      }
+    }),
+  stepsMs,
+);

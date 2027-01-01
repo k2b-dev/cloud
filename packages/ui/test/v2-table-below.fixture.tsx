@@ -1,11 +1,11 @@
 import { createSignal, For } from "solid-js";
-import { type Column, ColumnMenu, createTableLayout, Pane, Table, type TableLayoutValue, Workspace } from "../src/v2";
+import { type ActionsColumn, type Column, ColumnMenu, createTableLayout, Pane, Table, type TableLayoutValue, Workspace } from "../src/v2";
 import type { LayoutColumn } from "../src/v2/table-layout";
 
 // One amount where a table has little room, "We receive" and "We pay" in its place where it has more
 // (src/v2/table-below.browser.test.ts). All documents are invented.
 
-export type BelowScene = "tables" | "personal" | "phone" | "fit";
+export type BelowScene = "tables" | "personal" | "phone" | "fit" | "together";
 export type BelowSnapshot = { scene: BelowScene; initial?: TableLayoutValue };
 
 type Doc = { id: string; partner: string; kind: "in" | "out"; amount: string };
@@ -135,6 +135,35 @@ function Pair() {
   );
 }
 
+// Beside two texts in a cell and a column of actions, in a pane that scrolls its rows under the column headings.
+const person: LayoutColumn<Doc> = { ...partner, cell: (row) => ({ lines: [row.partner, row.kind] }) };
+const actions: ActionsColumn<Doc> = {
+  title: "Actions",
+  actions: {
+    name: (row) => row.id,
+    symbols: [() => ({ label: "Open", icon: "eye", onClick: () => {} }), () => ({ label: "Delete", icon: "trash", onClick: () => {} })],
+  },
+};
+function Together() {
+  return (
+    <For each={[120, 400]}>
+      {(px) => (
+        <Table
+          label={`Amount ${px}`}
+          columns={[
+            number,
+            person,
+            ...amounts(900).map((column, i) => (i ? column : { ...column, width: { min: 80, default: px } })),
+            actions,
+          ]}
+          rows={documents(30)}
+          rowKey={(row) => row.id}
+        />
+      )}
+    </For>
+  );
+}
+
 function Personal(props: { initial?: TableLayoutValue }) {
   const layout = createTableLayout<Doc>({
     key: "documents",
@@ -163,6 +192,8 @@ export function BelowFixture(props: BelowSnapshot) {
                   <Fit />
                   <Pair />
                 </>
+              ) : scene === "together" ? (
+                <Together />
               ) : scene === "personal" ? (
                 <Personal initial={props.initial} />
               ) : (

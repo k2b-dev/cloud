@@ -4,10 +4,10 @@ import { useUiMessages } from "../intl/messages";
 import { Button } from "./button";
 import { Check } from "./controls";
 import { Popover } from "./popover";
-import type { TableLayout } from "./table-layout";
+import type { AnyLayoutColumn, TableLayout } from "./table-layout";
 import { layoutWords } from "./table-layout-messages";
 
-export type ColumnMenuProps<T> = { layout: TableLayout<T> };
+export type ColumnMenuProps<T> = { layout: TableLayout<T, AnyLayoutColumn<T>> };
 
 /** Use in the list bar with the same layout as the table. The app supplies only columns the person may read. */
 export function ColumnMenu<T>(props: ColumnMenuProps<T>) {

@@ -171,10 +171,11 @@ suite("a move of a series and its answer, before the real server", () => {
       const head = tab.locator(".k2-tcal-head");
       await head.getByText("March 1–7, 2027").waitFor();
       await head.getByText(/loading/).waitFor();
-      await Bun.sleep(500); // real clock: nothing may come while the answer is missing
+      // Free days are told a second after the calendar rests; days that are not there are not free.
+      await Bun.sleep(1500); // fixed wait: nothing may come while the answer is missing
       expect(await head.getByText(/loading/).count()).toBe(1);
-      const line = tab.locator(".sp-cal-line").getByText(/entries|entry|Nothing/);
-      expect([await line.count(), await tab.locator("[data-front] [data-entry]").count()]).toEqual([0, 0]);
+      const free = tab.getByText("No entries on the days in view");
+      expect([await free.count(), await tab.locator("[data-front] [data-entry]").count()]).toEqual([0, 0]);
       control.hold = undefined;
       first.release();
       await tab.locator("[data-front] [data-entry]").getByText("Later").waitFor();

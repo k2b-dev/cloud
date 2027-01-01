@@ -510,6 +510,15 @@ function measureInPage(options: InPage): DomResult {
       const over = element.closest("[popover]");
       return !!over && !over.contains(root) && !over.matches(dialogs);
     };
+    // A row scrolled behind a table's column heads or the head of its group is out of sight, and so are its lines.
+    const behindHead = (element: Element, y0: number, y1: number) => {
+      const row = element.closest(".k2-table-scroll tbody > tr:not([data-group]), .k2-table-phone .k2-row");
+      const table = row?.closest(".k2-table-scroll, .k2-table-phone");
+      return Array.from(table?.querySelectorAll("thead, tr[data-group] > td, .k2-bar[data-group]") ?? []).some((head) => {
+        const box = head.getBoundingClientRect();
+        return y0 >= box.top - 0.5 && y1 <= box.bottom + 0.5;
+      });
+    };
     const add = (
       element: Element,
       how: string,
@@ -524,7 +533,7 @@ function measureInPage(options: InPage): DomResult {
       // Lines inside a figure (the track of steps, a progress bar) are marks, not dividers; lines inside reading text
       // (the rows of a table in Prose) belong to the text, which keeps its own measure, not to the layout.
       if (element.closest(options.figure) || element.closest(options.prose)) return;
-      if (overPage(element)) return;
+      if (overPage(element) || behindHead(element, y0, y1)) return;
       const clip = clipOf(element);
       const [cx0, cx1, cy0, cy1] = [Math.max(x0, clip.left), Math.min(x1, clip.right), Math.max(y0, clip.top), Math.min(y1, clip.bottom)];
       if (cx1 - cx0 <= 0.25 || cy1 - cy0 <= 0.25) return;
