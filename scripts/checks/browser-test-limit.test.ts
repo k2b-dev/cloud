@@ -92,12 +92,14 @@ for (const [how, command] of starts) {
   test(
     `${how}, a path of a plugin without a file breaks no test file, and a browser behind a plugin still counts`,
     async () => {
-      // Like the plugin for islands: it takes the folder of the importing file and does not look whether the file is there.
+      // Like the plugin for islands: it takes the folder of the importing file, and because it loads such files too, Bun gives
+      // a path of it back without a look whether the file is there.
       const plugins = `import { dirname, resolve } from "node:path";
 Bun.plugin({
   name: "files of its own",
   setup(build) {
     build.onResolve({ filter: /\\.island$/ }, ({ path, importer }) => ({ path: resolve(dirname(importer), path).replace(".island", ".ts") }));
+    build.onLoad({ filter: /gone\\.ts$/ }, () => ({ contents: "", loader: "ts" }));
   },
 });
 `;
