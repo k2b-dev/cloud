@@ -109,12 +109,16 @@ up to 250 MiB of queued attachments in total.
   or **Remove** so later messages can proceed.
 - If a message says **Not sent** because an API key has ended or your account
   could not use Cloud at that moment, the pencil puts it into the message field.
-  Send it yourself from there, or remove it. Later messages wait until you do.
+  Send it yourself from there. Later messages go on as soon as this one has
+  left the queue, also when you remove it.
+- If a file of the message has changed since, the pencil leaves the message in
+  the queue and says which file it is.
 
-If Cloud stops while Gustav works, for example for an update, the answer says
-that it was interrupted and keeps what is there so far. Look at the last steps,
-then choose **Try again** to have the message answered again, or **Continue**.
-Cloud does not start it again by itself.
+If Cloud cannot finish an answer, for example because of an update, the answer
+says that it was interrupted and keeps what is there so far. Look at the last
+steps, then choose **Try again** to have the message answered again, or
+**Continue**. Only the newest answer of the chat offers them. Cloud does not
+start it again by itself.
 
 For a reminder, ask “Remind me here tomorrow at 9 am Berlin time to check
 Sam's results.” Verify the time under **Alarms**. Ask Gustav to move or cancel

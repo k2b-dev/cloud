@@ -363,14 +363,28 @@ A message stays in the chat as **Not sent**, with the reason, if its sender may 
 - The API key ended, such as a key with limited scopes.
 - The account of the program is disabled or no longer acts for this person.
 
-The person can edit such a message and send it themselves, or remove it. The messages behind
-it wait until they do.
+The person can edit such a message and send it themselves, or remove it. Both take the message
+out of the queue, and the messages behind it go on. They do not wait until the person has sent
+the edited message.
 
-An answer that Gustav was still working on ends as interrupted. The chat keeps what was
-stored of it, says that Cloud stopped, and offers **Try again**. Cloud never starts such an
-answer by itself, because Gustav may already have changed something in it, for example sent a
-mail. So tell people to look at the last steps before they try again. An answer that waited for
-an approval goes on when the person decides.
+An answer that Gustav was still working on does not go on. Cloud does not start it again by
+itself, because Gustav may already have changed something in it, for example sent a mail. What
+the chat shows depends on how the answer ended:
+
+- **Core stopped in an orderly way**, as in step 1 of [Update](#update): it is still the Core from
+  before the update that ends its answers. Such an answer shows "You stopped.", although nobody
+  did. Next to it is the button **Answer again**. If nothing of the answer was stored yet, the
+  question stands there without an answer and without a notice.
+- **The worker of the answer was gone**, for example after a crash: the update ends the answer as
+  interrupted. The chat shows "The answer was interrupted." If it is the newest answer, **Try
+  again** is there.
+
+In both cases the chat keeps what was stored of the answer. So tell people to look at the last
+steps before they have the question answered again. An answer that waited for an approval goes on
+when the person decides. If somebody had just pressed **Send now**, their message is sent after the
+interrupted answer. If its sender may not go on, it shows **Not sent** with the reason.
+
+From this version on, an orderly stop of Core also ends its answers as interrupted.
 
 ### Grant access to separate database roles
 

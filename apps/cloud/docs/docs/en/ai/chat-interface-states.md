@@ -381,7 +381,9 @@ text without a link. The remedy loads when a failed turn needs it.
 
 After `interrupted` and `sender_refused`, the notice offers **Try again** if the host
 supplies `AiChatActions.onRetryMessage`. It answers the person's message again and
-removes the interrupted answer.
+removes what came after it, so only the newest answer offers it, while no turn runs. If
+`onRetryMessage` or `onContinueTurn` rejects, the notice says so at the button. For
+`onRetryMessage` it shows the message of the error, so word it for the person.
 
 When the failed turn is the chat's newest, no turn runs, and a new turn can
 finish the work, the notice offers **Continue**. Supply

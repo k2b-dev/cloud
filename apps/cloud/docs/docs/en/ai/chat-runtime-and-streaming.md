@@ -93,9 +93,9 @@ waiting for a reviewer that holds Code before chat.
 
 A message of a person or of a program with all rights of its person starts as its sender is
 at that moment. Cloud reads the person, the API key and the account again and keeps the limits
-of the sign-in that sent the message. The lower limit counts: the one stored with the message,
-or the one that the key has now. If the sender may not go on, the entry fails with one of these
-codes and keeps its text and files. Cloud never answers it with the rights of somebody else,
+of the sign-in that sent the message. Nobody can change the scopes of a key after it was made,
+so the scopes stored with the message count. If the sender may not go on, the entry fails with
+one of these codes and keeps its text and files. Cloud never answers it with the rights of somebody else,
 also not with those of the chat's owner:
 
 | `error` | Meaning |

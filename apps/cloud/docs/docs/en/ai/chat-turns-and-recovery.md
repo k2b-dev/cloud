@@ -256,8 +256,8 @@ stable and never translated; clients word it in their reader's language:
 | `not_allowed` | The chat may no longer use its model, project, apps, or background mandate, AI settings offer no usable model, or the background AI budget stopped the run | no |
 | `failed` | Any other cause | yes |
 
-After `interrupted` and `sender_refused`, the chat also offers to answer the same message
-again. Cloud does not start such a turn by itself, so an Action that already ran is not
+After `interrupted` and `sender_refused`, the newest answer also offers to answer the same
+message again. Cloud does not start such a turn by itself, so an Action that already ran is not
 repeated without the person.
 
 `AiTurn.error`, `AiConversation.runError`, and the `error` of `turn_finished`
