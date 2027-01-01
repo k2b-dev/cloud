@@ -466,6 +466,12 @@ suiteFor(
       {
         kind: "query",
         name: "forecast.current",
+        call: { input: { source: { kind: "saved", locationId: PLACE } } },
+        person: "404 NOT_FOUND",
+      },
+      {
+        kind: "query",
+        name: "forecast.current",
         call: { input: { source: { kind: "coordinates", lat: 48, lon: 9 } } },
         person: "ok",
         everybody: true,
@@ -522,6 +528,25 @@ suiteFor(
     expect(await page.text()).toContain("Webhooks belong to a person. ");
     const place = await send("weather", { ...headers, "accept-language": "de" }, "POST", "/api/weather/locations", ULM);
     expect((await place.json()).message).toStartWith("Gespeicherte Orte gehören einer Person. ");
+
+    // The scope comes first: a key that only reads hears about its scope when it wants to change something. The key of a
+    // person's own account has no scopes, so the account of the organization shows it.
+    const reads = await keyOf(await ofTheOrganization(), ["read"]);
+    const change = await send("weather", reads, "POST", "/api/weather/locations", ULM);
+    expect({ status: change.status, message: (await change.json()).message }).toEqual({
+      status: 403,
+      message: expect.stringContaining("scope"),
+    });
+    const http = capabilityHttp("weather", weatherCapabilities);
+    expect(await askCapability(http, reads, "actions", "weather/location.create", { input: ULM })).toMatchObject({
+      answer: "403 FORBIDDEN",
+      message: expect.stringContaining("scope"),
+    });
+    const list = await askCapability(http, reads, "queries", "weather/location.list", { input: {} });
+    expect(list).toMatchObject({
+      answer: "400 ONLY_FOR_PEOPLE",
+      message: expect.stringMatching(/^Saved places belong to a person\. /),
+    });
   });
 
   test("the browser and a program with all rights of Anna read and change the same things, and Ben sees none of them", async () => {

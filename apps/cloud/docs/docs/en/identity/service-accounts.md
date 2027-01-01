@@ -1075,17 +1075,19 @@ The person reaches them in the browser. A program with all rights of that
 person, such as one with a personal API key, reads and changes the same ones.
 The scopes still count, so a key with only `read` changes nothing.
 
-An account with rights of its own is refused, also when a person owns it. The
-answer says that this needs a person. An HTTP API answers `403`. A capability
-answers `400` with the code `ONLY_FOR_PEOPLE`.
+An account with rights of its own is refused, also when a person owns it. An
+HTTP API answers `403`. A capability answers `400` with the code
+`ONLY_FOR_PEOPLE`. Both say that this needs a person. Cloud checks the scopes
+first. A key of the organization or of an object with only `read` that wants to
+change something gets the `403` for its scope instead.
 
 Whatever needs no person stays open to every account that may use the
-application. Examples are the search for a place and the forecast in Weather,
-and the tools that store nothing.
+application, as far as its scopes allow. Examples are the search for a place and
+the forecast in Weather, and the tools that store nothing.
 
-The search in Accounts finds groups, and guests cannot use it. An administrator
-also finds people and service accounts. Nobody finds a service account of
-another person.
+The search in Accounts finds groups, and guests cannot use it. Somebody who acts
+with the role `admin` also finds people and service accounts. Nobody finds a
+service account of another person.
 
 Below `/pwa/` only the paired phone of a person is signed in. API keys do not
 count there.

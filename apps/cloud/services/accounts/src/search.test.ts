@@ -120,7 +120,7 @@ test("a call without a person says what is missing, in the language of the reque
 });
 
 test("a found service account opens where it lives now: its record, or the person's own page", () => {
-  for (const kind of ["agent", "standalone", "resource_bound"])
+  for (const kind of ["agent", "standalone", "resource_bound"] as const)
     expect(serviceAccountHref({ id: "sa-1", kind })).toBe("/app/accounts/users/sa-1");
   expect(serviceAccountHref({ id: "sa-1", kind: null })).toBe("/me/service-accounts");
 });

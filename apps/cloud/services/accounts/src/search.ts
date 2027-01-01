@@ -2,6 +2,7 @@ import {
   type CapabilityExecutionContext,
   type CloudResourceView,
   PERSON_SERVICE_ACCOUNTS_PAGE,
+  type ServiceAccountKind,
   type UniversalSearchInput,
 } from "@k2b/cloud/contracts";
 import { requestCaller } from "@k2b/cloud/server";
@@ -10,12 +11,13 @@ import { err, fail, ok } from "@k2b/stdlib";
 
 import { accountsSearchMessages } from "./search-messages";
 
-type FoundServiceAccount = { id: string; kind: string | null };
+type FoundServiceAccount = { id: string; kind: ServiceAccountKind | null };
 
 /**
  * Where a found service account opens. An administrator finds only their own accounts among those of people, and these
  * have no stored kind and no record in the administration: they are on the person's own page. Every other account that this
- * search finds has a record. An account of Code has none, and the directory never returns one here.
+ * search finds has a record. An account of Code has none, and the directory never returns one here. The directory does not
+ * say who owns an account, so the missing kind is what tells an own account apart.
  */
 export const serviceAccountHref = (account: FoundServiceAccount): string =>
   account.kind === null ? PERSON_SERVICE_ACCOUNTS_PAGE : `/app/accounts/users/${encodeURIComponent(account.id)}`;

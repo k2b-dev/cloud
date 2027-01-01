@@ -4,3 +4,4 @@
 apps/cloud/services/accounts/src/api/groups.ts | 4
 apps/cloud/services/accounts/src/api/service-accounts.ts | 1
 apps/cloud/services/accounts/src/frontend/service-accounts/DirectoryAccessSection.tsx | 1
+apps/cloud/services/accounts/src/search.ts | 1
