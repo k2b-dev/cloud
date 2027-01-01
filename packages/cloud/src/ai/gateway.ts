@@ -84,7 +84,7 @@ const accountEntries = async (userId: string, db: SQL): Promise<AccountEntry[]> 
 };
 
 export const aiGateway = {
-  /** The service accounts that may use the AI models of the person who asks. */
+  /** The service accounts that the person who asks added. One with `atRest` may not use the models at the moment. */
   async list(caller: AiResourceContext, locale?: string): Promise<Result<AccessEntry[]>> {
     const userId = managingPerson(caller);
     return userId ? ok(await resolveDisplayNames(await accountEntries(userId, sql), { locale })) : fail(notTheirGateway);

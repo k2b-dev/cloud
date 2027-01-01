@@ -31,7 +31,8 @@ accounts with their keys. `/me/security?view=keys` and `/me/developer` lead ther
   everything that the account may do. For a program that needs only the models, create an account
   with rights of its own and [let it use your AI models](/en/docs/ai/openai-compatible-api#let-an-account-use-your-ai-models).
 - **`createUserApiToken()` and `createStandaloneApiToken()`** of `serviceAccountCredentials` in
-  `@k2b/cloud/services` no longer take `access`. Leave the parameter out. A key of
+  `@k2b/cloud/services` no longer take `access`. Both functions refuse a call that still passes `access`.
+  Leave the parameter out. A key of
   `createUserApiToken()` then opens everything that the person may do. For a program that needs
   only AI models, use `createStandaloneApiToken()` for an account of the organization, and
   [share the model with this account](/en/docs/ai/openai-compatible-api#connect-a-machine-account).

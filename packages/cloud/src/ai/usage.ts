@@ -17,7 +17,7 @@ export type AiUsageRun = {
   userLabel: string | null;
   /** The service account that asked for it, also for a call that counts for the person who owns the account. */
   serviceAccountId: string | null;
-  /** Its name, also after it was deleted. */
+  /** Its name, also after it was deleted. `null` once its person is deleted, because that ends the names of all their accounts. */
   serviceAccountName: string | null;
   modelId: string | null;
   providerModel: string | null;

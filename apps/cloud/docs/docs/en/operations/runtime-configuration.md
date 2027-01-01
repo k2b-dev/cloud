@@ -733,8 +733,8 @@ supported fields and errors.
 
 ### Machine model clients
 
-A program without a person uses a service account of the organization. Share a model with the
-account, see [Connect a machine account](/en/docs/ai/openai-compatible-api#connect-a-machine-account).
+A program without a person uses a service account of the organization. Its key opens the API, and
+finds only the models that are shared with the account, see [Connect a machine account](/en/docs/ai/openai-compatible-api#connect-a-machine-account).
 
 `ai.openai_api_max_concurrent_requests` applies across keys and instances. An account
 of the organization has its own places, separate from those of any person.

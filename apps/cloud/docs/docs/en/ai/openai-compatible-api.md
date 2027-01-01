@@ -23,13 +23,13 @@ An administrator must enable **OpenAI-compatible API** in AI settings
 [access to a chat model](/en/docs/ai/models-and-providers#add-models-and-variants).
 
 You also need the API key of one of [your service accounts](/en/docs/identity/service-accounts).
-What the account may do decides whether its key opens this API:
+What the account may do decides whether its key opens this API, and which models it finds there:
 
 | Service account | Opens the API | With the models and the limit of |
 | --- | --- | --- |
 | Yours, with **Everything I may do** | At once | You |
 | Yours, with **Only where I add it** | After you [let it use your AI models](#let-an-account-use-your-ai-models) | You |
-| Of the organization | [When a model is shared with it](#connect-a-machine-account) | The account itself |
+| Of the organization | At once, but it finds only the models that are [shared with it](#connect-a-machine-account), and none without a share | The account itself |
 
 Prefer an account with **Only where I add it**. Its key then opens your models and what else
 you add it to. A key with **Everything I may do** also opens all your data in Cloud.
@@ -83,7 +83,7 @@ EOF
 
 | Route | Answer |
 | --- | --- |
-| `GET /api/ai/gateway/access` | `200` with `access`, the list of your accounts that may use your models |
+| `GET /api/ai/gateway/access` | `200` with `access`, the list of the accounts that you added |
 | `POST /api/ai/gateway/access` | `201` with the new entry in `access`, or `200` with the entry that was there already |
 | `DELETE /api/ai/gateway/access/{accessId}` | `200`, or `404` if you have no such entry |
 
@@ -98,6 +98,9 @@ that does not exist, is disabled, or belongs to somebody else, the answer is `40
 `ACCOUNT_USES_RIGHTS_OF_ITS_PERSON`, because it can use your models already. A `409` means that
 access was changed at the same moment: send the request again.
 
+An entry with `atRest: true` is [at rest](/en/docs/identity/service-accounts#show-what-is-at-rest):
+it stays in the list, but the key of its account gets `401` until the entry counts again.
+
 The entry opens your models and nothing else. The account does not see your chats, drafts,
 files, memories or Skills.
 
@@ -108,7 +111,8 @@ A program without a person uses a
 opens the provider and the model in **Admin > AI** and adds the account under
 **Access in Assistant**. A usual key of the account then opens the API with exactly these
 models. A model for all signed-in people is not enough, because they are people. Without a
-model, the list is empty and a request returns `404 model_not_found`.
+model, the key still opens the API: `GET /models` answers `200` with an empty list, and a
+completion returns `404 model_not_found`.
 
 ## Request fields
 
@@ -256,7 +260,8 @@ organization, an administrator ends the key, disables the account, or removes it
 
 Each of these changes affects the next request, and a request that Cloud has accepted but not
 sent to the provider yet: Cloud checks the key, the account and the model again before it sends.
-Such a request incurs no charge.
+Such a request answers like the next one, for example with `401 invalid_api_key`, and incurs no
+charge.
 
 Older keys that were only for AI models (scope `ai:inference`) do not work any more, here or
 anywhere else. The [changeover to one account for each API key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)

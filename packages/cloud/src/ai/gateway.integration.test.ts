@@ -10,7 +10,7 @@ import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fi
 import { createCoreApiRouter } from "../api";
 import type { Principal, ServiceAccountAccess } from "../contracts/shared";
 import { sql } from "../runtime/clients";
-import { createAccess } from "../server/services/access";
+import { createAccess, deleteAccess, updateAccess } from "../server/services/access";
 import { accounts } from "../services/accounts";
 import { signInvocationToken } from "../services/identity/invocation-token";
 import { prepareIdentitySigner } from "../services/identity/key-ring";
@@ -64,6 +64,8 @@ const send = async (token: string | null, method: string, path: string, body?: u
   router.request(path, {
     method,
     headers: {
+      // Only the MCP route asks for both, and it refuses everybody without them.
+      ...(path.startsWith("/mcp/") ? { accept: "application/json, text/event-stream" } : {}),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(body === undefined ? {} : { "content-type": "application/json" }),
       "x-forwarded-for": uniqueCallerAddress(),
@@ -115,7 +117,7 @@ const add = async (token: string, serviceAccountId: string) => {
   if (response.status !== 201) throw new Error(`Not added: ${response.status} ${await response.text()}`);
   return ((await response.json()) as { access: { id: string } }).access.id;
 };
-const added = async (token: string): Promise<{ id: string; principal: Principal; displayName?: string }[]> =>
+const added = async (token: string): Promise<{ id: string; principal: Principal; displayName?: string; atRest?: true }[]> =>
   ((await (await send(token, "GET", GATEWAY)).json()) as { access: [] }).access;
 
 /** Lets exactly these use the model, and nobody else. */
@@ -263,7 +265,7 @@ suiteFor(
       ["a program that Anna signed in to", await oauthOf(anna, "read write admin"), "401 invalid_api_key"],
       ["the session of Anna", anna.token, "401 invalid_api_key"],
       ["a key from before that was only for AI models", before.token, "401 invalid_api_key"],
-      ["an unknown key", owner.token.replace(/.{4}$/, "0000"), "401 invalid_api_key"],
+      ["an unknown key", owner.token.slice(0, -1) + (owner.token.endsWith("0") ? "1" : "0"), "401 invalid_api_key"],
       ["nobody", null, "401 invalid_api_key"],
     ];
     for (const [who, token, result] of expected) {
@@ -303,48 +305,57 @@ suiteFor(
 
   test("an account that Anna added reaches her models, and nothing else of hers", async () => {
     const own = await programOf(anna, "own");
-    const made = async (path: string, body: unknown) => {
-      const response = await send(anna.token, "POST", path, body);
+    const made = async (method: string, path: string, body: unknown): Promise<unknown> => {
+      const response = await send(anna.token, method, path, body);
       expect([200, 201], `${path}: ${await response.clone().text()}`).toContain(response.status);
-      return (await response.json()) as { id?: string };
+      return response.json();
     };
-    const conversation = await aiConversations.createConversation({ ownerUserId: anna.user.id, title: SECRET });
-    await made("/ai/memories", { kind: "fact", content: SECRET });
-    await made("/ai/projects", { name: SECRET });
-    await made("/ai/skills", { name: "secret-recipe", description: SECRET, instructions: SECRET });
-    const ways: [method: string, path: string, body?: unknown][] = [
-      ["GET", "/me"],
-      ["GET", "/me/service-accounts"],
-      ["POST", "/me/service-accounts", { access: "own", name: "Another", key: {} }],
-      ["GET", "/ai/status"],
-      ["GET", "/ai/models"],
-      ["GET", "/ai/quotas"],
-      ["GET", "/ai/prefs"],
-      ["GET", "/ai/memories"],
-      ["POST", "/ai/memories", { kind: "fact", content: "Something" }],
-      ["GET", "/ai/conversations"],
-      ["GET", "/ai/conversations/page"],
-      ["GET", `/ai/conversations/${conversation.id}`],
-      ["GET", `/ai/conversations/${conversation.id}/timeline`],
-      ["GET", `/ai/conversations/${conversation.id}/files`],
-      ["GET", `/ai/conversations/${conversation.id}/draft`],
-      ["GET", "/ai/resources"],
-      ["GET", "/ai/resources/recent"],
-      ["GET", "/ai/projects"],
-      ["POST", "/ai/projects", { name: "Another" }],
-      ["GET", "/ai/skills"],
-      ["POST", "/ai/skills", { name: "another", description: "Another", instructions: "Another" }],
-      ["GET", "/ai/approval-preferences"],
-      ["GET", GATEWAY],
-      ["GET", "/search?q=secret"],
-      ["POST", "/mcp/v1", { jsonrpc: "2.0", id: 1, method: "tools/list" }],
+    const chatId = (await aiConversations.createConversation({ ownerUserId: anna.user.id, title: SECRET })).shortId;
+    const draft = (expectedRevision: number) => ({ expectedRevision, content: [{ type: "text", text: SECRET }] });
+    const { revision } = (await made("PUT", `/ai/conversations/${chatId}/draft`, draft(0))) as { revision: number };
+    await made("PUT", `/ai/conversations/${chatId}/files/content`, { path: "/recipe.md", content: SECRET });
+    await made("POST", "/ai/memories", { kind: "fact", content: SECRET });
+    await made("POST", "/ai/projects", { name: SECRET });
+    // So high that she has used 0 percent. The account has no allowance of its own, and that counts as used up.
+    await limit({ principal: asUser(anna), limit: 1_000_000 });
+    await made("POST", "/ai/skills", { name: "secret-recipe", description: SECRET, instructions: SECRET });
+    // `refused`: only a person gets in. `own`: every account gets in and sees what is its own or the same for everybody.
+    // Anna herself succeeds on every way, and the last entry is what she finds there and the account must not.
+    type Way = [account: "refused" | "own", method: string, path: string, body?: unknown, shows?: string];
+    const ways: Way[] = [
+      ["refused", "GET", "/me"],
+      ["refused", "GET", "/me/service-accounts"],
+      ["refused", "POST", "/me/service-accounts", { access: "own", name: "Another", key: {} }],
+      ["own", "GET", "/ai/status"],
+      ["own", "GET", "/ai/models"],
+      ["own", "GET", "/ai/quotas", undefined, '"usedPercent":0,'],
+      ["refused", "GET", "/ai/prefs"],
+      ["refused", "GET", "/ai/memories", undefined, SECRET],
+      ["refused", "POST", "/ai/memories", { kind: "fact", content: "Something" }],
+      ["refused", "GET", "/ai/conversations", undefined, SECRET],
+      ["refused", "GET", "/ai/conversations/page", undefined, SECRET],
+      ["refused", "GET", `/ai/conversations/${chatId}`, undefined, SECRET],
+      ["refused", "GET", `/ai/conversations/${chatId}/timeline`],
+      ["refused", "PUT", `/ai/conversations/${chatId}/draft`, draft(revision), SECRET],
+      ["refused", "GET", `/ai/conversations/${chatId}/files`, undefined, "recipe.md"],
+      ["refused", "GET", `/ai/conversations/${chatId}/files/content?path=/recipe.md`, undefined, SECRET],
+      ["refused", "PUT", `/ai/conversations/${chatId}/files/content`, { path: "/recipe.md", content: "Overwritten" }],
+      ["refused", "GET", "/ai/resources"],
+      ["refused", "GET", "/ai/resources/recent"],
+      ["own", "GET", "/ai/projects", undefined, SECRET],
+      ["refused", "POST", "/ai/projects", { name: "Another" }],
+      ["own", "GET", "/ai/skills", undefined, SECRET],
+      ["refused", "POST", "/ai/skills", { name: "another", description: "Another", instructions: "Another" }],
+      ["refused", "GET", GATEWAY],
+      ["own", "POST", "/mcp/v1", { jsonrpc: "2.0", id: 1, method: "tools/list" }],
     ];
+    const reach = async (token: string, [, method, path, body]: Way) => {
+      const response = await send(token, method, path, body);
+      return { status: response.status, text: await response.text() };
+    };
     const reached = async (token: string) => {
-      const answers: Record<string, string> = {};
-      for (const [method, path, body] of ways) {
-        const response = await send(token, method, path, body);
-        answers[`${method} ${path}`] = `${response.status} ${await response.text()}`;
-      }
+      const answers: Awaited<ReturnType<typeof reach>>[] = [];
+      for (const way of ways) answers.push(await reach(token, way));
       return answers;
     };
     // Whoever has nothing of Anna's sees what is the same for everyone.
@@ -354,14 +365,17 @@ suiteFor(
     expect(await chat(own.token)).toBe(ANSWERED);
     const afterwards = await reached(own.token);
     const times = (text: string) => text.replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, "a time");
-    for (const [way, before] of Object.entries(alone)) {
-      expect(times(afterwards[way]!), way).toBe(times(before));
-      expect(afterwards[way], way).not.toContain(SECRET);
+    for (const [index, way] of ways.entries()) {
+      const [account, method, path, , shows] = way;
+      const [name, before, after] = [`${method} ${path}`, alone[index]!, afterwards[index]!];
+      expect(before.status, name).toBe(account === "refused" ? 403 : 200);
+      expect({ ...after, text: times(after.text) }, name).toEqual({ ...before, text: times(before.text) });
+      for (const hidden of [SECRET, ...(shows ? [shows] : [])]) expect(after.text, name).not.toContain(hidden);
+      // The way works and leads to what it names, so a refusal is one of the account.
+      const hers = await reach(anna.token, way);
+      expect([200, 201], `Anna: ${name}: ${hers.text}`).toContain(hers.status);
+      if (shows) expect(hers.text, `Anna: ${name}`).toContain(shows);
     }
-    // What the list looks for is there: Anna herself finds it on the same ways.
-    const hers = await reached(anna.token);
-    for (const way of ["/ai/memories", "/ai/conversations", "/ai/projects", "/ai/skills"])
-      expect(hers[`GET ${way}`], way).toContain(SECRET);
     // The request left no chat, and its text stands nowhere.
     expect(await sql`SELECT 1 FROM ai.conversations WHERE created_by_user_id = ${anna.user.id}::uuid`).toHaveLength(1);
   });
@@ -523,6 +537,60 @@ suiteFor(
     await sql`UPDATE auth.users SET status = 'active' WHERE id = ${anna.user.id}::uuid`;
     // What never reached the provider costs nothing.
     expect(await usedBy(anna)).toBe(1);
+  });
+
+  test("a request that waits for its place gets 401 when its person or account is deleted, and the provider no call", async () => {
+    const deletePerson = ({ user }: Person) => sql`DELETE FROM auth.users WHERE id = ${user.id}::uuid`.then(() => {});
+    const deleteAccount = (id: string) => sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`.then(() => {});
+    const admin = await person("Administrator", true);
+    const cases: [who: string, token: string, end: () => Promise<unknown>][] = [];
+    for (const access of ["owner", "own"] as const)
+      for (const gone of ["person", "account"] as const) {
+        const someone = await person("Cleo Beispiel");
+        const key = await programOf(someone, access);
+        if (access === "own") await add(someone.token, key.id);
+        cases.push([`${access}, ${gone}`, key.token, () => (gone === "person" ? deletePerson(someone) : deleteAccount(key.id))]);
+      }
+    const organization = await keyOf({ type: "organization", actor: admin.user }, `Nightly report ${crypto.randomUUID()}`);
+    cases.push(["organization, account", organization.token, () => deleteAccount(organization.id)]);
+    await allow({ type: "authenticated" }, asAccount(organization.id));
+    for (const [index, [who, token, end]] of cases.entries()) {
+      expect(await chat(token), who).toBe(ANSWERED);
+      const before = provider.requests;
+      const waiting = async () => {
+        const stream = index % 2 === 1;
+        const response = await send(token, "POST", CHAT, { model: MODEL, stream, messages: [{ role: "user", content: "Hi" }] });
+        return [response.status, ((await response.json()) as { error: { code: string } }).error.code];
+      };
+      // The accounting holds this lock while it writes a call, so the request stands right before its own.
+      const [answer] = await inLockOrder<unknown>(
+        (holder) => holder`SELECT 1 FROM ai.cost_config WHERE singleton FOR UPDATE`,
+        [waiting, end],
+      );
+      expect(answer, who).toEqual([401, "invalid_api_key"]);
+      expect(provider.requests, who).toBe(before);
+      expect(await chat(token), who).toBe("401 invalid_api_key");
+    }
+  });
+
+  test("an entry at rest stays in the list and opens nothing until it counts again", async () => {
+    const own = await programOf(anna, "own");
+    const entry = await add(anna.token, own.id);
+    const [hers] = await sql<{ id: string }[]>`SELECT a.id FROM auth.access a JOIN ai.gateway_access g ON g.access_id = a.id
+      WHERE g.user_id = ${anna.user.id}::uuid AND a.user_id IS NOT NULL`;
+    const manages = async (permission: "write" | "admin") =>
+      expect((await updateAccess({ id: hers!.id, permission })).ok, permission).toBe(true);
+    const listed = async () => (await added(anna.token)).map(({ id, atRest }) => ({ id, atRest }));
+    expect(await listed()).toEqual([{ id: entry, atRest: undefined }]);
+    await manages("write");
+    expect(await listed()).toEqual([{ id: entry, atRest: true }]);
+    expect(await chat(own.token)).toBe("401 invalid_api_key");
+    await manages("admin");
+    expect(await listed()).toEqual([{ id: entry, atRest: undefined }]);
+    expect(await chat(own.token)).toBe(ANSWERED);
+    expect((await deleteAccess({ id: hers!.id })).ok).toBe(true);
+    expect(await listed()).toEqual([]);
+    expect(await chat(own.token)).toBe("401 invalid_api_key");
   });
 
   test("every account of Anna counts toward her one limit and her places, and the usage names it", async () => {

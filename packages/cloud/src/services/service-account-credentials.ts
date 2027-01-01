@@ -756,6 +756,15 @@ const isAccountOfOwner = (account: ServiceAccount, owner: ServiceAccountKeyOwner
   );
 };
 
+/**
+ * `access` chose once between everything and only AI models. An application that still sends it gets no key, because the
+ * key would open more than it asked for. The types do not show it: an application that was built before sends it anyway.
+ */
+const refusedAccessChoice = (params: object) =>
+  "access" in params
+    ? fail(err.badInput("An API key has no `access` any more. Leave it out: the service account of the key decides what it opens."))
+    : null;
+
 /** A new key of a person with full access and an account of its own. */
 export const createUserApiToken = async (params: {
   user: User;
@@ -763,6 +772,7 @@ export const createUserApiToken = async (params: {
   name: string;
   expiresAt?: string | null;
 }): Promise<Result<NewApiKey>> =>
+  refusedAccessChoice(params) ??
   createServiceAccountWithKey({
     owner: { type: "person", user: params.user, browserSignIn: params.browserSignIn, access: "owner" },
     name: params.name,
@@ -819,6 +829,8 @@ export const createStandaloneApiToken = async (params: {
   /** Only for tests of keys from before: a new key has no scopes, and its account alone decides. */
   scopes?: string[];
 }): Promise<Result<{ credential: ServiceAccountCredential; token: string }>> => {
+  const refused = refusedAccessChoice(params);
+  if (refused) return refused;
   const serviceAccount = await serviceAccounts.get({ id: params.serviceAccountId });
   if (!serviceAccount || !isOrganizationAccount(serviceAccount)) return fail(err.notFound("Service account"));
   if (serviceAccount.status !== "active") return fail(err.badInput("Service account is disabled"));

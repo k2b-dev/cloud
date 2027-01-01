@@ -552,6 +552,25 @@ suiteFor(
     await sql`UPDATE auth.users SET uid = ${user.uid} WHERE id = ${user.id}::uuid`;
   });
 
+  // An application that was built before still sends the choice between everything and only AI models.
+  for (const access of ["full", "models"])
+    test(`createUserApiToken refuses access: "${access}" and creates no key`, async () => {
+      const user = await person();
+      const former = { user, browserSignIn: (await ofPerson(user)).browserSignIn, name: "Former", access };
+      const before = await written();
+      expect(await createUserApiToken(former)).toMatchObject({ ok: false, error: { code: "BAD_INPUT" } });
+      expect(await written()).toEqual(before);
+    });
+  for (const access of ["full", "models"])
+    test(`createStandaloneApiToken refuses access: "${access}" and creates no key`, async () => {
+      const actor = await person(true);
+      const { credential } = valueOf(await createServiceAccountWithKey({ owner: ofOrganization(actor), name: `Former ${access}` }));
+      const former = { serviceAccountId: credential.serviceAccountId, actor, name: "Former", access };
+      const before = await written();
+      expect(await serviceAccountCredentials.createStandaloneApiToken(former)).toMatchObject({ ok: false, error: { code: "BAD_INPUT" } });
+      expect(await written()).toEqual(before);
+    });
+
   test("a person with a key from before, two new ones and one only for AI models", async () => {
     const user = await person();
     const { browserSignIn } = await ofPerson(user);

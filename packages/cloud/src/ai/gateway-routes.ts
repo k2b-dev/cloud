@@ -20,7 +20,8 @@ export const aiGatewayRoutes = new Hono<AuthContext>()
     "/access",
     describeRoute({
       tags: ["AI"],
-      summary: "List the service accounts that may use your AI models",
+      summary: "List the service accounts that you let use your AI models",
+      description: "An entry with `atRest: true` does not count at the moment: the account cannot use your models until it does again.",
       responses: {
         200: jsonResponse(z.object({ access: z.array(AccessEntrySchema) }), "Your service accounts"),
         403: { description: refusal },

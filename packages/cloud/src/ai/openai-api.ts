@@ -270,9 +270,17 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
             extraBody: data.top_p == null ? undefined : { top_p: data.top_p },
           };
           const token = c.req.header("Authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+          // The account, its key and whose models it uses, so that nothing goes on for somebody else.
+          const isSameCaller = async () => Bun.deepEquals(await authenticate(token), caller);
           const assertCaller = async () => {
-            // The account, its key and whose models it uses, so that nothing goes on for somebody else.
-            if (!Bun.deepEquals(await authenticate(token), caller)) throw new AiGatewayAccessEnded();
+            if (!(await isSameCaller())) throw new AiGatewayAccessEnded();
+          };
+          let sent = false;
+          const failure = async (cause: unknown) => {
+            // While a request waits for its turn, its person or account can be deleted, and the accounting then fails first.
+            // That is no failure of the provider, so the answer is the one that the next request gets.
+            if (!sent && !(await isSameCaller().catch(() => true))) throw new AiGatewayAccessEnded();
+            return dispatchFailure(c, cause);
           };
           await assertCaller();
           // Runs inside quota accounting, after admission and immediately before provider dispatch.
@@ -292,6 +300,7 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
             stream: async function* (request) {
               await admit();
               if (request.signal?.aborted) throw new AiProviderAdmissionError("Request cancelled before dispatch");
+              sent = true;
               yield* resolved.provider.stream(request);
             },
           };
@@ -356,7 +365,7 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
                 await events.return?.();
               }
             } catch (error) {
-              return dispatchFailure(c, error);
+              return await failure(error);
             } finally {
               controller.abort();
             }
@@ -383,7 +392,7 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
             } finally {
               controller.abort();
             }
-            return dispatchFailure(c, error);
+            return await failure(error);
           }
           const streamEvents = events;
           // From here the SSE callback releases the slot when the stream ends.
