@@ -15,7 +15,8 @@ import {
 import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
-import { deletePerson } from "../account-lifecycle/delete-person";
+import { deletePerson, lockPersonBeforeEnd } from "../account-lifecycle/delete-person";
+import { transactionOverPeople } from "../account-lifecycle/lock-people";
 import { listUsableAdmins, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
 import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-admins";
 import { audit } from "../audit";
@@ -196,12 +197,12 @@ export const accountSource = {
       );
       const limits = snapshot.final ? await destructionLimits(source) : undefined;
       const before = await listUsableAdmins(sql);
-      const applied = await sql.begin(async (tx) => {
+      const applied = await transactionOverPeople(async (tx, lockPeople) => {
         await ownSource(tx, source);
         const [advanced] = await tx`UPDATE auth.sources SET sync_generation = ${snapshot.generation}
           WHERE id = ${source} AND sync_generation < ${snapshot.generation} RETURNING id`;
         if (!advanced) throw new SourceWriteRefused("stale_generation", "Core already applied a newer snapshot of this source.", 409);
-        const written = await applySourceSnapshot(tx, {
+        const written = await applySourceSnapshot(tx, lockPeople, {
           source,
           observedAt: snapshot.observedAt,
           final: snapshot.final,
@@ -242,9 +243,9 @@ export const accountSource = {
       const source = sourceId();
       const change = parse(SourceUpsertInputSchema, input);
       const before = await listUsableAdmins(sql);
-      const applied = await sql.begin(async (tx) => {
+      const applied = await transactionOverPeople(async (tx, lockPeople) => {
         await ownSource(tx, source);
-        return applySourceSnapshot(tx, {
+        return applySourceSnapshot(tx, lockPeople, {
           source,
           observedAt: change.observedAt,
           final: false,
@@ -279,6 +280,12 @@ export const accountSource = {
       const before = await listUsableAdmins(sql);
       await sql.begin(async (tx) => {
         await ownSource(tx, source);
+        if (request.purge) {
+          const [known] = await tx<
+            { id: string }[]
+          >`SELECT id FROM auth.users WHERE source = ${source} AND external_id = ${request.externalId}`;
+          if (known) await lockPersonBeforeEnd(tx, known.id);
+        }
         const account = await accountOf(tx, source, request.externalId);
         await session.revokeAllForUserInTransaction(tx, account.id);
         if (request.purge) {
