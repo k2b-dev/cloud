@@ -585,20 +585,45 @@ const standing = async (target: Locator, area: string) => ({
   scrolled: await target.evaluate((element, within) => element.closest(within)!.scrollTop, area),
   y: (await box(target)).y,
 });
-/** Notes from now on where the area around a control is each time the browser says that something scrolled. */
+/**
+ * Notes where the area around a control stands from the way back on, until `stoodStill` reads it: in every frame, last in
+ * it, as it is drawn then, and each time the browser says that something scrolled. The frames alone are not enough: the
+ * browser draws a smooth scroll also while the page is busy, and the sheet may take it back before the next frame (#6799).
+ */
 const notePlaces = (target: Locator, area: string) =>
   target.evaluate((element, within) => {
     const around = element.closest(within)!;
+    const panel = element.closest(".k2-pop")!;
     const places: number[] = [];
     window.__k2Places = places;
-    window.addEventListener("scroll", () => places.push(around.scrollTop), { capture: true });
+    const over = new AbortController();
+    // while the picker shows, the panel itself stands at its top
+    const note = () => !panel.hasAttribute("data-step") && places.push(around.scrollTop);
+    window.addEventListener("scroll", note, { capture: true, signal: over.signal });
+    const frame = () => {
+      if (window.__k2Places !== places) return over.abort();
+      requestAnimationFrame(frame);
+      // a new observer hears after the layout and after the observers of the page
+      const drawn = new ResizeObserver(() => {
+        drawn.disconnect();
+        note();
+      });
+      drawn.observe(around);
+    };
+    requestAnimationFrame(frame);
   }, area);
-/** The content stands where it stood, and stood nowhere else in between. */
+/** The content stands where it stood, and was nowhere else in between. */
 const stoodStill = async (target: Locator, area: string, before: { scrolled: number; y: number }) => {
   const after = await standing(target, area);
   near(after.scrolled, before.scrolled);
   near(after.y, before.y);
-  for (const place of (await target.page().evaluate(() => window.__k2Places)) ?? []) near(place, before.scrolled);
+  const places = await target.page().evaluate(() => {
+    const noted = window.__k2Places ?? [];
+    window.__k2Places = undefined;
+    return noted;
+  });
+  expect(places.length).toBeGreaterThan(0);
+  for (const place of places) near(place, before.scrolled);
   expect(await focused(target)).toBe(true);
 };
 /** What an application wrote into the style of the area around a control. */
@@ -679,13 +704,31 @@ const keyboard = () => {
   document.addEventListener("focusout", follow);
 };
 
-// Once the keyboard is gone, core scrolls what has the focus into sight again.
-for (const delay of [0, 30, 80, 160])
-  test(`the content of a sheet stands still when the keyboard goes ${delay} ms after the way back`, async () => {
-    await withPage({ width: 390, height: 844, before: keyboard }, async (page) => {
+/** A slow machine: a part that glides moves on between two measurements. */
+const slowMeasures = () => {
+  const measure = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = function () {
+    const box = measure.call(this);
+    for (const end = performance.now() + 4; performance.now() < end; );
+    return box;
+  };
+};
+
+// Once the keyboard is gone, core scrolls what has the focus into sight again: smoothly, or at once with less motion.
+for (const { delay, still = false, slow = false } of [
+  { delay: 0 },
+  { delay: 30 },
+  { delay: 80 },
+  { delay: 160 },
+  { delay: 80, still: true },
+  { delay: 80, slow: true },
+])
+  test(`the content of a sheet stands still when the keyboard goes ${delay} ms after the way back${still ? ", less motion" : ""}${slow ? ", on a slow machine" : ""}`, async () => {
+    await withPage({ width: 390, height: 844, still, before: keyboard }, async (page) => {
       await page.evaluate((ms) => {
         window.__k2Keyboard = ms;
       }, delay);
+      if (slow) await page.evaluate(slowMeasures);
       const target = colour(page, "Fill");
       const up = page.locator("[data-keyboard]");
       for (const [name, area] of deepPanels) {
@@ -694,7 +737,8 @@ for (const delay of [0, 30, 80, 160])
           ["middle", "arrow"],
           ["low", "Escape"],
         ] as const) {
-          await windows(page).focus();
+          // with less motion core makes its room as the press gives the focus: there the button has it before
+          await (still ? target : windows(page)).focus();
           await settled(page);
           const before = await putAt(target, area, place);
           await target.tap();
@@ -778,7 +822,7 @@ for (const { change, from = [390, 844], to, delay, gone = false, above = false, 
           }
           await page.evaluate((more) => window.__k2Above?.(more), above);
           await settled(page);
-          await notePlaces(target, area);
+          if (still) await notePlaces(target, area);
           await stepBack(page, gone ? "arrow" : "Escape");
           await up.waitFor({ state: "detached" });
           // as long as a smooth scroll takes
