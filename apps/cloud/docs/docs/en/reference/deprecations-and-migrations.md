@@ -88,10 +88,11 @@ See [Service accounts of a person](/en/docs/identity/service-accounts#service-ac
 
 ## Service accounts of a notebook
 
-**Breaking:** The API keys of a notebook are service accounts now, one for each key. The
-settings of a notebook show them under **Sharing → Service accounts**. `cld notebooks api-keys`
-and the routes under `/api/notebooks/<id>/api-keys` are gone. An older `cld` gets `410` with the
-code `API_KEYS_MOVED` and reads which commands to use. If its sign-in may only read, `create` and
+**Breaking:** The API keys of a notebook are replaced by service accounts. Every key from
+before that is still valid gets an account of its own. The settings of a notebook show them
+under **Sharing → Service accounts**. `cld notebooks api-keys` and the routes under
+`/api/notebooks/<id>/api-keys` are gone. An older `cld` gets `410` with the code
+`API_KEYS_MOVED` and reads which commands to use. If its sign-in may only read, `create` and
 `revoke` can get `403` instead.
 
 | Before | Now |
@@ -144,11 +145,11 @@ What else changes:
   [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
   when it starts. A key keeps the lower of its two levels, the one of its access and the one of
   its scopes.
-- **Most keys have a new account.** All keys of a notebook shared one account before. Now each
-  key has its own, with the name of the key. Only one keeps the ID of the old account: the key
-  that was used last, or an OAuth client if one signs in with it. A script that stored the ID of
-  the account finds the right one by the ID of the key: `cld service-accounts ls --json` shows it
-  in `key.id`.
+- **Each valid key has an account of its own,** with the name of the key. All keys of a
+  notebook shared one account before. Only one keeps the ID of the old account: an OAuth client
+  if one signs in with it, otherwise the key that was used last among those that are still
+  valid. A script that stored the ID of the account finds the right one by the ID of the key:
+  `cld service-accounts ls --json` shows it in `key.id`.
 - **An account from before has access only at its own notebook** after the update, and it can still
   enter Notebooks. Every other access of it is removed. If its program needs another notebook,
   share that one with the account again.

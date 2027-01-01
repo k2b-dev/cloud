@@ -122,7 +122,8 @@ public, in every list, search, backlink, query and capability. Without such
 access it learns neither the title of a notebook nor how many there are.
 
 In a public notebook, an account of the organization can do what the entry **Public** allows.
-Every other account with rights of its own only reads there, also if **Public** allows Edit.
+The entry **Public** alone lets every other account with rights of its own only read, also if it
+allows Edit. An account that the notebook was also shared with has the access of its own entry.
 
 | Account | What it reaches |
 | --- | --- |
