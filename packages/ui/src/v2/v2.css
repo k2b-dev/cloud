@@ -8805,13 +8805,15 @@
   flex-wrap: wrap;
   gap: 4px;
 }
-.k2-ui .k2-calendar-tools {
-  padding: 4px var(--k2-edge);
-  border-bottom: var(--k2-hairline);
-  background: var(--k2-surface);
+.k2-ui .k2-calendar-top {
   position: sticky;
   top: 0;
   z-index: 1;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-calendar-tools {
+  padding: 4px var(--k2-edge);
+  border-bottom: var(--k2-hairline);
 }
 .k2-ui .k2-calendar-month {
   font: var(--k2-t-body);
@@ -8822,13 +8824,30 @@
   margin-inline-start: auto;
   min-width: 0;
 }
+/* One action with a symbol and words takes the room the row has left, and no more than its words need to stay on it.
+   Without room for both, the symbol wraps below the button's one line, which cuts it off; the words stay. */
+.k2-ui .k2-calendar-actions:has(> .k2-btn:not([data-icon-only])):not(:has(> .k2-btn:not(:only-child))) {
+  flex: 1 1 0;
+  justify-content: flex-end;
+  min-width: min-content;
+}
+.k2-ui .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu]):has(> .k2-icon:first-child):not(:has(> .k2-icon:last-child)) {
+  flex: 0 1 auto;
+  flex-flow: row-reverse wrap;
+  align-content: flex-start;
+  min-width: min-content;
+  overflow: hidden;
+  line-height: calc(var(--k2-h-control) - 2px);
+}
+/* Drawn from the end: the words, then the symbol, so the symbol is what wraps. */
+.k2-ui .k2-calendar-actions > .k2-btn:not([data-menu]):has(> .k2-icon:first-child):not(:has(> .k2-icon:last-child)) > .k2-btn-label {
+  order: -1;
+}
 .k2-ui .k2-calendar-grid {
   display: grid;
-  grid-template-rows: auto;
   grid-auto-rows: minmax(144px, 1fr);
   flex: 1 0 auto;
 }
-.k2-ui .k2-calendar-head,
 .k2-ui .k2-calendar-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -8838,11 +8857,23 @@
   border-top: var(--k2-hairline);
 }
 .k2-ui .k2-calendar-head {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   color: var(--k2-muted);
   font: var(--k2-t-meta);
   font-weight: 500;
   text-align: center;
   padding-block: 6px;
+  /* lies on the first week's line, and stays as the edge once the weeks scroll under it */
+  box-shadow: 0 1px 0 var(--k2-line);
+}
+.k2-ui .k2-calendar-names {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .k2-ui .k2-calendar-cell {
   display: flex;
@@ -8881,7 +8912,8 @@
   align-items: flex-start;
   font-weight: 600;
   border-radius: 0;
-  scroll-margin-top: var(--k2-h-head);
+  /* clear of the sticky month line and the weekdays */
+  scroll-margin-top: calc(var(--k2-h-control) + 40px);
 }
 .k2-ui .k2-calendar-day > span {
   display: grid;
@@ -8910,7 +8942,7 @@
 .k2-ui .k2-calendar-event {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
   gap: 4px;
   padding: 3px 4px;
@@ -8922,6 +8954,12 @@
   box-shadow: inset 0 0 0 1px var(--k2-c);
 }
 .k2-ui .k2-calendar-event .k2-icon {
+  /* as high as one line, so it stands beside the first line of a title with two */
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 1lh;
+  line-height: inherit;
   font-size: 14px;
   color: var(--k2-c);
 }
@@ -8999,11 +9037,40 @@
   padding: var(--k2-edge);
 }
 @container k2-calendar (width < 800px) {
-  .k2-ui .k2-calendar-grid {
+  .k2-ui .k2-calendar-grid,
+  .k2-ui .k2-calendar-head {
     display: none;
   }
   .k2-ui .k2-calendar-agenda {
     display: block;
+  }
+}
+
+@container k2-calendar (width < 480px) {
+  .k2-ui .k2-calendar-tools {
+    gap: 0;
+    padding-inline: 8px;
+  }
+  .k2-ui .k2-calendar-tools > .k2-btn[data-icon-only] {
+    width: 28px;
+  }
+  .k2-ui .k2-calendar-month {
+    margin-inline: 2px;
+  }
+  .k2-ui .k2-calendar-tools .k2-btn:not([data-icon-only]) {
+    padding-inline: 8px;
+  }
+}
+
+@container k2-calendar (width < 380px) {
+  .k2-ui .k2-calendar-tools {
+    padding-inline: 4px;
+  }
+  .k2-ui .k2-calendar-month {
+    margin-inline: 0;
+  }
+  .k2-ui .k2-calendar-tools .k2-btn:not([data-icon-only]) {
+    padding-inline: 6px;
   }
 }
 

@@ -24,8 +24,8 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 }, timezoneId: "America/New_York" });
+const withPage = async (run: (page: Page) => Promise<void>, width = 1440, touch = false) => {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, timezoneId: "America/New_York" });
   page.setDefaultTimeout(2500);
   const errors = pageErrors(page);
   try {
@@ -161,7 +161,7 @@ test("equal weeks at 800 px, agenda in a narrower container on the same wide pag
       });
       expect(await page.getByRole("grid").count()).toBe(0);
       await checkSeparators(page, ".k2-calendar-agenda > section");
-      expect(await page.locator(".k2-calendar-agenda [data-event]:visible").count()).toBe(7);
+      expect(await page.locator(".k2-calendar-agenda [data-event]:visible").count()).toBe(10);
       expect(await page.locator(".k2-calendar-empty:visible").textContent()).toBe("Nichts geplant");
     }
   });
@@ -177,7 +177,124 @@ test("on the phone today remains available without events and an empty month has
     expect((await measureV2Layout(page)).problems).toEqual([]);
     await page.getByRole("button", { name: "Vorheriger Monat" }).click();
     expect(await agenda.innerText()).toBe("Nichts geplant");
-    await page.getByRole("button", { name: "Alle Transporte" }).click();
+    await page.getByRole("button", { name: "Neuer Termin" }).click();
     expect(await page.locator("output").textContent()).toBe("list");
   }, 390);
+});
+
+test("an entry of a day without a time has none anywhere, stands after all-day entries and keeps its symbol on line one", async () => {
+  await withPage(async (page) => {
+    const day = page.getByRole("gridcell").filter({ hasText: "Lieferung" });
+    expect(await day.locator("[data-event]").evaluateAll((entries) => entries.map((el) => el.getAttribute("data-event")))).toEqual([
+      "fair",
+      "delivery",
+      "early",
+    ]);
+    // the text is what a screen reader hears, the title is the hint; the phone list draws the same entry
+    for (const entry of await page.locator('[data-event="delivery"]').all()) {
+      expect(await entry.textContent()).toBe("LieferungLindenhof");
+      expect(await entry.getAttribute("title")).toBe("Lieferung");
+    }
+    expect(await page.locator('[data-event="delivery"]').count()).toBe(2);
+    expect(await day.locator('[data-event="fair"]').textContent()).toBe("GanztägigMesse");
+    const [icon, title] = await day.locator('[data-event="delivery"]').evaluate((el) => {
+      const box = (part: string) => el.querySelector(part)!.getBoundingClientRect();
+      return [box(".k2-icon"), box(".k2-calendar-title")].map(({ top, height }) => ({ top, height }));
+    });
+    expect(title!.height).toBeGreaterThan(30);
+    expect(icon!.top + icon!.height / 2).toBeCloseTo(title!.top + 8, 0);
+  });
+});
+
+/** Where the month line and the weekdays stand below the top of what scrolls, and what is drawn on the weekdays. */
+const stuck = async (page: Page) => {
+  await settled(page);
+  return page.evaluate(() => {
+    const scroller = document.getElementById("root")!;
+    const top = scroller.style.overflow ? scroller.getBoundingClientRect().top : 0;
+    const tools = document.querySelector(".k2-calendar-tools")!.getBoundingClientRect();
+    const head = document.querySelector(".k2-calendar-head")!;
+    const names = head.getBoundingClientRect();
+    return {
+      tools: Math.round(tools.top - top),
+      names: Math.round(names.top - tools.bottom),
+      onTop: [0.07, 0.5, 0.93].every((share) =>
+        head.contains(document.elementFromPoint(names.left + names.width * share, names.top + names.height / 2)),
+      ),
+    };
+  });
+};
+
+test("the weekdays stay below the month line while the page or a box around the calendar scrolls", async () => {
+  await withPage(async (page) => {
+    // low enough for the page itself to scroll
+    await page.setViewportSize({ width: 1440, height: 400 });
+    const held = { tools: 0, names: 0, onTop: true };
+    expect(await stuck(page)).toEqual(held);
+    for (const top of [40, 190, 300]) {
+      await page.evaluate((y) => window.scrollTo(0, y), top);
+      expect(await page.evaluate(() => window.scrollY)).toBe(top);
+      expect(await stuck(page)).toEqual(held);
+    }
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      document.getElementById("root")!.style.cssText = "height: 420px; overflow: auto";
+    });
+    for (const top of [0, 190, 400]) {
+      await page.locator("#root").evaluate((el, y) => {
+        el.scrollTop = y;
+      }, top);
+      expect(await stuck(page)).toEqual(held);
+    }
+    // the arrows bring a day's number out from under the sticky head
+    await page.locator('[data-day="2026-12-22"]').focus();
+    for (let step = 0; step < 3; step++) await page.keyboard.press("ArrowUp");
+    await settled(page);
+    const number = await page.locator('[data-day="2026-12-01"] > span').boundingBox();
+    const names = await page.locator(".k2-calendar-head").boundingBox();
+    expect(number!.y).toBeGreaterThanOrEqual(names!.y + names!.height);
+  });
+});
+
+test("month, arrows, today and an action of twelve letters share one row on narrow phones, without its symbol", async () => {
+  for (const width of [390, 360]) {
+    await withPage(
+      async (page) => {
+        for (let step = 0; step < 3; step++) await page.getByRole("button", { name: "Vorheriger Monat" }).click();
+        expect(await page.locator(".k2-calendar-month").textContent()).toBe("September 2026");
+        await settled(page);
+        const row = await page.locator(".k2-calendar-tools").evaluate((tools) => {
+          const parts = [...tools.querySelectorAll(":scope > .k2-btn, .k2-calendar-month, .k2-calendar-actions > .k2-btn")];
+          const middles = parts.map((part) => part.getBoundingClientRect()).map(({ top, height }) => Math.round(top + height / 2));
+          const action = parts.at(-1)!;
+          const button = action.getBoundingClientRect();
+          const label = action.querySelector(".k2-btn-label")!.getBoundingClientRect();
+          const icon = action.querySelector(".k2-icon")!.getBoundingClientRect();
+          return {
+            parts: parts.length,
+            rows: new Set(middles).size,
+            words: label.left >= button.left && label.right <= button.right && label.bottom <= button.bottom,
+            symbolShown: icon.top < button.bottom - 1,
+            overflow: document.body.scrollWidth - window.innerWidth,
+          };
+        });
+        expect(row).toEqual({ parts: 5, rows: 1, words: true, symbolShown: false, overflow: 0 });
+      },
+      width,
+      true,
+    );
+  }
+  await withPage(
+    async (page) => {
+      await settled(page);
+      const action = page.locator(".k2-calendar-actions > .k2-btn");
+      const [button, icon, label] = await Promise.all(
+        [action, action.locator(".k2-icon"), action.locator(".k2-btn-label")].map((part) => part.boundingBox()),
+      );
+      expect(icon!.y).toBeLessThan(button!.y + button!.height);
+      expect(icon!.x + icon!.width).toBeLessThanOrEqual(label!.x);
+    },
+    600,
+    true,
+  );
 });

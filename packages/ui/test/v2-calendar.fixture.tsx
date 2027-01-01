@@ -5,6 +5,10 @@ import { Button, Calendar, type CalendarEvent } from "../src/v2";
 const events: CalendarEvent[] = [
   { id: "all", start: "2026-12-17", title: "Werkstatt", icon: "tools", tone: "amber" },
   { id: "link", start: "2026-12-17T07:15Z", title: "Abholung beim Lindenhof in Ulm", icon: "truck", href: "#order", tone: "emerald" },
+  // one day with the three kinds of entries; the delivery only belongs to its day
+  { id: "early", start: "2026-12-03T07:00", title: "Frühdienst", icon: "sun" },
+  { id: "delivery", start: "2026-12-03", allDay: false, title: "Lieferung", icon: "package", tone: "violet" },
+  { id: "fair", start: "2026-12-03", title: "Messe", icon: "building-store" },
   ...[9, 10, 11, 12, 13].map((hour) => ({
     id: String(hour),
     start: `2026-12-17T${String(hour).padStart(2, "0")}:15`,
@@ -32,7 +36,22 @@ export const Fixture = () => {
           setSnapshot((items) => items.map((item) => ({ ...item, title: item.id === event.id ? "Geöffnet" : item.title })));
         }}
         empty="Nichts geplant"
-        toolbar={<Button onClick={() => setPicked("list")}>Alle Transporte</Button>}
+        renderEvent={(event) =>
+          event.id === "delivery" ? (
+            <>
+              {event.title}
+              <br />
+              Lindenhof
+            </>
+          ) : (
+            event.title
+          )
+        }
+        toolbar={
+          <Button icon="truck" onClick={() => setPicked("list")}>
+            Neuer Termin
+          </Button>
+        }
       />
       <output>{picked()}</output>
     </LocaleProvider>
