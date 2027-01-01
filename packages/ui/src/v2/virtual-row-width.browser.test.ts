@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
-import type {} from "../../test/v2-virtual-width.client";
+import type {} from "../../test/v2-virtual-row-width.client";
 
 // Rows that take two lines in a narrow page take one in a wide one. The page is shorter then, and near its end the browser
 // pulls the offset up before a windowed list knows the new heights (#6808). Each kind of list keeps its rows in place, or
@@ -14,16 +14,16 @@ const css = readFileSync(join(import.meta.dir, "v2.css"), "utf8");
 let browser: Browser;
 let client: string;
 beforeAll(async () => {
-  [client, browser] = await Promise.all([bundleV2Entry("v2-virtual-width.client.tsx", "dom"), launchBrowser()]);
+  [client, browser] = await Promise.all([bundleV2Entry("v2-virtual-row-width.client.tsx", "dom"), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
 });
 
-type Kind = { kind: string; narrow: number; wide: number; page?: boolean };
+type Kind = { kind: string; narrow: number; wide: number; page?: boolean; two?: boolean };
 type Seen = { at: number; end: number; rows: Record<string, number> };
 
-const open = async ({ kind, wide, page: document }: Kind, run: (page: Page) => Promise<void>) => {
+const open = async ({ kind, wide, page: document, two }: Kind, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width: wide, height: 700 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(4000);
   const errors = pageErrors(page);
@@ -35,7 +35,7 @@ const open = async ({ kind, wide, page: document }: Kind, run: (page: Page) => P
         body: `<!doctype html><html lang="en"><head><style>${css}</style><style>html,body{margin:0}${frame}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
       }),
     );
-    await page.goto(`http://width.test/?kind=${kind}${document ? "&page" : ""}`);
+    await page.goto(`http://width.test/?kind=${kind}${document ? "&page" : ""}${two ? "&two" : ""}`);
     await page.addScriptTag({ content: client });
     await settled(page);
     await run(page);
@@ -104,30 +104,27 @@ const kinds: Kind[] = [
 
 for (const scene of kinds) {
   const name = `${scene.kind}${scene.page ? " in a page that scrolls" : ""}`;
-  test(
-    `${name}: narrower and wider again, its rows stand where they stood, also when words above it wrap`,
-    () =>
-      open(scene, async (page) => {
-        const moved: string[] = [];
-        // nothing above the list, then a box that is 0, 20 or 60 px higher in the narrow page
-        for (const more of [undefined, 0, 20, 60]) {
-          if (more !== undefined) await page.evaluate((more) => window.__width.above(44, more), more);
-          for (const place of [...[0, 10, 20, 40, 60, 200].map((end) => ({ end })), { start: 2000 }, { start: 0 }]) {
-            const before = await look(page, place);
-            await resize(page, scene.narrow);
-            const between = await look(page);
-            await resize(page, scene.wide);
-            const after = await look(page);
-            const by = shift(before, after);
-            const note = `${more} ${JSON.stringify(place)}: by ${by}, ${[before, between, after].map(brief).join(" -> ")}`;
-            // two changes of the width, and the browser rounds the offset to a whole pixel in each
-            if (by === undefined || Math.abs(by) > 2) moved.push(note);
-          }
-        }
-        expect(moved).toEqual([]);
-      }),
-    90_000,
-  );
+  test(`${name}: narrower and wider again, its rows stand where they stood, also when words above it wrap`, async () => {
+    const moved: string[] = [];
+    const rounds = async (page: Page, more: number | undefined) => {
+      if (more !== undefined) await page.evaluate((more) => window.__width.above(44, more), more);
+      for (const place of [...[0, 10, 20, 40, 60, 200].map((end) => ({ end })), { start: 2000 }, { start: 0 }]) {
+        const before = await look(page, place);
+        await resize(page, scene.narrow);
+        const between = await look(page);
+        await resize(page, scene.wide);
+        const after = await look(page);
+        const by = shift(before, after);
+        const note = `${more} ${JSON.stringify(place)}: by ${by}, ${[before, between, after].map(brief).join(" -> ")}`;
+        // two changes of the width, and the browser rounds the offset to a whole pixel in each
+        if (by === undefined || Math.abs(by) > 2) moved.push(note);
+      }
+    };
+    // nothing above the list, then a box that is 0, 20 or 60 px higher in the narrow page; a page for each, side by side,
+    // because nearly all of the time is waiting for frames
+    await Promise.all([undefined, 0, 20, 60].map((more) => open(scene, (page) => rounds(page, more))));
+    expect(moved).toEqual([]);
+  }, 90_000);
 
   test(
     `${name}: wider at its end, it stands at the end, also with fewer rows, and a next page moves nothing`,
@@ -195,6 +192,82 @@ for (const scene of kinds) {
     30_000,
   );
 }
+
+for (const scene of kinds.filter(({ kind, page }) => !page && /^(table|phone|list|body)$/.test(kind)))
+  test.skipIf(browserName === "webkit")(
+    `${scene.kind}: a box above it that gets lower in every frame leaves its rows in place`,
+    () =>
+      open(scene, async (page) => {
+        await page.evaluate(() => window.__width.above(250));
+        const before = await look(page, { start: 2000 });
+        await page.evaluate(async () => {
+          for (let height = 240; height >= 60; height -= 10) {
+            await new Promise((next) => requestAnimationFrame(next));
+            window.__width.above(height);
+          }
+        });
+        await settled(page);
+        expect(Math.abs(shift(before, await look(page))!)).toBeLessThanOrEqual(1);
+      }),
+    30_000,
+  );
+
+for (const scene of kinds.filter(({ kind }) => /^(table|phone-groups|list|body)$/.test(kind)))
+  test(
+    `${scene.kind}${scene.page ? " in a page that scrolls" : ""} below another list: narrower and wider again, its rows stand where they stood`,
+    () =>
+      open({ ...scene, two: true }, async (page) => {
+        const moved: string[] = [];
+        for (const place of [{ end: 0 }, { end: 100 }, { start: 3500 }]) {
+          // rows drawn for the first time can stand taller than estimated, and the end moves down
+          for (let tries = 0; tries < 3; tries++) await look(page, place);
+          const before = await look(page);
+          await resize(page, scene.narrow);
+          await resize(page, scene.wide);
+          const after = await look(page);
+          const by = shift(before, after);
+          if (by === undefined || Math.abs(by) > 2)
+            moved.push(`${JSON.stringify(place)}: by ${by}, ${[before, after].map(brief).join(" -> ")}`);
+        }
+        expect(moved).toEqual([]);
+      }),
+    30_000,
+  );
+
+// The page shows the rows where the box above them moved them to. From then on that is their place.
+for (const scene of kinds.filter(({ kind, page }) => !page && /^(table|phone|list)(-backwards)?$/.test(kind)))
+  test(
+    `${scene.kind}: rows that moved with the box above them stay there when rows come or go or the page is resized`,
+    () =>
+      open(scene, async (page) => {
+        const moved: string[] = [];
+        const steps: Record<string, () => Promise<void>> = {
+          "older rows": () => page.evaluate(() => window.__width.prepend(10)),
+          "newer rows": () => page.evaluate(() => window.__width.append(10)),
+          "a row fewer": () => page.evaluate(() => window.__width.drop(1)),
+          "a lower page": () => page.setViewportSize({ width: scene.wide, height: 680 }),
+          "a narrower page": () => page.setViewportSize({ width: scene.wide - 20, height: 700 }),
+        };
+        // only a list that loads at its start keeps its rows there when older ones come
+        const places = [...(scene.kind.endsWith("backwards") ? [{ start: 0 }] : []), { start: 2000 }, { end: 100 }];
+        for (const place of places)
+          for (const [step, run] of Object.entries(steps)) {
+            await page.evaluate(() => window.__width.above(20));
+            await look(page, place);
+            await page.evaluate(() => window.__width.above(96));
+            await settled(page);
+            const before = await look(page);
+            await run();
+            await settled(page);
+            const after = await look(page);
+            const by = shift(before, after);
+            if (!near(by)) moved.push(`${JSON.stringify(place)}, ${step}: by ${by}, ${[before, after].map(brief).join(" -> ")}`);
+            await resize(page, scene.wide);
+          }
+        expect(moved).toEqual([]);
+      }),
+    30_000,
+  );
 
 test(
   "a list that loads at its start keeps its rows in place when older ones come while it is narrow",

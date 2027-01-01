@@ -673,6 +673,92 @@ test.skipIf(browserName === "webkit")(
   90000,
 );
 
+test.skipIf(browserName === "webkit")(
+  "a window that gets narrow and wide again leaves a list near its start there, also when it stood far down before",
+  () =>
+    example(
+      "",
+      1440,
+      async (page) => {
+        await loadAll(page);
+        const out: string[] = [];
+        for (const start of [2000, 30, 2000, 60, 10]) {
+          await goTo(page, { start });
+          for (const width of [1000, 1440]) {
+            await page.setViewportSize({ width, height: 700 });
+            await settled(page);
+          }
+          const { at } = await seen(page);
+          // the first rows are not held, so their heights in the narrow page can move them by a few pixels
+          if (Math.abs(at - start) > 8) out.push(`${start} -> ${at}`);
+        }
+        expect(out).toEqual([]);
+      },
+      "at once",
+    ),
+  90000,
+);
+
+test(
+  "rows that moved with a box above them stay there, whatever happens next",
+  () =>
+    example(
+      "",
+      1440,
+      async (page) => {
+        await loadAll(page);
+        const out: string[] = [];
+        const size = (width: number, height: number) => async () => {
+          await page.setViewportSize({ width, height });
+          await settled(page);
+        };
+        /** The box above the table gets this high, or comes new. */
+        const box = async (height: number) => {
+          await viewport(page, 1440).evaluate((view, height) => {
+            let box = view.querySelector<HTMLElement>("[data-box]");
+            if (!box) {
+              box = document.createElement("div");
+              box.dataset.box = "";
+              box.style.flex = "none";
+              view.querySelector(".k2-table-scroll")!.before(box);
+            }
+            box.style.height = `${height}px`;
+          }, height);
+          await settled(page);
+        };
+        for (const [from, to] of [
+          [0, 76],
+          [76, 20],
+          [20, 96],
+        ] as const)
+          for (const place of [{ start: 2000 }, { end: 300 }, { end: 0 }]) {
+            for (const step of ["a receipt and Back", "a lower window", "a wider window"]) {
+              if (from > 0) await box(from);
+              else await viewport(page, 1440).evaluate((view) => view.querySelector("[data-box]")?.remove());
+              await goTo(page, place);
+              await box(to);
+              const before = await seen(page);
+              const id = Object.keys(before.rows)[2]!;
+              if (step === "a receipt and Back") {
+                await open(page, id);
+                await goBack(page, id);
+              } else if (step === "a lower window") await size(1440, 690)();
+              else await size(1500, 700)();
+              const after = await seen(page);
+              const by = after.rows[id]! - before.rows[id]!;
+              // a lower window at the end of the list leaves its rows too
+              if (!(Math.abs(by) <= 1))
+                out.push(`${from} -> ${to}, ${JSON.stringify(place)}, ${step}: by ${by}, offset ${before.at} -> ${after.at}`);
+              await size(1440, 700)();
+            }
+          }
+        expect(out).toEqual([]);
+      },
+      "at once",
+    ),
+  90000,
+);
+
 // The next page can come in any frame around "Back", also right after the browser has pulled the offset up and before the
 // list has measured its rows. The steps run in the page, so each one is a counted number of frames after the other.
 for (const late of [1, 2])

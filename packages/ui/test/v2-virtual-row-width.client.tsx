@@ -2,9 +2,9 @@ import { createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { type Column, List, Pane, Row, Table, VirtualList, VirtualTableBody, Workspace } from "../src/v2";
 
-// Long lists of every kind in a page that gets narrower and wider (src/v2/virtual-width.browser.test.ts). Every third row
+// Long lists of every kind in a page that gets narrower and wider (src/v2/virtual-row-width.browser.test.ts). Every third row
 // has words that need two lines in the narrow page. `?kind=…` names the list; with `page` the document scrolls it, else
-// its pane. All words are invented.
+// its pane. With `two` a short table stands above the list. All words are invented.
 
 type Entry = { id: string; name: string; group: string };
 
@@ -26,6 +26,7 @@ declare global {
 const query = new URLSearchParams(location.search);
 const kind = query.get("kind");
 const page = query.has("page");
+const two = query.has("two");
 
 const entry = (index: number): Entry => ({
   id: `E${index}`,
@@ -115,6 +116,9 @@ const content = () => (
       <style>{`[data-above] { flex: none; height: ${above()!.height}px; }
         @media (max-width: ${kind?.startsWith("phone") ? 400 : 1100}px) { [data-above] { height: ${above()!.height + above()!.more}px; } }`}</style>
     </Show>
+    <Show when={two}>
+      <Table label="First entries" rows={range(100, 40)} rowKey={(row) => row.id} columns={columns} virtual={{ phoneRowHeight: "auto" }} />
+    </Show>
     <Show when={kind === "list-all"} fallback={kind === "body" ? <Body /> : kind?.startsWith("list") ? <AnyList /> : <AnyTable />}>
       <List label="Entries">
         <For each={rows()}>{(row) => <Row lines={[row.name]} />}</For>
@@ -124,7 +128,7 @@ const content = () => (
 );
 
 const root = document.getElementById("root");
-if (!root) throw new Error("virtual-width: #root is missing");
+if (!root) throw new Error("virtual-row-width: #root is missing");
 render(
   () =>
     page ? (

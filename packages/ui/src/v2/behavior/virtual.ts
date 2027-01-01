@@ -601,7 +601,8 @@ export const useVirtualRows = (options: {
     if (!core || !root || root.getClientRects().length === 0) return;
     const active = document.activeElement;
     if (active instanceof HTMLElement && root?.contains(active)) retainedFocus = active;
-    if (!recycling) retainedOffset = standing();
+    // a list that ends above the view has no row to keep in place, and the browser moves the offset as its height changes
+    if (!recycling) retainedOffset = scroller && origin + core.size() <= scroller.scrollTop ? undefined : standing();
     recycling = true;
     const version = ++recycleVersion;
     setSnapshot(core.items());
@@ -786,11 +787,15 @@ export const useVirtualRows = (options: {
     (options.root()?.getBoundingClientRect().top ?? 0) +
     view.scrollTop -
     (view === document.documentElement ? 0 : view.getBoundingClientRect().top);
+  /** The list's width when it was measured last. */
+  let width = 0;
+  const turned = () => Math.abs((options.root()?.getBoundingClientRect().width ?? 0) - width) >= 0.01;
   /**
-   * Reads where the list starts in its scroller. Something above it can have grown or shrunk since the rows were held, as
-   * words that wrap in a narrower page, and the rows in view stay then. The browser moves the offset for that (v2.css),
-   * but only once the frame is drawn, and not past the end of the page. Where the offset still is the one the rows were
-   * held at, or the end has cut it off, the list moves it itself; where it is another, the browser did or a person.
+   * Reads where the list starts in its scroller. Only in the step that gives the list another width, as a record that
+   * opens beside it, the list makes up for a start that moved, as words above it that wrap now: the rows stay, and come
+   * back to their place with the old width. The browser does that for some lists (v2.css), but not past the end of the
+   * page; where the offset is no longer the one the rows were held at, it did, or a person scrolled. At any other time the
+   * list takes the new start as it is and moves nothing.
    */
   const locate = () => {
     if (!scroller || !inSight()) return;
@@ -798,7 +803,7 @@ export const useVirtualRows = (options: {
     const moved = start - origin;
     if (Math.abs(moved) < 0.01) return;
     const at = before ?? retainedOffset ?? scroller.scrollTop;
-    const own = heldAt !== undefined && !untrack(restore) && (cutOff() || Math.abs(at - heldAt) < 1);
+    const own = heldAt !== undefined && turned() && !untrack(restore) && (cutOff() || Math.abs(at - heldAt) < 1);
     origin = start;
     if (!own) return;
     heldAt! += moved;
@@ -930,6 +935,31 @@ export const useVirtualRows = (options: {
         const y = event.clientY - box.top - scroller.clientTop;
         if (x < 0 || y < 0 || x >= scroller.clientWidth || y >= scroller.clientHeight) abandon(event);
       };
+      let placing = 0;
+      // What stands above the list in its scroller moves its start without a new size for the list. It is read then, so the
+      // next step that changes the list's width finds the start that the page showed before it (`locate`).
+      const above = new ResizeObserver(() => {
+        if (turned()) return;
+        const start = origin;
+        locate();
+        if (origin === start) return;
+        cancelAnimationFrame(placing);
+        placing = requestAnimationFrame(measure);
+      });
+      let collecting = 0;
+      // from the next frame, as for the list itself below
+      const watchAbove = () => {
+        cancelAnimationFrame(collecting);
+        collecting = requestAnimationFrame(() => {
+          above.disconnect();
+          inserted.disconnect();
+          for (let element: HTMLElement | null = root; element && element !== scroller; element = element.parentElement) {
+            for (let box = element.previousElementSibling; box; box = box.previousElementSibling) above.observe(box);
+            if (element.parentElement) inserted.observe(element.parentElement, { childList: true });
+          }
+        });
+      };
+      const inserted = new MutationObserver(watchAbove);
       /** How far into the list each scroller stood that the list had before. */
       const left = new WeakMap<HTMLElement, number>();
       const connect = (next: HTMLElement) => {
@@ -940,7 +970,9 @@ export const useVirtualRows = (options: {
         target?.removeEventListener("wheel", abandon);
         target?.removeEventListener("touchmove", abandon);
         target?.removeEventListener("pointerdown", grabbed);
+        // near its top the list holds nothing, and the place of an earlier time is none either
         if (scroller && heldAt !== undefined) left.set(scroller, heldAt - origin);
+        else if (scroller) left.delete(scroller);
         scroller = next;
         // the offset of another scroller says nothing about this one, and nor does the start in it
         heldAt = undefined;
@@ -951,6 +983,7 @@ export const useVirtualRows = (options: {
         if (was !== undefined && next.scrollTop > 0 && !restore()) next.scrollTop = origin + was;
         target = next === document.documentElement ? window : next;
         disconnect = core?.connect(next);
+        watchAbove();
         target.addEventListener("scroll", onScroll, { passive: true });
         target.addEventListener("scrollend", save);
         target.addEventListener("wheel", abandon, { passive: true });
@@ -968,6 +1001,7 @@ export const useVirtualRows = (options: {
         }
         if (!shown || !scroller) return;
         locate();
+        width = root.getBoundingClientRect().width;
         options.measure?.();
         engine()?.refresh();
         measured = true;
@@ -997,7 +1031,6 @@ export const useVirtualRows = (options: {
       // as they are. A list that shows again stands there already with the window it kept; when it comes back to the
       // place stored under its name (a record's tab back to its list), the scroller goes there in this delivery: an
       // offset moves no box, and it is the offset that window was drawn for.
-      let placing = 0;
       const observer = new ResizeObserver(() => {
         const back = restore();
         if (back && scroller && !visible() && root.getClientRects().length > 0) scroller.scrollTop = back.offset;
@@ -1018,9 +1051,6 @@ export const useVirtualRows = (options: {
           if (scroller) disconnect = core?.connect(scroller);
           // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
           for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
-          // what stands above the list in its column (its tiles, its search) moves its start without a new size for it
-          for (const box of root.closest(".k2-scroll")?.querySelectorAll(":scope > :is(.k2-above, .k2-filters)") ?? [])
-            observer.observe(box);
         };
       });
       /**
@@ -1074,7 +1104,10 @@ export const useVirtualRows = (options: {
         save();
         if (frame) cancelAnimationFrame(frame);
         cancelAnimationFrame(placing);
+        cancelAnimationFrame(collecting);
         observer.disconnect();
+        above.disconnect();
+        inserted.disconnect();
         disconnect?.();
         stop?.();
         target?.removeEventListener("scroll", onScroll);
