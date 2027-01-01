@@ -69,7 +69,9 @@ describe.skipIf(isServer)("Mail draft windows", () => {
         appendText: () => undefined,
         takeOver: () => undefined,
         quoteText: () => undefined,
+        resume: () => undefined,
         release: async () => undefined,
+        handBack: async () => true,
         forgetLocal: () => undefined,
         settleMaterialization: async () => undefined,
       });
@@ -228,6 +230,26 @@ describe.skipIf(isServer)("Mail draft windows", () => {
     expect(cancels).toEqual(['POST /api/mail/mailboxes/Box001/scheduled-sends/Dlv001/cancel {"disposition":"draft"}']);
     // The draft came back from a send; closing it unchanged keeps it.
     expect(hosts.get("Drf001")!.fresh).toBe(false);
+  });
+
+  test("a draft that comes back while the person writes elsewhere waits as a bar and leaves them the caret", async () => {
+    const answer = Promise.withResolvers<Response>();
+    globalThis.fetch = Object.assign(async () => answer.promise, { preconnect: originalFetch.preconnect });
+    mount();
+    m.windows.openDraftWindow("Drf001");
+    await waitFor(() => frames().length === 1);
+    hosts.get("Drf001")!.delivered!({ submissionId: "Dlv001", scheduledAt: null, undoSeconds: 18, undoUntil: "2026-11-13T07:00:18.000Z" });
+    hosts.get("Drf001")!.leave("sent");
+    await waitFor(() => Boolean(toastAction("Undo")));
+    toastAction("Undo")!.click();
+    const elsewhere = document.body.appendChild(document.createElement("textarea"));
+    elsewhere.focus();
+    elsewhere.dispatchEvent(new Event("input", { bubbles: true }));
+    answer.resolve(Response.json({ disposition: "draft", draftId: "Drf001", projectionSnapshotId: null }));
+    await waitFor(() => frame("Drf001")?.getAttribute("data-state") === "minimized");
+    await dom.settlePopupTimers();
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
   });
 
   test("a scheduled message closes its window; Change takes it back for editing", async () => {

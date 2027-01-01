@@ -17,6 +17,8 @@ export const mailReplyBoxMessages = i18n.define({
       replyDraftOpen: "This conversation already has a reply as a draft. Finish or discard it before you forward the message.",
       forwardDraftOpen: "This conversation already has a forward as a draft. Finish or discard it before you reply.",
       modeSwitchFailed: "The reply mode could not be changed.",
+      modeSwitching: "Changing the reply …",
+      modeSwitchUnanswered: "Mail did not answer. Your text is unchanged. Try again in a moment.",
       noteAudience: ({ name }: { name: string }) => `Only for the team. ${name} never sees it.`,
       noteAudienceUnknown: "Only for the team. The customer never sees it.",
       noteBadge: "internal",
@@ -99,6 +101,8 @@ export const mailReplyBoxMessages = i18n.define({
       forwardDraftOpen:
         "In dieser Unterhaltung liegt schon eine Weiterleitung als Entwurf. Schließe sie ab oder verwirf sie, bevor du antwortest.",
       modeSwitchFailed: "Die Art der Antwort konnte nicht geändert werden.",
+      modeSwitching: "Antwort wird geändert …",
+      modeSwitchUnanswered: "Mail hat nicht geantwortet. Dein Text ist unverändert. Versuch es gleich noch einmal.",
       noteAudience: ({ name }) => `Nur für das Team. ${name} sieht sie nie.`,
       noteAudienceUnknown: "Nur für das Team. Die Kundschaft sieht sie nie.",
       noteBadge: "intern",

@@ -1280,6 +1280,13 @@
   font-size: 0.8125rem;
   color: var(--k2b-text-secondary);
 }
+/* Where the text would be a narrow column beside its action, such as on a phone, the action stands below it. */
+.k2b-ui .mail-inline-draft-notice > span {
+  flex-basis: 14rem;
+}
+.k2b-ui .mail-inline-draft-notice > span + * {
+  margin-inline-start: auto;
+}
 .k2b-ui .mail-inline-draft-notice[data-tone="danger"] {
   background: color-mix(in srgb, var(--k2b-edge-danger) 10%, var(--k2b-surface));
   color: color-mix(in srgb, var(--k2b-edge-danger) 70%, var(--k2b-text));

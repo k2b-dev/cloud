@@ -5,7 +5,7 @@ section: Operations
 order: 1200
 description: Durability, lazy projections and operating limits for shared Mail drafts.
 tags: [mail, collaboration, upgrade, scaling]
-updated: 2026-12-25
+updated: 2027-01-01
 ---
 
 # Mail collaborative drafts
@@ -443,6 +443,15 @@ retirement. A definite snapshot rejection during dispatch releases its freeze
 immediately, so a content mismatch returns an editable draft without waiting for
 the lease to expire.
 
+If nobody writes when the answer to **Undo** arrives, the returned reply opens
+with the caret in it. If the person has started another reply or an internal
+note meanwhile, that one stays open with its caret. A notice in it says that the
+conversation already has a reply draft and offers to open it. The text of the
+other reply stays on the device. Once the returned reply is open, a line in the
+reply box offers that text again. A reply sent from its own window comes back as
+a bar at the bottom of the page. If Mail does not answer within ten seconds, a
+message says so, and nothing in the reply box changes.
+
 A send command's stored result also records `undoUntil`, the Undo deadline
 Mail set, as an ISO time. The field is additive: results stored before this
 release lack it, and a rollback ignores it.
@@ -452,6 +461,13 @@ authority under document admission, publishes the platform's ordered generation
 marker, and anchors the replacement SQL snapshot to that cursor. A rolled-back
 replacement restores its previous generation marker. Editors reconnect to the
 replacement document; frozen and closed rooms reject replacement.
+
+The reply box takes no input during this change, because the server decides the
+new recipients. It shows "Changing the reply …" and keeps the focus and the
+caret at their place in the text. The last choice counts: if someone chooses
+Reply while a change to Reply all still runs, the reply ends as Reply. After an
+error, or ten seconds without an answer to one step, the box says so, shows the
+recipients that the draft has, and takes input again.
 
 ## Capacity and deployment
 

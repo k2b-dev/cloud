@@ -52,6 +52,8 @@ export const answerDraftRoom = async (
     peer?: (doc: Y.Doc) => void;
     /** Another person writes in this draft right now. */
     heldBy?: string;
+    /** Who gets the reply when it changes between Reply, Reply all and Forward. */
+    recipients?: (intent: string) => Pick<DraftEditableContent, "to" | "cc">;
   },
 ) => {
   const gates = new Map<string, HeldGate>();
@@ -187,6 +189,12 @@ export const answerDraftRoom = async (
         });
       }
       if (call === "PUT /") saved = request.postDataJSON().draft;
+      if (call === "POST /intent" && saved && options.recipients) {
+        const { intent } = request.postDataJSON();
+        const changed = options.recipients(intent);
+        saved = { ...saved, ...changed };
+        return route.fallback({ postData: JSON.stringify({ intent, ...changed }) });
+      }
       // A shared draft's row follows its live document, so an opened draft names the last durable copy.
       if (document && saved && !options.stored && call === "GET /") return route.fulfill({ json: draftOf(saved, CONVERSATION) });
       if (options.heldBy && path === "/lease" && request.method() === "GET")

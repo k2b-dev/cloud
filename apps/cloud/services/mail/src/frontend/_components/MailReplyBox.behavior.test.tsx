@@ -148,7 +148,9 @@ describe("MailReplyBox", () => {
           "fn",
         ),
         quoteText: spyOn({ fn: (_text: string) => undefined }, "fn"),
+        resume: spyOn({ fn: () => undefined }, "fn"),
         release: spyOn({ fn: async () => undefined }, "fn"),
+        handBack: spyOn({ fn: async () => true }, "fn"),
         forgetLocal: spyOn({ fn: () => undefined }, "fn"),
         settleMaterialization: async () => undefined,
       };
@@ -713,7 +715,7 @@ describe("MailReplyBox", () => {
     expect(mounts[0]!.initialDraft?.id).toBe("Draft1");
     await chooseMode("Forward");
     await waitFor(() => mounts.length === 2);
-    expect(mounts[0]!.controls.collapse).toHaveBeenCalledWith({ preserveDraft: true });
+    expect(mounts[0]!.controls.handBack).toHaveBeenCalledTimes(1);
     expect(posts("/intent").map((call) => call.body)).toEqual([{ intent: "forward", expectedRevision: 3 }]);
     expect(mounts[1]!.initialDraft?.intent).toBe("forward");
     expect(mounts[1]!.initialDraft?.body).toBe("Reply text");
@@ -727,8 +729,7 @@ describe("MailReplyBox", () => {
     await waitFor(() => mounts.length === 2);
     expect(mounts[0]!.controls.forgetLocal).toHaveBeenCalled();
     expect(mounts[1]!.initialSeed?.intent).toBe("reply_all");
-    await waitFor(() => (mounts[1]!.controls.appendText as Mock<(text: string) => void>).mock.calls.length === 1);
-    expect(mounts[1]!.controls.appendText).toHaveBeenCalledWith("Typed before switching");
+    expect(mounts[1]!.host.box!.text).toBe("Typed before switching");
     expect(noDraftWrites()).toEqual([]);
   });
 

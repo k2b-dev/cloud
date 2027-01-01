@@ -812,12 +812,10 @@ describe("the first words of a reply on a phone", () => {
         cancel.answer.resolve();
         await answered;
       }
-      // The reply that came back stands in the box, and the words wait beside it.
-      if (undo === "gives the reply back") {
-        await page.locator("[data-mail-reply-meanwhile]").getByText("passt").waitFor();
-        await target.getByText(PEOPLE[sent].name, { exact: true }).waitFor();
-        await page.locator(EDITOR).getByText("Schon weg").waitFor();
-      } else if (undo === "comes too late") await page.locator("[data-k2b-toast-container]").getByText("Schon gesendet.").waitFor();
+      // The open reply stays, and its notice offers the one that came back.
+      if (undo === "gives the reply back")
+        await page.locator(".reply").getByRole("button", { name: "Vorhandenen Antwortentwurf öffnen" }).waitFor();
+      else if (undo === "comes too late") await page.locator("[data-k2b-toast-container]").getByText("Schon gesendet.").waitFor();
     };
     return { answer, release: () => cancel.answer.resolve() };
   };
@@ -846,7 +844,7 @@ describe("the first words of a reply on a phone", () => {
               await look();
               await held.answer();
               await look();
-              if (undo !== "gives the reply back") await page.keyboard.type(" bis bald", { delay: 40 });
+              await page.keyboard.type(" bis bald", { delay: 40 });
               await look();
               await storeNow(page);
               // fixed wait: a save that stores these words in another reply has asked for it by then

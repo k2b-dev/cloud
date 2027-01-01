@@ -139,6 +139,8 @@ export type MailInlineDraftControls = {
   sendAt: (scheduledAt: string) => void;
   /** Moves the caret back into the text, at its end. */
   focusText: () => void;
+  /** Gives the text the focus with the caret where it stands. */
+  resume: () => void;
   detach?: () => void;
   /** Where the caret and selection stand in the text now, to hand them along when the draft moves. */
   selection: () => DraftTextSelection | undefined;
@@ -156,6 +158,11 @@ export type MailInlineDraftControls = {
   quoteText: (text: string) => void;
   /** Saves what is typed and gives the edit lease back; the draft stays mounted and takes input again later. */
   release: () => Promise<void>;
+  /**
+   * The same before the host changes the draft on the server. False while another step owns the draft, such as a send;
+   * rejects with the reason when the draft cannot be saved.
+   */
+  handBack: () => Promise<boolean>;
   /** Forgets this device's copy of a draft that was never created on the server. */
   forgetLocal: () => void;
   /**
@@ -178,6 +185,12 @@ export type MailReplyBoxHost = {
   suspended: Accessor<boolean>;
   /** Another send holds the reply place: typing stays local, and Send waits. */
   holdCreate: Accessor<boolean>;
+  /** Another reply draft stands in the reply place; the notice offers it, and this text stays on the device. */
+  occupiedBy: Accessor<string | null>;
+  /** The box changes this reply between Reply, Reply all and Forward: it takes no input until that is decided. */
+  changing: Accessor<boolean>;
+  /** Text that moves into a fresh seed, typed before the reply was changed. */
+  text?: string;
   /** Puts the caret into the text once it takes input, because the person asked for this box. */
   autofocus: boolean;
   /** A draft that started as a local seed now exists on the server. */
@@ -325,7 +338,7 @@ export default function MailComposer(props: {
   const [cc, setCc] = createSignal(formatMailRecipients(initialContent.cc));
   const [bcc, setBcc] = createSignal(formatMailRecipients(initialContent.bcc));
   const [subject, setSubject] = createSignal(initialContent.subject);
-  const [body, setBody] = createSignal(initialContent.body);
+  const [body, setBody] = createSignal(props.host?.box?.text ?? initialContent.body);
   const [format, setFormat] = createSignal<"plain" | "markdown">(initialContent.format);
   const [priority, setPriority] = createSignal(initialContent.priority);
   const [requestDeliveryReceipt, setRequestDeliveryReceipt] = createSignal(initialContent.requestDeliveryReceipt);
@@ -420,6 +433,7 @@ export default function MailComposer(props: {
     onClosedUnsaved: () => toast.error(t().closedUnsaved, { title: t().draftNotSavedTitle }),
     onSeedClosing: (saved) => props.host?.box?.closing(saved),
     holdCreate: () => props.host?.box?.holdCreate() ?? false,
+    occupiedBy: () => props.host?.box?.occupiedBy() ?? null,
     onMaterialized: (materialized) => {
       props.host?.box?.materialized(materialized);
       if (props.initialSeed && props.host?.box) clearInitialSeed();
@@ -691,7 +705,9 @@ export default function MailComposer(props: {
       status() !== "readonly" &&
       (isShared() ? Boolean(shared() && !sharedState()?.terminal) : !leaseConflict()),
   );
-  const editable = createMemo(() => canEditDraft() && composerTransition.active() === null);
+  /** A step owns the draft for a moment: the composer's own, or the reply box that changes who gets the reply. */
+  const stepRuns = () => composerTransition.active() !== null || Boolean(props.host?.box?.changing());
+  const editable = createMemo(() => canEditDraft() && !stepRuns());
   // A page the server drew holds no input until its browser runs; the opening draft takes it from then on.
   const [mounted, setMounted] = createSignal(false);
   onMount(() => setMounted(true));
@@ -700,7 +716,7 @@ export default function MailComposer(props: {
    * Text, subject, and recipients take input: also while the draft still opens, because their caret stands from the
    * first moment and every key pressed there counts. Actions wait for `editable`; they need the opened draft.
    */
-  const writable = createMemo(() => (canEditDraft() || (opening() && mounted())) && composerTransition.active() === null);
+  const writable = createMemo(() => (canEditDraft() || (opening() && mounted())) && !stepRuns());
   /**
    * A short pause, not a read-only draft: the draft sends, or waits for a dialog. Text and fields keep the caret, the
    * focus, a phone keyboard, and their toolbar; only input waits.
@@ -1890,7 +1906,7 @@ export default function MailComposer(props: {
   };
 
   /** Inline: Esc and "Collapse". A draft this click created and nobody changed goes away; any other draft is saved and released. */
-  const initialSerializedContent = serializeMailDraftContent(content());
+  const initialSerializedContent = serializeMailDraftContent({ ...content(), body: initialContent.body });
   const initialRevision = props.initialDraft?.revision ?? null;
   // Unchanged means unchanged everywhere: the input, the stored draft (no other session wrote it), no conflict.
   const untouched = () =>
@@ -1927,6 +1943,7 @@ export default function MailComposer(props: {
     send: () => void sendOrSayWhy({}),
     sendAt: (scheduledAt) => void sendOrSayWhy({ scheduledAt }),
     focusText: () => focusEditorAtEnd(),
+    resume: () => editorController?.view.focus(),
     selection: () => {
       const main = editorController?.view.state.selection.main;
       return main ? { anchor: main.anchor, head: main.head } : undefined;
@@ -1949,6 +1966,16 @@ export default function MailComposer(props: {
       if (untrack(hasUnsavedChanges) && !(await persist())) return;
       const current = untrack(draft);
       if (current && untrack(lease)) await releaseLease(current).catch(() => releaseLeaseOnExit());
+    },
+    handBack: async () => {
+      if (uploadsInProgress()) throw new Error(t().finishUploadsBeforeClose);
+      if (composerTransition.active() !== null) return false;
+      if (!lease() && !isShared() && !hasUnsavedChanges()) return true;
+      const saved = await persist();
+      if (disposed || composerTransition.active() !== null) return false;
+      if (!saved) throw new Error(statusMessage() || t().draftCouldNotBeSaved);
+      await releaseLease(saved).catch(() => releaseLeaseOnExit());
+      return true;
     },
     forgetLocal: () => {
       if (!props.initialSeed || untrack(draft)) return;
@@ -2649,6 +2676,7 @@ export default function MailComposer(props: {
       /** The quiet status at its fixed place: what is happening to the text right now. */
       const boxStatus = (): { icon: string; text: string; tone?: "busy" } | null => {
         if (readingInvitation()) return { icon: "ti-loader-2", text: t().invitationReading, tone: "busy" };
+        if (box.changing()) return { icon: "ti-loader-2", text: r().modeSwitching, tone: "busy" };
         const percent = uploadPercent();
         if (percent !== null) return { icon: "ti-upload", text: r().uploading({ percent }), tone: "busy" };
         if (!online()) return { icon: "ti-cloud-off", text: r().offline };
@@ -2814,6 +2842,7 @@ export default function MailComposer(props: {
             data-send-failed={sendFailure() ? "" : undefined}
             hidden={box.suspended()}
             inert={box.suspended() ? true : undefined}
+            aria-busy={box.changing() ? true : undefined}
           >
             <FileDropTarget
               for={surface()}
@@ -3140,6 +3169,7 @@ export default function MailComposer(props: {
           aria-label={t().inlineDraftLabel({ intent: inlineIntentLabel() })}
           hidden={box.suspended()}
           inert={box.suspended() ? true : undefined}
+          aria-busy={box.changing() ? true : undefined}
         >
           <FileDropTarget
             for={surface()}

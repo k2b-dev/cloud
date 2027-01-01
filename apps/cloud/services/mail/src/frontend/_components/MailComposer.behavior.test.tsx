@@ -1080,6 +1080,8 @@ describe("MailComposer robustness", () => {
                             modeMenu: () => <button type="button" data-test-mode-menu />,
                             suspended: options.box.suspended ?? (() => false),
                             holdCreate: options.box.hold ?? (() => false),
+                            occupiedBy: () => null,
+                            changing: () => false,
                             autofocus: false,
                             materialized: (draft: MailDraft) => materialized.push(draft.id),
                             closing: () => undefined,

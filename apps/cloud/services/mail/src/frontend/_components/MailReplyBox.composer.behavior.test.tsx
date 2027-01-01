@@ -651,8 +651,8 @@ describe("MailReplyBox with the real composer", () => {
     loseFirstMaterializeAnswer();
     type("Original text.");
     await waitFor(() => materialized().length === 1);
-    await chooseMode("Forward");
     type(" Newer input.");
+    await chooseMode("Forward");
     release();
     await waitFor(() => saved.DraftN?.intent === "forward");
     const keys = materialized().map((request) => request.body!.idempotencyKey);
@@ -689,7 +689,8 @@ describe("MailReplyBox with the real composer", () => {
 
   test("a discard confirmed while a mode switch waits for the first save wins, and the box starts empty", async () => {
     const { prompts } = await import("@k2b/ui");
-    const confirm = spyOn(prompts, "confirm").mockResolvedValue(true);
+    const confirmed = Promise.withResolvers<boolean>();
+    const confirm = spyOn(prompts, "confirm").mockReturnValue(confirmed.promise);
     try {
       const [list, setList] = createSignal<ConversationDraftSummary[]>([]);
       await mount({
@@ -703,9 +704,10 @@ describe("MailReplyBox with the real composer", () => {
       const release = holdMaterialize();
       type("Discard wins");
       await waitFor(() => materialized().length === 1);
-      await chooseMode("Forward");
       dom.root.querySelector<HTMLButtonElement>("[data-mail-reply-discard]")!.click();
       await waitFor(() => confirm.mock.calls.length === 1);
+      await chooseMode("Forward");
+      confirmed.resolve(true);
       release();
       await waitFor(() => requests.some((request) => request.path.endsWith("/DraftN/discard")));
       // fixed wait: a switch that went on would send its mode change now.
@@ -740,8 +742,8 @@ describe("MailReplyBox with the real composer", () => {
     };
     type("Must survive the failure.");
     await waitFor(() => materialized().length === 1);
-    await chooseMode("Forward");
     type(" And later typing.");
+    await chooseMode("Forward");
     release();
     await waitFor(() => saved.DraftN?.intent === "forward");
     expect(new Set(materialized().map((request) => request.body!.idempotencyKey)).size).toBe(1);
