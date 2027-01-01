@@ -251,6 +251,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
           return { ...loadedItem, spaceId: itemSpaceId };
         },
         getRecurringOverride: async () => loadedOverride,
+        seriesOfOverride: async (params: { id: string }) => (params.id === loadedOverride?.id ? loadedItem.recurrence : null),
         references: { list: async () => referencesPending ?? [] },
         links: { listWithPreviews: async () => [] },
         work: { read: async () => ({ claim: null, progress: null, result: null }) },
@@ -778,6 +779,8 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       expect(referenceCalls.at(-1)).toEqual({ caller: { cookie: "session=test", authorization: "Bearer test" }, authority });
       expect(detail.detail.item.reactions).toEqual([{ emoji: "❤️", count: 1, own: true, people: [] }]);
       expect(detail.detail.item.id).toBe(OVERRIDE_SHORT_ID);
+      // The details name the event by its date, so they also say how its series repeats.
+      expect(detail.detail.seriesRecurrence).toEqual(loadedItem.recurrence);
       expect(detail.detail.recurringContext).toEqual({
         seriesItemId: ITEM_SHORT_ID,
         recurrenceId,

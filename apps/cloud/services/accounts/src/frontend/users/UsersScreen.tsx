@@ -447,14 +447,16 @@ export default function UsersScreen(props: UsersScreenProps) {
             />
           </>
         }
+        above={
+          <Show when={ignored()}>
+            {(text) => (
+              <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
+                {text()}
+              </Notice>
+            )}
+          </Show>
+        }
       >
-        <Show when={ignored()}>
-          {(text) => (
-            <Notice tone="warn" title={t().ignoredParts} actions={[{ label: t().hide, onClick: () => setIgnored(null) }]}>
-              {text()}
-            </Notice>
-          )}
-        </Show>
         <Show when={shownPage() > 1}>
           <Bar
             start={
@@ -519,7 +521,7 @@ export default function UsersScreen(props: UsersScreenProps) {
                     {
                       title: t().email,
                       sort: order.by("mail"),
-                      width: { min: 160, default: 220 },
+                      width: { min: 160, default: 238 },
                       // the account name and who manages it tell apart two accounts on one address
                       cell: (row: UserRow) =>
                         row.entry.kind === "person"
@@ -557,7 +559,7 @@ export default function UsersScreen(props: UsersScreenProps) {
                 ? [
                     {
                       title: t().passkey,
-                      width: { min: 90, default: 100 },
+                      width: { min: 90, default: 104 },
                       cell: (row: UserRow) => (row.entry.kind !== "person" ? "–" : row.entry.passkey ? t().passkeyYes : t().passkeyNo),
                       drop: true,
                     },
@@ -566,7 +568,7 @@ export default function UsersScreen(props: UsersScreenProps) {
               {
                 title: t().lastActive,
                 sort: order.by("login"),
-                width: { min: 110, default: 120 },
+                width: { min: 110, default: 126 },
                 align: "end" as const,
                 cell: (row: UserRow) => login(row.entry),
               },

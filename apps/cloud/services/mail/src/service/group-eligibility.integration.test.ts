@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
-import { currentEligibleAssigneeIds, listEligibleAssignees } from "./collaborators";
+import { currentEligibleAssigneeIds, listEligibleAssignees, listOfferedAssignees } from "./collaborators";
 
 const suite = databaseSuite();
 
@@ -48,7 +48,7 @@ suite("Mail local-group machine assignees", () => {
             permission: "write",
             source: { type: "group", groupId: parent.id, groupName: parent.name },
           });
-          const searched = await listEligibleAssignees({ ...params, search: assigned.name });
+          const searched = await listOfferedAssignees({ ...params, viewer: { kind: "user", id: user.id }, search: assigned.name });
           expect(searched).toHaveLength(2);
           for (const row of searched) expect(row.scope).toBe("mailbox");
           expect(await listEligibleAssignees({ ...params, userIds: [] })).toEqual([]);
@@ -69,13 +69,15 @@ suite("Mail local-group machine assignees", () => {
           if (!direct) throw new Error("Missing direct grant");
           await db`INSERT INTO mail.mailbox_access (mailbox_id, access_id) VALUES (${mailbox.id}::uuid, ${direct.id}::uuid)`;
           expect((await currentEligibleAssigneeIds(params)).has(account.id)).toBe(true);
+          // The grant decides, whichever object the account belongs to.
           await db`UPDATE auth.service_accounts SET resource_id = 'another-mailbox' WHERE id = ${account.id}::uuid`;
+          expect((await currentEligibleAssigneeIds(params)).has(account.id)).toBe(true);
+          await db`DELETE FROM auth.access WHERE id = ${direct.id}::uuid`;
           expect((await currentEligibleAssigneeIds(params)).has(account.id)).toBe(false);
           await db`UPDATE auth.service_accounts SET kind = 'user_delegated', app_id = NULL, resource_type = NULL, resource_id = NULL,
             delegated_user_id = ${user.id}::uuid WHERE id = ${account.id}::uuid`;
           expect((await currentEligibleAssigneeIds(params)).has(account.id)).toBe(false);
           await db`UPDATE auth.service_accounts SET kind = ${kind}, delegated_user_id = NULL WHERE id = ${account.id}::uuid`;
-          await db`DELETE FROM auth.access WHERE id = ${direct.id}::uuid`;
           await db`DELETE FROM auth.group_groups_v2 WHERE parent_group_id = ${parent.id}::uuid AND child_group_id = ${child.id}::uuid`;
           expect((await currentEligibleAssigneeIds(params)).has(account.id)).toBe(false);
           throw rollback;

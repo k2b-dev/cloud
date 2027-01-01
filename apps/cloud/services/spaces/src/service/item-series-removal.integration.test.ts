@@ -603,6 +603,35 @@ suite("Spaces series removal", () => {
     ]);
   });
 
+  test("the Assistant deletes once more because the answer was lost: neither the review nor the deletion refuses it", async () => {
+    installationZone = "Europe/Berlin";
+    const berlin: DateContext = { timeZone: installationZone };
+    const action = spacesCapabilities.actions["item.delete"];
+    const third = "2027-03-30T07:00:00.000Z";
+    const first = "2027-03-16T08:00:00.000Z";
+    for (const rrule of ["FREQ=WEEKLY;COUNT=5", "FREQ=WEEKLY"])
+      for (const scope of ["this", "following"] as const) {
+        const space = await board();
+        const id = await series(space, { startsAt: first, rrule, dateConfig: berlin });
+        const context = await capabilityContext(space);
+        const expectedRecurrence = (await items.get({ id }))!.recurrence!;
+        const input = action.input.parse({ itemId: await shortId(id), occurrence: { recurrenceId: third, scope, expectedRecurrence } });
+        const tries: unknown[] = [];
+        for (const summary of ["Deleted", "Nothing changed"]) {
+          const [review, run] = [await action.review(input, context), await action.run(input, context)];
+          tries.push([summary, review.ok, run.ok && run.data.summary?.startsWith(summary)]);
+        }
+        expect([rrule, scope, ...tries]).toEqual([rrule, scope, ["Deleted", true, true], ["Nothing changed", true, true]]);
+        // Another event was deleted by nobody, and somebody else ends the series before it.
+        const other = action.input.parse({ ...input, occurrence: { ...input.occurrence!, recurrenceId: "2027-03-23T08:00:00.000Z" } });
+        const recurrence = { rrule: "FREQ=WEEKLY;COUNT=1", dtstart: first, exdate: [] };
+        expect((await items.update({ id, data: { recurrence }, dateConfig: berlin })).ok).toBe(true);
+        const refused = { ok: false, error: { code: "RECURRENCE_CONFLICT", status: 409 } };
+        expect(await action.review(other, context)).toMatchObject(refused);
+        expect(await action.run(other, context)).toMatchObject(refused);
+      }
+  });
+
   test("whatever way an event leaves its series, its date stays away and an emptied series goes", async () => {
     installationZone = "Europe/Berlin";
     const berlin: DateContext = { timeZone: installationZone };

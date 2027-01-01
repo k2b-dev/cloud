@@ -1,5 +1,5 @@
 import { type AccessSubject, actorCredentialScopeCeiling, type PermissionLevel, type RequestActor } from "@k2b/cloud/server";
-import { MAIL_APP_ID, MAILBOX_RESOURCE_TYPE } from "../app-identity";
+import { MAIL_APP_ID } from "../app-identity";
 import type { ActorRef } from "../contracts";
 
 export type MailRequestContext = {
@@ -9,6 +9,9 @@ export type MailRequestContext = {
   locale?: string;
   signal?: AbortSignal;
 };
+
+/** For code that builds a request from the caller's: it has to say every field, so the language or a field added later is never dropped. */
+export type WholeMailRequest = { [Field in keyof Required<MailRequestContext>]: MailRequestContext[Field] };
 
 type DurableCredentialSnapshot = {
   scopes: string[];
@@ -41,26 +44,18 @@ export const onlyForPeople = (subject: "reminders" | "acknowledgement", message:
 export const userBackedActor = (context: MailRequestContext) =>
   context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser;
 
-/** Whose personal Mail state a request reads and changes: its person, or a service account acting without one. */
+/**
+ * Whose personal Mail state a request reads and changes: hidden and pinned mailboxes, saved views and "Mine". It belongs to
+ * whoever has the rights: the person, also for a program with all rights of this person, or an account with its own rights.
+ */
 export type PersonalPrincipal = { kind: "user" | "service_account"; id: string };
 
-export const personalPrincipal = (context: MailRequestContext): PersonalPrincipal => {
-  const user = userBackedActor(context);
-  if (user) return { kind: "user", id: user.id };
-  if (context.actor.kind === "service_account") return { kind: "service_account", id: context.actor.serviceAccount.id };
-  throw new Error("Mail request actor has no personal principal");
-};
+export const personalPrincipal = ({ accessSubject }: Pick<MailRequestContext, "accessSubject">): PersonalPrincipal =>
+  accessSubject.type === "user"
+    ? { kind: "user", id: accessSubject.userId }
+    : { kind: "service_account", id: accessSubject.serviceAccountId };
 
 export const isPlatformAdmin = (context: MailRequestContext): boolean => userBackedActor(context)?.roles.includes("admin") ?? false;
-
-export const isResourceBoundToMailbox = (context: MailRequestContext, mailboxId: string): boolean => {
-  if (context.actor.kind !== "service_account" || context.actor.serviceAccount.kind !== "resource_bound") return true;
-  return (
-    context.actor.serviceAccount.appId === MAIL_APP_ID &&
-    context.actor.serviceAccount.resourceType === MAILBOX_RESOURCE_TYPE &&
-    context.actor.serviceAccount.resourceId === mailboxId
-  );
-};
 
 export const capByCredentialScopes = (context: MailRequestContext, permission: PermissionLevel): PermissionLevel => {
   return minPermission(permission, actorCredentialScopeCeiling(context.actor, MAIL_APP_ID));

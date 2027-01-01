@@ -53,6 +53,13 @@
   --k2-line-control: var(--k2-n300);
   --k2-grip: #8a8e97;
 
+  /* a table's two grounds: the column heads the darker one, the heads of groups the lighter one. In the column heads a
+     pressed control takes the next step, and the quiet ink keeps 4.5:1 on their ground */
+  --k2-columns-ground: var(--k2-n100);
+  --k2-columns-fill: var(--k2-n200);
+  --k2-columns-ink: var(--k2-subtle);
+  --k2-group-ground: var(--k2-n50);
+
   /* action and selection */
   --k2-blue: #2563eb;
   --k2-blue-ink: #1d4ed8;
@@ -236,6 +243,13 @@
     --k2-muted: #bdbdc6;
     --k2-subtle: #8d8d98;
     --k2-grip: #6b7280;
+
+    /* half a step stronger than in light, where one step is hard to see */
+    --k2-columns-ground: color-mix(in srgb, var(--k2-n100), var(--k2-n200));
+    /* the dark n300, and the dark ink on a tint */
+    --k2-columns-fill: #3a4552;
+    --k2-columns-ink: color-mix(in srgb, var(--k2-n500) 40%, var(--k2-n600));
+    --k2-group-ground: color-mix(in srgb, var(--k2-n50), var(--k2-n100));
 
     --k2-blue: #2563eb;
     --k2-blue-ink: #93c5fd;
@@ -780,19 +794,33 @@
    middle, and the line moves its content past them, as a head does. A column that starts with its content keeps
    the row of the buttons, so they never cover a word. */
 .k2-ui
-  .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child):not(:has(> .k2-slot:where([data-slot="top"])))
+  .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child, > .k2-pane > .k2-scroll:where([data-filters]):first-child > .k2-above[data-empty], > .k2-split > .k2-pane:first-child > .k2-scroll:where([data-filters]):first-child > .k2-above[data-empty]):not(:has(> .k2-slot:where([data-slot="top"])))
   > [data-slot="head"][data-toggle-only]
   > :is(.k2-ws-toggle, .k2-ws-primary) {
   position: absolute;
   margin: 0;
   top: calc((var(--k2-ws-line, var(--k2-h-head)) - var(--k2-h-control)) / 2);
 }
-.k2-ui .k2-ws-main:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child, > .k2-split > .k2-pane:first-child > .k2-slot:where([data-slot="status"]):first-child) {
+.k2-ui .k2-ws-main:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child, > .k2-split > .k2-pane:first-child > .k2-slot:where([data-slot="status"]):first-child, > .k2-pane > .k2-scroll:where([data-filters]):first-child, > .k2-split > .k2-pane:first-child > .k2-scroll:where([data-filters]):first-child) {
   --k2-ws-line: var(--k2-h-status);
 }
 .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
-.k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
+.k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
+.k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > .k2-pane > .k2-scroll[data-filters]:first-child > .k2-above[data-empty] + .k2-filters > .k2-fbar,
+.k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > .k2-split > .k2-pane:first-child > .k2-scroll[data-filters]:first-child > .k2-above[data-empty] + .k2-filters > .k2-fbar {
   padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * var(--k2-ws-lead));
+}
+/* A search that holds the workspace's buttons in its line stays with them while they show: without them the page would
+   have no way to its sidebar. Where the sidebar stands beside, this offset is far out of sight, so the search scrolls
+   away as anywhere. */
+/* one primitive: Pane renders `above` and the search next to each other */
+.k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > :is(.k2-pane, .k2-split > .k2-pane:first-child) > .k2-scroll[data-filters=""]:first-child:has(> .k2-above[data-empty]) {
+  --k2-list-top: calc(var(--k2-ws-drawer, 0) * var(--k2-filters-h, 52px));
+}
+.k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > :is(.k2-pane, .k2-split > .k2-pane:first-child) > .k2-scroll[data-filters=""]:first-child > .k2-above[data-empty] + .k2-filters {
+  top: calc((var(--k2-ws-drawer, 0) - 1) * 100000px);
+  z-index: 2;
+  background: var(--k2-surface);
 }
 /* A workspace without a head but with a `top`: the buttons stand at the start of the top, on its first line, and the
    top moves its content past them while they show (the sidebar a drawer): no row only for them. */
@@ -1095,6 +1123,25 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* What a column says to the tables in it, however deep they stand (the rule itself: "The headings stay in view").
+   `--k2-table-offset` is the one value for their place: how much of the column's top is taken by what sticks there. A bar
+   that stays only for a while sets it on its column while it stays. It counts as `top` of what sticks does: from inside
+   the column's own padding. A scroll timeline counts from the column's edge, so a column with a padding at its top says
+   how much in `--k2-table-pad`. */
+.k2-ui .k2-scroll {
+  --k2-table-offset: 0px;
+  --k2-table-pad: 0px;
+  --k2-table-fits: clip;
+  --k2-table-follow: ;
+  --k2-column-flows: initial;
+}
+/* A dialog, a popup and a card are no column: a table in there keeps its own scroll area. */
+.k2-ui :is(.k2-dialog, .k2-pop, .k2-group) {
+  --k2-table-offset: 0px;
+  --k2-table-pad: 0px;
+  --k2-table-fits: initial;
+  --k2-table-follow: initial;
+}
 .k2-ui .k2-pane > .k2-scroll:where(:not(.k2-ws[data-k2-touch] *)) {
   scrollbar-width: none;
 }
@@ -1183,8 +1230,73 @@
   animation: k2-fade-end linear both;
   animation-timeline: scroll(self block);
 }
+/* The end of a large table is cut, also where it scrolls with the search above it. Its rows on the phone fade as a list. */
+@container k2-pane (width >= 480px) {
+  .k2-ui .k2-split > .k2-pane > .k2-scroll[data-filters]:has(> .k2-table-scroll:is([data-virtual], [data-grid])) {
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: none;
+  }
+}
 .k2-ui .k2-scroll > * {
   flex: none;
+}
+/* The search of a list (`FilterBar` with a `search`) stands in its column, under what `Pane above` holds and right above
+   the table. Both keep their place in the flow and scroll away with the rows. While a word or a filter is set, or
+   somebody uses the bar (`data-filters="held"`, filter-hold.ts), the bar sticks to the column's top. Only that changes,
+   so no row moves. `--k2-list-top` is the height it takes there: the heads of the list stand below it
+   (`--k2-table-offset`, "What a column says to the tables in it"), and what is scrolled to comes to stand below both. */
+.k2-ui .k2-scroll,
+.k2-ui :is([popover], .k2-dialog, .k2-lightbox) {
+  --k2-list-top: 0px;
+}
+.k2-ui .k2-scroll[data-filters="held"] {
+  --k2-list-top: var(--k2-filters-h, 52px);
+}
+.k2-ui .k2-scroll[data-filters] > :not(.k2-above, .k2-filters) {
+  --k2-table-offset: var(--k2-list-top);
+}
+/* They do not follow a wide table sideways. */
+.k2-ui .k2-scroll > :is(.k2-above, .k2-filters) {
+  position: sticky;
+  left: 0;
+  min-width: 0;
+}
+.k2-ui .k2-scroll > .k2-above {
+  display: flex;
+  flex-direction: column;
+}
+.k2-ui .k2-scroll > .k2-above > * {
+  flex: none;
+}
+.k2-ui .k2-scroll[data-filters="held"] > .k2-filters {
+  top: 0;
+  z-index: 2;
+  background: var(--k2-surface);
+}
+/* The bar stands over the sticky heads of its list and under the grip at the column's edge: the list keeps the layers of
+   its heads to itself, as a table and a drawing do. */
+.k2-ui .k2-scroll[data-filters] > :is(.k2-virtual, .k2-table-phone, .k2-tiles, .k2-list, .k2-sec) {
+  isolation: isolate;
+}
+/* While the bar stays, the column can scroll as far as the bar's own place, however few rows are left: the search with
+   a word in it does not move as its results come. */
+.k2-ui .k2-scroll[data-filters] > .k2-above::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  width: 1px;
+  height: var(--k2-filters-view, 0px);
+  pointer-events: none;
+}
+/* before the page's script knows the column's height, such as in the first picture of a reload further down */
+.k2-ui .k2-scroll[data-filters="held"] > .k2-above::after {
+  height: var(--k2-filters-view, 100vh);
+}
+/* What the Tab key or an arrow reaches in the list comes to stand below the bar and the column heads. A table gives its
+   controls more room than that, for their ring, so this rule weighs less. */
+.k2-ui .k2-scroll:where([data-filters]) > :where(:not(.k2-above, .k2-filters)) :is(a[href], button, input, select, textarea, [tabindex]) {
+  scroll-margin-top: var(--k2-reveal, var(--k2-list-top, 0px));
 }
 /* A pane with `center` (a first start: one line and a few cards): its content stands in the middle across, at its
    own measure and at most that of four cards of 240 px with their 12 px gaps between the text edges, and in the
@@ -1196,6 +1308,9 @@
   align-items: center;
   gap: 12px;
   padding-block: var(--k2-edge);
+  /* headings stick below the padding, so the focus keeps that room too */
+  scroll-padding-top: var(--k2-edge);
+  --k2-table-pad: var(--k2-edge);
 }
 .k2-ui .k2-pane[data-center] > .k2-scroll > * {
   width: min(100%, calc(4 * 240px + 3 * 12px + 2 * var(--k2-edge)));
@@ -1268,6 +1383,9 @@
    Only the outer pane scrolls. A virtual list inside either column must measure its window there too. */
 .k2-ui .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane:not([data-phone="sheet"]) > .k2-scroll {
   overflow: visible;
+  --k2-table-offset: inherit;
+  --k2-table-pad: inherit;
+  --k2-column-flows: ;
 }
 /* A split that wraps where it lacks the room (a main column with its context column, `Pane side`; columns inside a
    column): the reach of a grip (its `::after`) stays inside its line, so the split, which then scrolls in one piece,
@@ -1540,10 +1658,11 @@
 /* A table head closes its toolbar block. The scroll owns the relation so a status row may be an island;
    the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only the last bar joins the
    table. A filter before another bar or separate content keeps its line and wrapping height; the pane asks whether its
-   column starts with the table, as no `:has(+ …)` may ask a place (WebKit asks that on every insert, #5652). */
+   column starts with the table, as no `:has(+ …)` may ask a place (WebKit asks that on every insert, #5652). A search
+   between the head and the table keeps the head's line. */
 /* one primitive: Pane renders the head and status slots next to each other and the scroller */
 .k2-ui .k2-scroll:has(> .k2-table-scroll) > .k2-bar:where([data-status-row]),
-.k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-bar:last-child,
+.k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll):where(:not(:has(+ .k2-scroll:where([data-filters])))) > .k2-bar:last-child,
 .k2-ui :where(.k2-pane:has(> .k2-scroll > .k2-table-scroll:first-child)) > .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-fbar:last-child {
   border-bottom: 0;
 }
@@ -1562,7 +1681,8 @@
    the column shows: `:nth-child(1 of …)` steps over an island that renders nothing (`:first-child` in a `:has()`
    would not, and the line came back beside it). */
 /* one primitive: Pane renders the head and status slots next to each other and the scroller */
-.k2-ui [data-slot="head"]:has(+ .k2-scroll > .k2-notice:nth-child(1 of :not([popover]))) > .k2-bar {
+.k2-ui [data-slot="head"]:has(+ .k2-scroll > .k2-notice:nth-child(1 of :not([popover]))) > .k2-bar,
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-above > .k2-notice:nth-child(1 of :not([popover]))) > [data-slot="head"] > .k2-bar {
   border-bottom: 0;
 }
 /* A pane's head and its toolbar are one block (look rule 30, Valentin 27.11.: "diese Border weg und die Gap bissle
@@ -2164,7 +2284,7 @@
    info) the detail keeps the head's 56 px, so the two lines meet, and alone it keeps them too, so nothing moves when
    its context opens. */
 .k2-ui
-  .k2-split:has(> .k2-pane > .k2-slot:is(:where([data-slot="status"]), :where([data-slot="head"])[data-block="row"]):first-child)
+  .k2-split:has(> .k2-pane > .k2-slot:is(:where([data-slot="status"]), :where([data-slot="head"])[data-block="row"]):first-child, > .k2-pane > .k2-scroll:where([data-filters]):first-child)
   > .k2-pane[data-detail]
   > [data-slot="head"]
   > .k2-bar {
@@ -3495,6 +3615,7 @@
 .k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-scroll:not([data-virtual]):nth-last-child(1 of :not(.k2-table-phone)) {
   padding-bottom: var(--k2-sec-fill, 0px);
   margin-bottom: calc(-1 * var(--k2-sec-fill, 0px));
+  --k2-table-tail: var(--k2-sec-fill, 0px);
 }
 .k2-ui
   :is(.k2-sec, .k2-sec-body)
@@ -4320,12 +4441,11 @@
 .k2-ui .k2-row-badge > .k2-icon {
   font-size: 11px;
 }
-/* an end that shows on hover (Row endOnHover, and a Table row's "…", Table menu): it keeps its place unseen until the
+/* an end that shows on hover (Row endOnHover): it keeps its place unseen until the
    pointer is over the row, the focus is in it or its menu is open; a touch screen does not draw it (the row's deeds are
    a long press away) */
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open], :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end,
-  .k2-ui .k2-table tr:not(:hover, :focus-within, [data-menu-open]) > td[data-row-menu] > .k2-btn {
+  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open], :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end {
     opacity: 0;
   }
 }
@@ -4346,8 +4466,7 @@
   box-shadow: inset 0 0 0 2px var(--k2-blue);
 }
 @media not all and (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-row[data-end-hover] > .k2-row-end,
-  .k2-ui .k2-table td[data-row-menu] > .k2-btn {
+  .k2-ui .k2-row[data-end-hover] > .k2-row-end {
     display: none;
   }
   /* the end is not drawn there, so the second line takes its column too (as in a row without an end) */
@@ -4462,12 +4581,12 @@
   /* Match the click passed on by Table's openRow. A control in another cell keeps its own target. */
   .k2-ui .k2-row:not([data-pending]):has(> .k2-row-open:hover),
   .k2-ui .k2-table tr[data-open]:hover:not([data-pending]):not(
-    :has(a:not(.k2-row-open):hover, button:not(.k2-row-open):hover, input:not(.k2-row-open):hover, label:not(.k2-row-open):hover, select:not(.k2-row-open):hover, textarea:not(.k2-row-open):hover, [role="menu"]:not(.k2-row-open):hover, [popover]:not(.k2-row-open):hover, .k2-tree-chev[data-branch]:not(.k2-row-open):hover)
+    :has(a:not(.k2-row-open):hover, button:not(.k2-row-open):hover, input:not(.k2-row-open):hover, label:not(.k2-row-open):hover, select:not(.k2-row-open):hover, textarea:not(.k2-row-open):hover, [role="menu"]:not(.k2-row-open):hover, [popover]:not(.k2-row-open):hover, .k2-tree-chev[data-branch]:not(.k2-row-open):hover, td[data-actions]:hover)
   ) {
     --k2-row-underlined: underline;
     --k2-row-underline: currentColor;
   }
-  .k2-ui :is(.k2-row-end, .k2-row-time, .k2-cell-line, .k2-table td[data-row-menu], .k2-cell-line > .k2-tools, .k2-row-end > .k2-tools)
+  .k2-ui :is(.k2-row-end, .k2-row-time, .k2-cell-line, .k2-cell-line > .k2-tools, .k2-row-end > .k2-tools)
     > .k2-btn:hover:not(:disabled, [aria-disabled="true"], [data-variant="primary"], [data-variant="ai"]) {
     background: var(--k2-n100);
   }
@@ -4890,33 +5009,155 @@
      needs the part of its hit area that extends over the first column. */
   isolation: isolate;
   min-width: 0;
-  overflow-x: auto;
+  overflow: var(--k2-table-clip, auto);
   scrollbar-width: none;
 }
 .k2-ui .k2-table-scroll::-webkit-scrollbar {
   display: none;
 }
+/* The headings stay in view, wherever the table stands in its column. A scroll area holds what sticks in it, and a table
+   needs one to scroll sideways, so there are two ways. Neither moves the headings by a script, so they never lag behind.
+   - The table fits its place (`data-k2-fits="true"`, table-room.ts): it gives up its scroll area, cut the same (`clip`), and
+     the headings stick in the column.
+   - The table is wider, or nobody has measured it yet: it scrolls sideways in its own area, and its headings follow the
+     way of that area past their place in the column, a pixel for a pixel, on a scroll timeline. A browser without scroll
+     timelines lets the headings of such a table scroll away.
+   A table directly in a column that scrolls gives up its area at any width, and the column scrolls sideways (below,
+   "The large table"): there the headings stick in every browser. In a column that grows with the page it cannot, for the
+   split around it cuts what is wider (`--k2-column-flows`). */
+.k2-ui .k2-table-scroll {
+  --k2-table-clip: initial;
+  /* empty while the headings follow the timeline, unset while they stick */
+  --k2-table-follows: var(--k2-table-follow);
+  --k2-table-heads: var(--k2-table-follows) k2-table-follow, k2-table-leave;
+  --k2-table-words: var(--k2-table-follows) k2-table-push;
+  --k2-table-top: var(--k2-table-follows) 0px;
+}
+.k2-ui .k2-table-scroll[data-k2-fits="true"] {
+  --k2-table-clip: var(--k2-table-fits);
+  --k2-table-follows: initial;
+}
+.k2-ui .k2-scroll > .k2-table-scroll {
+  --k2-table-clip: var(--k2-column-flows) auto;
+  --k2-table-follows: var(--k2-column-flows) var(--k2-table-follow);
+}
+.k2-ui .k2-scroll > .k2-table-scroll[data-k2-fits="true"] {
+  --k2-table-clip: var(--k2-column-flows) clip;
+  --k2-table-follows: initial;
+}
+/* A table in the details of a row keeps its headings below those of the table around it. While that one has a scroll area
+   of its own, nothing of the column sticks in there: `--k2-table-top` stands for the column's values then. */
+.k2-ui .k2-table > tbody > tr[data-detail] {
+  --k2-table-below-pad: var(--k2-table-top, var(--k2-table-pad, 0px));
+  --k2-table-below: calc(var(--k2-table-top, var(--k2-table-offset, 0px)) + var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
+}
+.k2-ui .k2-table > tbody > tr[data-detail] > td {
+  --k2-table-offset: var(--k2-table-below);
+  --k2-table-pad: var(--k2-table-below-pad);
+  --k2-table-around: var(--k2-table-cover);
+  --k2-table-head: initial;
+  --k2-table-group: 0px;
+}
+/* the same in the table's phone form, which has the headings of its groups alone */
+.k2-ui .k2-table-phone[data-grouped] > .k2-list {
+  --k2-table-below: calc(var(--k2-table-offset, 0px) + var(--k2-h-columns));
+  --k2-table-cover: calc(var(--k2-table-around, 0px) + var(--k2-h-columns));
+}
+.k2-ui .k2-table-phone[data-grouped] > .k2-list .k2-row-detail-item {
+  --k2-table-offset: var(--k2-table-below);
+  --k2-table-around: var(--k2-table-cover);
+}
+/* The way is longer than any table, so one keyframe moves a pixel for each pixel scrolled whatever the table's height;
+   the second takes the headings along with the end of the last row. */
+@keyframes k2-table-follow {
+  to {
+    transform: translateY(10000000px);
+  }
+}
+@keyframes k2-table-leave {
+  to {
+    translate: 0 -10000000px;
+  }
+}
+@keyframes k2-table-push {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: 0 calc(-1 * var(--k2-h-columns));
+  }
+}
+/* without scroll timelines the animations would run by the clock and carry the headings off */
+@supports (animation-timeline: --k2-table) {
+  @media screen {
+    .k2-ui .k2-table-scroll {
+      view-timeline-name: --k2-table;
+      view-timeline-axis: block;
+    }
+    /* the column's bars count only once it is known that the table scrolls in the column and not in an area of an
+       application, so the first picture is right in both */
+    .k2-ui .k2-table-scroll[data-k2-fits] {
+      view-timeline-inset: calc(var(--k2-table-offset, 0px) + var(--k2-table-pad, 0px)) 0px;
+    }
+    .k2-ui .k2-table-scroll > .k2-table > thead:not([data-hidden]),
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td {
+      --k2-table-end: calc(100% - var(--k2-table-tail, 0px) - var(--k2-table-head, var(--k2-h-columns)));
+      animation: none linear both;
+      animation-name: var(--k2-table-heads, none);
+      animation-timeline: --k2-table;
+      animation-range-start: exit-crossing 0px, exit-crossing var(--k2-table-end);
+      animation-range-end: exit-crossing 10000000px, exit-crossing calc(var(--k2-table-end) + 10000000px);
+    }
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td {
+      --k2-table-from: calc(var(--k2-table-group-at, 10000000px) - var(--k2-table-head, var(--k2-h-columns)));
+      --k2-table-end: calc(100% - var(--k2-table-tail, 0px) - var(--k2-table-head, var(--k2-h-columns)) - var(--k2-h-columns));
+      animation-range-start: exit-crossing var(--k2-table-from), exit-crossing var(--k2-table-end);
+      animation-range-end: exit-crossing calc(var(--k2-table-from) + 10000000px), exit-crossing calc(var(--k2-table-end) + 10000000px);
+    }
+    /* the next heading pushes the words of this one out, on the same timeline as both headings: a script (table-group.tsx,
+       for headings that stick) would read where they stood before the scroll */
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td > .k2-group-row {
+      --k2-table-push: calc(var(--k2-table-group-next, 10000000px) - var(--k2-table-head, var(--k2-h-columns)));
+      animation: k2-table-push linear both;
+      animation-name: var(--k2-table-words, none);
+      animation-timeline: --k2-table;
+      animation-range: exit-crossing calc(var(--k2-table-push) - var(--k2-h-columns)) exit-crossing var(--k2-table-push);
+    }
+  }
+}
 /* separate borders, so a row of 40 px is 40 px with its line, as in the large table of the mockup */
 .k2-ui .k2-table {
   /* the ground of the head; a sorted or filtered head and a held first column stand on it too */
-  --k2-head-ground: var(--k2-n50);
+  --k2-head-ground: var(--k2-columns-ground);
+  --k2-head-fill: var(--k2-columns-fill);
+  --k2-head-ink: var(--k2-columns-ink);
   width: 100%;
+  /* the least the columns need together (table-distribution.ts): a place narrower than that scrolls sideways */
+  min-width: max(100%, var(--k2-table-least, 0px));
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
 }
 /* A head that spans all columns still counts one that the width hides, and a table gives a counted column without cells
    its share of the width. For each column that can leave stands one at the end without a width to see, shown while it is
-   gone (`columnRules`, `tableRules`), so the span ends with the last visible column. WebKit takes a width of 0 for none
+   gone (`tableRules`), so the span ends with the last visible column. WebKit takes a width of 0 for none
    and gives the column a share after all. */
 .k2-ui .k2-table > colgroup > [data-spare] {
   display: none;
   width: 0.02px;
 }
-/* With groups the head stays white, so that the heads of the groups lead; in a card it is a small head without a ground. */
-.k2-ui .k2-table-scroll[data-grouped] > .k2-table,
+/* in a card it is a small head without a ground */
 .k2-ui .k2-group .k2-table {
   --k2-head-ground: var(--k2-surface);
+  --k2-head-fill: var(--k2-n100);
+  --k2-head-ink: var(--k2-subtle-rest);
+}
+.k2-ui .k2-table > thead > tr > th {
+  --k2-subtle: var(--k2-head-ink);
+}
+/* a popup that opens from a column head has the quiet ink of its own ground */
+.k2-ui .k2-table > thead > tr > th :is([popover], .k2-dialog) {
+  --k2-subtle: var(--k2-subtle-rest);
 }
 .k2-ui .k2-table > thead > tr > th,
 .k2-ui .k2-table > thead > tr > td {
@@ -4931,6 +5172,9 @@
   background-image: linear-gradient(var(--k2-table-line), var(--k2-table-line));
   background-repeat: no-repeat;
   background-size: 1px 100%;
+}
+.k2-ui .k2-table:dir(rtl) > :where(thead, tbody) > tr > :where(th, td) {
+  background-position: right;
 }
 .k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + th,
 .k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + td,
@@ -4981,7 +5225,7 @@
 .k2-ui .k2-table[data-marks]:not([data-lines="2"]) > tbody > :where(tr:not([data-group])) > td {
   height: var(--k2-h-row-mark);
 }
-.k2-ui .k2-table[data-marks]:not([data-lines="2"], [data-grid]) > tbody > :where(tr:not([data-group])) > td {
+.k2-ui .k2-table[data-marks]:not([data-lines="2"], [data-grid]) > tbody > :where(tr:not([data-group])) > td:not([data-row-menu]) {
   padding-top: calc((var(--k2-h-row-mark) - 20px - 1px) / 2);
 }
 /* the mark keeps its 24 in a cell, and 32 in a table that shows pictures of its things, as a list does */
@@ -5007,10 +5251,10 @@
   vertical-align: top;
 }
 /* A group's head is one short line of 36 px in every table: with chosen rows, windowed or plain, its words in the middle.
-   It never takes the height of two-line rows. Keep the border's space without drawing a line between a heading and its
-   first row. */
+   It never takes the height of two-line rows. It stands on its own ground with a line to its first row, also closed. */
 .k2-ui .k2-table tr[data-group] > td {
-  border-bottom-color: transparent;
+  background-color: var(--k2-group-ground);
+  border-bottom-color: var(--k2-line);
   height: var(--k2-h-columns);
   padding-block: 0;
   vertical-align: middle;
@@ -5093,23 +5337,15 @@
   .k2-ui .k2-table:not([data-select-row]) .k2-row-actions > .k2-btn:not(:hover, :focus-visible, [aria-pressed]) > .k2-icon {
     opacity: 0.75;
   }
-  /* the row's "…" beside them answers the same way, without a box of its own */
-  .k2-ui .k2-table td[data-row-action] + td[data-row-menu] > .k2-btn[data-icon-only]:hover:not(:disabled) {
-    background: transparent;
-    color: var(--k2-text);
-  }
 }
-/* the column of the rows' "…" (Table menu): as wide on every row, so nothing moves when one shows; its button stands
-   in the middle of the row and reaches into its padding instead of growing it, its icon on the table's edge */
+/* the column of the rows' "…" (Table menu): as wide on every row; its button fills the cell (below) */
 .k2-ui .k2-table col[data-row-menu] {
   width: 44px;
 }
 .k2-ui .k2-table :is(td, th)[data-row-menu] {
   width: 44px;
   box-sizing: border-box;
-  padding: 0 calc(var(--k2-edge) - 10px) 0 0;
-  vertical-align: middle;
-  text-align: right;
+  padding: 0;
 }
 /* its head is the head row's end: the head's line runs on under it (also where its row is the last, `tr:last-child td`) */
 .k2-ui .k2-table > thead > tr > td[data-row-menu] {
@@ -5123,13 +5359,189 @@
   padding-block: 0;
   border-bottom: 0;
 }
-.k2-ui .k2-table td[data-row-menu] > .k2-btn {
-  /* a block of its own, so the cell centres its box, not a line of text around it */
+/* What the colours of a row's actions and of its "…" follow in each theme. In dark the open row already stands in the
+   app's colour, so a very pale colour gives a tint that is a little less light, the red goes further towards the text,
+   and a pressed action is white: words and symbols then keep 4.5:1 with every colour (cell-actions.browser.test.ts). A
+   browser without relative colours cannot tell a pale colour, so there every tint is a little darker. */
+.k2-ui .k2-table {
+  --k2-act-app: var(--k2-app, var(--k2-blue));
+  --k2-act-bad: 70%;
+  --k2-act-pressed: var(--k2-text);
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-table,
+  .k2-ui.dark .k2-table,
+  .k2-ui[data-theme="dark"] .k2-table {
+    --k2-act-app: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 80%, #000000);
+    --k2-act-bad: 35%;
+    --k2-act-pressed: #ffffff;
+  }
+}
+@supports (color: oklch(from red l c h)) {
+  @media screen {
+    .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-table,
+    .k2-ui.dark .k2-table,
+    .k2-ui[data-theme="dark"] .k2-table {
+      --k2-act-app: oklch(from var(--k2-app, var(--k2-blue)) min(l, 0.82) c h);
+    }
+  }
+}
+/* Actions in a row (Column actions, cell-actions.tsx) and its "…" (Table menu). Each fills its part of the cell from line
+   to line and as high as the row, and never makes a row higher: what takes the tint is what takes the press, to the
+   pixel. The first pixel of a cell is the line between two columns (`--k2-table-line`). */
+.k2-ui .k2-table > tbody > tr > td[data-actions] {
+  position: relative;
+}
+.k2-ui .k2-acts {
+  position: absolute;
+  inset: 0;
+  inset-inline-start: 1px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+/* two words meet on a whole pixel, also in a cell of an odd width: at half a one the tint and the press would differ */
+.k2-ui .k2-acts[data-pair] {
+  grid-template-columns: round(50%, 1px);
+}
+.k2-ui .k2-act {
+  --k2-act-tint: var(--k2-act-app);
+  --k2-act-ink: color-mix(in srgb, var(--k2-app-text) 60%, var(--k2-text));
+  box-sizing: border-box;
   display: flex;
-  margin: -8px 0 -8px auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  font: var(--k2-t-row);
+  font-variant-numeric: tabular-nums;
+  color: var(--k2-subtle);
+  text-align: start;
+  text-decoration: none;
+  cursor: default;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.k2-ui .k2-acts[data-form="words"] > .k2-act {
+  justify-content: flex-start;
+  padding-inline: 11px 12px;
+}
+/* the line between two words belongs to the second one, so no click falls between them */
+.k2-ui .k2-acts[data-form="words"] > .k2-act + .k2-act {
+  border-inline-start: 1px solid var(--k2-table-line);
+}
+.k2-ui .k2-act > .k2-icon {
+  flex: none;
+  width: 16px;
+  font-size: 16px;
+  text-align: center;
+}
+.k2-ui .k2-act-word {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-acts[data-form="words"] > .k2-act[data-live]:not([data-state]) {
+  color: var(--k2-act-ink);
+}
+.k2-ui .k2-act[data-state="done"] > .k2-act-word {
+  color: var(--k2-text);
+}
+.k2-ui .k2-act[data-state="failed"] {
+  color: color-mix(in srgb, var(--k2-bad) var(--k2-act-bad), var(--k2-text));
+}
+/* a blocked symbol keeps its ink, so it stays readable; a stroke through it says that it takes no press */
+.k2-ui .k2-act:not([data-live], [data-state]) > .k2-icon {
+  background: linear-gradient(to top right, transparent calc(50% - 0.75px), currentColor calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
+}
+.k2-ui .k2-act[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--k2-act-tint) 7%, transparent);
+  color: var(--k2-act-ink);
+}
+.k2-ui .k2-act[data-danger] {
+  --k2-act-tint: var(--k2-bad);
+  --k2-act-ink: color-mix(in srgb, var(--k2-bad) var(--k2-act-bad), var(--k2-text));
+}
+/* the hand also while the action runs, so the pointer does not flicker after a press */
+.k2-ui .k2-act:is([data-live], [data-state="running"]) {
+  cursor: pointer;
+}
+/* A turning symbol is a layer of its own, and what is painted after it becomes one too: Chromium then smooths the words
+   of the rows below in another way, which shows as a slight jolt. Painted last, it takes none with it. */
+.k2-ui .k2-act[data-state="running"] > .k2-icon {
+  position: relative;
+  z-index: 1;
+  animation: k2-spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-act[data-state="running"] > .k2-icon {
+    animation: none;
+  }
+}
+/* The "…" stands in every row, also in a plain list of thousands: it fills its cell without a position of its own, which
+   WebKit would pay for in every frame of a scroll. So its cell has no padding in any form of the table: with marks, in
+   two lines or as a grid, whose rules for the text of a cell are more specific than this one. The button's 100 % need a
+   height to count from; the other cells and the row hold the real one. */
+.k2-ui .k2-table > tbody > tr > td[data-row-menu] {
+  height: 1px !important;
+  padding-block: 0 !important;
+  padding-inline: 1px 0 !important;
+  vertical-align: top !important;
+}
+.k2-ui .k2-table td[data-row-menu] > .k2-btn {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--k2-subtle);
 }
-.k2-ui .k2-table > tbody > tr:nth-last-child(1 of :not([hidden])) > td {
+/* its focus ring lies around it, over the cells beside and below */
+.k2-ui .k2-table td[data-row-menu] > .k2-btn:focus-visible {
+  position: relative;
+}
+.k2-ui .k2-table tr[data-menu-open] > td[data-row-menu] > .k2-btn,
+.k2-ui .k2-act:focus-visible {
+  background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 14%, transparent);
+  color: var(--k2-text);
+}
+.k2-ui .k2-act:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:hover,
+  .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover {
+    background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 14%, transparent);
+  }
+  .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:not([data-state="failed"], :active):hover {
+    color: var(--k2-act-ink);
+  }
+  .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover {
+    color: var(--k2-text);
+  }
+}
+.k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:active,
+.k2-ui .k2-table td[data-row-menu] > .k2-btn:active {
+  background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 24%, transparent);
+  color: var(--k2-act-pressed);
+}
+/* The last row draws no line. Rows of a window come and go with every scroll step, and a row that is counted from the end
+   makes a browser work out the styles of all rows in view again each time (#7645). None of them is hidden, so there
+   `:last-child` names the same one. */
+.k2-ui .k2-table > tbody > tr:not([data-group], [data-virtual-index], .k2-virtual-gap):nth-last-child(1 of :not([hidden])) > td,
+.k2-ui .k2-table > tbody > tr:not([data-group]):is([data-virtual-index], .k2-virtual-gap):last-child > td {
   border-bottom: 0;
 }
 /* A group inside one list (ListGroup), the rhythm's second step: the clear line above it, 16 px of air against a row's
@@ -5291,10 +5703,26 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* What an app draws above the rows (`VirtualList head`) stays where the headings of a table stay. The heads of groups and
+   a row that is brought into view stand below it: `--k2-virtual-head` is its height, which the list and the page's first
+   script measure (0 where the app hides it). */
+.k2-ui .k2-virtual-head {
+  position: sticky;
+  top: var(--k2-table-offset, 0px);
+  z-index: 3;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-virtual-head + .k2-virtual {
+  --k2-virtual-head: var(--k2-h-columns);
+}
+.k2-ui .k2-virtual-head + .k2-virtual > .k2-virtual-item {
+  --k2-reveal: calc(var(--k2-list-top, 0px) + var(--k2-virtual-head));
+  scroll-margin-top: var(--k2-reveal);
+}
 .k2-ui .k2-virtual-item[data-group] {
   height: 44px;
   position: sticky;
-  top: 0;
+  top: calc(var(--k2-table-offset, 0px) + var(--k2-virtual-head, 0px));
   z-index: 2;
   background: var(--k2-surface);
 }
@@ -5302,26 +5730,53 @@
   height: 100%;
   box-sizing: border-box;
 }
-/* RowsHandle, the arrow keys and cell editing reveal the same row below the visible headings.
+/* RowsHandle, the arrow keys and cell editing reveal the same row below the visible headings. A windowed list scrolls to
+   the item around the row and reads its margin, so the item has it too. So has the head of a group on the phone and
+   above tiles, which the Tab key brings back from under a later one (table-group.tsx).
    The pane's scroll padding covers the record. The table owns the columns and the group below them. */
+.k2-ui .k2-scroll[data-filters] :is(.k2-virtual-item, .k2-row, .k2-bar[data-group], .k2-tile-group) {
+  scroll-margin-top: var(--k2-reveal, var(--k2-list-top, 0px));
+}
 .k2-ui .k2-virtual[data-grouped] > .k2-virtual-item:not([data-group]) {
-  scroll-margin-top: 44px;
+  --k2-reveal: calc(44px + var(--k2-list-top, 0px) + var(--k2-virtual-head, 0px));
+  scroll-margin-top: var(--k2-reveal);
 }
 .k2-ui .k2-table > thead[data-hidden] + tbody {
   --k2-table-head: 0px;
 }
-.k2-ui .k2-table-scroll > .k2-table > tbody > tr {
-  scroll-margin-top: calc(var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
+/* What covers a row at the top: the headings and the group, and those of the table around the details of a row. The body says
+   it once for its rows: a value of its own in every row costs time for each row that scrolls into view (#7645). */
+.k2-ui .k2-table-scroll > .k2-table > tbody {
+  --k2-table-cover: calc(var(--k2-table-around, 0px) + var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
 }
-.k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr:not([data-group]) {
+.k2-ui .k2-table-scroll > .k2-table > tbody > tr {
+  /* and above them the search of the list, while it stays */
+  --k2-reveal: calc(var(--k2-list-top, 0px) + var(--k2-table-cover));
+  scroll-margin-top: var(--k2-reveal);
+}
+/* The Tab key brings a control in a row into view, not the row: the control keeps the same room, and its ring. The link
+   that opens a row draws its ring around the whole row. */
+.k2-ui .k2-table-scroll > .k2-table > tbody > tr > td :is(a, button, input, select, textarea, [tabindex]) {
+  scroll-margin-top: calc(var(--k2-reveal) + 4px);
+}
+.k2-ui .k2-table-scroll > .k2-table > tbody > tr > td .k2-row-open {
+  scroll-margin-top: calc(var(--k2-reveal) + 12px);
+}
+.k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody {
   --k2-table-group: var(--k2-h-columns);
 }
+/* no other group covers the heading of one */
+.k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] {
+  --k2-table-cover: calc(var(--k2-table-around, 0px) + var(--k2-table-head, var(--k2-h-columns)));
+}
 .k2-ui .k2-table > tbody > tr > td[data-edit-column],
-.k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-virtual-item > .k2-row {
+.k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-virtual-item > .k2-row,
+.k2-ui .k2-table-phone[data-grouped] > .k2-list .k2-row > .k2-row-open {
   scroll-margin-top: inherit;
 }
 .k2-ui .k2-table-phone[data-grouped] > .k2-list > :is(.k2-virtual-item, .k2-row) {
-  scroll-margin-top: var(--k2-h-columns);
+  --k2-reveal: calc(var(--k2-list-top, 0px) + var(--k2-table-cover));
+  scroll-margin-top: var(--k2-reveal);
 }
 .k2-ui .k2-virtual-gap {
   pointer-events: none;
@@ -5412,9 +5867,9 @@
 }
 .k2-ui .k2-table-phone[data-virtual] [data-group] {
   position: sticky;
-  top: 0;
+  top: var(--k2-table-offset, 0px);
   z-index: 2;
-  background: var(--k2-surface);
+  background: var(--k2-group-ground);
 }
 .k2-ui .k2-table .k2-virtual-gap > td {
   padding: 0;
@@ -5423,11 +5878,12 @@
 /* A windowed table that fills its pane alone scrolls itself, so its column head stays: beside it stand only the
    pane's head, status and foot slots, its own phone form, a bar that floats over it or hidden words. Beside other
    content, such as an admin page's sections, it flows with the pane as they do; its own box would get only the
-   height they leave (#6124). behavior/virtual.ts takes the table as its scroller only when this rule grows it. */
-.k2-ui .k2-scroll > .k2-table-scroll[data-virtual]:nth-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])):nth-last-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])) {
+   height they leave (#6124). behavior/virtual.ts takes the table as its scroller only when this rule grows it.
+   Under the search of its list (`data-filters`) it always flows, as the search and the tiles scroll away with it. */
+.k2-ui .k2-scroll:where(:not([data-filters])) > .k2-table-scroll[data-virtual]:nth-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])):nth-last-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])) {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow: var(--k2-table-clip, auto);
   overflow-anchor: none;
 }
 /* also in a table with marks, whose cells stand their line in the middle of the row with padding: the loading rows
@@ -5622,7 +6078,7 @@
 .k2-ui .k2-virtual-item > .k2-row[data-lines="2"]:not([data-marks]) > .k2-row-lead {
   grid-row: 1 / 3;
 }
-.k2-ui .k2-table-scroll[data-virtual] tr[data-last] > td {
+.k2-ui .k2-table-scroll[data-virtual] tr[data-last]:not([data-group]) > td {
   border-bottom-color: transparent;
 }
 /* A small table (in a group, on a record) wraps its text like the mockup; a table with column widths keeps one line
@@ -5726,15 +6182,10 @@
   vertical-align: top;
   margin-block: -2px;
 }
-/* Amounts share the text baseline. A 32 px badge reaches 6 px into the air around its 20 px line;
-   a 20 px mark needs no negative margin. Neither changes the cell's first line or the circle's size. */
+/* Amounts share the text baseline; their 20 px line changes neither the cell's first line nor its height. */
 .k2-ui .k2-table .k2-cell-line > .k2-chip[data-kind="amount"],
 .k2-ui .k2-table .k2-cell-line > .k2-inline > .k2-chip[data-kind="amount"] {
   vertical-align: baseline;
-  margin-block: -6px;
-}
-.k2-ui .k2-table .k2-cell-line > .k2-chip[data-kind="amount"][data-variant="mark"],
-.k2-ui .k2-table .k2-cell-line > .k2-inline > .k2-chip[data-kind="amount"][data-variant="mark"] {
   margin-block: 0;
 }
 .k2-ui .k2-table td:last-child > .k2-btn[data-variant="text"]:nth-last-child(1 of :not([popover], [data-slot$="-content"])) {
@@ -5951,10 +6402,9 @@
 /* ── The large table (Grids): one scroller for head and rows, sticky head, sticky first column with an edge while
    scrolled sideways, rows and cells under the pointer, the open row in the app's tint, selected rows blue, groups as
    rows of 36 px, as in every table. ── */
-.k2-ui .k2-scroll > .k2-table-scroll[data-grid] {
+.k2-ui .k2-scroll:where(:not([data-filters])) > .k2-table-scroll[data-grid] {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
 }
 /* A table that flows with its pane needs the pane to scroll both axes. A horizontal scrollport
    on the table would also trap the sticky head vertically. The stacked split still scrolls as one page. */
@@ -5962,22 +6412,14 @@
   overflow-x: auto;
 }
 .k2-ui .k2-scroll > .k2-table-scroll:not([data-grid]),
-.k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
+.k2-ui .k2-scroll > .k2-table-scroll[data-virtual],
+.k2-ui .k2-scroll[data-filters] > .k2-table-scroll[data-grid] {
   flex: none;
-  overflow: visible;
+  overflow: var(--k2-table-clip, visible);
 }
-.k2-ui .k2-table[data-grid] {
-  width: max-content;
-  min-width: 100%;
-}
-/* a column takes the rest of the row (Column rest): the table spans its place and never goes below every width
-   together (set by the table), so it scrolls sideways instead of squeezing a column */
-.k2-ui .k2-table[data-rest] {
-  --k2-table-least: 0px;
-  /* without columns that drop, the narrow pane's least is the same (set by the table otherwise) */
-  --k2-table-least-narrow: var(--k2-table-least);
-  width: 100%;
-  min-width: max(100%, var(--k2-table-least));
+/* The windowed rows keep their own place as rows come and go (behavior/virtual.ts). */
+.k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
+  overflow-anchor: none;
 }
 .k2-ui .k2-table[data-grid] th {
   overflow: visible;
@@ -6248,12 +6690,12 @@
   }
 }
 .k2-ui .k2-th-filter[aria-expanded="true"] {
-  background: var(--k2-n100);
+  background: var(--k2-head-fill, var(--k2-n100));
   color: var(--k2-text);
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-th-filter:hover {
-    background: var(--k2-n100);
+    background: var(--k2-head-fill, var(--k2-n100));
     color: var(--k2-text);
   }
 }
@@ -6277,7 +6719,7 @@
 }
 .k2-ui .k2-table[data-grid] tr[data-group] > td {
   height: var(--k2-h-columns);
-  background: var(--k2-surface);
+  background: var(--k2-group-ground);
   padding: 0;
 }
 .k2-ui .k2-group-row {
@@ -6296,22 +6738,25 @@
 /* The header is one stacking context. A grip can therefore extend over both headings. */
 .k2-ui .k2-table-scroll > .k2-table > thead:not([data-hidden]) {
   position: sticky;
-  top: var(--k2-table-offset, 0px);
+  top: var(--k2-table-top, var(--k2-table-offset, 0px));
   z-index: 4;
   background: var(--k2-head-ground);
 }
 .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td {
   position: sticky;
-  top: calc(var(--k2-table-offset, 0px) + var(--k2-table-head, var(--k2-h-columns)));
+  top: calc(var(--k2-table-top, var(--k2-table-offset, 0px)) + var(--k2-table-head, var(--k2-h-columns)));
   z-index: 2;
-  background: var(--k2-surface);
+  background: var(--k2-group-ground);
 }
 .k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-bar[data-group],
 .k2-ui .k2-tiles > .k2-tile-group {
   position: sticky;
-  top: 0;
+  top: var(--k2-table-offset, 0px);
   z-index: 2;
   background: var(--k2-surface);
+}
+.k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-bar[data-group] {
+  background: var(--k2-group-ground);
 }
 .k2-ui .k2-tiles > :is(.k2-tile-group, .k2-tile-end-page) {
   grid-column: 1 / -1;
@@ -6323,13 +6768,33 @@
   align-items: center;
   min-height: var(--k2-h-columns);
 }
+.k2-ui .k2-tiles > .k2-tile {
+  scroll-margin-top: var(--k2-list-top, 0px);
+}
 .k2-ui .k2-tiles > .k2-tile-group ~ .k2-tile {
-  scroll-margin-top: var(--k2-h-columns);
+  --k2-reveal: calc(var(--k2-h-columns) + var(--k2-list-top, 0px));
+  scroll-margin-top: var(--k2-reveal);
 }
 .k2-ui :is(.k2-tiles, .k2-table-scroll, .k2-table-phone) .k2-group-row {
   align-items: center;
   font-weight: 600;
   vertical-align: middle;
+}
+.k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-row {
+  font-weight: 400;
+}
+/* also a name that an application hands in as strong text */
+.k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-label .k2-strong {
+  font-weight: inherit;
+}
+/* a placeholder or a pressed action in a table's group head takes the next step, so its ground does not swallow it */
+.k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-row > .k2-btn {
+  --k2-n100: var(--k2-n200);
+}
+@media (forced-colors: none) {
+  .k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-row > .k2-skel {
+    --k2-skel-ink: var(--k2-n200);
+  }
 }
 .k2-ui .k2-group-toggle {
   background: transparent;
@@ -6649,8 +7114,8 @@
   display: none;
 }
 .k2-ui .k2-table-phone .k2-bar {
-  border-bottom-color: transparent;
-  background: var(--k2-surface);
+  border-bottom-color: var(--k2-line);
+  background: var(--k2-group-ground);
   height: var(--k2-h-columns);
 }
 .k2-ui .k2-table-phone .k2-bar > .k2-group-row {
@@ -7057,11 +7522,12 @@
 
 /* Table widths are container-relative, including on the server's first paint. The head and the sticky group
    below it use the same height. A coarse pointer gets the entire 42 × 46 target on its first touch. */
-.k2-ui .k2-table-scroll[data-layout] {
+.k2-ui .k2-table-scroll:is([data-layout], [data-shares]) {
   container: k2-columns / inline-size;
 }
-.k2-ui .k2-table[data-layout] {
-  width: 100%;
+/* A container does not ask for room by itself. Where the place takes its width from the table, the columns' own counts. */
+.k2-ui .k2-table-scroll[data-shares] {
+  contain-intrinsic-inline-size: var(--k2-table-own);
 }
 .k2-ui .k2-table > thead:not([data-hidden]) > tr > :is(th, td[data-row-menu]) {
   height: var(--k2-table-head, var(--k2-h-columns));
@@ -7070,43 +7536,50 @@
   -webkit-touch-callout: none;
 }
 .k2-ui .k2-table[data-layout] .k2-th-sort {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
   min-height: calc(var(--k2-table-head, var(--k2-h-columns)) - 2px);
-}
-.k2-ui .k2-table[data-layout] .k2-th-sort > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .k2-ui .k2-table[data-layout] .k2-th-sort:focus-visible {
   outline-offset: -2px;
 }
+/* A heading ends with "…" in its own column, however narrow a line makes it. */
+.k2-ui .k2-table th:not([data-filter]) > :is(.k2-th-sort, .k2-th-title) {
+  display: inline-flex;
+  align-items: center;
+  max-width: calc(100% - var(--k2-th-lock, 0px) - var(--k2-th-arrow, 0px));
+  vertical-align: middle;
+}
+.k2-ui .k2-table th:not([data-filter]) > .k2-th-title,
+.k2-ui .k2-table th:not([data-filter]) > .k2-th-sort > span {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The line between two headings moves the columns beside it: 13 px react, the line in their middle. It lies under a held
+   first column, and over everything while it is dragged. A finger that moves down the page scrolls it. */
 .k2-ui .k2-cgrip {
-  --k2-dot: var(--k2-n500);
+  --k2-grip-size: 13px;
+  --k2-grip-start: 6px;
+  --k2-grip-ink: var(--k2-blue);
+  /* the table says so where a column beside the line has left (table-distribution.ts) */
+  display: var(--k2-grip-show, block);
   position: absolute;
-  inset-inline-start: -9px;
+  inset-inline-end: calc(var(--k2-grip-start) - var(--k2-grip-size));
   top: 0;
-  bottom: 0;
-  width: 18px;
-  z-index: 4;
+  /* the head's lower border is part of it */
+  bottom: -1px;
+  width: var(--k2-grip-size);
+  z-index: 2;
   cursor: col-resize;
-  touch-action: none;
+  touch-action: pan-y;
   outline: none;
-  opacity: 0;
 }
-.k2-ui .k2-cgrip[data-pair] {
-  inset-inline: auto -9px;
-}
-.k2-ui .k2-cgrip:is(:focus-visible, :active, [data-dragging]),
-.k2-ui .k2-table thead[data-focused] .k2-cgrip {
-  opacity: 1;
-}
-@media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-cgrip:hover,
-  .k2-ui .k2-table thead:hover .k2-cgrip {
-    opacity: 1;
-  }
+.k2-ui .k2-cgrip::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--k2-grip-start);
+  width: 2px;
+  pointer-events: none;
 }
 @media (hover: none), (any-pointer: coarse) {
   .k2-ui .k2-table:has(> thead .k2-cgrip, > thead .k2-th-filter) {
@@ -7122,38 +7595,39 @@
     font-size: 18px;
   }
   .k2-ui .k2-cgrip {
-    opacity: 1;
-    width: 42px;
-    height: 46px;
-    inset-inline-start: -21px;
+    --k2-grip-size: 42px;
+    --k2-grip-start: 21px;
   }
-  .k2-ui .k2-cgrip[data-pair] {
-    inset-inline: auto -21px;
+  /* a finger has no hover: a short stronger line says where to drag */
+  .k2-ui .k2-cgrip::before {
+    inset-block: 13px;
+    background: var(--k2-n300);
   }
-  .k2-ui .k2-table[data-layout] th:has(> .k2-cgrip[data-pair]):is([data-align="end"], [data-filter]) {
+  .k2-ui .k2-table[data-layout] th:has(> .k2-cgrip):is([data-align="end"], [data-filter]) {
     padding-inline-end: 22px;
   }
   .k2-ui .k2-table[data-layout] th[data-after-grip]:not([data-align="end"]) {
     padding-inline-start: 22px;
   }
 }
-.k2-ui .k2-cgrip::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 3px;
-  height: 15px;
-  background: radial-gradient(circle, var(--k2-dot) 1.4px, transparent 1.5px) center / 3px 5px repeat-y;
-  pointer-events: none;
-}
-.k2-ui .k2-cgrip:is(:focus-visible, [data-dragging]) {
-  --k2-dot: var(--k2-blue);
-}
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-cgrip:hover {
-    --k2-dot: var(--k2-blue);
+  .k2-ui .k2-cgrip:hover::before {
+    inset-block: 0;
+    background: var(--k2-grip-ink);
   }
+}
+.k2-ui .k2-cgrip:focus-visible:not([data-pointer-focus])::before,
+.k2-ui .k2-cgrip[data-dragging]::before {
+  inset-block: 0;
+  background: var(--k2-grip-ink);
+}
+.k2-ui .k2-cgrip[data-dragging] {
+  z-index: 4;
+}
+/* down the whole table (`columnGrip`) */
+.k2-ui .k2-cgrip[data-dragging]::before {
+  inset-block-end: auto;
+  height: var(--k2-grip-line, 100%);
 }
 .k2-ui .k2-cgrip:focus-visible:not([data-pointer-focus]) {
   outline: 2px solid var(--k2-blue);
@@ -7164,6 +7638,12 @@
   .k2-ui .k2-cgrip:focus-visible {
     outline-color: Highlight;
   }
+  .k2-ui .k2-cgrip {
+    --k2-grip-ink: Highlight;
+  }
+  .k2-ui .k2-cgrip::before {
+    forced-color-adjust: none;
+  }
 }
 .k2-ui .k2-table th:has(> .k2-cgrip) {
   overflow: visible;
@@ -7173,9 +7653,14 @@
   flex-direction: column;
   padding-inline: 8px;
 }
-/* A search with its own clear action already has a keyboard and touch target. */
-.k2-ui .k2-input[data-search] > input:has(+ .k2-input-end > .k2-btn)::-webkit-search-cancel-button {
-  appearance: none;
+/* A search with its own clear action already has a keyboard and touch target. The field's box asks for it and tells its
+   input: with the end in an island, WebKit kept the old answer of `input:has(+ …)` when something came before the end.
+   Not `appearance: none`: WebKit still draws its button then, and a press on it empties the field. */
+.k2-ui .k2-input[data-search]:has(> .k2-input-end > .k2-btn) {
+  --k2-browser-clear: none;
+}
+.k2-ui .k2-input:where([data-search]) > input::-webkit-search-cancel-button {
+  display: var(--k2-browser-clear, block);
 }
 .k2-ui .k2-column-menu > .k2-choice {
   min-height: 36px;
@@ -7941,21 +8426,23 @@
   border-color: var(--k2-blue);
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
 }
+/* The badge's box gives way where the amount belongs to a table's cell: the cell sets the `--k2-cell-amount-*` names
+   below, and a popup or a list takes them back. */
 .k2-ui .k2-chip[data-kind="amount"] {
-  height: 32px;
+  height: var(--k2-cell-amount-height, 32px);
   /* the arrow's side is the start, the figures' side the end, in either writing direction */
-  padding-block: calc((32px - 2px - 1lh) / 2);
-  padding-inline: 6px 12px;
-  gap: 8px;
+  padding-block: var(--k2-cell-amount-pad, calc((32px - 2px - 1lh) / 2));
+  padding-inline: var(--k2-cell-amount-pad, 6px 12px);
+  gap: var(--k2-cell-amount-gap, 8px);
   font: var(--k2-t-lead);
   /* Optional app tokens are readable inks; derive the faint fill from the same ink. Without a token the mix is
      surface on surface, preserving the neutral default. Apps supply an ink for each theme at 4.5:1 on its tint. */
-  background: color-mix(in srgb, var(--k2-amount-in, var(--k2-surface)) 10%, var(--k2-surface));
+  background: var(--k2-cell-amount-ground, color-mix(in srgb, var(--k2-amount-in, var(--k2-surface)) 10%, var(--k2-surface)));
   color: var(--k2-amount-in, var(--k2-text));
-  border: 1px solid var(--k2-line-control);
+  border: var(--k2-cell-amount-line, 1px solid var(--k2-line-control));
 }
 .k2-ui .k2-chip[data-kind="amount"][data-direction="out"] {
-  background: color-mix(in srgb, var(--k2-amount-out, var(--k2-n100)) 10%, var(--k2-n100));
+  background: var(--k2-cell-amount-ground, color-mix(in srgb, var(--k2-amount-out, var(--k2-n100)) 10%, var(--k2-n100)));
   color: var(--k2-amount-out, var(--k2-text-2));
 }
 /* The words supply the flex box's baseline; the circle stays centred on their cap height. */
@@ -7963,13 +8450,13 @@
   align-self: baseline;
 }
 .k2-ui .k2-chip[data-kind="amount"] > .k2-icon {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--k2-r-round);
+  width: var(--k2-cell-amount-arrow, 20px);
+  height: var(--k2-cell-amount-arrow, 20px);
+  border-radius: var(--k2-cell-amount-arrow-round, var(--k2-r-round));
   display: grid;
   place-items: center;
-  background: var(--k2-surface);
-  font-size: 13px;
+  background: var(--k2-cell-amount-ground, var(--k2-surface));
+  font-size: var(--k2-cell-amount-arrow, 13px);
 }
 .k2-ui .k2-chip[data-kind="amount"][data-variant="mark"] {
   height: auto;
@@ -7980,25 +8467,40 @@
 }
 .k2-ui .k2-chip[data-kind="amount"][data-variant="mark"] > .k2-icon {
   background: none;
-  border: 1px solid currentColor;
+  border: var(--k2-cell-amount-line, 1px solid currentColor);
 }
 /* Amounts in rows share the row's type, whether drawn as a badge or a mark. */
 .k2-ui :is(.k2-row, .k2-table tbody) .k2-chip[data-kind="amount"] {
   font: inherit;
 }
-/* In a column of amounts (a table's end column, a row's end or time) a mark keeps the badge's box without its ground,
-   its end padding and border (12 + 1 px): the figures of money in and out end on one edge, and so do their boxes. It
-   does not depend on the other rows, so nothing moves when a badge scrolls into a window of rows or leaves it. Only the
-   slot's own amount: a mark in a popup or in facts inside the slot stands alone and keeps no padding. */
-.k2-ui
-  :is(
-    .k2-table [data-align="end"] .k2-cell-line,
-    .k2-table [data-align="end"] .k2-cell-line > .k2-inline,
-    .k2-row-end,
-    .k2-row-time
-  )
-  > .k2-chip[data-kind="amount"][data-variant="mark"] {
-  padding-inline-end: calc(12px + 1px);
+/* In a column of amounts at a row's end or time a mark keeps the badge's box without its ground, its end padding and
+   border (12 + 1 px): the figures of money in and out end on one edge, and so do their boxes. It does not depend on the
+   other rows, so nothing moves when a badge scrolls into a window of rows or leaves it. Only the slot's own amount: a
+   mark in a popup or in facts inside the slot stands alone and keeps no padding. */
+.k2-ui :is(.k2-row-end, .k2-row-time) > .k2-chip[data-kind="amount"][data-variant="mark"] {
+  padding-inline-end: var(--k2-cell-amount-pad, calc(12px + 1px));
+}
+/* In a table and its phone form every amount is the arrow and the figure in its colour, without badge or circle, so
+   the figures end on the edge of the column's other numbers. The nearest owner decides: what a popup opens or a list
+   holds inside a cell or a row's details keeps the badge, and a table inside that one draws cells again. The body says it
+   once for its cells: seven values of its own in every cell cost time for each row that scrolls into view (#7645). */
+.k2-ui :is([popover], .k2-dialog, .k2-lightbox, .k2-list:not(.k2-table-phone > .k2-list)) {
+  --k2-cell-amount-height: initial;
+  --k2-cell-amount-pad: initial;
+  --k2-cell-amount-gap: initial;
+  --k2-cell-amount-ground: initial;
+  --k2-cell-amount-line: initial;
+  --k2-cell-amount-arrow: initial;
+  --k2-cell-amount-arrow-round: initial;
+}
+.k2-ui :is(.k2-table tbody, .k2-table-phone > .k2-list) {
+  --k2-cell-amount-height: auto;
+  --k2-cell-amount-pad: 0;
+  --k2-cell-amount-gap: 6px;
+  --k2-cell-amount-ground: transparent;
+  --k2-cell-amount-line: 0;
+  --k2-cell-amount-arrow: 14px;
+  --k2-cell-amount-arrow-round: 0;
 }
 .k2-ui .k2-dot {
   width: 8px;
@@ -12851,6 +13353,10 @@
      workspace's grip or a head beside it */
   isolation: isolate;
 }
+/* A list drawn by its app under its search: cut the same, but its column heads hold on the pane's scroll. */
+.k2-ui .k2-scroll[data-filters] > .k2-canvas:not([data-height]) {
+  overflow: clip;
+}
 /* `sticky`: cut the same, but no scroll box of its own, so a sticky part of the drawing holds on the pane's scroll.
    `--k2-sticky-room` is what the column shows under what sticks at its top, for a part that holds beside a long one:
    where the column has a height of its own it measures it for it (a size container), so a banner of the shell above
@@ -13731,7 +14237,7 @@
 /* beside a pane that starts with its status row (a list), the tabs take the status row's 52 px, so their line meets
    the list's (K1), as a detail's head does; on the phone the panes stand one at a time, and the tabs keep 44 px (in
    the phone's query below) */
-.k2-ui .k2-split:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
+.k2-ui .k2-split:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child, > .k2-pane > .k2-scroll:where([data-filters]):first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
   height: var(--k2-h-status);
 }
 /* The room between tabs (`--k2-tabs-gap`, 24 px; 20 px below 1024 px where tabs share a `Bar` with actions): the line before
@@ -15676,9 +16182,11 @@
 /* the focus never lands behind the line or the tabs */
 .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll {
   scroll-padding-top: var(--k2-head-stick);
+  --k2-table-offset: var(--k2-head-stick);
 }
 .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll:has(> [data-slot="head"] > .k2-ohead-tabs) {
   scroll-padding-top: calc(var(--k2-head-stick) + 36px);
+  --k2-table-offset: calc(var(--k2-head-stick) + 36px);
 }
 .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll > [data-slot="head"] > :is(.k2-ohead, .k2-ohead-tabs) {
   flex: none;
@@ -15848,6 +16356,7 @@
   .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll,
   .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll:has(> [data-slot="head"] > .k2-ohead-tabs) {
     scroll-padding-top: 0;
+    --k2-table-offset: 0px;
   }
   .k2-ui .k2-ohead-tabs[data-sticks] {
     position: static;
@@ -16063,11 +16572,15 @@
 }
 .k2-ui .k2-pane[data-head-shrinks] > .k2-scroll {
   margin-top: calc(var(--k2-shrink-c) - var(--k2-shrink-stack));
+  /* where the column scrolls, as other content stands in it too, the head covers its top */
+  --k2-table-offset: calc(var(--k2-shrink-stack) - var(--k2-shrink-c));
+  scroll-padding-top: var(--k2-table-offset);
 }
 .k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll {
   padding-top: var(--k2-shrink-stack);
   /* The whole column head and its groups stand within the scroller's padding. Move both by the same amount. */
   --k2-table-offset: calc(var(--k2-shrink-top) - var(--k2-shrink-stack));
+  --k2-table-pad: var(--k2-shrink-stack);
   scroll-padding-top: var(--k2-shrink-top);
 }
 /* as it gives way: the room above the name and the sign grow smaller (20 to 11 px, 40 to 32 px), the name a step
@@ -16131,6 +16644,7 @@
   padding-top: var(--k2-away-stack);
   /* The column head reaches the pane's top once the whole record has scrolled away. */
   --k2-table-offset: calc(-1 * var(--k2-away-stack));
+  --k2-table-pad: var(--k2-away-stack);
 }
 
 /* Record: the identity in a head. Its name takes focus from a script once a detail opens; as no control it draws no
@@ -18875,6 +19389,18 @@
   flex: none;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
+}
+/* An entry with a submenu keeps its name: the value set in there, which can be any length, gives way first. On the phone
+   the entry is the head of its open submenu too. */
+.k2-ui .k2-mi[aria-haspopup="menu"] > .k2-mi-label {
+  flex: 1 1 auto;
+}
+.k2-ui .k2-mi[aria-haspopup="menu"] > .k2-mi-label + .k2-mi-meta {
+  flex: 0 999999 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* the keys of an entry (MenuItem keys), as words or keycaps, and a status row's shortcuts: a touch screen without a
    pointer that hovers has no keyboard to speak of (after the status row's own rule, which this one overrules) */
@@ -21825,6 +22351,12 @@
   .k2-ui .k2-split > .k2-pane > .k2-scroll {
     overflow: visible;
   }
+  /* an open detail scrolls on its own (below) and keeps its own values */
+  .k2-ui .k2-split > .k2-pane:not(:where([data-detail]:not([data-detail-default]))) > .k2-scroll {
+    --k2-table-offset: inherit;
+    --k2-table-pad: inherit;
+    --k2-column-flows: ;
+  }
   /* the place of a detail that is not open: the list is the page (with no line after it) */
   /* one primitive: Pane.Split puts a seam after every pane */
   .k2-ui .k2-pane[data-detail-default],
@@ -21948,7 +22480,7 @@
     min-height: var(--k2-h-status);
   }
   /* one pane at a time: a pane's tabs keep their own 44 px, with no list beside them to meet */
-  .k2-ui .k2-split:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
+  .k2-ui .k2-split:has(> .k2-pane > .k2-slot:where([data-slot="status"]):first-child, > .k2-pane > .k2-scroll:where([data-filters]):first-child) > .k2-pane > [data-slot="head"] > .k2-tabs-nav {
     height: var(--k2-h-tabs);
   }
   /* panes stand one under the other: the seam is the line between them, so the last line inside a pane gives way in
@@ -22100,8 +22632,8 @@
       top: calc((var(--k2-h-status) - var(--k2-h-control)) / 2);
     }
   }
-  /* a head block keeps its own height: its toolbar stands under the tabs (#4537) */
-  .k2-ui [data-slot="head"]:not([data-block]) > .k2-bar:has(> .k2-bar-start > .k2-tabs-nav) {
+  /* a head block keeps its own height: its toolbar stands under the tabs (#4537), and so does a search in the column */
+  .k2-ui [data-slot="head"]:not([data-block], [data-over-search]) > .k2-bar:has(> .k2-bar-start > .k2-tabs-nav) {
     --k2-search-row: var(--k2-h-tabs);
     height: var(--k2-h-tabs);
   }
@@ -22627,16 +23159,24 @@
 @container k2-pane (width < 480px) {
   /* The phone list has no column head, so the toolbar keeps the block's one closing line. A toolbar in a row of its own
      under the head keeps none: the rule for it above outweighs this one (no further `:has()` here, which would widen
-     what a change deep in the page restyles). */
+     what a change deep in the page restyles). A head whose search stands in the column is not the end of its block. */
   /* one primitive: Pane renders the head and status slots next to each other and the scroller */
   .k2-ui .k2-scroll:has(> .k2-table-scroll:where([data-phone])) > .k2-bar:where([data-status-row]),
-  .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > :is(.k2-bar, .k2-fbar):last-child {
+  .k2-ui .k2-slot:where(:not([data-over-search])):has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > :is(.k2-bar, .k2-fbar):last-child {
     border-bottom: var(--k2-hairline);
   }
   /* the same for a FilterBar beside its StatusRow (`data-pair`): quiet, the line runs on under "+ Filter"; set, the
      statements close the block */
   /* one primitive: Pane renders the head and status slots next to each other and the scroller */
   .k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-fbar {
+    border-bottom: var(--k2-hairline);
+  }
+  /* and for the search of the list in its column, where a StatusRow stands above it, in the head or in its own row, or
+     nothing at all. `:first-child` says that: a `:not(… ~ *)` would style the whole page again after every change
+     (shell-restyle.browser.test.ts). */
+  /* one primitive: Pane renders its slots, its search and its table next to each other and in one scroller */
+  .k2-ui [data-k2-column] > .k2-slot:is([data-block], [data-slot="status"]) + .k2-scroll[data-filters]:has(> .k2-table-scroll:where([data-phone])) > .k2-filters > .k2-fbar,
+  .k2-ui [data-k2-column] > .k2-scroll[data-filters]:first-child:has(> .k2-table-scroll:where([data-phone])) > .k2-filters > .k2-fbar {
     border-bottom: var(--k2-hairline);
   }
 
@@ -22664,11 +23204,6 @@
   }
   .k2-ui .k2-table > colgroup > [data-spare="drop"] {
     display: table-column;
-  }
-  /* the columns that drop leave with their widths (their `<col>` too), so the cells after them keep theirs and the
-     table's least is the width of the columns that stay */
-  .k2-ui .k2-table[data-rest] {
-    min-width: max(100%, var(--k2-table-least-narrow));
   }
   .k2-ui .k2-cells {
     grid-auto-flow: row;
@@ -23030,6 +23565,7 @@
    sentence and the ways out stand in the middle of the whole free place, across and in the height (approved 06.12.,
    one placeholder in every app); the place grows with taller content, so nothing is cut away above. */
 .k2-ui .k2-pane > .k2-scroll > [data-k2-part="Empty"]:only-child,
+.k2-ui .k2-pane > .k2-scroll > .k2-filters + [data-k2-part="Empty"]:last-child,
 .k2-ui .k2-pane[data-detail-empty] > .k2-scroll > .k2-state:only-child,
 .k2-ui .k2-state[data-done],
 .k2-ui .k2-state[data-fill] {
@@ -24633,6 +25169,21 @@
   }
 }
 
+/* Only what is set (`statements="only"`): its parts stand in the row of the page, which wraps between them. */
+.k2-ui .k2-fbar[data-statements="only"],
+.k2-ui .k2-fbar[data-statements="only"] > :is(.k2-fbar-flow, .k2-fbar-tail) {
+  display: contents;
+}
+.k2-ui .k2-fbar[data-statements="only"] :is(.k2-fbar-and, .k2-fbar-reset) {
+  display: inline-flex;
+}
+.k2-ui .k2-fbar[data-statements="only"] > .k2-fbar-tail > .k2-fbar-results {
+  display: block;
+  flex: none;
+  /* a count that comes, goes or gets another digit moves no line */
+  min-width: 12ch;
+}
+
 /* Search and count share the first line. Only applied values start a second row.
    Flex wraps between whole statements, also when a desktop pane is narrow. */
 .k2-ui .k2-fbar[data-search] {
@@ -24672,6 +25223,12 @@
 }
 .k2-ui .k2-fbar-fold {
   display: none;
+}
+/* A search with its filters in its own line follows the head in one block: the head has the block's height and draws no
+   line between them. */
+.k2-ui [data-slot="head"][data-over-search] > .k2-bar {
+  height: var(--k2-h-block);
+  border-bottom: 0;
 }
 .k2-ui .k2-fbar-shortcut {
   display: inline-flex;
@@ -26614,8 +27171,8 @@
 .k2-ui .k2-table[data-select-row][data-grid] :is(th, td)[data-select] {
   width: 56px;
 }
-/* Stretch only an unshared sort target. Filter buttons and resize grips keep their own areas. */
-.k2-ui .k2-table[data-select-row] th:not([data-filter]) > .k2-th-sort:only-child::after {
+/* Stretch only an unshared sort target. Filter buttons, locks and the line between two columns keep their own areas. */
+.k2-ui .k2-table[data-select-row] th:not([data-filter], :has(> .k2-cell-lock)) > .k2-th-sort::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -27137,4 +27694,148 @@
       align-self: end;
     }
   }
+}
+
+/* ── Two texts of a cell (Table `{ lines: [first, second] }`, #7371) ─────────────────────────────────────────
+   A table with column widths stands them beside each other as soon as it is 80 px wider than its columns, else under each
+   other. It asks its own width by a rule of its own (cell-pairs.ts), which switches these properties for all rows at
+   once; here stand their values for the texts under each other. A table without that rule keeps the form it has above.
+   Every table sets them for itself and each rule names only the cells of its own table, so a table in the details of a
+   row takes nothing from the one around it. */
+.k2-ui .k2-table-scroll[data-pairs] {
+  container: k2-columns / inline-size;
+  contain-intrinsic-inline-size: var(--k2-table-own);
+}
+.k2-ui .k2-table {
+  --k2-pair-on: 0;
+  --k2-pair: block;
+  --k2-pair-row: var(--k2-h-row2);
+  --k2-pair-cell: var(--k2-h-row2);
+  --k2-pair-top: 8px;
+  --k2-pair-end: 7px;
+  --k2-pair-align: top;
+  --k2-pair-high: auto;
+  --k2-pair-clip: visible;
+  --k2-pair-most: 100%;
+  /* what a row is higher than with the texts beside each other */
+  --k2-pair-more: calc(var(--k2-h-row2) - var(--k2-h-row));
+  --k2-pair-under: block;
+  --k2-pair-words: auto;
+  --k2-pair-mark: 0px;
+  --k2-pair-strut: none;
+  /* where the first text has its middle */
+  --k2-pair-middle: 18px;
+}
+.k2-ui .k2-table[data-pairs][data-marks] {
+  --k2-pair-more: calc(var(--k2-h-row2) - var(--k2-h-row-mark));
+}
+.k2-ui :where(.k2-group) .k2-table[data-pairs] {
+  --k2-pair-top: 6px;
+  --k2-pair-end: 6px;
+}
+.k2-ui .k2-table-scroll[data-virtual] .k2-table[data-pairs][data-lines] {
+  --k2-virtual-row: var(--k2-pair-row);
+}
+/* Beside each other the row alone holds the height. WebKit adds to it what one baseline lies lower than another when the
+   cells declare it too: a row was a fraction higher until the fonts had loaded. */
+.k2-ui .k2-table[data-pairs][data-lines] > tbody > tr:not([data-group], [data-more], [data-detail], .k2-virtual-gap) {
+  height: var(--k2-pair-row);
+}
+.k2-ui .k2-table[data-pairs][data-lines] > tbody > tr:not([data-group], [data-more], [data-detail], .k2-virtual-gap) > td {
+  height: var(--k2-pair-cell);
+}
+.k2-ui
+  .k2-table[data-pairs][data-lines]
+  > tbody
+  > tr:not([data-group], [data-more], [data-detail], .k2-virtual-gap)
+  > td:not([data-select], [data-row-action], [data-row-menu]) {
+  padding-block: var(--k2-pair-top) var(--k2-pair-end);
+  vertical-align: var(--k2-pair-align);
+}
+.k2-ui .k2-table[data-pairs] > tbody > tr[data-loading] > td > .k2-cell-line[data-under],
+.k2-ui .k2-table[data-pairs] > tbody > tr[data-more] .k2-row-l2 {
+  display: var(--k2-pair-under);
+}
+/* loading rows with a face take their least height from the rows of a list: here it is the height of the table's rows */
+.k2-ui .k2-table[data-pairs] > tbody > tr[data-more] .k2-loading {
+  --k2-h-row2: var(--k2-pair-row);
+}
+.k2-ui .k2-table[data-pairs][data-lines] > tbody > tr > td[data-expand-cell] > .k2-row-expand {
+  top: var(--k2-pair-middle);
+}
+/* Beside each other they share one baseline, and the second text gives way first: it ends with "…" where the room ends,
+   and where less than 48 px are left it falls to the next line, out of sight, so no single letter stays. The first text is
+   cut only then. The box clips 9 px above and below its line, which leaves the marks and rings of the texts whole. */
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] {
+  display: var(--k2-pair);
+  box-sizing: content-box;
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: 12px 8px;
+  height: var(--k2-pair-high);
+  overflow: var(--k2-pair-clip);
+  contain: inline-size;
+  padding: 9px 4px;
+  margin: -9px -4px;
+}
+/* An empty text has no baseline, so a cell without words would stand lower and make its row higher. A sign without width
+   gives the box the baseline of its type; its margins take back the gap to the text beside it. */
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair]::before {
+  content: var(--k2-pair-strut);
+  flex: none;
+  width: 0;
+  margin-inline: -4px;
+}
+/* a symbol, a mark or a face before the words of a cell gives no baseline of its own: the words do, in every column and
+   also inside the link of the row */
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-line .k2-inline > .k2-text,
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines > .k2-cell-line .k2-inline > .k2-text {
+  align-self: var(--k2-pair-words);
+}
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-line .k2-inline > .k2-mk,
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines > .k2-cell-line .k2-inline > .k2-mk {
+  margin-block: var(--k2-pair-mark);
+}
+/* a column of numbers keeps them at its edge, so they line up; the second text stands before them */
+.k2-ui .k2-table[data-pairs] > tbody > tr > td[data-align="end"] > .k2-cell-lead > .k2-cell-lines[data-pair] {
+  flex-direction: row-reverse;
+}
+.k2-ui .k2-table[data-pairs]:dir(rtl) > tbody > tr > td[data-align="end"] > .k2-cell-lead > .k2-cell-lines[data-pair] {
+  flex-direction: row;
+}
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] > .k2-cell-line {
+  contain: none;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] > .k2-cell-line[data-second] {
+  flex: 1 1 48px;
+  max-width: var(--k2-pair-most);
+}
+/* a name that opens its row without an address is a button, which a line cuts without "…": it cuts its own words */
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] > .k2-cell-line > button.k2-row-open {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+}
+/* the name gives way to the marks beside it, as in a cell with one text */
+.k2-ui .k2-table .k2-cell-lines[data-pair] > .k2-cell-line .k2-inline > .k2-text {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.k2-ui
+  .k2-table[data-sized]
+  > tbody
+  > tr
+  > td
+  > .k2-cell-lead
+  > .k2-cell-lines[data-pair]
+  > .k2-cell-line:not([data-wrap])
+  .k2-inline
+  > .k2-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

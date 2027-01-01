@@ -6,12 +6,12 @@ import { join, resolve } from "node:path";
 import { bindProcessSync, getProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
-import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
+import { asCore, bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import v2TransfersApi from "../api/v2-transfers";
@@ -233,6 +233,78 @@ describe("Grids v2 transfers", () => {
       await host.remove(candidate, { backup: false });
       await sql`DELETE FROM grids.transfers WHERE id = ${id}::uuid`;
     }
+  });
+
+  transferTest("an import that an account without this right stands behind never becomes a base", async () => {
+    const own = await asCore(() => serviceAccounts.createOwnOfPerson({ name: "Import script", userId: anna.id }));
+    if (!own.ok) throw new Error(own.error.message);
+    const id = testUuid();
+    const target = testUuid();
+    const token = testUuid();
+    const candidate = `${target}:g0.${id}`;
+    const host = new PlatformHost(async () => 1_048_576);
+    await GridsBase.create(host, candidate, { version: 1, tables: [] }, frozenClock());
+    await sql`INSERT INTO grids.transfers
+      (id, owner, subject, actor_id, request_key, kind, target_base_id, name, file_name,
+       max_bytes, reserved_bytes, status, candidate, run_token, expires_at)
+      VALUES (${id}::uuid, ${`service_account:${own.data.id}`}, ${JSON.stringify({ type: "service_account", serviceAccountId: own.data.id })}::text::jsonb,
+        ${`service_account:${own.data.id}`}, ${testUuid()}::uuid, 'import', ${target}::uuid, 'Not theirs', 'fixture.sqlite',
+        1048576, 1048576, 'running', ${candidate}, ${token}::uuid, now() + interval '1 hour')`;
+    try {
+      await expect(publishImportedBase((await loadTransfer(id))!, token)).rejects.toThrow("import_authority_revoked");
+      expect(await sql`SELECT id FROM grids.bases WHERE id = ${target}::uuid`).toHaveLength(0);
+      const account: BaseCaller = testCaller({
+        actor: {
+          kind: "service_account",
+          serviceAccount: own.data,
+          delegatedUser: null,
+          scopes: [],
+          unscoped: true,
+          credentialId: testUuid(),
+        },
+        accessSubject: { type: "service_account", serviceAccountId: own.data.id },
+      });
+      expect(await getTransfer(id, account)).toMatchObject({ ok: false, error: { status: 404 } });
+      expect(await listTransfers(account)).toEqual({ ok: true, data: [] });
+    } finally {
+      await host.remove(candidate, { backup: false });
+      await sql`DELETE FROM grids.transfers WHERE id = ${id}::uuid`;
+    }
+  });
+
+  transferTest("a person finishes in the browser an import that their program began, after the program is gone", async () => {
+    const source = await fixture();
+    const file = await source.base.store.exportFile();
+    const script = await asCore(() => serviceAccounts.createUserDelegated({ name: "Night import", delegatedUserId: ben.id }));
+    if (!script.ok) throw new Error(script.error.message);
+    const program: BaseCaller = testCaller({
+      actor: {
+        kind: "service_account",
+        serviceAccount: script.data,
+        delegatedUser: ben,
+        scopes: [],
+        unscoped: true,
+        credentialId: testUuid(),
+      },
+      accessSubject: { type: "user", userId: ben.id, delegatedByServiceAccountId: script.data.id },
+    });
+    const made = await createTransfer(
+      { kind: "import", key: testUuid(), name: "Begun", fileName: "base.sqlite", bytes: file.byteLength },
+      program,
+    );
+    if (!made.ok) throw new Error(made.error.message);
+    await asCore(() => serviceAccounts.setStatus({ id: script.data.id, status: "disabled" }));
+    for (let offset = 0, part = 0; offset < file.byteLength; offset += TRANSFER_CHUNK_BYTES, part++)
+      expect((await uploadTransferChunk(made.data.id, part, file.subarray(offset, offset + TRANSFER_CHUNK_BYTES), actor(ben))).ok).toBe(
+        true,
+      );
+    expect((await finishTransferUpload(made.data.id, actor(ben))).ok).toBe(true);
+    await runTransfer(made.data.id, 1, context());
+    const ready = await getTransfer(made.data.id, actor(ben));
+    if (!ready.ok || !ready.data.baseId) throw new Error("The import did not become a base");
+    expect((await loadTransfer(made.data.id))!.actor_id).toBe(`service_account:${script.data.id}`);
+    expect((await openBase(ready.data.baseId, actor(ben), "admin")).ok).toBe(true);
+    expect((await deleteBase(ready.data.baseId, actor(ben))).ok).toBe(true);
   });
 
   attachmentTest(

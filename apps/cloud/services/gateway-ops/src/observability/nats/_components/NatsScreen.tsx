@@ -192,54 +192,58 @@ export default function NatsScreen(props: NatsScreenProps) {
               />
             </>
           }
+          above={
+            <>
+              <Show when={props.ignored}>
+                {(text) => (
+                  <Notice tone="warn" title={t().invalidFilters}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              <Show when={props.clusterNotice}>
+                {(notice) => (
+                  <Notice tone={notice().tone} title={notice().title}>
+                    {notice().text}
+                  </Notice>
+                )}
+              </Show>
+              <Section icon="server" title={t().cluster} count={props.nodes.length} summary={t().nodeScope}>
+                <Table
+                  virtual={{ lines: props.stream ? 1 : 2 }}
+                  label={t().cluster}
+                  rows={props.nodes}
+                  rowKey={(row) => row.id}
+                  empty={{ illustration: <Illustration name="welcome" />, text: t().empty }}
+                  phone={(row) => ({ lines: [row.name, `${row.version} · ${row.storage}`], marks: worded(row.state) })}
+                  columns={
+                    props.stream
+                      ? [
+                          { title: t().name, width: { min: 120, default: 160 }, cell: (row) => row.name },
+                          { title: t().metadataStatus, width: { min: 140, default: 170 }, cell: (row) => worded(row.state) },
+                          { title: t().storage, rest: true, cell: (row) => row.storage },
+                        ]
+                      : [
+                          { title: t().name, width: { min: 110, default: 123 }, cell: (row) => ({ lines: [row.name, row.version] }) },
+                          { title: t().metadataStatus, width: { min: 140, default: 180 }, cell: (row) => worded(row.state) },
+                          { title: t().leader, width: { min: 90, default: 92 }, cell: (row) => row.leader, drop: true },
+                          { title: t().storage, width: { min: 140, default: 180 }, cell: (row) => row.storage, drop: true },
+                          { title: t().memory, width: { min: 80, default: 115 }, align: "end", cell: (row) => row.memory, drop: true },
+                          { title: t().streams, align: "end", cell: (row) => row.streams, drop: true },
+                        ]
+                  }
+                />
+              </Section>
+              <Show when={props.inventoryNotice}>
+                {(notice) => (
+                  <Notice tone={notice().tone} title={notice().title}>
+                    {notice().text}
+                  </Notice>
+                )}
+              </Show>
+            </>
+          }
         >
-          <Show when={props.ignored}>
-            {(text) => (
-              <Notice tone="warn" title={t().invalidFilters}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-          <Show when={props.clusterNotice}>
-            {(notice) => (
-              <Notice tone={notice().tone} title={notice().title}>
-                {notice().text}
-              </Notice>
-            )}
-          </Show>
-          <Section icon="server" title={t().cluster} count={props.nodes.length} summary={t().nodeScope}>
-            <Table
-              virtual={{ lines: props.stream ? 1 : 2 }}
-              label={t().cluster}
-              rows={props.nodes}
-              rowKey={(row) => row.id}
-              empty={{ illustration: <Illustration name="welcome" />, text: t().empty }}
-              phone={(row) => ({ lines: [row.name, `${row.version} · ${row.storage}`], marks: worded(row.state) })}
-              columns={
-                props.stream
-                  ? [
-                      { title: t().name, width: { min: 120, default: 160 }, cell: (row) => row.name },
-                      { title: t().metadataStatus, width: { min: 140, default: 170 }, cell: (row) => worded(row.state) },
-                      { title: t().storage, cell: (row) => row.storage },
-                    ]
-                  : [
-                      { title: t().name, width: { min: 110, default: 140 }, cell: (row) => ({ lines: [row.name, row.version] }) },
-                      { title: t().metadataStatus, width: { min: 140, default: 170 }, cell: (row) => worded(row.state) },
-                      { title: t().leader, width: { min: 90, default: 110 }, cell: (row) => row.leader, drop: true },
-                      { title: t().storage, width: { min: 140, default: 180 }, cell: (row) => row.storage, drop: true },
-                      { title: t().memory, width: { min: 80, default: 90 }, align: "end", cell: (row) => row.memory, drop: true },
-                      { title: t().streams, align: "end", cell: (row) => row.streams, drop: true },
-                    ]
-              }
-            />
-          </Section>
-          <Show when={props.inventoryNotice}>
-            {(notice) => (
-              <Notice tone={notice().tone} title={notice().title}>
-                {notice().text}
-              </Notice>
-            )}
-          </Show>
           <Show when={props.firstHref}>
             {(href) => (
               <Bar
@@ -283,12 +287,16 @@ export default function NatsScreen(props: NatsScreenProps) {
                         align: "end",
                         cell: (row) => (row.deadLetters ? toned(row.deadLetters) : row.messages),
                       },
-                      { title: t().replicas, cell: (row) => (row.replicaState ? toned(row.replicaState) : row.replicas) },
+                      {
+                        title: t().replicas,
+                        rest: true,
+                        cell: (row) => (row.replicaState ? toned(row.replicaState) : row.replicas),
+                      },
                     ]
                   : [
                       {
                         title: t().name,
-                        width: { min: 160, default: 220 },
+                        width: { min: 160, default: 206 },
                         cell: (row) => ({ lines: [row.name, row.owner?.label ?? row.kind] }),
                       },
                       {
@@ -298,10 +306,10 @@ export default function NatsScreen(props: NatsScreenProps) {
                         cell: (row) => (row.deadLetters ? toned(row.deadLetters) : row.messages),
                       },
                       { title: t().storage, width: { min: 140, default: 180 }, cell: (row) => row.storage, drop: true },
-                      { title: t().retention, width: { min: 80, default: 90 }, cell: (row) => row.retention, drop: true },
+                      { title: t().retention, width: { min: 80, default: 112 }, cell: (row) => row.retention, drop: true },
                       {
                         title: t().replicas,
-                        width: { min: 170, default: 190 },
+                        width: { min: 150, default: 182 },
                         cell: (row) => (row.replicaState ? worded(row.replicaState) : row.replicas),
                         drop: true,
                       },
