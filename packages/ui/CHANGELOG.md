@@ -1,5 +1,194 @@
 # Changelog
 
+## 0.84.0
+
+### Minor Changes
+
+- 2f3f65a: A note in Notebooks opens with its whole first screen. Lists, tasks, tables with their results, callouts, links, tags,
+  images, formulas, queries, charts and the table of contents stand in the first response, in the same places as in the
+  editor. Links work before the editor has loaded, and a task pressed early is done once the person can write. A press on a
+  comment opens it. If someone else has changed the pressed place in the meantime, a message asks to press again.
+  
+  After an edit, the contents and the results of queries stay as they are until the server has drawn them again, so the text
+  below them no longer jumps.
+  
+  Text that someone else writes above a map, a query, a chart, the contents or a diagram no longer closes a menu that is
+  open there, and a button that is held down there still works.
+  
+  A note stored with Windows line ends reads as in Book: each line end is one line break, its tables stay whole, and it no longer
+  says that the saved note changed.
+  
+  `renderStaticRows()` from `@k2b/editor/markdown` draws an editor state as HTML without a browser, and widgets that extend
+  `HtmlWidget` draw the same markup in both places. `tableGridHtml()` from `@k2b/ui/text-editor` does this for the shared
+  table grid, `tableCheck()` says what the editor's bar shows about a note's tables, and a `TableHost` accepts `settling` for a document that is still opening.
+  
+  A Cloud page whose first HTML holds code (`code` or `pre`) also preloads Geist Mono, so the code does not change its
+  width after the page has opened.
+- 57cdeed: In every table, the column that opens the row now takes the free width, usually the name. Before, the last column took it, or all columns shared it. The other columns keep their widths. The last column is never narrower than 52 px, so its button can always be pressed.
+  
+  The line between two headings now changes the width of the two columns beside it. The dotted handle is gone. Point at the line until it turns blue, then drag. One column gains what its neighbour gives, and no other column moves. Escape cancels a drag, and a double click or Enter puts both columns back. The arrow keys move the line too. On a touch screen a short line shows where to drag.
+  
+  If you build an application, check your tables. The free width goes to the column with `rest: true`, else to the first one with `wrap`, else to the first one whose width is not `{ fixed }`. A column without a `width` is now 200 px wide, and narrower where the table has no room. Declare a `width` for a column that needs more. Set `rest: true` on a long text that does not open the row, such as a message after its time.
+- c89b3a3: On the phone, the main action of a selection now says what it does in words instead of showing only its symbol. The bar of a selection also stays at the bottom of the screen where a second column moves below a long list, so you can act on the chosen entries and clear the selection without scrolling to the end of the list.
+- cadaa36: A note in Notebooks shows under its title who changed it last and when. The line opens a panel with the newest versions,
+  the activity, the number of words and the reading time. From three headings on, the contents stand below that line. When
+  you scroll past them, short lines at the right edge take their place. Book and notes you can only read show the same.
+  
+  Text is at most 820 pixels wide, and covers, tables and charts use the whole width of the note. The setting **Full width**
+  is gone, because no one has to choose a width any more. The side panel no longer repeats the last change, the activity and
+  the contents.
+  
+  The space bar checks a task in the text when the task has the focus. A task that was checked while the note was still
+  opening no longer closes a panel, a menu or a comment that was opened since.
+  
+  The route state of a note has the new field `detail.head` in place of `noteAuthors`, `initialActivity` and `tocItems`.
+  
+  `Popover` from `@k2b/ui/v2` accepts `trigger`, a button the page drew itself, and `width`.
+- 06a58e4: In `@k2b/ui/v2`, the search and the filters of a list stand directly above its table. While they are empty they scroll away with the rows. With a word or a filter in them, or while somebody uses them, they stay in view under the head. The column headings always stay in view. `Pane` does this by itself for every `FilterBar` with a `search` in its `status`.
+  
+  `Pane` has the new property `above` for what stands between the head and the search, such as `Pending` and a `Notice`. It scrolls away with the rows. Move these parts from the content of the pane to `above`:
+  
+  ```tsx
+  <Pane
+    label="Orders"
+    head={<Bar start={<Tabs label="Views" items={views} />} />}
+    above={<Pending label="To do" items={tasks} />}
+    status={<FilterBar query={query} state={state()} onChange={change} search={<Input type="search" label="Search orders" />} />}
+  >
+    <Table label="Orders" rows={rows()} columns={columns} />
+  </Pane>
+  ```
+  
+  `VirtualList` has the new property `head` for the line with column names that an app draws above its own rows. It stays in view, and the heads of groups stand below it.
+  
+  A table with `virtual` in such a pane no longer scrolls by itself. It scrolls with the pane.
+- a96db0e: The dialogs for a new API key, for connecting a tool, for a new or changed person, and for extending an account say what each choice does before you make it. Extending an account shows the new last day first, and nothing moves while you choose, type or get an error. Three choice cards stand in one line where they have the room, `Dialog` can name the field that takes the focus first, and a `Button` that names a changing day keeps its width with `evenDigits`.
+- 91c0596: `TimeCalendar` in `@k2b/ui/v2` is a new calendar for planning. People zoom from a day with its hours over weeks and months to a year without losing the day they look at, and roll on without an end. A list shows what comes next, and on a phone a small month stands above the events of the chosen day.
+  
+  - An application turns on what people may change with a callback for each: create, move, stretch, copy and check off. A change shows at once, and goes back with a reason when the server refuses it. Moving and stretching offer Undo.
+  - When a dialog, a menu or a panel of the page closes and nothing else has the focus, it goes back to the event where it stands now. After a right click on a free day or hour it goes back there.
+  - Swiping between weeks runs smoother in a page with a lot around the calendar.
+  - Days that are still loading or did not load say so instead of looking free.
+  - `onCommandsChange` hands the page the commands of the calendar with their keys, such as Today, Go to and New event.
+- b70d23e: In `@k2b/ui/v2`, an option of `Choice` can show what people compare. `end: { text, meta }` puts an amount and a quiet line at the end of the option. Where one option has no room for it, it stands below the words in every option. `meta` also takes `{ icon, strong, text }` for something people should notice, such as another address, and now shows in a column of points or boxes too, not only on `cards`. An option with one of the two is a `ChoiceDetailedOption`, and the types refuse it together with `inline`. `ChoiceOption` and `ChoiceProps` keep what they took.
+- 6bfb981: A chat you press opens also when the list sorts itself between press and release, for example because your last message has just gone out. Before, such a press did nothing. The list now stays as it is while you press a chat, and sorts itself right after. For your own lists, `afterPress` from `@k2b/ui` says when a press is over.
+- de902f4: A table cell with two texts, such as a person and their team, now shows both in one line as soon as the table is 80 px wider than its columns. Its rows are then 40 px high instead of 52 px, or 44 px with a mark, so more rows fit on the screen. In a narrower table the second text stands under the first, as before. All rows change together. If a text is cut, point at it to read both in full. In a column of numbers the second text stands before the number.
+  
+  In the list of workflows under Operations, the last run has a column of its own.
+  
+  If you build an application, you change nothing. `{ lines: [first, second] }` stays as it is. Check cells that put more than two facts into it, and give the third fact a column of its own. Tables that wrap text, declare no width, show a tree or select whole rows keep their form.
+- aba1de6: Sharing a folder, uploading files whose names are already there, and creating a Space ask with picture cards that say what each choice does. The question about existing files says how many there are, and **All** replaces only those: a file that someone else adds meanwhile is asked about again. A file is not possible where a folder has its name, and a folder not where a file has its name: the question does not count such files as new, and the upload says why, where some were left out without a word before. The dates of a template in a Space are cards as well. **New space** stays open when the window becomes narrow, where it disappeared before. Nothing moves while a person chooses, types, or gets an error, and an error stands at its field. **Share as upload inbox** is now a choice in **Share publicly**. In `@k2b/ui/v2`, a multi-line `Input` with `still` keeps its height and scrolls inside, and a card of `Choice` or a `TileButton` whose sentence can change keeps the room of the other one with `reserve`.
+- 241677b: An application can show a file in the viewer without a print command: set `print: false` on a `LightboxItem`. It only removes the command. A person who can see a file can still save or print it, so it does not replace a permission check.
+- 627bc11: In a table with groups you now see at a glance where a group starts: the head of a group stands on a light gray with a line under it, its name in regular weight, and the column heads stand on a darker gray, also with groups. Amounts in a table and in its phone form have no badge: an arrow and the figure in the color of the direction, ending on the same edge as the other numbers of their column. Outside tables, amounts look as before. Applications change nothing.
+- 7d43b33: "New chat" shows with two pictures who sees a chat and who finds a channel, before you choose. A channel has one right for everyone who joins and starts with reading. The buttons and fields keep their place while you type, switch between chat and channel or get an error, and only the names you choose can add a line. An error says at its field what is wrong and keeps what you entered. In `@k2b/ui/v2`, `Button` keeps its width with `reserve` when its words change, and `Field.Swap` lets a list scroll in the room of the other versions with `scroll`. A `Select` in a `Field.Row` keeps its height beside a taller field.
+- 43bcdbb: Six everyday dialogs ask their question with cards that say what each choice does. In Chat it is the one for notifications, in Mail the invitation to an event, in Contacts the check for duplicates. In Venues they are the dialogs for taking a shift and for the public page, and on the home page the one for a shortcut. Nothing moves while a person chooses, types, or gets an error. The list of shifts to take shows only shifts with a free place, so its two filters are gone. Duplicates come one pair after the other, and the dialog says what the other entry hands over. If an answer gets lost while Mail makes a new event or attaches its invitation, trying again no longer makes a second one, also after the person corrected the event, or cancelled and opened the dialog again. After "Cancel" the mail reads its draft again, says so while it takes no input, and shows an invitation that was attached without an answer. If the event was made with its first words, the dialog shows them before it attaches the invitation. The two requests behind this now tell a used idempotency key (`IDEMPOTENCY_CONFLICT`, `IDEMPOTENCY_IN_PROGRESS`, `IDEMPOTENCY_UNCERTAIN`) apart from a draft that changed (`CONFLICT`); the status stays 409. Where an app gave no answer, the dialogs say that it is not certain whether the change was saved, until they learn that it was. The check for duplicates says "Contacts merged" only when the entry that stays shows it, not when somebody else deleted one of the two. Merging two contacts keeps more: where both have the same address, number, website or bank account, the entry that stays now gets the details it lacks from the other one, such as a label, a recipient, a BIC or a note. If one contact has the same entry twice with different details, such as one number as office and as fax, both stay. Two phone entries count as the same only if nothing but their spaces, hyphens, slashes, dots, brackets or capital letters differ, so "0800 FLOWERS" and "0800 TAXI" or a number with a note both stay. Two links that differ in the capital letters of their path both stay, too. This also applies to merges over the API. A refused sign-up in Venues answers with a stable code when the shift has ended, is full or is already taken by the person, or when the venue takes no times of their own; status and message stay the same. In `@k2b/ui/v2`, three choice cards stand in one line where they have the room, and a `Dialog` accepts `dismissible="buttons"`: only its close button and its buttons close it. A two-line `Row` accepts `actionBeside`: its action stays beside the text on the phone instead of going below it.
+- 104673b: The calendar of a Space starts at the top of the page. The filter and the colors are two icons in its head, left of "Today". They open the same choices as before, and their names say how many filters are set and what colors the entries. A line stands above the calendar only while a filter is set or tasks are overdue. On a phone, too, it shows each filter and the number of entries. When a page stays open over midnight, the calendar now knows within a minute which tasks have become overdue.
+  
+  `FilterBar` in `@k2b/ui/v2` has a new form, `statements="only"`. It shows only the filters that are set, for a page that offers its filters elsewhere. Its `onOpenChange` says when one of them is being changed. `choiceWords` names the chosen values in the same words, such as "Open, Paid or 3 more", for the menu of such a page.
+  
+  When you tick an entry in a submenu of a `Menu`, the entry keeps the focus, so the arrow keys go on from there. An entry with a submenu keeps its name readable: a long value beside it is cut first.
+- c87060b: The bars that float at the bottom of a list or a form are a small white pill with one blue number. The main action has blue words, the other actions of a selection show their symbol with a tooltip, and the toolbar of a note has round ends. The changes of an `UnsavedBar` take an optional `failure`, the reason of a save the page made itself; no application needs a change.
+- 9113a8e: The headings of a table now stay in view while its rows scroll, wherever the table stands on the page: in a section, below tiles and notices, in a column beside another one, or in elements of an application. Before, they scrolled away as soon as anything stood around the table. The heading of the current group stays directly below them. A table that is wider than its place scrolls sideways, and its headings stay too.
+  
+  If you build an application, you need to change nothing. An element of yours with `overflow: hidden` around a table still takes the headings along. Use `overflow: clip` there.
+- 682dbfc: The details of a file in the viewer can start with a heading and end with a foot. In Files, the day of the last change is now the heading, with the weekday and time below it, and the folder stands at the lower edge of the panel. A long folder path gives way at its start, so the last folder stays readable, and its tooltip has the whole path. In `Lightbox`, a fact takes `place: "heading"` or `place: "foot"`; a fact without it is a row as before.
+- bd53784: The file viewer has one panel on the right for everything about a file. The small pages of a PDF moved there from the left, and the delimiter and encoding of a CSV file moved there from above the table. The panel also lists the sheets of a workbook with their number of rows, shows a CSV file as text, and says for every file its kind, size, and pages, pixels, or rows and columns. In Files it also says when and by whom a file was changed, and its folder. The "Details" button in the head and the key `i` open and close it. The choice holds for all files until the viewer closes. On a phone the same content comes from below. In `Lightbox`, an item takes `facts` for more lines of your own, and `initialPages` now sets whether the panel is open at first.
+  
+  On a phone, a swipe down closes the sheets of `@k2b/ui/v2` again in current versions of Chrome.
+  
+  A file whose name or folder has a "#" or a "?", such as "Offer #12.pdf", is now recognized by its ending everywhere `@k2b/ui` shows files.
+- b72efbc: `> [!recipe] Pancakes` is a box now, whatever the word is, as on GitHub and in Obsidian. This also means that a quote that starts with `> [!NOTE]` shows as a box in every application that shows Markdown: Notebooks, Spaces, Chat, Mail, the Assistant, announcements, and your own applications. `note`, `info`, `success`, `warning`, and `danger` look as they do today, `tip`, `important`, and `caution` have an icon and a color of their own, and every other word is gray with a bookmark and shows its name. The older form `:::note` stays readable and looks the same, and no stored text changes. Words that you quote or forward in Mail stay a quotation, also when they start with `[!word]`. For applications, `scanMarkdownInfoBlock()` returns the `word` of such a quote, `renderMarkdownInfoBlock()` takes it, and `findMarkdownInfoBlocks()` finds every box of a document.
+- a43fe5f: The calendar over all Spaces starts at the top of the page. The button "Calendars" and the row with the next event are gone. A filter icon in the head of the calendar, left of "Today", opens the same choice of calendars. It says how many are chosen, and carries the mark of a filter while the choice differs from the default. When you remove the last calendar, the head and the open menu stay, so you can choose another one at once. The menu also says which calendar is not complete.
+  
+  `TimeCalendar` in `@k2b/ui/v2` has two new options: `headControls` is a place in its head for a control of the page, and `instead` stands in place of the days while there is nothing to show. `Menu` has two as well: `marked` for a choice that differs from the usual one, and `onOpenChange`.
+- 1f01fe1: Every table now looks the same, with groups, with a long list, with your own columns and on the phone. Lines between rows and columns are easy to see on every ground, also beside a chosen or an open row. The row under the pointer goes one step stronger as a whole and keeps its colour. The name of a row is underlined only where a click opens the row. In a narrow window a table with groups no longer leaves an empty column at its right edge. In a long table with groups, the Home key no longer leaves the first row hidden under the headings.
+  
+  The table itself sets the first column, the name of a row, in medium weight (500), in every table and also where a click opens nothing. The first line of the `phone` rows has the same weight. If your application wraps the name in strong text, such as `<Text weight="strong">`, that name now stands out more than the names in other tables. Take the strong text out of the first column and out of the `phone` rows. Strong text in other columns stays as you chose it.
+  
+  A table row may therefore have three text styles: its name, a quiet second line and the other cells. The `k2b-ui` skill says so now, and its mockup check no longer warns about such a row.
+- 907c782: A column of the shared `Table` can hold actions that fill their whole cell: one or two in words, or one to three symbols. The table shows the running action, its result with "Undo" and a failure with its reason. A hurried double click acts once and never opens the row. The "…" of a row fills its cell.
+
+### Patch Changes
+
+- d838fcb: A quote inside a box that starts with `> [!word]` shows each of its letters once, also when its last line has no `>`. The search for boxes reads each line of a quote once.
+- 8e33e09: The package test scripts run the v2 island and recipe tests in two parts. Nothing changes for people who use the package.
+- 5108618: In `@k2b/ui/v2`, a form sends the option of a `Choice` that shows as chosen, also after a page changed the options and the value at once and kept some of the option objects. Before, the form could send nothing, and a required choice stopped it although an option was chosen.
+- e153c58: Puts the "+" below a resting mouse exactly in its place once another view of the new calendar for v2 has come in. It could stay one pixel beside it until the mouse moved. Nothing exports the calendar yet, so nothing changes for an application.
+- abf645b: Repairs the small windows, the menu and the keys of the new calendar for v2.
+- 91c0596: A page with columns that people can resize scrolls more smoothly: a grip measures its place again only when something scrolls that holds it, not whenever anything on the page does.
+- 2d22d0e: The hours of a day or a week in the new calendar stay exactly where you rolled them when the calendar gets another height, for example when the line "2 overdue" appears above the calendar of a Space. Until now they could jump by one pixel. The same holds for the year where it rolls freely. This affects `TimeCalendar` in `@k2b/ui/v2`.
+- e153c58: Keeps the hours of the new calendar for v2 in sight beside a week with more whole-day events, and lets it go on loading after a second pointer was on its slider. A gentle swipe back counts, the focus stays in the picture after "today", and "Undo" never asks for a place that was refused. Nothing exports the calendar yet, so nothing changes for an application.
+- ba1d42c: The package test scripts run the v2 tests of table rows, and those of cell actions and of the search above a table, in two parts of their own. Nothing changes for people who use the package.
+- 58bd4a4: The "…" menu of a table row is always visible, also on a touch screen wide enough for the table, and gets darker under the pointer. Phone rows work as before.
+- 1196de9: A `FilterBar` with `statements="below"` keeps its quick filter in the search line below 768 px, such as on a phone or in
+  a list beside an open record. Before, only a grouping button stayed. The search field gets shorter first, then the words
+  of the quick filter are cut with "…". On a touchscreen it is 44 px high.
+- ca26c2b: `SelectionToolbar` calculates its position in a file of its own. It behaves as before.
+- 2d22d0e: The tests for the headings of a table run in a part of their own; nothing changes in the published package.
+- 2b95837: On list pages, the selection bar keeps its full color while more rows lie below, the search field of the filter line has 16 px text on a phone, and digits in group headers of tables are evenly spaced.
+- 87b0e40: Typing in a long note is quicker. A key in the text or in a table cell no longer draws the tables again, and the page is laid out less often. In Chrome and Edge, a click into a cell shows its caret sooner, because the page no longer styles the whole note again or waits for the toolbar. The menu after `/` opens a little sooner. In Safari, a table no longer keeps a scrollbar that it does not need. Text pasted into code far down in a long note stays as it is, also on a slow computer. When a key ends the row below a table, such as `~~~` or erasing its only letter, the caret stays in the note.
+- 3852624: No change for people who use the package: its unit tests run in more parts, so each part ends in time.
+- e24b526: Adds the year, the list and the phone to the new calendar for v2.
+- eb38b2f: Divides two long browser tests of `@k2b/ui` into two files each. The library itself stays the same.
+- 2779264: Adds moving, stretching, copying and drawing events to the new calendar for v2.
+- 6414be8: The line under the title of a note in Notebooks also shows how many links and files the note has and how many of its tasks
+  are done. Each number opens a panel. **Links** lists the notes that link here, with the words around the link, and the notes
+  this one links to. **Files** shows a preview, the kind and the size, and leads to the file in the note. **Tasks** lists every
+  task, and a task you check there is checked in the text. The side panel no longer repeats the three.
+  
+  The numbers count what the note shows. A link in code, in a comment or in a formula does not count, and "Linked by" of the
+  other note no longer lists it. The same holds for a bare `note://` address without a name, also in the graph. This applies to
+  a note from its next save, or from the regular reindex. A link in a table counts, whatever the cells beside it hold.
+  
+  The text shows more links than before: links and files in notices and in the header of a table, files in the cells of a
+  table, links whose name has brackets, links in raised and lowered words, and addresses in angle brackets. A link that names
+  its address by a word, such as `[the plan][p]`, is a link in a table and in a notice too. A task with a tab behind its box
+  has its box. Book shows links with a backtick in their name. A link around a picture looks in the text as before, and the link
+  and its picture count.
+  
+  The route state of a note has the new fields `tasks`, `fileIds`, `attachments`, `linkedIds`, `outgoing`, `backlinks` and
+  `backlinksTotal` in `detail.head`. They replace `taskProgress`, `attachments`, `backlinks`, `backlinksTotal` and `relations`
+  in `detail`. Each entry of `backlinks` has the new field `sentence`. `GET /:id/notes/:noteId/links?ids=` returns those of the
+  given notes that the person can open.
+  
+  `@k2b/editor` exports `drawnParts`, which lists the links, files and tasks that the editor draws of a text, and
+  `linkedPicturesExtension`, which adds the links around a picture to that list. The new entry
+  `@k2b/editor/markdown/static` has it for a server, without the previews. It also has `textPieces`, which cuts out of a long
+  text the small piece around one place.
+  
+  In `@k2b/ui/v2`, the panel of a `Popover` shows every row of a `VirtualList` or a virtual `Table` in it. On a phone it left out
+  the rows after the fifth where the whole list fits in the panel.
+- 9086a47: Divides one long group of browser tests of `@k2b/ui` into two test commands. The library itself stays the same.
+- a3647c2: A double click or double tap in a field that searches while you type now counts as one press. It chooses the person or entry you pressed, or removes the one chip whose cross you pressed. Before, the list changed after the first press, and the second one could choose somebody else. This applies to the searching `Select`, `Picker`, `Combobox` and `TagsInput`, for example "Assigned" in Spaces. The list keeps its rows while you hold the mouse button or a finger on one, and it stays open when an answer moves the row you are about to press. The mouse only shows which row it is on; Enter takes the row with the ring, which typing or the arrow keys marked.
+- a6fdf75: Adds creating events and the menus to the new calendar for v2.
+- 1839ef5: In Safari, pages no longer stand still for a moment or for seconds when they add or remove many elements one after the other, for example while you type in the SQL console of Grids beside a long list of tables. A few parts of a page that kept an old spacing or line in Safari after something before or behind them came or went now follow at once.
+- e4a38d9: Makes dragging in the new calendar for v2 reliable: at its edges, out of the list of a day, and from outside.
+- 2cc8020: A click or tap on an entry of a long tree in a sidebar, such as the mailboxes and folders in Mail, now always opens it: the tree no longer scrolls while you press. The arrow keys, Home, End and typing a name show the row of the entry you move to, without jumping to the end of its branch, and closing an entry's menu leaves the tree where it is.
+- 447a4de: A dialog takes the height of its content when that content is loaded, also when the status beside its buttons changed before it or at the same moment. Before, such a dialog could stay as low as its loading rows and hide most of the content.
+- 1583b75: Draws the new calendar for v2 in smaller parts, so that zooming stays smooth with thousands of events and the month opens without a pause.
+- 7b24989: Adds the week and the day with their hours to the new calendar for v2.
+- f3aa920: A long `Table` scrolls faster. The rows that stay in view no longer do any work while others come and go.
+- e5d4031: Corrects the base of the new calendar for v2: its first picture, its clock and the places an application gives it.
+- bf4cfde: The skill `k2b-ui` no longer suggests a large number above a list. It says in one place, "Numbers above a list" in `references/rules.md`, where a count and work that is due go, and when `Figures` is right. The `report` state of the recipe `period-picker` lists the invoices of the period instead of their total. The model pictures of the skill and the descriptions of `Figures` and `StatusRow` in the types follow the rule. `mockup/shoot.mjs` no longer warns about a count on an entry of the navigation.
+- acf3f93: A double click or double tap in a `Lookup` now counts as one press, as in the other fields that search while you type. In "Add people" of a chat and in other lists of people and groups, it adds only the person you pressed. Before, the chosen person moved to the top of the list, and the second press could add the next one. Now a choice moves no row: it gets its tick where it stands, and the chosen ones stand first after the next search, except with several values in a touch workspace. The arrow keys go on from the pressed row and never stop at a row that nobody can choose.
+- 3acef13: Pages with a text field load less, because the Markdown editor now comes only when a field needs it. This helps most on a phone, for example in Spaces. While the editor is still on its way, you can already write in the field, and your text, the caret, and the focus stay when the toolbar appears. If the editor cannot be loaded, you can still finish and send your text.
+- 350a7c9: Enter in a field of the file viewer no longer submits a form around the viewer. In the search of a PDF it only goes to the next match.
+- 8df6be8: Repairs how jumps, zooms and small windows of the new calendar for v2 end one another.
+- 3c0be2c: `measureV2Layout` from `@k2b/ui/v2/testing` is much faster in WebKit on pages with pseudo-elements. It finds the same problems as before.
+- 9a9cca3: `DateInput`, `TimeInput` and `DateTimeInput` stand in a file of their own inside the package, and so does the behavior of `Popover`. A page can now load the date fields when it needs them, instead of with every other control. Nothing changes for code that imports them.
+- fa2a269: Keeps the new calendar for v2 on the day that a jump such as "Today" named, also when a busy browser reports the swipe or the turn of the wheel before it late. Nothing exports it yet, so nothing changes for an application.
+- 8ce9bca: A link in the head of a group in a `Table` or in `Tiles` keeps the keyboard focus when the next page of rows arrives or
+  a count changes. Before, the focus was lost there, and Enter did nothing.
+- 8cef303: A small change on a page no longer makes the browser compute the styles of the whole page again. Rules for divided lists, dialog sections, the month of the calendar, the Markdown preview, forms in answers and the phone shell (`MobileShell`) made every element that came or went do that, and the typography classes did it for every class that changed, in every application. These rules now look only at their own place. One limit is left: in a list whose rows have a `+` rule of their own, such as `.row + .row`, a row that comes or goes still styles that list again, because the typography rules for what follows a heading or an `<hr>` count there. `k2b-divided`, `k2b-divided-inline`, `k2b-panel-dialog__section` and `not-prose` keep their names, their markup and their look. One case looks different: inside `.prose`, a custom element of your own that comes directly after a heading or an `<hr>` and has a top margin now keeps that margin, because the rule names only the standard tags, `solid-island` and `solid-client`. If you want no gap there, set `margin-top: 0` on that element.
+- c1fe3d3: Long tables scroll faster again, because the browser tries fewer style rules on every row. Nothing looks different.
+- 1cdedc4: A `Table` cell no longer goes empty when its row gets or loses a second text or a person while it is on screen.
+- 5dda8f8: In the file viewer, two fingers on a trackpad or a touch screen zoom a picture, a PDF or a text around the point under them, now also on a trackpad in Safari. The point stays in place, also at the edge of a page and in a small picture. Over the bars, the panel and the menus of the viewer they no longer zoom the whole browser page, and a long PDF follows the fingers more smoothly.
+- 167a033: In Safari, Enter in a menu does what the arrow keys chose. Before, a menu or a list that moved under a mouse at rest could give the choice to the entry under the mouse, so another action ran, such as "Duplicate" in place of an export. Only a mouse that moves changes the choice now, also in `Select` and in lists that scroll with the arrow keys.
+- Updated dependencies [2f3f65a]
+- Updated dependencies [937b2d7]
+  - @k2b/ssr@0.26.4
+  - @k2b/stdlib@0.45.0
+
 ## 0.83.0
 
 ### Minor Changes

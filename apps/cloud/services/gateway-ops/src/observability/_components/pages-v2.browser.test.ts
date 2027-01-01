@@ -368,6 +368,31 @@ describe("gateway routes, notifications and capabilities on v2", () => {
     }
   }, 300_000);
 
+  for (const view of [desktop, phone])
+    for (const screen of ["registry", "legacy"])
+      test(`${view.width} px, ${screen}: the figures stand above the search, and the search directly above the list`, async () => {
+        const { context, tab } = await open(view, screen, ADDRESS[screen]!);
+        try {
+          const order = await tab.evaluate(() => {
+            const parts: [string, string][] = [
+              ["figures", ".k2-cells"],
+              ["search", '.k2-fbar input[type="search"]'],
+              ["list", ".k2-table-scroll, .k2-table-phone"],
+            ];
+            return parts
+              .map(([name, selector]) => {
+                const part = [...window.document.querySelectorAll(selector)].find((element) => element.getClientRects().length > 0);
+                return { name, top: part?.getBoundingClientRect().top ?? Number.NaN };
+              })
+              .sort((a, b) => a.top - b.top)
+              .map(({ name }) => name);
+          });
+          expect(order).toEqual(["figures", "search", "list"]);
+        } finally {
+          await context.close();
+        }
+      }, 30_000);
+
   test("an earlier notification opens beside the list; it is edited in a dialog and sent again after a question", async () => {
     const { context, tab, errors } = await open(desktop, "legacy", ADDRESS.legacy!);
     try {

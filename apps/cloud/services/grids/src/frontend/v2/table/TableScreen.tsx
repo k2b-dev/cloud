@@ -255,6 +255,7 @@ export default function TableScreen(props: TableScreenProps) {
     if (failure) failure.retry();
     else void records.refresh();
   };
+  const failure = () => <Failed text={t().loadFailed} onRetry={retry} />;
   navigation.follow((url) => {
     if (url.pathname !== tablePath) return;
     const open = props.views?.open;
@@ -537,10 +538,9 @@ export default function TableScreen(props: TableScreenProps) {
               }
             />
           }
+          above={<Show when={unread() && rows().length > 0}>{failure()}</Show>}
         >
-          <Show when={unread()}>
-            <Failed text={t().loadFailed} onRetry={retry} />
-          </Show>
+          <Show when={unread() && rows().length === 0}>{failure()}</Show>
           <Show
             when={rows().length > 0}
             fallback={

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createComponent } from "solid-js";
@@ -76,4 +76,17 @@ test("no rule without a phone form, for a large table, for columns without width
   const narrow = markup({ ...base, columns: columns.slice(0, 2), menu: undefined });
   expect(narrow).not.toContain("data-k2-fit");
   expect(narrow).not.toContain("<style");
+});
+
+// The table's own rule copies the closing lines of the 480 px block. A selector changed in only one of the two draws a
+// second line under the tabs of every table that has its own width.
+test("the rule draws the closing lines of v2.css, with the same selectors", () => {
+  const sheet = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8").replace(/\/\*[^]*?\*\//g, "");
+  const lines = [...sheet.matchAll(/([^{}]+)\{\s*border-bottom: var\(--k2-hairline\);\s*\}/g)]
+    .map((rule) => rule[1]!.trim().replace(/\s+/g, " "))
+    .filter((selectors) => selectors.includes(".k2-table-scroll:where([data-phone])"));
+  expect(lines).toHaveLength(3);
+  const html = markup(base);
+  const own = lines.join(", ").replaceAll("[data-phone]", `[data-k2-fit="${fitIds(html)[0]}"]`);
+  expect(html).toContain(`(width < 864px) { ${own} { border-bottom: var(--k2-hairline); }`);
 });

@@ -1106,3 +1106,28 @@ test("another size keeps the week and the time, and less motion stands at once",
     }
   });
 }, 20_000);
+
+test("hours that were rolled by a single px at last stay where they are when the calendar gets another height", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    const top = () => page.locator(SCROLLER).evaluate((scroller) => scroller.scrollTop);
+    const setHeight = (height: string) =>
+      page.evaluate((value) => {
+        document.querySelector<HTMLElement>("#root")!.style.height = value;
+      }, height);
+    await page.locator(SCROLLER).hover();
+    // The browser may end a longer way with a single px as well. So each roll is looked at, and not only the short ones.
+    for (const by of [40, 1, -40, -1]) {
+      const before = await top();
+      await page.mouse.wheel(0, by);
+      await rested(page);
+      const at = await top();
+      expect(at - before).toBe(by);
+      // A line comes above the calendar and goes again.
+      for (const height of ["calc(100% - 44px)", ""]) {
+        await setHeight(height);
+        await rested(page);
+        expect({ by, height, top: await top() }).toEqual({ by, height, top: at });
+      }
+    }
+  });
+}, 30_000);
