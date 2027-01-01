@@ -669,14 +669,14 @@ sends nothing to the database for five seconds, but not a slow query, so keep th
 
 ### What happens to each account
 
+- **Some valid keys end:** a key that only opens AI models, and without `grants` also a key whose
+  scopes gave nothing. The rest of this list is about the valid keys that go on.
 - **The OAuth clients** of an old account keep it with its ID and its grant at the object. Without
-  a client, the valid key that was used last keeps it.
-- **Every other valid key** gets a new account at the object. The account of a key has the name of
-  the key.
+  a client, the key that was used last keeps it. Every other key gets a new account at the object.
+  The account of a key has the name of the key.
 - **The access of a key** is the lower of the old grant and the old scopes. The key
   then has no scopes, so people see and change its access at the object. A key whose
-  scopes gave nothing keeps an account without a grant. Without `grants` such a key ends.
-  A key that only opens AI models always ends.
+  scopes gave nothing keeps an account without a grant.
 - **After the takeover, an account has access only at its own object, and it can still enter
   its own application.** If the old account stood in the
   [list of who may enter](/en/docs/identity/app-access) your application, every account that

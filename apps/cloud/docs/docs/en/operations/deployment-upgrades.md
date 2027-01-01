@@ -600,9 +600,9 @@ you disable an account while its application takes it over, you can get the answ
 just taken over. Then nothing is disabled. Search for the keys that you want to stop, because
 each has an account of its own now, and disable these accounts.
 
-An account that had no valid key left is disabled too, if its object is there. You can still
-[show, disable and enable](#check-the-result) all these accounts. An account without a key
-opens nothing after you enable it. Its keys do not come back, so create a new account with
+An account that had no valid key left is disabled too, if its object is there and no OAuth client
+uses it. You can still [show, disable and enable](#check-the-result) all these accounts. An account
+without a key opens nothing after you enable it. Its keys do not come back, so create a new account with
 a key at the object instead.
 
 The only way back is the backup, as for the whole changeover.

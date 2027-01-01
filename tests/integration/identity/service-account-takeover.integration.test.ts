@@ -665,7 +665,7 @@ suiteFor(
     expect(await accountRow(managed.data.id)).toEqual(managedBefore);
   }, 30_000);
 
-  test("every key has an account of its own, and the one used last keeps the account from before", async () => {
+  test("every key that goes on has an account of its own, and a shared account stays with its OAuth clients or else with the key used last", async () => {
     const [{ secrets }] = await sql<
       [{ secrets: number }]
     >`SELECT count(DISTINCT secret_hash)::int AS secrets FROM auth.service_account_credentials`;
