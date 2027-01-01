@@ -31,8 +31,8 @@ The owner of a service account and the rights it uses decide what it gets in Fil
 
 An account of a person with rights of its own gets neither the folder of its person nor the folder of a group.
 It gets its access from somebody who manages the target, and nobody manages a storage as a person: the
-administration does. So the search in the Files administration does not offer such an account, and adding it to
-a storage or a template fails with the code `account_owner_does_not_manage`.
+administration does. So nobody can add such an account to a storage or a template, and the search for a machine
+storage does not offer it.
 
 A person and the programs with all rights of this person share their favorites and recent files. They can also
 repeat each other's uploads: the same request with the same idempotency key stays one upload and creates one file.
