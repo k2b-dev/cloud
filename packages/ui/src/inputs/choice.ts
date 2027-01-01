@@ -1,6 +1,7 @@
 import { createEffect, createSignal, type JSX, onCleanup, type Setter } from "solid-js";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 
 export type ChoiceOption<T extends string = string> = {
   value: T;
@@ -166,14 +167,7 @@ export function createChoiceLoader<T extends string, O extends ChoiceOption<T> =
   return { options, loading, error, load, retry: () => load(lastQuery, true), cancel };
 }
 
-const popoverIsOpen = (popover: HTMLElement | undefined): boolean => {
-  if (!popover) return false;
-  try {
-    return popover.matches(":popover-open");
-  } catch {
-    return false;
-  }
-};
+const popoverIsOpen = (popover: HTMLElement | undefined): boolean => popover?.matches(POPOVER_OPEN) ?? false;
 
 export type ChoicePopoverPlacement = {
   /**
@@ -273,7 +267,7 @@ export function createChoicePopover(
     highest = 0;
     popoverElement.style.removeProperty("--k2b-choice-min-height");
     triggerRing = ringOnReturn(trigger());
-    popoverElement.showPopover();
+    showPopover(popoverElement);
     standAbovePopover(popoverElement);
     setOpen(true);
     queueMicrotask(place);
@@ -283,7 +277,7 @@ export function createChoicePopover(
     const popoverElement = popover();
     // Before hiding, so the popover does not return focus on its own.
     if (restoreFocus) returnFocus(trigger(), triggerRing);
-    if (popoverIsOpen(popoverElement)) popoverElement?.hidePopover();
+    if (popoverIsOpen(popoverElement)) hidePopover(popoverElement);
     setOpen(false);
   };
 

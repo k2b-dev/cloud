@@ -7,6 +7,7 @@ import { readDialogCall } from "../feedback/dialog-call";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { createHandover, reportValidity } from "../internal/typed-validity";
 import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
@@ -103,14 +104,7 @@ export type DateRangePickerProps = DatePickerBaseProps<DateRangeValue> &
     durationPresets?: readonly DurationPreset[];
   };
 
-const popoverIsOpen = (popover: HTMLElement | undefined): boolean => {
-  if (!popover) return false;
-  try {
-    return popover.matches(":popover-open");
-  } catch {
-    return false;
-  }
-};
+const popoverIsOpen = (popover: HTMLElement | undefined): boolean => popover?.matches(POPOVER_OPEN) ?? false;
 
 /** `below` is a line under the trigger that the panel must not cover, such as a typed field's status line. */
 export const placeDatePopover = (trigger: HTMLElement, popover: HTMLElement, wide: boolean, below?: HTMLElement): void => {
@@ -172,7 +166,7 @@ function PickerShell<T>(props: {
   const close = () => {
     // Before hiding, so the popover does not return focus on its own.
     if (popover?.contains(document.activeElement)) returnFocus(trigger, triggerRing);
-    if (popoverIsOpen(popover)) popover?.hidePopover();
+    if (popoverIsOpen(popover)) hidePopover(popover);
     setOpen(false);
   };
 
@@ -180,7 +174,7 @@ function PickerShell<T>(props: {
     if (props.owner.disabled || !popover || popoverIsOpen(popover)) return;
     props.onOpen?.();
     triggerRing = ringOnReturn(trigger);
-    popover.showPopover();
+    showPopover(popover);
     standAbovePopover(popover);
     setOpen(true);
     void preloadDatePickerPanel().then(() => {
@@ -402,14 +396,14 @@ function createCalendarPopover(options: {
   const show = () => {
     if (!popover || popoverIsOpen(popover)) return;
     setOpen(true);
-    popover.showPopover();
+    showPopover(popover);
     standAbovePopover(popover);
     place();
     // A calendar opened before its panel arrived places itself again around the days.
     void preloadDatePickerPanel().then(place);
   };
   const close = () => {
-    if (popoverIsOpen(popover)) popover?.hidePopover();
+    if (popoverIsOpen(popover)) hidePopover(popover);
     setOpen(false);
   };
   createEffect(() => {

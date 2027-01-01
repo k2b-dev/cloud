@@ -226,7 +226,8 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
           result.setAttribute("role", "status");
           result.contentEditable = "false";
           parent.append(result);
-          result.showPopover();
+          // Without popovers (Safari before 17) the result stands where it is placed in the table.
+          result.showPopover?.();
           target.classList.add("cm-notebook-formula-editor");
           target.setAttribute("aria-describedby", result.id);
           cell = target;

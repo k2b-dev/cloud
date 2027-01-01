@@ -34,6 +34,7 @@ import { DictationBar, DictationButton, dictationBarShown } from "../inputs/dict
 import type { DictationAlternative, DictationSource } from "../inputs/dictation/types";
 import { NumberInput } from "../inputs/NumberInput";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { LocaleProvider, useLocale } from "../intl/locale";
 import { formatShortcut, type KeyboardPlatform, keyboardPlatform } from "../intl/shortcut";
 import BottomSheet, { bottomSheetAdaptiveOptions } from "../layout/BottomSheet";
@@ -127,14 +128,14 @@ export function TableSizePicker(props: TableSizePickerProps) {
     setColumns(Math.min(3, props.maxColumns));
   };
   const choose = (r: number, c: number) => {
-    popup.hidePopover();
+    hidePopover(popup);
     if (!disposed && !props.disabled) props.onPick({ rows: r, columns: c });
   };
   const open = async () => {
     if (disposed || props.disabled || expanded()) return;
     reset();
     if (!window.matchMedia("(max-width: 63.999rem)").matches) {
-      popup.showPopover();
+      showPopover(popup);
       standAbovePopover(popup);
       const anchor = trigger.getBoundingClientRect(),
         box = popup.getBoundingClientRect();
@@ -215,7 +216,7 @@ export function TableSizePicker(props: TableSizePickerProps) {
         aria-label={t().insertTable}
         tabIndex={-1}
         onKeyDown={keyboard}
-        on:toggle={() => setExpanded(popup.matches(":popover-open"))}
+        on:toggle={() => setExpanded(popup.matches(POPOVER_OPEN))}
       >
         <div class="k2b-ste-size-grid" role="group" aria-label={t().insertTable}>
           <For each={Array.from({ length: Math.min(9, props.maxRows) }, (_, index) => index + 1)}>

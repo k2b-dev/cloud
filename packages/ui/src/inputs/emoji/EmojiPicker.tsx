@@ -16,6 +16,7 @@ import {
 import { Button } from "../../actions/Button";
 import { returnFocus, ringOnReturn } from "../../internal/focus-return";
 import { standAbovePopover } from "../../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../../internal/top-layer";
 import { useLocale } from "../../intl/locale";
 import { useUiMessages } from "../../intl/messages";
 import {
@@ -630,7 +631,7 @@ function EmojiPickerPopover(props: EmojiPickerPopoverProps): JSX.Element {
   const hide = () => {
     restoreExpanded();
     restoreFocus();
-    if (surface?.matches(":popover-open")) surface.hidePopover();
+    if (surface?.matches(POPOVER_OPEN)) hidePopover(surface);
     setShown(undefined);
   };
 
@@ -672,8 +673,8 @@ function EmojiPickerPopover(props: EmojiPickerPopoverProps): JSX.Element {
       previousExpanded = anchor.getAttribute("aria-expanded");
       anchor.setAttribute("aria-expanded", "true");
       setShown(anchor);
-      if (!surface.matches(":popover-open")) {
-        surface.showPopover();
+      if (!surface.matches(POPOVER_OPEN)) {
+        showPopover(surface);
         standAbovePopover(surface);
       }
       place();
@@ -704,7 +705,7 @@ function EmojiPickerPopover(props: EmojiPickerPopoverProps): JSX.Element {
       document.removeEventListener("pointerdown", pressed, true);
       document.removeEventListener("click", clicked, true);
       restoreExpanded();
-      if (surface?.matches(":popover-open")) hide();
+      if (surface?.matches(POPOVER_OPEN)) hide();
     });
   });
 

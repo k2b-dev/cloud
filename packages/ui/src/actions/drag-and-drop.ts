@@ -1,6 +1,7 @@
 import { createSignal, type Signal } from "solid-js";
 import { getK2bPortalRoot } from "../internal/portal";
 import { suppressTextSelection } from "../internal/text-selection";
+import { MODAL, showPopover } from "../internal/top-layer";
 import type { DragAndDropMessages } from "./drag-and-drop-messages";
 
 export type DragPayload<Type extends string = string> = {
@@ -114,11 +115,7 @@ export const mark = (target: Target, payload?: DragPayload) => {
   else delete target.element.dataset.drop;
 };
 const containerFor = (origin: HTMLElement): HTMLElement => {
-  try {
-    return origin.closest<HTMLDialogElement>("dialog[open]:modal") ?? origin.ownerDocument.body;
-  } catch {
-    return origin.closest<HTMLDialogElement>("dialog[open]") ?? origin.ownerDocument.body;
-  }
+  return origin.closest<HTMLDialogElement>(`dialog${MODAL}`) ?? origin.ownerDocument.body;
 };
 /** A live region needs a moment between being inserted and being written to, or its first text goes unread. */
 const ANNOUNCE_DELAY_MS = 100;
@@ -620,7 +617,7 @@ export const bindDragSource = (
       // In the top layer the preview is placed against the viewport, also inside a transformed dialog, and stays above it.
       preview.setAttribute("popover", "manual");
       getK2bPortalRoot(scope ?? doc.body, source, doc).append(preview);
-      preview.showPopover?.();
+      showPopover(preview);
       previewWidth = preview.offsetWidth;
       previewHeight = preview.offsetHeight;
       place();

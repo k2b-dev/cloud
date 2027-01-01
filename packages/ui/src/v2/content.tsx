@@ -27,6 +27,7 @@ import { renderSafeMarkdown } from "../content/MarkdownView";
 import { cellRenders, holdsCell } from "../internal/cell-input-watch";
 import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
 import { wireSegmentedGlide } from "../internal/segmented-glide";
+import { signParts } from "../internal/words";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -374,15 +375,13 @@ export const FactGrid = (props: FactGridProps) => (
   </div>
 );
 
-/** After a run of the signs that join the parts of a technical value (an address, a path, a dotted name, an ID). */
-const signRun = /(?<=[/.?&=#:,;_@+-])(?=[^/.?&=#:,;_@+-])/;
 /**
  * A value read sign by sign may break after each run of its signs, so an address breaks between its parts and never
  * inside a word. A part longer than its line still breaks within it (`overflow-wrap: anywhere`). `<wbr>` is no
  * character: the value is selected and copied as it is. Other content stays as it is.
  */
 const signBreaks = (value: JSX.Element): JSX.Element => {
-  const parts = typeof value === "string" ? value.split(signRun) : [];
+  const parts = typeof value === "string" ? signParts(value) : [];
   return parts.length < 2 ? value : parts.flatMap((part, index) => (index === 0 ? [part] : [<wbr />, part]));
 };
 
