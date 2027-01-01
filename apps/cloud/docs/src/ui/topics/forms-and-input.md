@@ -568,7 +568,7 @@ The value is a full class such as `ti ti-book`, but `Icon` and most other compon
 
 - **Own icons.** An option has a `value`, a `label` and an `icon`. You get back exactly its `value`, so it can be a word of your app such as `meeting`. The groups disappear.
 - **No icon.** People can clear the choice, and `onChange` then gets `null`. Set `clearable={false}` when there must always be one.
-- **Search.** German and English words find a suggestion in both languages. Below the suggestions stand up to 100 other icons whose English name matches, with the number of all matches.
+- **Search.** German and English words find a suggestion in both languages, and an exact name in either language puts its icon first. Below the suggestions stand up to 100 other icons whose English name matches, with the number of all matches.
 - **All icons.** The button below the suggestions opens the whole list in the same window. Escape and the arrow lead back, and the search stays.
 - **Recently used.** Pass `recent` with the classes a person chose last, the newest first. They stand in one line above the suggestions. Your app stores them.
 - **A stored icon** that the font no longer has keeps its value until someone chooses another one.

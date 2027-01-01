@@ -1,6 +1,12 @@
 import { ICON_LIST } from "./icon-list";
 
-export type IconSuggestion = { value: string; label: string; groups: readonly string[]; keywords: readonly string[] };
+export type IconSuggestion = {
+  value: string;
+  label: string;
+  groups: readonly string[];
+  names: readonly string[];
+  keywords: readonly string[];
+};
 
 const byLanguage = new Map<string, ReadonlyMap<string, IconSuggestion>>();
 
@@ -15,7 +21,9 @@ const suggestionsIn = (locale: string) => {
           value: `ti ti-${name}`,
           label: language === "de" ? de : en,
           groups: groups.split(" "),
-          keywords: [name, language === "de" ? en : de, enWords, deWords],
+          // the name in the other language, and the one in the font
+          names: [language === "de" ? en : de, name],
+          keywords: [enWords, deWords],
         },
       ]),
     );

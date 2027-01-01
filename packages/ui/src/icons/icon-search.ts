@@ -1,5 +1,5 @@
-/** What a search looks at: an icon of the list, or one an application gives. */
-type Searched = { label: string; keywords?: readonly string[] };
+/** What a search looks at: an icon of the list, or one an application gives. Its `names` are its further names, the best first. */
+type Searched = { label: string; names?: readonly string[]; keywords?: readonly string[] };
 
 const plain = (text: string) =>
   text
@@ -21,11 +21,12 @@ const spellings = (text: string): string[][] =>
     .filter(Boolean)
     .map((word) => [...new Set([plain(word), plain(word.replace(/[äöü]/g, (letter) => UMLAUTS.get(letter)!))])]);
 
-const indexed = new WeakMap<Searched, { label: string[][]; words: string[][] }>();
+const indexed = new WeakMap<Searched, { label: string[][]; names: string[][][]; words: string[][] }>();
 const indexOf = (option: Searched) => {
   let index = indexed.get(option);
   if (!index) {
-    index = { label: spellings(option.label), words: (option.keywords ?? []).flatMap(spellings) };
+    const names = (option.names ?? []).map(spellings);
+    index = { label: spellings(option.label), names, words: [...names.flat(), ...(option.keywords ?? []).flatMap(spellings)] };
     indexed.set(option, index);
   }
   return index;
@@ -39,36 +40,44 @@ const holds: Fits = (word, token) => token.length >= 3 && word.includes(token);
 const some = (word: readonly string[], token: readonly string[], fits: Fits) =>
   word.some((left) => token.some((right) => fits(left, right)));
 
-/** How well one option answers all words of the query, 0 the best; undefined when a word of it is not there. */
+/** The rank of the best match of a part: behind every exact name. */
+const PART = 10;
+/** Whether the query is exactly this name. */
+const isName = (name: readonly string[][], tokens: readonly string[][]) =>
+  name.length === tokens.length && name.every((word, at) => some(word, tokens[at]!, equal));
+
+/** How well one option answers all words of the query, the lowest the best; undefined when a word of it is not there. */
 const rankOf = (option: Searched, tokens: readonly string[][]) => {
-  const { label, words } = indexOf(option);
+  const { label, names, words } = indexOf(option);
+  const named = [label, ...names].findIndex((name) => isName(name, tokens));
+  if (named >= 0) return named;
   const begun =
     tokens.length <= label.length && tokens.every((token, at) => some(label[at]!, token, at < tokens.length - 1 ? equal : begins));
-  if (begun) return tokens.length === label.length && some(label.at(-1)!, tokens.at(-1)!, equal) ? 0 : 1;
+  if (begun) return PART;
   let rank = 0;
   for (const token of tokens) {
     const any = (list: readonly string[][], fits: Fits) => list.some((word) => some(word, token, fits));
     const own = any(label, equal)
-      ? 2
+      ? 1
       : any(label, begins)
-        ? 3
+        ? 2
         : any(words, equal)
-          ? 4
+          ? 3
           : any(words, begins)
-            ? 5
+            ? 4
             : any(label, holds) || any(words, holds)
-              ? 6
+              ? 5
               : undefined;
     if (own === undefined) return;
     rank = Math.max(rank, own);
   }
-  return rank;
+  return PART + rank;
 };
 
 /**
  * The options that hold every word of the query, in their label or their other words. First those whose label is what was
- * typed, then those whose label begins with it, holds the word, and then the other words in the same order; equal ones in
- * the order of `compare`.
+ * typed, then those with another name that is exactly that, then those whose label begins with it, holds the word, and
+ * then the other words in the same order; equal ones in the order of `compare`.
  */
 export const searchIcons = <T extends Searched>(
   source: readonly T[],

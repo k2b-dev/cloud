@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { ICON_LIST } from "./icon-list";
 import { iconNames } from "./icon-names";
 import { searchIconNames, searchIcons } from "./icon-search";
 import { iconSuggestions } from "./icon-suggestions";
@@ -51,6 +52,34 @@ test("and in English, also with a German word", () => {
     brot: "Bread",
   };
   expect(first("en", Object.keys(wanted))).toEqual(wanted);
+});
+
+test("the exact name of a suggestion puts it first, in either language, on a German and on an English page", () => {
+  const umlauts: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue", Ä: "Ae", Ö: "Oe", Ü: "Ue", ß: "ss" };
+  const wrong: string[] = [];
+  for (const page of ["de", "en"]) {
+    const compare = new Intl.Collator(page, { sensitivity: "base" }).compare;
+    // also as a keyboard without umlauts writes it, and the name in the font
+    for (const [name, , en, , de] of ICON_LIST)
+      for (const typed of new Set([en, de, de.replace(/[äöüß]/gi, (letter) => umlauts[letter]!), name])) {
+        const found = searchIcons(iconSuggestions(page), typed, compare)[0];
+        if (found?.value !== `ti ti-${name}`) wrong.push(`${page}: "${typed}" finds ${found?.value} before ${name}`);
+      }
+  }
+  // no icon has a name that means another icon in the other language, so there is no exception
+  expect(wrong).toEqual([]);
+}, 20_000);
+
+test("after an exact name come the names that begin with the word, then its other words", () => {
+  const icon = (label: string, ...names: string[]) => ({ label, names, keywords: ["lock"] });
+  const source = [icon("Alarm"), icon("Lock open"), icon("Zugang", "Lock"), icon("Lock"), icon("Big lock")];
+  expect(searchIcons(source, "lock", (left, right) => left.localeCompare(right)).map((item) => item.label)).toEqual([
+    "Lock",
+    "Zugang",
+    "Lock open",
+    "Big lock",
+    "Alarm",
+  ]);
 });
 
 test("a word in the middle and two words find their icon, an unknown word finds none", () => {
