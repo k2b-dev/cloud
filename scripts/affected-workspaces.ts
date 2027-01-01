@@ -1,7 +1,7 @@
 /**
  * Which tests a CI run needs, and how many shards they fill.
  *
- *   git -c core.quotePath=false diff --name-only --no-renames <base> HEAD | bun scripts/affected-workspaces.ts --event pull_request
+ *   git -c core.quotePath=false diff --name-only --no-renames <base> HEAD | bun scripts/affected-workspaces.ts --event pull_request --compare <base> HEAD
  *   bun scripts/affected-workspaces.ts --all                                 the full set
  *
  * It prints GitHub step outputs: `workspaces` (`all`, or the selected workspace
@@ -16,6 +16,7 @@
  *
  * A pull request runs the full set too when it changes
  * - a file outside every workspace: root configuration, the lockfile, `scripts/`, `tests/`, `patches/`, `.github/`, …;
+ *   in `scripts/test-weights.json`, each changed line counts for the workspace that it names instead (`retimedWorkspaces`);
  * - a critical path, which `factory.json` on main or in this checkout names; the checkout of a pull request to a line
  *   holds the list of the line, so both lists count, as in scripts/review-lock.ts;
  * - a file of `packages/ui` that runs the tests of every workspace (`testRunnerFiles`);
@@ -31,6 +32,8 @@ import { discoverTestSuites, shardTargetMinutes, suiteWeight, type TestSuite, ty
 import { recommendShardCount } from "./test-weights";
 import committedWeights from "./test-weights.json";
 import { workspacePackages, workspaceRoot } from "./workspace";
+
+const weightsFile = "scripts/test-weights.json";
 
 /** Minimum full-set counts preserve the measured headroom; more files or heavier weights add shards automatically. */
 export const fullShards = { unit: 15, webkit: 30, integration: 7 } as const;
@@ -85,14 +88,71 @@ export const testRunnerFiles = new Bun.Glob(
 
 const releaseEntry = /^\.changeset\/[^/]+\.md$/;
 
-/** The workspaces that own these changed files, or `all` when a file asks for the full set. */
-export const changedWorkspaces = (changed: string[], dirs: string[], critical: Bun.Glob[]): string[] | "all" => {
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The seconds of each suite in each section; `undefined` for any other structure, also for a line that stands there twice. */
+const weightSections = (content: string): Map<string, Map<string, number>> | undefined => {
+  const parsed: unknown = JSON.parse(content);
+  if (!isObject(parsed)) return undefined;
+  const sections = new Map<string, Map<string, number>>();
+  for (const [section, lines] of Object.entries(parsed)) {
+    if (!isObject(lines)) return undefined;
+    const seconds = new Map<string, number>();
+    for (const [suite, value] of Object.entries(lines)) {
+      if (typeof value !== "number") return undefined;
+      seconds.set(suite, value);
+    }
+    sections.set(section, seconds);
+  }
+  // Every string is a key here. Parsing keeps only the last of two equal ones, which would hide a changed line.
+  const written = content.match(/"(?:[^"\\]|\\.)*"/g)?.length ?? 0;
+  return written === [...sections.values()].reduce((sum, lines) => sum + lines.size, sections.size) ? sections : undefined;
+};
+
+/** The content of `scripts/test-weights.json` in the two commits whose difference is the list of changed files. */
+export type ComparedWeights = { before: string; after: string };
+
+/**
+ * The workspaces that the added, changed and removed lines of `scripts/test-weights.json` name before their first space,
+ * so a pull request tests what it gives a new time. `all` when a line names no workspace or the structure differs.
+ */
+const retimedWorkspaces = ({ before, after }: ComparedWeights, dirs: string[], root: string): string[] | "all" => {
+  const old = weightSections(before);
+  const current = weightSections(after);
+  if (!old || !current || old.size !== current.size) return "all";
+  const names = new Set<string>();
+  for (const [section, lines] of current) {
+    const oldLines = old.get(section);
+    if (!oldLines) return "all";
+    for (const suite of new Set([...oldLines.keys(), ...lines.keys()]))
+      if (oldLines.get(suite) !== lines.get(suite)) names.add(suite.split(" ")[0]!);
+  }
+  const dirOf = new Map<unknown, string>(dirs.map((dir) => [JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")).name, dir]));
+  const retimed = [...names].map((name) => dirOf.get(name));
+  return retimed.every((dir) => dir !== undefined) ? retimed : "all";
+};
+
+/**
+ * The workspaces that own these changed files, or `all` when a file asks for the full set. `retimed` is what a change of
+ * `scripts/test-weights.json` selects beside other files.
+ */
+export const changedWorkspaces = (
+  changed: string[],
+  dirs: string[],
+  critical: Bun.Glob[],
+  retimed: string[] | "all" = "all",
+): string[] | "all" => {
   // A name keeps its spaces: trimmed, it could count for another folder.
   const files = changed.filter((line) => line !== "");
   if (files.length === 0) return "all";
+  const counted = files.filter((path) => !releaseEntry.test(path));
   const longestFirst = dirs.toSorted((a, b) => b.length - a.length);
   const touched = new Set<string>();
-  for (const file of files.filter((path) => !releaseEntry.test(path))) {
+  for (const file of counted) {
+    if (file === weightsFile && retimed !== "all" && !isCritical(file, critical) && counted.some((other) => other !== weightsFile)) {
+      for (const dir of retimed) touched.add(dir);
+      continue;
+    }
     const dir = longestFirst.find((candidate) => file.startsWith(`${candidate}/`));
     if (!dir || isCritical(file, critical) || testRunnerFiles.match(file)) return "all";
     touched.add(dir);
@@ -102,16 +162,23 @@ export const changedWorkspaces = (changed: string[], dirs: string[], critical: B
 
 /**
  * The selection for a CI event: only a pull request selects partially; the merge queue and every other event run the full
- * set. `mainFactory` is the content of `factory.json` on main.
+ * set. `mainFactory` is the content of `factory.json` on main. Without `weights`, a change of them selects the full set.
  */
-export const selectionFor = (event: string, changed: string[], mainFactory: string, root = workspaceRoot): string[] | "all" => {
+export const selectionFor = (
+  event: string,
+  changed: string[],
+  mainFactory: string,
+  root = workspaceRoot,
+  weights?: ComparedWeights,
+): string[] | "all" => {
   if (event !== "pull_request") return "all";
   const dirs = workspacePackages(root);
   if (dirs.length === 0) throw new Error("No workspace packages found");
-  return changedWorkspaces(changed, dirs, [
+  const critical = [
     ...criticalGlobs(mainFactory, "factory.json on main"),
     ...criticalGlobs(readFileSync(join(root, "factory.json"), "utf8"), "factory.json"),
-  ]);
+  ];
+  return changedWorkspaces(changed, dirs, critical, weights && retimedWorkspaces(weights, dirs, root));
 };
 
 /**
@@ -133,9 +200,15 @@ export const fullSelection = (counts: Record<Kind, number> = fullShards) => ({
 });
 
 /** Use precisely the runner's discovery and Grids exclusion; never start tests. */
-export const selectTests = async (event: string, changed: string[], mainFactory: string, root = workspaceRoot) => {
+export const selectTests = async (
+  event: string,
+  changed: string[],
+  mainFactory: string,
+  root = workspaceRoot,
+  weights?: ComparedWeights,
+) => {
   try {
-    const workspaces = selectionFor(event, changed, mainFactory, root);
+    const workspaces = selectionFor(event, changed, mainFactory, root, weights);
     if (workspaces === "all") return fullSelection(await testShardCounts("all", root));
     const [unit, webkit, integration] = await Promise.all([
       discoverTestSuites(root, { integration: false, workspaces }),
@@ -167,18 +240,40 @@ const mainFactoryJson = () => {
   return exitCode === 0 ? stdout.toString() : "";
 };
 
+/** Both contents of the weights, only when `changed` is exactly the difference between these two commits. */
+const comparedWeights = (changed: string[], base: string, head: string): ComparedWeights | undefined => {
+  const git = (...args: string[]) => {
+    const { exitCode, stdout } = Bun.spawnSync(["git", "-c", "core.quotePath=false", ...args], { stderr: "inherit" });
+    return exitCode === 0 ? stdout.toString() : undefined;
+  };
+  const names = (lines?: string[]) => lines?.filter((line) => line !== "").join("\n");
+  const same = names(git("diff", "--name-only", "--no-renames", base, head, "--")?.split("\n")) === names(changed);
+  const before = same ? git("show", `${base}:${weightsFile}`) : undefined;
+  const after = same ? git("show", `${head}:${weightsFile}`) : undefined;
+  if (before !== undefined && after !== undefined) return { before, after };
+  console.error(`::warning title=Test weights not compared::${weightsFile} cannot be read in both commits, so every test runs`);
+  return undefined;
+};
+
 if (import.meta.main) {
   const args = Bun.argv.slice(2);
-  const event = args[0] === "--event" && args.length === 2 ? args[1] : undefined;
+  const compared = args[2] === "--compare" && args.length === 5;
+  const event = args[0] === "--event" && (args.length === 2 || compared) ? args[1] : undefined;
   if (args.includes("--help") || !(event !== undefined || (args.length === 1 && args[0] === "--all"))) {
     console.log(
-      "usage: git -c core.quotePath=false diff --name-only --no-renames <base> HEAD | bun scripts/affected-workspaces.ts --event <github.event_name>\n       bun scripts/affected-workspaces.ts --all",
+      "usage: git -c core.quotePath=false diff --name-only --no-renames <base> <head> | bun scripts/affected-workspaces.ts --event <github.event_name> [--compare <base> <head>]\n       bun scripts/affected-workspaces.ts --all",
     );
     process.exit(args.includes("--help") ? 0 : 2);
   }
-  const selection =
-    event === undefined
-      ? await selectTests("workflow_dispatch", [], "")
-      : await selectTests(event, (await Bun.stdin.text()).split("\n"), event === "pull_request" ? mainFactoryJson() : "");
+  const changed = event === undefined ? [] : (await Bun.stdin.text()).split("\n");
+  const weights =
+    event === "pull_request" && changed.includes(weightsFile) ? comparedWeights(changed, args[3] ?? "", args[4] ?? "") : undefined;
+  const selection = await selectTests(
+    event ?? "workflow_dispatch",
+    changed,
+    event === "pull_request" ? mainFactoryJson() : "",
+    workspaceRoot,
+    weights,
+  );
   for (const [key, value] of Object.entries(selection)) console.log(`${key}=${Array.isArray(value) ? JSON.stringify(value) : value}`);
 }

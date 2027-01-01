@@ -164,7 +164,7 @@ jobs:
           done
           # Unit, WebKit, and integration test what the selection names. Only a pull request selects partially:
           # the merge queue and every other event test the full set.
-          selection=$(printf '%s\n' "$changed" | bun scripts/affected-workspaces.ts --event "$EVENT") || selection=$(bun scripts/affected-workspaces.ts --all)
+          selection=$(printf '%s\n' "$changed" | bun scripts/affected-workspaces.ts --event "$EVENT" --compare "$BASE" "$TARGET") || selection=$(bun scripts/affected-workspaces.ts --all)
           printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
           # WebKit runs when the selection holds browser tests; every full selection does.
           webkit=$(grep -qx 'browsertests=true' <<<"$selection" && echo true || echo false)

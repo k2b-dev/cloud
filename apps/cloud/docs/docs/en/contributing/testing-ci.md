@@ -93,7 +93,8 @@ The full set in the merge queue is there to find such a failure.
   as in [the review lock](#a-line-beside-main).
 - It changes a file outside every package and application, such as `bun.lock`,
   the root configuration, `patches/`, `.github/`, `scripts/`, `tests/`, or
-  `skills/`. An entry in `.changeset/` does not count.
+  `skills/`. An entry in `.changeset/` does not count, and the
+  [planned test times](#planned-test-times-in-a-pull-request) have a rule of their own.
 - It changes a file of `packages/ui` that runs the tests of every package, such
   as `test/browser.ts`, or a file that it imports by path. `testRunnerFiles` in
   `scripts/affected-workspaces.ts` lists them.
@@ -110,6 +111,24 @@ git commit --allow-empty -m "ci: run all tests"
 
 Setting the label starts no run of its own, because that run would cancel one
 that may already do everything. Removing it also counts from the next push.
+
+#### Planned test times in a pull request
+
+A pull request that adds or splits a test can enter its time in
+`scripts/test-weights.json` without running everything. Each line that it adds,
+changes, or removes counts as a change to the package that the line names before
+its first space: `"@k2b/ui src/…"` runs the tests of `@k2b/ui`. So a wrong time
+shows in the pull request and not only in the merge queue. Moved lines and
+spaces change nothing.
+
+The pull request still runs everything when
+
+- it changes only this file, apart from entries in `.changeset/`, as a refresh
+  of the weights does;
+- a changed line names no package, such as `workspace root scripts …`;
+- a section is added or removed, a value is no number, or a line stands there
+  twice;
+- the file is new or removed, or one of its two versions cannot be read.
 
 #### When the merge queue rejects your pull request
 
@@ -318,7 +337,8 @@ repository. `scripts/affected-workspaces.ts` prints the selection and the shard
 counts:
 
 ```bash
-git -c core.quotePath=false diff --name-only --no-renames origin/main...HEAD | bun scripts/affected-workspaces.ts --event pull_request
+base=$(git merge-base origin/main HEAD)
+git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD | bun scripts/affected-workspaces.ts --event pull_request --compare "$base" HEAD
 bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
 ```
 
@@ -501,6 +521,9 @@ These are planning estimates, not new CI wall times or a guarantee for files of
 any size. Keep contexts isolated between tests, as required above.
 Refresh the weights when the measured workload grows; keep the execution budget
 at 20 minutes.
+
+[Planned test times in a pull request](#planned-test-times-in-a-pull-request)
+says which tests such a change runs.
 
 ### How much slower a shard runs than planned
 
