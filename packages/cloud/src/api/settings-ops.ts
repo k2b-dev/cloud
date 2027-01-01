@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import { getLocale } from "../server/locale";
 // Concrete modules, not the server barrel: defineApp imports this file, and the barrel imports defineApp.
 import { type AuthContext, auth } from "../server/middleware/auth";
 import { v } from "../server/middleware/validator";
@@ -43,6 +44,7 @@ export const createSettingsOpsRoutes = (keys: readonly string[]) =>
         key,
         value: body.value,
         replaceUnreadable: body.replaceUnreadable,
+        locale: getLocale(c),
         audit: { action: "settings.update", outcome: "allowed", actor: { userId: c.get("user").id }, target: { type: "setting", id: key } },
       });
       if (!result.ok) return c.json({ message: result.error.message }, 400);

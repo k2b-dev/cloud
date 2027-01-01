@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
-import { outgoingMailBrowserFixture, outgoingMailStart } from "./OutgoingMail.browser-fixture";
+import { BROKEN_PASSWORD_RESET, outgoingMailBrowserFixture, outgoingMailStart } from "./OutgoingMail.browser-fixture";
 
 // Outgoing mail on v2: sender profiles open as a form beside the list and save the whole profile, an app's sending and
 // send log access save apart, and the send log keeps its filters in the address and opens a message beside it.
@@ -499,3 +499,94 @@ for (const locale of ["en", "de"] as const)
       await button(words.show).waitFor();
       expect(errors).toEqual([]);
     }, 30_000);
+
+for (const [locale, width, words] of [
+  [
+    "en",
+    1440,
+    {
+      field: "Magic Link Template",
+      hint: "Password Reset Template: This template has a mistake.",
+      stored: "This template does not know {{ RESET_LNK }}. It knows: {{ RESET_LINK }}, {{ APP_NAME }}, {{ CONTACT_EMAIL }}.",
+      fallback: "it uses the text it ships with",
+      refused: "This template does not know {{ MAGIC_LNK }}. It knows: {{ TOKEN }}, {{ MAGIC_LINK }}, {{ APP_NAME }}.",
+      edit: "Edit template",
+      take: "Save",
+      save: "Save",
+    },
+  ],
+  [
+    "de",
+    390,
+    {
+      field: "Vorlage für Anmeldelinks",
+      hint: "Vorlage zum Zurücksetzen des Passworts: Diese Vorlage hat einen Fehler.",
+      stored: "Diese Vorlage kennt {{ RESET_LNK }} nicht. Sie kennt: {{ RESET_LINK }}, {{ APP_NAME }}, {{ CONTACT_EMAIL }}.",
+      fallback: "gilt der mitgelieferte Text",
+      refused: "Diese Vorlage kennt {{ MAGIC_LNK }} nicht. Sie kennt: {{ TOKEN }}, {{ MAGIC_LINK }}, {{ APP_NAME }}.",
+      edit: "Vorlage bearbeiten",
+      take: "Speichern",
+      save: "Speichern",
+    },
+  ],
+] as const)
+  test(`email templates name a wrong placeholder at their field and keep what was typed (${locale}, ${width} px)`, async () => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${fixture.url}/admin/outgoing-mail/templates?locale=${locale}`);
+    await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+
+    // The template stored before says what is wrong with it; the other ones say nothing.
+    const notices = page.locator(".k2-notice");
+    expect(await notices.count()).toBe(1);
+    const hint = (await notices.first().textContent())!;
+    for (const part of [words.hint, words.stored, words.fallback]) expect(hint).toContain(part);
+
+    const field = page.locator(".k2-field").filter({ hasText: words.field });
+    await field.getByRole("button", { name: words.edit }).click();
+    const dialog = page.getByRole("dialog");
+    const typed = '<p>{{ TOKEN }}</p><a href="{{ MAGIC_LNK }}">Sign in</a>';
+    await dialog.locator("textarea").fill(typed);
+    await dialog.getByRole("button", { name: words.take }).click();
+    await dialog.waitFor({ state: "detached" });
+    await button(words.save).click();
+
+    // The message stands once, at the field, and the draft stays.
+    await field.getByText(words.refused).waitFor();
+    expect(await visibleCount(page.getByText(words.refused))).toBe(1);
+    const shots = process.env.CLOUD_OUTGOING_MAIL_SHOTS;
+    if (shots) {
+      await field.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${shots}/field-${locale}-${width}.png` });
+      await notices.last().scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${shots}/hint-${locale}-${width}.png` });
+    }
+    await field.getByRole("button", { name: words.edit }).click();
+    expect(await dialog.locator("textarea").inputValue()).toBe(typed);
+    await dialog.locator("textarea").fill("<p>{{ TOKEN }}</p>");
+    await dialog.getByRole("button", { name: words.take }).click();
+    await button(words.save).click();
+    await page.waitForFunction((text) => !document.body.textContent?.includes(text), words.refused);
+    const puts = sent("PUT", "/api/admin/core/settings");
+    expect(puts.at(-1)!.body).toMatchObject({ updates: { "mail.magic_link_login": "<p>{{ TOKEN }}</p>" } });
+    // Saving one template leaves the broken one as it was stored.
+    expect(JSON.stringify(puts.map((put) => put.body))).not.toContain("RESET_LNK");
+    expect(BROKEN_PASSWORD_RESET).toContain("RESET_LNK");
+    expect(await notices.first().textContent()).toContain(words.stored);
+    expect(errors).toEqual([]);
+  }, 30_000);
+
+test("the preview of the reminder names the kind of account and the footer in the language of the page", async () => {
+  for (const [locale, kind, footer] of [
+    ["en", "Full account", "Imprint"],
+    ["de", "Vollkonto", "Impressum"],
+  ] as const) {
+    await page.goto(`${fixture.url}/admin/outgoing-mail/templates?locale=${locale}`);
+    await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+    const preview = page.locator("iframe");
+    const documents = await preview.evaluateAll((frames) => frames.map((frame) => frame.getAttribute("srcdoc") ?? ""));
+    const reminder = documents.find((html) => html.includes("will expire on"))!;
+    expect(reminder).toContain(`(${kind})`);
+    expect(reminder).toContain(`>${footer}<`);
+  }
+  expect(errors).toEqual([]);
+});

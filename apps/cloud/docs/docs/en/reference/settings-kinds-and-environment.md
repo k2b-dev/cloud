@@ -5,7 +5,7 @@ section: Reference
 order: 1230
 description: Look up supported setting kinds, defaults, validation, and environment behavior.
 tags: [settings, environment, validation]
-updated: 2026-10-30
+updated: 2027-01-01
 ---
 
 # Settings kinds and environment
@@ -30,7 +30,9 @@ control.
 | `resetOnChange` | No | Related setting keys to discard when this normalized value changes; see [Settings](/en/docs/platform/settings) |
 | `validate` | No | Server-side function returning an error string for an invalid normalized value, or `undefined` |
 
-`template` also accepts `templateVars`. `enum` requires `options`, an array of
+`template` also accepts `templateVars`, the names of all variables that the
+template can use. Each one stands for a text; write a field of an object with
+its path, such as `user.name`. `enum` requires `options`, an array of
 `{ value, label }`. `number` accepts `min` and `max`.
 
 Environment resolvers run in the server process. Do not expose their source or
@@ -53,7 +55,7 @@ secret values to browser code.
 | `number_list` | `number[]` | Unique positive integers |
 | `cron` | `string` | Five-field cron expression |
 | `timezone` | `string` | Empty or valid IANA time zone |
-| `template` | `string` | Valid Liquid template |
+| `template` | `string` | Valid Liquid template; see [Templates](#templates) |
 | `storage_bucket` | `StorageBucketId` | A bucket ID (`"default"` or a UUID); see [Object store](/en/docs/platform/object-store#use-further-buckets) |
 
 `storage_bucket` references a bucket an administrator connected. `default` is
@@ -61,6 +63,17 @@ optional and is always the default bucket. Validation checks the ID's form, not
 that the bucket exists, so a removed bucket's ID stays stored. Setting entries
 of this kind carry `storageBuckets`, the list from `storage.buckets()`, for
 `StorageBucketSelect`.
+
+### Templates
+
+With `templateVars`, Cloud saves a template only when it can be filled. It
+refuses a variable that `templateVars` does not name, also inside a condition.
+It also fills the template once with a value for every variable and then with
+empty ones. The message names the wrong variable and the allowed ones. Without
+`templateVars`, Cloud checks only the syntax.
+
+A template that was stored earlier stays readable and unchanged. Its entry then
+carries `templateProblem`, the same message in the language of the request.
 
 List inputs accept arrays or comma- and newline-separated text.
 

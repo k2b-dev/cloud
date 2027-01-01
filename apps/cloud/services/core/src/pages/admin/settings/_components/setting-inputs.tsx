@@ -1,6 +1,8 @@
 import {
   ACCOUNT_ACTION_NOTICE_SAMPLE,
   AccountActionNoticeSchema,
+  emailFooterWords,
+  nestTemplateValues,
   renderAccountActionNotice,
   renderLiquidTemplate,
 } from "@k2b/cloud/shared";
@@ -24,6 +26,7 @@ import {
   useLocale,
 } from "@k2b/ui";
 import { createMemo, createSignal, type JSX, Show } from "solid-js";
+import { accountKindWords } from "../../../../account-kind";
 import { settingsMessages } from "./messages";
 import type { SettingFieldDef } from "./setting-field";
 
@@ -166,7 +169,6 @@ function TextAreaSettingInput(props: FieldInputProps) {
 }
 
 const TEMPLATE_SAMPLE_VALUES: Record<string, string> = {
-  ACCOUNT_KIND: "full account",
   APP_NAME: "Cloud",
   CONTACT_EMAIL: "support@example.org",
   DISPLAY_NAME: "Eva Becker",
@@ -183,12 +185,17 @@ const TEMPLATE_SAMPLE_VALUES: Record<string, string> = {
   USERNAME: "ebecker",
 };
 
-const sampleValueFor = (name: string) => TEMPLATE_SAMPLE_VALUES[name] ?? name.toLowerCase().replaceAll("_", " ");
+const sampleValueFor = (name: string, locale: string) =>
+  name === "ACCOUNT_KIND"
+    ? accountKindWords(locale)["local-user"]
+    : (TEMPLATE_SAMPLE_VALUES[name] ?? name.toLowerCase().replaceAll("_", " "));
 
 const escapePreviewText = (value: string): string =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const buildEmailPreviewHtml = (content: string) => `
+const buildEmailPreviewHtml = (content: string, locale: string) => {
+  const footer = emailFooterWords(locale);
+  return `
 <!DOCTYPE html>
 <html>
 <head>
@@ -213,14 +220,14 @@ const buildEmailPreviewHtml = (content: string) => `
         </td></tr>
         <tr><td style="background:#fafafa;padding:16px 24px;border-radius:0 0 12px 12px;border:1px solid #e4e4e7;border-top:none;">
           <p style="margin:0 0 8px;font-size:11px;color:#71717a;text-align:center;">
-            <a href="https://cloud.example.org/impressum" style="color:#71717a;text-decoration:underline;">Imprint</a>
+            <a href="https://cloud.example.org/impressum" style="color:#71717a;text-decoration:underline;">${footer.imprint}</a>
             &nbsp;&middot;&nbsp;
-            <a href="https://cloud.example.org/legal/terms" style="color:#71717a;text-decoration:underline;">Terms</a>
+            <a href="https://cloud.example.org/legal/terms" style="color:#71717a;text-decoration:underline;">${footer.terms}</a>
             &nbsp;&middot;&nbsp;
-            <a href="https://cloud.example.org/legal/privacy" style="color:#71717a;text-decoration:underline;">Privacy</a>
+            <a href="https://cloud.example.org/legal/privacy" style="color:#71717a;text-decoration:underline;">${footer.privacy}</a>
           </p>
           <p style="margin:0;font-size:11px;color:#a1a1aa;text-align:center;">
-            This message was sent automatically. Please do not reply to this email.
+            ${footer.automatic}
           </p>
         </td></tr>
       </table>
@@ -229,21 +236,19 @@ const buildEmailPreviewHtml = (content: string) => `
 </body>
 </html>
 `;
-
-const createTemplateSampleData = (variables: readonly string[]): Record<string, string> =>
-  Object.fromEntries(variables.map((name) => [name, sampleValueFor(name)]));
-
-const renderTemplatePreviewBody = (template: string, variables: readonly string[], sampleData = createTemplateSampleData(variables)) => {
-  try {
-    return renderLiquidTemplate(template, Object.fromEntries(variables.map((name) => [name, sampleData[name] ?? sampleValueFor(name)])));
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Template preview failed";
-    return `<p style="color:#b91c1c;">${escapePreviewText(message)}</p>`;
-  }
 };
 
-const renderTemplatePreview = (template: string, variables: readonly string[], sampleData?: Record<string, string>) =>
-  buildEmailPreviewHtml(renderTemplatePreviewBody(template, variables, sampleData));
+const createTemplateSampleData = (variables: readonly string[], locale: string): Record<string, string> =>
+  Object.fromEntries(variables.map((name) => [name, sampleValueFor(name, locale)]));
+
+const renderTemplatePreview = (template: string, sampleData: Record<string, string>, locale: string) => {
+  try {
+    return buildEmailPreviewHtml(renderLiquidTemplate(template, nestTemplateValues(sampleData)), locale);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Template preview failed";
+    return buildEmailPreviewHtml(`<p style="color:#b91c1c;">${escapePreviewText(message)}</p>`, locale);
+  }
+};
 
 const inferTemplateVariableKind = (name: string): TemplateVariableKind => {
   if (name.endsWith("_URL") || name.endsWith("_LINK") || name === "LOGIN_URL" || name === "MAGIC_LINK" || name === "RESET_LINK") {
@@ -261,14 +266,17 @@ function TemplateSettingInput(props: FieldInputProps) {
   const variables = () => props.entry.templateVars ?? [];
   const isActionNotice = () => props.entry.key === "user.action_notice";
   const initialSampleData = (): Record<string, string> =>
-    isActionNotice() ? { ...ACCOUNT_ACTION_NOTICE_SAMPLE } : createTemplateSampleData(variables());
+    isActionNotice() ? { ...ACCOUNT_ACTION_NOTICE_SAMPLE } : createTemplateSampleData(variables(), locale());
   const previewHtml = (template: string, data = initialSampleData()) => {
-    if (!isActionNotice()) return renderTemplatePreview(template, variables(), data);
+    if (!isActionNotice()) return renderTemplatePreview(template, data, locale());
     try {
       const markdown = renderAccountActionNotice(template, AccountActionNoticeSchema.parse(data));
-      return buildEmailPreviewHtml(markdown ? renderSafeMarkdown(markdown) : `<p>${escapePreviewText(t().actionNoticeEmptyPreview)}</p>`);
+      return buildEmailPreviewHtml(
+        markdown ? renderSafeMarkdown(markdown) : `<p>${escapePreviewText(t().actionNoticeEmptyPreview)}</p>`,
+        locale(),
+      );
     } catch (error) {
-      return buildEmailPreviewHtml(`<p>${escapePreviewText(error instanceof Error ? error.message : t().templateHelp)}</p>`);
+      return buildEmailPreviewHtml(`<p>${escapePreviewText(error instanceof Error ? error.message : t().templateHelp)}</p>`, locale());
     }
   };
   const templateVariables = (): TemplateVariable[] => variables().map((name) => ({ name, kind: inferTemplateVariableKind(name) }));

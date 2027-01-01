@@ -979,6 +979,12 @@ const resolveOfflineOptions = async (global: GlobalArgs): Promise<ResolvedCliOpt
   };
 };
 
+/** `{ errors: { "mail.password_reset": "…" } }` names what is wrong with each value; `message` alone does not. */
+const fieldErrors = (payload: unknown): string[] =>
+  payload && typeof payload === "object" && "errors" in payload && payload.errors && typeof payload.errors === "object"
+    ? Object.entries(payload.errors).flatMap(([field, error]) => (typeof error === "string" ? [`${field}: ${error}`] : []))
+    : [];
+
 const readJson = async <T>(response: Pick<Response, "json" | "text" | "ok" | "status" | "statusText">): Promise<T> => {
   const text = await response.text().catch(() => "");
   const payload = text.length > 0 ? tryParseJson(text) : null;
@@ -989,7 +995,7 @@ const readJson = async <T>(response: Pick<Response, "json" | "text" | "ok" | "st
         : payload && typeof payload === "object" && "error" in payload
           ? String((payload as { error?: unknown }).error)
           : text.trim() || response.statusText;
-    throw new CliError(`${response.status} ${message}`);
+    throw new CliError([`${response.status} ${message}`, ...fieldErrors(payload)].join("\n"));
   }
   return payload as T;
 };

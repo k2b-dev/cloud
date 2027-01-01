@@ -252,6 +252,19 @@ export default function RegistryForm(props: {
     const condition = section.shownWhen?.[key];
     return !condition || form.draft()[condition.key] === condition.value;
   };
+  // What is wrong with the stored template stands at its field. A staged reset takes the template away, and the hint with it.
+  const TemplateNotice = (noticeProps: { key: string }) => {
+    const item = createMemo(() => entry(noticeProps.key));
+    return (
+      <Show when={resets().includes(noticeProps.key) ? undefined : item().templateProblem}>
+        {(problem) => (
+          <Notice tone="warn" title={`${item().label}: ${t().templateTitle}`}>
+            {problem()} {item().default ? t().templateFallback : t().templateFallbackEmpty}
+          </Notice>
+        )}
+      </Show>
+    );
+  };
   const SettingField = (fieldProps: { key: string }) => {
     const item = createMemo(() => entry(fieldProps.key));
     const isReset = () => resets().includes(fieldProps.key);
@@ -263,6 +276,8 @@ export default function RegistryForm(props: {
       item().kind !== "secret" &&
       !unreadable(fieldProps.key) &&
       JSON.stringify(form.draft()[fieldProps.key] ?? null) !== JSON.stringify(item().value ?? null);
+    // A staged reset shows the default in the locked field, so the row keeps its footprint.
+    const value = () => (isReset() ? (item().kind === "secret" ? "" : item().resetValue) : form.draft()[fieldProps.key]);
     return (
       // slot for #4223 (DP): this field becomes a Setting row (name left, value at a fixed width) with `was`;
       // until then the unsaved change's old value stands in the hint
@@ -293,11 +308,9 @@ export default function RegistryForm(props: {
       >
         <SettingControl
           entry={item()}
-          // A staged reset shows the default in the locked field, so the row keeps its footprint.
-          value={isReset() ? (item().kind === "secret" ? "" : item().resetValue) : form.draft()[fieldProps.key]}
+          value={value()}
           locked={locked()}
           secretPlaceholder={t().leaveSecretEmpty}
-          error={form.errors()[fieldProps.key] ?? fieldErrors()[fieldProps.key]}
           onChange={(value) => {
             if (readOnly(fieldProps.key) || isReset()) return;
             if (fieldErrors()[fieldProps.key]) {
@@ -366,7 +379,14 @@ export default function RegistryForm(props: {
             summary={section.description}
             actions={section.link ? [{ label: section.link.label, icon: "external-link", href: section.link.href }] : undefined}
           >
-            <For each={shownKeys(section)}>{(key) => <Show when={shown(section, key)}>{<SettingField key={key} />}</Show>}</For>
+            <For each={shownKeys(section)}>
+              {(key) => (
+                <Show when={shown(section, key)}>
+                  <TemplateNotice key={key} />
+                  <SettingField key={key} />
+                </Show>
+              )}
+            </For>
           </Section>
         )}
       </For>

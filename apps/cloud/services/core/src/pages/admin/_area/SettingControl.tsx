@@ -12,7 +12,6 @@ export type SettingControlProps = {
   locked: boolean;
   /** The placeholder of a secret: an empty field keeps the stored one. */
   secretPlaceholder: string;
-  error?: string;
   onChange: (value: unknown) => void;
 };
 
@@ -105,8 +104,8 @@ export default function SettingControl(props: SettingControlProps): JSX.Element 
         <ImageInput value={text(props.value)} disabled={props.locked} onChange={(image) => props.onChange(image ?? "")} />
       </Match>
       <Match when={kind() === "template"}>
-        {/* k2b-ui gap: no template editor in v2; the v1 control stands in until it exists. */}
-        <FieldInput entry={props.entry} value={() => props.value} error={() => props.error} onChange={props.onChange} />
+        {/* k2b-ui gap: no template editor in v2; the v1 control stands in until it exists. The Field shows the error. */}
+        <FieldInput entry={props.entry} value={() => props.value} error={() => undefined} onChange={props.onChange} />
       </Match>
     </Switch>
   );

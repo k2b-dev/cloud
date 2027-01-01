@@ -14,6 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { sql } from "../../runtime/clients";
 import { DEPENDENCY_STARTUP_BUDGET_MS } from "../../runtime/startup-budget";
 import { expandLegacyCronWeekdayRanges } from "../../shared/cron-schedule-migration";
+import { templateProblem, templateProblemMessage } from "../../shared/template-placeholders";
 import { requestCacheRedis } from "../request-cache-redis";
 import { listStorageBuckets } from "../storage-buckets/rows";
 import { bindSettingValue, replaceSettingValue, unwrapSettingValue } from "./binding";
@@ -313,6 +314,13 @@ export type { SettingEntry } from "../../contracts/shared";
 export type { SettingRead, StoredSettingState } from "./store";
 export { invalidateSettingsCache, readStates, SettingUnreadableError } from "./store";
 
+/** What is wrong with a stored template, in words. Nothing stored is changed. */
+const storedTemplateProblem = (def: SettingDef, value: unknown, locale?: string): string | undefined => {
+  if (def.kind !== "template" || typeof value !== "string") return undefined;
+  const problem = templateProblem(value, def.templateVars);
+  return problem ? templateProblemMessage(problem, locale) : undefined;
+};
+
 export async function getAll(locale?: string): Promise<SettingEntry[]> {
   const allKeys = SETTINGS.map((def) => def.key);
   const values = await readStates(allKeys);
@@ -347,6 +355,7 @@ export async function getAll(locale?: string): Promise<SettingEntry[]> {
       resetValueSource: envFallback === undefined ? "default" : "env",
       isCustom,
       unreadable: stored === "unreadable",
+      templateProblem: stored === "unreadable" ? undefined : storedTemplateProblem(def, value, locale),
       templateVars: "templateVars" in def ? def.templateVars : undefined,
       options: presentation.options,
       storageBuckets: def.kind === "storage_bucket" ? storageBuckets : undefined,

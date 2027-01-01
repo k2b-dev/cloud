@@ -295,7 +295,7 @@ describe("new-browser sign-in notice", () => {
 
   test("the email frame preserves the inset table, action href and inline styles", async () => {
     const email = await definition.email!(data, { locale: "en" });
-    const prepared = await prepareNotificationEmail(email);
+    const prepared = await prepareNotificationEmail({ ...email, locale: "en" });
     expect(prepared.html).toContain('<table style="border:0;width:100%"');
     // The plain-text part keeps one line per detail and names the link target.
     expect(prepared.text).toContain("Browser: Chrome on macOS\nLocation: Approximately Wien, Austria\n");

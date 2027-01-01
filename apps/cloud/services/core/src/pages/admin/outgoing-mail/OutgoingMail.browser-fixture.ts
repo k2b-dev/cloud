@@ -10,6 +10,7 @@ import { renderToString } from "solid-js/web";
 import { plexPreloads } from "../../../../../../../../packages/ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { adminShellAsset, adminShellRuntime } from "../admin-v2.shell-fixture";
+import type { SettingFieldDef } from "../settings/_components/setting-field";
 
 const profile = (key: string, name: string, extra: Partial<AdminMailProfile> = {}): AdminMailProfile => ({
   key,
@@ -138,6 +139,10 @@ export const outgoingMailWorst = () => {
   };
 };
 
+/** Email templates stored before Cloud checked them: one names a placeholder that its email does not know. */
+export const BROKEN_PASSWORD_RESET = '<p>{{ APP_NAME }}</p><p><a href="{{ RESET_LNK }}">Choose a password</a></p>';
+const storedTemplates = (): Record<string, string> => ({ "mail.password_reset": BROKEN_PASSWORD_RESET });
+
 const user: User = {
   id: "11111111-1111-4111-8111-111111111111",
   uid: "demo-admin",
@@ -166,6 +171,9 @@ export async function outgoingMailBrowserFixture() {
   const { default: ProfilesScreen } = await import("./ProfilesScreen");
   const { default: AppsScreen } = await import("./AppsScreen");
   const { default: LogScreen } = await import("./LogScreen");
+  const { default: TemplatesScreen } = await import("./TemplatesScreen");
+  const { SETTINGS, SETTINGS_MAP, validateSettingInput } = await import("@k2b/cloud/services/settings/defaults");
+  const { templateProblem, templateProblemMessage } = await import("@k2b/cloud/shared");
   const { logQuery, parseLogAddress } = await import("./log-query");
   const { adminNavFixture } = await import("../admin-v2.fixture");
   const ui = resolve(import.meta.dir, "../../../../../../../../packages/ui");
@@ -212,6 +220,31 @@ export async function outgoingMailBrowserFixture() {
   await (await import("../../../../scripts/tabler-assets")).buildTablerIconAssets(publicDir);
 
   let data = outgoingMailStart();
+  let templates = storedTemplates();
+  const templateEntries = (locale: string): SettingFieldDef[] =>
+    SETTINGS.flatMap((def) => {
+      if (def.kind !== "template" || !def.key.startsWith("mail.")) return [];
+      const value = templates[def.key] ?? def.default;
+      const problem = templateProblem(String(value), def.templateVars);
+      const entry: SettingFieldDef = {
+        key: def.key,
+        label: def.label ?? def.key,
+        description: def.description ?? "",
+        kind: "template",
+        value,
+        default: def.default,
+        resetValue: def.default,
+        valueSource: def.key in templates ? "custom" : "default",
+        resetValueSource: "default",
+        isCustom: def.key in templates,
+        unreadable: false,
+        templateProblem: problem ? templateProblemMessage(problem, locale) : undefined,
+        group: "mail",
+        templateVars: def.templateVars,
+        updatedAt: null,
+      };
+      return [entry];
+    });
   const requests: { method: string; path: string; body: unknown }[] = [];
   type Variables = {
     runtime: CloudRuntime;
@@ -257,7 +290,13 @@ export async function outgoingMailBrowserFixture() {
       { label: "Absenderprofile", icon: "mail-cog", href: "/admin/outgoing-mail", nested: true, current: current === "profiles" },
       { label: "Apps", icon: "apps", href: "/admin/outgoing-mail/apps", nested: true, current: current === "apps" },
       { label: "Versandprotokoll", icon: "list-search", href: "/admin/outgoing-mail/log", nested: true, current: current === "log" },
-      { label: "E-Mail-Vorlagen", icon: "template", href: "/admin/outgoing-mail/templates", nested: true },
+      {
+        label: "E-Mail-Vorlagen",
+        icon: "template",
+        href: "/admin/outgoing-mail/templates",
+        nested: true,
+        current: current === "templates",
+      },
     ]);
   pages.get("/admin/outgoing-mail", (c) => {
     const props = {
@@ -297,6 +336,29 @@ export async function outgoingMailBrowserFixture() {
       timeZone: "Europe/Berlin",
     };
     return respond(c, "log", props, () => createComponent(LogScreen, props));
+  });
+
+  pages.get("/admin/outgoing-mail/templates", (c) => {
+    const entries = templateEntries(localeOf(c));
+    const props = { nav: nav("templates"), sections: [{ title: "", keys: entries.map((entry) => entry.key) }], entries };
+    return respond(c, "templates", props, () => createComponent(TemplatesScreen, props));
+  });
+
+  // The settings API refuses and words a template with the check that the real one uses.
+  const settingsApi = new Hono().basePath("/api/admin/core/settings");
+  settingsApi.get("/entries", (c) => c.json({ items: templateEntries(c.req.header("x-cloud-locale") ?? "en") }));
+  settingsApi.put("/", async (c) => {
+    const body = (await c.req.json()) as { updates: Record<string, unknown> };
+    requests.push({ method: "PUT", path: c.req.path, body });
+    const locale = c.req.header("referer")?.includes("locale=de") ? "de" : "en";
+    const errors: Record<string, string> = {};
+    for (const [key, value] of Object.entries(body.updates)) {
+      const checked = validateSettingInput(SETTINGS_MAP.get(key)!, value, locale);
+      if (checked.ok) templates[key] = String(checked.value);
+      else errors[key] = checked.error;
+    }
+    if (Object.keys(errors).length > 0) return c.json({ message: locale === "de" ? "Ungültige Werte." : "Invalid values.", errors }, 400);
+    return c.body(null, 204);
   });
 
   const api = new Hono().basePath("/api/admin/core/outgoing-mail");
@@ -372,6 +434,7 @@ export async function outgoingMailBrowserFixture() {
         return path.startsWith(`${publicDir}/`) ? new Response(Bun.file(path)) : new Response(null, { status: 404 });
       }
       if (url.pathname.startsWith("/api/admin/core/outgoing-mail")) return api.fetch(request);
+      if (url.pathname.startsWith("/api/admin/core/settings")) return settingsApi.fetch(request);
       if (url.pathname.startsWith("/api/")) return Response.json({ message: "Synthetic fixture: service unavailable" }, { status: 503 });
       return pages.fetch(request);
     },
@@ -402,6 +465,7 @@ export async function outgoingMailBrowserFixture() {
     },
     reset() {
       data = outgoingMailStart();
+      templates = storedTemplates();
       requests.length = 0;
     },
     close() {

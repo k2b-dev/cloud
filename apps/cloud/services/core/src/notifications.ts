@@ -7,7 +7,7 @@ import {
   type AppDeviceEnrollmentNotice,
   notifications,
   type PwaDevicePairedNotice,
-  renderTemplate,
+  renderTemplateSetting,
   SIGN_IN_METHODS,
   type SignInMethod,
 } from "@k2b/cloud/services";
@@ -17,6 +17,7 @@ import type { AuthNotificationSender } from "@k2b/cloud/services/auth-flows";
 import * as settings from "@k2b/cloud/services/settings";
 import { dates, i18n } from "@k2b/stdlib";
 import { z } from "zod";
+import { accountKindWords } from "./account-kind";
 import { type CodePageReportReason, CodePageReportReasonSchema } from "./code/page-provenance-contracts";
 
 const requiredEmail: NotificationDeliveryPolicy = { required: ["email"] };
@@ -506,10 +507,10 @@ export const NOTIFICATIONS = {
     data: z.object({ token: z.string(), magicLink: z.string().url() }),
     render: (_, { locale }) => ({ title: text(locale).signInCode, body: text(locale).signInBody }),
     email: async ({ token, magicLink }, { locale }) => {
-      const [appName, template] = await Promise.all([settings.get<string>("app.name"), settings.get<string>("mail.magic_link_login")]);
+      const appName = await settings.get<string>("app.name");
       return {
         subject: text(locale).signInSubject({ appName }),
-        rawHtml: renderTemplate(template, { TOKEN: token, MAGIC_LINK: magicLink, APP_NAME: appName }),
+        rawHtml: await renderTemplateSetting("mail.magic_link_login", { TOKEN: token, MAGIC_LINK: magicLink, APP_NAME: appName }),
       };
     },
   }),
@@ -525,14 +526,10 @@ export const NOTIFICATIONS = {
     data: z.object({ email: z.string().email(), loginUrl: z.string().url() }),
     render: (_, { locale }) => ({ title: text(locale).ipaSignIn, body: text(locale).ipaSignInBody }),
     email: async ({ email, loginUrl }, { locale }) => {
-      const [appName, contactEmail, template] = await Promise.all([
-        settings.get<string>("app.name"),
-        settings.get<string>("app.contact_email"),
-        settings.get<string>("mail.ipa_email_login_hint"),
-      ]);
+      const [appName, contactEmail] = await Promise.all([settings.get<string>("app.name"), settings.get<string>("app.contact_email")]);
       return {
         subject: text(locale).ipaSignInSubject({ appName }),
-        rawHtml: renderTemplate(template, {
+        rawHtml: await renderTemplateSetting("mail.ipa_email_login_hint", {
           EMAIL: email,
           LOGIN_URL: loginUrl,
           APP_NAME: appName,
@@ -550,14 +547,10 @@ export const NOTIFICATIONS = {
     data: z.object({ resetLink: z.string().url() }),
     render: (_, { locale }) => ({ title: text(locale).passwordReset, body: text(locale).passwordResetBody }),
     email: async ({ resetLink }, { locale }) => {
-      const [appName, contactEmail, template] = await Promise.all([
-        settings.get<string>("app.name"),
-        settings.get<string>("app.contact_email"),
-        settings.get<string>("mail.password_reset"),
-      ]);
+      const [appName, contactEmail] = await Promise.all([settings.get<string>("app.name"), settings.get<string>("app.contact_email")]);
       return {
         subject: text(locale).passwordResetSubject({ appName }),
-        rawHtml: renderTemplate(template, {
+        rawHtml: await renderTemplateSetting("mail.password_reset", {
           RESET_LINK: resetLink,
           APP_NAME: appName,
           CONTACT_EMAIL: contactEmail?.trim() ?? "",
@@ -599,22 +592,21 @@ export const NOTIFICATIONS = {
       targetHref: "/auth/extend",
     }),
     email: async ({ firstName, displayName, expiresAt, accountKind }, { locale }) => {
-      const [appName, contactEmail, template, extendUrl] = await Promise.all([
+      const [appName, contactEmail, extendUrl] = await Promise.all([
         settings.get<string>("app.name"),
         settings.get<string>("app.contact_email"),
-        settings.get<string>("mail.account_expiry_reminder"),
         accountExtensionUrl(),
       ]);
       return {
         subject: text(locale).expirySubject({ appName: appName || "Cloud" }),
-        rawHtml: renderTemplate(template, {
+        rawHtml: await renderTemplateSetting("mail.account_expiry_reminder", {
           FIRST_NAME: firstName,
           DISPLAY_NAME: displayName,
           EXPIRY: dates.formatDate(expiresAt, { locale }),
           EXTEND_URL: extendUrl,
           APP_NAME: appName || "Cloud",
           CONTACT_EMAIL: contactEmail || "",
-          ACCOUNT_KIND: accountKind,
+          ACCOUNT_KIND: accountKindWords(locale)[accountKind],
         }),
       };
     },
@@ -634,10 +626,10 @@ export const NOTIFICATIONS = {
     data: z.object({ token: z.string(), magicLink: z.string().url() }),
     render: (_, { locale }) => ({ title: text(locale).adminLoginTitle, body: text(locale).adminLoginBody }),
     email: async ({ token, magicLink }, { locale }) => {
-      const [appName, template] = await Promise.all([settings.get<string>("app.name"), settings.get<string>("mail.magic_link_login")]);
+      const appName = await settings.get<string>("app.name");
       return {
         subject: text(locale).adminLoginSubject({ appName }),
-        rawHtml: renderTemplate(template, { TOKEN: token, MAGIC_LINK: magicLink, APP_NAME: appName }),
+        rawHtml: await renderTemplateSetting("mail.magic_link_login", { TOKEN: token, MAGIC_LINK: magicLink, APP_NAME: appName }),
       };
     },
   }),
@@ -654,15 +646,14 @@ export const NOTIFICATIONS = {
     data: z.object({ uid: z.string(), temporaryPassword: z.string(), accountExpires: z.string().nullable() }),
     render: (_, { locale }) => ({ title: text(locale).accountReady, body: text(locale).freeIpaReady }),
     email: async ({ uid, temporaryPassword, accountExpires }, { locale }) => {
-      const [template, contactEmail, appName, loginUrl] = await Promise.all([
-        settings.get<string>("mail.user_welcome_freeipa"),
+      const [contactEmail, appName, loginUrl] = await Promise.all([
         settings.get<string>("app.contact_email"),
         settings.get<string>("app.name"),
         absoluteUrl(`/auth/login?method=ipa&ipa-uid=${encodeURIComponent(uid)}`),
       ]);
       return {
         subject: text(locale).welcomeSubject({ appName }),
-        rawHtml: renderTemplate(template, {
+        rawHtml: await renderTemplateSetting("mail.user_welcome_freeipa", {
           USERNAME: uid,
           PASSWORD: temporaryPassword,
           EXPIRY: accountExpires ? dates.formatDate(accountExpires, { locale }) : "",
@@ -683,15 +674,14 @@ export const NOTIFICATIONS = {
     data: z.object({ email: z.string().email(), accountExpires: z.string().nullable() }),
     render: (_, { locale }) => ({ title: text(locale).accountReady, body: text(locale).localReady }),
     email: async ({ email, accountExpires }, { locale }) => {
-      const [template, contactEmail, appName, loginUrl] = await Promise.all([
-        settings.get<string>("mail.user_welcome_local"),
+      const [contactEmail, appName, loginUrl] = await Promise.all([
         settings.get<string>("app.contact_email"),
         settings.get<string>("app.name"),
         absoluteUrl("/auth/login"),
       ]);
       return {
         subject: text(locale).welcomeSubject({ appName }),
-        rawHtml: renderTemplate(template, {
+        rawHtml: await renderTemplateSetting("mail.user_welcome_local", {
           EMAIL: email,
           EXPIRY: accountExpires ? dates.formatDate(accountExpires, { locale }) : "",
           LOGIN_URL: loginUrl,

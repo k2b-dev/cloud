@@ -25,7 +25,7 @@ import { requestCacheRedis } from "../request-cache-redis";
 import { resolveWebAuthnRp } from "../webauthn-rp";
 import { bindSettingValue, resolveBoundSetting, settingOwners, unwrapSettingValue } from "./binding";
 import { decryptValue, encryptValue } from "./crypto";
-import { SETTINGS, SETTINGS_MAP, type SettingDef, validateSettingValue } from "./defaults";
+import { SETTINGS, SETTINGS_MAP, type SettingDef, validateSettingInput, validateSettingValue } from "./defaults";
 import { SettingUnreadableError } from "./errors";
 import { lockLegalDocuments, touchesLegalDocuments } from "./legal-lock";
 import { ENCRYPTED_SETTING_PREFIX, encodeSecretCache, readSecretCache } from "./secret-cache";
@@ -361,7 +361,7 @@ export const resetChangedSettings = async (
 export const writeKey = async (key: string, value: unknown, db?: SqlClient, options?: { replaceUnreadable?: boolean }): Promise<void> => {
   const def = SETTINGS_MAP.get(key);
   if (!def) throw new Error(`Unknown setting: ${key}`);
-  const validated = validateSettingValue(def, value);
+  const validated = validateSettingInput(def, value);
   if (!validated.ok) throw new Error(validated.error);
 
   const storedValue =

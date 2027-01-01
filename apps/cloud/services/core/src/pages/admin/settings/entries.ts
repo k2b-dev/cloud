@@ -21,6 +21,7 @@ export const buildEntries = async (group: string | undefined, locale: string): P
     resetValueSource: item.resetValueSource,
     isCustom: item.isCustom,
     unreadable: item.unreadable,
+    templateProblem: item.templateProblem,
     group: item.group,
     options: item.options,
     min: item.min,

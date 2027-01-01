@@ -33,7 +33,7 @@ import { testFreeIpaConnection } from "../services/ipa/connection";
 import { GotenbergRenderError, testGotenberg } from "../services/pdf";
 import { ConfirmedBrowserSignInError } from "../services/session/recent";
 import * as settings from "../services/settings";
-import { SETTINGS_MAP, validateSettingValue } from "../services/settings/defaults";
+import { SETTINGS_MAP, validateSettingInput } from "../services/settings/defaults";
 import { lockLegalDocuments, touchesLegalDocuments } from "../services/settings/legal-lock";
 import { invalidateSettingsCacheForAdmin } from "../services/settings/store";
 import { assertSettingVersions } from "../services/settings/versions";
@@ -75,6 +75,8 @@ const unreadableSettingMessage = (locale: string): string =>
     : "The stored value cannot be read by this application. Replace it explicitly or use the default.";
 const settingsNotSavedMessage = (locale: string): string =>
   locale.startsWith("de") ? "Die Einstellungen wurden nicht gespeichert." : "The settings were not saved.";
+
+const invalidValuesMessage = (locale: string): string => (locale.startsWith("de") ? "Ungültige Werte." : "Invalid values.");
 
 const isKnownSetting = (key: string): boolean => SETTINGS_MAP.has(key);
 // The Geoapify key is written only where Cloud verifies it with the provider first, so a refused key never replaces a working one.
@@ -436,7 +438,7 @@ const app = new Hono<AuthContext>()
       for (const [key, value] of Object.entries(finalValues)) {
         const def = SETTINGS_MAP.get(key);
         if (!def) continue;
-        const validated = validateSettingValue(def, value);
+        const validated = validateSettingInput(def, value, getLocale(c));
         if (validated.ok) validatedValues[key] = validated.value;
         else invalid[key] = validated.error;
         if (key === "freeipa.ca_cert") {
@@ -448,7 +450,7 @@ const app = new Hono<AuthContext>()
         }
       }
       if (Object.keys(invalid).length > 0) {
-        return c.json({ message: "Invalid values", errors: invalid }, 400);
+        return c.json({ message: invalidValuesMessage(getLocale(c)), errors: invalid }, 400);
       }
 
       const fieldErrors: FieldErrors = {};

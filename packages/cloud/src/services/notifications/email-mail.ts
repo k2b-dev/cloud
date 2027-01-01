@@ -39,7 +39,7 @@ export const notificationMailValidationError = (error: ZodError) =>
 const notificationMailMessage = async (
   to: string,
   subject: string,
-  body: { content?: string; rawHtml?: string },
+  body: { content?: string; rawHtml?: string; locale?: string },
   key?: string,
 ): Promise<MailMessage> => {
   const parsed = MailMessageSchema.safeParse({
@@ -54,7 +54,7 @@ const notificationMailMessage = async (
 export const sendNotificationMail = async (
   to: string,
   subject: string,
-  { carriesAccess, ...body }: { content?: string; rawHtml?: string; carriesAccess?: boolean },
+  { carriesAccess, ...body }: { content?: string; rawHtml?: string; locale?: string; carriesAccess?: boolean },
   key?: string,
   signal?: AbortSignal,
 ): Promise<MailRecord> => {

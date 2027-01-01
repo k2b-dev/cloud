@@ -32,7 +32,7 @@ import {
 
 See the variable shape in the [API reference](#api-reference).
 
-Variables complete inside Liquid values and conditions. Array variables also complete as loops. HTML tag completions start with `<`.
+Variables complete inside Liquid values and conditions. Array variables also complete as loops. HTML tag completions start with `<`. The one for a link inserts the first variable of the kind `url` as its address, or an empty address.
 
 `description` is rendered as the field description in `TemplateSampleData`.
 

@@ -157,6 +157,7 @@ const prepareChannel = async (input: {
   recipient: ResolvedNotificationRecipient;
   presentation: NotificationPresentation;
   emailPresentation?: () => Promise<EmailNotificationPresentation | undefined>;
+  locale: string;
   mailCarriesAccess: boolean;
   required: boolean;
   routePriority: number | null;
@@ -221,6 +222,7 @@ const prepareChannel = async (input: {
           driver.createPayload({
             presentation,
             email: emailPresentation,
+            locale: input.locale,
             ...(input.channel === "email" && input.mailCarriesAccess ? { mailCarriesAccess: true } : {}),
             destination,
             event: input.event,
@@ -358,6 +360,7 @@ export const sendTypedNotification = async <
           recipient: resolved.recipient,
           presentation,
           emailPresentation,
+          locale: renderContext.locale,
           mailCarriesAccess,
           required: true,
           routePriority: null,
@@ -374,6 +377,7 @@ export const sendTypedNotification = async <
           recipient: resolved.recipient,
           presentation,
           emailPresentation,
+          locale: renderContext.locale,
           mailCarriesAccess,
           required: false,
           routePriority,

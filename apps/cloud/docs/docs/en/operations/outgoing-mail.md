@@ -5,7 +5,7 @@ section: Operations
 order: 945
 description: Configure senders, inspect the send log, and control outgoing mail retention.
 tags: [mail, smtp, administration, upgrades]
-updated: 2026-12-26
+updated: 2027-01-01
 ---
 
 # Outgoing mail operations
@@ -568,6 +568,26 @@ If somebody did not receive such a mail, let them request a new one. An
 administrator cannot look up the code or the link.
 
 Mail from applications is not part of this. Its text follows content retention.
+
+## Change the text of an email
+
+**Administration → Outgoing mail → Email templates** holds the text of the
+sign-in, welcome, password, expiry, and account request emails. Each template
+knows a few variables, such as `{{ TOKEN }}`. The editor suggests them.
+
+Cloud saves a template only when it can fill it. If you write a variable that
+the email does not know, the field names it and lists the allowed ones. What you
+typed stays in the form. The API and `cld admin settings set` refuse the same
+templates with the same message.
+
+A template stored by an earlier version can still contain such a mistake. Cloud
+then sends the text it ships with, so the email still goes out, and writes a
+warning with the name of the setting to the log. The page shows at this template
+what is wrong. Cloud does not change the stored template: correct it, or reset it
+to the default.
+
+The links and the sentence at the end of an email are in the language of its
+subject.
 
 ## Set retention
 
