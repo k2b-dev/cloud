@@ -308,12 +308,15 @@ suiteFor(
     }
   });
 
-  test("a long name is cut so that the draft can name the file, and the text beside it is saved and sent", async () => {
+  test("a long name is cut so that drafts can name the file before and after it is sent", async () => {
     const names = {
       // The limit falls into the middle of the emoji.
       [`${"a".repeat(159)}\u{1F600}.pdf`]: "a".repeat(159),
       // Each of these characters becomes three when the name is stored in its normal form.
       ["\uFB2C".repeat(160)]: "\uFB2C".normalize("NFC").repeat(54).slice(0, 160),
+      // What is left ends in a space.
+      [`${"b".repeat(158)} \u{1F600}.pdf`]: "b".repeat(158),
+      [`${"c".repeat(159)} d.pdf`]: "c".repeat(159),
     };
     for (const [name, stored] of Object.entries(names)) {
       const chat = await newChat();
@@ -331,6 +334,12 @@ suiteFor(
       expect((await draftOf(chat.id, anna)).content).toEqual(content as AiDraftContentPart[]);
       expect((await send(chat)).status).toBe(201);
       expect(await chatFiles(chat)).toEqual({ [`/${stored}`]: "long" });
+      // The person chooses the same file of the chat for the next message.
+      const again = [words("Again"), partOf((await aiFileStore.list({ conversationId: chat.id }))[0]!)];
+      const before = await draftOf(chat.id, anna);
+      const saved = await ask("PUT", `/${chat.shortId}/draft`, { expectedRevision: before.revision, content: again });
+      expect(saved.status, saved.text).toBe(200);
+      expect((await draftOf(chat.id, anna)).content).toEqual(again);
     }
   });
 

@@ -53,7 +53,8 @@ export const normalizeAiUploadMediaType = (path: string, mediaType: string): str
 
 /**
  * The name under which an uploaded file is stored: one path segment of at most 160 characters. It never ends in half a
- * character, which PostgreSQL refuses in JSON. In its normal form before the cut, because that form can be longer.
+ * character, which PostgreSQL refuses in JSON, and never in a space, which a draft takes off the path of a file. In its
+ * normal form before the cut, because that form can be longer.
  */
 export const aiUploadFileName = (file: File): string =>
   (file.name || "upload")
@@ -62,4 +63,5 @@ export const aiUploadFileName = (file: File): string =>
     .replaceAll("\0", "")
     .normalize("NFC")
     .slice(0, 160)
-    .replace(/[\uD800-\uDBFF]$/, "") || "upload";
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .trimEnd() || "upload";
