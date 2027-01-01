@@ -2211,13 +2211,17 @@ For mutation outcomes follow [Changes](data.md#changes).
   that label as a field of its own; inside a `Field` the field's label is
   its question. An option takes `meta` (a quiet line under its words, a
   string, or `{ icon?, strong, text? }` where people should notice what is
-  different) and `end` (`{ text, meta? }`: an amount people compare, at the
+  different), `end` (`{ text, meta? }`: an amount people compare, at the
   option's end, below the words in every option as soon as one has no
-  room; not with a `picture`). These hold text only, and
-  a row of `inline` chips shows none of them. An option with an `end`
-  or a stronger `meta` has the type `ChoiceDetailedOption`, which
-  `inline` refuses. Cards stand one per row
-  where two have no room for their amounts. `multiple` chooses several (boxes); `inline` shows
+  room; not with a `picture`) and `unavailable` (why this one option cannot
+  be chosen: dimmed, the reason under its words). These hold text only, and
+  a row of `inline` chips shows none of them. An option with an `end`,
+  an `unavailable` or a stronger `meta` has the type
+  `ChoiceDetailedOption`, which `inline` refuses. Cards stand one per row
+  where two have no room for their amounts. A chosen option that
+  becomes `unavailable` stays chosen: `onChange` is not called, with
+  `multiple` its arrays keep the value, and a form does not send it, so
+  read a missing entry as unchanged. `multiple` chooses several (boxes); `inline` shows
   a few short options as one row of 36 px chips to press, one or with
   `multiple` several, such as the days
   of a week, a chosen one in the accent (tint and edge): each option can give a `short` form
