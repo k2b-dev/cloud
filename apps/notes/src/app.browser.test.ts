@@ -384,6 +384,33 @@ describe("k2b notes · Produktions-SPA", () => {
     expect(crashes).toEqual([]);
   }, 25_000);
 
+  test("Rückgängig: Text in einer Zelle und Text gleich danach in der Notiz sind zwei Schritte", async () => {
+    await createNote("Einkauf");
+    await editor().fill("Einkauf\n\n| Ware | Menge |\n| --- | --- |\n| Tee | 2 |\n\nEnde");
+    const cell = page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]');
+    const line = page.locator(".cm-line", { hasText: "Ende" });
+    const state = async () => [await cell.innerText(), await line.innerText()].map((text) => text.trim());
+    await cell.click();
+    await page.keyboard.type("Saft");
+    await line.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" gut");
+    expect(await state()).toEqual(["Saft", "Ende gut"]);
+    for (const expected of [
+      ["Saft", "Ende"],
+      ["Tee", "Ende"],
+    ]) {
+      await page.keyboard.press("ControlOrMeta+z");
+      await page.waitForFunction(
+        ([text, last]) =>
+          document.querySelector('.k2b-ste-cell[data-r="1"][data-c="0"]')?.textContent?.trim() === text &&
+          [...document.querySelectorAll(".cm-line")].some((line) => line.textContent === last),
+        expected,
+      );
+      expect(await state()).toEqual(expected);
+    }
+  }, 20_000);
+
   test("Löschen einer geteilten Notiz: mit Server weg, ohne Server ausstehend, ohne Wiederholungsschleife", async () => {
     await importNotes();
     let deletes = 0;
@@ -557,6 +584,18 @@ describe("k2b notes · Produktions-SPA", () => {
       // The editor presentation is part of the offline app, not only the plain editor.
       await cards().filter({ hasText: "Lauftraining Herbst" }).first().click();
       await page.locator(".n-tagpill", { hasText: "#sport" }).waitFor();
+      // So is the part with the menus of a table, which the editor loads once a note shows one.
+      await editor().click();
+      await page.keyboard.press("ControlOrMeta+End");
+      await editor().evaluate((element) => {
+        const data = new DataTransfer();
+        data.setData("text/plain", "\n\n| A |\n| --- |\n| eins |\n| zwei |");
+        element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      });
+      const cell = (row: number) => page.locator(`.k2b-ste-cell[data-r="${row}"][data-c="0"]`).last();
+      await cell(2).click();
+      await page.keyboard.press("Alt+ArrowUp");
+      await cell(1).getByText("zwei", { exact: true }).waitFor();
     } finally {
       await context.setOffline(false);
     }
@@ -604,7 +643,9 @@ describe("k2b notes · Produktions-SPA", () => {
     const place = await box(insert);
     await insert.click();
     const header = page.locator('.k2b-ste-cell[data-r="0"][data-c="0"]');
-    await page.waitForFunction(() => document.activeElement?.matches('.k2b-ste-cell[data-r="0"][data-c="0"]'));
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('.k2b-ste-table[data-active-r="0"][data-active-c="0"] > .k2b-ste-field'),
+    );
     // In a cell the same place opens the shared cell menu, as in Notebooks.
     const menu = bar.getByRole("button", { name: "Tabelle bearbeiten", exact: true });
     expect(await box(menu)).toEqual(place);
@@ -614,7 +655,9 @@ describe("k2b notes · Produktions-SPA", () => {
     await sheet.getByRole("menuitemcheckbox", { name: "Kopfzeile" }).waitFor();
     await page.getByRole("button", { name: "Fertig", exact: true }).click();
     await sheet.waitFor({ state: "detached" });
-    await page.waitForFunction(() => document.activeElement?.matches('.k2b-ste-cell[data-r="0"][data-c="0"]'));
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('.k2b-ste-table[data-active-r="0"][data-active-c="0"] > .k2b-ste-field'),
+    );
     expect(await header.isVisible()).toBe(true);
   }, 20_000);
 });

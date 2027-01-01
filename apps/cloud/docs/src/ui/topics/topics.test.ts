@@ -197,11 +197,11 @@ describe("the Markdown twin for search and read_doc", () => {
   });
 
   test("carries the props as tables, with a group per variant", () => {
-    expect(twin).toContain("#### `Table<T>` props");
+    expect(twin).toContain("#### `Table<T, Id>` props");
     expect(twin).toContain("| `rows` (required) | `readonly T[]` | The rows. |");
     expect(twin).toContain("With `rowKey`:");
     expect(twin).toContain("| `rowKey` (required in this variant) | `(row: T) => string` | The stable key of a row. |");
-    expect(twin).toContain("#### `Column<T>` props");
+    expect(twin).toContain("#### `Column<T, Id>` props");
     expect(twin).toContain("#### `Pane.Split` props");
   });
 
@@ -217,7 +217,7 @@ describe("the Markdown twin for search and read_doc", () => {
 describe("generated props", () => {
   test("Table carries every prop with its TSDoc sentence", () => {
     const table = v2Props.Table;
-    expect(table?.title).toBe("Table<T>");
+    expect(table?.title).toBe("Table<T, Id>");
     expect(table?.file).toBe("packages/ui/src/v2/content.tsx");
     expect(table?.rows.filter((row) => !row.description).map((row) => row.name)).toEqual([]);
     expect(table?.rows.slice(0, 2).every((row) => row.required)).toBe(true);

@@ -17,21 +17,6 @@
   color:var(--k2-text);
 }
 
-/* The header's button sits over the picture. The initials belong to the picture, outside the button's name. */
-.me-picture {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-}
-.me-picture > * { grid-area: 1 / 1; }
-.me-picture > div {
-  z-index: 1;
-  opacity: 0;
-  background: var(--k2-surface);
-  border-radius: 50%;
-}
-.me-picture:is(:hover, :focus-within) > div { opacity: 1; }
 /* The search of the open approvals stands where the other tabs have it, as wide as there. */
 .me-activity-search {
   max-width: calc(420px + 2 * var(--k2-edge));

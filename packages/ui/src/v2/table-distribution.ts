@@ -49,7 +49,7 @@ type Size = {
  * The named column takes the free width while it shows, else the first one: it opens the row. A `fixed` width stays while
  * another column with text can take the rest. A column of actions takes it only where no text shows.
  */
-const free = <C extends { rest?: boolean; exact?: boolean; width?: ColumnWidth }>(columns: readonly C[]) => {
+export const free = <C extends { rest?: boolean; exact?: boolean; width?: ColumnWidth }>(columns: readonly C[]) => {
   const text = columns.filter((column) => !column.exact);
   const from = text.length ? text : columns;
   return from.find((column) => column.rest) ?? from.find((column) => movable(column.width, false)) ?? from[0];

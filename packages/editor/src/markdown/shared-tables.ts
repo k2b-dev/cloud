@@ -172,28 +172,26 @@ const connectCopyButton = (button: HTMLButtonElement, locale: string) => {
   };
 };
 
-/** The active formula stays over its reserved cell, with its result or error
- * right below it, described to screen readers. Reuse the same evaluation as
+/** The formula that a person writes has its result or error right below the
+ * input field, described to screen readers. Reuse the same evaluation as
  * the inactive grid and exports. */
 let resultIds = 0;
 const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => PrettyTableOptions, currentLocale: () => string): Extension =>
   ViewPlugin.define((view) => {
-    let cell: HTMLElement | null = null;
+    let field: HTMLElement | null = null;
     let result: HTMLElement | null = null;
     let alive = true;
     const place = () => {
-      const box = cell?.parentElement?.getBoundingClientRect();
+      const box = field?.getBoundingClientRect();
       if (!box || !result) return;
       result.style.left = `${Math.max(8, Math.min(box.left, innerWidth - result.offsetWidth - 8))}px`;
       result.style.top = `${box.bottom + 4}px`;
     };
     const clear = () => {
-      cell?.classList.remove("cm-notebook-formula-editor");
-      cell?.removeAttribute("aria-describedby");
-      if (cell?.parentElement) cell.parentElement.style.removeProperty("height");
+      field?.removeAttribute("aria-describedby");
       result?.remove();
       result = null;
-      cell = null;
+      field = null;
       removeEventListener("scroll", place, true);
       removeEventListener("resize", place);
     };
@@ -201,36 +199,32 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
       queueMicrotask(() => {
         if (!alive) return;
         const focused = view.dom.ownerDocument.activeElement;
-        const target = focused instanceof HTMLElement && focused.matches(".k2b-ste-cell") && view.dom.contains(focused) ? focused : null;
-        if (target !== cell) clear();
+        const target = focused instanceof HTMLElement && focused.matches(".k2b-ste-field") && view.dom.contains(focused) ? focused : null;
+        if (target !== field) clear();
         if (!target || !isFormula(target.textContent ?? "")) {
           clear();
           return;
         }
         const wrap = target.closest<HTMLElement>(".k2b-ste-table");
         const table = wrap && tablesIn(view.state).find((table) => table.from === view.posAtDOM(wrap));
-        const row = Number(target.dataset.r),
-          column = Number(target.dataset.c);
+        const row = Number(wrap?.dataset.activeR),
+          column = Number(wrap?.dataset.activeC);
         if (!table || row === 0) {
           clear();
           return;
         }
         if (!result) {
-          const parent = target.parentElement;
-          if (!parent) return;
-          parent.style.height = `${parent.getBoundingClientRect().height}px`;
-          result = parent.ownerDocument.createElement("div");
+          result = wrap.ownerDocument.createElement("div");
           result.className = "cm-notebook-active-result";
           result.id = `cm-notebook-active-result-${++resultIds}`;
           result.popover = "manual";
           result.setAttribute("role", "status");
           result.contentEditable = "false";
-          parent.append(result);
+          wrap.append(result);
           // Without popovers (Safari before 17) the result stands where it is placed in the table.
           result.showPopover?.();
-          target.classList.add("cm-notebook-formula-editor");
           target.setAttribute("aria-describedby", result.id);
-          cell = target;
+          field = target;
           addEventListener("scroll", place, true);
           addEventListener("resize", place);
         }
@@ -265,6 +259,8 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
     };
     view.contentDOM.addEventListener("focusin", paint);
     view.contentDOM.addEventListener("focusout", paint);
+    // The field keeps the focus while the person goes to another cell or opens one.
+    view.contentDOM.addEventListener("k2b-ste-cell-focus", paint);
     return {
       update(update) {
         if (update.docChanged) paint();
@@ -274,6 +270,7 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
         alive = false;
         view.contentDOM.removeEventListener("focusin", paint);
         view.contentDOM.removeEventListener("focusout", paint);
+        view.contentDOM.removeEventListener("k2b-ste-cell-focus", paint);
         clear();
       },
     };

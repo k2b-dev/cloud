@@ -7,7 +7,6 @@ import { dates } from "@k2b/stdlib";
 import { ssr } from "../../config";
 import { approvalAvailability } from "../app-approval/availability";
 import { hasApprovalDevices } from "./account-conditions";
-import { accountUserView } from "./account-view";
 import { accountEvent } from "./activity-labels";
 import { activityHref } from "./activity-query";
 import { pwaAvailable } from "./app-availability";
@@ -42,7 +41,6 @@ export default ssr<AuthContext>(async (c) => {
     return () => (
       <Layout c={c} fullWidth ui="v2" title={[{ title: t.start, href: "/" }, { title: t.account, href: "/me" }, { title: t.apiKeys }]}>
         <SecurityScreen
-          user={accountUserView(user, t, now)}
           view="keys"
           now={now.toISOString()}
           apiKeys={{
@@ -96,7 +94,6 @@ export default ssr<AuthContext>(async (c) => {
       title={[{ title: t.start, href: "/" }, { title: t.account, href: "/me" }, { title: t.securityAndDevices }]}
     >
       <SecurityScreen
-        user={accountUserView(user, t, now)}
         browser={describeBrowser(c.req.raw.headers)}
         sshKeyCount={user.ipa?.sshPublicKeys.length}
         disabledAppSignIn={

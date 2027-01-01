@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { User, UserNotificationHistoryItem } from "@k2b/cloud/contracts";
+import { APPROVAL_COUNTS_PATH } from "@k2b/cloud/contracts/approval-paths";
 import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
 import * as server from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
@@ -96,6 +97,8 @@ let events = allEvents;
 let deliveries = allDeliveries;
 let approvals: ApprovalPage = fixture.openApprovals;
 let broken = false;
+/** How many approvals the person decided on the running page, as the shell's count sees it. */
+let decided = 0;
 /** While set, a page the browser swaps in waits for it. */
 let gate: ReturnType<typeof Promise.withResolvers<void>> | undefined;
 
@@ -106,6 +109,7 @@ beforeEach(() => {
   deliveries = allDeliveries;
   approvals = fixture.openApprovals;
   broken = false;
+  decided = 0;
   spies.push(
     stubRailSnapshot(),
     spyOn(services.coreSettings, "get").mockResolvedValue(false as never),
@@ -253,7 +257,14 @@ const open = async (query: string, options: Options = {}) => {
       });
     }
     if (await assets.serve(route, url)) return;
-    if (url.pathname.endsWith("/decision")) return route.fulfill({ json: { status: "rejected" } });
+    if (url.pathname === APPROVAL_COUNTS_PATH) {
+      const total = approvals.count + approvals.elsewhere - decided;
+      return route.fulfill({ json: { total, apps: {} } });
+    }
+    if (url.pathname.endsWith("/decision")) {
+      decided += 1;
+      return route.fulfill({ json: { status: "rejected" } });
+    }
     return route.fulfill({ status: 204, body: "" });
   });
   const page = await context.newPage();
