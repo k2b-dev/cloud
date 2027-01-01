@@ -73,22 +73,33 @@ const request = async <T>({ apiUrl, token, retryMs = 2000 }: Landing, path: stri
   }
 };
 
-/** The list on one branch. Every problem names the branch, so that the reader knows which list to repair. */
-const criticalPaths = async (landing: Landing, branch: string): Promise<Bun.Glob[]> => {
-  const file = await request<{ content: string }>(landing, `repos/${landing.repo}/contents/factory.json?ref=refs/heads/${branch}`).catch(
-    (error: Error) => {
-      throw error.cause === 404 ? new Error(`${branch} has no factory.json, which names the critical paths`) : error;
-    },
-  );
+/**
+ * The critical paths that the content of a `factory.json` names; throws when it has no such list. The test selection
+ * (scripts/affected-workspaces.ts) reads its lists here too and adds up the same two, the one of main and the one of a line.
+ */
+export const criticalGlobs = (content: string, source: string): Bun.Glob[] => {
   let critical: unknown;
   try {
-    critical = JSON.parse(Buffer.from(file.content, "base64").toString("utf8")).critical;
+    critical = JSON.parse(content).critical;
   } catch {
     // The check below reports a file that is no JSON object.
   }
   if (!Array.isArray(critical) || !critical.every((pattern) => typeof pattern === "string"))
-    throw new Error(`factory.json on ${branch} has no list "critical" of paths`);
+    throw new Error(`${source} has no list "critical" of paths`);
   return critical.map((pattern) => new Bun.Glob(pattern));
+};
+
+export const isCritical = (path: string, critical: Bun.Glob[]): boolean => critical.some((glob) => glob.match(path));
+
+/** The list on one branch. Every problem names the branch, so that the reader knows which list to repair. */
+const criticalPaths = async (landing: Landing, branch: string): Promise<Bun.Glob[]> => {
+  const file = await request<{ content?: string }>(landing, `repos/${landing.repo}/contents/factory.json?ref=refs/heads/${branch}`).catch(
+    (error: Error) => {
+      throw error.cause === 404 ? new Error(`${branch} has no factory.json, which names the critical paths`) : error;
+    },
+  );
+  // Without a content the answer is no file; that is a missing list too.
+  return criticalGlobs(Buffer.from(file.content ?? "", "base64").toString("utf8"), `factory.json on ${branch}`);
 };
 
 /** Why a change needs an approval, or nothing. A moved file counts with its old and its new name. */
@@ -99,7 +110,7 @@ const criticalReason = async (landing: Landing, number: number, changed: number,
     const files = await request<File[]>(landing, `repos/${landing.repo}/pulls/${number}/files?per_page=${pageSize}&page=${page}`);
     listed += files.length;
     for (const { filename, previous_filename } of files)
-      for (const name of [filename, previous_filename]) if (name && critical.some((glob) => glob.match(name))) touched.add(name);
+      for (const name of [filename, previous_filename]) if (name && isCritical(name, critical)) touched.add(name);
     if (files.length < pageSize) break;
   }
   if (touched.size > 0) return `it touches critical paths: ${list([...touched])}`;
