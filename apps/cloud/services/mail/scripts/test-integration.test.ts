@@ -63,6 +63,7 @@ test("excluded Mail files retain normal CI coverage and the package entry point 
     ["bun", "run", "test:part:components"],
     ["bun", "run", "test:part:code-v2"],
     ["bun", "run", "test:part:phone-reply"],
+    ["bun", "run", "test:part:reply-change"],
     ["bun", "run", "test:part:rest"],
   ]);
   const behavior = suites.find((suite) => suite.name === "@k2b/cloud-app-mail behavior");

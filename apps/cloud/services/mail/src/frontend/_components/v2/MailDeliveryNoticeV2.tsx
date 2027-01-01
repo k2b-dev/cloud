@@ -37,7 +37,7 @@ export function MailDeliveryNoticeV2(props: {
   text: MailV2Text;
   onReconcile: () => Promise<void>;
   /** Opens the draft a deed brings in its conversation; without it the compose page opens. */
-  onOpenDraft?: ((draftId: string) => void) | undefined;
+  onOpenDraft?: ((draftId: string, written?: boolean) => void) | undefined;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);

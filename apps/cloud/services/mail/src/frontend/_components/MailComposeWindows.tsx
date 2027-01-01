@@ -129,13 +129,13 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
    */
   const reopenFromDelivery = async (submissionId: string) => {
     try {
-      const { draftId, writing } = await takeDeliveryBack({
+      const { draftId, written } = await takeDeliveryBack({
         mailboxId: props.mailboxId,
         submissionId,
         failed: t().reopenFailed,
         unanswered: t().reopenUnanswered,
       });
-      if (!writing) open(draftId, { fresh: false });
+      if (!written) open(draftId, { fresh: false });
       else if (!windows().some((entry) => entry.draftId === draftId))
         setWindows((list) => [...list, create(draftId, { restored: { draftId, state: "minimized" }, returnFocus: null })]);
     } catch (error) {
@@ -200,8 +200,9 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
       });
     },
     // Another draft takes this window's place, such as a saved copy of unsaved input or the rest of a shared draft.
-    openDraft: (draftId) => {
-      const next = create(draftId, { restored: { draftId, state: entry.state(), rect: entry.rect(), origin: entry.origin } });
+    openDraft: (draftId, written) => {
+      const state = written ? "minimized" : entry.state();
+      const next = create(draftId, { restored: { draftId, state, rect: entry.rect(), origin: entry.origin } });
       controls.delete(entry.key);
       setWindows((list) => list.map((candidate) => (candidate === entry ? next : candidate)));
     },

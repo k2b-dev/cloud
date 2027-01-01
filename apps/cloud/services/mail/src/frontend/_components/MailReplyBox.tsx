@@ -127,7 +127,8 @@ const frameModes = ["reply", "reply_all", "forward", "note"] as const satisfies 
 /** What the reader asks of the box: Reply, Reply all, Forward, a quote, or a draft that must stand in it. */
 export type MailReplyBoxApi = {
   open: (mode: MailReplyMode, options?: { message?: MailWorkspaceMessage; quote?: string; window?: boolean }) => void;
-  openDraft: (draftId: string) => void;
+  /** `written`: the person has turned to writing since they asked for this draft, so the box offers it instead. */
+  openDraft: (draftId: string, written?: boolean) => void;
 };
 
 /**
@@ -333,17 +334,24 @@ export default function MailReplyBox(props: {
     return response.json();
   };
 
-  const loadDraft = async (id: string, known?: MailDraft): Promise<{ draft: MailDraft; uploads: UnfinishedDraftUpload[] }> => {
-    const param = { mailboxId: props.mailboxId, draftId: id };
-    const [draftResponse, uploadsResponse] = await endedBy(
+  type LoadedDraft = { draft: MailDraft; uploads: UnfinishedDraftUpload[] };
+  const readDraft = async (id: string, failed: string): Promise<MailDraft> => {
+    const response = await apiClient.mailboxes[":mailboxId"].drafts[":draftId"].$get({
+      param: { mailboxId: props.mailboxId, draftId: id },
+    });
+    if (!response.ok) throw new Error(await readApiError(response, failed));
+    return response.json();
+  };
+  const loadDraft = async (id: string): Promise<LoadedDraft> => {
+    const [draft, uploadsResponse] = await endedBy(
       AbortSignal.timeout(ANSWER_MS),
       Promise.all([
-        known ? null : apiClient.mailboxes[":mailboxId"].drafts[":draftId"].$get({ param }),
-        apiClient.mailboxes[":mailboxId"].drafts[":draftId"]["attachment-uploads"].$get({ param }),
+        readDraft(id, t().loadFailed),
+        apiClient.mailboxes[":mailboxId"].drafts[":draftId"]["attachment-uploads"].$get({
+          param: { mailboxId: props.mailboxId, draftId: id },
+        }),
       ]),
     );
-    if (draftResponse && !draftResponse.ok) throw new Error(await readApiError(draftResponse, t().loadFailed));
-    const draft = draftResponse ? await draftResponse.json() : known!;
     const uploads = uploadsResponse.ok ? await uploadsResponse.json() : [];
     return { draft, uploads: uploads.map(({ id, filename, byteLength, receivedBytes }) => ({ id, filename, byteLength, receivedBytes })) };
   };
@@ -365,7 +373,7 @@ export default function MailReplyBox(props: {
   /** Mounts the composer for a draft or a fresh seed; a newer request replaces an older one still loading. */
   const load = async (
     target:
-      | { kind: "draft"; id: string; known?: MailDraft }
+      | { kind: "draft"; id: string; known?: LoadedDraft }
       | {
           kind: "seed";
           intent: MailReplyMailMode;
@@ -401,7 +409,7 @@ export default function MailReplyBox(props: {
       // Draft data is independent of the editor bundle and mailbox signature choices.
       const editor = loadComposerParts(props.mailboxId);
       if (target.kind === "draft") {
-        const [parts, loaded] = await Promise.all([editor, loadDraft(target.id, target.known)]);
+        const [parts, loaded] = await Promise.all([editor, target.known ?? loadDraft(target.id)]);
         if (disposed || generation !== loadGeneration) return false;
         // A window of this tab took the draft meanwhile, such as after a reload: the box offers it back instead.
         if (draftWindowOpen(loaded.draft.id)) {
@@ -411,7 +419,7 @@ export default function MailReplyBox(props: {
         const intent = loaded.draft.intent;
         batch(() => {
           if (isMailReplyMailMode(intent)) showMailMode(intent);
-          setReturned(null);
+          if (returned() === loaded.draft.id) setReturned(null);
           const source = props.messages.find((message) => message.id === loaded.draft.sourceMessageId);
           props.frame?.answers?.(source && isMailReplyMailMode(intent) ? { message: source, intent } : null);
           setDraftId(loaded.draft.id);
@@ -462,7 +470,8 @@ export default function MailReplyBox(props: {
       if (buffered.trim()) setPending({ kind: "append", text: buffered });
       return true;
     } catch (error) {
-      if (disposed || generation !== loadGeneration) return false;
+      // Reading the draft again never takes the open text away.
+      if (disposed || generation !== loadGeneration || options.keep) return false;
       batch(() => {
         setControls(null);
         setMount(null);
@@ -478,7 +487,9 @@ export default function MailReplyBox(props: {
   /** The box's place: the reply draft where one exists, a fresh seed otherwise; never while scheduled or detached. */
   const settle = (options: { autofocus?: boolean; saved?: string | null } = {}) => {
     if (disposed || detachedId() !== null || scheduled() || justSent() || switching()) return;
-    const existing = replyDraft()?.id ?? options.saved;
+    const listed = replyDraft()?.id ?? options.saved;
+    // The one that is offered waits until the person opens it: the place is for what they turned to instead.
+    const existing = listed === returned() ? null : listed;
     // After a reload the draft can stand in a window of this tab again: the box then offers to bring it back.
     if (existing && draftWindowOpen(existing)) return void holdForWindow(existing);
     if (existing && !gone.has(existing)) return void load({ kind: "draft", id: existing }, options);
@@ -541,7 +552,7 @@ export default function MailReplyBox(props: {
   const meetDraft = () => {
     const existing = replyDraft()?.id;
     if (mount()?.kind !== "seed" || !existing || gone.has(existing) || existing === draftId() || existing === returned()) return;
-    if (writesHere()) setReturned(existing);
+    if (writesHere() || mode() === "note") setReturned(existing);
     else settle();
   };
   // A colleague's new reply draft replaces an untouched seed; a scheduled send ends and the box fills again.
@@ -582,6 +593,8 @@ export default function MailReplyBox(props: {
     const place = active === first ? null : active?.closest(OTHER_PLACE);
     return mode() !== "note" && (!place || place.contains(frame ?? null));
   };
+  /** The same while an editor here gives way to the next one: its fields go with it. */
+  const staysInReply = () => mode() !== "note" && (wantsToWrite() || Boolean(frame?.contains(document.activeElement)));
   // The second tap of a double tap on Reply, Forward or Internal note lands on the ways to answer, which stand there now.
   // It chooses nothing, and the caret stays where the person writes. Only the tap that opened the box counts, and only
   // until something is typed: a press after that is meant.
@@ -709,8 +722,9 @@ export default function MailReplyBox(props: {
   /** A request that came before the draft it has to be compared with. A later choice of the person replaces it. */
   let afterLoad: Parameters<MailReplyBoxApi["open"]> | undefined;
 
-  const openDraft = (id: string, selection?: DraftTextSelection) => {
+  const openDraft = (id: string, options: { selection?: DraftTextSelection; autofocus?: boolean } = {}) => {
     afterLoad = undefined;
+    endChange();
     gone.delete(id);
     // Text typed while the last reply waited to send becomes a copy to restore, never mixed in by itself.
     const typed = takeTypedText();
@@ -720,7 +734,29 @@ export default function MailReplyBox(props: {
       setJustSent(false);
       if (mode() === "note") setMode(mailMode());
     });
-    void load({ kind: "draft", id }, { autofocus: true, selection });
+    void load({ kind: "draft", id }, { autofocus: true, ...options });
+  };
+  /** Reply or Note asked for beside a scheduled send. It counts if the draft of that send comes back right after it. */
+  let besideScheduled: { request: Parameters<MailReplyBoxApi["open"]>; at: number } | undefined;
+  /**
+   * Every draft that an answer of the server brings comes in here: after Undo and Cancel sending, in the toast and at the
+   * message, a recovery draft, a saved copy. It opens if the person has done nothing since they asked for it. Otherwise
+   * (`written`) the note or reply they turned to stays or comes, and a notice offers the draft.
+   */
+  const receiveDraft = (id: string, written: boolean): "opened" | "offered" => {
+    if (written && scheduled() && besideScheduled && performance.now() - besideScheduled.at < ANSWER_MS)
+      afterLoad = besideScheduled.request;
+    // Nothing can be written beside a scheduled send: who wrote elsewhere only keeps the caret there.
+    if (!written || (scheduled() && mode() !== "note" && !afterLoad)) {
+      openDraft(id, { autofocus: !written });
+      return "opened";
+    }
+    gone.delete(id);
+    if (id !== draftId()) setReturned(id);
+    props.frame?.reveal?.();
+    // Right after Send no editor stands here and none loads yet. Once one may, `settle` prepares it beside the offer.
+    if (!mount() && !loading) settle();
+    return "offered";
   };
 
   let menuGone = () => {};
@@ -743,15 +779,35 @@ export default function MailReplyBox(props: {
   let chosen = mailMode();
   /** Ends the wait for a seed nobody wants any more. The server keeps nothing of it. */
   let dropSeed = () => {};
-  const answered = <T,>(step: Promise<T>) => endedBy(AbortSignal.timeout(ANSWER_MS), step);
+  /** A change that runs: what it waits for ends after ten seconds altogether, and at once when another reply comes. */
+  type Change = {
+    answered: <T>(step: Promise<T>) => Promise<T>;
+    limit: AbortSignal;
+    /** The reply has left its place, or the change was ended. */
+    over: (from: Mount) => boolean;
+    /** The server has every letter of the open reply, and its lease is given back. */
+    saved: boolean;
+  };
+  let running: AbortController | undefined;
+  onCleanup(() => running?.abort());
+  /** A change belongs to the reply it was started in. Another one that takes the place gets neither its lock nor its error. */
+  const endChange = () => {
+    running?.abort();
+    running = undefined;
+    batch(() => {
+      setSwitching(false);
+      setSwitchError(null);
+    });
+  };
 
   /**
    * Takes one step towards the chosen way of answering. Resolves with the editor that stands then, or with null once
    * something else took its place; rejects when the reply stays as it was.
    */
-  const changeReply = async (current: Mount, focus: boolean): Promise<Mount | null> => {
+  const changeReply = async (current: Mount, focus: boolean, change: Change): Promise<Mount | null> => {
+    const { answered } = change;
+    const replaced = () => change.over(current);
     const next = chosen;
-    const replaced = () => disposed || mount() !== current;
     if (current.kind === "seed" && !draftId()) {
       // A first save on its way decides what the seed is: a draft it creates changes on the server, not as a second seed.
       const settled = () => answered(controls()?.settleMaterialization() ?? Promise.resolve());
@@ -762,13 +818,12 @@ export default function MailReplyBox(props: {
       const typed = () => (controls()?.changed() && controls()?.text().trim() ? controls()?.text() : undefined);
       const dropped = new AbortController();
       dropSeed = () => dropped.abort();
-      const seed = await endedBy(
-        AbortSignal.any([dropped.signal, AbortSignal.timeout(ANSWER_MS)]),
-        prepareSeed(next, message, Boolean(typed())),
-      ).catch((error: unknown) => {
-        if (dropped.signal.aborted) return null;
-        throw error;
-      });
+      const seed = await endedBy(AbortSignal.any([dropped.signal, change.limit]), prepareSeed(next, message, Boolean(typed()))).catch(
+        (error: unknown) => {
+          if (dropped.signal.aborted) return null;
+          throw error;
+        },
+      );
       // The save of the last letters may have begun meanwhile and created the draft after all.
       if (seed && !replaced()) await settled();
       if (replaced()) return null;
@@ -784,37 +839,78 @@ export default function MailReplyBox(props: {
     const id = draftId();
     if (!id) return null;
     // The change is the server's: save and give back the lease first, then show what the server made of it.
-    const ready = await answered(controls()?.handBack() ?? Promise.resolve(false));
-    if (replaced() || !ready) return null;
-    const param = { mailboxId: props.mailboxId, draftId: id };
-    let failure: unknown;
-    let known: MailDraft | undefined;
-    try {
-      const latest = await answered(apiClient.mailboxes[":mailboxId"].drafts[":draftId"].$get({ param }));
-      if (!latest.ok) throw new Error(await readApiError(latest, t().modeSwitchFailed));
-      let draft = await latest.json();
-      while (draft.intent !== chosen) {
-        const changed = await answered(
-          apiClient.mailboxes[":mailboxId"].drafts[":draftId"].intent.$post({
-            param,
-            json: { intent: chosen, expectedRevision: draft.revision },
-          }),
-        );
-        if (!changed.ok) throw new Error(await readApiError(changed, t().modeSwitchFailed));
-        draft = await changed.json();
-        if (replaced()) return null;
-      }
-      known = draft;
-    } catch (error) {
-      failure = error;
+    if (!change.saved) {
+      const ready = await answered(controls()?.handBack() ?? Promise.resolve(false));
+      if (replaced() || !ready) return null;
+      change.saved = true;
     }
-    if (replaced()) return null;
-    // After a failure only the server knows who gets the reply, so the draft is read again.
-    const loaded = await load({ kind: "draft", id, known }, { autofocus: focus, selection: controls()?.selection(), keep: true });
-    if (!loaded) return null;
-    if (failure !== undefined && mailMode() !== chosen) throw failure;
+    let draft = await answered(readDraft(id, t().modeSwitchFailed));
+    let refused: Error | undefined;
+    while (draft.intent !== chosen && !refused) {
+      const changed = await answered(
+        apiClient.mailboxes[":mailboxId"].drafts[":draftId"].intent.$post({
+          param: { mailboxId: props.mailboxId, draftId: id },
+          json: { intent: chosen, expectedRevision: draft.revision },
+        }),
+      );
+      if (replaced()) return null;
+      if (changed.ok) draft = await changed.json();
+      else {
+        refused = new Error(await readApiError(changed, t().modeSwitchFailed));
+        // Only the server knows who gets the reply now, so the draft is read again.
+        draft = await answered(readDraft(id, t().modeSwitchFailed));
+      }
+    }
+    if (replaced() || !(await showChanged(draft, focus))) return null;
+    change.saved = false;
+    if (refused && mailMode() !== chosen) throw refused;
     return mount();
   };
+  /** The open reply as the server has it now takes the place of its editor, with the caret where it stands. */
+  const showChanged = (draft: MailDraft, focus: boolean) =>
+    load(
+      { kind: "draft", id: draft.id, known: { draft, uploads: controls()?.unfinishedUploads() ?? [] } },
+      { autofocus: focus && staysInReply(), selection: controls()?.selection(), keep: true },
+    );
+
+  /** The open reply whose change got no answer, with the text the server has of it. */
+  const [unanswered, setUnanswered] = createSignal<{ reply: Mount; text: string } | null>(null);
+  /**
+   * The server has replaced the live document of that reply, so the change went through, but who gets the reply is not
+   * known yet. The text stays on the screen and takes no letters until the draft could be read.
+   */
+  const undecided = createMemo(() => {
+    const left = unanswered();
+    const open = controls();
+    return Boolean(left && open && left.reply === mount() && open.ended() && open.text() === left.text);
+  });
+  /** The open reply takes no letters: who gets it is being changed. */
+  const changing = () => switching() || undecided();
+  /**
+   * After a change without an answer: the reply follows what the server says it is, unless somebody has written on. Then
+   * their next save tells them, as after a change of anybody else.
+   */
+  const followServer = async () => {
+    const left = untrack(unanswered);
+    const id = untrack(draftId);
+    if (!left || !id) return;
+    const draft = await readDraft(id, t().modeSwitchFailed).catch(() => null);
+    if (!draft || disposed || switching() || mount() !== left.reply) return;
+    if (!undecided() && (draft.intent === mailMode() || controls()?.text() !== left.text || draft.body !== left.text)) return;
+    if ((await showChanged(draft, true)) && mailMode() === chosen) setSwitchError(null);
+  };
+  createEffect(on(undecided, (now) => now && !untrack(switching) && void followServer(), { defer: true }));
+  // Until the reply is decided, a letter pressed beside it is none of the page's shortcuts: one of them is Reply.
+  createEffect(() => {
+    if (!changing()) return;
+    const typed = (event: KeyboardEvent) => {
+      if (event.key.length !== 1 || event.key === " " || event.ctrlKey || event.metaKey || event.altKey || !wantsToWrite()) return;
+      event.stopImmediatePropagation();
+      controls()?.resume();
+    };
+    window.addEventListener("keydown", typed, true);
+    onCleanup(() => window.removeEventListener("keydown", typed, true));
+  });
 
   /**
    * Changes the open reply between Reply, Reply all, and Forward; the text and the caret stay. Who gets it is open until
@@ -824,38 +920,60 @@ export default function MailReplyBox(props: {
     chosen = next;
     if (switching()) return dropSeed();
     const begun = mount();
-    if (!begun || next === mailMode()) {
+    if (!begun || (next === mailMode() && !undecided())) {
       if (focus) setPending({ kind: "focus" });
       return;
     }
-    setSwitching(true);
-    setSwitchError(null);
+    const own = new AbortController();
+    running = own;
+    const limit = AbortSignal.any([own.signal, AbortSignal.timeout(ANSWER_MS)]);
+    const change: Change = {
+      answered: (step) => endedBy(limit, step),
+      limit,
+      over: (from) => disposed || running !== own || mount() !== from,
+      saved: undecided(),
+    };
+    batch(() => {
+      setSwitching(true);
+      setUnanswered(null);
+      setSwitchError(null);
+    });
     // The keys pressed meanwhile belong to the reply, not to a button or a shortcut of the page.
     if (focus) resumeWriting();
+    let failure: unknown;
     try {
       let current: Mount | null = begun;
-      while (current && current === mount() && chosen !== mailMode()) current = await changeReply(current, focus);
+      while (current && !change.over(current) && (chosen !== mailMode() || change.saved))
+        current = await changeReply(current, focus, change);
     } catch (error) {
-      if (!disposed)
+      failure = error;
+    }
+    // Another reply took the place meanwhile, or the box closed: nothing of this change is left to say.
+    if (disposed || running !== own) return;
+    running = undefined;
+    const open = mount();
+    batch(() => {
+      if (failure !== undefined) {
         setSwitchError(
-          noAnswer(error)
+          noAnswer(failure)
             ? t().modeSwitchUnanswered
-            : error instanceof Error && !(error instanceof NoVerifiedSender)
-              ? error.message
+            : failure instanceof Error && !(failure instanceof NoVerifiedSender)
+              ? failure.message
               : t().modeSwitchFailed,
         );
-    } finally {
-      setSwitching(false);
-      if (!disposed && !loading) {
-        if (mount()) {
-          showMailMode(mailMode());
-          if (focus && mount() === begun && wantsToWrite()) resumeWriting();
-          meetDraft();
-        } else if (!loadError() && !noSender())
-          // A discard that won while the change waited left the box empty; it fills again like after any discard.
-          settle();
+        if (open && draftId() && change.saved) setUnanswered({ reply: open, text: controls()?.text() ?? "" });
       }
-    }
+      setSwitching(false);
+    });
+    if (loading) return;
+    if (open) {
+      showMailMode(mailMode());
+      if (focus && open === begun && wantsToWrite()) resumeWriting();
+      meetDraft();
+      if (failure !== undefined) void followServer();
+    } else if (!loadError() && !noSender())
+      // A discard that won while the change waited left the box empty; it fills again like after any discard.
+      settle();
   };
 
   let writeSummary: ((body: string) => Promise<void>) | undefined;
@@ -986,6 +1104,7 @@ export default function MailReplyBox(props: {
       setWindowIntent(undefined);
       const current = mount();
       const message = options.message;
+      if (!current && scheduled()) besideScheduled = { request: [requested, options], at: performance.now() };
       // The list of drafts does not say which message a draft answers, nor does a reply that was just sent say what comes
       // after it: compare once the next editor is here.
       if (!current && (waitsForClosing || justSent() || replyDraft() || draftId())) {
@@ -1033,7 +1152,7 @@ export default function MailReplyBox(props: {
       setPending(quote ? { kind: "quote", text: quote } : { kind: "focus" });
       if (!current && !loading) settle({ autofocus: true });
     },
-    openDraft,
+    openDraft: (id, written = false) => (written ? void receiveDraft(id, true) : openDraft(id)),
   };
   /** During the quick start the next try prepares the same reply again, unless a draft has come meanwhile. */
   const tryAgain = () => {
@@ -1052,9 +1171,10 @@ export default function MailReplyBox(props: {
       turnToWriting();
       api.open(...request);
     },
-    openDraft: (id) => {
-      turnToWriting();
-      openDraft(id);
+    openDraft: (id, written) => {
+      if (disposed) return;
+      if (!written) turnToWriting();
+      api.openDraft(id, written);
     },
   });
 
@@ -1072,7 +1192,7 @@ export default function MailReplyBox(props: {
       withdrawReturn?.();
       withdrawReturn = undefined;
       props.frame?.reveal?.();
-      openDraft(id, selection);
+      openDraft(id, { selection });
     } finally {
       bringingBack = false;
     }
@@ -1131,25 +1251,17 @@ export default function MailReplyBox(props: {
     setConsolidated(0);
   };
 
-  /** Takes a send back. Its reply opens here, unless the person has turned to writing meanwhile: then it is offered. */
+  /** Takes a send back; the draft of it comes in by the one rule for every returned draft. */
   const bringDeliveryBack = async (submissionId: string, failed: string): Promise<"opened" | "offered" | null> => {
     const wt = mailComposeWindowMessages.resolve([locale()]).t;
     try {
-      const { draftId: id, writing } = await takeDeliveryBack({
+      const { draftId: id, written } = await takeDeliveryBack({
         mailboxId: props.mailboxId,
         submissionId,
         failed,
         unanswered: wt.reopenUnanswered,
       });
-      if (disposed) return null;
-      if (writing && !scheduled() && (mount() || loading)) {
-        gone.delete(id);
-        setReturned(id);
-        props.frame?.reveal?.();
-        return "offered";
-      }
-      openDraft(id);
-      return "opened";
+      return disposed ? null : receiveDraft(id, written);
     } finally {
       if (!disposed) void props.onReconcile().catch(() => undefined);
     }
@@ -1241,8 +1353,25 @@ export default function MailReplyBox(props: {
 
   // A forward of a message whose links a policy turns off goes without its attachments: one line in the box says so.
   const attachmentsLeftOut = () => forwardLeavesAttachmentsOut(mailMode(), mountedSource() ?? sourceMessage());
+  /** Where the editor cannot offer the returned draft itself: it holds a draft of its own, or none stands here. */
+  const ReturnedDraft = () => (
+    <Show when={occupiedBy()}>
+      {(id) => (
+        <div class="mail-reply-box-line" role="status" data-mail-reply-returned>
+          <i class="ti ti-arrow-back-up" aria-hidden="true" />
+          <span class="min-w-0 flex-1">{t().returnedDraft}</span>
+          <Button variant="ghost" size="xs" type="button" onClick={() => openDraft(id())}>
+            {t().openReturnedDraft}
+          </Button>
+        </div>
+      )}
+    </Show>
+  );
   const Banner = () => (
     <>
+      <Show when={draftId()}>
+        <ReturnedDraft />
+      </Show>
       <Show when={attachmentsLeftOut()}>
         <div class="mail-reply-box-line" role="status" data-mail-reply-attachments-left-out>
           <i class="ti ti-paperclip" aria-hidden="true" />
@@ -1265,8 +1394,13 @@ export default function MailReplyBox(props: {
             <span class="min-w-0 flex-1">
               {t().modeSwitchFailed} {reason() === t().modeSwitchFailed ? "" : reason()}
             </span>
-            <Button variant="ghost" size="xs" type="button" onClick={() => setSwitchError(null)}>
-              {t().understood}
+            <Button
+              variant="ghost"
+              size="xs"
+              type="button"
+              onClick={() => (undecided() ? void switchMailMode(chosen) : setSwitchError(null))}
+            >
+              {undecided() ? t().retry : t().understood}
             </Button>
           </div>
         )}
@@ -1338,6 +1472,9 @@ export default function MailReplyBox(props: {
         return;
       }
       if (id && (outcome === "sent" || outcome === "discarded")) gone.add(id);
+      // The place is free: a draft that was only offered so far may take it.
+      setReturned(null);
+      setSwitchError(null);
       if (outcome === "discarded") storeText("pending", "");
       batch(() => {
         setMount(null);
@@ -1352,10 +1489,10 @@ export default function MailReplyBox(props: {
         .finally(() => {
           if (disposed) return;
           setJustSent(false);
-          settle({ autofocus: outcome !== "closed" });
+          settle({ autofocus: outcome !== "closed" && wantsToWrite() });
         });
     },
-    openDraft,
+    openDraft: api.openDraft,
     delivered: (delivery) =>
       showDeliveryToast(delivery, {
         locale: locale(),
@@ -1372,7 +1509,7 @@ export default function MailReplyBox(props: {
       suspended: () => mode() === "note",
       holdCreate: hold,
       occupiedBy,
-      changing: switching,
+      changing,
       text: current.kind === "seed" ? current.text : undefined,
       autofocus: current.autofocus,
       materialized: (draft) => {
@@ -1451,6 +1588,7 @@ export default function MailReplyBox(props: {
             {t().bringBack}
           </Button>
         </section>
+        <ReturnedDraft />
       </Show>
       <Show when={!scheduled() && detachedId() === null}>
         <Show when={props.frame?.modes && !noSender() && !loadError()}>
@@ -1481,6 +1619,9 @@ export default function MailReplyBox(props: {
           keyed
           fallback={
             <Show when={mode() !== "note" && (!firstField() || loadError() || noSender())}>
+              <Show when={loadError() || noSender()}>
+                <ReturnedDraft />
+              </Show>
               <Show
                 when={!props.frame?.pending || loadError() || noSender()}
                 fallback={

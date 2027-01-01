@@ -20,7 +20,7 @@ export default function MailMessageDeliveryControl(props: {
   dateConfig: DateContext;
   onReconcile: () => Promise<void>;
   /** Opens the returned draft in its conversation, at the message's place; without it the compose page opens. */
-  onOpenDraft?: (draftId: string) => void;
+  onOpenDraft?: (draftId: string, written?: boolean) => void;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);

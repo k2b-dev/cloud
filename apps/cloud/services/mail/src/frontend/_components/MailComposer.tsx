@@ -100,6 +100,7 @@ import { defaultSignatureTemplateId, type MailComposerSignatures, signatureOptio
 import { createMailComposerTransition } from "./mail-composer-transition";
 import { useMailContactDirectory } from "./mail-contact-directory-context";
 import { type MailDelivery, showDeliveryToast } from "./mail-delivery-toast";
+import { turnedSince } from "./mail-delivery-undo";
 import { copySharedDraft } from "./mail-draft-document-actions";
 import { confirmSharedDraftRecipients } from "./mail-draft-document-confirmation";
 import { createDraftWriters } from "./mail-draft-document-presence";
@@ -163,6 +164,10 @@ export type MailInlineDraftControls = {
    * rejects with the reason when the draft cannot be saved.
    */
   handBack: () => Promise<boolean>;
+  /** The live document behind the text has ended, such as after the server replaced it: no letter reaches it any more. */
+  ended: Accessor<boolean>;
+  /** The uploads that an earlier visit left unfinished and that still stand here. */
+  unfinishedUploads: () => UnfinishedDraftUpload[];
   /** Forgets this device's copy of a draft that was never created on the server. */
   forgetLocal: () => void;
   /**
@@ -219,8 +224,11 @@ export type MailReplyBoxHost = {
 export type MailComposerHost = {
   /** The draft left this place: saved and released, discarded, sent, or moved to its own window. */
   leave: (outcome: "closed" | "discarded" | "sent" | "moved") => void;
-  /** Another draft takes this place, such as a saved copy of unsaved input or the rest of a shared draft. */
-  openDraft: (draftId: string) => void;
+  /**
+   * Another draft takes this place, such as a saved copy of unsaved input or the rest of a shared draft. `written`: the
+   * person has turned to writing since they asked for it, so the host offers it instead.
+   */
+  openDraft: (draftId: string, written?: boolean) => void;
   /** True when this click created the draft: collapsing it unchanged discards it again. */
   fresh: boolean;
   fullscreen: Accessor<boolean>;
@@ -500,9 +508,9 @@ export default function MailComposer(props: {
     draftSession.allowNavigation();
     props.host.leave(outcome);
   };
-  const openOtherDraft = (draftId: string) =>
+  const openOtherDraft = (draftId: string, written = false) =>
     props.host
-      ? props.host.openDraft(draftId)
+      ? props.host.openDraft(draftId, written)
       : leaveTo(mailDraftHref(props.mailboxId, draftId, props.returnHref, { popout: props.popout }));
   const savedInputDraftId = () => {
     const current = draft();
@@ -594,7 +602,8 @@ export default function MailComposer(props: {
       leaveTo(launch.href);
     },
   });
-  const saveLifecycleCopy = mutations.create<MailDraft, void>({
+  const saveLifecycleCopy = mutations.create<MailDraft, void, { written: () => boolean }>({
+    onBefore: () => ({ written: turnedSince() }),
     mutation: async () => {
       if (isShared()) {
         const recovered = await shared()?.recover();
@@ -614,10 +623,10 @@ export default function MailComposer(props: {
       if (!response.ok) throw new Error(await readApiError(response, t().saveAsNewFailed));
       return await response.json();
     },
-    onSuccess: (created) => {
+    onSuccess: (created, context) => {
       const current = draft();
       if (current) draftSession.forgetJournal(current.id, { closed: Boolean(lifecycleTransition()) });
-      openOtherDraft(created.id);
+      openOtherDraft(created.id, context?.written());
     },
     onError: (error) => prompts.error(error.message),
   });
@@ -698,12 +707,17 @@ export default function MailComposer(props: {
     if (error) setPreviewError(error.message);
   });
   createEffect(on(previewQuery.data, () => setPreviewError(undefined), { defer: true }));
+  /**
+   * The reply box changes who gets this reply, and the server has replaced its live document for that. The text here is
+   * saved and the editor of the changed reply takes over from it, so this end is no news: no notice, and the caret stays.
+   */
+  const replacing = () => Boolean(props.host?.box?.changing() && sharedState()?.terminal);
   const canEditDraft = createMemo(
     () =>
       verifiedIdentities().length > 0 &&
       status() !== "preparing" &&
-      status() !== "readonly" &&
-      (isShared() ? Boolean(shared() && !sharedState()?.terminal) : !leaseConflict()),
+      (status() !== "readonly" || replacing()) &&
+      (isShared() ? Boolean(shared() && (!sharedState()?.terminal || replacing())) : !leaseConflict()),
   );
   /** A step owns the draft for a moment: the composer's own, or the reply box that changes who gets the reply. */
   const stepRuns = () => composerTransition.active() !== null || Boolean(props.host?.box?.changing());
@@ -1936,6 +1950,10 @@ export default function MailComposer(props: {
       ),
     ),
   );
+  const unfinishedUploads = () => {
+    const open = new Set(uploads().map((upload) => upload.uploadId));
+    return (props.unfinishedUploads ?? []).filter((upload) => open.has(upload.id));
+  };
   let openReplyWindow: (() => void) | undefined;
   props.host?.register({
     detach: () => openReplyWindow?.(),
@@ -1977,6 +1995,8 @@ export default function MailComposer(props: {
       await releaseLease(saved).catch(() => releaseLeaseOnExit());
       return true;
     },
+    ended: () => Boolean(sharedState()?.terminal),
+    unfinishedUploads,
     forgetLocal: () => {
       if (!props.initialSeed || untrack(draft)) return;
       draftSession.abandonSeed();
@@ -2324,7 +2344,7 @@ export default function MailComposer(props: {
             opening={senderSettingsOpening()}
           />
         </Show>
-        <Show when={(status() === "error" || status() === "readonly") && !ownSendCloses()}>
+        <Show when={(status() === "error" || status() === "readonly") && !ownSendCloses() && !replacing()}>
           <div
             class="mail-inline-draft-notice"
             data-tone={status() === "error" || connectionUnavailable() ? "danger" : "neutral"}
@@ -2427,7 +2447,11 @@ export default function MailComposer(props: {
             />
           )}
         </Show>
-        <Show when={sharedState()?.recoveryDraft || sharedState()?.restCopied || (sharedState()?.restUnchanged && !ownSendCloses())}>
+        <Show
+          when={
+            sharedState()?.recoveryDraft || sharedState()?.restCopied || (sharedState()?.restUnchanged && !ownSendCloses() && !replacing())
+          }
+        >
           <div class="mail-inline-draft-notice" data-tone="neutral" role="status">
             <span class="min-w-0 flex-1">{restNoticeText()}</span>
             <Show when={sharedState()?.restCopied !== "closed"}>
@@ -2609,14 +2633,13 @@ export default function MailComposer(props: {
           draftSession.allowNavigation();
           setLargeFailed(false);
           const main = editorController?.view.state.selection.main;
-          const open = new Set(uploads().map((upload) => upload.uploadId));
           box.detach(
             saved.id,
             large
               ? {
                   // The text as it stands here: the server confirms a shared draft's keys before `saved` shows them.
                   draft: { ...saved, ...content() },
-                  uploads: (props.unfinishedUploads ?? []).filter((upload) => open.has(upload.id)),
+                  uploads: unfinishedUploads(),
                   selection: main && { anchor: main.anchor, head: main.head },
                 }
               : undefined,
@@ -3111,7 +3134,7 @@ export default function MailComposer(props: {
               status: (
                 <span
                   class="mail-inline-draft-status mail-reply-box-status"
-                  data-mail-save-status={readingInvitation() ? "reading" : saveStatus()}
+                  data-mail-save-status={box.changing() ? "changing" : readingInvitation() ? "reading" : saveStatus()}
                   role="status"
                   aria-live="polite"
                   title={boxStatus()?.text}
@@ -3487,7 +3510,7 @@ export default function MailComposer(props: {
             </span>
             <span
               class="mail-inline-draft-status mail-reply-box-status"
-              data-mail-save-status={readingInvitation() ? "reading" : saveStatus()}
+              data-mail-save-status={readingInvitation() || box.changing() ? "reading" : saveStatus()}
               role="status"
               aria-live="polite"
               title={boxStatus()?.text}

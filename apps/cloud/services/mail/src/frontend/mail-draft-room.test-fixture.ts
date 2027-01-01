@@ -11,8 +11,10 @@ import { answerReplyApi } from "./mail-v2-suite.test-fixture";
 const DRAFT = "DrfNew";
 /** The open conversation of the demo; a reply's draft belongs to it. */
 const CONVERSATION = "Demo01";
-const GENERATION = "1";
 const holder = (id: string, displayName: string) => ({ kind: "user", id, displayName, avatarHash: null });
+
+/** For `hold`: the server has changed who gets the reply already, and only its answer waits. */
+export const INTENT_ANSWER = "answer to POST /intent";
 
 /** An answer that waits: `reached` resolves once the page asked for it, `release` lets it go. */
 type Gate = { reached: Promise<void>; release: () => void };
@@ -64,10 +66,20 @@ export const answerDraftRoom = async (
   let saved: DraftEditableContent | undefined = options.stored;
   let revision = 1;
   let sequence = 1;
+  /** The live document's generation. A change between Reply, Reply all and Forward replaces the document with a new one. */
+  let generation = 1;
+  const replaced = Promise.withResolvers<void>();
+  let intent = "reply";
+  let source: string | null = null;
   let assigned = false;
   let seedId: string | undefined;
   const published: { before: number; after: number }[] = [];
   const cursor = () => `s6t.fixture.${sequence}`;
+  const closeSockets = (sockets: Set<WebSocketRoute>) => {
+    const open = [...sockets];
+    sockets.clear();
+    return Promise.all(open.map((socket) => socket.close({ code: 1012, reason: "Restarting" })));
+  };
   const openRoom = (content: DraftEditableContent) => {
     document = createDraftDocument(content);
     durable = Y.encodeStateAsUpdate(document);
@@ -88,8 +100,8 @@ export const answerDraftRoom = async (
     id: DRAFT,
     mailboxId: "Box001",
     conversationId,
-    intent: conversationId ? "reply" : "new",
-    sourceMessageId: null,
+    intent: conversationId ? intent : "new",
+    sourceMessageId: source,
     derivedFromMessageId: null,
     derivationKind: null,
     ...content,
@@ -100,7 +112,7 @@ export const answerDraftRoom = async (
     recoveryCopyCount: 0,
     revision,
     editMode: options.mode,
-    generation: GENERATION,
+    generation: String(generation),
     state: "draft",
     deliveryClass: "normal",
     suggestion: false,
@@ -115,7 +127,7 @@ export const answerDraftRoom = async (
       ? [
           {
             id: DRAFT,
-            intent: "reply",
+            intent,
             subject: saved.subject,
             updatedAt: MAIL_V2_NOW,
             bodyPreview: saved.body,
@@ -130,7 +142,7 @@ export const answerDraftRoom = async (
     },
   });
   const push = (socket: WebSocketRoute, type: string, payload: object) =>
-    socket.send(JSON.stringify({ type, payload: { docId: DRAFT, generation: GENERATION, ...payload } }));
+    socket.send(JSON.stringify({ type, payload: { docId: DRAFT, generation: String(generation), ...payload } }));
 
   /** Answers one page. Every page the test sets up works on the same draft, as people in one mailbox do. */
   const join = async (page: Page) => {
@@ -183,20 +195,36 @@ export const answerDraftRoom = async (
             : route.fulfill({ status: 409, json: { code: "DRAFT_REPLY_BOX_OCCUPIED", message: "", draftId: DRAFT } });
         seedId = body.idempotencyKey;
         saved = body.draft;
+        intent = body.origin.input.intent;
+        source = body.origin.input.sourceMessageId;
         if (options.mode === "shared") openRoom(body.draft);
         return route.fallback({
-          postData: JSON.stringify({ ...body, draft: { ...body.draft, editMode: options.mode, generation: GENERATION } }),
+          postData: JSON.stringify({ ...body, draft: { ...body.draft, editMode: options.mode, generation: String(generation) } }),
         });
       }
       if (call === "PUT /") saved = request.postDataJSON().draft;
       if (call === "POST /intent" && saved && options.recipients) {
-        const { intent } = request.postDataJSON();
+        intent = request.postDataJSON().intent;
         const changed = options.recipients(intent);
-        saved = { ...saved, ...changed };
-        return route.fallback({ postData: JSON.stringify({ intent, ...changed }) });
+        saved = { ...(document ? readDraftDocument(document) : saved), ...changed };
+        if (document) {
+          generation += 1;
+          openRoom(saved);
+          for (const { sockets } of lines.values()) void closeSockets(sockets);
+        }
+        const answer = gates.get(INTENT_ANSWER);
+        if (answer) {
+          answer.arrive();
+          await answer.released;
+        }
+        return route.fallback({ postData: JSON.stringify({ intent, ...saved, generation: String(generation) }) });
       }
+      // What an ended document had is in the new one: a change waits until every letter is stored.
+      if (document && call === "POST /document/rest")
+        return route.fulfill({ json: { status: "unchanged", durableSourceState: request.postDataJSON().state } });
       // A shared draft's row follows its live document, so an opened draft names the last durable copy.
-      if (document && saved && !options.stored && call === "GET /") return route.fulfill({ json: draftOf(saved, CONVERSATION) });
+      if ((document || gates.has(INTENT_ANSWER)) && saved && !options.stored && call === "GET /")
+        return route.fulfill({ json: draftOf(saved, CONVERSATION) });
       if (options.heldBy && path === "/lease" && request.method() === "GET")
         return route.fulfill({
           json: { holder: holder("Usr002", options.heldBy), acquiredAt: MAIL_V2_NOW, expiresAt: "2026-11-27T10:10:00.000Z" },
@@ -206,7 +234,7 @@ export const answerDraftRoom = async (
       if (document && durable && call === "GET /document")
         return route.fulfill({
           json: {
-            generation: GENERATION,
+            generation: String(generation),
             revision,
             lifecycle: "draft",
             historyComplete: true,
@@ -220,7 +248,7 @@ export const answerDraftRoom = async (
         revision += 1;
         const stored = snapshot(durable);
         saved = stored.content;
-        return route.fulfill({ json: { generation: GENERATION, revision, status: "saved", durable: stored } });
+        return route.fulfill({ json: { generation: String(generation), revision, status: "saved", durable: stored } });
       }
       return route.fallback();
     });
@@ -236,18 +264,19 @@ export const answerDraftRoom = async (
           if (type === "replayRequest") {
             push(socket, "syncPush", {
               snapshot: true,
-              updates: [{ payload: encoding.toBase64(durable), generation: GENERATION, cursor: cursor() }],
+              updates: [{ payload: encoding.toBase64(durable), generation: String(generation), cursor: cursor() }],
             });
             push(socket, "syncPush", {
-              updates: [{ payload: encoding.toBase64(Y.encodeStateAsUpdate(document)), generation: GENERATION, cursor: cursor() }],
+              updates: [{ payload: encoding.toBase64(Y.encodeStateAsUpdate(document)), generation: String(generation), cursor: cursor() }],
             });
             push(socket, "replayReady", { cursor: cursor(), peerId: "fixture" });
+            if (generation > 1) replaced.resolve();
           } else if (type === "syncPublish") {
             const before = document.getText(DRAFT_BODY).length;
             Y.applyUpdate(document, encoding.fromBase64(payload.payload));
             published.push({ before, after: document.getText(DRAFT_BODY).length });
             sequence += 1;
-            const update = { updates: [{ payload: payload.payload, generation: GENERATION, cursor: cursor() }] };
+            const update = { updates: [{ payload: payload.payload, generation: String(generation), cursor: cursor() }] };
             for (const { sockets, state, waiting } of lines.values())
               for (const open of sockets) {
                 const deliver = () => push(open, "syncPush", update);
@@ -279,14 +308,15 @@ export const answerDraftRoom = async (
     drop: async (page: Page) => {
       const line = lineOf(page);
       Object.assign(line, { state: "lost", waiting: [] });
-      await Promise.all([...line.sockets].map((socket) => socket.close({ code: 1012, reason: "Restarting" })));
-      line.sockets.clear();
+      await closeSockets(line.sockets);
     },
     resume: (page: Page) => {
       const line = lineOf(page);
       line.state = "open";
       for (const frame of line.waiting.splice(0)) frame();
     },
+    /** An editor has connected again after a change replaced the live document, so it hears of the new one. */
+    replaced: replaced.promise,
     /** How long the text was before and after each change the live document took, oldest first. */
     published: (): readonly { before: number; after: number }[] => published,
     /**

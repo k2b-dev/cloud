@@ -443,14 +443,20 @@ retirement. A definite snapshot rejection during dispatch releases its freeze
 immediately, so a content mismatch returns an editable draft without waiting for
 the lease to expire.
 
-If nobody writes when the answer to **Undo** arrives, the returned reply opens
-with the caret in it. If the person has started another reply or an internal
-note meanwhile, that one stays open with its caret. A notice in it says that the
-conversation already has a reply draft and offers to open it. The text of the
-other reply stays on the device. Once the returned reply is open, a line in the
-reply box offers that text again. A reply sent from its own window comes back as
-a bar at the bottom of the page. If Mail does not answer within ten seconds, a
-message says so, and nothing in the reply box changes.
+A send is taken back in the notification or at the message itself: with
+**Undo**, with the button that cancels a planned or delayed send, or with a
+recovery draft after a failed one. One rule decides what happens when the answer
+arrives. If the person has done nothing where text goes since they pressed the
+button, the returned draft opens with the caret in it. Every key, paste, drop and
+press in such a place counts, and so does choosing how to answer.
+Otherwise their reply or internal note stays open with its caret, also when they
+chose it before the conversation has refreshed after the send. A notice says that
+another draft is there and offers to open it. The text of the other reply stays on
+the device. Once the returned reply is open, a line in the reply box offers that
+text again. A reply sent from its own window comes back as a bar at the bottom of
+the page. Where no reply box is open, the notification holds the link to the
+draft. If Mail does not answer within ten seconds, a message says so, and nothing
+in the reply box changes.
 
 A send command's stored result also records `undoUntil`, the Undo deadline
 Mail set, as an ISO time. The field is additive: results stored before this
@@ -464,10 +470,19 @@ replacement document; frozen and closed rooms reject replacement.
 
 The reply box takes no input during this change, because the server decides the
 new recipients. It shows "Changing the reply …" and keeps the focus and the
-caret at their place in the text. The last choice counts: if someone chooses
-Reply while a change to Reply all still runs, the reply ends as Reply. After an
-error, or ten seconds without an answer to one step, the box says so, shows the
-recipients that the draft has, and takes input again.
+caret at their place in the text. The editor does not report that its document was
+replaced, because the changed reply takes over from it. The last choice counts: if
+someone chooses Reply while a change to Reply all still runs, the reply ends as
+Reply. If another reply takes the place, such as one that **Undo** brings back,
+the change ends, and the new reply takes input at once.
+
+After an error the box says so and shows the recipients that the draft has. After
+ten seconds without an answer it says that Mail did not answer. The text stays,
+and the box takes input again. It then reads the draft in the background and
+follows a change that went through after all, unless someone has written on. In
+that case the next save reports the changed draft. Only if the server has already
+replaced a shared document, the text waits without input until the draft can be
+read. **Try again** in the message does that by hand.
 
 ## Capacity and deployment
 

@@ -347,6 +347,8 @@ export const mailConversationUiMessages = i18n.define({
       scheduledCancelledDraft: "Scheduled send cancelled. The message was restored as a draft.",
       sendCancelled: "Send cancelled",
       sendUndone: "Send undone.",
+      recoveryDraftReady: "Draft ready",
+      recoveryDraftWaits: "Open it to check the recipients and send it.",
       recoveryDraftFailed: "Could not prepare a recovery draft",
       duplicatePartialWarning: "Some recipients already received this message and may receive a duplicate if you send the new draft.",
       duplicateUnknownWarning: "The previous delivery may have succeeded. Sending a new draft could create a duplicate message.",
@@ -769,6 +771,8 @@ export const mailConversationUiMessages = i18n.define({
       scheduledCancelledDraft: "Geplantes Senden abgebrochen. Die Nachricht wurde als Entwurf wiederhergestellt.",
       sendCancelled: "Senden abgebrochen",
       sendUndone: "Senden rückgängig gemacht.",
+      recoveryDraftReady: "Entwurf liegt bereit",
+      recoveryDraftWaits: "Öffne ihn, um die Empfänger zu prüfen und ihn zu senden.",
       recoveryDraftFailed: "Der Wiederherstellungsentwurf konnte nicht vorbereitet werden",
       duplicatePartialWarning:
         "Einige Empfänger haben diese Nachricht bereits erhalten und könnten beim erneuten Senden eine doppelte Nachricht erhalten.",
