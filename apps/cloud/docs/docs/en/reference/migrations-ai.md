@@ -405,14 +405,16 @@ The same text can now stand at two agents of a person. So the unique index `uniq
 agent, person and text replaces `idx_ai_memories_user_content_active`.
 
 Only Core uses the new table `ai.memory_learning_bookings`. It holds what each learning run cost a person, with the
-time and without any content. The monthly budget counts these bookings, so a deleted chat or agent gives
-nothing back. Core takes over the bookings of the current month.
+time and without any content. The monthly budget counts these bookings and the recorded use of the decision
+model, because a turn that it turns down has no learning run. A deleted chat or agent gives nothing back.
+For the learning runs of the current month, Core adds the bookings when it starts.
 
 If you start an older Core by mistake, it cannot store a new memory or a learning run and shows an
 error for that. It does not start at all if the same text stands at two agents of a person. An older
 Core that runs can still mark finished turns and observations as reviewed, because it looks at the
-person alone, and then nothing is learned from these any more. It changes no stored memory by itself,
-and the next start of the new Core goes on as before.
+person alone. The new Core then skips these turns when it looks at single turns, and these observations
+when it looks for recurring patterns. The older Core changes no stored memory by itself, and the next
+start of the new Core goes on as before.
 
 ## Code downloads come from the checker, not the route's name
 

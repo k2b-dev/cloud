@@ -552,8 +552,9 @@ answers, each memory and each page of runs has `agent` with the `id` and the `na
 either, and reading does not change that. They get their default agent when Cloud stores something for the
 first time: an entry, a learning run, or the first message that they send to the Assistant.
 
-Whether Cloud may use and learn memories is one choice of the person for all their agents. The preview
-of the system prompt in the settings names no agent, so it shows no entries.
+Whether Cloud uses memories and whether it learns from chats are two settings of the person that do not
+depend on each other. Each counts for all agents of the person. The preview of the system prompt in the
+settings names no agent, so it shows no entries.
 
 ### How entries reach the model
 

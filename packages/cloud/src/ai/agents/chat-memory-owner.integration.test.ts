@@ -4,12 +4,13 @@
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
+import type { RequestActor } from "../../server";
 import { aiMemories } from "../memories";
 import { type CloudAiMemoryInput, createCloudAiMemoryTool } from "../memory-tool";
 import { listAiPendingWorkflowPatterns, listAiTurnWorkflowEvidence, recordAiMemoryWorkflowEvidence } from "../memory-workflow-evidence";
 import { createAiShortId } from "../short-id";
 import { prepareAgents } from "./agents.test-fixture";
-import { addChat } from "./chat-access.test-fixture";
+import { addChat, inBrowser } from "./chat-access.test-fixture";
 import { type AiMemoryOwner, chatMemoryOwner, giveAgentForMemory } from "./chat-memory-owner";
 import { makeDefaultAgent } from "./personal-agents";
 
@@ -207,20 +208,22 @@ databaseSuite()("for whom a chat stands in everything that is learned", () => {
   });
 
   test("the tool remembers for the chat, whoever acts in it, and knows nothing in the chat of a team", async () => {
-    const { anna, ben, first, second, support, team } = await prepare();
+    const { anna, ben, first, second, bens, support, team } = await prepare();
     const newcomer = await agents.addPerson();
     const text = "I prefer tea.";
-    const use = async (conversationId: string, input: CloudAiMemoryInput) => {
+    const use = async (conversationId: string, input: CloudAiMemoryInput, actor?: RequestActor) => {
       const tool = createCloudAiMemoryTool(text);
       if (tool.location !== "server") throw new Error("The memory tool runs on the server");
-      return tool.run(input, { conversationId } as never);
+      return tool.run(input, { conversationId, actor } as never);
     };
     const add: CloudAiMemoryInput = { action: "add", kind: "preference", content: text };
     const own = await addChat({ agentId: second.id, accountId: first.accountId });
-    const added = await use(own, add);
+    // Ben acts in the chat of Anna's agent. What it remembers is about Anna.
+    const added = await use(own, add, (await inBrowser(ben)).actor);
     expect(added).toMatchObject({ ok: true, memories: [{ content: text }] });
     expect(await textsOf({ agentId: second.id, userId: anna })).toEqual([text]);
     expect(await textsOf({ agentId: first.id, userId: anna })).toEqual([]);
+    for (const agentId of [bens.id, second.id]) expect(await textsOf({ agentId, userId: ben })).toEqual([]);
     expect(await use(own, { action: "list" })).toMatchObject({ memories: [{ content: text }] });
     for (const elsewhere of [
       await addChat({ userId: anna }),

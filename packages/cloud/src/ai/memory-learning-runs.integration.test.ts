@@ -65,7 +65,9 @@ databaseSuite()("AI memory learning runs, paged (integration)", () => {
       /** The process that worked on it ended so long ago. */
       stuckFor: (runId: string, minutes: number) =>
         sql`UPDATE ai.memory_learning_runs SET created_at = now() - ${minutes}::int * interval '1 minute' WHERE id = ${runId}::uuid`,
-      runs: () => sql`SELECT * FROM ai.memory_learning_runs WHERE turn_id = ${turn!.id}::uuid`.values(),
+      /** Every run of the person and of this turn, so that a second one shows wherever it stands. */
+      runs: () =>
+        sql`SELECT * FROM ai.memory_learning_runs WHERE user_id = ${userId}::uuid OR turn_id = ${turn!.id}::uuid ORDER BY id`.values(),
       bookings: () => sql`SELECT run_id, tokens FROM ai.memory_learning_bookings WHERE user_id = ${userId}::uuid`.values(),
     };
   };
