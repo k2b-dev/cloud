@@ -12,10 +12,10 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { workspaceGraph } from "./affected-workspaces";
 import { median, stoppedNotice, type TestWeights } from "./run-tests";
 import { readJobLog } from "./test-weights";
 import { workspaceRoot } from "./workspace";
+import { workspaceGraph } from "./workspace-graph";
 
 /** Shorter tests measure the timer and the garbage collector more than the machine. */
 const measuredMs = 200;
@@ -394,6 +394,8 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
   // Which green runs count.
   const usable: { label: string; log: JobLog; passed: Map<string, Result>; otherFiles: string[] }[] = [];
   let newCut: string | undefined;
+  // A run of only some workspaces has parts of its own, which differ with every selection, so it shows no new cut.
+  const testedAll = /--workspaces all(?= |$)/.test(red.selection ?? "");
   const starts = new Set<number>();
   for (const { label, log } of greens) {
     const began = log.suites[0]?.at ?? 0;
@@ -413,7 +415,7 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
       const otherFiles = red.suites.filter((suite, index) => !sameFiles(suite, log.suites[index]!)).map(({ name }) => name);
       if (otherFiles.length > 0) {
         facts.push(`Left out ${label} for ${otherFiles.join(", ")}: it ran other test files there.`);
-        newCut = label;
+        if (testedAll) newCut = label;
       }
       const same = {
         ...log,
@@ -424,6 +426,7 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
     } else {
       facts.push(`Left out ${label}: ${reason}.`);
       if (
+        testedAll &&
         log.green &&
         day(log) === day(red) &&
         log.selection === red.selection &&
@@ -614,7 +617,7 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
       ? weights.browser
       : weights.unit;
   const unknown =
-    "no usual time. It takes two green runs of the same day with the same files, or a weight and a green run that shows a new cut";
+    "no usual time. It takes two green runs of the same day with the same files, or a weight and two runs of all tests that show a new cut";
   const whole = usable.filter(({ otherFiles }) => otherFiles.length === 0);
   const usualJob = whole.length >= 2 ? median(whole.map(({ log }) => log.minutes ?? 0)) : newCut ? red.planned?.minutes : undefined;
   if (usualJob === undefined) {
@@ -740,7 +743,7 @@ Usage: bun scripts/compare-slow-job.ts --commit <sha> --red <log> --green <log> 
   --green <log>   Logs of the same job in green runs of the same day. Two or more are needed for the lost time.
 
 A log is a file, or the number of a job, which is then read once from GitHub with gh or gh-agent. A log with other
-parts than the red job shows only that the parts were cut in a new way that day.
+parts than the red job shows only that the parts were cut in a new way that day, and only if both ran all tests.
 
 It prints each point of "When a job may be started again" in contributing/testing-ci.md. It starts nothing and writes
 nothing on GitHub. Exit code 0: every point is met. 1: a point is not met. 2: no answer.`;

@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Continuous integration checks
@@ -231,9 +231,11 @@ whole job is the median of at least two such runs with the same files in every
 suite. If there are fewer, and a green run of the day shows that the parts were
 cut in a new way, the weights in `scripts/test-weights.json` take their place:
 for a suite its weight, and for the whole job their sum, which the job prints at
-its start as `about … min`. The proof says which of the two it used. A suite
-counts at most with its usual time multiplied by the slowdown of the job. What
-it took beyond that is not explained by the machine.
+its start as `about … min`. Only two runs that tested everything can show a new
+cut: a pull request that tests only some packages has parts of its own. The proof
+says which of the two it used. A suite counts at most with its usual time
+multiplied by the slowdown of the job. What it took beyond that is not explained
+by the machine.
 
 In [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
 the download of the repository took 13 min 39 s instead of less than 25 s, so
@@ -258,8 +260,8 @@ bun scripts/compare-slow-job.ts --commit <sha> --red <job> --green <job> <job>
 
 `<sha>` is the head of the pull request, or the commit of the entry in the merge
 queue. `<job>` is the number at the end of the address of a job, or a file with
-its log. Choose the same job from green runs of the same day. If the parts were
-cut in a new way since then, name such a run too.
+its log. Choose the same job from green runs of the same day that tested the same
+packages. If the parts were cut in a new way since then, name such a run too.
 
 The script marks each point as `met`, `not met` or `no answer`, with its numbers.
 Only when every point is met may the job start again. It starts nothing itself

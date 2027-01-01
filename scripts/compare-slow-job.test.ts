@@ -24,6 +24,7 @@ type Entry = { name: string; seconds: number; file?: string; red?: { before?: st
 type Job = {
   start?: string;
   shard?: string;
+  workspaces?: string;
   suites: { name: string; tests: Entry[]; summary?: string[] }[];
   /** The time budget runs out while the last suite runs, this long after its last result. */
   cut?: { after: number; ending?: string[] };
@@ -36,13 +37,21 @@ const pullRequest = [
   `HEAD is now at ccccccc Merge ${head} into ${base}`,
 ];
 
-const jobLog = ({ start = "2026-12-30T03:00:00Z", shard = "4/9", suites, cut, ending, checkout = pullRequest }: Job): string => {
+const jobLog = ({
+  start = "2026-12-30T03:00:00Z",
+  shard = "4/9",
+  workspaces = "all",
+  suites,
+  cut,
+  ending,
+  checkout = pullRequest,
+}: Job): string => {
   let at = Date.parse(start);
   const lines: string[] = [];
   const print = (...texts: string[]) => {
     for (const text of texts) lines.push(`${new Date(at).toISOString().replace("Z", "0000Z")} ${text}`);
   };
-  print(...checkout, `$ bun --no-env-file scripts/run-tests.ts --shard "${shard}" --workspaces all --max-minutes "20"`);
+  print(...checkout, `$ bun --no-env-file scripts/run-tests.ts --shard "${shard}" --workspaces ${workspaces} --max-minutes "20"`);
   print(`shard ${shard}: ${suites.length} suites, about 6.7 min by scripts/test-weights.json`);
   const began = at;
   const failed: string[] = [];
@@ -405,6 +414,41 @@ describe("a job that reached its limit", () => {
     expect(lost.verdict).toBe("met");
     expect(lost.details[0]).toContain("by the weights in scripts/test-weights.json: run 2 shows");
     expect(lost.details).toContain("@x/a one, the whole suite, by its weight: 800 s, usually 200 s, lost 600 s.");
+  });
+
+  test("a run of only some workspaces shows no new cut, so the weights do not count", () => {
+    // Lines of https://github.com/k2b-dev/cloud/actions/runs/53105803076/job/164448830080, most results left out.
+    const workspaces = '"apps/cloud/docs apps/cloud/services/notebooks packages/editor"';
+    const part = `
+2027-01-01T07:18:15.6071749Z HEAD is now at b7ac2485 Merge dbfc46ac1b28e43ad225e19a186e00993a5ad633 into ae4ae20d34559dd9413ec4b9cd888c015557807f
+2027-01-01T07:18:35.0377874Z $ bun --no-env-file scripts/run-tests.ts --shard "1/7" --workspaces ${workspaces} --max-minutes "20"
+2027-01-01T07:18:35.1015768Z shard 1/7: 2 suites, about 12.4 min by scripts/test-weights.json
+2027-01-01T07:18:35.1016552Z === @k2b/cloud-app-notebooks note-change ===
+2027-01-01T07:18:35.1108251Z ##[group]src/frontend/[id]/_components/editor/note-change.browser.test.ts:
+2027-01-01T07:18:53.6839304Z (pass) one picture replaces the other, whatever the notes hold (1440px) [9899.79ms]
+2027-01-01T07:19:02.3776441Z (pass) one picture replaces the other, whatever the notes hold (390px) [8693.97ms]
+2027-01-01T07:28:50.5968325Z === @k2b/cloud-app-notebooks note-change: 615.5s
+2027-01-01T07:28:50.5968951Z === workspace root scripts ===
+2027-01-01T07:30:56.9389111Z === workspace root scripts: 126.3s
+2027-01-01T07:30:56.9390902Z shard 1/7 took 12.4 min (limit 20 min)
+2027-01-01T07:30:56.9391725Z All 2 test suites passed.`.trim();
+    expect(parseJobLog(part)).toMatchObject({ green: true, shard: { index: 1, total: 7 }, minutes: 12.4 });
+    const red = (job: Partial<Job>) =>
+      jobLog({
+        start: "2027-01-01T03:00:00Z",
+        suites: [
+          { name: "@x/a one", tests: usualTests(0, 4) },
+          { name: "@x/a two", tests: usualTests(20, 4).slice(0, 9) },
+        ],
+        cut: { after: 60 },
+        ...job,
+      });
+    // Another part of the same workspaces, and a part of everything.
+    for (const job of [{ shard: "1/8", workspaces }, { shard: "1/8" }]) {
+      const lost = point(judge(red(job), [part]), lostTitle);
+      expect(lost.verdict).toBe("no answer");
+      expect(lost.details[0]).toContain("The job has no usual time.");
+    }
   });
 
   test("a suite that the change can reach does not count", () => {
