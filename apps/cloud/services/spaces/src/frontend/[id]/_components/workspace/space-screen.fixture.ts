@@ -114,7 +114,6 @@ const usualItems: SpaceItem[] = [
     startsAt: "2026-10-15T14:00:00+02:00",
     endsAt: "2026-10-15T15:00:00+02:00",
     location: "Hall 2",
-    url: "https://example.org/flyer",
     // The people the invitations go to take part; the facts and the invitations name the same people.
     assignees: [kim, robin],
   }),
@@ -572,6 +571,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
             ...open,
             ...(url.searchParams.has("reactions") ? { reactions: fixtureReactions } : {}),
             ...(url.searchParams.has("description") ? { description: fixtureDescription } : {}),
+            ...(url.searchParams.has("address") ? { url: "https://example.org/flyer" } : {}),
             ...(url.searchParams.has("detailTags")
               ? { tags, description: "Abholung und **Lieferfenster** für die nächste Woche abstimmen." }
               : {}),

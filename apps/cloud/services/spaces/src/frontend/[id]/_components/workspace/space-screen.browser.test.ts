@@ -1075,7 +1075,7 @@ describe("a Space on v2", () => {
   }, 60_000);
 
   test("1440: an open event reads as a task does: its facts, then its history and its details, without a menu", async () => {
-    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item06");
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item06&address");
     try {
       const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
       const facts = detail.locator(".it-dfacts > div");
@@ -1089,9 +1089,10 @@ describe("a Space on v2", () => {
       // a link that is the whole fact has its line under the pointer, not at rest
       const link = facts.getByRole("link", { name: "https://example.org/flyer" });
       const line = () => link.evaluate((element) => getComputedStyle(element).textDecorationLine);
-      await tab.mouse.move(0, 0);
+      await settled(tab);
       expect(await line()).toBe("none");
       await hoverInPlace(link);
+      await settled(tab);
       expect(await line()).toBe("underline");
       expect(await facts.locator("dt").allTextContents()).not.toContain("Estimate");
       await detail.locator('.it-sec[aria-label="History"]').waitFor();
