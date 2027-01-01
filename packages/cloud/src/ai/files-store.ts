@@ -108,10 +108,16 @@ export const createUniqueAiFileInTransaction = async (
 
 /**
  * A path for each wanted one that no file of the chat has, and none of the others here: the path itself, or with the next
- * free number. The caller locked the chat, as every writer does.
+ * free number. A path that a draft or a waiting message names is taken too, also after its file was deleted: otherwise
+ * that message would go out with another file than the one that the person chose. The caller locked the chat, as every
+ * writer does.
  */
 export const freeAiFilePaths = async (tx: SQL, conversationId: string, wanted: readonly string[]): Promise<string[]> => {
-  const rows = await tx<{ path: string }[]>`SELECT path FROM ai.files WHERE conversation_id = ${conversationId}`;
+  const rows = await tx<{ path: string }[]>`SELECT path FROM ai.files WHERE conversation_id = ${conversationId}
+    UNION SELECT waiting.path FROM ai.queued_message_files waiting JOIN ai.queued_messages message ON message.id = waiting.message_id
+      WHERE message.conversation_id = ${conversationId}
+    UNION SELECT part->>'path' FROM ai.message_drafts draft, jsonb_array_elements(draft.content) part
+      WHERE draft.conversation_id = ${conversationId} AND part->>'type' = 'file'`;
   const taken = new Set(rows.map((row) => row.path.normalize("NFC")));
   return wanted.map((path) => {
     let number = 1;
@@ -122,6 +128,14 @@ export const freeAiFilePaths = async (tx: SQL, conversationId: string, wanted: r
   });
 };
 
+/** How many bytes are missing for `bytes` more in this chat; nothing is missing at 0 or less. The caller locked the chat. */
+export const missingAiConversationStorage = async (
+  tx: SQL,
+  conversationId: string,
+  bytes: number,
+  max = AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT,
+): Promise<number> => (await aiConversationStoredBytes(tx, conversationId)) + bytes - max;
+
 /** Throws when `bytes` more do not fit into the chat. The caller locked the chat. */
 export const assertAiConversationStorage = async (
   tx: SQL,
@@ -129,7 +143,7 @@ export const assertAiConversationStorage = async (
   bytes: number,
   max = AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT,
 ): Promise<void> => {
-  if ((await aiConversationStoredBytes(tx, conversationId)) + bytes > max)
+  if ((await missingAiConversationStorage(tx, conversationId, bytes, max)) > 0)
     throw new AiFileWriteError("STORAGE_FULL", `Conversation storage limit of ${Math.floor(max / (1024 * 1024))} MB exceeded.`);
 };
 

@@ -22,6 +22,7 @@ import type {
   AiSkillsRoutes,
   AiUserPrefs,
 } from "@k2b/cloud/ai";
+import { AI_SEPARATE_DRAFT_HEADERS } from "@k2b/cloud/ai/solid";
 import { coreClient } from "@k2b/cloud/clients/core";
 import { AuthenticatedPrincipalSchema } from "@k2b/cloud/contracts";
 import type { AssistantSidebarPreview } from "../sidebar-preview";
@@ -178,7 +179,10 @@ export const assistantApi = {
   },
 
   loadQueuedMessages: async (conversationId: string, signal?: AbortSignal) => {
-    const response = await client.conversations[":conversationId"].queue.$get({ param: { conversationId } }, { init: { signal } });
+    const response = await client.conversations[":conversationId"].queue.$get(
+      { param: { conversationId } },
+      { headers: AI_SEPARATE_DRAFT_HEADERS, init: { signal } },
+    );
     if (!response.ok) throw new Error(await readError(response, "Failed to load queued messages"));
     return response.json();
   },

@@ -363,7 +363,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       const message = aiComposerSendInput({ intent: "send", text: field.text, mentions: field.mentions, attachments });
       return { message: { ...message, files: undefined, quotes: field.quotes }, complete: !message.files };
     },
-    checkFiles: (key) => void dropMissing(key),
+    checkFiles: (key) => void checkFiles(key),
     // Only if it holds nothing that the message does not have: what another device added to the same words is no part of it.
     unsent: (key, { text, attachments, quotes }) =>
       keptMessages(key).some(
@@ -446,11 +446,11 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   /** A message that did not go out waits in its chat. It says which of its files are neither here nor on the server. */
   const notSent = async (message: FailedSend) => {
     const { conversationId, input } = message;
-    const uploads = aiComposerAttachmentRecords(input.attachments).filter(({ kind }) => kind === "upload");
-    const missing = await missingFiles(conversationId, uploads);
+    const records = aiComposerAttachmentRecords(input.attachments);
+    const stored = await storedFiles(conversationId, records);
     if (!isKept(message)) return dropFailed(message);
-    const attachments = input.attachments.filter(({ id }) => !missing.some((file) => file.id === id));
-    const lost = [...(message.lost ?? []), ...missing.map(({ name }) => name)];
+    const attachments = uploads.shown(conversationId, stored.apply(records));
+    const lost = [...(message.lost ?? []), ...stored.lost];
     putFailed({ ...message, input: { ...input, attachments }, ...(lost.length ? { lost } : {}), open: false });
   };
   const restoreFailed = (conversationId: string) => {
@@ -578,24 +578,46 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   const uploads = createFieldUploads({
     chat,
     fields: () => draft.fields().flatMap(([key, { attachments }]) => (key === NEW_DRAFT ? [] : [[key, attachments] as const])),
-    replace: (key, attachments) => draft.edit(key, { attachments }, true),
+    replace: (key, attachments) => {
+      draft.edit(key, { attachments }, true);
+      // The timed save only runs for the open chat.
+      if (key !== draftKey()) void draft.save(key);
+    },
     refused: (key, text) => setNoticeOf({ key, text }),
     refusalOver: (key, text) => setNoticeOf((now) => (now?.key === key && now.text === text ? null : now)),
     text: t,
   });
   /** The files of a message by their uploads, finished or not. */
   const uploadsOf = (input: ChatSubmitInput) => aiComposerUploads(aiComposerAttachmentRecords(input.attachments));
-  /** Those of `files` that the server does not have; none while nobody knows. */
-  const missingFiles = async <File extends { id: string }>(conversationId: string, files: readonly File[]): Promise<File[]> =>
-    files.length ? ((await (await uploadModule())?.missingUploads(conversationId, files)) ?? []) : [];
-  /** Takes files out of a field that no longer exist, such as after a restart in the middle of an upload, and says so. */
-  const dropMissing = async (key: string) => {
-    const uploaded = () => draft.fieldOf(key).attachments.filter(({ kind }) => kind === "upload");
-    const missing = key === NEW_DRAFT ? uploaded() : await missingFiles(key, uploaded());
-    if (!missing.length) return;
-    draft.edit(key, { attachments: draft.fieldOf(key).attachments.filter(({ id }) => !missing.some((file) => file.id === id)) }, true);
+  /**
+   * For each upload among `attachments` what the server stored, which can cut a name and strip a picture. `lost` names
+   * those that it does not have. While nobody knows, `apply` changes nothing.
+   */
+  const storedFiles = async (key: string, attachments: readonly AiComposerAttachment[]) => {
+    const uploaded = attachments.filter(({ kind }) => kind === "upload");
+    const files = key === NEW_DRAFT ? [] : uploaded.length && (await (await uploadModule())?.storedUploads(key));
+    const lost: string[] = [];
+    const found = new Map<string, AiComposerAttachment[]>();
+    for (const { id, name } of files ? uploaded : []) {
+      const file = files && files.find((stored) => stored.id === id);
+      found.set(id, file ? [aiUploadAttachment(file)] : []);
+      if (!file) lost.push(name);
+    }
+    return {
+      lost,
+      apply: (current: readonly AiComposerAttachment[]) => current.flatMap((attachment) => found.get(attachment.id) ?? attachment),
+    };
+  };
+  /** Brings the files of a field up to date, such as after a restart in the middle of an upload, and says which ones are gone. */
+  const checkFiles = async (key: string) => {
+    const { lost, apply } = await storedFiles(key, draft.fieldOf(key).attachments);
+    const current = draft.fieldOf(key).attachments;
+    const attachments = apply(current);
+    if (JSON.stringify(attachments) === JSON.stringify(current)) return;
+    draft.edit(key, { attachments }, true);
+    if (!lost.length) return;
     chat.setError(null);
-    setNoticeOf({ key, text: t().lost({ names: missing.map(({ name }) => name).join(", ") }) });
+    setNoticeOf({ key, text: t().lost({ names: lost.join(", ") }) });
   };
 
   const addFiles = async (selected: readonly File[]) => {

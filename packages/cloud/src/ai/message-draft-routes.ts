@@ -3,7 +3,9 @@ import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { type AuthContext, auth, err, fail, getLocale, ok, respond, v } from "../server";
 import { isInPerson } from "../server/in-person";
+import { AiFileWriteError } from "./file-content-version";
 import { AiSaveConversationDraftInputSchema } from "./http";
+import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "./limits";
 import { AiDraftFilesMissing } from "./message-draft-files";
 import { messageDraftMessages } from "./message-draft-messages";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
@@ -17,13 +19,17 @@ export const refuse = (c: Context<AuthContext>, status: 400 | 403 | 404 | 409, c
   respond(c, { ok: false, error: message, status, code });
 
 /**
- * The answer to everybody who gets nothing about a draft, and to a text whose files are gone, or null when `error` is about
- * something else.
+ * The answer to everybody who gets nothing about a draft, and to files that are gone or do not fit into the chat, or null
+ * when `error` is about something else.
  */
 export const messageDraftRefusal = (c: Context<AuthContext>, error: unknown) => {
   if (error instanceof AiDraftFilesMissing) {
     const names = error.names.map((name) => `“${name}”`).join(", ");
     return refuse(c, 400, "draft_file_missing", messageDraftMessages(getLocale(c)).filesMissing({ names }));
+  }
+  if (error instanceof AiFileWriteError && error.code === "STORAGE_FULL") {
+    const megabytes = AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT / (1024 * 1024);
+    return respond(c, fail(err.badInput(messageDraftMessages(getLocale(c)).storageFull({ megabytes }))));
   }
   if (!(error instanceof AiMessageDraftError)) return null;
   const status = error.reason === "conflict" ? 409 : error.reason === "not_found" ? 404 : 403;

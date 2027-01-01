@@ -3,12 +3,12 @@ import { sql } from "../runtime/clients";
 import { stripImageMetadata } from "../services/image-metadata";
 import { aiDraftUploads, aiUploadPath } from "./draft-content";
 import { isAiImage } from "./file-media-type";
-import { type AiFileStat, assertAiConversationStorage, freeAiFilePaths } from "./files-store";
+import { type AiFileStat, assertAiConversationStorage, freeAiFilePaths, missingAiConversationStorage } from "./files-store";
 import type { AiDraftContentPart, AiDraftUpload } from "./types";
 
 /**
- * How long a file stays that no draft names any more. Another device can still hold a text that names it, such as a phone
- * that was offline.
+ * How long a file stays that no draft names any more, unless the chat needs the room. Another device can still hold a text
+ * that names it, such as a phone that was offline.
  */
 export const AI_DRAFT_FILE_RETENTION_DAYS = 7;
 const PRUNE_BATCH = 200;
@@ -34,6 +34,20 @@ const namedByDraft = () => sql`EXISTS (SELECT 1 FROM ai.message_drafts draft
   WHERE draft.conversation_id = file.conversation_id AND draft.user_id = file.user_id
     AND draft.content @> jsonb_build_array(jsonb_build_object('type', 'upload', 'id', file.id::text)))`;
 
+/**
+ * Deletes files that the person removed from their stored draft, the oldest first and only as many as free `bytes`. If all
+ * of them are not enough, they stay. A file that no draft has named yet stays too: its page is about to save it.
+ */
+const makeRoom = async (tx: SQL, owner: Owner, bytes: number): Promise<void> => {
+  await tx`WITH removed AS (
+      SELECT id, sum(size) OVER (ORDER BY last_named_at, created_at, id) - size AS freed_before, sum(size) OVER () AS freed_by_all
+      FROM ai.message_draft_files file WHERE conversation_id = ${owner.conversationId}::uuid AND user_id = ${owner.userId}::uuid
+        AND last_named_at IS NOT NULL AND NOT ${namedByDraft()})
+    DELETE FROM ai.message_draft_files file USING removed
+      WHERE file.conversation_id = ${owner.conversationId}::uuid AND file.user_id = ${owner.userId}::uuid AND file.id = removed.id
+        AND removed.freed_before < ${bytes} AND removed.freed_by_all >= ${bytes}`;
+};
+
 /** Stores an upload. The same ID again gives the first result, so a lost answer costs nothing. The caller locked the chat. */
 export const addDraftFile = async (
   tx: SQL,
@@ -47,7 +61,11 @@ export const addDraftFile = async (
     if (!sameFile(known, upload)) throw new AiDraftFileTaken("This ID stands for another file.");
     return known;
   }
-  await assertAiConversationStorage(tx, owner.conversationId, upload.size);
+  const missing = await missingAiConversationStorage(tx, owner.conversationId, upload.size);
+  if (missing > 0) {
+    await makeRoom(tx, owner, missing);
+    await assertAiConversationStorage(tx, owner.conversationId, upload.size);
+  }
   await tx`INSERT INTO ai.message_draft_files (conversation_id, user_id, id, name, media_type, size, bytes)
     VALUES (${owner.conversationId}::uuid, ${owner.userId}::uuid, ${upload.id}::uuid, ${upload.name}, ${upload.mediaType}, ${upload.size}, ${bytes})`;
   return upload;
@@ -173,21 +191,24 @@ export const queueUploads = async (tx: SQL, owner: Owner, messageId: string, upl
   await releaseDraftFiles(tx, owner, uploads);
 };
 
-/** The way back from the queue. The caller retires the message right after it, and its files with it. */
+/**
+ * The way back from the queue. The caller retires the message right after it, and its files with it. A copy that still lies
+ * with the draft begins its time again, so that the cleanup does not take it in this moment.
+ */
 export const unqueueUploads = async (tx: SQL, owner: Owner, messageId: string, uploads: readonly AiDraftUpload[]): Promise<void> => {
   for (const upload of uploads)
-    await tx`INSERT INTO ai.message_draft_files (conversation_id, user_id, id, name, media_type, size, bytes)
-      SELECT ${owner.conversationId}::uuid, ${owner.userId}::uuid, ${upload.id}::uuid, ${upload.name}, media_type, size, bytes
+    await tx`INSERT INTO ai.message_draft_files (conversation_id, user_id, id, name, media_type, size, bytes, last_named_at)
+      SELECT ${owner.conversationId}::uuid, ${owner.userId}::uuid, ${upload.id}::uuid, ${upload.name}, media_type, size, bytes, now()
       FROM ai.queued_message_files WHERE message_id = ${messageId}::uuid AND path = ${aiUploadPath(upload)}
-      ON CONFLICT DO NOTHING`;
+      ON CONFLICT (conversation_id, user_id, id) DO UPDATE SET last_named_at = now()`;
 };
 
 /** The files of a draft that goes along into a copy of its chat. They keep their IDs, which belong to one chat. */
 export const copyDraftFiles = async (tx: SQL, from: Owner, conversationId: string, content: readonly AiDraftContentPart[]) => {
   const uploads = aiDraftUploads(content);
   if (uploads.length)
-    await tx`INSERT INTO ai.message_draft_files (conversation_id, user_id, id, name, media_type, size, bytes)
-      SELECT ${conversationId}::uuid, user_id, id, name, media_type, size, bytes FROM ai.message_draft_files
+    await tx`INSERT INTO ai.message_draft_files (conversation_id, user_id, id, name, media_type, size, bytes, last_named_at)
+      SELECT ${conversationId}::uuid, user_id, id, name, media_type, size, bytes, now() FROM ai.message_draft_files
       WHERE conversation_id = ${from.conversationId}::uuid AND user_id = ${from.userId}::uuid AND id IN ${idsOf(uploads)}`;
 };
 
@@ -195,8 +216,8 @@ export const copyDraftFiles = async (tx: SQL, from: Owner, conversationId: strin
 export const pruneDraftFiles = async (): Promise<number> => {
   const rows = await sql`WITH unused AS MATERIALIZED (
       SELECT conversation_id, user_id, id FROM ai.message_draft_files file
-      WHERE last_named_at < now() - ${AI_DRAFT_FILE_RETENTION_DAYS} * interval '1 day' AND NOT ${namedByDraft()}
-      ORDER BY last_named_at LIMIT ${PRUNE_BATCH} FOR UPDATE OF file SKIP LOCKED)
+      WHERE COALESCE(last_named_at, created_at) < now() - ${AI_DRAFT_FILE_RETENTION_DAYS} * interval '1 day' AND NOT ${namedByDraft()}
+      ORDER BY COALESCE(last_named_at, created_at) LIMIT ${PRUNE_BATCH} FOR UPDATE OF file SKIP LOCKED)
     DELETE FROM ai.message_draft_files file USING unused
       WHERE file.conversation_id = unused.conversation_id AND file.user_id = unused.user_id AND file.id = unused.id RETURNING file.id`;
   return rows.length;

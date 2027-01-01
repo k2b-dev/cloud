@@ -141,8 +141,9 @@ message as failed; it can send the message after the person opens the chat again
 ### Update the command line
 
 The commands of the Assistant for `cld` change with Cloud. Older ones cannot send a message any
-more. They change nothing and tell the person what to do: run `cld plugins update assistant`,
-then send the message again.
+more. They tell the person what to do: run `cld plugins update assistant`, then send the message
+again. An older `cld` uploads its attachments into the chat before its message is refused. These
+files stay in the chat.
 
 ### What is stored
 
@@ -173,7 +174,17 @@ chat saw it, and the agent found it, even when the person removed it or never se
 
 `POST /api/ai/conversations/:id/files` still puts a file into the chat at once. Use it in
 programs, as `cld` does. A page that is open during the update uploads there until its reload,
-and goes on working.
+and goes on working. It does not know the files of a draft. When another device adds one, this
+page shows only the text, and its next save or message is refused, as after a newer text of
+another device. The draft and the file stay as they are. After a reload, the page shows both.
+
+A request that reads a chat or its queue without the header `x-cloud-ai-draft: separate` counts
+as such a page. In the queue, it gets a file of a waiting message as a part `file`, whose `path`
+is not in the chat yet. If you read the queue yourself and need the part `upload`, send the
+header.
+
+A removed file stays for 7 days, or for a shorter time if the chat needs the room. A phone that
+was offline for longer then reads that the file is no longer there.
 
 Core creates the table `ai.message_draft_files` when it starts. A row ends with the chat and with
 the person. If the Assistant has a database role of its own, this role needs

@@ -49,7 +49,8 @@ to close it. You can attach up to 16 items per message.
 A file that you attach is saved with your text. You find both on all of your devices, and
 nobody else sees them. Gustav gets the file when you send the message. If you remove the file or
 never send it, it does not appear in the chat. If an upload fails, choose **Upload again** on
-the file. Seven days after you remove a file, Cloud deletes it for good.
+the file. Seven days after you remove a file, Cloud deletes it for good, or earlier if the chat
+needs the room.
 
 For a price comparison, attach both offers and ask “Show the total including
 tax, the delivery date, and the page for each figure. Flag anything missing.”

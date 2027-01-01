@@ -1,10 +1,11 @@
+import type { SQL } from "bun";
 import { type Context, Hono } from "hono";
+import { attachmentDisposition } from "../_internal/attachment-disposition";
 import { sql } from "../runtime/clients";
 import { type AuthContext, auth, err, fail, getLocale, ok, respond, v } from "../server";
 import { isInPerson } from "../server/in-person";
 import { ImageMetadataError } from "../services/image-metadata";
 import { aiChatMessages } from "./chat/messages";
-import { AiFileWriteError } from "./file-content-version";
 import { aiUploadFileName, normalizeAiUploadMediaType } from "./file-media-type";
 import { AI_FILES_MAX_FILE_BYTES_DEFAULT, normalizeAiFilePath } from "./files-store";
 import { AiDraftUploadIdSchema } from "./http";
@@ -21,6 +22,11 @@ const owner = async (c: Context<AuthContext>, shortId: string) => {
   if (!isInPerson(authority)) throw new AiMessageDraftError("only_in_person");
   const conversationId = await chatId(shortId);
   return { authority, conversationId, userId: await draftPerson(authority, conversationId, sql) };
+};
+/** A chat that was archived since the request began exists for nobody any more. */
+const lockChat = async (tx: SQL, conversationId: string) => {
+  const [chat] = await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
+  if (!chat) throw new AiMessageDraftError("not_found");
 };
 const fileMissing = (c: Context<AuthContext>) => refuse(c, 404, "draft_file_missing", messageDraftMessages(getLocale(c)).fileMissing);
 
@@ -47,13 +53,16 @@ export const aiMessageDraftFileRoutes = new Hono<AuthContext>()
     const file = (await c.req.formData().catch(() => null))?.get("file");
     if (!(file instanceof File)) return respond(c, fail(err.badInput("Missing 'file' field")));
     if (file.size > AI_FILES_MAX_FILE_BYTES_DEFAULT)
-      return respond(c, fail(err.badInput(`File exceeds the ${Math.floor(AI_FILES_MAX_FILE_BYTES_DEFAULT / (1024 * 1024))} MB limit`)));
+      return respond(
+        c,
+        fail(err.badInput(messageDraftMessages(getLocale(c)).fileTooLarge({ megabytes: AI_FILES_MAX_FILE_BYTES_DEFAULT / (1024 * 1024) }))),
+      );
     const path = normalizeAiFilePath(`/${aiUploadFileName(file)}`);
     if (!path) return respond(c, fail(err.badInput("Invalid file name")));
     const upload = { id: fileId, name: path.slice(1), mediaType: normalizeAiUploadMediaType(path, file.type), bytes: await file.bytes() };
     try {
       const stored = await sql.begin(async (tx) => {
-        await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
+        await lockChat(tx, conversationId);
         // Once more under the lock: the right may have gone while the file was on its way.
         return addDraftFile(tx, { conversationId, userId: await draftPerson(authority, conversationId, tx) }, upload);
       });
@@ -61,7 +70,7 @@ export const aiMessageDraftFileRoutes = new Hono<AuthContext>()
     } catch (error) {
       if (error instanceof ImageMetadataError)
         return respond(c, { ok: false, error: aiChatMessages(getLocale(c)).malformedImage, status: 422, code: error.code });
-      if (error instanceof AiFileWriteError || error instanceof AiDraftFileTaken) return respond(c, fail(err.badInput(error.message)));
+      if (error instanceof AiDraftFileTaken) return respond(c, fail(err.badInput(error.message)));
       throw error;
     }
   })
@@ -71,7 +80,7 @@ export const aiMessageDraftFileRoutes = new Hono<AuthContext>()
     if (!file) return fileMissing(c);
     return c.body(file.bytes as unknown as ArrayBuffer, 200, {
       "Content-Type": file.mediaType || "application/octet-stream",
-      "Content-Disposition": `attachment; filename="${file.name.replaceAll('"', "")}"`,
+      "Content-Disposition": attachmentDisposition(file.name),
       "Content-Length": String(file.bytes.byteLength),
       "Cache-Control": "private, no-store",
     });
@@ -80,7 +89,7 @@ export const aiMessageDraftFileRoutes = new Hono<AuthContext>()
     const { conversationId: shortId, fileId } = c.req.valid("param");
     const { authority, conversationId } = await owner(c, shortId);
     const result = await sql.begin(async (tx) => {
-      await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
+      await lockChat(tx, conversationId);
       return deleteDraftFile(tx, { conversationId, userId: await draftPerson(authority, conversationId, tx) }, fileId);
     });
     if (result === "not_found") return fileMissing(c);

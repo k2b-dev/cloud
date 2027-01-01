@@ -10,6 +10,9 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const FILES = `**/api/ai/conversations/${FIXTURE_OPEN_ID}/draft/files`;
 
 type Upload = { type: "upload"; id: string; name: string; mediaType: string; size: number };
+/** The words of the real server. */
+const FULL =
+  "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch nicht gesendete Dateien zählen mit.";
 const uploadsIn = (content: readonly unknown[]) => content.filter((part): part is Upload => (part as Upload).type === "upload");
 const namesIn = (content: readonly unknown[]) => uploadsIn(content).map(({ name }) => name);
 const field = (page: Page) => page.locator(".assistant-chat-composer__column textarea").first();
@@ -36,8 +39,7 @@ const storageOf = async (page: Page, draft: StoredDraft, held: { slow?: string; 
     const name = /filename="([^"]+)"/.exec(form)![1]!;
     const mediaType = /Content-Type: (\S+)/i.exec(form)![1]!;
     if (name === held.slow) await release.promise;
-    if (name === held.refused)
-      return route.fulfill({ status: 400, json: { code: "conversation_file_limit", message: "Der Speicher dieses Chats ist voll." } });
+    if (name === held.refused) return route.fulfill({ status: 400, json: { code: "BAD_INPUT", message: FULL } });
     const id = new URL(route.request().url()).pathname.split("/").at(-1)!;
     const bytes = mediaType === "image/png" ? PNG : Buffer.from(`Inhalt von ${name}`);
     const file: Upload = { type: "upload", id, name, mediaType, size: bytes.length };
@@ -72,7 +74,7 @@ describe("A file that a person attaches", () => {
         expect(await attachment(page, "Etikett.png").getByRole("progressbar").getAttribute("aria-label")).toBe(
           "Etikett.png wird hochgeladen",
         );
-        await page.getByText("Der Speicher dieses Chats ist voll.").first().waitFor();
+        await page.getByText(FULL).first().waitFor();
         // The stored file belongs to the draft at once, so every device of the person has it. The others follow.
         await until(() => namesIn(draft.content).length === 1);
         expect(namesIn(draft.content)).toEqual(["Angebot.txt"]);
@@ -82,7 +84,7 @@ describe("A file that a person attaches", () => {
 
         server.held.refused = undefined;
         await again.click();
-        await page.getByText("Der Speicher dieses Chats ist voll.").waitFor({ state: "detached" });
+        await page.getByText(FULL).waitFor({ state: "detached" });
         server.release();
         await until(() => namesIn(draft.content).length === 3);
         expect(namesIn(draft.content)).toEqual(["Angebot.txt", "Rechnung.txt", "Etikett.png"]);
@@ -120,6 +122,30 @@ describe("A file that a person attaches", () => {
     }
   }, 60_000);
 
+  test("an upload that ends after the person opened another chat is saved with its own chat", async () => {
+    const draft: StoredDraft = { content: [], revision: 0 };
+    const { context, page } = await open(wide, `${CHAT}?conversation=${FIXTURE_OPEN_ID}`, { draft });
+    try {
+      const server = await storageOf(page, draft, { slow: "Angebot.txt" });
+      const saves: string[] = [];
+      page.on("request", (request) => {
+        const [, chat] = /conversations\/(\w+)\/draft$/.exec(new URL(request.url()).pathname) ?? [];
+        if (chat && request.method() === "PUT") saves.push(`${chat}: ${namesIn(request.postDataJSON().content)}`);
+      });
+      await attach(page, "Angebot.txt");
+      await attachment(page, "Angebot.txt").getByRole("progressbar").waitFor();
+      await page.locator('[data-k2-part="Nav"] a[href$="conversation=Yes001"]').first().click();
+      await page.waitForURL(/conversation=Yes001/);
+      await attachment(page, "Angebot.txt").waitFor({ state: "detached" });
+      server.release();
+      await until(() => namesIn(draft.content).length === 1);
+      expect(saves.filter((save) => save.includes("Angebot.txt"))).toEqual([`${FIXTURE_OPEN_ID}: Angebot.txt`]);
+      expect(page.url()).toContain("conversation=Yes001");
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("after a reload its picture and its text can still be seen before the message goes out", async () => {
     const draft: StoredDraft = { content: [], revision: 0 };
     const { context, page } = await open(wide, CHAT, { draft });
@@ -136,7 +162,7 @@ describe("A file that a person attaches", () => {
         },
         `/draft/files/${uploadsIn(draft.content)[0]!.id}/content`,
       );
-      await attachment(page, "Angebot.txt").getByRole("button", { name: "Show in text field" }).click();
+      await attachment(page, "Angebot.txt").getByRole("button", { name: "Im Textfeld anzeigen" }).click();
       await page.waitForFunction(() =>
         document.querySelector<HTMLTextAreaElement>(".assistant-chat-composer__column textarea")?.value.includes("Inhalt von Angebot.txt"),
       );

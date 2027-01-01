@@ -766,7 +766,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const uploads = createFieldUploads({
     chat,
     fields: () => Object.entries(composerAttachments()).filter(([key]) => key !== "__new__"),
-    replace: setComposerAttachmentsFor,
+    replace: (key, attachments) => {
+      setComposerAttachmentsFor(key, attachments);
+      // The timed save only runs for the open chat.
+      if (key !== composerSessionKey() && !session(key).conflict) void storeComposer(key, key, (saved) => saved, undefined, true);
+    },
     refused: (key, reason) => key === composerSessionKey() && chat.setError(reason),
     refusalOver: (_key, reason) => chat.error() === reason && chat.setError(null),
     text: t,
@@ -2762,6 +2766,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           onValueChange={(value, reason) => setComposerDraft(composerSessionKey(), value, Boolean(reason))}
           attachments={uploads.shown(chat.activeConversationId(), composerAttachmentsFor(composerSessionKey()), {
             onShowText: (attachment) => showComposerTextAttachment(composerSessionKey(), attachment),
+            locale: locale(),
           })}
           onAttachmentsChange={(next) => setComposerAttachmentsFor(composerSessionKey(), aiComposerAttachmentRecords(next))}
           onPaste={(event) => pasteComposerContent(composerSessionKey(), event)}

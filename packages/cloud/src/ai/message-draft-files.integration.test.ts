@@ -10,12 +10,14 @@ import { publicCloudOrigin } from "../shared/app-url";
 import { prepareAgents } from "./agents/agents.test-fixture";
 import { addChat } from "./agents/chat-access.test-fixture";
 import { launchAssistant } from "./browser";
-import { aiFileStore, createAiConversationArtifact, writeAiConversationFile } from "./files-store";
-import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "./limits";
+import { type AiFileStat, aiFileStore, createAiConversationArtifact, writeAiConversationFile } from "./files-store";
+import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT, AI_FILES_MAX_FILE_BYTES_DEFAULT } from "./limits";
 import { AI_DRAFT_FILE_RETENTION_DAYS, pruneDraftFiles } from "./message-draft-files";
+import * as drafts from "./message-drafts";
 import { attach, draftOf, fileForm, writeDraft } from "./message-drafts.test-fixture";
 import { drainQueuedMessages } from "./message-queue";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
+import { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";
 import { AI_MESSAGE_QUEUE_LIMIT } from "./queue-contracts";
 import { aiRoutes } from "./routes";
 import * as runtime from "./runtime";
@@ -78,10 +80,11 @@ suiteFor(
 
   const newChat = async (userId = anna): Promise<AiConversation> =>
     (await aiConversations.getConversation({ conversationId: await addChat({ userId }) }))!;
-  const ask = async (method: string, path: string, body?: unknown, person = anna) => {
+  const ask = async (method: string, path: string, body?: unknown, person = anna, more: Record<string, string> = {}) => {
     const response = await aiRoutes.request(`/conversations${path}`, {
       method,
       headers: {
+        ...more,
         ...(body instanceof FormData ? {} : { "content-type": "application/json" }),
         "x-forwarded-for": uniqueCallerAddress(),
         origin,
@@ -134,6 +137,8 @@ suiteFor(
     (await ask("GET", `/${chat.shortId}/draft/files`, undefined, person)).json().files.map((file: { name: string }) => file.name);
   const inChat = (chat: AiConversation, path: string, text: string) =>
     aiFileStore.createAssistantFile({ conversationId: chat.id, path, bytes: new TextEncoder().encode(text), mediaType: "application/pdf" });
+  /** A file of the chat as a draft names it. */
+  const partOf = ({ path, mediaType, size, version }: AiFileStat): AiDraftContentPart => ({ type: "file", path, mediaType, size, version });
   const pdf = (chat: AiConversation, text: string, name = "invoice.pdf") => attach(chat.id, anna, name, text, "application/pdf");
   /** A file that only counts: the limit reads the size and never the bytes. */
   const fill = (chat: AiConversation, size: number) =>
@@ -177,14 +182,7 @@ suiteFor(
 
   test("two files with one name in one message, beside a file of the chat with that name", async () => {
     const chat = await newChat();
-    const stored = await inChat(chat, "/invoice.pdf", "from the chat");
-    const file: AiDraftContentPart = {
-      type: "file",
-      path: stored.path,
-      mediaType: stored.mediaType,
-      size: stored.size,
-      version: stored.version,
-    };
+    const file = partOf(await inChat(chat, "/invoice.pdf", "from the chat"));
     await writeDraft(chat.id, anna, [await pdf(chat, "one"), file, await pdf(chat, "two")]);
     await sql`INSERT INTO ai.turns (short_id, conversation_id, model_profile_id, status, run_config)
       VALUES (${createAiShortId()}, ${chat.id}::uuid, 'mock-files', 'running', '{"kind":"chat"}'::jsonb)`;
@@ -291,9 +289,115 @@ suiteFor(
     ] as const) {
       const [draft, file] = await upload(name, type);
       expect(draft.text).toBe(file.text);
-      for (const header of ["content-type", "content-disposition", "content-length", "cache-control"])
+      for (const header of ["content-type", "content-length", "cache-control"])
         expect(draft.headers.get(header), `${name}: ${header}`).toBe(file.headers.get(header));
+      for (const answer of [draft, file]) expect(answer.headers.get("content-disposition")).toStartWith("attachment; ");
     }
+  });
+
+  test("a file can be read again whatever its name is", async () => {
+    const chat = await newChat();
+    for (const name of ["Offer – March.png", "5 € 📎.txt", "見積書.pdf", "it's (1) 50%.txt"]) {
+      const file = await pdf(chat, name, name);
+      const answer = await ask("GET", `/${chat.shortId}/draft/files/${file.id}/content`);
+      expect([answer.status, answer.text], name).toEqual([200, name]);
+      const [, encoded = ""] = /^attachment; filename="[\x20-\x7e]+"; filename\*=UTF-8''(\S+)$/.exec(
+        answer.headers.get("content-disposition")!,
+      )!;
+      expect(decodeURIComponent(encoded)).toBe(name);
+    }
+  });
+
+  test("a file never comes into the chat under a path that a draft or a waiting message still names", async () => {
+    const chat = await newChat();
+    const chosen = partOf(await inChat(chat, "/invoice.pdf", "chosen"));
+    await writeDraft(chat.id, anna, [await pdf(chat, "waiting")]);
+    expect((await send(chat, { queue: true })).status).toBe(200);
+    await writeDraft(chat.id, anna, [words("Check this"), chosen]);
+    await aiFileStore.remove({ conversationId: chat.id, path: "/invoice.pdf" });
+    expect(await next(chat)).toBeString();
+    await endTurn(chat);
+    // The upload of an older page and a download of the agent come in on other ways.
+    expect((await ask("POST", `/${chat.shortId}/files`, fileForm("invoice.pdf", "older page"))).status).toBe(200);
+    await inChat(chat, "/invoice.pdf", "downloaded");
+    expect(await chatFiles(chat)).toEqual({
+      "/invoice-2.pdf": "waiting",
+      "/invoice-3.pdf": "older page",
+      "/invoice-4.pdf": "downloaded",
+    });
+    // The chosen file is gone, and nothing takes its place.
+    expect((await send(chat)).text).toContain("does not exist: /invoice.pdf");
+    // Nobody names it any more, so the name is free again.
+    await writeDraft(chat.id, anna, "Something else");
+    expect((await inChat(chat, "/invoice.pdf", "new")).path).toBe("/invoice.pdf");
+  });
+
+  test("a waiting message starts with its file of the chat and its upload of the same name, also after the first was deleted", async () => {
+    const chat = await newChat();
+    const file = partOf(await inChat(chat, "/invoice.pdf", "from the chat"));
+    await writeDraft(chat.id, anna, [file, await pdf(chat, "uploaded")]);
+    expect((await send(chat, { queue: true })).status).toBe(200);
+    await aiFileStore.remove({ conversationId: chat.id, path: "/invoice.pdf" });
+    const turn = await next(chat);
+    expect(turn).toBeString();
+    expect((await turnOf(chat, turn!)).files).toEqual({ "/invoice.pdf": "from the chat", "/invoice-2.pdf": "uploaded" });
+  });
+
+  test("a page from before the update sees the text beside a file, and cannot remove the file by saving or sending", async () => {
+    const chat = await newChat();
+    const older = () => ask("GET", `/${chat.shortId}`);
+    await writeDraft(chat.id, anna, "Yesterday");
+    const open = (await older()).json().conversation.draft;
+    expect(open).toMatchObject({ content: [words("Yesterday")], revision: 1 });
+    // The phone adds a photo. The page does not know this kind of part.
+    const file = await pdf(chat, "photo");
+    const stored = await writeDraft(chat.id, anna, [words("Yesterday, with a photo"), file]);
+    for (const { revision } of [open, (await older()).json().conversation.draft]) {
+      const save = { expectedRevision: revision, content: [words("Typed in the older page")] };
+      expect((await ask("PUT", `/${chat.shortId}/draft`, save)).json()).toMatchObject({ code: "draft_conflict" });
+      expect((await ask("POST", `/${chat.shortId}/turns`, { draftRevision: revision })).status).toBe(409);
+    }
+    expect((await older()).json().conversation.draft.content).toEqual([words("Yesterday, with a photo")]);
+    expect(await draftOf(chat.id, anna)).toEqual(stored);
+    // Without the file it is a text as every other.
+    const { revision } = await writeDraft(chat.id, anna, "No photo");
+    expect((await older()).json().conversation.draft).toMatchObject({ content: [words("No photo")], revision });
+
+    // It also reads the queue, and shows a part that has neither `text` nor `path` as an item of Cloud.
+    await writeDraft(chat.id, anna, [words("Waiting"), await pdf(chat, "waiting")]);
+    expect((await send(chat, { queue: true })).status).toBe(200);
+    const queue = async (headers?: Record<string, string>) =>
+      (await ask("GET", `/${chat.shortId}/queue`, undefined, anna, headers)).json()[0].content;
+    const [, upload] = await queue(AI_SEPARATE_DRAFT_HEADERS);
+    expect(upload).toMatchObject({ type: "upload", name: "invoice.pdf", size: 7 });
+    expect(await queue()).toEqual([
+      words("Waiting"),
+      { type: "file", path: `/${upload.id}/invoice.pdf`, mediaType: "application/pdf", size: 7, version: 1 },
+    ]);
+  });
+
+  test("a chat that is archived meanwhile neither takes nor loses a file", async () => {
+    const chat = await newChat();
+    const file = await pdf(chat, "kept");
+    const archive = async (run: () => Promise<{ status: number }>) => {
+      // After the first look at the chat and before its lock.
+      const read = spyOn(drafts, "draftPerson").mockImplementationOnce(async (...input) => {
+        const person = await original(...input);
+        await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${chat.id}::uuid`;
+        return person;
+      });
+      try {
+        expect((await run()).status).toBe(404);
+        expect(read).toHaveBeenCalled();
+      } finally {
+        read.mockRestore();
+      }
+      await sql`UPDATE ai.conversations SET archived_at = NULL WHERE id = ${chat.id}::uuid`;
+      expect(await draftFiles(chat)).toEqual(["invoice.pdf"]);
+    };
+    const original = drafts.draftPerson;
+    await archive(() => ask("PUT", `/${chat.shortId}/draft/files/${crypto.randomUUID()}`, fileForm("late.txt", "late")));
+    await archive(() => ask("DELETE", `/${chat.shortId}/draft/files/${file.id}`));
   });
 
   test("only what was sent is in the chat: not what was removed, never sent, taken out of the queue, or copied with the draft", async () => {
@@ -361,6 +465,31 @@ suiteFor(
     expect(await draftFiles(chat)).toEqual([]);
   });
 
+  test("a file that comes back from the queue has its whole time again, also when the draft still had a copy", async () => {
+    const chat = await newChat();
+    const file = await pdf(chat, "both");
+    await writeDraft(chat.id, anna, [words("Draft"), file]);
+    const queued = await send(chat, { queue: true, content: [words("Waiting"), file] });
+    await writeDraft(chat.id, anna, "New draft");
+    await sql`UPDATE ai.message_draft_files SET last_named_at = now() - interval '30 days' WHERE conversation_id = ${chat.id}::uuid`;
+    // The cleanup runs after the files are back and before the text is, which another transaction cannot see yet.
+    const original = drafts.returnIntoMessageDraft;
+    const between = spyOn(drafts, "returnIntoMessageDraft").mockImplementationOnce(async (...input) => {
+      const returned = await original(...input);
+      await pruneDraftFiles();
+      return returned;
+    });
+    try {
+      const back = await ask("POST", `/${chat.shortId}/queue/${queued.json().id}/take-back`);
+      expect(back.json()).toMatchObject({ missingFiles: [] });
+      expect(between).toHaveBeenCalledTimes(1);
+    } finally {
+      between.mockRestore();
+    }
+    expect((await draftOf(chat.id, anna)).content).toContainEqual(file);
+    expect(await draftFiles(chat)).toEqual(["invoice.pdf"]);
+  });
+
   test("a message beside the draft may name a file that the draft names too, and both have it", async () => {
     const chat = await newChat();
     const file = await pdf(chat, "shared");
@@ -376,7 +505,7 @@ suiteFor(
     await writeDraft(full.id, anna, [again]);
     await fill(full, AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT - 10);
     const refused = await send(full, { content: [again] });
-    expect([refused.status, refused.text]).toEqual([400, expect.stringContaining("storage limit")]);
+    expect([refused.status, refused.text]).toEqual([400, expect.stringContaining("Not enough space in this chat")]);
     expect(await draftFiles(full)).toEqual(["invoice.pdf"]);
   });
 
@@ -389,7 +518,7 @@ suiteFor(
     // Two at the same moment: only one of them fits.
     const both = await Promise.all([upload("eight by"), upload("eight by")]);
     expect(both.map((answer) => answer.status).sort()).toEqual([200, 400]);
-    expect(both.find((answer) => answer.status === 400)!.text).toContain("storage limit");
+    expect(both.find((answer) => answer.status === 400)!.text).toContain("Not enough space in this chat");
     const tooMuch = async () => {
       expect((await upload("abc")).status).toBe(400);
       await expect(inChat(chat, "/result.pdf", "abc")).rejects.toThrow("storage limit");
@@ -408,18 +537,83 @@ suiteFor(
     expect((await upload("ab")).status).toBe(200);
   });
 
+  test("a file that does not fit says why in the language of the person", async () => {
+    const chat = await newChat();
+    await fill(chat, AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT);
+    const refusal = async (locale: string, bytes: Uint8Array<ArrayBuffer>) => {
+      const path = `/${chat.shortId}/draft/files/${crypto.randomUUID()}`;
+      const answer = await ask("PUT", path, fileForm("a.txt", bytes), anna, { "x-cloud-locale": locale });
+      expect(answer.status).toBe(400);
+      return answer.json().message;
+    };
+    const [small, large] = [new Uint8Array(1), new Uint8Array(AI_FILES_MAX_FILE_BYTES_DEFAULT + 1)];
+    expect(await refusal("en", small)).toBe(
+      "Not enough space in this chat. Its files can take up 250 MB together. Files that are not sent yet count too.",
+    );
+    expect(await refusal("de", small)).toBe(
+      "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch nicht gesendete Dateien zählen mit.",
+    );
+    expect(await refusal("en", large)).toBe("This file is too large. A file can take up 50 MB.");
+    expect(await refusal("de", large)).toBe("Diese Datei ist zu groß. Eine Datei darf 50 MB groß sein.");
+  });
+
+  const MB = 1024 * 1024;
+  /** A large file of a draft of which only the size is real. */
+  const large = async (chat: AiConversation, name: string, megabytes: number, person = anna) => {
+    const file = await attach(chat.id, person, name, name);
+    const size = megabytes * MB;
+    await sql`UPDATE ai.message_draft_files SET size = ${size} WHERE conversation_id = ${chat.id}::uuid AND id = ${file.id}::uuid`;
+    return { ...file, size };
+  };
+  const put = (chat: AiConversation, name: string, megabytes: number) =>
+    ask("PUT", `/${chat.shortId}/draft/files/${crypto.randomUUID()}`, fileForm(name, new Uint8Array(megabytes * MB)));
+
+  test("files that the person removed make room for a new one, the oldest first and no more than it takes", async () => {
+    const chat = await newChat();
+    const files: AiDraftContentPart[] = [];
+    for (const name of ["1.bin", "2.bin", "3.bin", "4.bin", "5.bin"]) files.push(await large(chat, name, 50));
+    await writeDraft(chat.id, anna, files);
+    expect((await put(chat, "6.bin", 50)).status).toBe(400);
+    // The third one goes first, and then all the others.
+    await writeDraft(chat.id, anna, files.toSpliced(2, 1));
+    await writeDraft(chat.id, anna, []);
+    expect((await put(chat, "6.bin", 50)).status).toBe(200);
+    expect((await draftFiles(chat)).sort()).toEqual(["1.bin", "2.bin", "4.bin", "5.bin", "6.bin"]);
+  }, 30_000);
+
+  test("only removed files of the same person make room, and nothing goes if that is not enough", async () => {
+    const chat = await newChat();
+    const [removed, named] = [await large(chat, "removed.bin", 10), await large(chat, "named.bin", 10)];
+    await large(chat, "just uploaded.bin", 10);
+    await writeDraft(chat.id, anna, [removed, named]);
+    await writeDraft(chat.id, anna, [named]);
+    const theirs = await large(chat, "theirs.bin", 10, ben);
+    await sql`UPDATE ai.message_draft_files SET last_named_at = now() - interval '1 day' WHERE id = ${theirs.id}::uuid`;
+    await fill(chat, 205 * MB);
+    const all = async () =>
+      (await sql<{ name: string }[]>`SELECT name FROM ai.message_draft_files WHERE conversation_id = ${chat.id}::uuid ORDER BY name`).map(
+        ({ name }) => name,
+      );
+    const before = await all();
+    expect((await put(chat, "new.bin", 16)).status).toBe(400);
+    expect(await all()).toEqual(before);
+    expect((await put(chat, "new.bin", 15)).status).toBe(200);
+    expect(await all()).toEqual(["just uploaded.bin", "named.bin", "new.bin", "theirs.bin"]);
+    // Two at the same moment, and room for one: neither takes the place of the other.
+    const other = await newChat();
+    await writeDraft(other.id, anna, [await large(other, "removed.bin", 1)]);
+    await writeDraft(other.id, anna, []);
+    await fill(other, 249 * MB);
+    const both = await Promise.all([put(other, "a.bin", 1), put(other, "b.bin", 1)]);
+    expect(both.map(({ status }) => status).sort()).toEqual([200, 400]);
+    expect(await draftFiles(other)).toEqual([both.find(({ status }) => status === 200)!.json().file.name]);
+  }, 30_000);
+
   test("a waiting message with a file of the chat costs no storage, until the file in the chat goes away", async () => {
     const chat = await newChat();
     await writeDraft(chat.id, anna, "Start");
     await send(chat);
-    const stored = await inChat(chat, "/plan.pdf", "123456");
-    const part: AiDraftContentPart = {
-      type: "file",
-      path: stored.path,
-      mediaType: stored.mediaType,
-      size: stored.size,
-      version: stored.version,
-    };
+    const part = partOf(await inChat(chat, "/plan.pdf", "123456"));
     for (const text of ["One", "Two"]) {
       await writeDraft(chat.id, anna, [words(text), part]);
       expect((await send(chat, { queue: true })).status).toBe(200);
@@ -448,6 +642,13 @@ suiteFor(
     await pruneDraftFiles();
     expect((await draftFiles(chat)).sort()).toEqual(["kept.pdf", "left.pdf"]);
     expect(never.name).toBe("never.pdf");
+    // A file that no draft has ever named has the same time, from its upload on.
+    await pdf(chat, "d", "fresh.pdf");
+    await pdf(chat, "e", "forgotten.pdf");
+    await sql`UPDATE ai.message_draft_files SET created_at = now() - interval '30 days' WHERE conversation_id = ${chat.id}::uuid AND name <> 'fresh.pdf'`;
+    await pruneDraftFiles();
+    expect((await draftFiles(chat)).sort()).toEqual(["fresh.pdf", "kept.pdf", "left.pdf"]);
+    await sql`DELETE FROM ai.message_draft_files WHERE conversation_id = ${chat.id}::uuid AND name = 'fresh.pdf'`;
     // The phone comes back with its text.
     await writeDraft(chat.id, anna, [words("From the phone"), left]);
     await age(AI_DRAFT_FILE_RETENTION_DAYS - 1);

@@ -373,7 +373,8 @@ person." Grant only these two columns. The others hold what people write into th
 When Code in a chat saves a file, the Assistant adds up the storage of the chat, and these files
 count too. Without the grant, Code cannot save files into a chat. Grant only these two columns.
 The others hold the names and the contents of the files. An application of your own needs the
-same right if it calls `createAiConversationArtifact()` or `writeAiConversationFile()`.
+same right if it calls `createAiConversationArtifact()`, `createAiConversationView()`, or
+`writeAiConversationFile()`.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere

@@ -55,7 +55,7 @@ import { bindAiCurrentView } from "./current-view";
 import { createCloudAiLocalBashTool, createCloudAiLocalTools, createConfiguredDefaultCloudAiTools } from "./default-tools";
 import { enqueueAiDictation } from "./dictation-runtime";
 import { AiDictationConflict, AiDictationListSchema, AiDictationStartSchema, aiDictations } from "./dictations";
-import { aiDraftQuotes, aiDraftTurnContent, aiDraftUploads } from "./draft-content";
+import { aiDraftQuotes, aiDraftTurnContent, aiDraftUploads, aiUploadPath } from "./draft-content";
 import { AiFileWriteError } from "./file-content-version";
 import { aiUploadFileName, normalizeAiUploadMediaType } from "./file-media-type";
 import { AI_FILES_MAX_FILE_BYTES_DEFAULT, aiFileStore, decodeAiFileContent, guessAiMediaType, normalizeAiFilePath } from "./files-store";
@@ -156,7 +156,7 @@ import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
 import { aiToolPromptHints } from "./tools";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
-import type { AiConversation, AiConversationDraft, AiTurn } from "./types";
+import type { AiConversation, AiConversationDraft, AiDraftContentPart, AiTurn } from "./types";
 import { isAiViewFile } from "./view-block";
 import { nameViewReferences } from "./view-names";
 import { aiWakeupRoutes } from "./wakeup-routes";
@@ -331,12 +331,25 @@ const publicConversation = (conversation: AiConversation): AiConversation => ({ 
  * A page and a `cld` from before an update read the draft at the chat before they save. A person who acts themselves gets
  * their own one, so that such a page goes on. Everybody else gets the same empty one for every chat: it says nothing about
  * a draft, and the save that follows tells `cld` what to do.
+ *
+ * Such a page does not know the files of a draft. It sees the rest, and the version before: its next save or send is then
+ * refused, as if another device had changed the text, and cannot take the files out of the draft.
  */
-const formerDraft = (c: Context<AuthContext>, conversationId: string): Promise<AiConversationDraft> =>
-  readMessageDraft({ authority: auth.getAuthority(c), conversationId }).catch((error: unknown) => {
+const formerDraft = async (c: Context<AuthContext>, conversationId: string): Promise<AiConversationDraft> => {
+  try {
+    const draft = await readMessageDraft({ authority: auth.getAuthority(c), conversationId });
+    const content = draft.content.filter((part) => part.type !== "upload");
+    return content.length === draft.content.length ? draft : { ...draft, content, revision: draft.revision - 1 };
+  } catch (error) {
     if (error instanceof AiMessageDraftError) return { content: [], revision: 0, updatedAt: null };
     throw error;
-  });
+  }
+};
+/** In the queue, such a page shows a file of a waiting message like a file of the chat. */
+const formerQueueContent = (content: AiDraftContentPart[]): AiDraftContentPart[] =>
+  content.map((part) =>
+    part.type === "upload" ? { type: "file", path: aiUploadPath(part), mediaType: part.mediaType, size: part.size, version: 1 } : part,
+  );
 /** Such a page gets no draft at the chat, which saves two queries each time. */
 const readsDraftSeparately = (c: Context<AuthContext>) =>
   c.req.header("x-cloud-ai-draft") === AI_SEPARATE_DRAFT_HEADERS["x-cloud-ai-draft"];
@@ -1275,18 +1288,14 @@ export const aiRoutes = (() => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
         const conversation = await loadConversation(c, ctx);
-        return conversation
-          ? respond(
-              c,
-              ok(
-                await listQueuedMessages(conversation.id, {
-                  userId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
-                  authority: appAccessAuthority(c),
-                  locale: getLocale(c),
-                }),
-              ),
-            )
-          : notFound(c);
+        if (!conversation) return notFound(c);
+        const queue = await listQueuedMessages(conversation.id, {
+          userId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
+          authority: appAccessAuthority(c),
+          locale: getLocale(c),
+        });
+        if (!readsDraftSeparately(c)) for (const message of queue) message.content = formerQueueContent(message.content);
+        return respond(c, ok(queue));
       })
       .patch(
         "/conversations/:conversationId/queue/:messageId",

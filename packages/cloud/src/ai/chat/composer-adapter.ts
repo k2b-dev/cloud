@@ -81,6 +81,8 @@ export const aiChatAttachments = (
     onShowText?: (attachment: AiComposerAttachment) => void | Promise<void>;
     /** Where an uploaded image of the draft can be seen. */
     uploadUrl?: (id: string) => string | null | undefined;
+    /** The reader's locale for the label of `onShowText`. */
+    locale?: string;
   } = {},
 ): ChatAttachment[] =>
   attachments.map((attachment) => ({
@@ -108,7 +110,7 @@ export const aiChatAttachments = (
       options.onShowText && isTextAttachment(attachment) && attachment.size <= AI_COMPOSER_TEXT_MAX_BYTES
         ? {
             id: "show-text",
-            label: "Show in text field",
+            label: aiChatMessages(options.locale ?? "en").showInTextField,
             icon: "ti ti-text-plus",
             onSelect: () => options.onShowText?.(attachment),
           }

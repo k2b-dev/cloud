@@ -350,7 +350,8 @@ Upload a file as soon as the person attaches it. Then it is on all of their devi
 [a file of the draft](/en/docs/ai/chat-runtime-and-streaming#the-files-of-a-draft) until they
 send. `aiUploadAttachment(upload)` makes the attachment of the composer from the finished
 upload. `aiChatAttachments(attachments, { uploadUrl })` shows its picture from the address that
-`uploadUrl(id)` returns. `aiComposerUploads()` and `aiComposerImageBytes()` read the files and
+`uploadUrl(id)` returns. With `onShowText`, pass the `locale` of the reader for the label of the
+button. `aiComposerUploads()` and `aiComposerImageBytes()` read the files and
 the size of the images from the attachments. Show the progress of a running upload, and offer
 **Upload again** when it failed.
 

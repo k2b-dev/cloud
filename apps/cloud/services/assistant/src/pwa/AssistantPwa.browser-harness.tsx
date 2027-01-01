@@ -334,7 +334,12 @@ const addDraftFile = (chat: string, file: DraftFile) => setDraftFiles(chat, [...
 const namedFiles = (content: AiConversationDraft["content"]) => content.filter((part) => part.type === "upload");
 /** The refusal of a text or a message that names a file which the server does not have. */
 const missingFile = (chat: string, content: AiConversationDraft["content"]) => {
-  const missing = namedFiles(content).find(({ id }) => !draftFiles(chat).some((file) => file.id === id));
+  const missing = namedFiles(content).find(
+    (named) =>
+      !draftFiles(chat).some(
+        (file) => file.id === named.id && file.name === named.name && file.mediaType === named.mediaType && file.size === named.size,
+      ),
+  );
   return missing && json({ code: "draft_file_missing", message: `Diese Datei fehlt: ${missing.name}` }, 400);
 };
 const detailOf = (id: string): Detail | null => {
@@ -902,7 +907,17 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     }
     const file = init?.body instanceof FormData ? init.body.get("file") : null;
     if (!(file instanceof File)) return json({ message: "No file" }, 400);
-    const stored: DraftFile = { type: "upload", id, name: file.name, mediaType: file.type, size: file.size };
+    if (params.get("upload") === "full")
+      return json(
+        {
+          message:
+            "In diesem Chat ist nicht genug Platz. Zusammen dürfen seine Dateien 250 MB groß sein. Auch nicht gesendete Dateien zählen mit.",
+        },
+        400,
+      );
+    // As in Core: a long name is cut, and a picture loses what the camera wrote into it.
+    const size = file.type.startsWith("image/") ? file.size - 1 : file.size;
+    const stored: DraftFile = { type: "upload", id, name: file.name.slice(0, 160), mediaType: file.type, size };
     addDraftFile(chatId, stored);
     return json({ file: stored });
   }
@@ -960,7 +975,7 @@ for (const method of ["setItem", "removeItem"] as const) {
 }
 window.fetch = Object.assign(noted, { preconnect: () => {} });
 // Uploads report their progress over XMLHttpRequest, at 64 %, and then go the way of every request. `upload=progress` stops
-// there, `upload=wait` goes on with `release()`, `upload=fail` fails.
+// there, `upload=wait` goes on with `release()`, `upload=fail` fails, and with `upload=full` the server has no room for it.
 class FakeUpload extends EventTarget {}
 class FakeRequest extends EventTarget {
   upload = new FakeUpload();

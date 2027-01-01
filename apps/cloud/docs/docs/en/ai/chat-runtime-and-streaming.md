@@ -95,13 +95,22 @@ If a draft or a message names an upload that is not there, the answer is `400` w
 `draft_file_missing`, and the message names the file. An upload of somebody else gets the same
 answer.
 
-A file that no stored draft names stays for 7 days after it was last named. Then the
-maintenance of the AI deletes it. So a text that a phone kept while it was offline still finds
-its files when the person chooses this text.
+A file that no stored draft names stays for 7 days after it was last named, or after its
+upload if no draft has named it yet. Then the maintenance of the AI deletes it. So a text that
+a phone kept while it was offline still finds its files when the person chooses this text.
+
+Cloud deletes such a file earlier if the chat needs the room. When an upload does not fit, the
+files go that the same person removed from their draft, the oldest first and no more than it
+takes. If that is not enough, they stay, and the upload is refused. A file that no draft has
+named yet stays too.
 
 One limit of 250 MB for each chat counts its files, the files of all drafts, the files of
 waiting messages, and recordings. An upload over the limit is refused. A message that was
 accepted never fails later because its own files do not fit.
+
+An upload and a download of the agent never take a path that a draft or a waiting message
+names, also after the file of this path was deleted. They get the next free number instead. The
+agent can still write a file of its own under this path.
 
 ## Send a message
 
@@ -251,6 +260,9 @@ The owner-authorized queue API provides:
   plus `error` (a stable code such as `dispatch_failed`, or `null`) and
   `retrying` (`true` while Cloud starts the entry again by itself; `state` then
   reads `failed`). `AiQueuedMessageSchema` parses all of these fields.
+  Send the header `x-cloud-ai-draft: separate` to get a file that comes with the
+  message as the part `upload`. Without it, the part is `file` with a path that is
+  not in the chat yet, for pages from before this part existed.
   The display states are `pending`, `sending`, and `failed`; storage keeps its
   existing `pending`, `failed`, `submitted`, and `cancelled` statuses.
 - `PATCH /conversations/:id/queue/:messageId` with `{ text }`: edit the person's

@@ -39,15 +39,12 @@ export const uploadAttachment = (address: string, file: File, onProgress?: (perc
 
 const filesAddress = (conversationId: string) => `/api/ai/conversations/${encodeURIComponent(conversationId)}/draft/files`;
 
-/** Those of `files` that the server does not have. Null while nobody knows, such as offline. */
-export const missingUploads = async <File extends { id: string }>(
-  conversationId: string,
-  files: readonly File[],
-): Promise<File[] | null> => {
+/** The files of the person's draft in this chat. Null while nobody knows, such as offline. */
+export const storedUploads = async (conversationId: string): Promise<AiDraftUpload[] | null> => {
   const response = await fetch(filesAddress(conversationId)).catch(() => null);
   if (!response?.ok) return null;
   const stored = z.object({ files: z.array(UploadSchema) }).safeParse(await response.json().catch(() => null));
-  return stored.success ? files.filter((file) => !stored.data.files.some((other) => other.id === file.id)) : null;
+  return stored.success ? stored.data.files : null;
 };
 
 /** The files of a message that the person discards. One that the text in the input names as well stays. */

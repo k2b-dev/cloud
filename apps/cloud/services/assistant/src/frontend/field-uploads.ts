@@ -23,7 +23,7 @@ export const createFieldUploads = (input: {
   chat: Pick<ReturnType<typeof createAiChatController>, "uploadFile" | "draftFileUrl">;
   /** The fields whose chat exists, by the ID of the chat. */
   fields: () => Iterable<readonly [conversationId: string, attachments: readonly AiComposerAttachment[]]>;
-  /** Puts `attachments` into the field of this chat. */
+  /** Puts `attachments` into the field of this chat, which need not be the open one, and sees to it that they are saved. */
   replace: (conversationId: string, attachments: AiComposerAttachment[]) => void;
   /** The server took a file not, such as over a limit, and says why. */
   refused: (conversationId: string, reason: string) => void;
@@ -87,7 +87,7 @@ export const createFieldUploads = (input: {
     shown: (
       conversationId: string | null,
       attachments: readonly AiComposerAttachment[],
-      options: Pick<NonNullable<Parameters<typeof aiChatAttachments>[1]>, "onShowText"> = {},
+      options: Pick<NonNullable<Parameters<typeof aiChatAttachments>[1]>, "onShowText" | "locale"> = {},
     ): ChatAttachment[] =>
       aiChatAttachments(attachments, {
         ...options,
