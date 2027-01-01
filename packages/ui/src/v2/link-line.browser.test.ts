@@ -24,10 +24,11 @@ let browser: Browser;
 let client: string;
 let render: typeof import("../../test/v2-link-line.server").render;
 let cases: typeof import("../../test/v2-link-line.server").cases;
+let late: typeof import("../../test/v2-link-line.server").late;
 beforeAll(async () => {
   const file = join(root, "render.js");
   await Bun.write(file, await bundleV2Entry("v2-link-line.server.tsx", "ssr"));
-  ({ render, cases } = await import(file));
+  ({ render, cases, late } = await import(file));
   [browser, client] = await Promise.all([launchBrowser(), bundleV2Entry("v2-link-line.client.tsx", "dom")]);
 }, launchHookMs);
 afterAll(async () => {
@@ -114,6 +115,31 @@ test("at rest under a mouse a link alone has no line, a link in a sentence keeps
     const read = await lines(page);
     expect(read).toEqual(expected(read, "none"));
     expect(await rowLines(page, rowNames)).toEqual(all("none"));
+  });
+});
+
+test("words that come while the page is open bring the line back, hydrated and drawn in the browser alone", async () => {
+  await withPage(mouse, async (page) => {
+    const read = () =>
+      page.evaluate(() =>
+        Object.fromEntries(
+          [...document.querySelectorAll<HTMLElement>('[id^="late-"]')].map((place) => [
+            place.id,
+            [...place.querySelectorAll("a.k2-link")].map((link) => getComputedStyle(link).textDecorationLine).join(),
+          ]),
+        ),
+      );
+    const links = (id: string) => (id.startsWith("late-in-beside") ? 2 : 1);
+    const all = (line: (first: string) => string) =>
+      Object.fromEntries(late.map(({ id, first }) => [id, Array(links(id)).fill(line(first)).join()]));
+    for (const drawn of ["by the server", "in the browser"]) {
+      if (drawn === "in the browser") await page.evaluate(() => window.__linkLineDraw?.());
+      await settled(page);
+      expect({ drawn, lines: await read() }).toEqual({ drawn, lines: all((first) => first) });
+      await page.evaluate(() => window.__linkLineLoad?.());
+      await settled(page);
+      expect({ drawn, lines: await read() }).toEqual({ drawn, lines: all(() => "underline") });
+    }
   });
 });
 

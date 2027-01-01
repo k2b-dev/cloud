@@ -546,9 +546,11 @@ export default function DashboardHome(props: DashboardHomeProps) {
               <For each={props.legalLinks}>
                 {(link) => (
                   <>
-                    <Text type="meta" href={link.href}>
-                      {link.label}
-                    </Text>
+                    <span data-link-alone="">
+                      <Text type="meta" href={link.href}>
+                        {link.label}
+                      </Text>
+                    </span>
                     <span aria-hidden="true">·</span>
                   </>
                 )}

@@ -1,4 +1,5 @@
-import { createMemo, For, type JSX, Show } from "solid-js";
+import { createMemo, For, type JSX, children as resolveChildren, Show } from "solid-js";
+import { linkAlone } from "./link-alone";
 import { free, type SizedColumn, shownBelow, stepsOf } from "./table-distribution";
 import type { TableGroup } from "./table-group";
 import { tipText } from "./tips";
@@ -104,15 +105,23 @@ export function GroupSums(props: {
                 }}
               >
                 <Show when={summed()}>
-                  {(id) => (
-                    <span class="k2-group-sum" data-k2-tip={tipText()} style={{ display: `var(--k2-sum-${index()}, none)` }}>
-                      <span class="k2-hidden-text">{column.title}: </span>
-                      {drawn(props.group.sums?.[id()])}
-                      <Show when={props.held}>
-                        <span class="k2-skel" data-over="" aria-hidden="true" />
-                      </Show>
-                    </span>
-                  )}
+                  {(id) => {
+                    const sum = resolveChildren(() => drawn(props.group.sums?.[id()]));
+                    return (
+                      <span
+                        class="k2-group-sum"
+                        data-k2-tip={tipText()}
+                        data-link-alone={linkAlone(sum())}
+                        style={{ display: `var(--k2-sum-${index()}, none)` }}
+                      >
+                        <span class="k2-hidden-text">{column.title}: </span>
+                        {sum()}
+                        <Show when={props.held}>
+                          <span class="k2-skel" data-over="" aria-hidden="true" />
+                        </Show>
+                      </span>
+                    );
+                  }}
                 </Show>
               </span>
             );

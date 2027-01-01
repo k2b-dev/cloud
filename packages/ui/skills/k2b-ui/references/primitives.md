@@ -1456,7 +1456,8 @@ Every value that refers to a person, place, document or other destination
 uses `Text href`: it renders an `a` and keeps the surrounding ink. Its place
 decides whether the line under it shows at rest: not when the link stands
 alone, always in a sentence ([content links](look.md#content-links)). A
-`Text` around the link, such as one for its weight, changes nothing. Do not
+`Text` around the link, such as one for its weight, changes nothing. Any other
+element beside the link counts as words, even an empty one. Do not
 add a blue tone, a line or a rule that hides one. A link that leads with its
 `Mark` counts as alone everywhere. No `Text href` inside a linked `Row` or
 `Cells.Cell`; each thing is linked once per screen. Overview numbers use

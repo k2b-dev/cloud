@@ -1,4 +1,4 @@
-import { type JSX, Show } from "solid-js";
+import { createSignal, type JSX, Show } from "solid-js";
 import {
   Avatar,
   Bar,
@@ -50,6 +50,18 @@ const table = (cell: () => JSX.Element, icon?: string) => (
     columns={[
       { title: "Order", width: { min: 80, default: 110 }, cell: (row) => row },
       { title: "Customer", width: { min: 120, default: 240 }, cell, icon: icon ? () => icon : undefined },
+    ]}
+  />
+);
+const summed = (head: () => JSX.Element, sum: () => JSX.Element) => (
+  <Table
+    label="Grouped with sums"
+    rows={["A-1007"]}
+    rowKey={(row) => row}
+    group={() => ({ key: "lea", head, sums: { paid: sum } })}
+    columns={[
+      { title: "Order", cell: (row) => row },
+      { id: "paid", title: "Paid", align: "end", cell: () => "€64.90" },
     ]}
   />
 );
@@ -160,6 +172,16 @@ export const linkCases: readonly LinkCase[] = [
     ),
   },
   {
+    id: "group-sums",
+    name: "The name and a sum of a group",
+    line: "alone",
+    view: () =>
+      summed(
+        () => <Text href="#group-sums">Lea Sommer</Text>,
+        () => <Text href="#group-sums">€64.90</Text>,
+      ),
+  },
+  {
     id: "row-line",
     name: "A line of a list that opens nothing",
     line: "alone",
@@ -265,22 +287,6 @@ export const linkCases: readonly LinkCase[] = [
     ),
   },
   {
-    id: "bar-dots",
-    name: "Links parted by dots in a bar",
-    line: "alone",
-    view: () => (
-      <Bar
-        start={
-          <Inline>
-            <Text href="#bar-dots">Orders</Text>
-            <span aria-hidden="true">·</span>
-            <Text href="#bar-dots">Archive</Text>
-          </Inline>
-        }
-      />
-    ),
-  },
-  {
     id: "foot",
     name: "The foot of a board",
     line: "alone",
@@ -291,7 +297,6 @@ export const linkCases: readonly LinkCase[] = [
         foot={
           <Inline>
             <Text href="#foot">Imprint</Text>
-            <span aria-hidden="true">·</span>
             <Button variant="text">Arrange</Button>
           </Inline>
         }
@@ -524,6 +529,57 @@ export const linkCases: readonly LinkCase[] = [
         </Text>
       </>
     ),
+  },
+  {
+    id: "group-sums-words",
+    name: "The name and a sum of a group with words",
+    line: "sentence",
+    view: () =>
+      summed(
+        () => (
+          <>
+            Orders by <Text href="#group-sums-words">Lea Sommer</Text>
+          </>
+        ),
+        () => (
+          <>
+            about <Text href="#group-sums-words">€65</Text>
+          </>
+        ),
+      ),
+  },
+  {
+    id: "bar-dots",
+    name: "A dot in an element between two links",
+    line: "sentence",
+    view: () => (
+      <Bar
+        start={
+          <Inline>
+            <Text href="#bar-dots">Orders</Text>
+            <span aria-hidden="true">·</span>
+            <Text href="#bar-dots">Archive</Text>
+          </Inline>
+        }
+      />
+    ),
+  },
+  {
+    id: "two-parts",
+    name: "Two links, each in a text of its own",
+    line: "sentence",
+    view: () =>
+      fact(
+        <>
+          <Text weight="medium">
+            <Text href="#two-parts">Lea Sommer</Text>
+          </Text>
+          ,{" "}
+          <Text weight="medium">
+            <Text href="#two-parts">Jon Falk</Text>
+          </Text>
+        </>,
+      ),
   },
   {
     id: "strong",
@@ -774,6 +830,113 @@ export const linkCases: readonly LinkCase[] = [
   },
 ];
 
+/** What a page says at first and later, such as a count that has loaded. */
+const [loaded, setLoaded] = createSignal(false);
+export const loadLate = setLoaded;
+const late = (first: string) => () => (loaded() ? "12 orders by" : first);
+
+/**
+ * Words that come while the page is open, beside a link that stays. `first` is the line under a mouse before they come;
+ * afterwards every link of a case has its line.
+ */
+export type LateCase = { id: string; first: "none" | "underline"; view: (words: () => string) => JSX.Element };
+const ask = (id: string) => <Text href={`#late-${id}`}>Lea Sommer</Text>;
+const beside = (id: string, words: () => string) => (
+  <>
+    <Text>{words()}</Text> {ask(id)}
+  </>
+);
+const within = (id: string, words: () => string) => (
+  <Text>
+    {words()} {ask(id)}
+  </Text>
+);
+const lateViews: readonly LateCase[] = [
+  // in a part or an element beside the link, which counts as words from the start
+  { id: "fact", first: "underline", view: (words) => fact(beside("fact", words)) },
+  { id: "head", first: "underline", view: (words) => <RecordHead name="Order A-1011" meta={beside("head", words)} /> },
+  {
+    id: "row",
+    first: "underline",
+    view: (words) => (
+      <List label="Notes">
+        <Row lines={["Harbour", beside("row", words)]} />
+      </List>
+    ),
+  },
+  { id: "cell", first: "underline", view: (words) => table(() => beside("cell", words)) },
+  { id: "bar", first: "underline", view: (words) => <Bar start={beside("bar", words)} /> },
+  { id: "inline", first: "underline", view: (words) => fact(<Inline>{beside("inline", words)}</Inline>) },
+  {
+    id: "span",
+    first: "underline",
+    view: (words) =>
+      fact(
+        <>
+          <span>{words()}</span> {ask("span")}
+        </>,
+      ),
+  },
+  {
+    id: "show",
+    first: "underline",
+    view: (words) =>
+      fact(
+        <>
+          <Text>
+            <Show when={words()}>{(text) => <span>{text()}</span>}</Show>
+          </Text>{" "}
+          {ask("show")}
+        </>,
+      ),
+  },
+  // one level deeper: a part that held only a link, in a place that said "alone"
+  { id: "in-fact", first: "none", view: (words) => fact(within("in-fact", words)) },
+  { id: "in-head", first: "none", view: (words) => <RecordHead name="Order A-1012" meta={within("in-head", words)} /> },
+  { id: "in-cell", first: "none", view: (words) => table(() => within("in-cell", words)) },
+  {
+    id: "in-inline",
+    first: "none",
+    view: (words) =>
+      fact(
+        <Inline>
+          <Avatar name="Lea Sommer" decorative />
+          {words()}
+          {ask("in-inline")}
+        </Inline>,
+      ),
+  },
+  { id: "in-both", first: "none", view: (words) => fact(<Inline>{within("in-both", words)}</Inline>) },
+  {
+    id: "in-show",
+    first: "none",
+    view: (words) =>
+      fact(
+        <Text>
+          <Show when={loaded()}>
+            <span>{words()}</span>
+          </Show>{" "}
+          {ask("in-show")}
+        </Text>,
+      ),
+  },
+  // the link beside such a part belongs to the same sentence
+  {
+    id: "in-beside",
+    first: "underline",
+    view: (words) =>
+      fact(
+        <>
+          {ask("in-beside")}, {within("in-beside", words)}
+        </>,
+      ),
+  },
+];
+export const lateCases = lateViews.flatMap(({ id, first, view }) => [
+  { id: `late-${id}-dash`, first, view: () => view(late("–")) },
+  { id: `late-${id}-empty`, first, view: () => view(late("")) },
+]);
+
 /** The rows that open as a whole, and the table's names. */
 const Rows = () => (
   <>
@@ -822,6 +985,11 @@ export const LinkLineFixture = () => (
         </Section>
       ))}
       <Rows />
+      {lateCases.map((each) => (
+        <Section title={each.id} id={each.id}>
+          {each.view()}
+        </Section>
+      ))}
       <Section title="Nothing here">
         <Empty text="No order matches. You can {action}." inlineAction={{ label: "clear the search", onClick: () => {} }} />
       </Section>

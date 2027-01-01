@@ -85,16 +85,19 @@ This is the one rule for the line under a link:
   This holds for a value or the end of `Facts`, the quiet line, facts and
   identifiers of a `RecordHead`, a table cell, a line, the time or the end of
   a `Row`, the start and end of a `Bar`, the shortcut of a `FilterBar`, the
-  foot of a `Board`, the head of a group of rows and the quiet line of a step.
-  What is no word beside the link does not count: a symbol, a mark, an avatar,
-  a chip, a button, or the comma between two links.
+  foot of a `Board`, the name and the sums of a group of rows, and the quiet
+  line of a step.
+  A symbol, a mark, an avatar, a dot, a chip or a button beside the link does
+  not count, and neither does the comma between two links.
 - **In a sentence:** a link with words beside it keeps its quiet line, also in
-  the places above ("Felix Thal · today, 09:42"), and also when the words
-  stand in a part of their own (`<Text muted>Order by</Text>`). So do links in
+  the places above ("Felix Thal · today, 09:42"). Any other part or element
+  beside the link counts as words, whatever it holds, because its words can
+  come later (`<Text muted>Order by</Text>`, `<span>·</span>`). So do links in
   Markdown, notices, empty states and hints.
 - **In a `Text` or an `Inline`:** the place around it decides. In a fact
   `<Inline><Avatar … /><Text href …>` is alone; the same `Inline` inside a
-  notice belongs to its sentence.
+  notice belongs to its sentence. Two links in two such parts, or one in it
+  and one beside it, keep their lines.
 - **Anywhere else:** a link whose place no part of the design system knows,
   such as an element of the application or a column, keeps its line.
 - **A row that opens:** the title of a `Row` with `href` or `onOpen` has no line
