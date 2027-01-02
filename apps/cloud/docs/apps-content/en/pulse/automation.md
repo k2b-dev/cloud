@@ -230,6 +230,9 @@ own to change something.
   Use the ID instead of the name if several accounts have this name, or if you are a
   guest and the account is not your own.
 
+Only you can add your own service account. Other people who manage the base can change or
+remove its entry, and `cld pulse access list` shows them that the account is yours.
+
 An account of a person with rights of its own gets Edit at most. Its entry is paused
 while the entry through which this person managed the base does not give Manage, and
 **Members** shows that. If that entry is removed, the entry of the account is removed

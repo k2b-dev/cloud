@@ -370,7 +370,8 @@ export const listBaseAccess = async (baseId: string, user: AccessScope): Promise
 
 /**
  * Gives access to somebody who has none. The account of a person can have an entry at rest, because that person did not
- * manage the base for a while: sharing with it again renews this entry. An entry that counts is changed, not added again.
+ * manage the base for a while: when they share with it again, this entry is renewed. An entry that counts is changed, not
+ * added again.
  * The lock on the base makes two requests at the same moment see each other.
  */
 export const grantBaseAccess = async (params: {
@@ -400,17 +401,18 @@ export const grantBaseAccess = async (params: {
     if (!authorized.ok) return authorized;
     const baseId = baseIdFor(authorized.data, "admin");
     const { principal, permission } = params;
-    const resourceAccess = resourceAccessOf(baseId);
+    // Only the person who owns an account adds it or makes its entry count again.
+    const ownAccount = { resourceAccess: resourceAccessOf(baseId), requestedBy: params.user.authority.accessSubject };
     const known = (await accessRowsOf(baseId, tx)).map(mapAccessRow).filter((entry) => samePrincipal(principal, entry.principal));
     if (known.some((entry) => !entry.atRest)) return fail(err.conflict("This principal already has access to this base"));
     const [resting] = known;
     if (resting) {
-      const renewed = await renewAccess({ id: resting.id, permission, resourceAccess }, tx);
+      const renewed = await renewAccess({ id: resting.id, permission, ...ownAccount }, tx);
       if (!renewed.ok) return renewed;
       const row = await getAccess({ id: resting.id }, tx);
       return row ? ok(row) : fail(err.internal("Failed to renew access entry"));
     }
-    const created = await createAccess({ principal, permission, resourceAccess, object: baseObject(shortId) }, tx);
+    const created = await createAccess({ principal, permission, ...ownAccount, object: baseObject(shortId) }, tx);
     if (!created.ok) return created;
     const row = await getAccess({ id: created.data.id }, tx);
     if (!row) return fail(err.internal("Failed to create access entry"));

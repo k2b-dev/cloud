@@ -253,7 +253,8 @@ const routes = new Hono<AuthContext>()
     describeRoute({
       tags: ["Pulse"],
       summary: "Grant Pulse base access",
-      description: "Sharing again with a service account whose entry is paused renews this entry with the new level.",
+      description:
+        "Only the person who owns it can add a service account of a person. If its entry is paused and this person shares again, the entry is renewed with the new level.",
       responses: {
         201: jsonResponse(AccessEntrySchema, "Created or renewed access entry"),
         409: jsonResponse(ErrorResponseSchema, "The recipient already has access, or the base is not active or busy"),

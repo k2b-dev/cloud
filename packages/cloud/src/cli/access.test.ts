@@ -210,6 +210,35 @@ describe("access CLI helper", () => {
     expect(state.updates).toEqual([`${accessId}:write`]);
   });
 
+  describe("an ID in capital letters finds the entry", () => {
+    const id = "abcdef00-1111-4111-8111-abcdefabcdef";
+    const recipients: [flag: string, principal: Principal][] = [
+      ["user", { type: "user", userId: id }],
+      ["group", { type: "group", groupId: id }],
+      ["service-account", { type: "service_account", serviceAccountId: id }],
+    ];
+    const run = async (args: string[], flags: CloudCliFlags, principal: Principal) => {
+      const entries = [{ ...userEntry("read"), principal }];
+      const state = { entries, grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
+      await createModule(state).run(createContext([...args, "resource-a"], flags, () => Response.json({})).ctx);
+      return state;
+    };
+
+    test("set changes it and adds no second one", async () => {
+      for (const [name, principal] of recipients) {
+        const state = await run(["access", "set"], { [name]: id.toUpperCase(), permission: "write" }, principal);
+        expect(state).toMatchObject({ updates: [`${accessId}:write`], grants: [] });
+      }
+    });
+
+    test("revoke removes it", async () => {
+      for (const [name, principal] of recipients) {
+        const state = await run(["access", "revoke"], { [name]: id.toUpperCase(), yes: true }, principal);
+        expect(state).toMatchObject({ revokes: [accessId], entries: [] });
+      }
+    });
+  });
+
   test("set creates a grant when no direct grant exists", async () => {
     const state = { entries: [], grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
     const mod = createModule(state);

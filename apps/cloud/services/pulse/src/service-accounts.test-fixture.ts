@@ -47,6 +47,8 @@ export type Program = {
   account: ServiceAccount;
   /** Null for Code. It has no key, so it only reaches capabilities. */
   api: Ask | null;
+  /** What `api` signs in with. */
+  token: string | null;
   run: (
     kind: "queries" | "actions",
     name: string,
@@ -255,6 +257,7 @@ export const accountWorld = () => {
     return {
       account,
       api: token ? askWith({ authorization: `Bearer ${token}` }) : null,
+      token,
       run: async (kind, name, input, call) => {
         const operation = (pulseCapabilities[kind] as Record<string, any>)[name];
         const result = await operation.run(operation.input.parse(input), context(call));

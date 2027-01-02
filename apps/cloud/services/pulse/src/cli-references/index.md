@@ -111,11 +111,16 @@ access now. There are two cases:
 - It belongs to a service account of a person with rights of its own. The entry
   through which this person managed the base no longer gives Manage. The entry counts
   again by itself when that entry gives Manage again. If the person manages the base
-  another way, `grant` or `set` with `--service-account` makes it count again with the
-  new level. `set --access-id` changes the level and leaves it paused. If the entry
-  through which the person managed the base is removed, this one is removed too.
+  another way, `grant` or `set` by this person makes it count again with the new level,
+  also `set --access-id`. `set --access-id` by anybody else changes only the level and
+  leaves it paused. If the entry through which the person managed the base is removed,
+  this one is removed too.
 - An app signs in with the service account. Nothing makes this entry count, and
   `grant` answers `403`. Remove it.
+
+Only the person who owns the service account of a person can add it. Everybody else gets
+the same answer as for an account that does not exist, or `409` if the account already
+has an entry that counts. `access list` shows the owner.
 
 Otherwise `access set` creates or updates the entry. `set` and `revoke`
 also accept `--access-id`. Lists show direct entries without expanding inherited
