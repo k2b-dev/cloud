@@ -19,6 +19,7 @@ import { assertInteractiveChatTurn } from "./retired-routines";
 
 export { AI_TOOL_CHECK_STALE_MS };
 
+import { textForAdministrationSql } from "./agents/chat-access";
 import { chatMemoryOwnerSql } from "./agents/chat-memory-owner";
 import { AI_WEBSITE_APPROVAL_TOOL } from "./approvals";
 import { projectSettledAiToolChecks } from "./capability-result";
@@ -257,7 +258,7 @@ type CountRow = {
 type EnrichmentRunRow = {
   id: string;
   conversation_id: string;
-  conversation_title?: string;
+  conversation_title?: string | null;
   status: "ok" | "failed" | "skipped";
   trigger: "scheduled" | "manual";
   model_profile_id: string | null;
@@ -729,7 +730,7 @@ const rowToEnrichmentRun = (row: EnrichmentRunRow): AiEnrichmentRun => ({
 
 const rowToEnrichmentOverviewRun = (row: EnrichmentRunRow): AiEnrichmentOverviewRun => ({
   ...rowToEnrichmentRun(row),
-  conversationTitle: row.conversation_title ?? "",
+  conversationTitle: row.conversation_title ?? null,
 });
 
 const numberOrNull = (value: number | string | null | undefined): number | null => {
@@ -2449,7 +2450,9 @@ export const aiConversations: AiConversationService = {
       CROSS JOIN run_summary
     `;
     const recentRows = await sql<EnrichmentRunRow[]>`
-      SELECT r.*, c.title AS conversation_title
+      SELECT r.id, r.conversation_id, r.status, r.trigger, r.model_profile_id, r.mode, r.duration_ms, r.title_updated,
+        r.keywords_count, r.created_at, ${textForAdministrationSql("c", sql`r.error`)} AS error,
+        ${textForAdministrationSql("c", sql`c.title`)} AS conversation_title
       FROM ai.enrichment_runs r
       JOIN ai.conversations c ON c.id = r.conversation_id
       WHERE c.archived_at IS NULL

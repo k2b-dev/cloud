@@ -257,8 +257,9 @@ export type AiEnrichmentStatus = {
   keywords: string[];
 };
 
+/** One run as the administration of AI sees it. A private chat gives neither its title nor the text of an error. */
 export type AiEnrichmentOverviewRun = AiEnrichmentRun & {
-  conversationTitle: string;
+  conversationTitle: string | null;
 };
 
 export type AiEnrichmentOverview = {

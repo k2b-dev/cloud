@@ -73,7 +73,8 @@ export const askerOf = (authority: RequestAuthority | null): RequestAsker | null
   return same ? { subject, actingAccountId: account.id, inPerson: isInPerson(authority) } : null;
 };
 
-const personCounts = (userId: SQLQuery) => sql`(NOT ${accountLockedSql(userId)} AND NOT EXISTS (
+/** Whether the account of a person is neither locked nor expired now. `userId` is an SQL expression. */
+export const personCounts = (userId: SQLQuery) => sql`(NOT ${accountLockedSql(userId)} AND NOT EXISTS (
   SELECT 1 FROM auth.users expired WHERE expired.id = ${userId} AND expired.account_expires <= now()))`;
 
 /**
