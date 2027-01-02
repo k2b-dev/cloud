@@ -21,7 +21,10 @@ import {
   accounts,
   actsForPersonId,
   audit,
+  isCodeAccount,
+  isOrganizationAccount,
   isServiceAccountOAuthAuthorityCurrent,
+  isSharedAgentAccount,
   mandates,
   secrets,
   serviceAccountCredentials,
@@ -396,6 +399,11 @@ export async function storageGrants(
   );
   return { items, next: rows.length > 50 ? rows[49]!.id : null };
 }
+/** Who takes access to a storage or a template: an active account of the organization, of Code or of a shared agent. */
+export async function takesAccess(serviceAccountId: string) {
+  const account = await serviceAccounts.get({ id: serviceAccountId });
+  return account?.status === "active" && (isOrganizationAccount(account) || isCodeAccount(account) || isSharedAgentAccount(account));
+}
 export async function grantStorage(
   actor: RequestActor,
   baseId: string,
@@ -406,9 +414,7 @@ export async function grantStorage(
   relativePath(path);
   if (!(await machineStorage.owner(baseId))) throw new FilesError("not_found", 404);
   if (principal.type === "service_account") {
-    const account = await serviceAccounts.get({ id: principal.serviceAccountId });
-    if (!account || account.status !== "active" || !["standalone", "agent", "code"].includes(account.kind ?? ""))
-      throw new FilesError("forbidden", 403);
+    if (!(await takesAccess(principal.serviceAccountId))) throw new FilesError("forbidden", 403);
   } else if (principal.type !== "user" && principal.type !== "group") throw new FilesError("forbidden", 403);
   const id = await sql.begin(async (tx) => {
     if (!(await lockAccessMutationAuthority({ subject: filesSubject(actor), principal }, tx))) throw new FilesError("forbidden", 403);

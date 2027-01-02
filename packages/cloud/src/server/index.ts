@@ -113,7 +113,7 @@ export {
   unwrap,
   updateAccess,
 } from "./services";
-export { resolveDisplayNames } from "./services/access-display";
+export { managedAccountDisplay, resolveDisplayNames } from "./services/access-display";
 export {
   type CodeAccountDisplayContext,
   codeAccountOwner,

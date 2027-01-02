@@ -7,6 +7,7 @@ import {
   err,
   fail,
   lockAccessMutationAuthority,
+  managedAccountDisplay,
   ok,
   type PermissionLevel,
   type Result,
@@ -169,7 +170,7 @@ const validateMembers = async (
     if (caller?.profile === "guest") return fail(err.badInput(t.guestCoMembers));
     const rows = await db<
       { id: string }[]
-    >`SELECT id FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(services)}::uuid[]) AND status = 'active' AND (kind IN ('standalone', 'agent', 'code') OR (kind = 'resource_bound' AND app_id = 'chat' AND resource_type = 'conversation' AND resource_id = ${conversationId ?? null})) ${lock ? db`FOR SHARE` : db``}`;
+    >`SELECT id FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(services)}::uuid[]) AND status = 'active' AND (kind IN ('standalone', 'agent', 'code') OR owned_by_type = 'core.agent' OR (kind = 'resource_bound' AND app_id = 'chat' AND resource_type = 'conversation' AND resource_id = ${conversationId ?? null})) ${lock ? db`FOR SHARE` : db``}`;
     if (rows.length !== services.length) return fail(err.badInput(t.memberUnavailable));
   }
   for (const group of groups) {
@@ -837,6 +838,8 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
         group_id: string | null;
         service_account_id: string | null;
         service_account_kind: MemberRow["service_account_kind"];
+        managed_by_app: string | null;
+        managed_for_type: string | null;
         permission: Exclude<PermissionLevel, "none">;
         added_at: Date;
         name: string;
@@ -849,7 +852,8 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
     >`
       WITH page AS (
         SELECT entries.*, lower(name) AS cursor_name FROM (
-          SELECT ca.access_id, a.user_id, a.group_id, a.service_account_id, sa.kind AS service_account_kind, a.permission, ca.added_at,
+          SELECT ca.access_id, a.user_id, a.group_id, a.service_account_id, sa.kind AS service_account_kind,
+            sa.managed_by_app, sa.managed_for_type, a.permission, ca.added_at,
             COALESCE(COALESCE(NULLIF(u.display_name, ''), u.uid), COALESCE(NULLIF(g.name, ''), g.cn), sa.name) AS name,
             u.uid, g.cn, u.avatar_hash, COALESCE(u.profile = 'guest', false) AS guest,
             COALESCE(u.account_expires <= now(), sa.status <> 'active', false) AS deactivated
@@ -894,6 +898,7 @@ const listMembers = async (input: ConversationContext & { query?: unknown }) => 
             ? { type: "service_account" as const, serviceAccountId: row.service_account_id }
             : { type: "group" as const, groupId: row.group_id! },
         ...(row.service_account_kind ? { serviceAccountKind: row.service_account_kind } : {}),
+        ...managedAccountDisplay(row, input.locale),
         displayName: row.name,
         ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
         guest: row.guest,

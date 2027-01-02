@@ -452,6 +452,10 @@ export const MemberSchema = z.object({
   accessId: z.uuid(),
   principal: MemberPrincipalSchema,
   serviceAccountKind: z.enum(["standalone", "agent", "resource_bound", "user_delegated", "code"]).optional(),
+  /** What the account is, in the reader's language, when Cloud has a word for it, such as "Agent". */
+  serviceAccountDescription: z.string().optional(),
+  /** An app looks after the account, so it cannot manage the chat. */
+  serviceAccountManagedByApp: z.literal(true).optional(),
   displayName: z.string(),
   avatarHash: z.string().nullable().optional(),
   guest: z.boolean(),

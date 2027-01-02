@@ -15,13 +15,13 @@ import {
   resolveDisplayNames,
   userFromActor,
 } from "@k2b/cloud/server";
-import { accountIdentities, accounts, audit, serviceAccounts } from "@k2b/cloud/services";
+import { accountIdentities, accounts, audit } from "@k2b/cloud/services";
 import type { TransactionSQL } from "bun";
 import { TEMPLATE_LIMIT } from "../document-assets";
 import type { FileTemplate, TemplatePage } from "../template-contracts";
 import { FilesError, filesService } from ".";
 import type { UserFilesCall } from "./activity";
-import { currentMachine, filesScope, machineActor } from "./machine-access";
+import { currentMachine, filesScope, machineActor, takesAccess } from "./machine-access";
 
 type Row = { id: string; name: string; description: string; filename: string; size: number; updated_at: Date };
 type AdminRow = Row & { access_names: string[] | string | null; access_count: number };
@@ -280,11 +280,7 @@ export function createTemplateService(files = filesService) {
       await admin(actor);
       await get(id);
       if (!["user", "group", "authenticated", "service_account"].includes(principal.type)) throw new FilesError("forbidden", 403);
-      if (principal.type === "service_account") {
-        const account = await serviceAccounts.get({ id: principal.serviceAccountId });
-        if (!account || account.status !== "active" || !["standalone", "agent", "code"].includes(account.kind ?? ""))
-          throw new FilesError("forbidden", 403);
-      }
+      if (principal.type === "service_account" && !(await takesAccess(principal.serviceAccountId))) throw new FilesError("forbidden", 403);
       const authorityUser = userFromActor(actor);
       if (!authorityUser) throw new FilesError("admin_required", 403);
       const accessId = await sql.begin(async (tx) => {

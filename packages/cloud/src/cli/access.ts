@@ -258,6 +258,8 @@ export const resolveAccessPrincipal = async (
 
 const entryTypeLabel = (entry: AccessEntry): string => {
   if (entry.principal.type !== "service_account") return entry.principal.type;
+  // The word of the server, such as "Agent". For Code it is a whole sentence.
+  if (entry.serviceAccountDescription && entry.serviceAccountKind !== "code") return entry.serviceAccountDescription;
   if (entry.serviceAccountKind === "resource_bound") return "resource-bound";
   if (entry.serviceAccountKind === "user_delegated") return "user-bound";
   return "service account";

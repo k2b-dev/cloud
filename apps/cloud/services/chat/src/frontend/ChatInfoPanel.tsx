@@ -420,13 +420,14 @@ export function ChatMemberRow(props: {
                 tone="neutral"
                 variant="text"
                 label={
-                  kind() === "agent" || kind() === "standalone"
+                  props.member.serviceAccountDescription ??
+                  (kind() === "agent" || kind() === "standalone"
                     ? t().agentAccount
                     : kind() === "resource_bound"
                       ? t().resourceAccount
                       : kind() === "code"
                         ? t().codeAccount
-                        : t().delegatedAccount
+                        : t().delegatedAccount)
                 }
               />
             )}
@@ -455,7 +456,10 @@ export function ChatMemberRow(props: {
           size="xs"
           position="bottom-left"
           disabled={props.disabled}
-          options={LEVELS.filter((option) => props.member.serviceAccountKind !== "code" || option.value !== "admin").map((option) => {
+          options={LEVELS.filter(
+            (option) =>
+              option.value !== "admin" || !(props.member.serviceAccountKind === "code" || props.member.serviceAccountManagedByApp),
+          ).map((option) => {
             const kept = props.locked && option.value !== "admin";
             return {
               value: option.value,

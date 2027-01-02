@@ -20,6 +20,21 @@ export const namedUsers = async (ids: readonly string[]) => {
 };
 
 /**
+ * What a list shows about a service account that an app looks after, from the two columns of its row: the account of an
+ * agent is an agent and not a key, and no such account gets "Manage". `resolveDisplayNames()` already adds this. Only a
+ * list that reads the accounts of its entries itself needs it, after the kind it read. It decides nothing about rights.
+ */
+export const managedAccountDisplay = (
+  account: { managed_by_app: string | null; managed_for_type: string | null },
+  locale?: string,
+): { serviceAccountKind?: "agent"; serviceAccountDescription?: string; serviceAccountManagedByApp?: true } => ({
+  ...(account.managed_for_type === AGENT_RESOURCE_TYPE
+    ? { serviceAccountKind: "agent", serviceAccountDescription: accessMessages.resolve(locale ? [locale] : []).t.agent }
+    : {}),
+  ...(account.managed_by_app !== null ? { serviceAccountManagedByApp: true } : {}),
+});
+
+/**
  * Resolve display names for access entries.
  * Missing principals and audiences have no displayName; render with principalLabel.
  * Includes serviceAccountKind for existing service-account principals. It is only for showing the account, never for a
@@ -111,7 +126,6 @@ export const resolveDisplayNames = async <
   }
 
   const presentCode = codeAccountPresenter(context);
-  const { t } = accessMessages.resolve(context.locale ? [context.locale] : []);
   return Promise.all(
     entries.map(async (entry) => {
       const {
@@ -129,8 +143,7 @@ export const resolveDisplayNames = async <
       let groupLabel: string | undefined;
       let avatarHash: string | null | undefined;
       let serviceAccountKind: ServiceAccountKind | undefined;
-      let ofAgent = false;
-      let managedByApp = false;
+      let managed: ReturnType<typeof managedAccountDisplay> = {};
       switch (entry.principal.type) {
         case "user": {
           const user = userNames.get(entry.principal.userId);
@@ -153,10 +166,9 @@ export const resolveDisplayNames = async <
             };
           }
           displayName = serviceAccount?.name;
-          ofAgent = serviceAccount?.managed_for_type === AGENT_RESOURCE_TYPE;
-          managedByApp = typeof serviceAccount?.managed_by_app === "string";
           // An account of a person with rights of its own has no kind to show.
-          serviceAccountKind = ofAgent ? "agent" : (serviceAccount?.kind ?? undefined);
+          serviceAccountKind = serviceAccount?.kind ?? undefined;
+          if (serviceAccount) managed = managedAccountDisplay(serviceAccount, context.locale);
           break;
         }
         case "authenticated":
@@ -170,8 +182,7 @@ export const resolveDisplayNames = async <
         ...(groupLabel !== undefined ? { groupLabel } : {}),
         avatarHash,
         serviceAccountKind,
-        ...(ofAgent ? { serviceAccountDescription: t.agent } : {}),
-        ...(managedByApp ? { serviceAccountManagedByApp: true as const } : {}),
+        ...managed,
       };
     }),
   );

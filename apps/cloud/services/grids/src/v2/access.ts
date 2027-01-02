@@ -17,6 +17,7 @@ import {
   grantRule,
   listAccessRecipientUserIds,
   lockAccessMutationAuthority,
+  managedAccountDisplay,
   type PermissionContext,
   type PermissionLevel,
   type Principal,
@@ -209,6 +210,8 @@ type AccessRow = {
   service_account_title: string | null;
   service_account_handle: string | null;
   service_account_status: string | null;
+  managed_by_app: string | null;
+  managed_for_type: string | null;
 };
 
 /** Every grant of a base with display names, people first, the public tier last. */
@@ -218,7 +221,7 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
       account.kind AS service_account_kind, u.display_name AS user_display_name, u.uid AS user_uid,
       u.avatar_hash AS user_avatar_hash, g.name AS group_name, account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle,
-      account.status AS service_account_status
+      account.status AS service_account_status, account.managed_by_app, account.managed_for_type
     FROM grids.base_access ba
     JOIN auth.access a ON a.id = ba.access_id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
@@ -257,6 +260,7 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
             ? row.group_name || undefined
             : row.service_account_name || undefined,
         ...(row.user_id ? { avatarHash: row.user_avatar_hash } : {}),
+        ...managedAccountDisplay(row, locale),
       };
       return row.service_account_kind === "code"
         ? {

@@ -41,6 +41,10 @@ export const actsForPersonId = (account: Pick<AccountFacts, "owner" | "access">)
 export const isOwnAccountOfPerson = (account: Pick<AccountFacts, "owner" | "access">): boolean =>
   account.owner?.kind === "person" && account.access === "own";
 
+/** The account of a shared agent. It has rights of its own, and people give them to it as to an account of the organization. */
+export const isSharedAgentAccount = (account: Pick<AccountFacts, "access" | "managedBy">): boolean =>
+  account.access === "own" && account.managedBy?.appId === "core" && account.managedBy.for?.type === "core.agent";
+
 /** Created by hand and owned by the organization: it disappears neither with a person nor with an object or an app. */
 export const isOrganizationAccount = (account: AccountFacts): boolean =>
   account.owner === undefined || account.managedBy === undefined
