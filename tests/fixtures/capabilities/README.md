@@ -1,8 +1,8 @@
 # Frozen Capability manifests
 
-`v2` is the reviewed baseline. It began with the coordinated protocol 2 hard cut, which
-brought interactive Commands and scoped search inputs. The manifests have protocol 3
-now. That step changed only the number and the manifest hashes, so the folder keeps its name.
+`v3` is the reviewed baseline. It began with the coordinated protocol 2 hard cut, which
+brought interactive Commands and scoped search inputs. The step to protocol 3 changed only
+the number and the manifest hashes.
 Core works only with providers that have its own number; this baseline does not promise
 compatibility with another one.
 

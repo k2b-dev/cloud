@@ -23,13 +23,12 @@ The author does this in the source code of the application:
 
 1. Update `@k2b/cloud` to this release. The package brings both version numbers that Core compares,
    the one of capability manifests and the one of calls between applications.
-2. Change the one line that names a number in the application's own code. An application without
-   capabilities does not have this line:
+2. Change the one line that names a number in the application's own code, `protocolVersion` in
+   `defineCapabilities`. An application without capabilities does not have this line:
 
-   ```diff
-    export const capabilities = defineCapabilities({
-   -  protocolVersion: 2,
-   +  protocolVersion: 3,
+   ```ts
+   export const capabilities = defineCapabilities({
+     protocolVersion: 3,
    ```
 
 3. Build the application again and publish the new version.
