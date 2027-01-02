@@ -410,7 +410,7 @@ cld --json mail scheduled cancel <scheduled-send-id> --yes
 cld --json mail scheduled cancel <scheduled-send-id> --discard --yes
 ```
 
-Before a send of a program runs, Mail checks the API key or OAuth token that ordered it, its account, and the access to the mailbox. If one of them is gone or the token has expired, the send fails and the message goes back to the drafts with its attachments. `lastError` in `cld --json mail command get <command-id>` says what to do: sign in again, ask an administrator, or ask somebody who manages the mailbox for access. Then send the draft again. If an earlier attempt may already have delivered the message, Mail looks in Sent first: a message that is there counts as sent, and while Mail cannot look, the command is `ambiguous` and the draft does not come back.
+Before a send of a program runs, Mail checks the API key or OAuth token that ordered it, its account, and the access to the mailbox. If one of them is gone or the token has expired, the send fails and the message goes back to the drafts with its attachments. `lastError` in `cld --json mail command get <command-id>` says what to do: sign in again, ask an administrator, or ask somebody who manages the mailbox for access. Then send the draft again. If an earlier attempt may already have delivered the message, Mail looks in Sent first: a message that is there counts as sent, and while Mail cannot look, the command is `ambiguous` and the draft does not come back. If that stays so, it ends as `needs_attention`; with mailbox admin access, `cld --json mail operator run reconcile --command <command-id> --wait` checks again.
 
 Once processing begins, the item leaves the waiting list and can no longer be cancelled there. Successful delivery becomes normal sent mail.
 
