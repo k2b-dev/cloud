@@ -1,7 +1,6 @@
 import {
   type AuthContext,
   auth,
-  expectUserBackedActor,
   getLocale,
   getTimeZone,
   jsonResponse,
@@ -156,7 +155,7 @@ const app = new Hono<AuthContext>()
           audit: {
             action: "settings.update",
             outcome: "allowed",
-            actor: { userId: expectUserBackedActor(c).id },
+            actor: { userId: auth.getCaller(c).person?.id },
             target: { type: "setting", id: key },
           },
         }),
@@ -1237,7 +1236,7 @@ const app = new Hono<AuthContext>()
       if (!management.ok) {
         await audit.recordResult({
           action: "chat.member.add",
-          actor: auditActor(admission.data.actor),
+          actor: auditActor(admission.data),
           target: { type: "chat_conversation", id: admission.data.conversationId },
           requestId: admission.data.requestId,
           result: management,
@@ -1265,7 +1264,7 @@ const app = new Hono<AuthContext>()
       if (!management.ok) {
         await audit.recordResult({
           action: "chat.member.update",
-          actor: auditActor(admission.data.actor),
+          actor: auditActor(admission.data),
           target: { type: "chat_conversation", id: admission.data.conversationId },
           requestId: admission.data.requestId,
           result: management,
@@ -1293,7 +1292,7 @@ const app = new Hono<AuthContext>()
       if (!management.ok) {
         await audit.recordResult({
           action: "chat.member.remove",
-          actor: auditActor(admission.data.actor),
+          actor: auditActor(admission.data),
           target: { type: "chat_conversation", id: admission.data.conversationId },
           requestId: admission.data.requestId,
           result: management,
@@ -1322,7 +1321,7 @@ const app = new Hono<AuthContext>()
       if (!management.ok) {
         await audit.recordResult({
           action: "chat.member.leave",
-          actor: auditActor(admission.data.actor),
+          actor: auditActor(admission.data),
           target: { type: "chat_conversation", id: admission.data.conversationId },
           requestId: admission.data.requestId,
           result: management,

@@ -110,7 +110,7 @@ const upload = async (
       {
         action: "chat.attachment.upload",
         outcome: "allowed",
-        actor: auditActor(input.actor),
+        actor: auditActor(input),
         target: { type: "chat_conversation", id: admission.data.id },
         metadata: { attachmentId: row.short_id, uploaderType: subject.type, uploaderId: subject.id, requestId: input.requestId },
       },
@@ -199,7 +199,7 @@ const discard = async (input: Input & { attachmentId: string }): Promise<Result<
     await audit.record({
       action: "chat.attachment.discard",
       outcome: "allowed",
-      actor: auditActor(input.actor),
+      actor: auditActor(input),
       target: { type: "chat_conversation", id: admission.data.id },
       metadata: { attachmentId: input.attachmentId, requestId: input.requestId },
     });

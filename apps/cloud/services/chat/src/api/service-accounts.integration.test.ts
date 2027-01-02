@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { createAccess, type PermissionLevel, type RequestActor, updateAccess } from "@k2b/cloud/server";
+import { createAccess, type PermissionLevel, type RequestActor, resolveDisplayNames, updateAccess } from "@k2b/cloud/server";
 import { type ServiceAccount, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
@@ -632,6 +632,49 @@ suite("service accounts in Chat", () => {
       expect(await facts(by, shared), who).toEqual({ owner: "organization", person: undefined, yours: undefined });
       expect(await facts(by, object), who).toEqual({ owner: "object", person: undefined, yours: undefined });
     }
+  });
+
+  test("a chat without a name calls a Code as every other place does, and never by the title of its object", async () => {
+    const anna = await f.person("Anna");
+    const reader = await f.person("Reader");
+    const title = `Secret${crypto.randomUUID().slice(0, 8)}`;
+    const item = `made-up-${crypto.randomUUID()}`;
+    const { id } = await insertCodeAccount(`inventory.item:${item}`, { title });
+    const account = keep({ id, name: `code:inventory.item:${item}` });
+    const alone = await f.fixture(anna);
+    const group = await f.fixture(anna, [{ person: reader, permission: "read" }]);
+    for (const chat of [alone, group]) expect(await enter(chat, account, "read", anna)).toBeNull();
+    const principal = { type: "service_account" as const, serviceAccountId: id };
+    const named = async (locale: string) => (await resolveDisplayNames([{ principal }], { locale }))[0]!.displayName!;
+    expect([await named("en"), await named("de")]).toEqual(["Code of a resource", "Code eines Objekts"]);
+    const check = async (by: Person, locale: string, chat: Chat, expected: string) => {
+      const context = { ...by.context, locale };
+      const input = { ...context, conversationId: chat.shortId, permissions: conversationPermissions(context) };
+      const listed = await conversations.list(context);
+      const opened = await conversations.get(input);
+      if (!listed.ok || !opened.ok) throw new Error("The chat is missing");
+      expect(listed.data.items.find((item) => item.id === chat.shortId)?.title).toBe(expected);
+      expect(opened.data.title).toBe(expected);
+      const found = await search({ ...context, query: { q: "Code" } });
+      expect(found.ok && found.data.items.some((hit) => hit.kind === "chat" && hit.conversation.id === chat.shortId)).toBeTrue();
+      // Neither a search for the title nor the one for the technical name says that they are right.
+      for (const q of [title, item]) {
+        for (const result of [await search({ ...context, query: { q } }), await searchConversations({ ...context, q, limit: 10 })])
+          expect(result.ok && (Array.isArray(result.data) ? result.data : result.data.items)).toEqual([]);
+      }
+      const answers = JSON.stringify([listed, opened, found]);
+      for (const word of [title, item]) expect(answers).not.toContain(word);
+    };
+    for (const locale of ["en", "de"]) {
+      // Anna manages the chat, which says nothing about the object.
+      await check(anna, locale, alone, await named(locale));
+      await check(anna, locale, group, "Reader, Code");
+      await check(reader, locale, group, "Anna, Code");
+    }
+    // The chat keeps the name when the Code is gone.
+    const before = await named("en");
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+    await check(anna, "en", alone, before);
   });
 
   describe("a paused member", () => {
