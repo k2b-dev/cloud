@@ -174,33 +174,28 @@ test("a personal API key without a limit reads its Code; an empty list of scopes
 });
 
 test("the application of the owner learns how a viewer signed in, and hears of no account with rights of its own", async () => {
-  spies.push(spyOn(server, "getEffectivePermissions").mockImplementation(async ({ subjects }) => subjects.map(() => "none")));
   const { actor } = viewer(owner);
   if (actor.kind !== "user") throw new Error("Expected user fixture");
   const { browser, phone, "program with all rights": program } = callersOf(actor.user);
+  if (program.actor.kind !== "service_account") throw new Error("A program acts as an account");
+  const read = ["read"];
+  const limited = { ...program.actor, scopes: read, unscoped: undefined };
   const asViewer = (id: string, { actor, accessSubject, scopes }: server.RequestAuthority): LiveViewer => ({
     id,
     actor,
     accessSubject,
     scopes,
   });
-  const read = ["read"];
   const signIns: [LiveViewer, string][] = [
     [asViewer("browser", browser), "session"],
     [asViewer("phone", phone), "session"],
     [asViewer("oauth:scopes=read", { ...browser, scopes: read }), "oauth"],
     [asViewer("key:unscoped", program), "api_key"],
-    [asViewer("key:scopes=read", { ...program, actor: { ...program.actor, scopes: read, unscoped: undefined }, scopes: read }), "api_key"],
-    [
-      asViewer("client:scopes=read", {
-        ...program,
-        actor: { ...program.actor, scopes: read, unscoped: undefined, oauthClientId: "client" },
-        scopes: read,
-      }),
-      "oauth",
-    ],
+    [asViewer("key:scopes=read", { ...program, actor: limited, scopes: read }), "api_key"],
+    [asViewer("client:scopes=read", { ...program, actor: { ...limited, oauthClientId: "client" }, scopes: read }), "oauth"],
   ];
   const ownRights = accountsOf(actor.user).filter(([, { accessSubject }]) => accessSubject.type === "service_account");
+  spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue(signIns.map(() => "none")));
   const asked: CodeContext["authority"][] = [];
   const resource: Code = { ...code, owner: { kind: "resource", ref: { type: "example.place", id: "one" } } };
   const admitted = await codeLiveReaders(
