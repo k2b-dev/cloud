@@ -206,12 +206,16 @@ const DialogRoot = (incoming: DialogProps) => {
     // the foot is the line of an UnsavedBar, and what it says while nothing is open stands there now
     const docked = () => bar.querySelector(".k2-unsaved, .k2-unsaved-idle") !== null;
     const idle = () => bar.querySelector(".k2-unsaved-idle") !== null;
+    const reason = () => bar.querySelector(".k2-unsaved-why") !== null;
     // the dialog, the foot, the content and the status's words while no status change is kept, as layout heights
     // (`offsetHeight`): an opening dialog's scale does not change them
-    let rest: { dialog: number; foot: number; body: number; words: string | null; idle: boolean } | undefined;
+    let rest: { dialog: number; foot: number; body: number; words: string | null; idle: boolean; docked: boolean } | undefined;
     let kept = false;
+    // the box the reason of a failed save got: the next reason leaves it as it is
+    let stood: { top: number; dialog: number } | undefined;
     const release = () => {
       kept = false;
+      stood = undefined;
       if (body) body.style.height = "";
       if (anchor !== undefined) return hold();
       dialogOf()?.style.removeProperty("margin-top");
@@ -237,60 +241,55 @@ const DialogRoot = (incoming: DialogProps) => {
       anchor = box.style.marginTop ? Number.parseFloat(box.style.marginTop) : (window.innerHeight - box.offsetHeight) / 2;
       held.observe(box);
     };
-    // The line of an UnsavedBar grows up over the content, such as for the reason of a failed save: the dialog keeps its
-    // top and its bottom and the content gives the room at its end, where it then scrolls. So its buttons stay under
-    // the pointer that pressed them, and what the person reads stays where it is, also scrolled to the end. Content of
-    // a row or two is not covered: there the dialog itself grows up by what is missing.
-    const grow = (content: HTMLElement, dialog: HTMLElement, at: NonNullable<typeof rest>, grown: number) => {
-      const height = Math.max(at.body - grown, Math.min(at.body, 96));
-      content.style.height = `${height}px`;
-      if (dialog.getAttribute("data-presentation") === "sheet") return;
-      const missing = height + grown - at.body;
-      if (missing <= 0 && anchor === undefined) {
-        dialog.style.removeProperty("margin-top");
-        dialog.style.removeProperty("margin-bottom");
-        return;
-      }
-      const view = window.innerHeight;
-      const top = Math.max(32, Math.min(anchor ?? (view - at.dialog) / 2, view - 32 - at.dialog));
-      dialog.style.marginTop = `${Math.max(32, top - Math.max(0, missing))}px`;
-      dialog.style.marginBottom = "auto";
-    };
+    // The line of an UnsavedBar that grows, such as for the reason of a failed save, grows up over the content: the dialog
+    // keeps its top and its bottom and the content gives the room at its end, where it then scrolls. So its buttons stay
+    // under the pointer that pressed them, and what the person reads stays where it is, also scrolled to the end. The
+    // content gives no more than keeps the field that has the focus whole in sight (the application reports a failure
+    // while the person writes): what is then missing, the dialog grows down, as for a status. Content of a row or two is
+    // not covered either: there the dialog grows up, as the person is at the buttons.
     const fit = (content: HTMLElement, dialog: HTMLElement, at: NonNullable<typeof rest>, grown: number) => {
-      if (docked()) return grow(content, dialog, at, grown);
       const sheet = dialog.getAttribute("data-presentation") === "sheet";
+      const line = docked() && (grown > 0 || reason());
       const view = window.innerHeight;
       // the head and the foot (grown); a centred dialog stood with as much air above as below it
       const frame = at.dialog - at.body + grown;
-      const top = anchor ?? (view - at.dialog) / 2;
-      // the content's room while the dialog keeps its top: a sheet keeps its height, a dialog grows down to its air
-      const room = (sheet ? at.dialog : view - 32 - top) - frame;
+      const from = (line && reason() && stood) || { top: anchor ?? (view - at.dialog) / 2, dialog: at.dialog };
+      const top = line ? Math.max(32, Math.min(from.top, view - 32 - from.dialog)) : from.top;
+      // the content's room while the dialog keeps its top: a sheet and a line keep the height, a dialog grows down to its air
+      const room = (sheet || line ? from.dialog : view - 32 - top) - frame;
       // the field that has the focus stays whole in sight: the content keeps room down to its end
-      const field = fieldIn(content);
+      const used = fieldIn(content);
+      const box = used?.getBoundingClientRect();
+      const start = content.getBoundingClientRect().top;
+      // (a line does not bring back one that was not in sight: the dialog gave it the focus below the fold)
+      const field = line && !(seen && box && box.bottom > start && box.top < start + at.body) ? undefined : used;
       const style = getComputedStyle(content);
       const pads = Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
-      const box = field?.getBoundingClientRect();
-      const end = box ? box.bottom - content.getBoundingClientRect().top + Number.parseFloat(style.paddingBottom) : 0;
-      const floor = Math.min(at.body, Math.max(0, end));
-      let height = Math.min(at.body, room);
+      const end = field && box ? box.bottom - start + Number.parseFloat(style.paddingBottom) : 0;
+      const least = line ? Math.min(at.body, 96) : 0;
+      const floor = Math.min(at.body, Math.max(least, end));
+      let height = line ? room : Math.min(at.body, room);
       // not even the field fits: a dialog moves up as far as it must, within its air; a sheet stays and its content
       // scrolls, and it grows up only where the field itself would not fit. What is still missing, the content scrolls.
       if (height < floor) {
-        const need = sheet && box ? Math.min(floor, box.height + pads) : floor;
+        const need = sheet && field && box ? Math.min(floor, Math.max(least, box.height + pads)) : floor;
         height = Math.max(height, Math.min(need, view - (sheet ? 48 : 64) - frame));
       }
       content.style.height = `${height}px`;
       if (!sheet) {
-        dialog.style.marginTop = `${Math.max(32, Math.min(top, view - 32 - frame - height))}px`;
+        const low = view - 32 - frame - height;
+        dialog.style.marginTop = `${Math.max(32, Math.min(line && !field ? top + from.dialog - frame - height : top, low))}px`;
         dialog.style.marginBottom = "auto";
       }
-      if (field) reveal(content, field);
+      stood = line ? { top: Number.parseFloat(dialog.style.marginTop) || 0, dialog: frame + height } : undefined;
+      // (a person writes on under a line: with the room a browser leaves below a field at the next key, nothing jumps then)
+      if (field) reveal(content, field, line ? Number.parseFloat(style.scrollPaddingBottom) || 0 : 0);
     };
     // the content scrolls as little as shows the whole field: its end, or its start where it is taller than the room
-    const reveal = (content: HTMLElement, field: HTMLElement) => {
+    const reveal = (content: HTMLElement, field: HTMLElement, clear = 0) => {
       const shown = content.getBoundingClientRect();
       const box = field.getBoundingClientRect();
-      const below = box.bottom - (shown.top + content.clientHeight);
+      const below = box.bottom + clear - (shown.top + content.clientHeight);
       if (below > 0) content.scrollTop += Math.min(below, box.top - shown.top);
       else if (box.top < shown.top) content.scrollTop -= shown.top - box.top;
     };
@@ -303,7 +302,14 @@ const DialogRoot = (incoming: DialogProps) => {
     // the dialog at rest, as its content and its styles size it: read again whenever they change its size, while no
     // status change is kept (this only reads)
     const read = (content: HTMLElement, box: HTMLElement) => {
-      rest = { dialog: box.offsetHeight, foot: bar.offsetHeight, body: content.offsetHeight, words: words(), idle: idle() };
+      rest = {
+        dialog: box.offsetHeight,
+        foot: bar.offsetHeight,
+        body: content.offsetHeight,
+        words: words(),
+        idle: idle(),
+        docked: docked(),
+      };
     };
     const sizes = new ResizeObserver(() => {
       const box = dialogOf();
@@ -313,9 +319,16 @@ const DialogRoot = (incoming: DialogProps) => {
     const said = new MutationObserver(() => {
       const box = dialogOf();
       if (!rest || !body || !box || props.stage) return;
+      // ordinary buttons and the line of an UnsavedBar take each other's place: each has a height of its own, so the
+      // dialog with the new foot is the one at rest
+      if (docked() !== rest.docked) {
+        release();
+        return read(body, box);
+      }
       const grown = bar.offsetHeight - rest.foot;
       // the status takes its first room again: the dialog and its content get their own height back
-      if (Math.abs(grown) < 0.5) {
+      // (a shorter reason of the next failed save leaves the box the first one got)
+      if (Math.abs(grown) < 0.5 && !(stood && reason())) {
         if (kept) release();
         return;
       }
@@ -448,7 +461,8 @@ const DialogRoot = (incoming: DialogProps) => {
     }
     for (const name of ["pointerdown", "pointerup", "click", "keydown", "beforeinput", "input", "paste", "cut", "drop"])
       document.addEventListener(name, deed, { capture: true, signal: deeds.signal });
-    sizes.observe(bar);
+    // with its padding, which is all that differs between ordinary buttons and a low line
+    sizes.observe(bar, { box: "border-box" });
     said.observe(bar, { childList: true, subtree: true, characterData: true });
     window.addEventListener("resize", resized);
     window.visualViewport?.addEventListener("resize", resized);
@@ -462,6 +476,7 @@ const DialogRoot = (incoming: DialogProps) => {
       deeds.abort();
       resettle = undefined;
       rest = undefined;
+      stood = undefined;
       anchor = undefined;
       document.removeEventListener("pointerdown", engage, true);
       document.removeEventListener("keydown", engage, true);

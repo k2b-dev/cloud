@@ -279,7 +279,9 @@ What people change while a save is running stays in the draft as a new change.
 </Dialog>
 ```
 
-Without `idle`, show your own buttons while nothing is open. Ordinary buttons are higher than the line, so the foot then changes its height with the first change. After a failed save, the reason stands beside the buttons. If it needs more room, it takes lines above them. The line then grows over the end of the content. The buttons and the content stay where they are, and the covered end can be scrolled into view. A dialog with only a row or two grows upwards instead. On a page, `idle` shows nothing.
+Without `idle`, show your own buttons while nothing is open. Ordinary buttons are higher than the line, so the foot then changes its height with the first change. After a failed save, the reason stands beside the buttons. If it needs more room, it takes lines above them. The line then grows over the end of the content. The buttons and the content stay where they are, and the covered end can be scrolled into view. A dialog with only a row or two grows upwards instead. The line never covers the field people are writing in, for example when you report a failure through `changes.failure`: the dialog then grows downwards. On a page, `idle` shows nothing.
+
+The `status` and the `footStart` of the dialog stand beside the line, or above it where they do not fit. The line keeps its height with them too.
 
 **Show what changes.** With `onShow`, the number and its words become one button. Open a list of the changes there, in the page or the dialog itself and not in a second dialog:
 

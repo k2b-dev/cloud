@@ -106,7 +106,8 @@ const Idle = (props: { part: (element: HTMLElement) => void; children: JSX.Eleme
  * In the foot of a `Dialog` it is the foot's own line instead: 44 px high, 52 px on a phone and a touch screen, with any
  * number of changes and with what `idle` puts there while nothing is open. After a failed save the reason stands beside
  * the buttons, or on lines above them where it has too little room; the line then grows over the content, and neither
- * the buttons nor what the person reads moves (overlays.tsx).
+ * the buttons nor what the person reads moves. The field that has the focus is never covered: there the dialog grows
+ * down (overlays.tsx).
  *
  * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar, with a red sign in the
  *   number's place and the reason on a line above the buttons; the bar keeps its width, so Speichern turns Erneut

@@ -103,6 +103,8 @@ const look = (page: Page) =>
       field: box(dialog.querySelector("input")),
       line: Math.round(foot.getBoundingClientRect().height * 10) / 10,
       foot: box(foot)!,
+      // the words or the way to another task at the foot's start
+      start: box(foot.querySelector(":scope > .k2-dialog-status:not([data-empty]), :scope > .k2-dialog-aside")),
       // from the right: the main action, "Discard", the number as a button
       buttons: buttons.map((button) => box(button)!).reverse(),
       // words that are cut, or a button that stands out of the line
@@ -321,26 +323,189 @@ test("a dialog of two rows is not covered: it grows upwards, and its buttons sta
     });
 }, 30_000);
 
-test("390 px: with the keyboard on screen a failed save keeps the field a person writes in where it is", async () => {
-  // what a phone's keyboard leaves of the window
-  await open({ width: 390, height: 430, touch: true }, { rows: 12 }, async (page) => {
-    const note = page.getByRole("textbox", { name: "Notiz" });
-    await note.click();
-    await page.keyboard.type("bis Freitag");
-    await settled(page);
-    const before = await look(page);
-    await page.evaluate((reason) => window.__k2Line!.report(reason), short);
-    await settled(page);
-    const failed = await look(page);
-    await shoot(page, "390-keyboard-failed");
-    expect(failed.line).toBeGreaterThan(52);
-    expect(still(failed)).toEqual(still(before));
-    expect(await note.evaluate((field) => field === document.activeElement)).toBe(true);
-    await page.evaluate(() => window.__k2Line!.report(undefined));
-    await settled(page);
-    expect(await look(page)).toEqual(before);
+/** The field "Notiz" stands whole between the title and the line, in a dialog that stands within the window. */
+const inSight = async (page: Page) => {
+  const now = await look(page);
+  const { top, bottom, tall } = await page.locator(".k2-dialog-body").evaluate((body) => {
+    const box = body.getBoundingClientRect();
+    return { top: box.top, bottom: box.bottom, tall: window.innerHeight };
   });
-}, 30_000);
+  expect(now.field!.top).toBeGreaterThanOrEqual(top - 0.5);
+  expect(now.field!.bottom).toBeLessThanOrEqual(Math.min(bottom, now.foot.top) + 0.5);
+  expect(now.dialog!.top).toBeGreaterThanOrEqual(0);
+  expect(now.foot.bottom).toBeLessThanOrEqual(tall);
+  expect(now.cut).toEqual([]);
+  return now;
+};
+
+// The application saves by itself and reports the failure while the person writes: the line must not cover their field.
+for (const screen of [mouse, tablet, small, phone, { width: 390, height: 430, touch: true }])
+  test(`${named(screen)}, ${screen.height} px high: a failure that is reported while a person writes leaves their field in sight`, async () => {
+    for (const rows of [0, 4, 12])
+      await open(screen, { rows }, async (page) => {
+        const note = page.getByRole("textbox", { name: "Notiz" });
+        await note.click();
+        await page.keyboard.type("bis Freitag");
+        await settled(page);
+        const before = await inSight(page);
+        for (const [name, reason] of [
+          ["short", short],
+          ["long", long],
+        ] as const) {
+          await page.evaluate((value) => window.__k2Line!.report(value), reason);
+          await settled(page);
+          const failed = await inSight(page);
+          await shoot(page, `${screen.width}x${screen.height}-${rows}-reported-${name}`);
+          // a dialog with air under it grows into that air: nothing moves under the person's eyes
+          if (screen.width >= 1024 && rows < 12) expect(still(failed)).toEqual({ ...still(before), dialog: failed.dialog });
+          // a sheet stands on the window's bottom
+          if (screen.width < 1024) expect(failed.dialog!.bottom).toBe(before.dialog!.bottom);
+          expect(await note.evaluate((field) => field === document.activeElement)).toBe(true);
+          // writing goes on and moves nothing
+          await page.keyboard.type("s");
+          await settled(page);
+          const on = await look(page);
+          expect({ ...on, field: undefined }).toEqual({ ...failed, field: undefined });
+          // (the browser itself may scroll a sheet's content by a pixel to the caret)
+          expect(Math.abs(on.field!.top - failed.field!.top)).toBeLessThanOrEqual(screen.width < 1024 ? 1 : 0);
+        }
+        // the next try fails with a shorter reason: the button stays under the pointer that pressed it
+        const long_ = await look(page);
+        await refuse(page, short);
+        const place = centre(long_.buttons[0]!);
+        for (let press = 0; press < 2; press++) {
+          await page.mouse.click(...place);
+          await page.evaluate((value) => window.__k2Line!.report(value), short);
+          await page.waitForFunction(() => document.querySelector(".k2-unsaved .k2-btn[aria-busy='true']") === null);
+          await settled(page);
+          const again = await look(page);
+          expect(again.dialog).toEqual(long_.dialog);
+          expect(again.buttons[0]).toEqual(long_.buttons[0]!);
+        }
+        expect(await hits(page)).toEqual(["save", "save"]);
+        await page.evaluate(() => window.__k2Line!.report(undefined));
+        await refuse(page, null);
+        // a sheet that gets lower stands on the window's bottom again with the next frame
+        await settled(page);
+        await page.mouse.click(...centre((await look(page)).buttons[0]!));
+        await page.locator(".k2-unsaved").waitFor({ state: "detached" });
+        await settled(page);
+        const after = await look(page);
+        expect(after.line).toBe(high(screen));
+        expect(after.dialog).toEqual(before.dialog);
+      });
+  }, 60_000);
+
+// Without `idle` the application shows its own, ordinary buttons while nothing is open: a foot of another height.
+for (const screen of [mouse, tablet, small, phone])
+  test(`${named(screen)}: where ordinary buttons gave way to the line, a failed save moves nothing either`, async () => {
+    await open(screen, { own: true }, async (page) => {
+      const ordinary = await look(page);
+      expect(ordinary.line).toBeGreaterThan(high(screen));
+      // twice: the second time the line comes back after a save took it away
+      for (const reason of [short, long]) {
+        await page.getByRole("textbox", { name: "Notiz" }).click();
+        await page.keyboard.type("x");
+        await settled(page);
+        const before = await look(page);
+        expect(before.line).toBe(high(screen));
+        await refuse(page, reason);
+        const { left, top, right, bottom } = before.buttons[0]!;
+        await page.mouse.click(...centre(before.buttons[0]!));
+        await page.getByText(`Nicht gespeichert: ${reason}`).waitFor();
+        await settled(page);
+        const failed = await look(page);
+        await shoot(page, `${screen.width}-own-failed-${reason === short ? "short" : "long"}`);
+        expect(still(failed)).toEqual(still(before));
+        expect(failed.foot.bottom).toBe(before.foot.bottom);
+        // no empty strip between the content and the line
+        const end = await page.locator(".k2-dialog-body").evaluate((body) => body.getBoundingClientRect().bottom);
+        expect(Math.abs(end - failed.foot.top)).toBeLessThanOrEqual(1.5);
+        for (const [x, y] of [
+          [left + 2, top + 2],
+          [right - 2, bottom - 2],
+        ] as const) {
+          await page.mouse.click(x, y);
+          await page.waitForFunction(() => document.querySelector(".k2-unsaved .k2-btn[aria-busy='true']") === null);
+        }
+        await settled(page);
+        expect(await look(page)).toEqual(failed);
+        expect(await hits(page)).toEqual(["save", "save", "save"]);
+        await refuse(page, null);
+        await page.getByRole("button", { name: "Erneut versuchen" }).click();
+        await page.locator(".k2-unsaved").waitFor({ state: "detached" });
+        await settled(page);
+        const after = await look(page);
+        expect(after.line).toBe(ordinary.line);
+        expect(await hits(page)).toEqual(["save"]);
+      }
+    });
+  }, 30_000);
+
+const words = "3 ausgewählt";
+const sentence = "3 ausgewählt, zwei davon haben den Zugriff schon über ihre Gruppe und behalten ihn";
+for (const screen of [mouse, tablet, phone])
+  test(`${named(screen)}: words at the start of the foot leave the line its height, and the first change moves nothing`, async () => {
+    for (const wide of [false, true])
+      for (const setup of [{ status: words }, { status: sentence }, { aside: "Aus einer Liste" }])
+        for (const show of [false, true])
+          await open(screen, { rows: 6, wide, show, ...setup }, async (page) => {
+            const name = `${screen.width}${wide ? "-wide" : ""}${show ? "-show" : ""}-${setup.aside ? "aside" : setup.status === words ? "status" : "sentence"}`;
+            const first = await look(page);
+            // on a sheet the words have a row of their own
+            if (screen !== phone && (wide || setup.status === words)) {
+              expect(first.line).toBe(high(screen));
+              expect(Math.abs(centre(first.start!)[1] - centre(first.buttons[0]!)[1])).toBeLessThanOrEqual(0.5);
+            }
+            await shoot(page, `${name}-0`);
+            for (const changes of [1, 12, 1000]) {
+              await count(page, changes);
+              const now = await look(page);
+              expect(now.line).toBe(first.line);
+              expect(still(now)).toEqual(still(first));
+              expect(now.start).toEqual(first.start);
+              expect(now.cut).toEqual([]);
+              // the words of the line stay as well
+              if (!show)
+                expect(
+                  await page
+                    .locator(".k2-unsaved-text")
+                    .first()
+                    .evaluate((text) => text.clientWidth),
+                ).toBeGreaterThan(40);
+              await shoot(page, `${name}-${changes}`);
+            }
+            const before = await look(page);
+            await refuse(page, long);
+            await page.mouse.click(...centre(before.buttons[0]!));
+            await page.getByText(`Nicht gespeichert: ${long}`).waitFor();
+            await settled(page);
+            const failed = await look(page);
+            await shoot(page, `${name}-failed`);
+            expect(still(failed)).toEqual(still(before));
+            expect(failed.buttons[0]!.bottom).toBe(before.buttons[0]!.bottom);
+            // the words stay level with the buttons (where they stand above the line, they rise with it)
+            if (first.line === high(screen)) expect(failed.start).toEqual(before.start);
+            await page.getByRole("button", { name: "Verwerfen" }).click();
+            await settled(page);
+            expect(await look(page)).toEqual(first);
+          });
+  }, 90_000);
+
+test("between the smallest phone and the widest every number keeps the line in one row, also as a button", async () => {
+  for (const width of [320, 340, 360, 375, 400, 430])
+    for (const locale of ["de", "en"] as const)
+      await open({ width, height: 740, touch: true }, { locale, show: true }, async (page) => {
+        const first = await look(page);
+        for (const changes of [1, 123, 1000]) {
+          await count(page, changes);
+          const now = await look(page);
+          expect(now.cut).toEqual([]);
+          expect(now.line).toBe(52);
+          expect(still(now)).toEqual(still(first));
+        }
+      });
+}, 60_000);
 
 /** The name of what has the focus. */
 const focused = (page: Page) =>

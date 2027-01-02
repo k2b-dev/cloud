@@ -1876,7 +1876,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   its height. On a page `idle` shows nothing. After a failed save the reason
   stands beside the buttons, or on lines above them: the line grows over the end
   of the content, which scrolls, and neither the buttons nor the content move. A
-  dialog of a row or two grows upwards instead.
+  dialog of a row or two grows upwards instead. The field that has the focus is
+  never covered: the dialog then grows down. The dialog's `status` or `footStart`
+  stands beside the line, or above it where it does not fit, in every state.
   `onShow` makes the number and its words one button that shows what changes, in
   the page or dialog itself, never in a window above it; after a failed save the
   reason stands in its place.

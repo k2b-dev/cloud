@@ -17,6 +17,12 @@ export type Setup = {
   show?: boolean;
   /** The bar stands in the pane of a page, with the same options. */
   page?: boolean;
+  /** While nothing is open the application shows its own, ordinary button instead of the line. */
+  own?: boolean;
+  /** The words at the start of the dialog's foot. */
+  status?: string;
+  /** The way to another task at the start of the foot. */
+  aside?: string;
   wide?: boolean;
   touch?: boolean;
 };
@@ -53,6 +59,7 @@ const App = () => {
   const [count, setCount] = createSignal(0);
   const [reason, setReason] = createSignal<string>();
   const [open, setOpen] = createSignal(true);
+  const [saving, setSaving] = createSignal(false);
   let refused: string | null = null;
   let ms = 50;
   const changes = {
@@ -65,12 +72,17 @@ const App = () => {
     },
     save: async () => {
       hits.push("save");
-      await new Promise((done) => setTimeout(done, ms));
-      if (refused !== null) throw new Error(refused);
-      // one after the other, before the save answers
-      setCount(0);
-      setNote("");
-      await new Promise((done) => setTimeout(done, ms));
+      setSaving(true);
+      try {
+        await new Promise((done) => setTimeout(done, ms));
+        if (refused !== null) throw new Error(refused);
+        // one after the other, before the save answers
+        setCount(0);
+        setNote("");
+        await new Promise((done) => setTimeout(done, ms));
+      } finally {
+        setSaving(false);
+      }
     },
     failure: reason,
   };
@@ -91,9 +103,17 @@ const App = () => {
   const Line = () => (
     <UnsavedBar
       changes={changes}
-      idle={setup.idle === false ? undefined : <Button onClick={close}>{en ? "Close" : "Schließen"}</Button>}
+      idle={setup.idle === false || setup.own ? undefined : <Button onClick={close}>{en ? "Close" : "Schließen"}</Button>}
       onShow={setup.show ? () => hits.push("show") : undefined}
     />
+  );
+  const Foot = () => (
+    <Show
+      when={!setup.own || changes.count() > 0 || saving() || reason()}
+      fallback={<Button onClick={close}>{en ? "Close" : "Schließen"}</Button>}
+    >
+      <Line />
+    </Show>
   );
   const Content = () => (
     <>
@@ -124,7 +144,9 @@ const App = () => {
               if (!next) close();
             }}
             wide={setup.wide}
-            foot={<Line />}
+            status={setup.status}
+            footStart={setup.aside ? <Button variant="text">{setup.aside}</Button> : undefined}
+            foot={<Foot />}
           >
             <Content />
           </Dialog>

@@ -22063,8 +22063,9 @@
 /* In a dialog's foot the bar is docked: the foot's own line, without its card. The line is low, and it is as high while
    nothing is open as with any number of changes: 44 px, and 52 px on the phone and on every touch screen. So the first
    change and the last one that goes move nothing. Its buttons are 28 px high, to touch they are drawn 36 px high and
-   react on 44 px (counted from inside their border): that area reaches only up and down, so two of them never meet. Text that a person has enlarged makes
-   the line higher, and nothing is cut. The selector outweighs the height of every other foot, a touch workspace's too. */
+   react on 44 px (counted from inside their border): that area reaches only up and down, so two of them never meet. Text
+   that a person has enlarged makes the line higher, and nothing is cut. The selector outweighs the height of every other
+   foot, a touch workspace's too. */
 .k2-ui .k2-dialog {
   --k2-unsaved-button: 28px;
   --k2-unsaved-edge: 4px;
@@ -22097,26 +22098,51 @@
   --k2-unsaved-least: 44px;
 }
 .k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) {
+  flex-wrap: wrap;
   padding-block: var(--k2-unsaved-edge);
 }
+/* A status or another task (`footStart`) stands beside the line while 330 px stay for the line, else on a row above it.
+   These 330 px hold any number of changes, and they are the same while nothing is open: so the first change moves
+   neither, and the line keeps its height. (The status of a wide dialog wraps beside it, as beside ordinary buttons.) Both stand
+   level with the buttons, also when the reason of a failed save needs more lines above these. */
+.k2-ui .k2-dialog:not([data-presentation="sheet"], [data-wide]) > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle):has(> .k2-dialog-status:not([data-empty])) {
+  row-gap: 0;
+}
+.k2-ui .k2-dialog:not([data-presentation="sheet"], [data-wide]) > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-dialog-status:not([data-empty]) {
+  flex: 0 0 auto;
+  align-self: flex-end;
+  margin-bottom: 8px;
+}
+.k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-dialog-status:not([data-empty]) {
+  align-self: flex-end;
+  align-content: center;
+  min-height: 40px;
+}
+.k2-ui .k2-dialog:not([data-presentation="sheet"]) > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-dialog-aside {
+  flex: 0 0 auto;
+  align-self: flex-end;
+  max-width: 100%;
+  margin-block: calc((36px - var(--k2-unsaved-button)) / 2);
+}
 .k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-bar-end {
-  flex: 1;
+  flex: 1 1 330px;
   min-width: 0;
   min-height: 36px;
   container: k2-unsaved-line / inline-size;
 }
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-bar-end .k2-btn {
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > :is(.k2-bar-end, .k2-dialog-aside) .k2-btn {
   position: relative;
   height: auto;
   min-width: max(var(--k2-unsaved-button), var(--k2-unsaved-least));
   min-height: var(--k2-unsaved-button);
 }
-.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-bar-end .k2-btn:not([data-icon-only]) {
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > :is(.k2-bar-end, .k2-dialog-aside) .k2-btn:not([data-icon-only]) {
   padding: 0 10px;
   gap: 4px;
   font: var(--k2-unsaved-font);
   font-weight: 500;
 }
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar.k2-bar.k2-bar:has(> .k2-bar-end > .k2-unsaved, > .k2-bar-end > .k2-unsaved-idle) > .k2-dialog-aside > .k2-btn::after,
 .k2-ui .k2-dialog > [data-slot="foot"] :is(.k2-unsaved-acts > .k2-btn, .k2-unsaved-idle > .k2-btn, .k2-unsaved > .k2-unsaved-show)::after {
   content: "";
   position: absolute;
@@ -22189,7 +22215,23 @@
     display: none;
   }
 }
-/* In the smallest windows the number stands alone beside the buttons; a screen reader still hears its words. */
+@container k2-unsaved-line (max-width: 400px) {
+  .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-acts .k2-btn[data-variant="primary"] > .k2-icon {
+    display: none;
+  }
+}
+/* In the smallest windows the number stands alone beside the buttons, a little earlier as a button with its arrow; a
+   screen reader still hears its words. */
+@container k2-unsaved-line (max-width: 349px) {
+  .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-show > .k2-bars-count ~ .k2-unsaved-text {
+    position: absolute;
+    width: 1px;
+    min-width: 0;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
 @container k2-unsaved-line (max-width: 327px) {
   .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved .k2-bars-count ~ .k2-unsaved-text {
     position: absolute;
