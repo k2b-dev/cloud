@@ -1924,17 +1924,19 @@ describe("AI controller stream sessions", () => {
       page.subscriptions.at(-1)!.onStatus?.("open");
 
       expect(page.controller.ended()).toBeNull();
+      expect(page.controller.hasEnded("Chat01")).toBe(false);
       expect(page.controller.error()).toBeNull();
       expect(page.controller.usageMessages().map((message) => message.id)).toEqual(["m5", "m6", "m7"]);
       expect(page.controller.timeline().map((one) => one.id)).toEqual(["m6"]);
       await page.close();
     });
 
-    test("another chat is not ended by it", async () => {
+    test("another chat is not ended by it, and the page still knows which one is", async () => {
       const page = open();
       page.subscriptions[0]!.onError?.(new AiStreamError("not_found", "Not found"));
       await page.controller.openConversation("Chat02");
       expect(page.controller.ended()).toBeNull();
+      expect(["Chat01", "Chat02"].map(page.controller.hasEnded)).toEqual([true, false]);
       await page.close();
     });
   });
