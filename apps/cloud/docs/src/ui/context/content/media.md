@@ -133,7 +133,7 @@ const item: LightboxItem = {
 - Write the values in the person's language and time zone, and pass only what this person may see. On a public page that is usually neither a name nor a folder.
 - For a link, draw the value with [Text](/en/ui/v2/content/text) and its `href`.
 - A fact without a `value` gets no line, so leave out what you do not know. A getter can supply a value that arrives later.
-- `place: "heading"` puts a fact first: its value large, its label below it, and no icon. Use it for one value that people look for first, such as the day of the last change. While its value is on the way, the heading keeps its lines empty.
+- `place: "heading"` puts a fact first: its value semibold and the size of the other values, its label below it, and no icon. Use it for one value that people look for first, such as the day of the last change. While its value is on the way, the heading keeps its lines empty.
 - `place: "foot"` puts a fact at the lower edge of the panel, below a line, outside what scrolls, with its icon and value. A screen reader also hears its label. Use it for where the file is. The tab **Pages** has no foot.
 - One fact of a file can take each place. If two ask for one, the first stands there and the others stay rows, and development warns in the console. The viewer never guesses which fact is a date or a folder.
 - When you show a picture made of the file, such as one from a preview service, add its ending to the name in `file.path`: `Plan.pdf.webp` for `Plan.pdf`. Pass the size of the file itself. The details then leave out the pixels of the picture.
