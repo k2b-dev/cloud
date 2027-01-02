@@ -17,7 +17,7 @@
  * the nightly run finds it: ci.yml starts no WebKit job in the queue of main.
  *
  * The text editor of `packages/ui` is the one part of a workspace with a selection of its own (`textEditor` in
- * scripts/run-tests.ts): a change to its files alone runs the suites that show it, and not the rest of `packages/ui`.
+ * scripts/run-tests.ts): a change to its files alone runs the suites that lead to it, and not the rest of `packages/ui`.
  *
  * They run the full set too when they change
  * - a file outside every workspace: root configuration, the lockfile, `scripts/`, `tests/`, `patches/`, `.github/`, …;

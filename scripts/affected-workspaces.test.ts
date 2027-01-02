@@ -19,6 +19,7 @@ import {
   discoverTestSuites,
   integrationImport,
   keptSuites,
+  leadsTo,
   listTestFiles,
   namedPaths,
   parseArgs,
@@ -222,6 +223,17 @@ test("a change to the text editor alone selects its own tests and those that sho
   expect(names("unit")).toContain("@k2b/cloud-app-mail components");
   expect(names("webkit")).toContain("@k2b/cloud-app-notebooks src/frontend/[id]/_components/editor/table-moves.browser.test.ts");
   expect(names("integration")).toContain("@k2b/cloud-app-notebooks src/service/table-actions.integration.test.ts");
+  // These tests type into the editor and reach it only through other files: a fixture, an island, `@k2b/editor`.
+  for (const name of ["@k2b/cloud-app-mail code-v2", "@k2b/cloud-app-mail phone-reply", "@k2b/cloud-app-notebooks graph-comments"])
+    expect(names("unit")).toContain(name);
+  for (const name of [
+    "@k2b/cloud-app-mail src/frontend/mail-v2-compose.browser.test.ts",
+    "@k2b/cloud-app-notebooks src/frontend/[id]/_components/comments/comments.browser.test.ts",
+    "@k2b/cloud-app-notebooks src/frontend/lib/editor/reading-column.browser.test.ts",
+    "@k2b/cloud-app-spaces src/frontend/[id]/_components/workspace/space-screen.browser.test.ts",
+    "@k2b/editor src/BubbleMenu.browser.test.ts",
+  ])
+    expect(names("webkit")).toContain(name);
   // Applications without an editor stay out.
   for (const kind of ["unit", "webkit", "integration"] as const)
     expect(names(kind).filter((name) => /^@k2b\/(?:stdlib|cloud-app-(?:weather|venue|accounts))/.test(name))).toEqual([]);
@@ -283,6 +295,73 @@ test("the border of the text editor holds: what uses it is selected with it, and
       .filter((name) => !name.startsWith("src/text-editor/"))
       .sort(),
   ).toEqual(["behavior", "internal", "rest", "src/v2/unsaved-bar-room.browser.test.ts", "styles-inputs-chat", "v2-unsaved-room"]);
+});
+
+test("a change to the text editor runs every browser test that looks for its text in the page", async () => {
+  // This reads the page and not the imports, so it also finds a test that `leadsTo` cannot follow to the editor.
+  const text = /\[contenteditable|\.cm-(?:content|editor)|\.isContentEditable/;
+  const runs = new Set(editorSuites.webkit.flatMap(suiteTestFiles));
+  const found: string[] = [];
+  // `packages/ui` has other editable elements; the test of the border holds that its tests name the editor.
+  for (const dir of dirs.filter((dir) => dir !== "packages/ui"))
+    for (const file of await listTestFiles(join(workspaceRoot, dir)))
+      if (file.includes(".browser.test.") && text.test(readFileSync(join(workspaceRoot, dir, file), "utf8"))) found.push(join(dir, file));
+  expect(found.length).toBeGreaterThan(40);
+  const missing = found.filter((file) => !runs.has(join(workspaceRoot, file)));
+  expect(
+    missing.map(
+      (file) => `${file} types into the text editor, but a change to the editor does not run it. Name its page with a whole path.`,
+    ),
+  ).toEqual([]);
+});
+
+test("the way from a test to the text editor goes through every kind of name, and not through types and comments", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cloud-leads-to-"));
+  const files: Record<string, string> = {
+    "package.json": JSON.stringify({ workspaces: { packages: ["packages/*"] } }),
+    "packages/app/package.json": JSON.stringify({
+      name: "@x/app",
+      imports: { "#own": { browser: "./src/a.ts", default: "./src/none.ts" } },
+    }),
+    "packages/lib/package.json": JSON.stringify({ name: "@x/lib", exports: { ".": "./src/none.ts", "./parts/*": "./src/*.ts" } }),
+    "packages/lib/src/deep.ts": 'export * from "./deeper";',
+    "packages/lib/src/deeper/index.tsx": 'export { Editor } from "the-editor";',
+    "packages/lib/src/none.ts": "export const none = 1;",
+    "packages/app/src/a.ts": 'export const load = () => import("@x/lib/parts/deep");',
+    "packages/app/src/none.ts": "export const none = 1;",
+    // Two files that name each other.
+    "packages/app/src/round.ts": 'import "./trip";',
+    "packages/app/src/trip.ts": 'import "./round";\nimport "./a";',
+  };
+  const tests: [string, string, boolean][] = [
+    ["direct", 'import "the-editor";', true],
+    ["relative", 'import { load } from "../src/a";', true],
+    ["alias", 'await import("@/a");', true],
+    ["package", 'import { Editor } from "@x/lib/parts/deep";', true],
+    ["own", 'import "#own";', true],
+    ["round", 'import "../src/round";', true],
+    ["beside", 'build(resolve(import.meta.dir, "alias.ts"));', true],
+    ["from-the-root", 'build(join(packageRoot, "src/a.ts"));', true],
+    ["none", 'import { none } from "@x/lib";\nimport "../src/none";', false],
+    ["types", 'import type {\n  Editor,\n} from "../src/a";\nexport type { Other } from "the-editor";', false],
+    ["comment", '// The page is in "../src/a".\n/**\n * See "the-editor".\n */', false],
+    ["missing", 'import "../src/gone";', false],
+  ];
+  try {
+    for (const [name, text] of tests) files[`packages/app/test/${name}.ts`] = text;
+    for (const [path, text] of Object.entries(files)) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    const leads = leadsTo(root, /the-editor/);
+    // Twice, because the second answer comes from what the first one found out.
+    for (const _ of [1, 2])
+      expect(tests.map(([name]) => [name, leads(join(root, `packages/app/test/${name}.ts`))])).toEqual(
+        tests.map(([name, , answer]) => [name, answer]),
+      );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("the runner knows which files each unit suite runs, so the text editor misses none", async () => {
