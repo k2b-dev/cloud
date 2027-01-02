@@ -12,6 +12,7 @@ import {
   saveOrder,
   seedAccessDraft,
   setLevel,
+  takesAccess,
 } from "./access-draft";
 
 const entry = (id: string, userId: string, permission: AccessEntry["permission"], displayName: string): AccessEntry => ({
@@ -175,4 +176,18 @@ test("a removed denial saves before a level is lowered, so a handover of Manage 
     ["remove", bobDenied.id],
     ["change", mia.id],
   ]);
+});
+
+test("only changes that widen access go on once new access was refused; another scope at the same level does not count as wider", () => {
+  const bob = entry("77777777-7777-4777-8777-777777777777", "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "admin", "Bob");
+  const bobDenied: AccessEntry = { ...bob, id: "88888888-8888-4888-8888-888888888888", permission: "none" };
+  const of = (change: (draft: ReturnType<typeof emptyDraft>) => ReturnType<typeof emptyDraft>) =>
+    draftChanges(change(emptyDraft([mia, lea, bobDenied]))).map(takesAccess);
+  const row = (draft: ReturnType<typeof emptyDraft>, index: number) => draftRows(draft)[index]!;
+  expect(of((draft) => addPrincipal(draft, tom, { displayName: "Tom" }, { permission: "read" }))).toEqual([false]);
+  expect(of((draft) => setLevel(draft, row(draft, 1), { permission: "write" }))).toEqual([false]);
+  expect(of((draft) => removeRow(draft, row(draft, 2)))).toEqual([false]);
+  expect(of((draft) => setLevel(draft, row(draft, 1), { permission: "read", scope: "assigned" }))).toEqual([true]);
+  expect(of((draft) => setLevel(draft, row(draft, 0), { permission: "read" }))).toEqual([true]);
+  expect(of((draft) => removeRow(draft, row(draft, 1)))).toEqual([true]);
 });

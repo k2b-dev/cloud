@@ -1153,6 +1153,83 @@ describe("a new service account from the access dialog", () => {
     }
   });
 
+  test("open changes are protected in every step of the form, by one question alone", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?own=1");
+    try {
+      /** How many parts of the page would ask before a page swap: each would bring a question of its own. */
+      const questions = () =>
+        tab.evaluate(() => {
+          type Checks = { checks: Set<{ input?: { dirty: () => boolean } }> };
+          const state = Reflect.get(window, Symbol.for("@k2b/ssr/nav-veto")) as Checks | undefined;
+          return [...(state?.checks ?? [])].filter(({ input }) => input?.dirty()).length;
+        });
+      /** Whether the browser asks before a reload, a closed tab or a way back to another document. */
+      const unloadAsks = () => tab.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+      const expectOneQuestion = async () => expect([await questions(), await unloadAsks()]).toEqual([1, true]);
+
+      // a form with nothing in it, and nothing open behind it
+      await start(tab, dialog);
+      expect([await questions(), await unloadAsks()]).toEqual([0, false]);
+      await tab.keyboard.press("Escape");
+      await change(tab, dialog);
+      await expectOneQuestion();
+
+      await start(tab, dialog);
+      await expectOneQuestion();
+      await tab.getByRole("button", { name: "Change robot" }).click();
+      await tab.getByRole("button", { name: "Random" }).waitFor();
+      await expectOneQuestion();
+      await tab.getByRole("button", { name: "Random" }).click();
+      await expectOneQuestion();
+      await tab.getByRole("button", { name: "Save", exact: true }).click();
+      await name(tab).fill("Lagerwaage");
+      await expectOneQuestion();
+      await create(tab).click();
+      await tab.getByText("cld_invented-key-for-the-test").waitFor();
+      await expectOneQuestion();
+      await tab.evaluate(() =>
+        Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.resolve() }, configurable: true }),
+      );
+      await tab.getByRole("button", { name: "Copy" }).click();
+      // the form has nothing to lose any more: the question is about the list, and names the account without access
+      await expectOneQuestion();
+      await tab.evaluate(() => {
+        type Checks = { checks: Set<{ input?: { dirty: () => boolean; confirm: (url: URL) => unknown } }> };
+        const state = Reflect.get(window, Symbol.for("@k2b/ssr/nav-veto")) as Checks;
+        for (const { input } of state.checks) if (input?.dirty()) void input.confirm(new URL(location.href));
+      });
+      await question(tab)
+        .getByText("2 changes are not saved yet. “Lagerwaage” is one of your service accounts now, but it has no access here.")
+        .waitFor();
+      await askedToDiscard(tab, "Keep editing");
+      await tab.getByRole("button", { name: "Done" }).click();
+      await row(accounts(tab), "Lagerwaage").waitFor();
+      await expectOneQuestion();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("the focus goes to the new account, also when its name is a part of somebody else's", async () => {
+    const { context, tab, dialog } = await open(views[0]!, "?own=0");
+    try {
+      await start(tab, dialog);
+      await name(tab).fill("Lea");
+      await tab.getByRole("checkbox", { name: /Create an API key/ }).click();
+      await create(tab).click();
+      await tab.getByText("Without an API key the program cannot sign in.", { exact: false }).waitFor();
+      await tab.getByRole("button", { name: "Done" }).click();
+      const added = accounts(tab)
+        .locator('[data-k2-part="Row"]')
+        .filter({ has: tab.getByText("Lea", { exact: true }) });
+      await added.waitFor();
+      await settled(tab);
+      expect(await added.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+
   test("on a phone and without a key; whoever leaves without Save reads that the account has no access", async () => {
     const { context, tab, dialog } = await open(views[2]!, "?own=0");
     try {
