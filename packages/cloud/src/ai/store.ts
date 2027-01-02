@@ -18,7 +18,7 @@ import { assertInteractiveChatTurn } from "./retired-routines";
 
 export { AI_TOOL_CHECK_STALE_MS };
 
-import { chatCountsForPersonSql, textForAdministrationSql } from "./agents/chat-access";
+import { textForAdministrationSql } from "./agents/chat-access";
 import { chatMemoryOwnerSql } from "./agents/chat-memory-owner";
 import { AI_WEBSITE_APPROVAL_TOOL } from "./approvals";
 import { projectSettledAiToolChecks } from "./capability-result";
@@ -29,7 +29,7 @@ import {
   projectMigratedCapabilityCalls,
 } from "./capability-targets-history";
 import { aiTurnErrorText } from "./chat/turn-error";
-import { AiChatGone, askUnderLock, chatsOfAskerSql, identityOfAsker, listedChatsSql, lockChatToUse, personOfRunSql } from "./chat-asker";
+import { AiChatGone, askUnderLock, chatsOfAskerSql, identityOfAsker, listedChatsSql, lockChatToUse, personOfAnswerSql } from "./chat-asker";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS, AI_SIDEBAR_CONVERSATIONS_MAX } from "./limits";
 import { projectAiMaps } from "./map-store";
 import { placeUploads } from "./message-draft-files";
@@ -2838,10 +2838,8 @@ export const aiConversations: AiConversationService = {
   },
 
   setMessageFeedback: async ({ conversationId, messageShortId, userId, feedback }) => {
-    // In the chat of a team it is whoever asked. The answers in a copy still name the turn of the first chat.
     const [answer] = await sql<{ id: string; person: string | null }[]>`
-      SELECT message.id, COALESCE(${chatCountsForPersonSql("chat")}, (SELECT ${personOfRunSql(sql`turn.run_config`)} FROM ai.turns turn
-        WHERE turn.id = CASE WHEN message.loop_id ~ '^[0-9a-f-]{36}$' THEN message.loop_id::uuid END)) AS person
+      SELECT message.id, ${personOfAnswerSql({ message: "message", chat: "chat" })} AS person
       FROM ai.messages message JOIN ai.conversations chat ON chat.id = message.conversation_id
       WHERE message.conversation_id = ${conversationId}::uuid AND message.short_id = ${messageShortId}
         AND message.kind = 'message' AND message.role = 'assistant'`;

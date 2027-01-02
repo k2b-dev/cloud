@@ -39,21 +39,43 @@ declare global {
     assistantV2Invalidate: (event: AiInvalidation) => Promise<void>;
     /** The live message that the person's text or a recording of theirs in a chat changed. */
     assistantV2DraftChanged: (event: AiDraftChanged | AiRecordingsChanged) => Promise<void>;
+    /** Both channels missed updates, as after a change of the person's agents. False once live updates gave up. */
+    assistantV2Resync: () => Promise<boolean>;
   }
 }
 // Feed the real live handlers without opening a socket.
 const fakeLiveSource = `
+  const resyncs = [];
+  // As the real subscription: a few tries, and then it gives up for good.
+  const following = (resync, unavailable) => resyncs.push(async () => {
+    for (let tries = 0; tries < 4; tries++) {
+      try {
+        await resync();
+        return true;
+      } catch {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    }
+    unavailable();
+    return false;
+  });
+  window.assistantV2Resync = async () => (await Promise.all(resyncs.map(resync => resync()))).every(Boolean);
   export const live = {
     create(options) {
-      if (options.channel === "draft") window.assistantV2DraftChanged = event => options.apply([{ data: options.parse(event) }]);
+      if (options.channel === "draft") {
+        window.assistantV2DraftChanged = event => options.apply([{ data: options.parse(event) }]);
+        following(options.resync, () => {});
+      }
       return { status: () => "live", retry() {} };
     }
   };
   export const liveConnection = (path) => ({
     subscribe(topic, _filter, handler) {
       if (topic === "code") (window.__codeLive ??= []).push(handler);
-      if (path === "/api/ai/live" && topic === "user")
+      if (path === "/api/ai/live" && topic === "user") {
         window.assistantV2Invalidate = event => handler.apply([{ data: handler.parse(event) }]);
+        following(handler.resync, handler.unavailable);
+      }
       return { close() {} };
     }
   });
@@ -435,6 +457,9 @@ export const FIXTURE_QUEUE = [
     state: "pending" as const,
     createdAt: "2026-11-26T09:29:00.000Z",
     authorIsViewer: true,
+    mayEdit: true,
+    maySend: true,
+    mayRemove: true,
     error: null,
     retrying: false,
   },
@@ -446,6 +471,9 @@ export const FIXTURE_QUEUE = [
     state: "pending" as const,
     createdAt: "2026-11-26T09:30:00.000Z",
     authorIsViewer: false,
+    mayEdit: true,
+    maySend: true,
+    mayRemove: true,
     error: null,
     retrying: false,
   },

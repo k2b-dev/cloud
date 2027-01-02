@@ -70,13 +70,14 @@ describe("usage explorer", () => {
     ["en", "Private chat"],
     ["de", "Privater Chat"],
   ] as const)
-    test(`a rating in a private chat names the chat neutrally in ${locale}`, () => {
+    test(`a rating in a private chat names the chat neutrally and does not link it in ${locale}`, () => {
       const { view } = usageFixture(input("sec=usage&view=feedback", locale));
       const row = view.kind === "feedback" ? view.feedback.items.find((item) => item.conversationTitle === null) : undefined;
       if (!row) throw new Error("Missing rating of a private chat");
       const data = usageFixture(input(`sec=usage&view=feedback&feedback=${row.id}`, locale));
       const html = render(locale, () => createComponent(UsageScreen, { nav, data }));
       expect(html.split(name).length - 1).toBeGreaterThanOrEqual(2);
+      expect(html).not.toContain("/app/assistant");
     });
 
   test("an empty period says so where the charts would stand", () => {

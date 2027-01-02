@@ -436,7 +436,10 @@ export type AiStoredMessage = {
     /** Why the turn failed, on the last message of its loop. The chat words it in the reader's language. */
     turnError?: AiTurnError;
   } | null;
-  /** Private owner feedback for this rendered assistant response. Never enters model context. */
+  /**
+   * The rating of this answer. Its reasons and its comment belong to the person for whom the answer ran, and everybody else who
+   * reads the chat gets them empty. Never enters model context.
+   */
   feedback?: AiMessageFeedback | null;
   createdAt: string;
 };

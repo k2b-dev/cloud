@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import type { Principal } from "../../contracts/shared";
+import * as identityChanges from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 import * as connectionState from "../../runtime/connections";
 import { createAccess } from "../../server/services/access";
@@ -130,8 +131,10 @@ databaseSuite()("who is told of a shared agent and its chats", () => {
         "end of the agent": () => well(deleteSharedAgent({ shortId }, by)),
       };
       for (const [name, run] of Object.entries(steps)) {
+        // An open window hears it right after the commit, and not with the next safety scan.
+        using woken = spyOn(identityChanges, "wakeIdentityAccessChanged");
         const told = (await toldBy(run)).filter(({ access, key }) => access && !key.startsWith("ai.conversation:"));
-        expect({ kind, name, told }).toEqual({ kind, name, told: [changed(agent)] });
+        expect({ kind, name, told, woken: woken.mock.calls.length }).toEqual({ kind, name, told: [changed(agent)], woken: 1 });
       }
     }
   });

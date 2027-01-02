@@ -22,6 +22,9 @@ const own: AssistantQueueEntry = {
   origin: { kind: "person", id: "u1", name: "Lena Vogt" },
   state: "pending",
   authorIsViewer: true,
+  mayEdit: true,
+  maySend: true,
+  mayRemove: true,
 };
 const automation: AssistantQueueEntry = {
   id: "q2",
@@ -29,6 +32,9 @@ const automation: AssistantQueueEntry = {
   origin: { kind: "automation", id: "a1", name: "Morgen-Briefing" },
   state: "pending",
   authorIsViewer: false,
+  mayEdit: false,
+  maySend: true,
+  mayRemove: true,
 };
 const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
 /** What Cloud says about the entry when the removal itself got no clear answer. */
@@ -170,7 +176,7 @@ test("Edit moves one's own entry back into the draft in one step, without a ques
 
 test("Edit takes back what a program wrote when that program may not go on", async () => {
   const { button, calls, setEntries } = mount();
-  setEntries([{ ...own, ...automation, id: own.id, state: "failed", error: "sender_key_ended" }]);
+  setEntries([{ ...own, ...automation, id: own.id, mayEdit: true, state: "failed", error: "sender_key_ended" }]);
   button("q1", "Bearbeiten").click();
   await flush();
   expect(calls).toEqual(["take back:chat01:q1", "reload"]);

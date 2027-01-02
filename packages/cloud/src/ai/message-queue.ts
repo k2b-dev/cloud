@@ -1,7 +1,7 @@
 import type { Message } from "@k2b/nessi";
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
-import type { RequestActor, RequestAuthority, UserRequestActor } from "../server";
+import type { RequestAuthority, UserRequestActor } from "../server";
 import { logger } from "../services/logging";
 import { toPgTextArray } from "../services/postgres";
 import { coreSettings } from "../services/settings/api";
@@ -40,6 +40,7 @@ import {
   isQueuedByProgram,
   queuedMessageHoldsChat,
 } from "./queue-waits";
+import { queuedMessageRights, queuedMessageRightsSql } from "./queued-message-rights";
 import { AiQuotaError, aiQuotas } from "./quotas";
 import { aiNeutralizeQuoteMarkers } from "./quote-markers";
 import { readAiSettingsState } from "./settings";
@@ -105,16 +106,16 @@ const automationSource = (writer: Submission["runConfig"]["writerOrigin"]) =>
 /** The source of a row `q` that could not start: only automation keeps one. */
 const sourceOfRefused = (db: SQL) => db`CASE WHEN ${isQueuedAutomation(db, "q")} THEN q.automation_source END`;
 /**
- * Who wrote the row `q`. A program is named by the account that its key has now, because a key can move to an account of its
+ * Who wrote the queued row `row`. A program is named by the account that its key has now, because a key can move to an account of its
  * own. A key goes with its account. Then a message from before the keys had accounts of their own (its account has no
  * `access`) no longer says which one it was: the key itself stands for the writer, and no other program is named.
  */
-const currentOrigin = (db: SQL) => db`CASE WHEN ${isQueuedByProgram(db, "q")} THEN jsonb_set(q.origin, '{id}', COALESCE(
+const currentOrigin = (db: SQL, row = "q") => db`CASE WHEN ${isQueuedByProgram(db, row)} THEN jsonb_set(${db(row)}.origin, '{id}', COALESCE(
   (SELECT to_jsonb(sent_with.service_account_id) FROM auth.service_account_credentials sent_with
-    WHERE sent_with.id = (q.submission#>>'{runConfig,actor,credentialId}')::uuid),
-  CASE WHEN NOT q.submission#>'{runConfig,actor,serviceAccount}' ? 'access'
-    THEN NULLIF(q.submission#>'{runConfig,actor,credentialId}', 'null'::jsonb) END,
-  q.origin->'id')) ELSE q.origin END`;
+    WHERE sent_with.id = (${db(row)}.submission#>>'{runConfig,actor,credentialId}')::uuid),
+  CASE WHEN NOT ${db(row)}.submission#>'{runConfig,actor,serviceAccount}' ? 'access'
+    THEN NULLIF(${db(row)}.submission#>'{runConfig,actor,credentialId}', 'null'::jsonb) END,
+  ${db(row)}.origin->'id')) ELSE ${db(row)}.origin END`;
 
 const originForQueueActor = (
   actor: Submission["runConfig"]["actor"],
@@ -127,10 +128,12 @@ const originForQueueActor = (
   return { kind: "person", id: person };
 };
 
+/** The waiting messages of a chat, as `viewer` sees them. Without an `asker` nobody may do anything with them. */
 export const listQueuedMessages = async (
   conversationId: string,
-  viewer: AiOriginViewer = {},
+  { asker, ...viewer }: AiOriginViewer & { asker?: AiChatAsker } = {},
 ): Promise<Array<AiQueuedMessage & { failed: boolean }>> => {
+  const rights = asker && queuedMessageRightsSql(asker);
   const rows = await sql<
     {
       id: string;
@@ -141,10 +144,17 @@ export const listQueuedMessages = async (
       author_user_id: string | null;
       created_at: Date;
       send_requested_at: Date | null;
+      may_edit: boolean;
+      may_send: boolean;
+      may_remove: boolean;
     }[]
   >`
-    SELECT id, content, error, status, ${currentOrigin(sql)} AS origin, author_user_id, created_at, send_requested_at FROM ai.queued_messages q
-    WHERE conversation_id = ${conversationId}::uuid AND ${queuedMessageHoldsChat(sql, "q")} ORDER BY position`;
+    SELECT queued.id, queued.content, queued.error, queued.status, ${currentOrigin(sql, "queued")} AS origin, queued.author_user_id, queued.created_at,
+      queued.send_requested_at, ${rights?.mayEdit ?? sql`FALSE`} AS may_edit, ${rights?.maySend ?? sql`FALSE`} AS may_send,
+      ${rights?.mayRemove ?? sql`FALSE`} AS may_remove
+    FROM ai.queued_messages queued JOIN ai.conversations chat ON chat.id = queued.conversation_id
+    WHERE chat.id = ${conversationId}::uuid
+      AND ${queuedMessageHoldsChat(sql, "queued")} ORDER BY queued.position`;
   const origins = await projectAiMessageOrigins(
     rows.map((row) => row.origin),
     viewer,
@@ -161,6 +171,9 @@ export const listQueuedMessages = async (
       state: row.send_requested_at ? "sending" : error ? "failed" : "pending",
       createdAt: new Date(row.created_at).toISOString(),
       authorIsViewer: Boolean(viewer.userId && row.author_user_id === viewer.userId),
+      mayEdit: row.may_edit,
+      maySend: row.may_send,
+      mayRemove: row.may_remove,
       failed: Boolean(error),
       error,
       retrying: row.status === "pending" && error === "dispatch_failed",
@@ -335,17 +348,6 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
   return inTransaction(db, enqueue);
 };
 
-/**
- * Whether `writer` may retry or send now the queued entry `id`. The entry runs as the actor that queued it, so only this
- * person may, and a session of the Cloud app only for entries queued in the app. A missing entry passes, so the change itself
- * answers that it is gone. Removing an entry adds no text and needs no such check.
- */
-export const mayChangeQueuedMessage = async (conversationId: string, id: string, writer: RequestActor): Promise<boolean> => {
-  const [row] = await sql<{ actor: RequestActor | null }[]>`SELECT submission#>'{runConfig,actor}' AS actor FROM ai.queued_messages
-    WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid`;
-  return !row || mayWriteIntoAiTurn(writer, row.actor ?? undefined);
-};
-
 /** Retires a waiting entry and its files, which `rescue` can take before. The caller has locked the chat. */
 const cancelQueuedMessage = async (tx: SQL, conversationId: string, id: string, rescue?: () => Promise<void>): Promise<boolean> => {
   const [cancelled] = await tx<{ origin_kind: string }[]>`UPDATE ai.queued_messages SET status = 'cancelled', error = NULL,
@@ -389,11 +391,11 @@ const changedQueuedFiles = async (tx: SQL, conversationId: string, id: string): 
 };
 
 /**
- * Takes a waiting message back: it leaves the queue and stands behind the author's draft in the same transaction, so its
- * text is in one of the two places at any moment. The draft only names a file of the chat, and the copy of the message goes:
- * a file that is another one by now stays out of the draft, and `missingFiles` names it. What a program wrote for its person
- * belongs to that person as well. Null when the entry does not wait any more or somebody else wrote it.
- * Throws `AiMessageDraftError` for everybody who may not write in the chat.
+ * Takes a waiting message back: it leaves the queue and stands behind the draft of the person whose message it is, in the
+ * same transaction, so its text is in one of the two places at any moment. What another chat or an alarm wrote for them comes
+ * as the words that the queue shows. The draft only names a file of the chat, and the copy of the message goes: a file that is
+ * another one by now stays out of the draft, and `missingFiles` names it. Null when the entry does not wait any more or is
+ * somebody else's. Throws `AiMessageDraftError` for everybody who may not write in the chat.
  */
 export const takeBackQueuedMessage = async (input: {
   authority: RequestAuthority;
@@ -404,12 +406,17 @@ export const takeBackQueuedMessage = async (input: {
     await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
     // Before anything about the message: a chat that a person may not open answers like one that does not exist.
     const author = await lockDraftPerson(input.authority, input.conversationId, tx);
-    const [row] = await tx<{ content: StoredAiDraftContentPart[] }[]>`SELECT content FROM ai.queued_messages
-      WHERE id = ${input.id}::uuid AND conversation_id = ${input.conversationId}::uuid AND ${queuedMessageHoldsChat(tx)}
-        AND (author_user_id = ${author}::uuid
-          OR (${isQueuedByProgram(tx)} AND submission#>>'{runConfig,actor,delegatedUser,id}' = ${author})) FOR UPDATE`;
+    const rights = await queuedMessageRights({ asker: input.authority, conversationId: input.conversationId, id: input.id }, tx);
+    if (!rights?.mayEdit) return null;
+    const [row] = await tx<{ content: StoredAiDraftContentPart[]; origin: AiStoredMessageOrigin; by_program: boolean }[]>`
+      SELECT content, origin, ${isQueuedByProgram(tx)} AS by_program FROM ai.queued_messages
+      WHERE id = ${input.id}::uuid AND conversation_id = ${input.conversationId}::uuid AND ${queuedMessageHoldsChat(tx)} FOR UPDATE`;
     if (!row) return null;
-    const content = readAiDraftContent(row.content);
+    const stored = readAiDraftContent(row.content);
+    const content: AiDraftContentPart[] =
+      row.origin.kind === "person" || row.by_program
+        ? stored
+        : [{ type: "text", text: queuedText({ content: stored, origin: row.origin }) }, ...stored.filter((part) => part.type !== "text")];
     const owner = { conversationId: input.conversationId, userId: author };
     const changedFiles = await changedQueuedFiles(tx, input.conversationId, input.id);
     const rescue = () => unqueueUploads(tx, owner, input.id, aiDraftUploads(content));

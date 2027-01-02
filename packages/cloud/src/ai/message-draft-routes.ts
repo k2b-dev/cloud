@@ -11,6 +11,7 @@ import { messageDraftMessages } from "./message-draft-messages";
 import { AiDraftFileChanged, AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import { AiQueuedMessageTooLarge, takeBackQueuedMessage } from "./message-queue";
 import { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";
+import { queuedMessageRefusal } from "./queued-message-rights";
 import { wakeAiMessageQueue } from "./runtime";
 import { AI_SHORT_ID_PATTERN } from "./short-id";
 
@@ -22,6 +23,10 @@ export const refuse = (c: Context<AuthContext>, status: 400 | 403 | 404 | 409, c
 /** The answer to a program that wants to write in a private chat of its person. It may read the chat, so it learns the reason. */
 export const refuseProgram = (c: Context<AuthContext>) =>
   refuse(c, 403, "chat_only_in_person", messageDraftMessages(getLocale(c)).chatOnlyInPerson);
+
+/** The one answer for a waiting message of somebody else, whatever the asker wanted to do with it and whoever wrote it. */
+export const refuseQueuedMessage = (c: Context<AuthContext>) =>
+  refuse(c, 403, "queued_message_of_others", messageDraftMessages(getLocale(c)).queuedMessageOfOthers);
 
 /**
  * The answer to everybody who gets nothing about a draft, and to files that are gone, are others by now or do not fit into
@@ -96,6 +101,7 @@ export const aiMessageDraftRoutes = new Hono<AuthContext>()
     const params = c.req.valid("param");
     const conversationId = await chatId(params.conversationId);
     try {
+      if (await queuedMessageRefusal({ asker: authority, conversationId, id: params.messageId }, "mayEdit")) return refuseQueuedMessage(c);
       const returned = await takeBackQueuedMessage({ authority, conversationId, id: params.messageId });
       if (!returned) return respond(c, fail(err.notFound("Queued message")));
       wakeAiMessageQueue(conversationId);

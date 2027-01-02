@@ -4,10 +4,10 @@ import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import { hasAppActions } from "../../browser/app-actions";
 import { AI_TURN_LEASE_MS, type AiStreamSseEvent, type AiTurnBlock, type AiTurnSnapshot } from "../protocol";
-import type { AiConversation, AiConversationDraft, AiStoredMessage } from "../types";
+import type { AiConversation, AiConversationDraft, AiConversationTimelineEntry, AiStoredMessage } from "../types";
 import { __aiControllerTest, createAiChatController } from "./controller";
 import type { AiChatProjection } from "./projection";
-import type { AiConversationStreamTransport } from "./transport";
+import { type AiConversationStreamTransport, AiStreamError } from "./transport";
 
 const {
   claimFrontendCall,
@@ -1582,7 +1582,7 @@ describe("AI controller stream sessions", () => {
 
   test.each([
     ["en", 403, "You no longer have access to this chat."],
-    ["de", 404, "Dieser Chat ist nicht mehr verfügbar."],
+    ["de", 404, "Du hast keinen Zugriff mehr auf diesen Chat."],
     ["de", 401, "Die Sitzung ist abgelaufen. Zum Fortsetzen dieses Chats erneut anmelden."],
   ] as const)("in %s, a %d from the default stream stops it and shows the reason in the page's language", async (locale, status, text) => {
     const streamRequests: string[] = [];
@@ -1739,7 +1739,7 @@ describe("AI controller stream sessions", () => {
     expect(controller.error()).toBeNull();
     status = 404;
     expect(await controller.refreshActiveConversation()).toBe(false);
-    expect(controller.error()).toBe("This chat is no longer available.");
+    expect(controller.error()).toBe("You no longer have access to this chat.");
     expect(controller.streamStatus()).toBe("idle");
     expect(calls).toEqual(["subscribe:Chat01", "close:Chat01"]);
 
@@ -1821,9 +1821,237 @@ describe("AI controller stream sessions", () => {
     });
 
     expect(await controller.openConversation("Chat02")).toBe("failed");
-    expect(controller.error()).toBe("Dieser Chat ist nicht mehr verfügbar.");
+    expect(controller.error()).toBe("Du hast keinen Zugriff mehr auf diesen Chat.");
     dispose();
     dom.cleanup();
+  });
+
+  describe("a chat that its reader lost", () => {
+    const text = (id: string, seq: number): AiStoredMessage => ({
+      id,
+      shortId: id,
+      conversationId: "Chat01",
+      seq,
+      kind: "message",
+      message: { role: "user", content: [{ type: "text", text: id }] },
+      loopId: null,
+      modelId: null,
+      providerModel: null,
+      usage: null,
+      stopReason: null,
+      loopAggregate: null,
+      loopDoneReason: null,
+      compactedAt: null,
+      meta: null,
+      createdAt: "2026-10-07T10:00:00Z",
+    });
+    const entry = (id: string, seq: number): AiConversationTimelineEntry => ({
+      id,
+      seq,
+      loopId: null,
+      userPreview: id,
+      assistantPreview: "",
+      isSteer: false,
+      inputFileCount: 0,
+      outputFileCount: 0,
+      toolCount: 0,
+      createdAt: "2026-10-07T10:00:00Z",
+    });
+    const running: AiTurnSnapshot = {
+      turnId: "turn-1",
+      attempt: 1,
+      status: "running",
+      seq: 1,
+      blocks: [{ id: "answer", kind: "text", text: "The first half of an answer" }],
+    };
+    /**
+     * An open chat with its messages and a running answer. `hold` keeps every answer about it back from then on, and
+     * `release` gives them all, as the server had written them before the chat was lost.
+     */
+    const open = (
+      initial: { conversationId: "Chat01" | "Chat02"; activeTurn: AiTurnSnapshot | null } = {
+        conversationId: "Chat01",
+        activeTurn: running,
+      },
+    ) => {
+      type Subscription = Parameters<AiConversationStreamTransport["subscribe"]>[0];
+      const subscriptions: Subscription[] = [];
+      let messages = [text("m5", 5), text("m6", 6)];
+      let holding = false;
+      const held: { path: string; answer: () => void }[] = [];
+      const answer = (path: string, method: string): Response => {
+        if (path.endsWith("/messages")) return Response.json({ messages: [text("m4", 4)], hasMore: false });
+        if (path.endsWith("/timeline")) return Response.json([entry("m6", 6)]);
+        if (path.endsWith("/draft"))
+          return Response.json({ content: [], revision: method === "PUT" ? 1 : 0, updatedAt: "2026-10-07T10:00:00Z" });
+        if (path.endsWith("/turns"))
+          return Response.json({ turn: { id: "turn-2", modelId: "model", completedAt: null }, message: text("m8", 8) });
+        if (path.endsWith("/retry")) return Response.json({ turn: { id: "turn-2" }, message: text("m8", 8) });
+        if (path === "/api/ai/conversations/Chat01")
+          return Response.json({ conversation: conversation("Chat01"), messages, activeTurn: null, timeline: [entry("m6", 6)] });
+        if (path === "/api/ai/conversations/Chat02")
+          return Response.json({ conversation: conversation("Chat02"), messages: [], activeTurn: null });
+        return Response.json({});
+      };
+      globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const path = new URL(String(input), "http://cloud.test").pathname;
+          const response = answer(path, init?.method ?? "GET");
+          return holding && path.startsWith("/api/ai/conversations/Chat01")
+            ? new Promise<Response>((resolve) => held.push({ path, answer: () => resolve(response) }))
+            : response;
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+      const dom = createDomTestHarness();
+      dom.document.documentElement.lang = "en";
+      let dispose!: () => void;
+      const controller = createRoot((rootDispose) => {
+        dispose = rootDispose;
+        return createAiChatController({
+          baseUrl: "/api/ai",
+          initialConversationId: initial.conversationId,
+          initialDetail:
+            initial.conversationId === "Chat01"
+              ? { conversation: conversation("Chat01"), messages, activeTurn: initial.activeTurn, hasMoreMessages: true }
+              : { conversation: conversation("Chat02"), messages: [], activeTurn: null },
+          initialTimeline: initial.conversationId === "Chat01" ? [entry("m5", 5)] : [],
+          initialDraft: noDraft,
+          streamTransport: {
+            subscribe: (input) => {
+              subscriptions.push(input);
+              return { close() {} };
+            },
+          },
+        });
+      });
+      subscriptions[0]!.onStatus?.("open");
+      return {
+        controller,
+        subscriptions,
+        hold: () => {
+          holding = true;
+        },
+        /** Waits until the page asked for `path`, which then is under way. */
+        underWay: async (path: string) => {
+          const deadline = performance.now() + 2_000;
+          while (!held.some((one) => one.path.endsWith(path))) {
+            if (performance.now() > deadline) throw new Error(`Nobody asked for ${path}`);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+        },
+        release: () => {
+          holding = false;
+          for (const one of held.splice(0)) one.answer();
+        },
+        write: (message: AiStoredMessage) => {
+          messages = [...messages, message];
+        },
+        /** What the page can still show of the chat. */
+        shown: () => ({
+          conversation: controller.conversation(),
+          messages: controller.usageMessages().length,
+          turn: controller.activeTurn(),
+          timeline: controller.timeline().length,
+          more: controller.hasMoreHistory(),
+          running: controller.running(),
+        }),
+        close: async () => {
+          dispose();
+          await dom.cleanup();
+        },
+      };
+    };
+    const nothing = { conversation: null, messages: 0, turn: null, timeline: 0, more: false, running: false };
+
+    test.each([
+      ["access_denied", false, "You no longer have access to this chat."],
+      ["not_found", false, "You no longer have access to this chat."],
+      ["login_required", true, "Your session has ended. Sign in again to continue this chat."],
+    ] as const)("%s in the middle of an answer leaves nothing of it on the page", async (code, signedOut, reason) => {
+      const page = open();
+      expect(page.shown()).toMatchObject({ messages: 2, timeline: 1, more: true, running: true });
+      expect(page.controller.ended()).toBeNull();
+
+      page.subscriptions[0]!.onError?.(new AiStreamError(code, "Conversation access changed"));
+
+      expect(page.controller.ended()).toEqual({ id: "Chat01", reason, signedOut });
+      expect(page.shown()).toEqual(nothing);
+      await page.close();
+    });
+
+    type Page = ReturnType<typeof open>;
+    const idle = { conversationId: "Chat01", activeTurn: null } as const;
+    test.each<[name: string, path: string, ask: (page: Page) => Promise<unknown>, initial?: Parameters<typeof open>[0]]>([
+      ["a page of older messages", "/messages", (page) => page.controller.loadOlderMessages()],
+      ["the timeline", "/timeline", (page) => page.controller.refreshTimeline()],
+      ["a refresh", "/Chat01", (page) => page.controller.refreshActiveConversation()],
+      [
+        "the chat that is opening",
+        "/Chat01",
+        (page) => page.controller.openConversation("Chat01"),
+        { conversationId: "Chat02", activeTurn: null },
+      ],
+      ["a message that was just sent", "/turns", (page) => page.controller.send({ message: "One more thing" }), idle],
+      ["a message that is tried again", "/retry", (page) => page.controller.retryUserMessage("m6"), idle],
+    ])("%s that was under way does not bring it back", async (_, path, ask, initial) => {
+      const page = open(initial);
+      page.hold();
+      const asked = ask(page);
+      if (path === "/turns") {
+        // The text is stored first. Only the message itself is under way when the chat ends.
+        await page.underWay("/draft");
+        page.release();
+        page.hold();
+      }
+      await page.underWay(path);
+      const streams = page.subscriptions.length;
+      page.subscriptions.at(-1)!.onError?.(new AiStreamError("not_found", "Not found"));
+      expect(page.shown()).toEqual(nothing);
+
+      page.release();
+      await asked;
+
+      expect(page.shown()).toEqual(nothing);
+      expect(page.controller.messages()).toEqual([]);
+      expect(page.controller.ended()).toMatchObject({ id: "Chat01" });
+      expect(page.controller.error()).toBe("You no longer have access to this chat.");
+      expect(page.controller.loadingConversation()).toBe(false);
+      // No second stream asks for the chat, and no copy of it waits for the next visit.
+      expect(page.subscriptions).toHaveLength(streams);
+      await page.controller.openConversation("Chat02");
+      page.hold();
+      const again = page.controller.openConversation("Chat01");
+      expect(page.controller.usageMessages()).toEqual([]);
+      page.release();
+      await again;
+      await page.close();
+    });
+
+    test("whoever gets their access back sees everything that was written in between", async () => {
+      const page = open();
+      page.subscriptions[0]!.onError?.(new AiStreamError("not_found", "Not found"));
+      page.write(text("m7", 7));
+
+      expect(await page.controller.refreshActiveConversation()).toBe(true);
+      page.subscriptions.at(-1)!.onStatus?.("open");
+
+      expect(page.controller.ended()).toBeNull();
+      expect(page.controller.hasEnded("Chat01")).toBe(false);
+      expect(page.controller.error()).toBeNull();
+      expect(page.controller.usageMessages().map((message) => message.id)).toEqual(["m5", "m6", "m7"]);
+      expect(page.controller.timeline().map((one) => one.id)).toEqual(["m6"]);
+      await page.close();
+    });
+
+    test("another chat is not ended by it, and the page still knows which one is", async () => {
+      const page = open();
+      page.subscriptions[0]!.onError?.(new AiStreamError("not_found", "Not found"));
+      await page.controller.openConversation("Chat02");
+      expect(page.controller.ended()).toBeNull();
+      expect(["Chat01", "Chat02"].map(page.controller.hasEnded)).toEqual([true, false]);
+      await page.close();
+    });
   });
 
   test("subscribes again after a stream ended with an error once the person returns to the chat", async () => {

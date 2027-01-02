@@ -96,6 +96,7 @@ import {
   readsDraftSeparately,
   refuse,
   refuseProgram,
+  refuseQueuedMessage,
 } from "./message-draft-routes";
 import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import type { AiOriginViewer } from "./message-origin";
@@ -105,7 +106,6 @@ import {
   editQueuedMessage,
   enqueueChatMessage,
   listQueuedMessages,
-  mayChangeQueuedMessage,
   queuedMessageReceipt,
   updateQueuedMessage,
 } from "./message-queue";
@@ -135,6 +135,7 @@ import {
 import type { AiResourceContext } from "./projects-authorization";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
 import { publicAiToolInput } from "./public-tool-input";
+import { queuedMessageRefusal, queuedMessageRights } from "./queued-message-rights";
 import { AiQuotaError } from "./quotas";
 import { aiQuoteModelText } from "./quote-markers";
 import { AiQuoteError, type AiQuoteErrorReason, resolveAiQuotes } from "./quote-sources";
@@ -1223,6 +1224,7 @@ export const aiRoutes = (() => {
           userId: ctx.userId,
           authority: appAccessAuthority(c),
           locale: getLocale(c),
+          asker: ctx.authority,
         });
         if (!readsDraftSeparately(c)) for (const message of queue) message.content = formerQueueContent(message.content);
         return respond(c, ok(queue));
@@ -1236,6 +1238,13 @@ export const aiRoutes = (() => {
           const conversation = await loadUsableConversation(c, ctx);
           if (conversation instanceof Response) return conversation;
           if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
+          if (
+            await queuedMessageRefusal(
+              { asker: ctx.authority, conversationId: conversation.id, id: c.req.param("messageId") ?? "" },
+              "mayEdit",
+            )
+          )
+            return refuseQueuedMessage(c);
           if (ctx.actor.kind !== "user") return respond(c, fail(err.forbidden("Only the author may edit a queued message.")));
           try {
             const author = ctx.actor;
@@ -1264,9 +1273,12 @@ export const aiRoutes = (() => {
         if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
         // A page from before every person had a draft of their own moves the message into the draft this way. It would be gone.
         if (c.req.query("for") !== undefined) return refuse(c, 409, "client_outdated", messageDraftMessages(getLocale(c)).pageOutdated);
-        const removed = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
-          updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "cancel", tx),
-        );
+        const id = c.req.param("messageId") ?? "";
+        const removed = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, async (tx) => {
+          const rights = await queuedMessageRights({ conversationId: conversation.id, asker: ctx.authority, id }, tx);
+          return rights && !rights.mayRemove ? "refused" : updateQueuedMessage(conversation.id, id, "cancel", tx);
+        });
+        if (removed === "refused") return refuseQueuedMessage(c);
         if (!removed) return notFound(c);
         wakeAiMessageQueue(conversation.id);
         return respond(c, ok({ ok: true }));
@@ -1277,10 +1289,12 @@ export const aiRoutes = (() => {
         const conversation = await loadUsableConversation(c, ctx);
         if (conversation instanceof Response) return conversation;
         if (!z.uuid().safeParse(c.req.param("messageId")).success) return notFound(c);
-        if (!(await mayChangeQueuedMessage(conversation.id, c.req.param("messageId") ?? "", ctx.actor)))
-          return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
+        const id = c.req.param("messageId") ?? "";
+        const refused = await queuedMessageRefusal({ asker: ctx.authority, conversationId: conversation.id, id }, "maySend");
+        if (refused === "of_others") return refuseQueuedMessage(c);
+        if (refused) return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
         const retried = await changeChatToUse({ conversationId: conversation.id, asker: ctx.authority }, (tx) =>
-          updateQueuedMessage(conversation.id, c.req.param("messageId") ?? "", "retry", tx),
+          updateQueuedMessage(conversation.id, id, "retry", tx),
         );
         if (!retried) return notFound(c);
         wakeAiMessageQueue(conversation.id);
@@ -1293,8 +1307,9 @@ export const aiRoutes = (() => {
         const id = c.req.param("messageId") ?? "";
         if (conversation instanceof Response) return conversation;
         if (!z.uuid().safeParse(id).success) return notFound(c);
-        if (!(await mayChangeQueuedMessage(conversation.id, id, ctx.actor)))
-          return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
+        const refused = await queuedMessageRefusal({ asker: ctx.authority, conversationId: conversation.id, id }, "maySend");
+        if (refused === "of_others") return refuseQueuedMessage(c);
+        if (refused) return respond(c, fail(err.forbidden(AI_TURN_WRITE_FORBIDDEN)));
         try {
           const receipt = await sendQueuedAiChatMessageNow(conversation.id, id, ctx.authority);
           return receipt ? respond(c, ok(receipt)) : notFound(c);
@@ -1452,7 +1467,7 @@ export const aiRoutes = (() => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
         const texts = aiChatMessages(getLocale(c));
-        const chatGone = () => respond(c, fail({ ...err.notFound("Conversation"), message: texts.streamNotFound }));
+        const chatGone = () => respond(c, fail({ ...err.notFound("Conversation"), message: texts.streamAccessDenied }));
         const conversation = await loadUsableConversation(c, ctx);
         if (conversation instanceof Response) return conversation.status === 404 ? chatGone() : conversation;
         const messageId = c.req.param("messageId") ?? "";
@@ -1570,7 +1585,7 @@ export const aiRoutes = (() => {
                 ? refusalText(c).queueWaiting
                 : error.code === "queue_held"
                   ? refusalText(c).queueHeld
-                  : texts.streamNotFound;
+                  : texts.streamAccessDenied;
             return respond(c, fail({ ...err.conflict(text), ...(error.code ? { code: error.code } : {}) }));
           }
           // Another window started an answer in the meantime.
@@ -1884,7 +1899,6 @@ export const aiRoutes = (() => {
         const proof = c.get("credentialProof");
         const deadline = credentialDeadline(c);
         const credentialCurrent = appAccessRevalidator(c, { id: "core" }, deadline);
-        let initialCheck = true;
         c.set("appAccessGuard", { eventOnly: true });
         return createAiConversationStreamResponse({
           originViewer: { userId: ctx.userId, authority: appAccessAuthority(c), locale: getLocale(c) },
@@ -1917,14 +1931,11 @@ export const aiRoutes = (() => {
             : {}),
           // The actor is a request-time snapshot: re-authenticate its
           // credential first, so a revoked session or API key ends the stream,
-          // then re-check ownership and resource scope of the conversation.
+          // then ask again what this reader may do with the conversation. The
+          // first check runs when the stream already hears of every change. Only
+          // a change of the conversation itself is replayed from the cursor.
           revalidate: async () => {
-            const initial = initialCheck;
-            initialCheck = false;
             if (!(await credentialCurrent())) return false;
-            // The cursor predates the authorized snapshot: domain events replay
-            // any concurrent change. Admission only needs a fresh credential.
-            if (initial) return true;
             const current = await resolveContext(c);
             if (current instanceof Response) return false;
             return Boolean(await loadConversation(c, current));

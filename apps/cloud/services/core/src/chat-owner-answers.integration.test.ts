@@ -391,6 +391,28 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     await sql`DELETE FROM ai.chat_send_receipts WHERE conversation_id = ${chats.team.id}::uuid`;
   });
 
+  test("a program that reads or searches a chat gets no rating and none of its words", async () => {
+    await sql`INSERT INTO ai.messages (short_id, conversation_id, seq, kind, role, message, search_text, feedback_rating, feedback_reasons, feedback_comment,
+        feedback_updated_at)
+      VALUES (${createAiShortId()}, ${chats.team.id}::uuid, (SELECT COALESCE(max(seq), 0) + 1 FROM ai.messages WHERE conversation_id = ${chats.team.id}::uuid),
+        'message', 'assistant', '{"role":"assistant","content":[{"type":"text","text":"Example answer"}]}'::jsonb, 'Example answer',
+        -1, ARRAY['incomplete'], 'The price is missing', now())`;
+    for (const person of [anna, clara]) {
+      const context = callFor(await inBrowser(person));
+      const read = await aiCapabilities.queries["ai.chat.read"].run({ ...page, id: chats.team.shortId }, context);
+      const found = await aiCapabilities.queries["ai.chat.search"].run(
+        { ...page, chatId: chats.team.shortId, query: "Example answer" },
+        context,
+      );
+      for (const answer of [read, found]) {
+        const text = JSON.stringify(answer);
+        expect(text).toContain("Example answer");
+        expect(text).not.toMatch(/The price is missing|incomplete|feedback/);
+      }
+    }
+    await sql`DELETE FROM ai.messages WHERE conversation_id = ${chats.team.id}::uuid`;
+  });
+
   test("a turn writes into another chat only for somebody who reads the chat of the turn", async () => {
     const lease = spyOn(nestedInvocationLeases, "read");
     try {

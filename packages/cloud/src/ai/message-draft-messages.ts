@@ -15,6 +15,8 @@ const messages = i18n.define({
       keyReused: "Not sent: this key already stands for another message. Choose a new one for each message.",
       queuePersonOnly:
         "Not sent: the assistant is busy in this chat or other messages wait, and a program with an API key cannot join this queue. Try again later.",
+      queuedMessageOfOthers:
+        "Only the person who wrote this message can change it or send it now. They can also remove it, and so can whoever manages the agent.",
       draftEmpty: "There is no text to send.",
       filesMissing: ({ names }: { names: string }) =>
         `Not saved or sent: ${names} is no longer there. Remove it from your message or attach it again.`,
@@ -41,6 +43,8 @@ const messages = i18n.define({
       keyReused: "Nicht gesendet: Dieser Schlüssel steht schon für eine andere Nachricht. Wähle für jede Nachricht einen neuen.",
       queuePersonOnly:
         "Nicht gesendet: Der Assistent arbeitet in diesem Chat gerade oder andere Nachrichten warten, und ein Programm mit einem API-Schlüssel kann sich hier nicht anstellen. Versuche es später erneut.",
+      queuedMessageOfOthers:
+        "Nur wer diese Nachricht geschrieben hat, kann sie ändern oder jetzt senden. Entfernen kann sie auch, wer den Agenten verwaltet.",
       draftEmpty: "Es gibt keinen Text zum Senden.",
       filesMissing: ({ names }: { names: string }) =>
         `Nicht gespeichert oder gesendet: ${names} ist nicht mehr da. Entferne die Datei aus deiner Nachricht oder hänge sie neu an.`,

@@ -1,7 +1,10 @@
 import type { Message } from "@k2b/nessi";
 import { getApp } from "../_internal/registry";
 import type { AppRegistryEntry } from "../contracts/registry";
+import { sql } from "../runtime/clients";
+import { toPgUuidArray } from "../services/postgres";
 import { resolveAppIdentityPresentation } from "../shared/app-presentation";
+import { personOfAnswerSql } from "./chat-asker";
 import { projectAiChoices } from "./choices";
 import { type AiOriginViewer, loadAiMessageOrigins } from "./message-origin";
 import { projectAiNextMessages } from "./next-message-store";
@@ -82,11 +85,27 @@ const withoutSourceContext = (message: Extract<Message, { role: "user" }>): { me
   return { message: { ...message, content }, context: split.context };
 };
 
+const ratedWithWords = ({ feedback }: AiStoredMessage): boolean =>
+  Boolean(feedback && (feedback.comment !== null || feedback.reasons.length));
+
+/** The messages whose rating this person may read in full, because the answer ran for them. Asks only when a rating has words. */
+const ownRatings = async (messages: readonly AiStoredMessage[], userId: string | null | undefined): Promise<ReadonlySet<string>> => {
+  const rated = messages.filter(ratedWithWords).map((message) => message.id);
+  if (!rated.length || !userId) return new Set();
+  const own = await sql<{ id: string }[]>`SELECT message.id FROM ai.messages message
+    JOIN ai.conversations chat ON chat.id = message.conversation_id
+    WHERE message.id = ANY(${toPgUuidArray(rated)}::uuid[])
+      AND ${personOfAnswerSql({ message: "message", chat: "chat" })} = ${userId}::uuid`;
+  return new Set(own.map((message) => message.id));
+};
+
+/** Everybody who reads a chat sees the thumb. `ownRatings` names the messages of which this reader also gets the words. */
 export const projectPublicAiStoredMessages = (
   messages: readonly AiStoredMessage[],
   conversationId: string,
   turnShortIds: ReadonlyMap<string, string>,
   choiceContext: readonly AiStoredMessage[] = messages,
+  ownRatings: ReadonlySet<string> = new Set(),
 ): AiStoredMessage[] =>
   projectAiChoices(messages, choiceContext).map((message) => {
     const toolNames = new Map(
@@ -140,6 +159,7 @@ export const projectPublicAiStoredMessages = (
                 : {}),
             }
           : null,
+      ...(message.feedback && !ownRatings.has(message.id) ? { feedback: { ...message.feedback, reasons: [], comment: null } } : {}),
       id: message.shortId,
       conversationId,
       loopId: message.loopId ? (turnShortIds.get(message.loopId) ?? null) : null,
@@ -219,7 +239,8 @@ export const publicAiStoredMessages = async (
       message.message.role === "user" && !message.meta?.writerOrigin && !message.meta?.agentMessage ? [message.id] : [],
     ),
   );
-  const [choiceContext, { origins, writer, turnShortIds, doneChats }, named] = await Promise.all([
+  const reader = originViewer.userId ?? viewerUserId;
+  const [choiceContext, { origins, writer, turnShortIds, doneChats }, named, own] = await Promise.all([
     loadedChoiceContext ??
       (messagesNeedChoiceContext(messages)
         ? aiConversations.listChoiceMessages({
@@ -229,7 +250,7 @@ export const publicAiStoredMessages = async (
         : []),
     loadAiMessageOrigins(
       attributed.map((message) => message.meta!.writerOrigin!),
-      { ...originViewer, userId: originViewer.userId ?? viewerUserId },
+      { ...originViewer, userId: reader },
       {
         conversationId: conversation.id,
         turnIds: messages.flatMap((message) => [
@@ -247,6 +268,7 @@ export const publicAiStoredMessages = async (
       },
     ),
     withCurrentAppNames(messages, originViewer.locale),
+    ownRatings(messages, reader),
   ]);
   const byId = new Map(attributed.map((message, index) => [message.id, origins[index]!]));
   if (writer) for (const id of withoutWriter) byId.set(id, writer);
@@ -280,7 +302,7 @@ export const publicAiStoredMessages = async (
     };
   });
   return projectAiNextMessages(
-    projectPublicAiStoredMessages(projected, conversation.shortId, turnShortIds, choiceContext),
+    projectPublicAiStoredMessages(projected, conversation.shortId, turnShortIds, choiceContext, own),
     conversation.id,
     viewerUserId,
   );

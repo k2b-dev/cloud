@@ -541,6 +541,14 @@ suite("global AI conversation boundaries", () => {
 
       // Retrying and sending now follow the same rule, automation entries included. Removing adds no text, so it stays open.
       const automationQueued = await enqueue(browserActor, "code-1");
+      // The list promises on each device exactly what the two ways allow there.
+      const maySend = async (headers: Record<string, string>) => {
+        const response = await aiRoutes.request(`/conversations/${chat.shortId}/queue`, { headers });
+        const entries = (await response.json()) as { id: string; maySend: boolean }[];
+        return Object.fromEntries(entries.map((entry) => [entry.id, entry.maySend]));
+      };
+      expect(await maySend(phone)).toEqual({ [browserQueued]: false, [appQueued]: true, [automationQueued]: false });
+      expect(await maySend(web)).toEqual({ [browserQueued]: true, [appQueued]: true, [automationQueued]: true });
       for (const id of [browserQueued, automationQueued])
         for (const action of ["retry", "send-now"] as const) {
           const refused = await change(id, phone, action);
@@ -1626,7 +1634,7 @@ suite("global AI conversation boundaries", () => {
         await sql`UPDATE ai.conversations SET archived_at=now() WHERE id=${chatId}::uuid`;
       },
       404,
-      { en: "This chat is no longer available.", de: "Dieser Chat ist nicht mehr verfügbar." },
+      { en: "You no longer have access to this chat.", de: "Du hast keinen Zugriff mehr auf diesen Chat." },
     ],
     [
       "the person stopped the chat, and an automation wrote the message",
@@ -1795,7 +1803,7 @@ suite("global AI conversation boundaries", () => {
       expect(response.status).toBe(409);
       expect(await response.json()).toMatchObject({
         code: "CONFLICT",
-        message: operation === "turns" ? "Conversation not found." : "This chat is no longer available.",
+        message: operation === "turns" ? "Conversation not found." : "You no longer have access to this chat.",
       });
     } finally {
       submit.mockRestore();
@@ -1947,18 +1955,19 @@ const readFirstEvent = async (reader: StreamReader): Promise<AiStreamEvent> => {
   return JSON.parse(data!.slice(5)) as AiStreamEvent;
 };
 
-/** Drains the stream until the server ends it or the deadline passes. */
+/** Drains the stream until the server ends it, in whatever way, or the deadline passes. */
 const readUntilClosed = async (reader: StreamReader, deadlineMs: number): Promise<{ closed: boolean; bytes: number }> => {
   const deadline = Date.now() + deadlineMs;
   let bytes = 0;
   while (true) {
     const remaining = deadline - Date.now();
-    const next = remaining > 0 ? await Promise.race([reader.read(), Bun.sleep(remaining).then(() => null)]) : null;
+    const next =
+      remaining > 0 ? await Promise.race([reader.read().catch(() => "cut" as const), Bun.sleep(remaining).then(() => null)]) : null;
     if (!next) {
       await reader.cancel().catch(() => undefined);
       return { closed: false, bytes };
     }
-    if (next.done) return { closed: true, bytes };
+    if (next === "cut" || next.done) return { closed: true, bytes };
     bytes += next.value.byteLength;
   }
 };
@@ -2032,7 +2041,8 @@ suiteFor(
           expect(JSON.stringify(state)).not.toContain('"draft"');
         });
         console.log("SQL BUDGET authenticated chat setup", setup.length);
-        expect(setup).toHaveLength(13);
+        // The first check of an open stream asks for the credential, the conversation and the plan, as every later one does.
+        expect(setup).toHaveLength(15);
       }
       for (let event = 1; event <= 3; event++) {
         const delivered = await meter.during(async () => {
@@ -2122,7 +2132,7 @@ suiteFor(
         const current = await meter.during(async () => expect(await read(AI_SEPARATE_DRAFT_HEADERS)).not.toContain('"draft"'));
         const former = await meter.during(async () => expect(await read({})).toContain('"draft"'));
         console.log("SQL BUDGET chat", name, "current page", current.length, "former page", former.length);
-        if (name === "setup") expect([current.length, former.length]).toEqual([13, 15]);
+        if (name === "setup") expect([current.length, former.length]).toEqual([15, 17]);
         expect(former.length - current.length).toBe(2);
       }
     } finally {

@@ -101,8 +101,12 @@ one person, also in a shared chat:
   card or a restart, also when a program wrote for them. If they may not, the answer ends with the
   reason `not_allowed`. A step that has begun is finished first, with the tools that it calls, and what
   is in the chat stays.
-- **A waiting message** is changed, sent now, or tried again only by its author. Everybody can remove
-  it.
+- **A waiting message** is changed, taken back, sent now, or tried again only by the person who wrote
+  it. What a program wrote for a person, such as an alarm, counts as theirs. They can remove the
+  message, and so can whoever manages the agent. A message of Code belongs to nobody, so nobody can
+  change it or take it back. In the chat of one person they can still send it now or remove it. In the
+  chat of a team agent only whoever manages the agent can remove it. Every other try gets `403` with
+  the code `queued_message_of_others`.
 - **An approval** is given only by the person whom it asks. They get the notice, unless they have the
   chat open themselves. In the chat of a team agent, [every Action asks](/en/docs/ai/tools-and-approvals#approve-capability-actions).
 - **A question for a secret** waits only for the person who wrote the message.
@@ -117,12 +121,38 @@ one person, also in a shared chat:
   private chat it goes to the person of the chat, whoever wrote, also when they may not use the agent
   any more. It holds a fixed text and a link, and nothing from the chat.
 - **The rating of an answer** is given, changed, and removed only by the person who wrote the message.
-  In the chat of a personal agent and in a private chat it is the person of the chat.
+  In the chat of a personal agent and in a private chat it is the person of the chat. Everybody in the
+  chat sees the thumb. The reasons and the comment go only to this person and to the
+  [administration of AI](/en/docs/ai/usage-and-feedback).
 - **Limits and costs** count for the person who wrote the message.
 - **What an agent learns** never comes from a chat that several people read, and never goes into one.
 
 Everybody who may use the agent hears of changes in its chats at once. In a private chat only its
 person does.
+
+### When a person loses access
+
+An open window shows nothing more of a chat as soon as its person may no longer use the agent. It does
+not matter how they lose it: a grant ends, they leave a group, a group leaves another group, their
+account is locked, expires, or is deleted, their session ends, or somebody deletes the agent. Cloud asks
+the rule for chats again right after the change, usually within a second. Nothing of the chat reaches the
+window after that, also nothing that was written before. Two cases take longer:
+
+- A change from an account source counts within 5 seconds after Cloud has read it. Cloud reads FreeIPA
+  every five minutes by default.
+- Cloud keeps the message about the change until it is delivered. If a delivery fails, such as during a
+  failure of the broker, Cloud tries again after 2 seconds, and waits longer before each further try, up
+  to about 4 minutes. An open connection that has heard nothing at all from Core for 50 seconds asks the
+  rule again by itself. Any other message from Core starts these 50 seconds again, so they are not a
+  limit for one message that is late.
+
+In an agent with private chats, the window can still hear that something changed in the person's own
+chat, but not what.
+
+The page takes away the chat, its files, and its waiting messages, and says that the person has no
+access any more. What they have not sent stays with them: they can copy the text from the input, and
+save or discard a recording. When they get the access back, the chat opens again with everything that
+was written meanwhile.
 
 ## The draft belongs to the person who writes it
 
@@ -244,8 +274,9 @@ queued message come into the chat when the message starts. Until then, no list o
 them, and an agent that is still working does not find them. Removing the message deletes them.
 
 `POST /api/ai/conversations/:id/queue/:messageId/take-back` takes a waiting message back into the
-person's draft: their own, or one that a program wrote for them. In one transaction, the message leaves the queue and its text
-goes behind what the person has written meanwhile. Its uploads belong to the draft again. The answer is
+draft of the person whose message it is, also when a program wrote it for them. In one transaction,
+the message leaves the queue and its text goes behind what the person has written meanwhile. Its
+uploads belong to the draft again. The answer is
 `{ draft, content, missingFiles }`. `missingFiles` names files that changed or are gone, with the
 folder when another file in the text has the same name. Cloud compares the bytes of a file of the chat
 with the copy in the queue, so a file that was deleted and written again counts as changed too, unless
@@ -365,15 +396,19 @@ The owner-authorized queue API provides:
   `id`, `text`, `content`, `origin`, `state`, `createdAt`, and `authorIsViewer`,
   plus `error` (a stable code such as `dispatch_failed`, or `null`) and
   `retrying` (`true` while Cloud starts the entry again by itself; `state` then
-  reads `failed`). `AiQueuedMessageSchema` parses all of these fields.
+  reads `failed`). `mayEdit` says whether the caller can take this entry back to
+  change it, `maySend` whether they can send it now or try it again on this device,
+  and `mayRemove` whether they can remove it. Offer only what these three allow.
+  `AiQueuedMessageSchema` parses all of these fields.
   Send the header `x-cloud-ai-draft: separate` to get a file that comes with the
   message as the part `upload`. Without it, the part is `file` with a path that is
   not in the chat yet, for pages from before this part existed.
   The display states are `pending`, `sending`, and `failed`; storage keeps its
   existing `pending`, `failed`, `submitted`, and `cancelled` statuses.
 - `PATCH /conversations/:id/queue/:messageId` with `{ text }`: edit the person's
-  own queued text while retaining attachments and resource references. Automation
-  and other-chat entries cannot be edited.
+  own queued text while retaining attachments and resource references. What a
+  program wrote cannot be edited in place, because the entry names it as the writer.
+  Take it back instead, if `mayEdit` allows it.
 - `DELETE /conversations/:id/queue/:messageId`: remove an entry that has not started.
   Cloud deletes its copies of the files with it. To let the person go on with the message in their
   draft, call `POST /conversations/:id/queue/:messageId/take-back` instead, see
@@ -910,10 +945,14 @@ that is archived or no longer the caller's ends the stream. The next
 connection attempt then receives 401, 403, or 404. The controller's default
 SSE transport does not retry these statuses. It stops the stream:
 `streamStatus()` becomes `idle` and `error()` explains, in the page's language,
-that the session ended, that access to the chat ended, or that the chat is no
-longer available. The transport reports the status as an `AiStreamError` code;
-the controller chooses the text. Reopening or refreshing the chat, or acting in
-it, subscribes again. Other failures keep reconnecting with backoff.
+that the session ended or that access to the chat ended. A chat that is gone
+gives the same answer as one that the person may not open. The controller then
+holds nothing of the chat any more, and `ended()` returns
+`{ id, reason, signedOut }` until the chat opens again. Show it in the place of
+the chat. `hasEnded(id)` says it of any chat of the page: make no request for such
+a chat, and give back to the person what they have not sent yet. The transport reports the status as an `AiStreamError` code; the
+controller chooses the text. Reopening or refreshing the chat, or acting in it,
+subscribes again. Other failures keep reconnecting with backoff.
 
 Each attempt numbers its events without holes and starts with
 `turn_started`, and a turn ends with `turn_finished` before the next one

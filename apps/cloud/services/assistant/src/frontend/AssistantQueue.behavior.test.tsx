@@ -7,6 +7,7 @@ import type { AssistantQueueEntry, AssistantQueueProps } from "./AssistantQueue"
 const bootstrap = createDomTestHarness();
 const { LocaleProvider } = await import("@k2b/ui");
 const { default: AssistantQueue } = await import("./AssistantQueue");
+const { default: AssistantQueueBoxV2 } = await import("./v2/AssistantQueueBoxV2");
 bootstrap.cleanup();
 
 const cleanup: (() => void)[] = [];
@@ -22,6 +23,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "person", id: "u1", name: "Lena Vogt" },
     state: "pending",
     authorIsViewer: true,
+    mayEdit: true,
+    maySend: true,
+    mayRemove: true,
   },
   {
     id: "q2",
@@ -29,6 +33,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "automation", id: "a1", name: "Morgen-Briefing", href: "/app/code/a1" },
     state: "pending",
     authorIsViewer: false,
+    mayEdit: false,
+    maySend: true,
+    mayRemove: true,
   },
   {
     id: "q3",
@@ -36,6 +43,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "chat", id: "c1", name: "Messe Köln" },
     state: "pending",
     authorIsViewer: false,
+    mayEdit: true,
+    maySend: true,
+    mayRemove: true,
   },
   {
     id: "q4",
@@ -43,6 +53,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "person", id: "u1", name: "Lena Vogt" },
     state: "pending",
     authorIsViewer: true,
+    mayEdit: true,
+    maySend: true,
+    mayRemove: true,
   },
 ];
 
@@ -86,14 +99,13 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 test("the list keeps the order of arrival and gives every entry its buttons in fixed places", () => {
   const { rows, labels, calls } = mount();
   expect(rows().map((row) => row.dataset.entry)).toEqual(["q1", "q2", "q3", "q4"]);
-  // Edit only on one's own entries; elsewhere its place stays, empty and without a tab stop.
+  // What Code wrote is nobody's own, so its place for the edit button stays, empty and without a tab stop.
   expect(rows().map(labels)).toEqual([
     ["Bearbeiten", "Entfernen", "Jetzt senden"],
     ["slot", "Entfernen", "Jetzt senden"],
-    ["slot", "Entfernen", "Jetzt senden"],
+    ["Bearbeiten", "Entfernen", "Jetzt senden"],
     ["Bearbeiten", "Entfernen", "Jetzt senden"],
   ]);
-  expect(rows()[1]!.querySelector(".assistant-queue__slot")!.matches("button, [tabindex]")).toBe(false);
   // No reordering: nothing to drag, nothing to move up or down.
   expect(rows().some((row) => row.querySelector("[draggable], [aria-roledescription]"))).toBe(false);
 
@@ -104,11 +116,68 @@ test("the list keeps the order of arrival and gives every entry its buttons in f
   expect(calls).toEqual(["edit:q1", "send:q2", "remove:q2"]);
 });
 
+test("an entry offers only what the server lets this person do, and the other places stay, empty and without a tab stop", () => {
+  const [own, ofCode, ofProgram] = ENTRIES as [AssistantQueueEntry, AssistantQueueEntry, AssistantQueueEntry];
+  const { rows, labels } = mount({
+    entries: [
+      { ...own, authorIsViewer: false, mayEdit: false, maySend: false, mayRemove: false },
+      { ...own, id: "managed", authorIsViewer: false, mayEdit: false, maySend: false },
+      { ...ofProgram, state: "failed", error: "project_file_gone" },
+      { ...ofProgram, id: "of others", state: "failed", error: "project_file_gone", mayEdit: false, maySend: false },
+      { ...ofCode, state: "failed", error: "project_file_gone" },
+    ],
+  });
+  expect(rows().map(labels)).toEqual([
+    ["slot", "slot", "slot"],
+    ["slot", "Entfernen", "slot"],
+    ["Bearbeiten", "Entfernen", "Erneut senden"],
+    ["slot", "Entfernen", "slot"],
+    ["slot", "Entfernen", "Erneut senden"],
+  ]);
+  for (const slot of rows().flatMap((row) => [...row.querySelectorAll(".assistant-queue__slot")]))
+    expect(slot.matches("button, [tabindex]")).toBe(false);
+});
+
+test("the box of the page offers only what the server lets this person do", () => {
+  const dom = createDomTestHarness();
+  cleanup.push(dom.cleanup);
+  const calls: string[] = [];
+  const [own, ofCode, ofProgram] = ENTRIES as [AssistantQueueEntry, AssistantQueueEntry, AssistantQueueEntry];
+  cleanup.push(
+    render(
+      () => (
+        <LocaleProvider locale="de">
+          <AssistantQueueBoxV2
+            entries={[
+              { ...own, authorIsViewer: false, mayEdit: false, maySend: false, mayRemove: false },
+              { ...own, id: "managed", authorIsViewer: false, mayEdit: false, maySend: false },
+              { ...ofProgram, state: "failed", error: "project_file_gone" },
+              ofCode,
+            ]}
+            sendingId={null}
+            failedIds={new Set()}
+            busy={false}
+            onSendNow={(entry) => calls.push(`send:${entry.id}`)}
+            onEdit={(entry) => calls.push(`edit:${entry.id}`)}
+            onRemove={(entry) => calls.push(`remove:${entry.id}`)}
+          />
+        </LocaleProvider>
+      ),
+      dom.root,
+    ),
+  );
+  dom.root.querySelector<HTMLButtonElement>(".gq-head")!.click();
+  const deeds = [...dom.root.querySelectorAll(".gq-item")].map((row) => [...row.querySelectorAll<HTMLButtonElement>(".gq-deed")]);
+  expect(deeds.map((row) => row.length)).toEqual([0, 1, 3, 2]);
+  for (const deed of deeds.flat()) deed.click();
+  expect(calls).toEqual(["remove:managed", "edit:q3", "remove:q3", "send:q3", "remove:q2", "send:q2"]);
+});
+
 test("every button is named by aria-label and none shows a word such as Send now", () => {
   for (const locale of ["de", "en"]) {
     const { dom } = mount({}, locale);
     const buttons = Array.from(dom.root.querySelectorAll<HTMLButtonElement>(".assistant-queue__actions button"));
-    expect(buttons.length).toBe(10);
+    expect(buttons.length).toBe(11);
     for (const button of buttons) {
       expect(button.getAttribute("aria-label")?.length).toBeGreaterThan(0);
       expect(button.textContent?.trim()).toBe("");
@@ -175,7 +244,7 @@ test("an entry that was not sent says so in the list and in the row, and its sen
   expect(dom.root.querySelector(".assistant-queue__next + .assistant-queue__state")!.textContent).toBe("Nicht gesendet");
   // The server's own state reads the same.
   const second = mount({ entries: [{ ...ENTRIES[2]!, state: "failed" }] });
-  expect(second.labels(second.rows()[0]!)).toEqual(["slot", "Entfernen", "Erneut senden"]);
+  expect(second.labels(second.rows()[0]!)).toEqual(["Bearbeiten", "Entfernen", "Erneut senden"]);
 });
 
 test("a new entry is announced once, the first list is not", async () => {
