@@ -367,9 +367,10 @@ adds a row.
 ### Calculate in a table
 
 Start a table cell with `=` to calculate, for example `=SUM(Price)` for the
-column **Price**. While you type, the editor suggests functions and column
-names, explains each function with a short example and shows the result below
-the cell.
+column **Price**. The editor suggests functions, columns and the cells above,
+explains each function in one line and shows the result below the cell. The list
+opens after `=`, inside the parentheses of a function and as soon as you type a
+letter. Everywhere else, **Ctrl/⌘+Space** opens it.
 
 The cell shows the result, and the line above the table shows the formula. The
 button **fx** in that line starts a formula in the selected cell. When you copy
@@ -385,6 +386,23 @@ A formula can also name cells as in a spreadsheet:
 
 If a column has the title `E`, then `E` means that column. A range must not
 contain the cell of its own formula. The error suggests a range that works.
+
+While you write a formula, letters above the columns and numbers beside the rows
+show the addresses. Each address in the formula has a color, and the cells it
+names have a frame in the same color. Select a cell with a formula to see them
+again.
+
+You do not have to type an address. Write `=`, `(`, `,` or a sign such as `+`,
+then point at the cells, from the cell or from the line above the table:
+
+- Click a cell to add its address. The next click replaces that address.
+- Drag over several cells to add a range. On a phone, type the range.
+- Click the title or the letter of a column to add the whole column.
+- Press **Alt** and an arrow key to choose a cell with the keyboard. Add
+  **Shift** for a range. Without **Alt**, the arrow keys move in the text.
+
+Each address that you add this way is one step to undo. Where no address fits,
+for example after a number, a click closes the formula and selects the cell.
 
 When you insert, delete or move rows and columns, the addresses follow
 their cells. A formula shows `#REF!` when you delete a cell that it uses; undo

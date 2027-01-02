@@ -609,7 +609,13 @@ closes it, so one undo takes back the title and the formulas. For a plain
 
 With `formulas`, a line above each table that a person may change shows the
 address and the stored text of the selected cell, and the menu of the whole
-table. A cell shows only the result of its formula.
+table. A cell shows only the result of its formula. While a person writes a
+formula, the grid colors its addresses, frames the cells, shows the letters and
+numbers, and adds the cell that the person clicks. It asks `formulas.read` which
+cells a formula names and `formulas.point` what a click writes at the caret;
+`null` means that no address fits there, and the click selects the cell. Both
+come with `createNotebookTablePresentation` too.
+
 Without `formulas`, as in Mail, there is no such line, and the text of the other
 cells stays as it is. A server that plans table actions for a
 shared document passes the same function, see
