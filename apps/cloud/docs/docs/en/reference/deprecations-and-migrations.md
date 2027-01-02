@@ -30,7 +30,7 @@ If you call these routes yourself:
 
 | Before | Now |
 | --- | --- |
-| `serviceAccountKind` in the access entries and members of every application | `serviceAccountOwner` and `serviceAccountAccess` |
+| `serviceAccountKind` in the access entries and members of every application | `serviceAccountOwner` and `serviceAccountAccess`. The [members of a chat](#the-member-list-of-a-chat-says-whose-account-it-is) have only `serviceAccountOwner` |
 | `serviceAccountKind` in `GET /api/identity` | `serviceAccountOwner` and `serviceAccountAccess`, always there for a service account |
 | `kind` of a service account in `GET /api/accounts/entities` | `serviceAccountOwner` and `serviceAccountAccess`, always there |
 | `delegatedUserId` of a service account in `GET /api/accounts/entities` | Removed |
@@ -72,8 +72,10 @@ These commands of a `cld` from before the update go on without an error, but sho
 | `access search-principals` of an application | Nothing in the column `HANDLE` for a service account |
 | `cld accounts groups members list` | Nothing in the column `KIND` for a service account |
 
-Update the plugins of the applications with `cld plugins update <application>`. Then `access list`
-and `groups members list` say whose account each one is.
+Update the plugins of the applications with `cld plugins update <application>`. Then the column
+`TYPE` of `access list` says `resource-bound` for the account of an object and `user-bound` for one
+with all rights of its person, and a column `OWNER` names the person if the list knows the name.
+`cld accounts groups members list` says `service_account` in the column `KIND`.
 
 ## Service accounts of a Pulse base and its sources
 

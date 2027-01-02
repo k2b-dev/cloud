@@ -737,13 +737,14 @@ cld admin service-accounts enable <account-id> --yes
 
 ### If an older Core starts by mistake
 
-Stop it and start the new Core again. What happens until then depends on the personal API
-keys, because the older Core creates the index `uniq_service_accounts_user_delegated`
-again:
+Stop it and start the new Core again. What happens until then depends on the service
+accounts that act with all rights of their person, because the older Core creates the index
+`uniq_service_accounts_user_delegated` again. Every personal API key has such an account, and
+an account counts also if it has no key:
 
-- **Somebody has more than one personal API key:** the older Core cannot create the index
+- **Somebody has more than one of these accounts:** the older Core cannot create the index
   and does not start.
-- **Everybody has at most one:** the older Core starts. Creating a second key then fails
+- **Everybody has at most one:** the older Core starts. Creating a second one then fails
   with a database error until the new Core has started, because only its start removes the
   index.
 

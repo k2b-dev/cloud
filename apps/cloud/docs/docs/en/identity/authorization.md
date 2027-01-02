@@ -1282,7 +1282,7 @@ Editor rows and picker results choose the icon and the label of a service accoun
 | `object` | `ti-robot` | Service account |
 | `code` | `ti-code` | Service account |
 | `person` with `serviceAccountAccess: "owner"` | `ti-user-key` | Personal |
-| `person` otherwise | `ti-robot` | None |
+| `person` otherwise | `ti-robot` | None in a row, “Service account” in a picker |
 
 With `ownAccounts`, the picker says “Your service account · cannot manage” for the service accounts of the
 person who shares.
