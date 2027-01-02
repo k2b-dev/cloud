@@ -214,6 +214,7 @@ const fromMenu = async (page: Page, id: string, name: string) => {
   await page.getByRole("menuitem", { name, exact: true }).click();
 };
 export const replyAll = (page: Page) => fromMenu(page, MESSAGE.customer, "Allen antworten");
+export const forward = (page: Page, id: string) => fromMenu(page, id, "Weiterleiten");
 export const written = (page: Page) =>
   page
     .locator(EDITOR)

@@ -501,6 +501,10 @@ box says "Recipients still open" until the person presses **Try again** or choos
 how to answer. Half an address is still in its field after that, and the person can
 finish it.
 
+Half an address counts as something written, like a word in the text. **Reply** or
+**Forward** on another message then does not replace the reply, and **Discard reply**
+is available, also while the recipients are folded in.
+
 ## Capacity and deployment
 
 Keep all shared-text declarations identical across Mail nodes. The retained

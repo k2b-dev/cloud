@@ -147,15 +147,15 @@ export type MailInlineDraftControls = {
   selection: () => DraftTextSelection | undefined;
   /** The editor is there and the draft takes input. */
   ready: Accessor<boolean>;
-  /** The text as the editor holds it now. */
-  text: () => string;
-  /** True once someone typed or changed anything here. */
+  /** The text, once someone changed what will be stored. Half an address alone does not count: it is no text. */
+  typedText: () => string;
+  /** True once someone typed or changed anything here, half an address too. Discard can be used from then on. */
   changed: () => boolean;
   /** Everything a person writes or chooses in the reply, recipients and subject too, to compare it with a later state. */
   content: () => string;
   /** The recipients that somebody has begun to type, for the editor that takes the place of this one. */
   unfinishedRecipients: () => UnfinishedRecipients;
-  /** Somebody is in the middle of something that is not part of the reply yet: a half address, a dialog, a send. */
+  /** A step of the draft runs, such as a dialog or a send. */
   inUse: () => boolean;
   /** Appends text after a blank line as one undo step, through the editor, so it saves like typing. */
   appendText: (text: string) => void;
@@ -1154,10 +1154,10 @@ export default function MailComposer(props: {
   });
 
   /** Recipient fields in screen order; Send first takes what each one still holds as typed text. */
-  const recipientFields = new Set<MailRecipientField>();
+  const [recipientFields, setRecipientFields] = createSignal<readonly MailRecipientField[]>([]);
   const registerRecipientField = (field: MailRecipientField) => {
-    recipientFields.add(field);
-    return () => recipientFields.delete(field);
+    setRecipientFields((fields) => [...fields, field]);
+    return () => void setRecipientFields((fields) => fields.filter((other) => other !== field));
   };
   /** The fields of a reply by name, because their unfinished text goes along when another editor takes its place. */
   const replyRecipients = new Map<RecipientPlace, MailRecipientField>();
@@ -1176,7 +1176,7 @@ export default function MailComposer(props: {
   };
   const writingRecipient = () => [...replyRecipients].find(([, field]) => field.owns(writtenLast) && field.pending());
   const commitRecipientFields = () => {
-    for (const field of recipientFields) if (!field.commitPending()) throw new ComposeRecipientPending();
+    for (const field of recipientFields()) if (!field.commitPending()) throw new ComposeRecipientPending();
   };
 
   /**
@@ -1186,7 +1186,7 @@ export default function MailComposer(props: {
    */
   const markMissingRecipient = () => {
     if (to().length + cc().length + bcc().length > 0) return false;
-    const field = [...recipientFields].find((candidate) => candidate.required);
+    const field = recipientFields().find((candidate) => candidate.required);
     return field ? field.requireRecipient(t().addRecipient) : false;
   };
   const validateDelivery = () => {
@@ -1795,11 +1795,9 @@ export default function MailComposer(props: {
       let seedDiscardConfirmed = false;
       if (!draft()) {
         // A new message that never reached the server lives only on this device: typed input goes for good.
-        const changed =
-          serializeMailDraftContent(content()) !== initialSerializedContent || [...recipientFields].some((field) => field.pending());
         const confirmed =
           quiet ||
-          !changed ||
+          !changedHere() ||
           (await prompts.confirm(t().discardUnsavedDescription, {
             title: t().discardDraftQuestion,
             confirmText: t().discardDraft,
@@ -1960,6 +1958,13 @@ export default function MailComposer(props: {
 
   /** Inline: Esc and "Collapse". A draft this click created and nobody changed goes away; any other draft is saved and released. */
   const initialSerializedContent = serializeMailDraftContent({ ...content(), body: initialContent.body });
+  /** Something that the draft stores is not as it was when this editor opened. */
+  const contentChanged = () => serializeMailDraftContent(content()) !== initialSerializedContent;
+  /**
+   * The one answer to "did somebody write here?". Half an address counts although no draft can store it. What keeps the
+   * editor open and what lets it be discarded both ask this, so nobody is held in a reply that cannot be discarded.
+   */
+  const changedHere = () => contentChanged() || recipientFields().some((field) => field.pending());
   const initialRevision = props.initialDraft?.revision ?? null;
   // Unchanged means unchanged everywhere: the input, the stored draft (no other session wrote it), no conflict.
   const untouched = () =>
@@ -1967,7 +1972,7 @@ export default function MailComposer(props: {
     !draftSession.revisionConflict() &&
     !isShared() &&
     draft()?.revision === initialRevision &&
-    serializeMailDraftContent(content()) === initialSerializedContent &&
+    !changedHere() &&
     (draft()?.attachments.length ?? 0) === 0 &&
     uploads().length === 0;
   const collapse = async (options?: { preserveDraft?: boolean }) => {
@@ -2008,8 +2013,8 @@ export default function MailComposer(props: {
       return main ? { anchor: main.anchor, head: main.head } : undefined;
     },
     ready: () => editable() && Boolean(readyEditor()),
-    text: () => untrack(body),
-    changed: () => untrack(() => serializeMailDraftContent(content()) !== initialSerializedContent),
+    typedText: () => untrack(() => (contentChanged() ? body() : "")),
+    changed: () => untrack(changedHere),
     content: () => untrack(() => serializeMailDraftContent(content())),
     unfinishedRecipients: () =>
       untrack(() => {
@@ -2017,7 +2022,7 @@ export default function MailComposer(props: {
         for (const [place, field] of replyRecipients) unfinished[place] = field.unfinished() ?? undefined;
         return unfinished;
       }),
-    inUse: () => untrack(() => composerTransition.active() !== null || [...recipientFields].some((field) => field.pending())),
+    inUse: () => untrack(() => composerTransition.active() !== null),
     appendText: (text) => {
       if (editorActions) editorActions.appendText(text);
       else setBody((current) => `${current}${current.endsWith("\n") || !current ? "" : "\n\n"}${text}`);
@@ -2288,8 +2293,7 @@ export default function MailComposer(props: {
     });
     // A suggestion from Gustav stays plum until someone types or changes anything, recipients included.
     const suggestionUntouched = () =>
-      (Boolean(draft()?.suggestion) && serializeMailDraftContent(content()) === initialSerializedContent) ||
-      (suggestionSending() && composerTransition.active() === "send");
+      (Boolean(draft()?.suggestion) && !changedHere()) || (suggestionSending() && composerTransition.active() === "send");
     /** A reply quotes the message it answers; the card under the signature shows what goes along. */
     const quotedMessageId = () => {
       const intent = composerIntent();
@@ -2706,7 +2710,6 @@ export default function MailComposer(props: {
       const [subjectOpen, setSubjectOpen] = createSignal(Boolean(box.frame));
       const [emojiAnchor, setEmojiAnchor] = createSignal<HTMLElement | null>(null);
       let emojiButton: HTMLButtonElement | undefined;
-      const changedHere = () => serializeMailDraftContent(content()) !== initialSerializedContent;
       // Another send holds the place, or a colleague's reply draft took it: the text has no draft of its own.
       const holdActive = () => !draft() && (box.holdCreate() || Boolean(draftSession.occupiedReplyDraftId()));
       // While the place is not free, the box keeps what is typed for this conversation, also across navigation.
@@ -2715,8 +2718,8 @@ export default function MailComposer(props: {
       createEffect(() => {
         const text = body();
         if (!holdActive()) return;
-        if (changedHere()) bufferedHere = true;
-        if (bufferedHere) box.buffer(changedHere() ? text : "");
+        if (contentChanged()) bufferedHere = true;
+        if (bufferedHere) box.buffer(contentChanged() ? text : "");
       });
       const activeUploads = () => uploads().filter((upload) => !upload.error);
       const uploadPercent = () => {
@@ -2761,7 +2764,7 @@ export default function MailComposer(props: {
         // A shared draft that is not ready says why Send waits, at the status's fixed place.
         if (tableNeedsCheck()) return { icon: "ti-loader-2", text: r().tableReason, tone: "busy" };
         if (sharedWaits() && shared()) return { icon: "ti-loader-2", text: r().sharedReason, tone: "busy" };
-        if (holdActive() && (draft() || changedHere())) return { icon: "ti-device-laptop", text: r().savedHere };
+        if (holdActive() && (draft() || contentChanged())) return { icon: "ti-device-laptop", text: r().savedHere };
         return null;
       };
       const sendLaterItems = (): DropdownItem[] => {

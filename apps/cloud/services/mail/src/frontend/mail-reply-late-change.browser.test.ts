@@ -14,6 +14,7 @@ import {
   EDITOR,
   editorHasFocus,
   endWaits,
+  forward,
   type Mail,
   MESSAGE,
   mailWithLateAnswers,
@@ -29,6 +30,7 @@ import {
   stored,
   storeNow,
   switchFailed,
+  TEAM,
   untilStored,
   WIDTHS,
   written,
@@ -54,6 +56,19 @@ const fieldHasFocus = (page: Page) =>
   waitInPage(page, "the caret in the field for recipients", () =>
     Boolean(document.activeElement?.matches(".reply .mail-reply-frame-to input")),
   );
+/** Discard stands in the bar of a wide reply, and in its menu on a phone. */
+const discard = async (page: Page, width: number) => {
+  const box = page.locator(".reply");
+  if (width > 390) return box.getByRole("button", { name: "Antwort verwerfen", exact: true });
+  await box.getByRole("button", { name: "Mehr", exact: true }).click();
+  return page.getByRole("menuitem", { name: "Antwort verwerfen", exact: true });
+};
+const discardIsOff = async (page: Page, width: number) => {
+  const off = await (await discard(page, width)).isDisabled();
+  if (width <= 390) await page.keyboard.press("Escape");
+  return off;
+};
+const pressDiscard = async (page: Page, width: number) => (await discard(page, width)).click();
 const untilAddressed = async (page: Page, room: Mail["room"], expected: { to: string[]; cc: string[] }) => {
   const people = () => ({ to: stored(room)?.to, cc: stored(room)?.cc });
   const deadline = performance.now() + 10_000;
@@ -334,19 +349,76 @@ describe("a change between Reply and Reply all whose answer is on its way", () =
       }
     }, 60_000);
 
-  test("Reply on another message keeps half an address, as it keeps typed text", async () => {
-    const mail = await openMail(1440);
-    const { page } = mail;
+  for (const width of WIDTHS)
+    for (const [name, press, intent, folded] of [
+      ["Reply", reply, "reply", false],
+      ["Reply, with the recipients folded in,", reply, "reply", true],
+      ["Forward", forward, "forward", false],
+    ] as const)
+      test(`${name} on another message keeps half an address until it is discarded, at ${width} px`, async () => {
+        const { page } = await openMail(width);
+        try {
+          await reply(page, MESSAGE.team);
+          await answers(page, TEAM.name);
+          await editorHasFocus(page);
+          expect(await discardIsOff(page, width)).toBe(true);
+          await page.locator(".reply .mail-target").click();
+          await field(page).click();
+          await page.keyboard.type(ADDED.slice(0, 8), { delay: 15 });
+          if (folded) {
+            await page.locator(".reply").getByRole("button", { name: "Adressfelder einklappen" }).click();
+            await field(page).waitFor({ state: "hidden" });
+          }
+          await press(page, MESSAGE.customer);
+          await switchFailed(page).getByText("bezieht sich auf eine andere Nachricht").waitFor();
+          expect(await field(page).inputValue()).toBe(ADDED.slice(0, 8));
+
+          expect(await discardIsOff(page, width)).toBe(false);
+          await pressDiscard(page, width);
+          const question = page.getByRole("dialog").filter({ hasText: "Was du geschrieben hast, geht verloren." });
+          const empty = page.waitForResponse("**/draft-seeds");
+          await question.getByRole("button", { name: "Entwurf verwerfen", exact: true }).click();
+          await empty;
+          await page.locator(EDITOR).first().waitFor({ state: "attached" });
+          await switchFailed(page).waitFor({ state: "detached" });
+          expect(await field(page).inputValue()).toBe("");
+
+          const opened = page.waitForRequest("**/draft-seeds");
+          await press(page, MESSAGE.customer);
+          expect((await opened).postDataJSON().origin.input).toMatchObject({ intent, sourceMessageId: MESSAGE.customer });
+          if (intent === "forward")
+            await page.locator("[data-mail-compose-window] .cm-content").getByText("Weitergeleitete Nachricht").first().waitFor();
+          else {
+            await answers(page, CUSTOMER.name);
+            expect(await field(page).inputValue()).toBe("");
+          }
+          expect(await switchFailed(page).count()).toBe(0);
+          expect(errorsOf.get(page)).toEqual([]);
+        } finally {
+          await close(page);
+        }
+      }, 60_000);
+
+  test("a forward with half an address leaves the forwarded text out of the reply it becomes", async () => {
+    const { page } = await openMail(1440);
+    const choose = async (name: string) => {
+      await page.locator(".reply").getByRole("button", { name: "Mehr", exact: true }).click();
+      await page.getByRole("menuitemradio", { name, exact: true }).click();
+    };
     try {
       await reply(page, MESSAGE.customer);
       await answers(page, CUSTOMER.name);
       await editorHasFocus(page);
-      await page.locator(".reply .mail-target").click();
+      await choose("Weiterleiten");
+      await shows(page, "Weitergeleitete Nachricht");
+      await changeIsOver(page);
       await field(page).click();
       await page.keyboard.type(ADDED.slice(0, 8), { delay: 15 });
-      await reply(page, MESSAGE.team);
-      await switchFailed(page).getByText("bezieht sich auf eine andere Nachricht").waitFor();
-      expect(await field(page).inputValue()).toBe(ADDED.slice(0, 8));
+      await choose("Antworten");
+      // The fields stay open for the half address, so the person stands in the field.
+      await page.locator(".reply .mail-reply-frame-to").getByText(CUSTOMER.name).waitFor();
+      await changeIsOver(page);
+      expect({ text: await written(page), field: await field(page).inputValue() }).toEqual({ text: "", field: ADDED.slice(0, 8) });
     } finally {
       await close(page);
     }

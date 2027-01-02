@@ -721,7 +721,7 @@ export default function MailReplyBox(props: {
     const current = controls();
     const mounted = mount();
     if (!current || mounted?.kind !== "seed" || draftId()) return null;
-    const text = current.changed() ? current.text().trim() : "";
+    const text = current.typedText().trim();
     current.forgetLocal();
     storeText("pending", "");
     return text || null;
@@ -841,7 +841,7 @@ export default function MailReplyBox(props: {
       const message = mountedSource() ?? sourceMessage();
       if (replaced() || !message) return null;
       if (draftId()) return current;
-      const typed = () => (controls()?.changed() && controls()?.text().trim() ? controls()?.text() : undefined);
+      const typed = () => (controls()?.typedText().trim() ? controls()?.typedText() : undefined);
       const dropped = new AbortController();
       dropSeed = () => dropped.abort();
       const seed = await endedBy(AbortSignal.any([dropped.signal, change.limit]), prepareSeed(next, message, Boolean(typed()))).catch(
@@ -1151,12 +1151,7 @@ export default function MailReplyBox(props: {
       // Resolve the source before opening the window. An existing draft keeps its recipients.
       const source = message ?? sourceMessage();
       const replaceSeed =
-        current?.kind === "seed" &&
-        !draftId() &&
-        message &&
-        message.id !== current.seed.sourceMessageId &&
-        !controls()?.changed() &&
-        !controls()?.inUse();
+        current?.kind === "seed" && !draftId() && message && message.id !== current.seed.sourceMessageId && !controls()?.changed();
       if (message && current && !replaceSeed && message.id !== mountedSourceId()) {
         setMode(mailMode());
         setSwitchError(t().differentSource);

@@ -64,7 +64,7 @@ describe.skipIf(isServer)("Mail draft windows", () => {
         focusText: () => document.querySelector<HTMLElement>(`[data-fake-text="${props.draftId}"]`)?.focus(),
         selection: () => ({ anchor: 7, head: 9 }),
         ready: () => true,
-        text: () => "",
+        typedText: () => "",
         changed: () => false,
         appendText: () => undefined,
         takeOver: () => undefined,

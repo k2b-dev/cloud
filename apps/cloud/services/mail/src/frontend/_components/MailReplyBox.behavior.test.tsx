@@ -139,10 +139,10 @@ describe("MailReplyBox", () => {
         focusText: spyOn({ fn: () => undefined }, "fn"),
         selection: () => undefined,
         ready: () => editorReady(),
-        text: () => typed,
-        changed: () => typed !== "",
+        typedText: () => typed,
+        changed: () => typed !== "" || halfWritten,
         content: () => typed,
-        inUse: () => halfWritten,
+        inUse: () => false,
         appendText: spyOn({ fn: (_text: string) => undefined }, "fn"),
         takeOver: spyOn(
           {
@@ -336,7 +336,7 @@ describe("MailReplyBox", () => {
     api().open("reply", { message: { ...message, id: "Msg003" } });
     await Bun.sleep(20);
     expect(posts("/draft-seeds")).toHaveLength(2);
-    expect(mounts[1]!.controls.text()).toBe(typed);
+    expect(mounts[1]!.controls.typedText()).toBe(typed);
   });
   test("a reply quotes the message it answers by default; a quoted selection goes in the text instead, never both", async () => {
     const { api } = await mount();
