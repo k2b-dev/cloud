@@ -561,8 +561,8 @@ export const stopLeftovers = (suite: string, session: number): number[] => {
 };
 
 /**
- * What became of a suite whose time was up, in one line that `scripts/compare-slow-job.ts` reads too. Only a suite that the
- * runner killed was stopped. One that ended by itself keeps its own result, and one that was crashing counts as failed.
+ * What became of a suite whose time was up, in one line. Only a suite that the runner killed was stopped. One that ended by
+ * itself keeps its own result, and one that was crashing counts as failed.
  */
 export const stoppedNotice = (name: string, end: "stopped" | "crashing" | number): string => {
   if (end === "stopped") return `(stopped) ${name}: the test that was running has no result. It counts as stopped, not as failed.`;
