@@ -22,7 +22,7 @@ const ofAgent = (mandate: string) => `(${ofType(mandate)} AND ${mandate}.policy 
  *
  * Nobody else writes it: `mandates.*` refuse this type, and this database refuses whoever does not know it, such as an
  * application with an older `@k2b/cloud` or with a role of its own. What the database does itself runs inside another
- * trigger. The two writers outside of one say so with `cloud.agent_mandates`, and only for their own transaction.
+ * trigger. The writers outside of one say so with `cloud.agent_mandates`, and only for their own transaction.
  *
  * A mandate of this type from before is nobody's permission: nobody confirms it or lets it go on. The start of Core ends it,
  * and a registration of a person that still waits runs out by itself. Everything that ends one goes through, because one
@@ -143,13 +143,14 @@ export const migrateAgentMandates = async (db: SQL): Promise<void> => {
     "agent_mandate",
     "CREATE TRIGGER agent_mandate AFTER INSERT ON ai.agents REFERENCING NEW TABLE AS added FOR EACH STATEMENT EXECUTE FUNCTION ai.give_new_agents_mandates()",
   );
-  // First ends what is in the way, because one of this type with the id of an agent takes the place of its mandate. It is a
-  // step of its own, so it holds no mandate while the next one waits for the people. A new database may not have the audit
-  // log yet, and then nothing ends either.
+  // First ends what is in the way, because one of this type with the id of an agent takes the place of its mandate. Also one
+  // that outlived its agent: an older Core does not end it with the agent. It is a step of its own, so it holds no mandate
+  // while the next one waits for the people. A new database may not have the audit log yet, and then nothing ends either.
   await db
     .unsafe(`DO $$
     BEGIN
       IF EXISTS (SELECT 1 FROM ${otherMandates}) THEN
+        PERFORM set_config('cloud.agent_mandates', 'written', true);
         WITH ended AS (
           UPDATE auth.mandates SET state = 'revoked', revision = revision + 1, updated_at = now(), revoked_at = now(),
             revoke_reason = 'Only Cloud gives an agent its mandate, and an agent has exactly one'
@@ -162,6 +163,7 @@ export const migrateAgentMandates = async (db: SQL): Promise<void> => {
           'automatic', true, 'userId', ended.subject_user_id, 'serviceAccountId', ended.subject_service_account_id,
           'ownerAppId', ended.owner_app_id, 'workloadType', ended.workload_type, 'workloadId', ended.workload_id))
         FROM ended;
+        PERFORM set_config('cloud.agent_mandates', '', true);
       END IF;
     END $$`)
     .simple();

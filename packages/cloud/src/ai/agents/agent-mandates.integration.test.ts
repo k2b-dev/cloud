@@ -8,6 +8,7 @@ import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtu
 import { bindProcessApplicationId, clearProcessApplicationId, getProcessApplicationId } from "../../_internal/process-identity";
 import { createSql, sql } from "../../runtime/clients";
 import * as connectionState from "../../runtime/connections";
+import { type InvocationPrincipalClaims, resolveInvocationAuthority } from "../../services/identity/invocation-actor";
 import { type MandateMutationAuthority, mandates } from "../../services/mandates";
 import * as localUsers from "../../services/providers/local/users";
 import { serviceAccounts } from "../../services/service-accounts";
@@ -1061,6 +1062,72 @@ databaseSuite()("the mandate of an agent", () => {
       }
       expect(await stateOf(agent)).toBe("paused 2");
     });
+  });
+
+  test("a signed call counts only while its mandate works, also if that ends after the call has read the account", async () => {
+    const claimsOf = async (agent: Agent): Promise<InvocationPrincipalClaims> => {
+      const { id, revision, workload_type, workload_id } = await mandateOf(agent);
+      return {
+        sub: agent.accountId,
+        principal_type: "service_account",
+        access_subject_type: agent.ownerUserId ? "user" : "service_account",
+        access_subject_id: agent.ownerUserId ?? agent.accountId,
+        act: { sub: "app:core" },
+        credential_kind: "mandate",
+        scopes: [],
+        jti: crypto.randomUUID(),
+        exp: 4_102_444_800,
+        mandate_id: id,
+        mandate_revision: revision,
+        workload_type,
+        workload_id,
+      };
+    };
+    /** What the call gets if `change` happens after it has read the account and before it reads the mandate. */
+    const counts = async (claims: InvocationPrincipalClaims, change: () => Promise<unknown> = async () => {}) => {
+      const read: string[] = [];
+      const query = new Proxy(sql, {
+        async apply(target, receiver, args) {
+          const table = String(args[0]).includes("FROM auth.mandates") ? "mandate" : "account";
+          read.push(table);
+          if (table === "mandate") await change();
+          return Reflect.apply(target, receiver, args);
+        },
+      });
+      const authority = await resolveInvocationAuthority(claims, query);
+      expect(read.slice(0, 2)).toEqual(["account", "mandate"]);
+      return authority !== null;
+    };
+    const anna = await agents.addPerson();
+    const [agent, deleted, team] = [await agents.addPersonal(anna), await agents.addPersonal(anna), await agents.addTeam()];
+    const lock = () => setPerson(anna, "locked");
+    const goOn = async () => {
+      await setPerson(anna, "active");
+      await resumeAgentMandates(anna);
+    };
+
+    const beforeLock = await claimsOf(agent);
+    expect(await counts(beforeLock)).toBe(true);
+    expect(await counts(beforeLock, lock)).toBe(false);
+    await goOn();
+    expect(await counts(beforeLock)).toBe(false);
+    const afterLock = await claimsOf(agent);
+    expect(await counts(afterLock)).toBe(true);
+    const lockAndGoOn = async () => {
+      await lock();
+      await goOn();
+    };
+    expect(await counts(afterLock, lockAndGoOn)).toBe(false);
+
+    const ofDeleted = await claimsOf(deleted);
+    expect(await counts(ofDeleted)).toBe(true);
+    expect(await counts(ofDeleted, async () => valueOf(await deletePersonalAgent({ userId: anna, shortId: deleted.shortId })))).toBe(false);
+
+    const ofTeam = await claimsOf(team);
+    expect(await counts(ofTeam)).toBe(true);
+    const { mandate_id, mandate_revision } = await claimsOf(agent);
+    expect(await counts({ ...ofTeam, mandate_id, mandate_revision })).toBe(false);
+    expect(await counts(ofTeam, () => sql`DELETE FROM ai.agents WHERE id = ${team.id}::uuid`)).toBe(false);
   });
 
   test("a deletion and a call that is being signed wait for each other and never fail, whoever comes first", async () => {
