@@ -404,15 +404,15 @@ suiteFor(
         resourceId: "venue",
       });
       if (!signIn.ok) throw new Error(signIn.error.message);
-      const agent = await serviceAccounts.createStandalone({ name: `Helper ${crypto.randomUUID()}`, kind: "agent" });
-      if (!agent.ok) throw new Error(agent.error.message);
+      const before = await serviceAccounts.createStandalone({ name: `Helper ${crypto.randomUUID()}`, kind: "standalone" });
+      if (!before.ok) throw new Error(before.error.message);
       const robot = await account(ofOrganization(anna.user), `Release bot ${crypto.randomUUID()}`);
       const listed = {
         "of this venue": [await createVenueAccount(manager.headers, at.shortId, "Backup", "admin"), "object", "resource_bound"],
         "of another venue": [await account(ofObject(anna.user, "venue", "venue", other.shortId), "Next door"), "object", "resource_bound"],
         "of a person": [await account(await ofPerson(manager, "own"), "Wall screen"), "person", undefined],
-        "of the organization": [robot, "organization", "standalone"],
-        agent: [agent.data, "organization", "agent"],
+        "of the organization": [robot, "organization", "agent"],
+        "of the organization, stored before": [before.data, "organization", "standalone"],
         Code: [await codeContext(`venue.venue:${at.shortId}`), "code", "code"],
         "of the application": [signIn.data, "object", "resource_bound"],
       } as const;

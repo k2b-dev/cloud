@@ -32,8 +32,8 @@ existing visibility rules.
 
 For a Skill or a Project, a program with all rights of a person finds the account if this
 person may find it. Its sign-in has to allow managing: the scope `admin`, or an API key
-without scopes. If the person has the role `admin`, `read` and `write` together are
-enough. With only `read` the program finds nothing.
+without scopes. If the person has the role `admin`, less is enough: `write` for an API key,
+`read` and `write` together for an OAuth sign-in. With only `read` the program finds nothing.
 
 Handle lookups share a Valkey budget per person across all targets. They use
 `security.rate_limit_per_second`; exceeding it returns `429 RATE_LIMITED`.

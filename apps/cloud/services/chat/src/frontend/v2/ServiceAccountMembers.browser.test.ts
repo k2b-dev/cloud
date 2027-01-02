@@ -260,11 +260,14 @@ test("the member list follows the level that the viewer has now", async () => {
     });
     expect(lowered.status).toBe(200);
     await info.getByText("The members could not be loaded.").waitFor();
-    await row.getByText(nora.name).waitFor({ state: "detached" });
+    // The account stays in the list, without the name that only a manager reads.
+    const hidden = row.getByText("Service account of a person · Paused: this entry gives no access now.", { exact: true });
+    await hidden.waitFor();
+    expect(await row.innerText()).not.toContain(nora.name);
     failing = false;
     await info.getByRole("button", { name: "Retry", exact: true }).click();
     await info.getByText("The members could not be loaded.").waitFor({ state: "hidden" });
-    await row.getByText("Service account of a person · Paused: this entry gives no access now.", { exact: true }).waitFor();
+    await hidden.waitFor();
   } finally {
     await close();
   }

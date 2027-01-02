@@ -86,6 +86,13 @@ const code = {
   managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
 } as const;
 
+/** Under a mandate no key signs in, and only the actor has a level. */
+const codeUnderMandate: RequestAuthority = (() => {
+  const { actor, ...authority } = program(code, passedOn("mandate"));
+  if (actor.kind !== "service_account") throw new Error("Code acts with a service account.");
+  return { ...authority, scopes: [], actor: { ...actor, scopes: ["read", "write"], credentialId: null } };
+})();
+
 /** `stored`: who stands in a history. `backups`: a person who administers Cloud reads the storage of any base. */
 const callers: [string, RequestAuthority, { stored: string; backups: boolean }][] = [
   ["a person in the browser", person("session"), { stored: `account:${ANNA}`, backups: true }],
@@ -118,7 +125,7 @@ const callers: [string, RequestAuthority, { stored: string; backups: boolean }][
     program({ kind: "resource_bound", appId: "grids", resourceType: "base", resourceId: "base", ...resource("grids.base", "base") }),
     { stored: `service_account:${ACCOUNT}`, backups: false },
   ],
-  ["Code", program(code, passedOn("mandate")), { stored: `service_account:${ACCOUNT}`, backups: false }],
+  ["Code", codeUnderMandate, { stored: `service_account:${ACCOUNT}`, backups: false }],
   ["an account of the organization", program({ kind: "standalone" }), { stored: `service_account:${ACCOUNT}`, backups: false }],
   [
     "the account with which an app signs in",

@@ -807,7 +807,7 @@ export async function checkBaseBackupCapacity(id: string, object: string, versio
 
 /** Live operator inventory of retained copies, including trashed bases; never blocks base writes for storage inspection. */
 export async function getBaseBackupUsage(id: string, caller: BaseCaller) {
-  // Only administrators who signed in themselves: no program of theirs, and not the Cloud app on a phone.
+  // Only administrators who act as themselves: no service account of theirs, and not the Cloud app on a phone.
   const request = "destruction" in caller ? null : requestCaller(caller.authority);
   if (request?.account.kind !== "person" || request.credential?.kind === "mobile" || !request.person?.roles.includes("admin"))
     return fail(err.forbidden("Inspecting backup storage needs a Cloud administrator."));
