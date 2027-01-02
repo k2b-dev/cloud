@@ -5,6 +5,7 @@ import { toPgUuidArray } from "../../services/postgres";
 import { createAiShortId } from "../short-id";
 import { AGENT_RESOURCE_TYPE, type Agent, type AgentAccessLevel, type AgentPlaceLevel, type AgentRuleLevel } from "./contracts";
 import { AGENT_KINDS, type AgentKind } from "./kinds";
+import { addMainChats } from "./main-chats";
 
 type Prepared = {
   name?: string;
@@ -41,7 +42,7 @@ export const addMandate = async (accountId: string, personId: string): Promise<s
  *
  * A test of an application imports it from `scripts/fixtures/agents`.
  *
- * The first agent of a person is the default one, as everywhere in Cloud.
+ * The first agent of a person is the default one, and every agent without private chats has its main chat, as everywhere in Cloud.
  *
  * `cleanUp()` removes the people and agents from here, with every grant, rule, place and account that they have by then.
  */
@@ -78,6 +79,7 @@ export const prepareAgents = () => {
           account_id AS "accountId", name, avatar, summary, instructions, model, revision, created_at AS "createdAt",
           updated_at AS "updatedAt"`;
       if (!row) throw new Error("The prepared agent is missing");
+      await addMainChats(tx, [row.id]);
       for (const { principal, level } of grants) {
         const access = await createAccess({ principal, permission: level }, tx);
         if (!access.ok) throw new Error(access.error.message);

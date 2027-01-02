@@ -205,7 +205,7 @@ test("migrations, tests and fixtures do not count, and a file that does not pars
   const source = "sql`SELECT created_by_user_id FROM ai.conversations`;";
   for (const file of [
     "packages/cloud/src/ai/migrate.ts",
-    "packages/cloud/src/ai/agents/chat-columns-migrate.ts",
+    "packages/cloud/src/ai/agents/chats-migrate.ts",
     "apps/cloud/services/core/src/migrate/core/code.ts",
     "apps/notes/src/chats.test.ts",
     "apps/notes/src/chats.integration.test.ts",

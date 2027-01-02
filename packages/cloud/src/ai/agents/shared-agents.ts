@@ -6,13 +6,14 @@ import { addAgentGrant } from "./agent-grants";
 import { agentName, agentSql, withNewShortIds } from "./agent-rows";
 import { AGENT_RESOURCE_TYPE, type Agent } from "./contracts";
 import { AGENT_KINDS, type AgentKind, agentKindOf } from "./kinds";
+import { addMainChats } from "./main-chats";
 
 /** The kinds that belong to nobody. */
 export type SharedAgentKind = { [Kind in AgentKind]: (typeof AGENT_KINDS)[Kind]["owned"] extends true ? never : Kind }[AgentKind];
 
 /**
- * Creates an agent that belongs to nobody, its account and the entry that lets `userId` manage it, or nothing of it. The
- * account belongs to the agent, has no key and reaches nothing. The agent goes on when this person leaves.
+ * Creates an agent that belongs to nobody, its account, its main chat and the entry that lets `userId` manage it, or nothing
+ * of it. The account belongs to the agent, has no key and reaches nothing. The agent goes on when this person leaves.
  *
  * It does not check who may create an agent.
  */
@@ -40,6 +41,7 @@ export const createSharedAgent = async (
       options.createShortId,
     );
     if (!agent) return fail(err.internal("Failed to create the agent"));
+    await addMainChats(tx, [agent.id]);
     await addAgentGrant(tx, agent.id, { principal: { type: "user", userId: params.userId }, permission: "admin" });
     return ok({ ...agent });
   });
