@@ -173,6 +173,7 @@
     "./ai/ui": "./src/ai/ui.tsx",
     "./ai/v2": "./src/ai/v2.ts",
     "./account/ui": "./src/account/ui.ts",
+    "./access/agent": "./src/access/agent-access-dialog.ts",
     "./access/members": "./src/access/access-members.ts",
     "./access/ui": "./src/access/ui.ts",
     "./access/v2": "./src/access/v2.tsx",
