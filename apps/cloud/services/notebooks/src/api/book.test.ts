@@ -320,6 +320,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       expect(response.headers.get("Cache-Control")).toBe("private, no-store");
       expect(renderPdf).toHaveBeenCalledWith(
         {
+          properties: [{ key: "due", name: "Due", kind: "date" }],
           markdown,
           publicOrigin: "https://public.example.test:8443",
           title: "Trip plan",
