@@ -162,15 +162,21 @@ status: open
 due: 2027-01-15
 price: 1234.5
 done: true
+owner: user:5f0c2b1e-7d34-4c7a-9a51-2f6f0f8d1c11
+topics: #garden
+topics: #harvest
+related: note://ns98Kq
 :::
 # Spring market
 ```
 
 The properties of a note stand in this block, before its title. No other block can have a name that starts with `_`. The note shows them as rows below the title; `cat` returns them as they are stored.
 
-Each line is the fixed key of a property and its value. The notebook holds the name and the kind of each key: `cld notebooks properties list <notebook>`. A key without a property in the notebook is kept but not shown. Numbers use a decimal point, percent is stored as `12` for 12 %, dates as `2027-01-15`, and yes/no as `true` or `false`. A value that does not fit its kind is shown as it is written, with a warning sign.
+Each line is the fixed key of a property and its value. The notebook holds the name and the kind of each key: `cld notebooks properties list <notebook>`. A key without a property in the notebook is kept but not shown. Numbers use a decimal point, percent is stored as `12` for 12 %, dates as `2027-01-15`, and yes/no as `true` or `false`. A person is the ID of an account, never a name; a tag is `#garden`; a link is `note://<id>` or a web address. Several people, tags or links of one property stand on lines of their own with the same key. A value that does not fit its kind is shown as it is written, with a warning sign.
 
-Set values with `cld notebooks edit <note> --set-property "Status=open"`, which creates and removes the block for you. Keep the block when you `write` a whole note, or its values are gone. Queries do not read these values yet.
+Set values with `cld notebooks edit <note> --set-property "Status=open"`, which creates and removes the block for you. `--set-property "Owner=mara, jonas@example.com"` finds the accounts; it accepts only people whom you can find in Cloud, and gives them neither access nor a message. Keep the block when you `write` a whole note, or its values are gone. Tags in a property count like tags in the text, also in queries and `cld notebooks tags`, and links to notes count in `backlinks`. Queries do not read the other values yet.
+
+Properties of the kinds `created`, `updated`, `backlinks`, `links`, `files` and `tasks` fill themselves from the note. They have no line in this block, `cat` and `stat` do not list them, and `--set-property` refuses them.
 
 ## Charts
 

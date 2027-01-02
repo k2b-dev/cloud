@@ -261,10 +261,37 @@ fit the kind is refused with status 400.
 | `percent` | `12` for 12 % |
 | `date` | A day such as `2027-01-15` |
 | `checkbox` | `true` or `false` |
+| `person` | The account as `user:` and its ID |
+| `tags` | A tag such as `#garden` |
+| `link` | A note as `note://` and its ID, or a web address |
+| `created`, `updated`, `backlinks`, `links`, `files`, `tasks` | None. Notebooks takes the value from the note |
+
+A property of the kind `person`, `tags` or `link` can hold several values. The
+text has one line with the same key for each:
+
+```text
+@_properties
+:::data
+topics: #garden
+topics: #harvest
+related: note://ns98Kq
+related: https://example.com/plan
+:::
+```
+
+In `set-property`, separate them with commas: `"#garden, #harvest"`. They
+replace the values that were there. Name a person by account name or email
+address. Only people whom the caller can find in Cloud are accepted, and the
+person gets no access and no message. `note.read` and `cld` return people by
+account name and tags by name.
+
+A kind that fills itself cannot be set. The request is refused with status 400,
+and `note.read` returns `null` for it. Callers who can read a notebook only
+because it is public get no people, and no `yjsSnapshot` of a note.
 
 `note.read` returns every property of the notebook in `properties`, with its name,
-its kind and the value in this note, or `null`. If you replace the whole text of a note, keep the block at its top, or the values
-are gone. In the terminal, use `cld notebooks properties` and
+its kind and the value in this note, or `null`. If you replace the whole text of a note, keep the block at its top, or
+the values are gone. In the terminal, use `cld notebooks properties` and
 `cld notebooks edit --set-property`. The export of a notebook holds the
 properties in `notebook.json`.
 

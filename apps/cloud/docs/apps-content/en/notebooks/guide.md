@@ -290,9 +290,17 @@ and choose a kind:
 | **Percent** | `12 %` |
 | **Date** | `2027-01-15`, `tomorrow` or `+14`, or a day in the calendar |
 | **Yes/no** | A box to check |
+| **Person** | One or more people whom you can find in Cloud |
+| **Tags** | One or more tags of the notebook, or a new one |
+| **Link** | One or more notes, or web addresses such as `example.com/plan` |
 
 Notebooks reads and shows numbers and dates in your language. If you use Cloud
 in German, `1.234,50` and `15.1.2027` work.
+
+For people, tags and links a list opens with a search field. Choose an entry to
+add it, and choose it again to take it away. The list stays open until you press
+**Esc** or choose a place outside it. With the keyboard, type to search, move
+with the arrow keys and press **Enter**.
 
 To change a value, choose it. **Enter** or a press elsewhere saves it, **Esc**
 leaves it as it was. Empty the value to take it away. With the keyboard, use the
@@ -321,6 +329,43 @@ of the text as `status: open`, where `status` is the fixed key that Notebooks
 made from the first name. If you copy a note into another notebook, its values
 go to the properties with the same name and kind there, and Notebooks creates
 the ones that are missing.
+
+#### People, tags and links
+
+- **A person** stands in the note as their account, so the note always shows
+  their present name and picture. Two people with the same name show their
+  account behind it. If an account is deleted, the value stays and reads
+  **Deleted account**. To enter somebody gives them no access and sends them no
+  message. The list offers only people whom you can find elsewhere in Cloud.
+- **Tags** are the same as tags in the text. The tag list, searches, queries and
+  the overview count a note once, wherever its tag stands.
+- **A link to a note** shows the title and icon the note has today. If you cannot
+  open that note, you see what a link in the text would show. The other note
+  lists this one under its links, once, even if the text links it too. A web
+  address opens in a new tab.
+
+People who can read a notebook only because it is public do not see the people
+in its properties: not in the note, its older versions, the PDF, a copy or a
+download. They read a notebook that holds people in Book. Everybody else with
+access sees them.
+
+#### Properties that fill themselves
+
+These kinds take their value from the note. You cannot change the value, and it
+is not in the text of the note:
+
+| Kind | Shows |
+| --- | --- |
+| **Created** | When the note was created and by whom |
+| **Last changed** | When it was last changed and by whom |
+| **Linked from** | The notes that link to this one |
+| **Links to** | The notes that this one links to |
+| **Files** | The number of its files |
+| **Tasks** | How many of its tasks are done, such as 1 of 3 |
+
+Such a property stands in every note of the notebook that has something to show.
+The line under the title then leaves that part out. To take the property away,
+delete it or change its kind.
 
 ### Write and format text
 

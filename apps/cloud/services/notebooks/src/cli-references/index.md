@@ -312,7 +312,7 @@ Operations:
 - `--insert-before-line N` / `--insert-after-line N`.
 - `--replace-block <name>` / `--append-block <name>` / `--prepend-block <name>`, with `--type <type>`, `--index <n>`, and `--include-handle`.
 
-- `--set-property "Name=value"`: set a property of the note, named by its name or key. Nothing behind `=` takes the value away. The value must fit the property's kind; `cld notebooks properties list <notebook>` shows them.
+- `--set-property "Name=value"`: set a property of the note, named by its name or key. Nothing behind `=` takes the value away. The value must fit the property's kind; `cld notebooks properties list <notebook>` shows them. Name people by account or email address, tags by name, and links as `note://<id>` or a web address. Separate several with commas; they replace the ones that were there. A kind that fills itself cannot be set.
 
 Content comes from `--from <file|->` or `--content <text>`. Preconditions: `--if-updated-at <ISO>`, `--if-content-hash <hash>`, `--if-block-hash <hash>`. Use the narrowest one: a block hash permits unrelated edits elsewhere in the note. It covers every line of a table, list or section, the content between the two `:::` lines of a data block, and only the one line of an `unknown` block. `cat --block` prints the same text. To replace the whole note, use `write`.
 
@@ -446,7 +446,7 @@ All commands support the global options `--json`, `--profile`, `--server`, and `
 | `create <name>` | Empty notebook, or `--template <id>`. |
 | `templates`, `update`, `delete`, `export` | Notebook templates, settings, deletion, ZIP export. |
 | `page-templates list\|use\|save\|rename\|delete` | Page templates of a notebook. |
-| `properties list\|create\|change\|delete` | Properties that the notes of a notebook can have; `--kind` is `text`, `number`, `euro`, `percent`, `date`, or `checkbox`. |
+| `properties list\|create\|change\|delete` | Properties that the notes of a notebook can have; `--kind` is `text`, `number`, `euro`, `percent`, `date`, `checkbox`, `person`, `tags`, or `link`, or one that fills itself: `created`, `updated`, `backlinks`, `links`, `files`, or `tasks`. |
 | `comments list\|show\|add\|reply\|accept\|reject\|resolve\|…` | Comments on the text; see [comments.md](comments.md). |
 | `discussion list\|add\|update\|delete` | Page discussion of a note. |
 | `versions list\|cat\|restore` | Note history. |
@@ -467,7 +467,7 @@ Treat JSON fields as the contract and tolerate additional fields.
 - `cat --json` returns `{ note, content, contentHash, firstLine, lineCount, blocks: [{ name, type, line, startLine, endLine, hash }] }`; `cat --block --json` returns `{ note, block: { name, type, index, startLine, endLine, hash, content } }`. `firstLine` is the number of the first `content` line, and block lines use the same numbering: 1 for a note ID or `<notebook>:<path>`, below the front matter for a mirror file. `lineCount` counts the lines of `content`.
 - `write --json` returns `{ action: "created" | "updated" | "unchanged", note, contentHash, mirrorPath? }`. `edit --json` returns `{ note, content, changed, beforeHash, afterHash, firstLine, blocks, mirrorPath? }`, numbered like `cat --json`; through a mirror file, as the refreshed file shows them. `mv --json` returns `{ note, mirrorPath? }`.
 - `pull --json` returns `{ root, notebook, notes, written, removed, kept: [{ path, reason }], attachments: { downloaded, removed } }`. Reasons are `local-changes`, `changed-on-both-sides`, `deleted-on-server`, and `path-occupied`.
-- `stat --json` and `cat --json` also name the note's `properties`: `[{ key, name, kind, value, text, fits }]`, where `text` is the value in your language and `fits` is `false` for a value that does not fit the kind. `properties list --json` returns `[{ key, name, kind }]`.
+- `stat --json` and `cat --json` also name the note's `properties`: `[{ key, name, kind, value, text, fits }]`, where `text` is the value in your language, people stand by account and several values are separated by commas, and `fits` is `false` for a value that does not fit the kind. `properties list --json` returns `[{ key, name, kind }]`.
 - `attach --json` returns `{ attachment, markdown }`.
 - Errors in `--json` mode are printed to stderr as `{ "error": { "message", "status", "exitCode" } }`.
 
