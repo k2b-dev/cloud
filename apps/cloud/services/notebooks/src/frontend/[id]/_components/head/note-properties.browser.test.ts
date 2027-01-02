@@ -34,6 +34,13 @@ const BODY =
 const FULL = block("status: open", "price: 1234.5", "share: 12", "due: 2027-01-15", "done: true");
 const festival: NotePage = { text: FULL + BODY, properties: PROPERTIES };
 
+/** `settled` for a page that still loads: WebKit resolves `document.fonts.ready` only once the page has loaded. */
+const drawn = (tab: Page) =>
+  tab.evaluate(async () => {
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    while (document.fonts.status !== "loaded") await frame();
+    for (let index = 0; index < 5; index++) await frame();
+  });
 const contextOf = (width: number) =>
   browser.newContext({
     viewport: { width, height: width < 600 ? 844 : 900 },
@@ -107,7 +114,7 @@ for (const width of [1440, 390])
     const { tab, errors, release, ready, close } = await open(width, festival, { held: true });
     try {
       await tab.locator("#notebook-note-preview .nb-head .nb-prop").first().waitFor();
-      await settled(tab);
+      await drawn(tab);
       const boxes = () =>
         tab.evaluate(() => {
           const box = (text: string | null, { left, top, width, height }: DOMRect) => ({ text, box: [left, top, width, height] });
