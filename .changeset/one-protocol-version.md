@@ -7,6 +7,6 @@
 
 Until then, the application's own pages stay reachable, but its capabilities appear nowhere, and Core answers `503` to calls to it and to calls with its own sign-in, with a mandate or from its workloads, with the new code `APP_UPDATE_REQUIRED`. Code gets `app_update_required`. Calls work again when the new version starts, and nobody has to approve anything again. Events wait and then follow by themselves, unless Cloud has cleaned them up after 30 days.
 
-The check of who may read the place of an event now also counts the service accounts that people created for themselves, whenever such an account may read the place.
+The check of who may read the place of an event now also counts the service accounts with rights of their own that people created for themselves, whenever such an account may read the place.
 
 `hasOtherProtocolVersion()` from `@k2b/cloud/capabilities/server` says whether an application in the registry has other protocol versions than this release.

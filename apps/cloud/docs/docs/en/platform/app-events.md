@@ -25,9 +25,9 @@ when a caller needs an immediate answer or asks another application to do work.
   on that person's behalf. Before every delivery Cloud checks, through the
   reader of the place's Type, that this person may still read the place. An
   event never carries the rights of its publisher or of whoever caused it.
-  The answer about who may read a place also counts the service accounts that people created for
-  themselves, whenever such an account may read the place. It cannot have a mandate, so it gets no
-  events itself.
+  The answer about who may read a place also counts an
+  [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own),
+  whenever it may read the place. Such an account cannot have a mandate, so it gets no events itself.
 - Ordinary application subscriptions receive service events only. An application subscription to a
   resource event stays `blocked` with `resource_events_unsupported`. Applications are not readers of places.
 
