@@ -1514,10 +1514,9 @@ describe("how long a key works", () => {
     },
   );
 
-  test("an old end that passed while the page was loading is refused by the server, and the field offers 90 days", async () => {
+  test("a press on As before after the old end passed in the open dialog is refused, and the field offers 90 days", async () => {
     const api = new Server([account(1, "Website form", { key: key(1, "2027-03-10T10:10:00.000Z") })]);
-    // The page took four seconds to load, and the device has the time of the server.
-    await withPage(api, { daysOff: 4 / 86_400 }, async (tab) => {
+    await withPage(api, {}, async (tab) => {
       await (await openAccount(tab, "Website form")).getByRole("button", { name: "Replace" }).click();
       const replace = dialog(tab, "Replace the API key?");
       await replace
