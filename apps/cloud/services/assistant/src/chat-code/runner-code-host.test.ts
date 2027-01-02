@@ -9,6 +9,7 @@ import { CapabilityFileMetadataSchema, type CapabilityManifest } from "@k2b/clou
 import { z } from "zod";
 import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { RuntimeCapabilityRequest, runtimeCapabilities } from "./capability-runtime";
+import { answerForChats } from "./chats.test-fixture";
 import { FIXTURE_JOB, runChatRunnerFixture } from "./runner-code.test-fixture";
 import { createRunnerCodeHost as createManagedCodeHost } from "./runner-code-host";
 import * as sdkProvider from "./runtime/code-run-sdk";

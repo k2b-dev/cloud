@@ -632,7 +632,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
         sentences: { approval: "Write {input.value}" },
         fields: [{ path: "input.value", label: "Value" }],
       });
-      expect(wording).toHaveBeenCalledWith("demo", "write", "en", null);
+      expect(wording).toHaveBeenCalledWith("demo", "write", "en", owner.authority);
       expect(execute).not.toHaveBeenCalled();
       await expect(runtimeCapabilities.resolve(denied.id, { approved: true }, stranger, caller)).rejects.toMatchObject({
         code: "NOT_FOUND",

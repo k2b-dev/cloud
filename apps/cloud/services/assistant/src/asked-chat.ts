@@ -13,20 +13,18 @@ const words = i18n.define({
 /** Why a program gets no further in the private chat of its person, and the way that is open. */
 export const onlyInPersonText = (locale: string): string => words.resolve([locale]).t.onlyInPerson;
 
-/** The chat under the ID that people see or under the internal one. */
-const referenceOf = (chat: string) => (z.uuid().safeParse(chat).success ? { conversationId: chat } : { shortId: chat });
+/** A chat comes under the ID that people see or under the internal one. */
+const isInternalId = (chat: string): boolean => z.uuid().safeParse(chat).success;
 
 /** The chat for a request that only reads in it, or null. A chat of somebody else and a missing one read the same. */
-export const chatToRead = async (chat: string, asker: RequestAuthority): Promise<AiConversation | null> => {
-  const reference = referenceOf(chat);
-  return "conversationId" in reference
-    ? aiConversations.getConversation({ ...reference, asker })
-    : aiConversations.getConversationByShortId({ ...reference, asker });
-};
+export const chatToRead = (chat: string, asker: RequestAuthority): Promise<AiConversation | null> =>
+  isInternalId(chat)
+    ? aiConversations.getConversation({ conversationId: chat, asker })
+    : aiConversations.getConversationByShortId({ shortId: chat, asker });
 
 /** The chat for a request that writes, answers or starts something in it, or the answer for the person. */
 export const chatToUse = async (chat: string, asker: RequestAuthority, locale: string): Promise<Result<AiConversation>> => {
-  const found = await aiConversations.getConversationToUse({ ...referenceOf(chat), asker });
+  const found = await aiConversations.getConversationToUse(isInternalId(chat) ? { conversationId: chat, asker } : { shortId: chat, asker });
   if (found.ok) return ok(found.conversation);
   return fail(found.reason === "only_in_person" ? err.forbidden(onlyInPersonText(locale)) : err.notFound("Conversation"));
 };

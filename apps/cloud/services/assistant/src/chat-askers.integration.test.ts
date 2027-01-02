@@ -65,7 +65,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
    * started by an account, and the chat of Ben.
    */
   const chats = {} as Record<Kind, Chat>;
-  const missing: Chat = { id: crypto.randomUUID(), shortId: "Gone01" };
+  const missing: Chat = { id: crypto.randomUUID(), shortId: ai.createAiShortId() };
   let ordinal = 0;
 
   const addChat = async (facts: { agentId?: string; privateTo?: string; userId?: string; accountId?: string }): Promise<Chat> => {
@@ -119,7 +119,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
       spyOn(ai, "selectAssistantAiModel").mockResolvedValue({ id: "example" }),
       spyOn(ai, "executeAiTask").mockResolvedValue({ output: "Example", usage: null }),
       spyOn(ai.aiToolAudit, "noteToolStarted").mockResolvedValue(true),
-      spyOn(chatPdf, "execute").mockResolvedValue({ pdf: bytes }),
+      spyOn(chatPdf, "execute").mockResolvedValue({ pdf: bytes, contentType: "application/pdf" }),
       spyOn(services, "requestPublicHttps").mockImplementation(async () => ({ status: 200, headers: {}, body: bytes })),
       spyOn(capabilityClient, "getCapabilityCatalogApp").mockResolvedValue({
         ok: true,
@@ -160,6 +160,9 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
     });
     app.route("/api/assistant", api);
     app.route("/tools", chatCodeToolRoutes);
+    // The router asks for a person before both pages too.
+    for (const path of ["/app/*", "/pwa/*"])
+      app.use(path, async (c, next) => (c.get("user") ? next() : c.json({ code: "FORBIDDEN", message: "A person is required" }, 403)));
     app.get("/app/assistant", ...page);
     app.get("/pwa/assistant/c/:chat", ...chatPage);
     routes = app;
@@ -326,7 +329,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
           turnId,
           context,
           lastUsed: 0,
-          busy: new Set(),
+          busy: new Set(["call"]),
           decisions: new Map(),
           capabilityTransport: async () => new Response(null, { status: 500 }),
           host: Promise.resolve({ execute: async () => null, health: async () => {}, close: async () => {} }),
@@ -618,7 +621,6 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
       ask: fromHost("/files", () => {
         const body = new FormData();
         body.append("file", new File([`Example ${++ordinal}`], "example.txt", { type: "text/plain" }));
-        body.append("producerCallKey", `call-${ordinal}`);
         return { method: "POST", body };
       }),
     },
@@ -745,12 +747,12 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
       // The refusal took nothing away: with the access back, each of them still works once.
       expect([change, await late()]).toEqual([change, ["open", 200, 200]]);
     };
-    const grants = (permission: "none" | "read") => sql`UPDATE auth.access SET permission = ${permission}
+    const grantTo = (personId: string) => sql`UPDATE auth.access SET user_id = ${personId}::uuid
       WHERE id IN (SELECT access_id FROM ai.agent_access WHERE agent_id = ${teamAgent}::uuid)`;
     await after(
-      "the team took Anna out",
-      () => grants("none"),
-      () => grants("read"),
+      "Ben got the place of Anna in the team",
+      () => grantTo(ben),
+      () => grantTo(anna),
     );
     const archive = (at: Date | null) => sql`UPDATE ai.conversations SET archived_at = ${at} WHERE id = ${chats.team.id}::uuid`;
     await after(
