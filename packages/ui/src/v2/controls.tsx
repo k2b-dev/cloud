@@ -655,6 +655,16 @@ const forwardRef = (ref: InputProps["ref"], element: HTMLInputElement | HTMLText
   if (typeof ref === "function") ref(element);
 };
 
+/** Sends a form as its submit button does. Safari has `requestSubmit` since 16; before, a button nobody sees is pressed. */
+const submitForm = (form: HTMLFormElement) => {
+  if (typeof form.requestSubmit === "function") return form.requestSubmit();
+  const button = document.createElement("button");
+  button.hidden = true;
+  form.append(button);
+  button.click();
+  button.remove();
+};
+
 /**
  * Escape in the search of a head on the phone, where the field opens over the head only while it has the focus: it
  * folds the field back and keeps its words (the browser would clear them and leave the field open). A caller that
@@ -828,7 +838,7 @@ export const Input = (incoming: InputProps) => {
                 event.preventDefault();
                 input.value = "";
                 props.onInput?.("");
-                input.form?.requestSubmit();
+                if (input.form) submitForm(input.form);
                 return;
               }
               if (props.type === "search") foldHeadSearch(event);

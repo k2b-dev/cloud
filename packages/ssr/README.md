@@ -6,6 +6,7 @@ Minimal SSR + islands framework for SolidJS on Bun, developed in the
 ## Overview
 
 This library renders Solid components on the server and renders only interactive islands again on the client.
+The browser scripts start in Safari 15.4 and later; the look is only tested in current browsers.
 
 It uses file conventions:
 

@@ -1474,6 +1474,44 @@ const restrictTurnSource = (tx: SQL, input: { conversationId: string; turnId: st
   tx`UPDATE ai.turns SET run_config=jsonb_set(run_config,'{sourceRestricted}','true'::jsonb)
     WHERE id=${input.turnId}::uuid AND conversation_id=${input.conversationId}::uuid AND run_config->>'kind'='chat'`;
 
+/**
+ * A suspended client step has no live Nessi loop to journal its receipt.
+ * Serialize with queue promotion and skip any result the live loop already saved.
+ */
+const saveClientReceipts = async (tx: typeof sql, input: { conversationId: string; turnId: string }): Promise<void> => {
+  const receipts = await tx<PendingActionRow[]>`SELECT * FROM ai.pending_actions WHERE turn_id=${input.turnId}::uuid
+    AND kind='client_tool' AND status='resolved' ORDER BY resolved_at,call_id`;
+  for (const receipt of receipts) {
+    const action = rowToPendingActionRecord(receipt);
+    if (action.resolvedEvent?.type !== "tool_result") continue;
+    const parent = action.callId.replace(/-client-[0-9]+$/, "");
+    const [existing] = await tx`SELECT id FROM ai.messages WHERE loop_id=${input.turnId}::text AND role='tool_result'
+      AND message->>'callId'=${parent} LIMIT 1`;
+    if (existing) continue;
+    const [tool] = await tx<{ tool_name: string }[]>`SELECT tool_name FROM ai.tool_calls
+      WHERE turn_id=${input.turnId}::uuid AND call_id=${parent}`;
+    await insertMessageLocked(
+      {
+        conversationId: input.conversationId,
+        loopId: input.turnId,
+        message: {
+          role: "tool_result",
+          callId: parent,
+          name: tool?.tool_name ?? action.name,
+          result:
+            parent === action.callId
+              ? action.resolvedEvent.result
+              : {
+                  error: "Turn interrupted after the client step finished.",
+                  clientResult: { callId: action.callId, name: action.name, result: action.resolvedEvent.result },
+                },
+        },
+      },
+      tx,
+    );
+  }
+};
+
 export const aiConversations: AiConversationService = {
   getDraftSubmission: async (input) => {
     const { conversationId, revision } = input;
@@ -3772,41 +3810,12 @@ export const aiConversations: AiConversationService = {
           // The queue reconciler records the visible failure and withdraws the request.
           if (state !== "confirmed") return "waiting_for_client" as const;
         }
-        // A suspended client step has no live Nessi loop to journal its receipt.
-        // Serialize with queue promotion and skip any result the live loop already saved.
-        const receipts = await tx<PendingActionRow[]>`SELECT * FROM ai.pending_actions WHERE turn_id=${input.turnId}::uuid
-          AND kind='client_tool' AND status='resolved' ORDER BY resolved_at,call_id`;
-        for (const receipt of receipts) {
-          const action = rowToPendingActionRecord(receipt);
-          if (action.resolvedEvent?.type !== "tool_result") continue;
-          const parent = action.callId.replace(/-client-[0-9]+$/, "");
-          const [existing] = await tx`SELECT id FROM ai.messages WHERE loop_id=${input.turnId}::text AND role='tool_result'
-            AND message->>'callId'=${parent} LIMIT 1`;
-          if (existing) continue;
-          const [tool] = await tx<{ tool_name: string }[]>`SELECT tool_name FROM ai.tool_calls
-            WHERE turn_id=${input.turnId}::uuid AND call_id=${parent}`;
-          await insertMessageLocked(
-            {
-              conversationId: input.conversationId,
-              loopId: input.turnId,
-              message: {
-                role: "tool_result",
-                callId: parent,
-                name: tool?.tool_name ?? action.name,
-                result:
-                  parent === action.callId
-                    ? action.resolvedEvent.result
-                    : {
-                        error: "Turn interrupted after the client step finished.",
-                        clientResult: { callId: action.callId, name: action.name, result: action.resolvedEvent.result },
-                      },
-              },
-            },
-            tx,
-          );
-        }
+        await saveClientReceipts(tx, input);
         input = { ...input, status: "aborted", error: null, turnError: null };
       }
+      // The person's reply stays in the chat when the turn ends before the loop could take it up. Read it only now: a reply
+      // that held the turn's lock until a moment ago is not visible to the statement above.
+      if (input.status === "failed") await saveClientReceipts(tx, input);
 
       if (input.status === "completed") {
         const pending = await tx<{ id: string }[]>`

@@ -66,7 +66,13 @@ and the active dialog share a scroll region.
 
 Use a regular List with `Row select={{ mode: "row", selected, onChange }}` to let
 the checkbox cover the row. Put a named `Button icon="chevron-right"` in `end`
-for details. A listbox option cannot contain another control. Keep the selection
+for details. A button, a menu or a link in the row keeps its own press, and every
+other place of the row chooses it. What is seen of a control always belongs to
+that control. Its area is 40 px wide and high where nothing stands beside it, and
+less where another control leaves less room: two controls right above each other
+share the height of the row, so put a second one in `end`. A press on a disabled
+button does nothing. A listbox option cannot
+contain another control. Keep the selection
 in `createCollectionSelection({ checklist: true, ids })`. The presentation alone
 never changes what a press does.
 
@@ -305,7 +311,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   in the main column's head or status row changes the stacked form: the
   column opens as a drawer from the end, on the phone as a sheet.
   The head, status, content and foot move together and retain their state.
-  Close with the × button or Escape. After a successful choice, call
+  Close with the × button or Escape; it closes by itself only when the
+  split has room for the column again. The button may stand in the "…" of
+  its bar: the column opens from there and hands the focus back to it.
+  After a successful choice, call
   `closeSide(event.currentTarget)` or pass a ref inside the context column.
   This leaves a column beside the main pane in place.
 - A detail that grows on a large screen is the same part: under the
@@ -855,7 +864,10 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   and the title breaks only when it is longer than its part.
   Follow [row wrapping](look.md#4-rows-keep-one-height). Keep the full
   accessible name even when a fixed slot truncates it.
-- Without `end`, `marks` appear at the end of line two in a two-line row.
+- Without `end`, `marks` appear at the end of line two in a two-line row. While
+  they hold nothing (`marks={late && <Chip>…</Chip>}`), line two uses the whole
+  width. A `Tools` or an `Inline` with nothing in it draws nothing and counts as
+  nothing, here and in every other place.
   Reserve a third line only when content needs it.
 - `states` (chips that must be read whole, such as the checks of a domain:
   colour, symbol, word): under the lines on the title's text edge; they
@@ -1420,6 +1432,8 @@ A value may be an action: a text `Button`, or a `Menu` named by the current
 value, both with `flush`, alone or in an `Inline`. Its words stand on the
 label's baseline and the row keeps its 32 px. On a touch screen it takes a
 tap on 44 px; the row is that high only where the label stands beside it.
+A linked value is 44 px high on a touch screen too, and its first line stands
+on the label's baseline.
 
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID, an address) in monospace, broken after its
@@ -2087,13 +2101,25 @@ For mutation outcomes follow [Changes](data.md#changes).
   change and unmount the field when the visit ends, including on loss of
   visibility in a protected session. A signature alone proves no identity.
 - `IconInput` in a `Field` or `Setting` selects one Tabler icon by name.
-  The built-in catalogue sends its full class, such as `"ti ti-book"`, to
-  `onChange`. Clearing sends `null`. Set `clearable={false}` to keep a choice.
+  It sends its full class, such as `"ti ti-book"`, to `onChange`. Clearing
+  sends `null`. Set `clearable={false}` to keep a choice. It suggests 338
+  icons with German and English words; the search also finds every other
+  icon of the font, and "All icons" opens the whole list in the same
+  window. `recent` takes the classes chosen last, the newest first, for one
+  line above the suggestions; the application stores them.
   Pass `options={[{ value: "book", label: "Book", icon: "ti ti-book" }]}`
   for a smaller set that keeps the application's exact values. A phone
   opens a sheet. Search, arrow keys and Enter work in either layout.
   In a `Popover` the picker takes the place of the content, with an arrow
   back, and no second window opens. Set nothing for it.
+- `IconPicker`: the same picker without a field, for a panel of your own,
+  such as a tab beside an `EmojiPicker`: `value`, `onPick(value)` with the
+  full class, `recent`. It fills its container (at least 320 px) and
+  closes nothing: close the panel in `onPick`, and move the focus to its
+  search when the panel opens. Escape leads back from "All icons", then
+  clears the search; only the next one reaches your panel.
+- A server checks a chosen icon with `isIconName("book")` from
+  `@k2b/ui/icon-names`. It takes the bare name, without `ti ti-`.
 - `ColorInput`: a colour as `#rrggbb`: `value`, `onChange`, `onCommit`,
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
@@ -3343,4 +3369,4 @@ The workspace supplies its own detail motif. Leave quiet lines to the shared con
 
 ### Retain pane and table widths
 
-Give `Pane.Split` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Enter or a double click on a grip puts its width back to the default and forgets the kept one, so the next page starts from the default too. Fixed panes keep their own widths.
+Give `Pane.Split` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. In such a page a column may be an island of its own: its line moves the same, the width stays when the island draws it again, and a line with no column to move shows no grip. Prefer an island over a `.client.tsx` there; the server counts no room for a column it does not draw. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Enter or a double click on a grip puts its width back to the default and forgets the kept one, so the next page starts from the default too. Fixed panes keep their own widths.

@@ -1,4 +1,5 @@
 import { i18n } from "@k2b/stdlib";
+import { isVisible } from "../internal/visible";
 import { useLocale } from "../intl/locale";
 import { announce } from "./announce";
 
@@ -59,7 +60,7 @@ export const nameOf = (element: HTMLElement) => {
 };
 export const controlsOf = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>(controls)];
 const takes = (element: HTMLElement) =>
-  !element.matches(":disabled, [inert], [inert] *") && element.checkVisibility({ visibilityProperty: true });
+  !element.matches(":disabled, [inert], [inert] *") && isVisible(element, { visibilityProperty: true });
 
 export const uniqueName = (candidates: HTMLElement[], name: string | undefined) => {
   if (!name) return;

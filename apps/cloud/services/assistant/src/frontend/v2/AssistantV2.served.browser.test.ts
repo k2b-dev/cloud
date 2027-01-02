@@ -552,12 +552,23 @@ test("a view whose code cannot load says so, and the next press loads it; the ch
   }
 }, 60_000);
 
+// Two loads can bring a view that failed: a press, and the one the page starts by itself once the chat works. Each test
+// holds the other views' code back, so the page's own load comes to this view only when the test lets it.
+const PROJECT = "/app/assistant?project=Prj03";
+
 test("a press in a drawing whose code could not load tries again", async () => {
   let cut = true;
-  const h = await open(wide, "/app/assistant?project=Prj03", { served: served({ cut: (file) => cut && file === viewCode.project }) });
+  const asked: string[] = [];
+  const parts = gate();
+  const h = await open(wide, PROJECT, { served: served({ asked, parts: parts.held, cut: (file) => cut && file === viewCode.project }) });
   try {
     await h.page.getByRole("button", { name: "Neu laden" }).waitFor();
     const context = h.page.getByRole("navigation", { name: "Ansichten des Projekts" }).getByRole("button", { name: /^Kontext/ });
+    // The page's own load comes first and fails too, so that only the press can still bring the code.
+    const ahead = h.page.waitForEvent("requestfailed", (request) => request.url().endsWith(viewCode.project));
+    parts.release();
+    await ahead;
+    expect(asked.filter((file) => file === viewCode.project)).toHaveLength(2);
     cut = false;
     await context.click();
     await drawing(h.page, "assistant-project").waitFor({ state: "detached" });
@@ -565,6 +576,23 @@ test("a press in a drawing whose code could not load tries again", async () => {
     await context.click();
     await h.page.locator(".gp-context").waitFor();
   } finally {
+    parts.release();
+    await h.context.close();
+  }
+}, 60_000);
+
+test("the notice about a view's code goes when the page loads it again by itself", async () => {
+  let cut = true;
+  const parts = gate();
+  const h = await open(wide, PROJECT, { served: served({ parts: parts.held, cut: (file) => cut && file === viewCode.project }) });
+  try {
+    await h.page.getByRole("button", { name: "Neu laden" }).waitFor();
+    cut = false;
+    parts.release();
+    await drawing(h.page, "assistant-project").waitFor({ state: "detached" });
+    await h.page.getByRole("button", { name: "Neu laden" }).waitFor({ state: "detached" });
+  } finally {
+    parts.release();
     await h.context.close();
   }
 }, 60_000);

@@ -393,8 +393,8 @@ export default function Panes(props: PanesProps): JSX.Element {
   const resettable = () => {
     const fallback = props.defaultLayout;
     if (!fallback) return false;
-    const open = panesItemOrder(layout()).toSorted();
-    const stored = panesItemOrder(fallback).toSorted();
+    const open = [...panesItemOrder(layout())].sort();
+    const stored = [...panesItemOrder(fallback)].sort();
     return open.length === stored.length && open.every((id, index) => id === stored[index]);
   };
   const reset = (itemId: string | null) => {

@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { loadDeferredParts } from "../src/text-editor/clipboard";
 import {
   copyTable,
   editTableSource,
@@ -13,6 +14,9 @@ import {
   tableHost,
 } from "../src/text-editor/table";
 import { createDomTestHarness } from "./dom";
+import { chooseCell, chosenCell, pressInTable, tableField } from "./table-field";
+
+beforeAll(loadDeferredParts);
 
 const initial = "Intro\n\n| Item | Cost |\n| --- | ---: |\n| Paper | 4 |\n| Ink | 2 |\n\nAfter";
 const mount = (structure?: TableHost["structure"], doc = initial, renderCell?: TableHost["renderCell"]) => {
@@ -41,8 +45,8 @@ const mount = (structure?: TableHost["structure"], doc = initial, renderCell?: T
   });
   const cell = (r: number, c: number) => dom.root.querySelector<HTMLElement>(`.k2b-ste-cell[data-r="${r}"][data-c="${c}"]`)!;
   const key = (r: number, c: number, key: string, extra: KeyboardEventInit = {}) => {
-    cell(r, c).focus();
-    cell(r, c).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
+    chooseCell(cell(r, c));
+    pressInTable(dom.root, key, extra);
   };
   return {
     dom,
@@ -58,31 +62,36 @@ const mount = (structure?: TableHost["structure"], doc = initial, renderCell?: T
 };
 
 describe("approved table frontend parity", () => {
-  test("Enter moves down before appending and leaves an empty last row without adding another", () => {
+  test("Enter opens a chosen cell, then closes it and goes down; Tab in the last cell adds a row", () => {
     const h = mount();
     try {
       h.key(1, 1, "Enter");
-      expect(h.dom.document.activeElement === h.cell(2, 1)).toBe(true);
+      expect([tableField(h.dom.root).dataset.state, tableField(h.dom.root).textContent]).toEqual(["open", "4"]);
+      h.key(1, 1, "Enter");
+      expect(chosenCell(h.dom.root) === h.cell(2, 1)).toBe(true);
       expect(h.view.state.doc.toString()).toBe(initial);
-      h.key(2, 1, "Enter");
-      expect(h.dom.document.activeElement === h.cell(3, 1)).toBe(true);
-      h.key(3, 1, "Enter");
+      h.key(2, 1, "Tab");
+      expect(chosenCell(h.dom.root) === h.cell(3, 0)).toBe(true);
+      h.key(3, 0, "Escape");
       expect(h.dom.document.activeElement === h.view.contentDOM).toBe(true);
-      expect(h.view.state.doc.toString()).toBe(initial);
     } finally {
       h.cleanup();
     }
   });
 
-  test("cell Tab selects only the next cell and Ctrl+A remains scoped to that cell", () => {
+  test("Tab chooses only the next cell, and Ctrl+A stays in an open cell and takes the whole table otherwise", () => {
     const h = mount();
     try {
       h.key(1, 0, "Tab");
-      expect(h.dom.document.activeElement === h.cell(1, 1)).toBe(true);
-      expect(h.dom.document.getSelection()?.toString()).toBe("4");
+      expect(chosenCell(h.dom.root) === h.cell(1, 1)).toBe(true);
+      expect(h.dom.root.querySelectorAll("[aria-selected]")).toHaveLength(1);
+      h.key(1, 1, "F2");
       h.key(1, 1, "a", { ctrlKey: true });
       expect(h.dom.document.getSelection()?.toString()).toBe("4");
-      expect(h.dom.root.querySelectorAll('.k2b-ste-cell[tabindex="0"]')).toHaveLength(1);
+      h.key(1, 1, "Escape");
+      h.key(1, 1, "a", { ctrlKey: true });
+      expect(h.dom.root.querySelectorAll("[aria-selected]")).toHaveLength(6);
+      expect(h.dom.root.querySelectorAll('.k2b-ste-table [tabindex="0"]')).toHaveLength(1);
     } finally {
       h.cleanup();
     }
@@ -106,7 +115,7 @@ describe("approved table frontend parity", () => {
   test("invalid local Markdown is retained, and discard never touches shared source", () => {
     const h = mount();
     try {
-      h.cell(1, 0).focus();
+      chooseCell(h.cell(1, 0));
       const wrap = h.dom.root.querySelector<HTMLElement>(".k2b-ste-table")!;
       editTableSource(h.view, wrap);
       const source = EditorView.findFromDOM(wrap.querySelector<HTMLElement>(".k2b-ste-table-source .cm-editor")!)!;
@@ -128,7 +137,7 @@ describe("approved table frontend parity", () => {
   test("collaborative Markdown accepts cell edits and preserves unsupported structural drafts", () => {
     const h = mount({ available: () => true, perform: async () => {} });
     try {
-      h.cell(1, 0).focus();
+      chooseCell(h.cell(1, 0));
       const wrap = h.dom.root.querySelector<HTMLElement>(".k2b-ste-table")!;
       editTableSource(h.view, wrap);
       let source = EditorView.findFromDOM(wrap.querySelector<HTMLElement>(".k2b-ste-table-source .cm-editor")!)!;
@@ -153,7 +162,7 @@ describe("approved table frontend parity", () => {
   test("Markdown separator errors name and select their source line", () => {
     const h = mount();
     try {
-      h.cell(1, 0).focus();
+      chooseCell(h.cell(1, 0));
       const wrap = h.dom.root.querySelector<HTMLElement>(".k2b-ste-table")!;
       editTableSource(h.view, wrap);
       const source = EditorView.findFromDOM(wrap.querySelector<HTMLElement>(".k2b-ste-table-source .cm-editor")!)!;
@@ -177,7 +186,7 @@ describe("approved table frontend parity", () => {
   test("extra Markdown cells stay visible in a warning and can add missing columns in standalone mode", () => {
     const h = mount();
     try {
-      h.cell(1, 0).focus();
+      chooseCell(h.cell(1, 0));
       const wrap = h.dom.root.querySelector<HTMLElement>(".k2b-ste-table")!;
       editTableSource(h.view, wrap);
       const source = EditorView.findFromDOM(wrap.querySelector<HTMLElement>(".k2b-ste-table-source .cm-editor")!)!;
@@ -207,29 +216,16 @@ describe("approved table frontend parity", () => {
       expect(h.dom.root.querySelectorAll("tr")).toHaveLength(2);
       expect(h.dom.root.querySelectorAll('.k2b-ste-cell[data-r="0"]')).toHaveLength(0);
       expect(h.cell(1, 0).textContent).toBe("Paper");
-      expect(h.cell(1, 0).tabIndex).toBe(0);
       expect(h.dom.root.querySelectorAll(".k2b-ste-columnMenu")).toHaveLength(2);
       expect(h.cell(1, 0).parentElement!.querySelector(".k2b-ste-columnMenu")).not.toBeNull();
       expect(h.dom.root.querySelector("tr")?.dataset.r).toBe("1");
       expect(h.view.state.doc.toString()).toBe(doc);
       h.key(1, 0, "Tab", { shiftKey: true });
-      expect(h.dom.document.activeElement === h.view.contentDOM).toBe(true);
-      // Happy DOM has no layout. Give the caret a single visible line.
-      Object.defineProperty(h.dom.window.Range.prototype, "getBoundingClientRect", {
-        configurable: true,
-        value: () => ({ top: 0, bottom: 16, height: 16 }),
-      });
-      h.cell(1, 0).style.padding = "0px";
+      expect(chosenCell(h.dom.root) === h.cell(1, 0)).toBe(true);
+      h.key(1, 0, "ArrowLeft");
+      expect(chosenCell(h.dom.root) === h.cell(1, 0)).toBe(true);
       h.key(1, 0, "ArrowUp");
       expect(h.dom.document.activeElement === h.view.contentDOM).toBe(true);
-      h.cell(1, 0).focus();
-      h.dom.document.getSelection()!.setBaseAndExtent(h.cell(1, 0).firstChild!, 0, h.cell(1, 0).firstChild!, 0);
-      h.key(1, 0, "ArrowLeft");
-      expect(h.dom.document.activeElement === h.view.contentDOM).toBe(true);
-      h.cell(1, 1).focus();
-      h.dom.document.getSelection()!.setBaseAndExtent(h.cell(1, 1).firstChild!, 1, h.cell(1, 1).firstChild!, 1);
-      h.key(1, 1, "ArrowRight");
-      expect(h.dom.document.activeElement === h.cell(2, 0)).toBe(true);
       expect(h.view.state.doc.toString()).toBe(doc);
     } finally {
       h.cleanup();
@@ -239,15 +235,15 @@ describe("approved table frontend parity", () => {
   test("a same-size remote header visibility change keeps the first body editable", () => {
     const h = mount();
     try {
-      h.cell(1, 0).focus();
+      chooseCell(h.cell(1, 0));
       const from = initial.indexOf("| Item | Cost |");
       h.view.dispatch({ changes: { from, to: from + "| Item | Cost |".length, insert: "| | |" } });
       expect(h.dom.root.querySelectorAll("th")).toHaveLength(0);
-      expect(h.dom.document.activeElement === h.cell(1, 0)).toBe(true);
-      expect(h.cell(1, 0).contentEditable).not.toBe("false");
+      expect(chosenCell(h.dom.root) === h.cell(1, 0)).toBe(true);
+      expect(tableField(h.dom.root).contentEditable).not.toBe("false");
       h.view.dispatch({ changes: { from, to: from + "| | |".length, insert: "| Item | Cost |" } });
       expect(h.dom.root.querySelectorAll("th")).toHaveLength(2);
-      expect(h.dom.document.activeElement === h.cell(1, 0)).toBe(true);
+      expect(chosenCell(h.dom.root) === h.cell(1, 0)).toBe(true);
       expect(h.view.state.doc.toString()).toBe(initial);
     } finally {
       h.cleanup();
@@ -258,22 +254,22 @@ describe("approved table frontend parity", () => {
     const h = mount();
     try {
       const wrap = h.dom.root.querySelector<HTMLElement>(".k2b-ste-table")!;
-      h.cell(1, 0).focus();
+      chooseCell(h.cell(1, 0));
       expect(tableActionEnabled(h.view, wrap, "moveRowUp")).toBe(false);
       expect(tableActionEnabled(h.view, wrap, "moveRowDown")).toBe(true);
       expect(tableActionEnabled(h.view, wrap, "moveColLeft")).toBe(false);
       h.key(1, 0, "ArrowDown", { altKey: true });
       expect(h.view.state.doc.toString()).toContain("| Ink | 2 |\n| Paper | 4 |");
-      expect(h.dom.document.activeElement === h.cell(2, 0)).toBe(true);
+      expect(chosenCell(h.dom.root) === h.cell(2, 0)).toBe(true);
       expect(tableActionEnabled(h.view, wrap, "moveRowDown")).toBe(false);
       h.key(2, 0, "ArrowRight", { altKey: true });
       expect(h.cell(2, 1).textContent).toBe("Paper");
-      expect(h.dom.document.activeElement === h.cell(2, 1)).toBe(true);
+      expect(chosenCell(h.dom.root) === h.cell(2, 1)).toBe(true);
       expect(tableActionEnabled(h.view, wrap, "moveColRight")).toBe(false);
       h.key(2, 1, "ArrowLeft", { altKey: true });
       h.key(2, 0, "ArrowUp", { altKey: true });
       expect(h.view.state.doc.toString()).toBe(initial);
-      h.cell(0, 0).focus();
+      chooseCell(h.cell(0, 0));
       for (const action of ["rowAbove", "deleteRow", "moveRowUp", "moveRowDown"] as const)
         expect(tableActionEnabled(h.view, wrap, action)).toBe(false);
     } finally {
@@ -284,13 +280,13 @@ describe("approved table frontend parity", () => {
   test("header toggles preserve values, and whole-table delete preserves surrounding prose", () => {
     const h = mount();
     try {
-      h.cell(1, 0).focus();
+      chooseCell(h.cell(1, 0));
       const wrap = h.dom.root.querySelector<HTMLElement>(".k2b-ste-table")!;
       runMenuAction(h.view, wrap, "toggleHeader");
       expect(h.dom.root.querySelectorAll("th")).toHaveLength(0);
       expect(h.cell(1, 0).textContent).toBe("Item");
       expect(h.cell(2, 0).textContent).toBe("Paper");
-      expect(h.dom.document.activeElement === h.cell(2, 0)).toBe(true);
+      expect(chosenCell(h.dom.root) === h.cell(2, 0)).toBe(true);
       runMenuAction(h.view, wrap, "toggleHeader");
       expect(h.view.state.doc.toString()).toBe(initial);
       runMenuAction(h.view, wrap, "deleteTable");
@@ -324,21 +320,21 @@ describe("approved table frontend parity", () => {
         ["deleteTable", 1, 0],
       ] as const;
       for (const [action, row, column] of cases) {
-        h.cell(row, column).focus();
+        chooseCell(h.cell(row, column));
         runMenuAction(h.view, wrap, action);
       }
       expect(calls.map((call) => call.action)).toEqual(cases.map(([action]) => action));
       expect(h.view.state.doc.toString()).toBe(initial);
-      expect(h.dom.document.activeElement === h.cell(1, 0)).toBe(true); // No speculative asynchronous focus.
+      expect(chosenCell(h.dom.root) === h.cell(1, 0)).toBe(true); // No speculative asynchronous focus.
       online = false;
       for (const [action, row, column] of cases) {
-        h.cell(row, column).focus();
+        chooseCell(h.cell(row, column));
         expect(tableActionEnabled(h.view, wrap, action)).toBe(false);
         runTableAction(h.view, initial.indexOf("| Item"), row, column, action);
       }
       expect(calls).toHaveLength(6);
       expect(h.errors).toEqual(Array(6).fill("structureUnavailable"));
-      h.cell(2, 0).focus();
+      chooseCell(h.cell(2, 0));
       expect(tableActionEnabled(h.view, wrap, "rowBelow")).toBe(true);
       online = true;
       reject = true;
@@ -406,12 +402,12 @@ describe("approved table frontend parity", () => {
     const h = mount(undefined, "| Name |\n| --- |\n| Paper | Extra |");
     try {
       const wrap = h.dom.root.querySelector<HTMLElement>(".k2b-ste-table")!;
-      h.cell(1, 1).focus();
+      chooseCell(h.cell(1, 1));
       expect(tableActionEnabled(h.view, wrap, "moveColLeft")).toBe(false);
       expect(tableActionEnabled(h.view, wrap, "deleteCol")).toBe(true);
       runMenuAction(h.view, wrap, "deleteCol");
       expect(h.view.state.doc.toString()).toBe("| Name |\n| --- |\n| Paper |");
-      h.cell(1, 0).focus();
+      chooseCell(h.cell(1, 0));
       expect(tableActionEnabled(h.view, wrap, "deleteCol")).toBe(false);
       expect(tableActionEnabled(h.view, wrap, "deleteTable")).toBe(true);
     } finally {
@@ -422,14 +418,14 @@ describe("approved table frontend parity", () => {
     const doc = initial.replace("| Item | Cost |", "| | |");
     const h = mount(undefined, doc);
     try {
-      h.cell(1, 0).focus();
+      chooseCell(h.cell(1, 0));
       const wrap = h.dom.root.querySelector<HTMLElement>(".k2b-ste-table")!;
       editTableSource(h.view, wrap);
       const source = EditorView.findFromDOM(wrap.querySelector<HTMLElement>(".k2b-ste-table-source .cm-editor")!)!;
       source.dispatch({ selection: { anchor: 1 } });
       wrap.querySelector<HTMLButtonElement>(".k2b-ste-source-bar button")!.click();
       expect(wrap.querySelector(".k2b-ste-table-source")).toBeNull();
-      expect(h.dom.document.activeElement === h.cell(1, 0)).toBe(true);
+      expect(chosenCell(h.dom.root) === h.cell(1, 0)).toBe(true);
       expect(h.view.state.doc.toString()).toBe(doc);
     } finally {
       h.cleanup();
@@ -454,13 +450,15 @@ describe("approved table frontend parity", () => {
     });
     try {
       const wrap = h.dom.root.querySelector<HTMLElement>(".k2b-ste-table")!;
-      h.cell(1, 0).focus(); // The live cell now displays the raw formula.
-      expect(h.cell(1, 0).textContent).toBe("=SUM(1,2)");
+      chooseCell(h.cell(1, 0));
+      // An open cell shows its source.
+      h.key(1, 0, "F2");
+      expect(tableField(h.dom.root).textContent).toBe("=SUM(1,2)");
       await copyTable(h.view, wrap, "table");
       expect(values).toEqual(["Value\n3"]);
       await copyTable(h.view, wrap, "markdown");
       expect(values[1]).toBe(doc);
-      expect(h.cell(1, 0).textContent).toBe("=SUM(1,2)");
+      expect(tableField(h.dom.root).textContent).toBe("=SUM(1,2)");
       expect(h.view.state.doc.toString()).toBe(doc);
     } finally {
       h.cleanup();

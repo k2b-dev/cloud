@@ -30,7 +30,9 @@ a borderless field that grows with its content and `onBlur` to save on exit.
 
 The package builds on `@k2b/ui`'s text editor and does not depend on Cloud.
 It ships TypeScript and Solid JSX source; bundle it with a Solid compiler, as
-for `@k2b/ui` islands.
+for `@k2b/ui` islands. The editor's own
+scripts start in Safari 15.4 and later; the look is only tested in current
+browsers.
 
 Documentation: <https://github.com/k2b-dev/cloud/blob/main/apps/cloud/docs/docs/en/frontend/editor.md>
 

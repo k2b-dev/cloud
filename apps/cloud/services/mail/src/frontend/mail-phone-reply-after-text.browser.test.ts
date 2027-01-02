@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
 import { answerDraftRoom } from "./mail-draft-room.test-fixture";
-import { MAIL_V2_PATH, mailV2Suite, rowLink } from "./mail-v2-suite.test-fixture";
+import { MAIL_V2_PATH, mailV2Suite, rowLink, textsStand } from "./mail-v2-suite.test-fixture";
 
 /**
  * On a phone the text of an opened message comes first; the reply editor nobody sees yet is set up after it (#7382).
@@ -430,6 +430,8 @@ describe("the first words of a reply on a phone", () => {
             };
             requestAnimationFrame(frame);
           });
+          await oldest.waitFor();
+          await textsStand(page);
           if (intent === "reply") await oldest.getByRole("button", { name: "Antworten", exact: true }).click();
           else {
             await oldest.getByRole("button", { name: "Nachrichtenaktionen" }).click();
@@ -639,7 +641,11 @@ describe("the first words of a reply on a phone", () => {
   // The newest message is from the team, the oldest from the customer: words for the one must never reach the other.
   const TWO_PEOPLE = "?conversation=Demo01&forwarded=1";
   const letter = (page: Page, id: string) => page.locator(`[data-letter="${id}"]`);
-  const replyTo = (page: Page, id: string) => letter(page, id).getByRole("button", { name: "Antworten", exact: true }).click();
+  const replyTo = async (page: Page, id: string) => {
+    await letter(page, id).waitFor();
+    await textsStand(page);
+    await letter(page, id).getByRole("button", { name: "Antworten", exact: true }).click();
+  };
   const notice = (page: Page) => page.locator(".reply [data-mail-reply-switch-failed]");
   const OTHER_OPEN = "Der vorhandene Entwurf bezieht sich auf eine andere Nachricht";
   /** What this device keeps of the words, under any name. */
