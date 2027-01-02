@@ -14,6 +14,8 @@ suite("Core device-trust migration", () => {
     // This migration needs only the auth schema and the referenced account key.
     await sql`CREATE SCHEMA auth`.simple();
     await sql`CREATE TABLE auth.users (id uuid PRIMARY KEY)`.simple();
+    // The list of browsers also reads when the session that asks signed in.
+    await sql`CREATE TABLE auth.session_families (sid uuid PRIMARY KEY, user_id uuid NOT NULL, issued_at timestamptz NOT NULL)`.simple();
   });
   afterEach(() => setSystemTime());
   afterAll(async () => {
