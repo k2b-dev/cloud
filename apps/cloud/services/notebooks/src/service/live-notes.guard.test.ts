@@ -57,7 +57,7 @@ test("only the named places read the table of notes without leaving out the tras
   expect(await count(/notebooks\.notes\b/g)).toEqual(
     expected({
       "service/live-notes.ts": [3, "the one place that leaves out the trash"],
-      "service/trash.ts": [17, "the trash itself"],
+      "service/trash.ts": [15, "the trash itself"],
       "service/notes.ts": [
         23,
         "writes, and the text, versions and log position of one note, so words typed before a deletion are still stored",
