@@ -1,6 +1,6 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { IconButton, useLocale } from "@k2b/ui";
-import { createEffect, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, on, onCleanup, Show, untrack } from "solid-js";
 import { apiClient } from "../../api/client";
 import { mailRecipientSuggestionsSchema } from "../../contracts";
 import { suggestContacts } from "./contact-capabilities";
@@ -16,7 +16,10 @@ import {
 
 type RecipientSuggestion = { label: string; address: string; context: string | null; source: "contacts" | "mailbox" };
 
-/** What the composer may ask a recipient field right before it sends. */
+/** Text in a recipient field that is no recipient yet, and the address of the recipient that it changes. */
+export type UnfinishedRecipient = { text: string; changes: string | null };
+
+/** What the composer may ask a recipient field, such as right before it sends. */
 export type MailRecipientField = {
   /**
    * Takes every complete address still typed in the field. Returns `false` when text remains that is not an address:
@@ -25,6 +28,12 @@ export type MailRecipientField = {
   commitPending: () => boolean;
   /** Whether the field holds typed text that is not a recipient yet. */
   pending: () => boolean;
+  /** That text, for the field of the editor that takes the place of this one. */
+  unfinished: () => UnfinishedRecipient | null;
+  /** Whether this is the element that the person types recipients into. */
+  owns: (element: Element | null) => boolean;
+  /** Goes on with the typed text: the focus is back in the field. False when it holds none or is not on screen. */
+  resume: () => boolean;
   /** The field the message cannot go without (To): Send marks it and puts the caret there when nobody is addressed. */
   required: boolean;
   /**
@@ -44,6 +53,8 @@ export default function MailRecipientInput(props: {
   mailboxId?: string;
   /** Hands the composer this field's last check before sending; the returned function ends the registration. */
   register?: (field: MailRecipientField) => () => void;
+  /** What the field held in the editor whose place this one takes. */
+  unfinished?: UnfinishedRecipient;
   /** The field the message cannot go without (To). */
   required?: boolean;
   focusRef?: (focus: () => void) => void;
@@ -57,7 +68,11 @@ export default function MailRecipientInput(props: {
   const errorId = `${fieldId}-recipient-error`;
   const listboxId = `${fieldId}-recipient-suggestions`;
   const optionId = (index: number) => `${listboxId}-${index}`;
-  const [query, setQuery] = createSignal("");
+  const before = untrack(() => props.unfinished);
+  const changedIndex = untrack(() =>
+    before?.changes ? props.value().findIndex((value) => parseMailRecipient(value)?.address === before.changes) : -1,
+  );
+  const [query, setQuery] = createSignal(before?.text ?? "");
   const [suggestions, setSuggestionList] = createSignal<RecipientSuggestion[]>([]);
   const [activeIndex, setActiveIndex] = createSignal(-1);
   /** Both pointer and keyboard selection must still match this query. */
@@ -94,8 +109,8 @@ export default function MailRecipientInput(props: {
     ),
   );
   const missingId = `${fieldId}-recipient-missing`;
-  const [editingIndex, setEditingIndex] = createSignal<number | null>(null);
-  let editingAddress: string | null = null;
+  const [editingIndex, setEditingIndex] = createSignal<number | null>(changedIndex < 0 ? null : changedIndex);
+  let editingAddress: string | null = changedIndex < 0 ? null : (before?.changes ?? null);
   let editWidth: number | undefined;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let controller: AbortController | null = null;
@@ -150,6 +165,13 @@ export default function MailRecipientInput(props: {
         return false;
       },
       pending: () => Boolean(query().trim()),
+      unfinished: () => (query().trim() ? { text: query(), changes: editingAddress } : null),
+      owns: (element) => element !== null && element === input,
+      resume: () => {
+        if (!query().trim() || !input?.getClientRects().length) return false;
+        input.focus();
+        return true;
+      },
       required: Boolean(props.required),
       requireRecipient: (message) => {
         // Cleared first, so a second Send inserts the alert again and screen readers say it again.
@@ -305,9 +327,13 @@ export default function MailRecipientInput(props: {
     }
   };
 
+  let typed = false;
   createEffect(() => {
     const value = query().trim();
     const mailboxId = props.mailboxId;
+    // Text that came along looks nobody up: a list would open over the reply without a key pressed.
+    if (!typed && before && value === before.text.trim()) return;
+    typed = true;
     attempt();
     setLookupFailed(false);
     setSuggestions([]);
@@ -465,6 +491,7 @@ export default function MailRecipientInput(props: {
                   }
                 }}
                 onBlur={() => {
+                  if (props.readOnly) return;
                   if (editingAddress !== parseMailRecipient(recipient)?.address) return;
                   if (query().trim()) add(query());
                   else cancelEdit(false);

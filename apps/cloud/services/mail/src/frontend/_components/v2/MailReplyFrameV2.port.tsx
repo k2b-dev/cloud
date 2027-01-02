@@ -18,7 +18,7 @@ export function MailReplyFrameV2(props: {
   const parts = () => props.parts;
   const small = () => props.width <= 440;
   const compactTools = () => props.width <= 610;
-  const [details, setDetails] = createSignal(parts().mode.value() === "forward");
+  const [details, setDetails] = createSignal(parts().mode.value() === "forward" || parts().unfinished);
   const [writing, setWriting] = createSignal(false);
   let room: HTMLDivElement | undefined;
   onMount(() => {

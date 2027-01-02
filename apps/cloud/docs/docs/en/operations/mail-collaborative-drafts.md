@@ -471,7 +471,9 @@ replacement document; frozen and closed rooms reject replacement.
 The reply box takes no input during this change, because the server decides the
 new recipients. It shows "Changing the reply …" and keeps the focus and the
 caret at their place in the text. The editor does not report that its document was
-replaced, because the changed reply takes over from it. The last choice counts: if
+replaced, because the changed reply takes over from it. Letters in a recipient
+field that are no recipient yet go along: the field stays open with them, and with
+the caret if the person was typing there. The last choice counts: if
 someone chooses Reply while a change to Reply all still runs, the reply ends as
 Reply. The server refuses a change if a colleague wrote in the draft in that
 moment. Mail then reads the draft again and repeats the change with the new text.
@@ -496,7 +498,8 @@ appears. So a message never goes to recipients that the box does not show.
 If the late change replaces a shared document, its text and fields stay on the
 screen with the caret, but take no letters, because nothing could store them. The
 box says "Recipients still open" until the person presses **Try again** or chooses
-how to answer.
+how to answer. Half an address is still in its field after that, and the person can
+finish it.
 
 ## Capacity and deployment
 

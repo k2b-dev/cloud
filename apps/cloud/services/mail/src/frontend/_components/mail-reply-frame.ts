@@ -112,6 +112,8 @@ export type MailReplyFrameParts = {
   to: JSX.Element;
   recipients: Accessor<string>;
   copies: Accessor<number>;
+  /** A recipient that somebody had begun to type came along from the editor before: its field shows. */
+  unfinished: boolean;
   resume: () => void;
   preview: () => void;
   previewLabel: () => string;

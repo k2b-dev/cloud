@@ -74,6 +74,7 @@ describe.skipIf(isServer)("Mail draft windows", () => {
         handBack: async () => true,
         ended: () => false,
         trouble: () => null,
+        unfinishedRecipients: () => ({}),
         content: () => "",
         inUse: () => false,
         unfinishedUploads: () => [],

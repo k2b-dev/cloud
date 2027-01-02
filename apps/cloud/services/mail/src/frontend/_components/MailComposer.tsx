@@ -82,7 +82,7 @@ import { mailDraftCollaborationCopy, openMailDraftCollaborationDialog } from "./
 import MailDraftRecoveryNotice from "./MailDraftRecoveryNotice";
 import MailInlineSignature from "./MailInlineSignature";
 import { hasQuotableText, MailQuoteCard, type MailQuoteOriginal, type MailQuoteOriginalState } from "./MailQuoteCard";
-import MailRecipientInput, { type MailRecipientField } from "./MailRecipientInput";
+import MailRecipientInput, { type MailRecipientField, type UnfinishedRecipient } from "./MailRecipientInput";
 import { chooseScheduledSendTime } from "./MailScheduleDialog";
 import MailSenderUnavailableNotice from "./MailSenderUnavailableNotice";
 import { readMailUserPreferences, writeMailComposerPanes } from "./MailSettingsStore";
@@ -153,6 +153,8 @@ export type MailInlineDraftControls = {
   changed: () => boolean;
   /** Everything a person writes or chooses in the reply, recipients and subject too, to compare it with a later state. */
   content: () => string;
+  /** The recipients that somebody has begun to type, for the editor that takes the place of this one. */
+  unfinishedRecipients: () => UnfinishedRecipients;
   /** Somebody is in the middle of something that is not part of the reply yet: a half address, a dialog, a send. */
   inUse: () => boolean;
   /** Appends text after a blank line as one undo step, through the editor, so it saves like typing. */
@@ -183,6 +185,10 @@ export type MailInlineDraftControls = {
   settleMaterialization: () => Promise<void>;
 };
 
+type RecipientPlace = "to" | "cc" | "bcc";
+/** Text in the recipient fields of a reply that is no recipient yet. `writing` names the field that had the caret. */
+export type UnfinishedRecipients = Partial<Record<RecipientPlace, UnfinishedRecipient>> & { writing?: RecipientPlace };
+
 /**
  * The reply box under a conversation (Mail v5): always open, one reply draft. The box owns the mode menu, the internal
  * note, and the states around the draft; the composer keeps every save, lease, and send rule.
@@ -202,6 +208,8 @@ export type MailReplyBoxHost = {
   changing: Accessor<"running" | "open" | false>;
   /** Text that moves into a fresh seed, typed before the reply was changed. */
   text?: string;
+  /** Recipients that somebody had begun to type before the reply was changed. */
+  unfinished?: UnfinishedRecipients;
   /** Puts the caret into the text once it takes input, because the person asked for this box. */
   autofocus: boolean;
   /** A draft that started as a local seed now exists on the server. */
@@ -365,7 +373,10 @@ export default function MailComposer(props: {
     if (requestReadReceipt()) options.push(t().readReceipt);
     return options;
   });
-  const [showCc, setShowCc] = createSignal(Boolean(initialContent.cc.length || initialContent.bcc.length));
+  const unfinishedBefore = props.host?.box?.unfinished;
+  const [showCc, setShowCc] = createSignal(
+    Boolean(initialContent.cc.length || initialContent.bcc.length || unfinishedBefore?.cc || unfinishedBefore?.bcc),
+  );
   // Whoever opens Cc or Bcc types an address next: the field that was asked for takes the focus once it stands.
   const copyFocus: Partial<Record<"cc" | "bcc", () => void>> = {};
   const focusCopy = (field: "cc" | "bcc") => queueMicrotask(() => copyFocus[field]?.());
@@ -791,9 +802,10 @@ export default function MailComposer(props: {
         const length = element.view.state.doc.length;
         const clamp = (value: number) => Math.max(0, Math.min(length, value));
         element.view.dispatch({ selection: { anchor: clamp(handed.anchor), head: clamp(handed.head) }, scrollIntoView: true });
-        element.view.focus();
-        return;
       }
+      // Somebody who was typing a recipient goes on there.
+      if (unfinishedBefore?.writing && replyRecipients.get(unfinishedBefore.writing)?.resume()) return;
+      if (handed) return element.view.focus();
       // A new message inside the flow starts where it begins: with its recipients.
       const recipients =
         props.host && composerIntent() === "new" && to().length === 0
@@ -1147,6 +1159,22 @@ export default function MailComposer(props: {
     recipientFields.add(field);
     return () => recipientFields.delete(field);
   };
+  /** The fields of a reply by name, because their unfinished text goes along when another editor takes its place. */
+  const replyRecipients = new Map<RecipientPlace, MailRecipientField>();
+  const registerReplyRecipient = (place: RecipientPlace) => (field: MailRecipientField) => {
+    replyRecipients.set(place, field);
+    const end = registerRecipientField(field);
+    return () => {
+      replyRecipients.delete(place);
+      end();
+    };
+  };
+  /** Where somebody wrote last in the reply: the text or one of its fields. */
+  let writtenLast: Element | null = null;
+  const notePlace = (event: FocusEvent) => {
+    if (event.target instanceof Element && event.target.matches("input, textarea, [contenteditable=true]")) writtenLast = event.target;
+  };
+  const writingRecipient = () => [...replyRecipients].find(([, field]) => field.owns(writtenLast) && field.pending());
   const commitRecipientFields = () => {
     for (const field of recipientFields) if (!field.commitPending()) throw new ComposeRecipientPending();
   };
@@ -1972,7 +2000,9 @@ export default function MailComposer(props: {
     send: () => void sendOrSayWhy({}),
     sendAt: (scheduledAt) => void sendOrSayWhy({ scheduledAt }),
     focusText: () => focusEditorAtEnd(),
-    resume: () => editorController?.view.focus(),
+    resume: () => {
+      if (!untrack(() => writingRecipient()?.[1].resume())) editorController?.view.focus();
+    },
     selection: () => {
       const main = editorController?.view.state.selection.main;
       return main ? { anchor: main.anchor, head: main.head } : undefined;
@@ -1981,6 +2011,12 @@ export default function MailComposer(props: {
     text: () => untrack(body),
     changed: () => untrack(() => serializeMailDraftContent(content()) !== initialSerializedContent),
     content: () => untrack(() => serializeMailDraftContent(content())),
+    unfinishedRecipients: () =>
+      untrack(() => {
+        const unfinished: UnfinishedRecipients = { writing: writingRecipient()?.[0] };
+        for (const [place, field] of replyRecipients) unfinished[place] = field.unfinished() ?? undefined;
+        return unfinished;
+      }),
     inUse: () => untrack(() => composerTransition.active() !== null || [...recipientFields].some((field) => field.pending())),
     appendText: (text) => {
       if (editorActions) editorActions.appendText(text);
@@ -2865,8 +2901,8 @@ export default function MailComposer(props: {
       ];
       if (box.frame) {
         const frame = box.frame;
-        const [copy, setCopy] = createSignal(false);
-        const [blindCopy, setBlindCopy] = createSignal(false);
+        const [copy, setCopy] = createSignal(Boolean(unfinishedBefore?.cc));
+        const [blindCopy, setBlindCopy] = createSignal(Boolean(unfinishedBefore?.bcc));
         const ccShown = () => copy() || cc().length > 0;
         const bccShown = () => blindCopy() || bcc().length > 0;
         openReplyWindow = () => void detachDraft();
@@ -2879,6 +2915,7 @@ export default function MailComposer(props: {
             data-intent={composerIntent()}
             data-suggestion={suggestionUntouched() ? "" : undefined}
             data-send-failed={sendFailure() ? "" : undefined}
+            onFocusIn={notePlace}
             hidden={box.suspended()}
             inert={box.suspended() ? true : undefined}
             aria-busy={box.changing() ? true : undefined}
@@ -2903,6 +2940,7 @@ export default function MailComposer(props: {
                   })
                   .join(", "),
               copies: () => cc().length + bcc().length,
+              unfinished: Boolean(unfinishedBefore?.to || unfinishedBefore?.cc || unfinishedBefore?.bcc),
               resume: () => editorController?.view.focus(),
               previewLabel: () => r().preview,
               preview: () => setInlinePreview((value) => !value),
@@ -2910,7 +2948,8 @@ export default function MailComposer(props: {
               to: (
                 <div class="mail-inline-draft-recipients mail-reply-box-recipients mail-reply-frame-to">
                   <MailRecipientInput
-                    register={registerRecipientField}
+                    register={registerReplyRecipient("to")}
+                    unfinished={unfinishedBefore?.to}
                     mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                     required
                     placeholder={t().recipients}
@@ -2955,7 +2994,8 @@ export default function MailComposer(props: {
                     <div class="mail-inline-draft-rows mail-copy">
                       <span class="mail-inline-draft-field-label">Cc</span>
                       <MailRecipientInput
-                        register={registerRecipientField}
+                        register={registerReplyRecipient("cc")}
+                        unfinished={unfinishedBefore?.cc}
                         mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                         focusRef={(focus) => {
                           copyFocus.cc = focus;
@@ -2973,7 +3013,8 @@ export default function MailComposer(props: {
                     <div class="mail-inline-draft-rows mail-copy">
                       <span class="mail-inline-draft-field-label">Bcc</span>
                       <MailRecipientInput
-                        register={registerRecipientField}
+                        register={registerReplyRecipient("bcc")}
+                        unfinished={unfinishedBefore?.bcc}
                         mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                         focusRef={(focus) => {
                           copyFocus.bcc = focus;
@@ -3205,6 +3246,7 @@ export default function MailComposer(props: {
           data-intent={composerIntent()}
           data-suggestion={suggestionUntouched() ? "" : undefined}
           data-send-failed={sendFailure() ? "" : undefined}
+          onFocusIn={notePlace}
           aria-label={t().inlineDraftLabel({ intent: inlineIntentLabel() })}
           hidden={box.suspended()}
           inert={box.suspended() ? true : undefined}
@@ -3241,7 +3283,8 @@ export default function MailComposer(props: {
               {box.modeMenu()}
               <div class="mail-inline-draft-recipients mail-reply-box-recipients">
                 <MailRecipientInput
-                  register={registerRecipientField}
+                  register={registerReplyRecipient("to")}
+                  unfinished={unfinishedBefore?.to}
                   mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                   required
                   placeholder={t().recipients}
@@ -3318,7 +3361,8 @@ export default function MailComposer(props: {
               <div class="mail-inline-draft-rows">
                 <span class="mail-inline-draft-field-label">Cc</span>
                 <MailRecipientInput
-                  register={registerRecipientField}
+                  register={registerReplyRecipient("cc")}
+                  unfinished={unfinishedBefore?.cc}
                   mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                   placeholder={t().ccRecipients}
                   value={cc}
@@ -3328,7 +3372,8 @@ export default function MailComposer(props: {
                 />
                 <span class="mail-inline-draft-field-label">Bcc</span>
                 <MailRecipientInput
-                  register={registerRecipientField}
+                  register={registerReplyRecipient("bcc")}
+                  unfinished={unfinishedBefore?.bcc}
                   mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
                   placeholder={t().bccRecipients}
                   value={bcc}

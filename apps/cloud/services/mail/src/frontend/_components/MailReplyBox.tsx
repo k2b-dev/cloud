@@ -9,7 +9,7 @@ import { openMailUserDraftStorage } from "../../lib/mail-user-draft-storage";
 import type { ConversationComment } from "../../service/collaboration";
 import type { MailWorkspaceMessage } from "../../service/workspace";
 import { endedBy, readApiError } from "./api-response";
-import type { MailComposerHost, MailInlineDraftControls } from "./MailComposer";
+import type { MailComposerHost, MailInlineDraftControls, UnfinishedRecipients } from "./MailComposer";
 import type { MailQuoteOriginal } from "./MailQuoteCard";
 import { deriveReplyIdentityId, deriveReplyRecipients, forwardMessageBody, forwardSubject, replySubject } from "./mail-compose-derivation";
 import { mailComposeWindowMessages } from "./mail-compose-window-messages";
@@ -91,6 +91,7 @@ type Mount =
       autofocus: boolean;
       /** The caret the text had in the large window it came back from. */
       selection?: DraftTextSelection;
+      unfinished?: UnfinishedRecipients;
     }
   | {
       key: number;
@@ -101,6 +102,7 @@ type Mount =
       /** What was typed before the reply was changed, and where the caret stood in it. */
       text?: string;
       selection?: DraftTextSelection;
+      unfinished?: UnfinishedRecipients;
     };
 
 /** Work the box hands to the next mounted draft once it takes input. */
@@ -384,7 +386,7 @@ export default function MailReplyBox(props: {
           text?: string;
         },
     /** `keep`: the open editor stays until the new one is there, so the caret never leaves the reply. */
-    options: { autofocus?: boolean; selection?: DraftTextSelection; keep?: boolean } = {},
+    options: { autofocus?: boolean; selection?: DraftTextSelection; unfinished?: UnfinishedRecipients; keep?: boolean } = {},
   ): Promise<boolean> => {
     const generation = ++loadGeneration;
     loading = true;
@@ -431,6 +433,7 @@ export default function MailReplyBox(props: {
             parts,
             autofocus: Boolean(options.autofocus),
             selection: options.selection,
+            unfinished: options.unfinished,
           });
         });
         // Text kept from a held place meets a draft now: it waits as a copy to restore, never mixed in by itself.
@@ -464,6 +467,7 @@ export default function MailReplyBox(props: {
           autofocus: Boolean(options.autofocus) && !firstField(),
           text: target.text,
           selection: options.selection,
+          unfinished: options.unfinished,
         });
       });
       // Text typed while an earlier send held the place comes back into the fresh seed, also after navigation.
@@ -852,9 +856,10 @@ export default function MailReplyBox(props: {
       if (!seed || draftId()) return current;
       const text = typed();
       const selection = text ? controls()?.selection() : undefined;
+      const unfinished = controls()?.unfinishedRecipients();
       takeTypedText();
       const target = { kind: "seed", intent: next, message, withText: Boolean(text), prepared: seed, text } as const;
-      if (await load(target, { autofocus: focus, selection })) return mount();
+      if (await load(target, { autofocus: focus, selection, unfinished })) return mount();
       if (text) storeText("pending", text);
       return null;
     }
@@ -911,11 +916,16 @@ export default function MailReplyBox(props: {
     if (refused && mailMode() !== chosen) throw refused;
     return mount();
   };
-  /** The open reply as the server has it now takes the place of its editor, with the caret where it stands. */
+  /** The open reply as the server has it now takes the place of its editor, with the caret and half an address where they stand. */
   const showChanged = (draft: MailDraft, focus: boolean) =>
     load(
       { kind: "draft", id: draft.id, known: { draft, uploads: controls()?.unfinishedUploads() ?? [] } },
-      { autofocus: focus && staysInReply(), selection: controls()?.selection(), keep: true },
+      {
+        autofocus: focus && staysInReply(),
+        selection: controls()?.selection(),
+        unfinished: controls()?.unfinishedRecipients(),
+        keep: true,
+      },
     );
 
   /** The open reply takes no letters: who gets it is being changed, or open until the person chooses. */
@@ -1540,6 +1550,7 @@ export default function MailReplyBox(props: {
       occupiedBy,
       changing,
       text: current.kind === "seed" ? current.text : undefined,
+      unfinished: current.unfinished,
       autofocus: current.autofocus,
       materialized: (draft) => {
         // The buffered text is in the draft now. This also runs when the draft is created on the way out.
