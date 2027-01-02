@@ -416,6 +416,20 @@ function AccessContent(
     field?.focus();
     void ownChoice.read();
   };
+  // Focus that the program gives the field does not open the choice: the person is still at the list. A press in the field,
+  // the arrow key and the way there with Tab open it.
+  let focusGiven = false;
+  /** "Retry" goes with the failure, and the focus goes on to the field, which comes back first. */
+  const retryList = () => {
+    focusGiven = true;
+    document.addEventListener("focusin", () => (focusGiven = false), { once: true });
+    void state.load();
+  };
+  const focusField = () => {
+    focusGiven = true;
+    field?.focus();
+    focusGiven = false;
+  };
   const closeChoice = () => {
     if (!choosing()) return;
     holdHeight();
@@ -462,12 +476,24 @@ function AccessContent(
   }
   /** The id of the title of each row that stands in the list, by the key of the row. */
   const rowTitles = new Map<string, string>();
+  const buttonOfRow = (key: string | undefined) =>
+    document
+      .getElementById(rowTitles.get(key ?? "") ?? "")
+      ?.closest('[data-k2-part="Row"]')
+      ?.querySelector<HTMLElement>("button:not(:disabled)");
   /** The pressed button went with the change: the focus goes to the first one that the row has now. */
-  const focusRowOf = (key: () => string | undefined) =>
+  const focusRowOf = (key: () => string | undefined) => queueMicrotask(() => buttonOfRow(key())?.focus());
+  /** An account that was added and not saved goes at once when it is removed: the focus goes to the next row, or to the field. */
+  const removeAndFocus = (row: DraftRow) => {
+    const keys = listed().map(({ key }) => key);
+    const at = keys.indexOf(row.key);
+    remove(row);
     queueMicrotask(() => {
-      const title = document.getElementById(rowTitles.get(key() ?? "") ?? "");
-      title?.closest('[data-k2-part="Row"]')?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+      const button = [row.key, ...keys.slice(at + 1), ...keys.slice(0, at).reverse()].map(buttonOfRow).find(Boolean);
+      if (button) button.focus();
+      else focusField();
     });
+  };
   const focusRow = (account: OwnAccount) => focusRowOf(() => listedRow({ type: "service_account", serviceAccountId: account.id })?.key);
   const pickOwn = (account: OwnAccount) => {
     state.addOwn(account, chosenAddLevel());
@@ -738,12 +764,9 @@ function AccessContent(
                     <Button
                       variant="ghost"
                       icon="x"
-                      label={t().removeNamed({ name: state.nameOf(row()) })}
+                      label={t().remove({ name: state.nameOf(row()) })}
                       disabled={!editable()}
-                      onClick={() => {
-                        remove(row());
-                        focusRowOf(() => key);
-                      }}
+                      onClick={() => removeAndFocus(row())}
                     />
                   </Show>
                 </Show>
@@ -964,7 +987,7 @@ function AccessContent(
         when={state.loadState() === "ready"}
         fallback={
           <Show when={state.loadState() === "failed"} fallback={<Loading rows={4} lines={2} />}>
-            <Failed text={t().loadFailed} onRetry={() => void state.load()} />
+            <Failed text={t().loadFailed} onRetry={retryList} />
           </Show>
         }
       >
@@ -1051,7 +1074,7 @@ function AccessContent(
           ref={(element) => {
             field = element;
             props.onField?.(element);
-            element.addEventListener("focus", openChoice);
+            element.addEventListener("focus", () => !focusGiven && openChoice());
             element.addEventListener("click", openChoice);
           }}
           value={query()}

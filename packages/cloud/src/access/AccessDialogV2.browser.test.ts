@@ -975,6 +975,23 @@ describe("own service accounts in the access dialog", () => {
     }
   });
 
+  test("after Retry the list stands there, and a press in the field still offers the own accounts", async () => {
+    const { context, tab, dialog, errors } = await open(views[0]!, "?own=3&loadFailsOnce");
+    try {
+      await dialog.getByRole("button", { name: "Retry" }).click();
+      await row(dialog, "Lea Schmitt").waitFor();
+      // the field has the focus, and the list is still there
+      await tab.waitForFunction(() => document.activeElement?.matches('input[type="search"]'));
+      await settled(tab);
+      expect(await offer(dialog).count()).toBe(0);
+      await dialog.getByRole("searchbox").click();
+      await offer(dialog).getByText("Gießplan").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
   test("a paused entry is added again, and a refused change stands at its row while the others are saved", async () => {
     const { context, tab, dialog } = await open(views[0]!, "?own=2&resting&refused");
     try {
@@ -1112,6 +1129,13 @@ describe("own service accounts in the access dialog", () => {
       await added.getByText("Will be removed").waitFor({ state: "detached" });
       expect(await focused()).toBe("Remove Gießplan");
       expect(await calls(tab)).toMatchObject([{ grant: { type: "service_account" }, permission: "read" }]);
+
+      // a row that was not saved goes with its button: the focus goes to the next row, or to the field, and opens nothing
+      await dialog.getByRole("searchbox").click();
+      await offer(dialog).getByRole("button", { name: "Mähroboter" }).press("Enter");
+      await row(dialog, "Mähroboter").getByRole("button", { name: "Remove Mähroboter", exact: true }).press("Enter");
+      await row(dialog, "Mähroboter").waitFor({ state: "detached" });
+      expect(await focused()).toBe("Remove Gießplan");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

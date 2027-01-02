@@ -282,6 +282,7 @@ page.openShare = () => {
   let host: Settings | undefined;
   let rejectUpdate = params.has("retry");
   let refuses = params.has("refused");
+  let loads = 0;
   const props: AccessDialogProps = {
     resourceName: params.has("notebook") ? "Protokolle Vorstand" : params.has("inherited") ? "Bestellungen" : "Lager Nord",
     // a subtitle only where it adds something: the app is named by the page behind
@@ -298,9 +299,11 @@ page.openShare = () => {
             : null,
     ...(params.has("loadFails")
       ? { loadEntries: () => Promise.reject(new Error("offline")) }
-      : params.has("loading")
-        ? { loadEntries: () => new Promise<AccessEntry[]>(() => {}) }
-        : { initialEntries: params.has("ownOnly") ? [] : entries }),
+      : params.has("loadFailsOnce")
+        ? { loadEntries: () => (loads++ ? Promise.resolve(entries) : Promise.reject(new Error("offline"))) }
+        : params.has("loading")
+          ? { loadEntries: () => new Promise<AccessEntry[]>(() => {}) }
+          : { initialEntries: params.has("ownOnly") ? [] : entries }),
     ...(params.has("conflict")
       ? {
           loadEntries: async () =>
