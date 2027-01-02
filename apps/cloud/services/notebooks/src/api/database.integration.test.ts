@@ -150,8 +150,8 @@ suite("the database of a note", () => {
       [rope.shortId, "Rope"],
     ]);
     expect(page.rows[0]!.values).toEqual([
-      { key: "status", value: "open" },
       { key: "price", value: 12.5 },
+      { key: "status", value: "open" },
     ]);
     expect(page.properties.map(({ key }) => key)).toEqual(["status", "price", "due"]);
     expect((await read(reader.call, orders, "?offset=1&limit=1")).rows.map(({ title }) => title)).toEqual(["Sail"]);

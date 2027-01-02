@@ -281,11 +281,22 @@ test("a click chooses, a second one opens, a date opens its calendar, a box turn
 
     await press(tab, "rope01", "due");
     await press(tab, "rope01", "due");
-    const day = tab.getByRole("textbox", { name: "Due" });
+    const day = tab.getByRole("dialog", { name: "Due" }).getByRole("textbox", { name: "Due" });
     await day.fill("+14");
     await day.press("Enter");
     await until(() => stored("rope01")?.due === "2026-12-04");
     await until(async () => (await chosen(tab))?.join() === "rope01,due", "The chosen cell");
+    // The same press that closes the calendar does not open it again, and one in the text keeps the caret there.
+    await press(tab, "rope01", "due");
+    await day.waitFor();
+    await press(tab, "rope01", "due");
+    await day.waitFor({ state: "detached" });
+    await press(tab, "rope01", "due");
+    await day.waitFor();
+    await tab.locator(".cm-line", { hasText: "Ask the crew" }).click();
+    await day.waitFor({ state: "detached" });
+    await until(async () => (await chosen(tab)) === null, "The text");
+    expect(stored("rope01")?.due).toBe("2026-12-04");
 
     // Beside the title it is written, on the title it is opened.
     await press(tab, "sail01", TITLE);
@@ -301,6 +312,35 @@ test("a click chooses, a second one opens, a date opens its calendar, a box turn
   }
 });
 
+test("390: a date, a column and a row open as a sheet by finger, one after the other", async () => {
+  const { tab, errors, close } = await open(390, { ...orders, text: textWith("due", "status") });
+  try {
+    const sheet = (name: string) => tab.getByRole("dialog", { name });
+    await cell(tab, "rope01", "due").tap();
+    await until(async () => (await chosen(tab))?.join() === "rope01,due", "The chosen cell");
+    expect(await sheet("Due").count()).toBe(0);
+    await cell(tab, "rope01", "due").tap();
+    const day = sheet("Due").getByRole("textbox", { name: "Due" });
+    await day.fill("+14");
+    await day.press("Enter");
+    await until(() => stored("rope01")?.due === "2026-12-04");
+    await sheet("Due").waitFor({ state: "detached" });
+    await until(async () => (await chosen(tab))?.join() === "rope01,due", "The chosen cell");
+
+    await tab.locator(".cm-content .nb-db th").getByRole("button", { name: "Due" }).tap();
+    await tab.getByRole("button", { name: "Move right" }).tap();
+    await until(() => site.text().includes(blockOf("status", "due")));
+    await tab.getByRole("button", { name: "Move right" }).waitFor({ state: "detached" });
+
+    await tab.locator('.cm-content .nb-db [data-note="sail01"] .nb-db-dots').tap();
+    await tab.getByRole("button", { name: "Rename" }).tap();
+    await until(() => editing(tab), "The open title");
+    expect(await field(tab).inputValue()).toBe("Sail");
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+});
 test("New adds one note at the end with its title open, also when it is pressed twice, and undo takes it back", async () => {
   const { tab, errors, close } = await open();
   try {
@@ -361,7 +401,7 @@ test("columns stand in the text by key: one of the notebook, a new one, another 
     await head("Status").click();
     await tab.getByRole("button", { name: "Remove column" }).click();
     await until(() => site.text().includes(blockOf("harbour", "price")));
-    await tab.getByText("The values of “Status” stay in the notes.").waitFor();
+    await tab.getByText("The values of “Status” stay in the notes.", { exact: true }).waitFor();
     expect(site.rows()).toEqual(ROWS);
 
     await tab.locator(".cm-line", { hasText: "Ask the crew" }).click();
@@ -549,9 +589,9 @@ for (const width of [1440, 390])
         expect(at.moved).toBeGreaterThan(100);
         expect(Math.abs(at.left)).toBeLessThanOrEqual(1);
         // A cell that a key reaches comes out from under the title.
-        await press(tab, "r00999", "done").catch(() => {});
         await tab.keyboard.press("Home");
         await tab.keyboard.press("ArrowRight");
+        await until(async () => (await chosen(tab))?.join() === "r00999,status", "The cell beside the title");
         await settled(tab);
         const [status, title] = [await cell(tab, "r00999", "status").boundingBox(), await cell(tab, "r00999", TITLE).boundingBox()];
         expect(status!.x).toBeGreaterThanOrEqual(title!.x + title!.width - 1);

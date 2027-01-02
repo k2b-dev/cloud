@@ -109,6 +109,8 @@ export class NoteDatabase implements LiveBlock {
   private spot: Spot | undefined;
   private edit: Edit | undefined;
   private early: Spot | undefined;
+  /** A chosen cell of a date that is pressed again: its calendar opens with the click, as the other panels do. */
+  private pressed: Spot | undefined;
   private creating = false;
   private drawn = new Map<HTMLElement, string>();
   private head = "";
@@ -963,7 +965,11 @@ export class NoteDatabase implements LiveBlock {
   }
   /** After a panel: the cell it belonged to, or the one that is chosen, has the focus again. */
   refocus() {
-    if (this.spot) this.field?.focus({ preventScroll: true });
+    if (!this.spot || this.panel()) return;
+    const at = document.activeElement;
+    // A press elsewhere closed the panel, such as one in the text: the focus stays where the person put it.
+    if (at && at !== document.body && !this.root?.contains(at) && !at.closest('[role="dialog"]')) this.choose(undefined);
+    else this.field?.focus({ preventScroll: true });
   }
   openNote(note: string) {
     this.finish(true);
@@ -979,6 +985,7 @@ export class NoteDatabase implements LiveBlock {
   // ── Presses and keys ──
 
   private onPress = (event: MouseEvent) => {
+    this.pressed = undefined;
     if (event.button !== 0 || !(event.target instanceof Element) || !this.writable) return;
     const { target } = event;
     if (target === this.field || target.closest("a, button")) return;
@@ -997,9 +1004,13 @@ export class NoteDatabase implements LiveBlock {
     this.finish(true);
     if (!again) this.choose({ note, key });
     // A box turns with the first press, as in the rows under the title.
-    if (again || target.closest(".nb-db-box")) this.open();
+    if (again && this.columns.find((column) => column.key === key)?.kind === "date") this.pressed = { note, key };
+    else if (again || target.closest(".nb-db-box")) this.open();
   };
   private onClick = (event: MouseEvent) => {
+    const { pressed } = this;
+    this.pressed = undefined;
+    if (pressed && this.spot?.note === pressed.note && this.spot.key === pressed.key) return this.open();
     const button = event.target instanceof Element ? event.target.closest<HTMLElement>("button") : null;
     if (!button) return;
     if (button.hasAttribute("data-nb-db-new")) void this.create();

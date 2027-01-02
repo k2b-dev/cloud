@@ -27,9 +27,12 @@ export function DatabasePanels(props: { database: NoteDatabase; notebookId: stri
   const [open, setOpen] = createSignal(false);
   /** What a panel still has to save when a press beside it closes it. */
   let closing: (() => void) | undefined;
+  /** What the press that is going on has closed: the same press does not open it again. */
+  let justClosed: HTMLElement | undefined;
   createEffect(
     on(props.database.panel, (panel) => {
       if (!panel) return void setOpen(false);
+      if (panel.element === justClosed) return props.database.close();
       closing = undefined;
       setShown(panel);
       queueMicrotask(() => setOpen(true));
@@ -221,7 +224,15 @@ export function DatabasePanels(props: { database: NoteDatabase; notebookId: stri
           label={label()}
           width={WIDTHS[now().kind]}
           open={open()}
-          onOpenChange={(next) => (next ? setOpen(true) : close())}
+          onOpenChange={(next) => {
+            // It opens only through the table, which knows what was pressed.
+            if (next) return;
+            justClosed = now().element;
+            setTimeout(() => {
+              justClosed = undefined;
+            });
+            close();
+          }}
           content={
             <Canvas label={label()}>
               <Switch>
