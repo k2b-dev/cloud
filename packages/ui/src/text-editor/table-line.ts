@@ -68,21 +68,61 @@ export const attachLine = (view: EditorView, tools: TableTools, wrap: HTMLElemen
 
   /** Ends with the choice. */
   let active: AbortController | undefined;
-  /** The place at the top of the page, below the bars that stay there already. */
-  const keepBelowBars = () => {
-    const tops = view.state.facet(scrollMargins).map((margin) => margin(view)?.top ?? 0);
-    element.style.setProperty("--k2b-ste-line-top", `${Math.max(0, ...tops)}px`);
-  };
+  /** How far the bars reach that stay at the top of the page already. The line stays below them. */
+  let top = 0;
+  const stayBelow = () => element.style.setProperty("--k2b-ste-line-top", `${top}px`);
+  /** A press chose the cell, so the page stays where it is, and a line at the top that would cover the cell waits. */
+  let pressed = false;
+  /** Nobody looked yet whether the line covers the pressed cell. */
+  let asks = false;
+  /** Another cell stands in the line, which shows its beginning. */
+  let another = false;
+  /**
+   * Asks where the line stands together with everything else that the editor measures before the next picture. Asked right
+   * after a press, the browser would lay out the whole text once more for it.
+   */
+  const place = () =>
+    view.requestMeasure({
+      key: element,
+      read: () => {
+        const choice = chosen();
+        if (!choice) return null;
+        const line = element.getBoundingClientRect();
+        const cell = asks && cellAt(wrap, choice.b.r, choice.b.c);
+        return {
+          covers: !!cell && cell.getBoundingClientRect().top < line.bottom,
+          away: line.top - element.parentElement!.getBoundingClientRect().top,
+          behind: another && input.scrollLeft > 0,
+          end: Math.max(0, ...view.state.facet(scrollMargins).map((margin) => margin(view)?.top ?? 0)),
+        };
+      },
+      write: (at) => {
+        if (!at) return;
+        if (at.end !== top) {
+          top = at.end;
+          stayBelow();
+          return place();
+        }
+        asks = another = false;
+        if (at.behind) input.scrollLeft = 0;
+        if (at.covers) element.setAttribute("data-waits", "");
+        // Once the line has left its own place, rows pass above it, and it covers them.
+        const away = at.away > 0.5 && !at.covers;
+        element.toggleAttribute("data-away", away);
+        if (away) element.style.setProperty("--k2b-ste-line-cover", `${Math.min(top, Math.ceil(at.away))}px`);
+      },
+    });
   const begin = () => {
-    element.firstElementChild!.after(bar);
     active = new AbortController();
     const { signal } = active;
+    element.firstElementChild!.after(bar);
+    stayBelow();
     formula.ariaLabel = formula.title = label("writeFormula");
-    keepBelowBars();
     const scrolled = () => {
       if (!wrap.isConnected) return active?.abort();
       element.removeAttribute("data-waits");
-      keepBelowBars();
+      asks = false;
+      place();
     };
     document.addEventListener("scroll", scrolled, { capture: true, passive: true, signal });
     // The keyboard of a phone covers the lower part of the page. Who writes in the line has to see it.
@@ -97,22 +137,16 @@ export const attachLine = (view: EditorView, tools: TableTools, wrap: HTMLElemen
     viewport?.addEventListener("resize", covered, { signal });
   };
 
-  /** A press chose the cell, so the page stays where it is, and a line at the top that would cover the cell waits. */
-  let pressed = false;
   const byKey = () => {
     pressed = false;
-    if (!element.hasAttribute("data-waits")) return;
+    if (!asks && !element.hasAttribute("data-waits")) return;
+    asks = false;
     element.removeAttribute("data-waits");
     const choice = chosen();
     if (choice) bringIntoView(view, wrap, choice.b);
+    place();
   };
   rooms.set(wrap, () => (pressed ? 0 : element.offsetHeight + 6));
-  const mayWait = () => {
-    element.removeAttribute("data-waits");
-    const choice = pressed && chosen();
-    const cell = choice && cellAt(wrap, choice.b.r, choice.b.c);
-    if (cell && cell.getBoundingClientRect().top < element.getBoundingClientRect().bottom) element.setAttribute("data-waits", "");
-  };
 
   let shown = "";
   const draw = () => {
@@ -124,7 +158,7 @@ export const attachLine = (view: EditorView, tools: TableTools, wrap: HTMLElemen
       shown = address.textContent = input.textContent = "";
       // The line is as the server drew it again.
       bar.remove();
-      element.removeAttribute("style");
+      for (const name of ["style", "data-away"]) element.removeAttribute(name);
       return;
     }
     if (!active) begin();
@@ -138,8 +172,10 @@ export const attachLine = (view: EditorView, tools: TableTools, wrap: HTMLElemen
     address.textContent = at;
     formula.disabled = choice.a.r === 0;
     input.setAttribute("aria-label", `${label("cellContent")} ${at}`);
-    input.scrollLeft = 0;
-    mayWait();
+    element.removeAttribute("data-waits");
+    another = true;
+    asks = pressed;
+    place();
   };
   const follow = () => {
     const on = field.contentEditable !== "false";

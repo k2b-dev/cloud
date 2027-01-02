@@ -247,6 +247,8 @@
 .k2b-ui .k2b-ste-line[hidden] { display: none; }
 .k2b-ui .k2b-ste-line[data-active] { position: sticky; top: var(--k2b-ste-line-top, 0px); gap: 8px; background: var(--k2b-surface); }
 .k2b-ui .k2b-ste-line[data-waits] { position: relative; top: auto; }
+/* Away from its own place it also covers what passes above and beside it: rows, grips, and a wide table beside the text. */
+.k2b-ui .k2b-ste-line[data-away]::before { content: ""; position: absolute; z-index: -1; inset: calc(-1 * var(--k2b-ste-line-cover)) calc(-1 * var(--k2b-ste-add)) 0 calc(-1 * var(--k2b-ste-gutter)); background: var(--k2b-surface); }
 .k2b-ui .k2b-ste-line-name { flex: 1; }
 /* Every key writes here as well, and the browser lays out nothing but the bar for it. */
 .k2b-ui .k2b-ste-line-bar { contain: strict; flex: 1; display: flex; align-self: stretch; box-sizing: border-box; min-width: 0; border: var(--k2b-ste-line); color: var(--k2b-text); }
