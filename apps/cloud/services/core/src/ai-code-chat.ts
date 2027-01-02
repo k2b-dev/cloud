@@ -1,4 +1,4 @@
-import { type AiChatOrigin, type AiChatTurnTrigger, aiConversations, storedPersonChatAccessSql } from "@k2b/cloud/ai";
+import { type AiChatAsker, type AiChatOrigin, type AiChatTurnTrigger, aiConversations, chatsOfAskerSql } from "@k2b/cloud/ai";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
 import { err, fail, ok } from "@k2b/stdlib";
@@ -24,10 +24,10 @@ export const personalCodeRun = (context: CapabilityExecutionContext) => {
 /** A chat's own turn never writes into the same chat; it answers there directly. */
 export const sendsToItself = (origin: AiChatOrigin, chatShortId: string) => origin.kind === "chat" && origin.id === chatShortId;
 /** Whoever writes into the chat, or lets Code write there later, needs `use`. */
-export const ownedActiveChat = async (account: string, chatId: string, db: SQL, options: { lock?: boolean } = {}) => {
+export const ownedActiveChat = async (asker: AiChatAsker, chatId: string, db: SQL, options: { lock?: boolean } = {}) => {
   const [chat] = await db<{ id: string; short_id: string; title: string }[]>`
     SELECT chat.id,chat.short_id,chat.title FROM ai.conversations chat
-    WHERE chat.short_id=${chatId} AND ${storedPersonChatAccessSql(account, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL
+    WHERE chat.short_id=${chatId} AND ${chatsOfAskerSql(asker, { atLeast: "use", alias: "chat" })} AND chat.archived_at IS NULL
     ${options.lock ? db`FOR UPDATE` : db``}`;
   return chat ?? null;
 };
@@ -116,7 +116,7 @@ export const chatWriteAuthority = async (context: CapabilityExecutionContext, db
       : restricted();
   const source = lease.assistantTurn;
   const [chat, config, turn] = await Promise.all([
-    aiConversations.getConversation({ conversationId: source.conversationId, ownerUserId: actor.user.id }),
+    aiConversations.getConversation({ conversationId: source.conversationId, asker: authority }),
     aiConversations.getTurnRunConfig(source),
     aiConversations.getTurn(source),
   ]);

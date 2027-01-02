@@ -1,14 +1,19 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { createAiShortId } from "@k2b/cloud/ai";
+import { aiConversations, createAiShortId } from "@k2b/cloud/ai";
 import * as runtime from "@k2b/cloud/ai/runtime";
+import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import { type RequestAuthority, userFromActor } from "@k2b/cloud/server";
+import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
 import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
 import { prepareAgents } from "../../../../../scripts/fixtures/agents";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
+import { asAccount, inBrowser, inEveryWay, passedOn, WAYS, type Way } from "../../../../../scripts/fixtures/chat-askers";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { openOwnerCodeChatWork } from "./ai-chat-send";
-import { ownedActiveChat } from "./ai-code-chat";
+import { chatWriteAuthority, ownedActiveChat } from "./ai-code-chat";
 import { createAiNotificationService } from "./ai-notifications";
+import { aiCapabilities } from "./capabilities";
 import { codeChatMissing, readCodeChatBinding } from "./code/chat-binding";
 import { loadCodeChatPages } from "./code/chat-pages";
 import { chatPageManifest } from "./code/chat-pages.test-fixture";
@@ -35,6 +40,8 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
   const agents = prepareAgents();
   let anna: string;
   let ben: string;
+  let annasAgent: string;
+  let teamAccount: string;
   /**
    * By the kind of the chat: without an agent, of Anna's agent, of a team in which she has "Use", her private chat,
    * started by an account, and the chat of Ben.
@@ -59,7 +66,9 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     const use = { principal: { type: "user" as const, userId: anna }, level: "read" as const };
     const team = await agents.addTeam({ grants: [use] });
     chats.own = await addChat({ userId: anna });
-    chats.personal = await addChat({ agentId: (await agents.addPersonal(anna)).id, userId: anna });
+    const personal = await agents.addPersonal(anna);
+    [annasAgent, teamAccount] = [personal.accountId, team.accountId];
+    chats.personal = await addChat({ agentId: personal.id, userId: anna });
     chats.team = await addChat({ agentId: team.id, userId: ben });
     chats.private = await addChat({ agentId: (await agents.addPrivateChats({ grants: [use] })).id, privateTo: anna });
     chats.account = await addChat({ accountId: team.accountId });
@@ -125,12 +134,114 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
   };
 
   test("Code writes into the chats that its person uses, and never into an archived one", async () => {
-    const finds = (person: string) => async (chat: { shortId: string }) => (await ownedActiveChat(person, chat.shortId, sql)) !== null;
+    const finds = (person: string) => async (chat: { shortId: string }) =>
+      (await ownedActiveChat({ storedPersonId: person }, chat.shortId, sql)) !== null;
     await expectOnly(USES, finds(anna));
     expect(await chatsWhere(finds(ben))).toEqual(["foreign"]);
     await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${chats.own.id}::uuid`;
     expect(await chatsWhere(finds(anna))).toEqual(["personal", "team"]);
     await sql`UPDATE ai.conversations SET archived_at = NULL WHERE id = ${chats.own.id}::uuid`;
+  });
+
+  /** A call of a capability of Core for this request. */
+  const callFor = (authority: RequestAuthority): CapabilityExecutionContext => ({
+    authority,
+    actor: authority.actor,
+    accessSubject: authority.accessSubject,
+    user: userFromActor(authority.actor),
+    locale: "en",
+    requestId: "chat-owner-answers",
+    origin: "http",
+    signal: signal(),
+  });
+  const waysOf = async (personId: string, agentAccountId: string) =>
+    Object.entries(await inEveryWay(personId, agentAccountId)) as [Way, RequestAuthority][];
+
+  test("a message goes into every chat that the request may use, and into a private chat only from the person", async () => {
+    const finds = (authority: RequestAuthority) => async (chat: { shortId: string }) =>
+      (await ownedActiveChat(authority, chat.shortId, sql)) !== null;
+    for (const [way, authority] of await waysOf(anna, annasAgent)) {
+      expect([way, await chatsWhere(finds(authority))]).toEqual([way, WAYS[way].inPerson ? READS : USES]);
+      for (const state of ["locked", "expired"] as const)
+        expect([way, state, await whileAnnaIs(state, () => chatsWhere(finds(authority)))]).toEqual([way, state, []]);
+    }
+    expect(await chatsWhere(finds(await inBrowser(ben)))).toEqual(["foreign"]);
+  });
+
+  type Found = (context: CapabilityExecutionContext, chat: { id: string; shortId: string }) => Promise<boolean>;
+  const page = { limit: 20 };
+  const QUERIES: Record<string, Found> = {
+    "ai.chats.search": async (context, chat) => {
+      const found = await aiCapabilities.queries["ai.chats.search"].run({ ...page, query: "", archived: false }, context);
+      return found.ok && found.data.data.some(({ ref }) => ref.id === chat.shortId);
+    },
+    "ai.chat.read": async (context, chat) => {
+      const found = await aiCapabilities.queries["ai.chat.read"].run({ ...page, id: chat.shortId }, context);
+      return found.ok && found.data.data.chat.id === chat.shortId;
+    },
+    "ai.chat.search": async (context, chat) =>
+      (await aiCapabilities.queries["ai.chat.search"].run({ ...page, chatId: chat.shortId, query: "Example" }, context)).ok,
+    "ai.chat.resources": async (context, chat) => {
+      const found = await aiCapabilities.queries["ai.chat.resources"].run({ ...page, chatId: chat.shortId }, context);
+      return found.ok && found.data.data.resources.some(({ ref }) => ref.id === chat.shortId);
+    },
+    "ai.chats.resources": async (context, chat) => {
+      const found = await aiCapabilities.queries["ai.chats.resources"].run(page, context);
+      return found.ok && found.data.data.resources.some(({ ref }) => ref.id === chat.shortId);
+    },
+    "ai.open_questions": async (context, chat) => {
+      const found = await aiCapabilities.queries["ai.open_questions"].run({ timeZone: "UTC", kind: "secret" }, context);
+      return found.ok && found.data.data.items.some(({ conversationId }) => conversationId === chat.shortId);
+    },
+  };
+
+  test("each query about chats answers for the person in every way, and for nobody else", async () => {
+    for (const { id, shortId } of Object.values(chats)) {
+      await aiConversations.indexConversationResources({
+        conversationId: id,
+        resources: [{ ref: { type: "example.item", id: shortId }, title: "Example" }],
+      });
+      const turnId = await addTurn(id, "waiting_for_action", {});
+      const block = { kind: "tool", name: "code_secret", callId: "secret", status: "awaiting_client" };
+      await sql`UPDATE ai.turns SET live_blocks = ${JSON.stringify([block])}::text::jsonb WHERE id = ${turnId}::uuid`;
+      await sql`INSERT INTO ai.pending_actions (conversation_id, turn_id, call_id, kind, status, tool_name, args)
+        VALUES (${id}::uuid, ${turnId}::uuid, 'secret', 'client_tool', 'pending', 'code_secret', '{"name":"EXAMPLE"}'::jsonb)`;
+    }
+    const ways = await waysOf(anna, annasAgent);
+    const others = { ben: await inBrowser(ben), account: await asAccount(teamAccount) };
+    for (const [name, finds] of Object.entries(QUERIES)) {
+      const ask = (authority: RequestAuthority) => chatsWhere((chat) => finds(callFor(authority), chat));
+      for (const [way, authority] of ways) expect([name, way, await ask(authority)]).toEqual([name, way, READS]);
+      for (const state of ["locked", "expired"] as const)
+        for (const [way, authority] of ways.slice(0, 1))
+          expect([name, way, state, await whileAnnaIs(state, () => ask(authority))]).toEqual([name, way, state, []]);
+      expect([name, await ask(others.ben)]).toEqual([name, ["foreign"]]);
+      expect([name, await ask(others.account)]).toEqual([name, []]);
+      expect([name, await finds({ ...callFor(others.ben), authority: undefined }, chats.foreign)]).toEqual([name, false]);
+    }
+    await sql`DELETE FROM ai.turns WHERE status = 'waiting_for_action'`;
+  });
+
+  test("a turn writes into another chat only for somebody who reads the chat of the turn", async () => {
+    const lease = spyOn(nestedInvocationLeases, "read");
+    try {
+      const writes = (authority: RequestAuthority, personId: string) => async (chat: { id: string }) => {
+        const turnId = await addTurn(chat.id, "running", { input: "Example", turnTrigger: { kind: "person", id: personId } });
+        lease.mockResolvedValue({
+          appId: "mail",
+          origin: "assistant",
+          deadline: 9_999_999_999_999,
+          assistantTurn: { conversationId: chat.id, turnId },
+        });
+        const allowed = await chatWriteAuthority({ ...callFor(authority), origin: "assistant" }, sql);
+        await sql`DELETE FROM ai.turns WHERE id = ${turnId}::uuid`;
+        return allowed.ok;
+      };
+      await expectOnly(READS, writes(await passedOn(await inBrowser(anna)), anna));
+      expect(await chatsWhere(writes(await passedOn(await inBrowser(ben)), ben))).toEqual(["foreign"]);
+    } finally {
+      lease.mockRestore();
+    }
   });
 
   test("a binding holds as long as the owner of the Code uses the chat", async () => {
@@ -241,7 +352,7 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     const enqueue = spyOn(runtime, "enqueueExistingAiTurn").mockResolvedValue(undefined);
     try {
       const outcomes: Partial<Record<Chat, unknown>> = {};
-      for (const kind of ["own", "private", "foreign"] as const) {
+      for (const kind of ["own", "personal", "team", "private", "foreign"] as const) {
         const { versionId } = await addCode(chats[kind], "changes_requested");
         await deliverCodeReviewChatFacts(
           await sql<ReviewChatEffect[]>`SELECT * FROM code.review_chat_outbox WHERE version_id = ${versionId}::uuid AND kind = 'decision'`,
@@ -253,13 +364,15 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
       }
       expect(outcomes).toEqual({
         own: { state: "running", delivered: true },
+        personal: { state: "running", delivered: true },
+        team: { state: "running", delivered: true },
         private: { state: "skipped", delivered: true },
         foreign: { state: "skipped", delivered: false },
       });
     } finally {
       prepare.mockRestore();
       enqueue.mockRestore();
-      await sql`UPDATE ai.turns SET status = 'completed', completed_at = now() WHERE conversation_id = ${chats.own.id}::uuid`;
+      await sql`UPDATE ai.turns SET status = 'completed', completed_at = now() WHERE completed_at IS NULL`;
     }
   });
 });

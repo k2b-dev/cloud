@@ -203,7 +203,8 @@ export async function reviewCodeChatBinding(input: z.infer<typeof codeChatBindin
     const user = requireCodeChatOwner(row, context);
     if (row.chat_binding_revision !== input.revision) throw new CodeDataError("CONFLICT", "Chat binding changed. Read it again.");
     if (!(await codeChatSchemaAvailable(db))) throw new CodeDataError("NOT_FOUND", "Chat not found.");
-    const chat = await ownedActiveChat(user.id, input.chatId, db, { lock: true });
+    // Code writes there later, when nobody sits there, so the stored person must be enough.
+    const chat = await ownedActiveChat({ storedPersonId: user.id }, input.chatId, db, { lock: true });
     if (!chat) throw new CodeDataError("NOT_FOUND", "Chat not found.");
     return { row, chat, user };
   });
@@ -215,7 +216,8 @@ export async function setCodeChatBinding(input: z.infer<typeof codeChatBindingCo
     const user = requireCodeChatOwner(row, context);
     if (row.chat_binding_revision !== input.revision) throw new CodeDataError("CONFLICT", "Chat binding changed. Read it again.");
     if (!(await codeChatSchemaAvailable(db))) throw new CodeDataError("NOT_FOUND", "Chat not found.");
-    const chat = await ownedActiveChat(user.id, input.chatId, db, { lock: true });
+    // Code writes there later, when nobody sits there, so the stored person must be enough.
+    const chat = await ownedActiveChat({ storedPersonId: user.id }, input.chatId, db, { lock: true });
     if (!chat) throw new CodeDataError("NOT_FOUND", "Chat not found.");
     const [updated] = await db<BindingRow[]>`UPDATE code.codes SET chat_conversation_id=${chat.id}::uuid,
       chat_binding_revision=chat_binding_revision+1 WHERE id=${input.codeId} RETURNING *`;
