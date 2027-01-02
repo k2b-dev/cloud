@@ -9,4 +9,4 @@ An agent can belong to a team instead of a person. No page creates one yet, so p
 
 `serviceAccounts.delete()` answers `SERVICE_ACCOUNT_OF_AGENT` (409) for the account of an agent, because this account ends with its agent. Before, it threw an error of the database.
 
-`lockAccessMutationAuthority()` has two new options. `holdsRows` is for a transaction that must lock its target first, and `endsServiceAccount` for one that deletes a service account.
+`lockAccessMutationAuthority()` has two new options. `holdsRows` is for a transaction that must lock its target first, and `deletesAccount` for one that deletes a service account.

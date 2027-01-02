@@ -124,9 +124,9 @@ up to 250 MiB of queued attachments in total.
   could not use Cloud at that moment, the pencil puts it into the message field.
   Send it yourself from there. Later messages go on as soon as this one has
   left the queue, also when you remove it.
-- If a file of the message has changed since, the pencil leaves the message in
-  the queue and says which file it is. The same happens if you changed the draft
-  in another window.
+- If a file of the message was changed or deleted since, the pencil puts the message
+  into the field without this file and says which one it is. What you have written in
+  the field meanwhile stays, also in another window. The message goes behind it.
 
 If Cloud cannot finish an answer, for example because of an update, the answer
 says that it was interrupted and keeps what is there so far. Look at the last

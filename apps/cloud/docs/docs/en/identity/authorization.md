@@ -1096,7 +1096,7 @@ waiting.
 Lock the target first only if a writer of the directory can need the target too.
 Pass `holdsRows: true` then. The helper asks for the directory again and again
 instead of waiting in the queue, so that writer never waits for your transaction
-in a circle. Pass `endsServiceAccount: true` if the transaction deletes a service
+in a circle. Pass `deletesAccount: true` if the transaction deletes a service
 account, because that also changes the groups of the account.
 
 An exhausted directory wait or a conflicting identity row lock throws
