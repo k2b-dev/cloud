@@ -1476,6 +1476,8 @@ export const accountsAppService = {
       codeAccountHandle?: string;
       /** Only for a list in which people choose who gets access: it then offers them the agents that they manage. */
       agentsManagedBy?: RequestAuthority;
+      /** Only for the audit log, where an administrator finds every shared agent. For anybody else it finds none. */
+      everySharedAgent?: boolean;
       locale?: string;
       kinds?: EntityKind[];
       provider?: UserProvider;
@@ -1520,6 +1522,7 @@ export const accountsAppService = {
         search: config.search,
         codeAccountHandle: config.codeAccountHandle,
         agentsManagedBy: config.agentsManagedBy,
+        everySharedAgent: config.everySharedAgent === true && isAdminActor(config.actor),
         locale: config.locale,
         kinds: config.kinds,
         provider: config.provider,

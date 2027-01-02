@@ -39,10 +39,12 @@ export type EntityListParams = {
   /** The person who asks. Only they find their own accounts with rights of their own; nobody finds those of others. */
   ownAccountsOf: string | null;
   /**
-   * The request that asks, so the accounts of the shared agents that its person manages are found too. Without it nobody
-   * finds the account of an agent, also not by its exact ID.
+   * The request that asks, so the accounts of the shared agents that its person manages are found too. Without it, and
+   * without `everySharedAgent`, nobody finds the account of an agent, also not by its exact ID.
    */
   agentsManagedBy?: RequestAuthority;
+  /** Every shared agent is found, whoever manages it. Only for the audit log, which shows their names to administrators. */
+  everySharedAgent?: boolean;
   search?: string;
   /** Internal only. Route verified Manage at a target and consumed the Valkey lookup budget. */
   codeAccountHandle?: string;
@@ -603,10 +605,12 @@ export const list = async (
   const ofAgent = sql`(sa.managed_for_type IS NOT DISTINCT FROM ${AGENT_RESOURCE_TYPE})`;
   // The agents are looked up once for the whole search. The account of a personal agent acts with all rights of its person,
   // so nobody finds it.
-  const ofManagedAgent = params.agentsManagedBy
-    ? sql`(sa.account_access = 'own' AND sa.id = ANY(ARRAY(
+  const ofFoundAgent = params.everySharedAgent
+    ? sql`sa.account_access = 'own'`
+    : params.agentsManagedBy
+      ? sql`(sa.account_access = 'own' AND sa.id = ANY(ARRAY(
         SELECT agent.account_id FROM ai.agents agent WHERE ${managesAgentSql(params.agentsManagedBy)})))`
-    : sql`FALSE`;
+      : sql`FALSE`;
 
   const rows = await sql<DbRow[]>`
     WITH ${spec.recursive ? sql`RECURSIVE` : sql``}
@@ -723,7 +727,7 @@ export const list = async (
           LOWER(sa.name) AS sort_label
         FROM auth.service_accounts sa
         WHERE CASE
-            WHEN ${ofAgent} THEN ${ofManagedAgent}
+            WHEN ${ofAgent} THEN ${ofFoundAgent}
             WHEN ${ownAccountOfPersonSql()} THEN sa.owned_by_user_id = ${params.ownAccountsOf}::uuid
             WHEN sa.kind = 'code' THEN ${codeHandle}::text IS NOT NULL AND sa.handle = ${codeHandle}
             ELSE TRUE

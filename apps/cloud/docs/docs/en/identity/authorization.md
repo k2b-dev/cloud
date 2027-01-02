@@ -141,6 +141,7 @@ queries retain disabled members so a group manager can remove them.
 | `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds except `user_delegated`; an empty list means the same. Only administrators get `user_delegated` |
 | `service_account_owner` | `organization` | Every owner |
 | `service_account_status` | `active` or `disabled` | Both statuses |
+| `shared_agents` | `false` | The caller also finds the accounts of the [shared agents](/en/docs/identity/service-accounts#the-account-of-a-shared-agent) that they manage |
 
 These filters apply only to service-account rows, before totals and pagination;
 users and groups remain eligible. Unknown kinds or statuses return `400`.
@@ -703,14 +704,15 @@ kinds and status unrestricted unless `serviceAccountKinds` or
 `serviceAccountStatus` is supplied. `PermissionEditor` forwards both options
 and defaults grant selection to active accounts; existing grant rows remain
 visible. Use the filters to match the resource's accepted recipients. `serviceAccountFilter` narrows the offered service accounts further on the
-client, for example to accounts bound to this resource. They never widen
+client, for example to accounts bound to this resource. `allowSharedAgents={false}` leaves out the
+shared agents that the person manages, for a resource that refuses them. These options never widen
 directory visibility; the service still checks every assignment. This picker grants no access itself.
 
 On a page built with `@k2b/ui/v2`, use `PrincipalPicker` from `@k2b/cloud/access/v2`, such as for the people of a new
 chat. It holds the chosen principals as chips, each removable by its name, with `value` and `onChange`
 (`PickedPrincipal[]`). "Add" opens the search beside the field; on the phone it is a sheet. The search is the same
 directory search with the same options (`existing`, `target`, `allowAuthenticated`, `allowPublic`,
-`allowServiceAccounts`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
+`allowServiceAccounts`, `allowSharedAgents`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
 `takenReason`, `findServiceAccount`): it waits 200 ms after typing and aborts an older search. Each match shows its
 face (a person's avatar, a group's or a Code account's mark) and its kind. A principal already on the list stays
 dimmed with `takenReason`, or is left out without one. The keyboard moves from the search into the list, and Space

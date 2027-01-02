@@ -124,6 +124,8 @@ export default function DirectoryAccessSection(props: DirectoryAccessSectionProp
           allowPublic={false}
           // every kind but Code accounts, which are found by their handle with a resource target only, never by name
           serviceAccountKinds={["user_delegated", "resource_bound", "standalone", "agent"]}
+          // the directory names no agent, so the server refuses one
+          allowSharedAgents={false}
           disabled={blocked()}
           onChange={([picked]) => {
             const principal = picked?.principal;

@@ -9,7 +9,7 @@ import { usePageSwap } from "../lib/page-swap";
 import { useListMessages } from "../list-messages";
 import { useAccountsMessages } from "../messages";
 import AuditHistory from "./AuditHistory";
-import { entityLookup } from "./entities";
+import { entityLookup, serviceAccountLookup } from "./entities";
 import { useAuditMessages } from "./messages";
 import { AUDIT_PAGE_PATH, type AuditPlace, type AuditState, auditHref, auditQuery } from "./query";
 import type { AuditRow } from "./rows";
@@ -50,7 +50,7 @@ export default function AuditScreen(props: AuditScreenProps) {
     auditQuery(locale(), {
       actor: entityLookup(["user"]),
       target: entityLookup(["user", "group"]),
-      serviceAccount: entityLookup(["service_account"]),
+      serviceAccount: serviceAccountLookup(),
     }),
   );
   const [state, setState] = createSignal<AuditState>(props.state);

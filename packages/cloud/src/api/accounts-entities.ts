@@ -52,6 +52,7 @@ const QuerySchema = z
       .optional()
       .describe("Only service accounts that the organization owns; only these can be in groups."),
     service_account_status: ServiceAccountStatusSchema.optional(),
+    shared_agents: z.literal("false").optional().describe("Leaves out the accounts of the shared agents that the caller manages."),
     exclude_user_ids: z.string().optional(),
     exclude_group_ids: z.string().optional(),
     exclude_service_account_ids: z.string().optional(),
@@ -227,7 +228,7 @@ export const createAccountsEntitiesRoutes = (dependencies: AccountsEntitiesRoute
         pagination: { page: params.page, perPage: params.perPage },
         ...filters,
         codeAccountHandle,
-        agentsManagedBy: auth.getAuthority(c),
+        agentsManagedBy: query.shared_agents === "false" ? undefined : auth.getAuthority(c),
         locale: getLocale(c),
       });
 

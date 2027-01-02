@@ -473,6 +473,9 @@ hits does not tell either. A search with `service_account_owner=organization` an
 of accounts leave it out, such as the one for the members of a group. The administration of service
 accounts shows it, as it shows the account of any object.
 
+The audit log has a search of its own. There, administrators find every shared agent by its name,
+without managing it, and the entries keep this name after the agent is deleted.
+
 **How it is shown.** A search result and an access entry say `agent` as the kind of the account,
 and `Agent` in the field `description` or `serviceAccountDescription`. Every access dialog already
 asks for the kind `agent`, so an application needs no change to share with agents. The shown kind is
@@ -482,15 +485,23 @@ only for people. To ask on the server whose account it is, use `isSharedAgentAcc
 **What it can have.** Every level that the application offers, except "Manage". A search result has
 `managedByApp: true`, and an entry has `serviceAccountManagedByApp: true`. Then the dialogs of
 `@k2b/cloud/access` leave "Manage" out. This also holds for every other account that an application
-manages. If somebody asks for it anyway, `createAccess()` and `updateAccess()` answer `403` with
-`ACCOUNT_MANAGES_ONLY_ITS_OBJECT`.
+manages. If somebody asks for it anyway, `createAccess()` and `updateAccess()` answer `400` with
+`BAD_INPUT`. Pass `serviceAccountManagedByApp` on to `isManagerEntry()` with the entry, so that such
+an account never counts as the last manager.
 
 An application that reads its entries with SQL of its own instead of `resolveDisplayNames()` gets
 these fields from `managedAccountDisplay(row, locale)` in `@k2b/cloud/server`. Select the columns
 `managed_by_app` and `managed_for_type` of `auth.service_accounts` for it. If your service refuses a
 service account because of its `kind`, ask who owns the account instead.
 
-Code is shared only with people and groups, so an agent gets no access there.
+Code is shared only with people and groups, so an agent gets no access there. An agent cannot be
+in a [directory share](/en/docs/identity/directory-shares) either. A picker for something that an
+agent can never have asks with `shared_agents=false`, or `allowSharedAgents={false}` in
+`PrincipalPicker`.
+
+**Access by the exact ID.** Somebody who manages an object and knows the ID of the account can share
+the object with it, also without managing the agent. This gives them nothing at the agent, and the
+people who manage the agent get nothing at the object.
 
 ## Keys have no scopes of their own
 
