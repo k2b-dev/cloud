@@ -74,3 +74,21 @@ test.each(["<p>a</p><hr><p>b</p>", "a<hr>b"])("HTML-only mail keeps dividers and
   expect(html).toContain("<hr");
   expect(text).toBe("a b");
 });
+
+test("the links and the sentence at the end are in the language of the mail, or in the default language of Cloud", async () => {
+  const german = ["Impressum", "Nutzungsbedingungen", "Datenschutz", "Diese Nachricht wurde automatisch verschickt."];
+  const english = ["Imprint", "Terms", "Privacy", "This message was sent automatically."];
+  const shown = async (locale: string | undefined, defaultLocale: string) => {
+    read.mockImplementation(
+      (async (key: string) =>
+        ({ "app.url": "example.test", "app.name": "Test Cloud", "app.locale": defaultLocale })[key]) as typeof settings.get,
+    );
+    read.mockResolvedValueOnce("example.test");
+    const { html } = await prepareNotificationEmail({ content: "Hello", locale });
+    return [...german, ...english].filter((words) => html.includes(`>${words}<`) || html.includes(`${words} `));
+  };
+  expect(await shown("de", "en")).toEqual(german);
+  expect(await shown("de-CH", "en")).toEqual(german);
+  expect(await shown("en", "de")).toEqual(english);
+  expect(await shown(undefined, "de")).toEqual(german);
+});

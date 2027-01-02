@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { type BoundNotificationMap, type NotificationDeliveryPolicy, notification } from "@k2b/cloud";
-import { notifications, renderTemplate } from "@k2b/cloud/services";
+import { notifications, renderTemplateSetting } from "@k2b/cloud/services";
 import type { AccountNotificationDeliveryResult, AccountsNotificationSender } from "@k2b/cloud/services/accounts/notification-sender";
 import * as settings from "@k2b/cloud/services/settings";
 import { dates, i18n } from "@k2b/stdlib";
@@ -67,10 +67,10 @@ export const NOTIFICATIONS = {
     data: z.object({ token: z.string(), magicLink: z.string().url() }),
     render: (_, { locale }) => ({ title: text(locale).loginTitle, body: text(locale).loginBody }),
     email: async ({ token, magicLink }, { locale }) => {
-      const [appName, template] = await Promise.all([settings.get<string>("app.name"), settings.get<string>("mail.magic_link_login")]);
+      const appName = await settings.get<string>("app.name");
       return {
         subject: text(locale).loginSubject({ appName }),
-        rawHtml: renderTemplate(template, { TOKEN: token, MAGIC_LINK: magicLink, APP_NAME: appName }),
+        rawHtml: await renderTemplateSetting("mail.magic_link_login", { TOKEN: token, MAGIC_LINK: magicLink, APP_NAME: appName }),
       };
     },
   }),
@@ -86,15 +86,14 @@ export const NOTIFICATIONS = {
     data: z.object({ uid: z.string(), temporaryPassword: z.string(), accountExpires: z.string().nullable() }),
     render: (_, { locale }) => ({ title: text(locale).accountReady, body: text(locale).freeIpaReady }),
     email: async ({ uid, temporaryPassword, accountExpires }, { locale }) => {
-      const [template, contactEmail, appName, baseUrl] = await Promise.all([
-        settings.get<string>("mail.user_welcome_freeipa"),
+      const [contactEmail, appName, baseUrl] = await Promise.all([
         settings.get<string>("app.contact_email"),
         settings.get<string>("app.name"),
         applicationUrl(),
       ]);
       return {
         subject: text(locale).welcomeSubject({ appName }),
-        rawHtml: renderTemplate(template, {
+        rawHtml: await renderTemplateSetting("mail.user_welcome_freeipa", {
           USERNAME: uid,
           PASSWORD: temporaryPassword,
           EXPIRY: accountExpires ? dates.formatDate(accountExpires, { locale }) : "",
@@ -114,15 +113,14 @@ export const NOTIFICATIONS = {
     data: z.object({ email: z.string().email(), accountExpires: z.string().nullable() }),
     render: (_, { locale }) => ({ title: text(locale).accountReady, body: text(locale).localReady }),
     email: async ({ email, accountExpires }, { locale }) => {
-      const [template, contactEmail, appName, baseUrl] = await Promise.all([
-        settings.get<string>("mail.user_welcome_local"),
+      const [contactEmail, appName, baseUrl] = await Promise.all([
         settings.get<string>("app.contact_email"),
         settings.get<string>("app.name"),
         applicationUrl(),
       ]);
       return {
         subject: text(locale).welcomeSubject({ appName }),
-        rawHtml: renderTemplate(template, {
+        rawHtml: await renderTemplateSetting("mail.user_welcome_local", {
           EMAIL: email,
           EXPIRY: accountExpires ? dates.formatDate(accountExpires, { locale }) : "",
           LOGIN_URL: `${baseUrl}/auth/login`,
@@ -141,14 +139,15 @@ export const NOTIFICATIONS = {
     data: z.object({ firstName: z.string(), reason: z.string() }),
     render: (_, { locale }) => ({ title: text(locale).requestUpdate, body: text(locale).requestReviewed }),
     email: async ({ firstName, reason }, { locale }) => {
-      const [template, contactEmail, appName] = await Promise.all([
-        settings.get<string>("mail.account_request_denial"),
-        settings.get<string>("app.contact_email"),
-        settings.get<string>("app.name"),
-      ]);
+      const [contactEmail, appName] = await Promise.all([settings.get<string>("app.contact_email"), settings.get<string>("app.name")]);
       return {
         subject: text(locale).requestUpdate,
-        rawHtml: renderTemplate(template, { FIRST_NAME: firstName, REASON: reason, CONTACT_EMAIL: contactEmail, APP_NAME: appName }),
+        rawHtml: await renderTemplateSetting("mail.account_request_denial", {
+          FIRST_NAME: firstName,
+          REASON: reason,
+          CONTACT_EMAIL: contactEmail,
+          APP_NAME: appName,
+        }),
       };
     },
   }),
