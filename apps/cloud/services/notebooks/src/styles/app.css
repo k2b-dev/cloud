@@ -1493,6 +1493,10 @@
   background-color: var(--annotation-color);
   cursor: pointer;
 }
+:is(.cm-annotation, .cm-annotation-orphan):focus-visible {
+  outline: var(--k2b-focus-width, 2px) solid var(--k2b-focus-ring);
+  outline-offset: 1px;
+}
 .cm-annotation-orphan[data-strong] {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--annotation-color) 30%, transparent);
 }

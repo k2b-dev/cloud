@@ -52,7 +52,7 @@ export const createCommentsUi = (options: {
   const [answering, setAnswering] = createSignal<string | null>(null);
   /** The mouse is held down on a comment. Until its release nothing opens, closes, moves or goes, so it hits what it pressed. */
   const [pressed, setPressed] = createSignal(false);
-  /** The open comment. The cursor in a comment's field keeps that one open, whatever else happens. */
+  /** The open comment. The cursor in a comment's field keeps that one open until the person closes it (`close`). */
   const active = createMemo<string | null>((before) => (pressed() ? before : (answering() ?? chosen())), null);
   const answer = (id: string) =>
     batch(() => {
@@ -65,6 +65,12 @@ export const createCommentsUi = (options: {
     batch(() => {
       if (!id) setPinned(null);
       activate(id);
+    });
+  /** A person's own wish to close wins over the cursor, so whoever calls this takes the cursor out of the field, too. */
+  const close = () =>
+    batch(() => {
+      setAnswering(null);
+      setActive(null);
     });
   const open = (id: string) =>
     batch(() => {
@@ -410,6 +416,7 @@ export const createCommentsUi = (options: {
     t: options.t,
     active,
     setActive,
+    close,
     pinned,
     open,
     answered,

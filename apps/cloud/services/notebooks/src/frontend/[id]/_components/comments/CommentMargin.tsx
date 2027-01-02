@@ -38,7 +38,7 @@ type Props = {
   tick: Accessor<number>;
   /** Asks for the host to grow so the last card stays reachable. */
   onExtent: (bottom: number) => void;
-  /** Puts the caret back on a comment's passage. */
+  /** Closes the open comment and goes back to this one's passage. */
   onReturn: (id: string) => void;
   /** Brings a comment's passage into view. */
   onShow: (id: string) => void;
@@ -341,8 +341,7 @@ export function CommentMargin(props: Props) {
   const showList = () =>
     batch(() => {
       // the list takes the cursor, also out of a comment's field
-      ui.leaveField(ui.active() ?? "");
-      ui.setActive(null);
+      ui.close();
       setList(true);
     });
   createEffect(on(ui.listRequest, showList, { defer: true }));
@@ -382,7 +381,6 @@ export function CommentMargin(props: Props) {
       const id = ui.active() ?? whereFocused()?.id;
       if (!id) return;
       event.preventDefault();
-      ui.setActive(null);
       props.onReturn(id);
     }
   };
@@ -414,7 +412,7 @@ export function CommentMargin(props: Props) {
         onFocus={(event) => ui.reach(id, event.currentTarget)}
         onBlur={() => ui.leave(id)}
         // Each press opens the next comment of the line; after the last one the card closes.
-        onClick={() => (ui.active() === found().ids.at(-1) && !ui.draft() ? ui.setActive(null) : ui.activateFrom(found().ids))}
+        onClick={() => (ui.active() === found().ids.at(-1) && !ui.draft() ? ui.close() : ui.activateFrom(found().ids))}
       >
         <CloudAvatar
           username={first().author.name}

@@ -764,6 +764,86 @@ describe("inline comments", () => {
     }
   }, 60_000);
 
+  for (const [view, query] of [
+    ["Read", "s=base&readonly"],
+    ["the writing view", "s=base"],
+  ] as const)
+    for (const [width, form] of [
+      [1700, "beside"],
+      [1000, "open"],
+      [390, "open"],
+    ] as const)
+      test(`Escape in a reply field closes the card and goes back to its passage, in ${view} at ${width} px`, async () => {
+        const page = await open(query, width);
+        try {
+          const passage = page.locator(".cm-content .cm-annotation", { hasText: "vier Wochen" });
+          const id = (await passage.getAttribute("data-annotation"))!;
+          const card = page.locator(`.notebook-comments > [data-annotation-card="${id}"]`);
+          const reply = card.getByRole("textbox", { name: "Antworten" });
+          /** What has the focus: a comment's passage, the text, or something else. */
+          const focused = () =>
+            page.evaluate(() => {
+              const element = document.activeElement as HTMLElement;
+              return element.dataset.annotation ?? (element.matches(".cm-content") ? "text" : element.outerHTML.slice(0, 120));
+            });
+          const back = view === "Read" ? id : "text";
+          for (const [before, words] of [
+            ["", ""],
+            ["", "Nur wenn"],
+            ["Nur wenn", " es passt"],
+          ] as const) {
+            await passage.click();
+            await settle(page);
+            expect(await card.getAttribute("data-place")).toBe(form);
+            await reply.click();
+            expect(await reply.inputValue()).toBe(before);
+            await page.keyboard.press("End");
+            await page.keyboard.type(words);
+            await page.keyboard.press("Escape");
+            await settle(page);
+            expect(await page.locator("[data-annotation-card][data-active]").count(), `after "${words}"`).toBe(0);
+            expect(await page.locator('.notebook-comments > [data-place="open"]').count(), `after "${words}"`).toBe(0);
+            expect(await focused(), `after "${words}"`).toBe(back);
+          }
+          // the mouse on the passage draws it anew, and the focus stays there
+          await page.mouse.move(5, 5);
+          await passage.hover();
+          await settle(page);
+          expect(await focused()).toBe(back);
+          // ⌥⏎ goes to the comment again, where the words still are
+          await page.keyboard.press("Alt+Enter");
+          await settle(page);
+          expect(await card.getAttribute("data-active")).toBe("");
+          expect(await reply.inputValue()).toBe("Nur wenn es passt");
+          await reply.click();
+          await page.keyboard.press("Escape");
+          await settle(page);
+          expect(await focused()).toBe(back);
+          if (view !== "Read") return;
+          // Tab goes on behind the passage instead of at the top of the page
+          await page.keyboard.press("Tab");
+          expect(
+            await passage.evaluate((element) => {
+              const next = document.activeElement!;
+              return next !== document.body && !!(element.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING);
+            }),
+          ).toBe(true);
+          // Somebody else resolves the comment being answered: it stays until it is closed, and its passage goes with it.
+          await passage.click();
+          await settle(page);
+          await reply.fill("");
+          server.others.resolve("jb", "innerhalb von vier Wochen");
+          await toldByOthers(page);
+          expect(await reply.evaluate((element) => element === document.activeElement)).toBe(true);
+          await page.keyboard.press("Escape");
+          await settle(page);
+          expect(await card.count()).toBe(0);
+          expect(await page.evaluate(() => document.activeElement!.matches("[role=textbox]:has(.cm-content)"))).toBe(true);
+        } finally {
+          await close(page);
+        }
+      }, 60_000);
+
   test("after a reply is sent the cursor stays in the field, and words typed meanwhile are the next reply", async () => {
     const page = await open("s=base");
     try {
