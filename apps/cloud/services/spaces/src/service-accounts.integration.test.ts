@@ -675,6 +675,31 @@ describe("Service accounts in Spaces", () => {
     expect(await seen(own)).toEqual([{ emoji: "👍", count: 1, mine: true }]);
   });
 
+  accountTest("a reaction on a task where somebody else reacted reads the names after its transaction", async () => {
+    const open = await fixture("Reacted");
+    await share(open, { type: "user", userId: ben.id }, "write");
+    const react = (authority: RequestAuthority) => ({
+      itemId: open.task.id,
+      spaceId: open.id,
+      emoji: "👍",
+      actor: actingAccount(authority),
+      reader: readerOf(authority.accessSubject, "en"),
+    });
+    const bens = { emoji: "👍", people: [expect.objectContaining({ displayName: "Ben Test" })] };
+    must(await reactions.add(react(browserOf(ben))));
+    // A name is read over a connection of its own, so never while the change still holds one.
+    const unguard = bindTransactionPoolGuard();
+    for (const [change, count, own] of [
+      [reactions.add, 2, true],
+      [reactions.add, 2, true],
+      [reactions.remove, 1, false],
+      [reactions.remove, 1, false],
+    ] as const)
+      expect(must(await change(react(manager))).reactions).toEqual([{ ...bens, count, own }]);
+    unguard();
+    expectNoSecondPoolConnection();
+  });
+
   accountTest("a reaction that nobody sees any more takes no place among the different emoji", async () => {
     const open = await fixture("Crowded");
     const dora = userOf("Dora");
