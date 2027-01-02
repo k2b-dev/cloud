@@ -598,6 +598,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* One rule for every link (look.md, "Content links"). A link has a line, because in a sentence nothing else shows it. A
+   link that stands alone gives it up where a pointer can bring it back. `data-link-alone` is set by the part that holds
+   the place (link-alone.ts), or by an application on an element of its own whose whole value is a link. A `Text` or an
+   `Inline` in that place passes it on when it holds links and no words (`data-links`), two deep. A link that leads with
+   its mark (a shortcut to a place) is a thing to press. Touch screens and forced colours keep the line, and so does a
+   link whose page is loading. A decoration takes no room, so nothing moves. */
 .k2-ui .k2-link {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--k2-app-text) 60%, var(--k2-surface));
@@ -609,6 +615,15 @@
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-link[href]:hover {
     text-decoration-color: currentColor;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  @media (forced-colors: none) {
+    .k2-ui :is([data-link-alone], [data-link-alone] > [data-links], [data-link-alone] > [data-links] > [data-links])
+      > .k2-link:not(:hover):not(:focus-visible):not([data-nav-loading]),
+    .k2-ui .k2-link:has(> .k2-mk:first-child):not(:hover):not(:focus-visible):not([data-nav-loading]) {
+      text-decoration-line: none;
+    }
   }
 }
 .k2-ui .k2-link[href]:focus-visible {
@@ -650,19 +665,6 @@
     forced-color-adjust: none;
     background: Mark;
     color: MarkText;
-  }
-}
-/* a link that leads with its mark (a shortcut to a place) is a thing to press, not a word in a sentence: its mark
-   says it is a link, so no line runs under it; the line comes with the pointer and the focus */
-.k2-ui .k2-link:has(> .k2-mk:first-child) {
-  text-decoration: none;
-}
-.k2-ui .k2-link:has(> .k2-mk:first-child):focus-visible {
-  text-decoration: underline;
-}
-@media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-link:has(> .k2-mk:first-child):hover {
-    text-decoration: underline;
   }
 }
 
@@ -4600,16 +4602,15 @@
   display: inline;
   max-width: 100%;
 }
-/* Row stretches a separate control over the title. Table puts the control in its first cell.
+/* Row stretches a separate control over the title. Table puts the control in its first cell. The title has no line
+   until the pointer or the focus is on the row, also on a touch screen: the whole row is the target.
    Keep notes, other cells and the strike on completed tasks intact. */
 .k2-ui .k2-row[data-open] {
-  --k2-row-underlined: underline;
-  --k2-row-underline: color-mix(in srgb, currentColor 45%, transparent);
+  --k2-row-underlined: none;
 }
 .k2-ui .k2-row[data-open]:not([data-done]) > .k2-row-l1 > .k2-row-title,
 .k2-ui .k2-cell-line > .k2-row-open {
   text-decoration-line: var(--k2-row-underlined, underline);
-  text-decoration-color: var(--k2-row-underline, currentColor);
   text-underline-offset: 3px;
 }
 /* In a table, in columns and in its phone form, a name stands without a line until the pointer is where a press opens
@@ -4620,6 +4621,15 @@
 .k2-ui .k2-table-phone > .k2-list > .k2-row[data-open],
 .k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row[data-open] {
   --k2-row-underlined: none;
+}
+/* forced colours take the tint of a row under the pointer, so what opens has its line at rest, in tables too */
+@media (forced-colors: active) {
+  .k2-ui .k2-row[data-open],
+  .k2-ui .k2-table tr[data-open],
+  .k2-ui .k2-table-phone > .k2-list > .k2-row[data-open],
+  .k2-ui .k2-table-phone > .k2-list > :where(.k2-virtual-item) > .k2-row[data-open] {
+    --k2-row-underlined: underline;
+  }
 }
 .k2-ui .k2-table .k2-cell-line[data-name],
 .k2-ui .k2-table-phone > .k2-list > .k2-row > .k2-row-l1 > .k2-row-title,
@@ -4633,7 +4643,7 @@
 /* A tree takes focus on the row itself. */
 .k2-ui .k2-row[data-open]:focus-visible,
 .k2-ui .k2-row:has(> .k2-row-open:focus-visible) {
-  --k2-row-underline: currentColor;
+  --k2-row-underlined: underline;
 }
 @media (hover: hover) and (pointer: fine) {
   /* Match the click passed on by Table's openRow. A control in another cell keeps its own target. */
@@ -4642,7 +4652,6 @@
     :has(a:not(.k2-row-open):hover, button:not(.k2-row-open):hover, input:not(.k2-row-open):hover, label:not(.k2-row-open):hover, select:not(.k2-row-open):hover, textarea:not(.k2-row-open):hover, [role="menu"]:not(.k2-row-open):hover, [popover]:not(.k2-row-open):hover, .k2-tree-chev[data-branch]:not(.k2-row-open):hover, td[data-actions]:hover)
   ) {
     --k2-row-underlined: underline;
-    --k2-row-underline: currentColor;
   }
   .k2-ui :is(.k2-row-end, .k2-row-time, .k2-cell-line, .k2-cell-line > .k2-tools, .k2-row-end > .k2-tools)
     > .k2-btn:hover:not(:disabled, [aria-disabled="true"], [data-variant="primary"], [data-variant="ai"]) {
@@ -6020,8 +6029,11 @@
    pane's head, status and foot slots, its own phone form, a bar that floats over it or hidden words. Beside other
    content, such as an admin page's sections, it flows with the pane as they do; its own box would get only the
    height they leave (#6124). behavior/virtual.ts takes the table as its scroller only when this rule grows it.
-   Under the search of its list (`data-filters`) it always flows, as the search and the tiles scroll away with it. */
-.k2-ui .k2-scroll:where(:not([data-filters])) > .k2-table-scroll[data-virtual]:nth-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])):nth-last-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])) {
+   Under the search of its list (`data-filters`) it always flows, as the search and the tiles scroll away with it.
+   Under a record's head a script also sees content that takes no room, which no selector can tell, and says that the
+   table still scrolls itself (`data-k2-leads`, pane-table-share.ts). */
+.k2-ui .k2-scroll:where(:not([data-filters])) > .k2-table-scroll[data-virtual]:nth-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])):nth-last-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])),
+.k2-ui .k2-scroll:where(:not([data-filters])) > .k2-table-scroll[data-virtual][data-k2-leads] {
   flex: 1 1 auto;
   min-height: 0;
   overflow: var(--k2-table-clip, auto);
@@ -6638,6 +6650,11 @@
   flex: 1 1 auto;
   min-height: 0;
 }
+/* Two large tables in one column under a record's head: each that scrolls itself keeps its column head, a group's row and
+   four rows, and where that is more than the column has, the column scrolls too (pane-table-share.ts). */
+.k2-ui .k2-pane:has(> [data-slot="head"] > .k2-ohead) > .k2-scroll:where(:not([data-filters])) > .k2-table-scroll[data-grid]:not(:nth-child(1 of .k2-table-scroll:is([data-virtual], [data-grid]):not([hidden])):nth-last-child(1 of .k2-table-scroll:is([data-virtual], [data-grid]):not([hidden]))) {
+  min-height: calc(var(--k2-h-columns) + 36px + 4 * var(--k2-h-row));
+}
 /* A table that flows with its pane needs the pane to scroll both axes. A horizontal scrollport
    on the table would also trap the sticky head vertically. The stacked split still scrolls as one page. */
 .k2-ui .k2-pane > .k2-scroll:has(> .k2-table-scroll) {
@@ -6648,6 +6665,10 @@
 .k2-ui .k2-scroll[data-filters] > .k2-table-scroll[data-grid] {
   flex: none;
   overflow: var(--k2-table-clip, visible);
+}
+/* A large table under a record's head holds the scrolled rows itself as content above them changes (pane-table-share.ts). */
+.k2-ui .k2-scroll[data-k2-holds] {
+  overflow-anchor: none;
 }
 /* The windowed rows keep their own place as rows come and go (behavior/virtual.ts), whatever scrolls them. Only the
    rows are left out, never the box around them: the browser holds on to that box, so the rows also stay when something
@@ -7075,13 +7096,13 @@
   text-overflow: ellipsis;
   vertical-align: middle;
 }
-.k2-ui .k2-group-label > a {
+.k2-ui .k2-group-label > a:not(.k2-link) {
   color: inherit;
   text-decoration: none;
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-group-toggle:hover .k2-group-label,
-  .k2-ui .k2-group-label > a:hover {
+  .k2-ui .k2-group-label > a:not(.k2-link):hover {
     text-decoration: underline;
     text-underline-offset: 3px;
   }
@@ -17638,7 +17659,7 @@
   --k2-table-offset: calc(var(--k2-shrink-stack) - var(--k2-shrink-c));
   scroll-padding-top: var(--k2-table-offset);
 }
-.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll {
+.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll[data-k2-leads] {
   padding-top: var(--k2-shrink-stack);
   /* The whole column head and its groups stand within the scroller's padding. Move both by the same amount. */
   --k2-table-offset: calc(var(--k2-shrink-top) - var(--k2-shrink-stack));
@@ -17706,12 +17727,38 @@
 .k2-ui .k2-pane[data-head-away] > .k2-scroll {
   margin-top: calc(-1 * var(--k2-away-stack));
 }
-.k2-ui .k2-pane[data-head-away="column"] > .k2-scroll,
-.k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll {
+/* The column's first box, which scrolls with the rows. As its padding this room would count for its smallest height: under a
+   head taller than the window the column would end below the pane, and its last rows with it. */
+.k2-ui .k2-pane[data-head-away="column"] > .k2-scroll::before {
+  content: "";
+  flex: none;
+  height: var(--k2-away-stack);
+}
+.k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll[data-k2-leads] {
   padding-top: var(--k2-away-stack);
   /* The column head reaches the pane's top once the whole record has scrolled away. */
   --k2-table-offset: calc(-1 * var(--k2-away-stack));
   --k2-table-pad: var(--k2-away-stack);
+}
+/* Content above a large table that scrolls itself (pane-table-share.ts), such as a search field: the column reaches up
+   under the head, so this content stands lower by what the head still covers and goes up with the head's lower edge. It
+   and the table paint apart, so a list that opens in it lies over the column head. */
+.k2-ui .k2-pane[data-head-shrinks] [data-k2-above] {
+  z-index: 1;
+  translate: 0 calc(var(--k2-shrink-stack) - var(--k2-shrink-c));
+  /* a small table in there keeps its column head in its place */
+  --k2-table-offset: 0px;
+}
+.k2-ui .k2-pane[data-head-away="table"] [data-k2-above] {
+  z-index: 1;
+  translate: 0 calc(var(--k2-away-stack) - var(--k2-away));
+}
+/* on a wide screen the rows pass above the column head, behind the record's head: not behind this content */
+.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll[data-k2-under] {
+  clip-path: inset(calc(var(--k2-shrink-stack) - var(--k2-shrink-c)) 0 0 0);
+}
+.k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll[data-k2-under] {
+  isolation: isolate;
 }
 
 /* Record: the identity in a head. Its name takes focus from a script once a detail opens; as no control it draws no
@@ -17736,9 +17783,6 @@
   text-overflow: ellipsis;
 }
 .k2-ui .k2-record-id-text[href] {
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
   outline-offset: -2px;
 }
 .k2-ui .k2-record-id > .k2-btn {
@@ -27138,7 +27182,7 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-.k2-ui .k2-board-foot :is(a, .k2-btn) {
+.k2-ui .k2-board-foot :is(a:not(.k2-link), .k2-btn) {
   color: inherit;
   text-decoration: none;
 }
