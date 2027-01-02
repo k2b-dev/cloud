@@ -15,7 +15,7 @@ export async function chatOfCall(reference: string, identity: ArtifactIdentity, 
   if (needs === "read") return chatToRead(reference, asker(identity));
   const found = await chatToUse(reference, asker(identity), identity.locale ?? "en");
   if (found.ok) return found.data;
-  if (found.error.code === "FORBIDDEN") throw new ArtifactError("ONLY_IN_PERSON");
+  if (found.error.code === "FORBIDDEN") throw new ArtifactError("ONLY_IN_PERSON", found.error.message);
   return null;
 }
 

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { aiConversations, createAiShortId } from "@k2b/cloud/ai";
 import * as runtime from "@k2b/cloud/ai/runtime";
+import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { type RequestAuthority, userFromActor } from "@k2b/cloud/server";
 import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
@@ -20,6 +21,7 @@ import { codeChatMissing, getCodeChatBinding, readCodeChatBinding, setCodeChatBi
 import { loadCodeChatPages } from "./code/chat-pages";
 import { chatPageManifest } from "./code/chat-pages.test-fixture";
 import { createCodeResourceContext } from "./code/permissions";
+import { loadCodeVersionReadModel } from "./code/read-model/load";
 import { deliverCodeReviewChatFacts, type ReviewChatEffect, startCodeReviewRevision } from "./code/review-chat";
 import { enqueueCodeReviewChat } from "./code/review-chat-state";
 import { deliverCodeReviewNotice } from "./code/review-notifications";
@@ -420,6 +422,16 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
       createCodeResourceContext({ authority, locale: "en", requestId: "chat-owner-answers" });
     const binding = async (authority: RequestAuthority) =>
       (await getCodeChatBinding({ codeId: codeOf(chats.own).codeId }, forCode(authority))).chat;
+    /** What the description of its version says about the same chat. */
+    const described = async (authority: RequestAuthority) => {
+      const words = await loadCodeVersionReadModel(codeOf(chats.own), forCode(authority));
+      return {
+        named: words.mayDo.items.map((item) => item.target?.ref.id),
+        missing: words.notices.items.some(({ code }) => code === "chat_missing"),
+        leaks: JSON.stringify(words).includes(chats.own.shortId),
+      };
+    };
+    const withChat = { named: [chats.own.shortId], missing: false, leaks: true };
     const offered = async (authority: RequestAuthority) => {
       const { items } = await waiting(authority, "code_attention");
       return items.find((item) => item.id === `code-attention:${codeOf(chats.own).codeId}`)?.archivedChat?.id;
@@ -428,6 +440,7 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
     for (const [way, authority] of await waysOf(anna, annasAgent)) expect([way, await waits(authority)]).toEqual([way, READS]);
     const [browser, agent] = [await inBrowser(anna), await asAccount(annasAgent, anna)];
     expect(await binding(agent)).toMatchObject({ state: "available", id: chats.own.shortId });
+    expect(await described(agent)).toEqual(withChat);
     await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${chats.own.id}::uuid`;
     expect(await offered(agent)).toBe(chats.own.shortId);
 
@@ -442,6 +455,8 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
       // The same answer as for a chat that was deleted.
       expect(await binding(agent)).toEqual({ state: "unavailable", reason: "deleted" });
       expect(await binding(browser)).toMatchObject({ state: "available", id: chats.own.shortId });
+      expect(await described(agent)).toEqual({ named: [CODE_BOUND_CHAT_ID], missing: true, leaks: false });
+      expect(await described(browser)).toEqual(withChat);
       const choose = async (authority: RequestAuthority) =>
         setCodeChatBinding({ codeId: codeOf(chats.own).codeId, chatId: chats.personal.shortId, revision: 0 }, forCode(authority));
       await expect(choose(agent)).rejects.toMatchObject({ code: "NOT_FOUND" });

@@ -14,7 +14,6 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { onlyInPersonText } from "../asked-chat";
 import { runCodeAi } from "./ai-service";
 import { RuntimeCapabilityRequest, runtimeCapabilities } from "./capability-runtime";
 import { ChatReference, requireToolChat } from "./chat-access";
@@ -100,7 +99,7 @@ export const createChatCodeServiceRoutes = (caller: (c: Context<AuthContext>) =>
                 : error.code === "TOO_MANY_REQUESTS"
                   ? 429
                   : 400,
-          error.code === "ONLY_IN_PERSON" ? onlyInPersonText(getLocale(c)) : t[error.code],
+          error.code === "ONLY_IN_PERSON" ? error.message : t[error.code],
         );
       console.error("Assistant chat code request failed", c.req.path.endsWith("/runtime/secrets") ? undefined : error);
       return reply("REQUEST_FAILED", 500, t.REQUEST_FAILED);

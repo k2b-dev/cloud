@@ -122,16 +122,17 @@ export async function readCodeChatBinding(codeId: string, db: SQL, shownTo?: Req
 }
 /**
  * Internal projection for the authenticated personal owner. The caller authorizes and probes schema availability.
+ * `shownTo` sees the chat in the answer, so a chat that this request may not read is missing here too.
  * Names remain the canonical reader's responsibility. Unused, unbound or non-personal bindings cost no statement here.
  */
 export async function codeChatReadModelState(
   code: Pick<BindingRow, "owner_kind" | "owner_user_id" | "chat_conversation_id">,
-  options: { usesBoundChat: boolean; chatSchemaAvailable: boolean },
+  options: { usesBoundChat: boolean; chatSchemaAvailable: boolean; shownTo: RequestAuthority },
   db: SQL = sql,
 ) {
   if (code.owner_kind !== "person" || !options.usesBoundChat) return { missing: false, target: null };
   if (!code.chat_conversation_id) return { missing: true, target: null };
-  const found = await readBindingChat(code, options.chatSchemaAvailable, db);
+  const found = await readBindingChat(code, options.chatSchemaAvailable, db, options.shownTo);
   const chat = found && !found.archived_at ? found : null;
   return { missing: !chat, target: chat ? { type: "core.ai.chat", id: chat.short_id } : null };
 }

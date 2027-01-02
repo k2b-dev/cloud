@@ -21,11 +21,13 @@ const { default: page } = await import("./frontend/page");
 const { chatPage } = await import("./pwa/page");
 const { default: api } = await import("./api");
 const { assistantCapabilities } = await import("./capabilities");
+const { agentHost } = await import("./chat-code/agent-host");
 const { chatCodeToolRoutes } = await import("./chat-code/code-tool-routes");
 const { chatFiles } = await import("./chat-code/file-transfer");
 const { hostFetch } = await import("./chat-code/host-fetch");
 const { encodePdfRequest } = await import("./chat-code/pdf-contracts");
 const { chatPdf } = await import("./chat-code/pdf-service");
+const runnerHost = await import("./chat-code/runner-code-host");
 const { loadAssistantChatContextSnapshot } = await import("./chat-context");
 
 const CHATS = ["own", "personal", "team", "private", "otherTeam", "foreign"] as const;
@@ -54,6 +56,9 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   const bytes = new TextEncoder().encode("Example");
   const view = { path: "/views/rows-12345678.view.json", view: "table", title: "Rows", rows: 1, columns: 1, footer: false } as const;
   const spies: { mockRestore(): void }[] = [];
+  /** What the Runner was told to do since the last call began. */
+  const executed: unknown[] = [];
+  const coreOrigin = process.env.CLOUD_CORE_INTERNAL_ORIGIN;
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   let shell: ReturnType<typeof prepareAssistantPage>;
   let routes: Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>;
@@ -83,6 +88,8 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   };
 
   beforeAll(async () => {
+    // The host of Code names it to the Runner. Nothing here calls it.
+    process.env.CLOUD_CORE_INTERNAL_ORIGIN = "http://core.test";
     database = await useMigratedDatabase("assistant_chat_askers");
     [anna, ben, clara] = [
       await agents.addPerson("Anna Example"),
@@ -128,6 +135,12 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
       spyOn(ai, "selectAssistantAiModel").mockResolvedValue({ id: "example" }),
       spyOn(ai, "executeAiTask").mockResolvedValue({ output: "Example", usage: null }),
       spyOn(ai.aiToolAudit, "noteToolStarted").mockResolvedValue(true),
+      spyOn(runnerHost, "createRunnerCodeHost").mockImplementation(() => ({
+        has: () => false,
+        execute: async (call) => ({ failed: true, error: `Execution ${executed.push(call)}` }),
+        health: async () => {},
+        close: async () => {},
+      })),
       spyOn(chatPdf, "execute").mockResolvedValue({ pdf: bytes, contentType: "application/pdf" }),
       spyOn(services, "requestPublicHttps").mockImplementation(async () => ({ status: 200, headers: {}, body: bytes })),
       spyOn(capabilityClient, "getCapabilityCatalogApp").mockResolvedValue({
@@ -179,6 +192,8 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   afterAll(async () => {
     for (const spy of spies.splice(0)) spy.mockRestore();
     shell?.restore();
+    if (coreOrigin === undefined) delete process.env.CLOUD_CORE_INTERNAL_ORIGIN;
+    else process.env.CLOUD_CORE_INTERNAL_ORIGIN = coreOrigin;
     await sql.close();
     await database?.drop();
   }, 60_000);
@@ -313,16 +328,32 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
     throw new Error(JSON.stringify(answer.error));
   };
   const fileIn = (chat: Chat, path = "/example.txt") => ({ scope: "chat" as const, id: chat.shortId, path });
-  /** The tools that run Code answer here with a call that has ended, so that no Runner is needed. */
+  /** The first call reaches the Runner. Everybody who asks for it again gets the answer of that one execution. */
   const runTool =
     (name: "code_run" | "code_inspect" | "code_stop" | "code_export", args: Record<string, unknown>): Row["ask"] =>
     (authority, chat) =>
       inTurn(authority, chat, async (turnId) => {
-        if (chat !== missing)
-          await sql`INSERT INTO assistant.code_agent_calls (turn_id, call_id, user_id, conversation_id, host_id, input, status, result)
-            VALUES (${turnId}::uuid, 'call', ${personOf(authority)}::uuid, ${chat.id}::uuid, gen_random_uuid(),
-              ${JSON.stringify(ai.parseCodeToolInput(name, args))}::text::jsonb, 'done', '{}'::jsonb)`;
-        return tool(authority, name, chat, { turnId, callId: "call", name, args });
+        executed.length = 0;
+        const call = { turnId, callId: "call", name, args };
+        const first = await tool(authority, name, chat, call);
+        if (!first.open) {
+          expect(executed).toEqual([]);
+          return first;
+        }
+        try {
+          expect(first.data).toMatchObject({ status: "running" });
+          const again = async () =>
+            z.looseObject({ status: z.string(), result: z.unknown() }).parse((await tool(authority, name, chat, call)).data);
+          let answer = await again();
+          while (answer.status === "running") answer = await again();
+          expect(answer).toMatchObject({ status: "done", result: { error: "Execution 1" } });
+          expect(await again()).toEqual(answer);
+          expect(executed).toEqual([{ ...call, conversationId: chat.id }]);
+          return { open: true };
+        } finally {
+          // The next one who asks starts without the host of this one.
+          await agentHost.close();
+        }
       });
   /** What Code that runs in a chat reaches there. */
   const fromHost =
@@ -703,6 +734,10 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
     const empty = { state: { tabs: [], layout: null, front: null }, revision: 0 };
     const list = (authority: RequestAuthority, locale: string) =>
       send(authority, "POST", "/api/assistant/chat-code/runtime/secrets/list", { conversationId: shortId }, locale);
+    const copyInto = async (authority: RequestAuthority, from: Chat, to: Chat, review: boolean, locale: string) => {
+      const input = { source: { ...fileIn(from), version: "unknown" }, destination: fileIn(to, "/refused.txt"), expectedVersion: null };
+      return (await send(authority, "POST", "/tools/code_file_copy", { conversationId: from.shortId, input, review }, locale)).json();
+    };
     for (const [locale, message] of [
       ["en", "Only you can write in this chat. Open it in the browser."],
       ["de", "Nur du kannst in diesem Chat schreiben. Öffne ihn im Browser."],
@@ -710,9 +745,43 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
       const [saved, listed] = [await send(program, "PUT", tabs, empty, locale), await list(program, locale)];
       expect([saved.status, await saved.json()]).toMatchObject([403, { code: "FORBIDDEN", message }]);
       expect([listed.status, await listed.json()]).toEqual([403, { code: "ONLY_IN_PERSON", message }]);
+      // A tool answers for the model and for the card before the approval. Both need the sentence, not its code.
+      for (const review of [true, false])
+        expect(await copyInto(program, chats.own, chats.private, review, locale)).toEqual({
+          ok: false,
+          error: { code: "ONLY_IN_PERSON", message, status: 403 },
+        });
     }
+    expect(await copyInto(stranger, chats.foreign, chats.private, false, "en")).toEqual(
+      await copyInto(stranger, chats.foreign, missing, false, "en"),
+    );
     expect((await send(stranger, "PUT", tabs, empty)).status).toBe(404);
     expect(await (await list(stranger, "en")).json()).toMatchObject({ code: "HTTP_DENIED" });
+  });
+
+  test("the details of a chat name five files, first what the person brought, and count the others", async () => {
+    const chat = await addChat(await defaultAgentId(anna));
+    try {
+      await sql`INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin, updated_at)
+        SELECT ${chat.id}::uuid, path, ${bytes}, 'text/plain', ${bytes.byteLength}, 'assistant', at FROM (
+          SELECT '/brought-' || n || '.txt', TIMESTAMPTZ '2026-01-01' + n * INTERVAL '1 day' FROM generate_series(1, 3) n
+          UNION ALL SELECT '/temp/run/step-' || n || '.txt', TIMESTAMPTZ '2030-01-01' + n * INTERVAL '1 day' FROM generate_series(1, 200) n
+        ) file(path, at)`;
+      const response = await send(await inBrowser(anna), "GET", `/api/assistant/workspace/conversations/${chat.shortId}/preview`);
+      const { files, fileCount } = z
+        .object({ files: z.array(z.object({ path: z.string() })), fileCount: z.number() })
+        .parse(await response.json());
+      expect(files.map(({ path }) => path)).toEqual([
+        "/example.txt",
+        "/brought-3.txt",
+        "/brought-2.txt",
+        "/brought-1.txt",
+        "/temp/run/step-200.txt",
+      ]);
+      expect(fileCount).toBe(204);
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
+    }
   });
 
   test("a file goes only from a chat that the person reads into one that the request may use", async () => {

@@ -28,8 +28,10 @@ export class ArtifactError extends Error {
       | "TOO_MANY_REQUESTS"
       | "PUBLIC_READ_ONLY"
       | "PUBLIC_SHARING_OFF",
+    /** A sentence for the person, in their language, where the code alone does not say what to do. */
+    message: string = code,
   ) {
-    super(code);
+    super(message);
   }
 }
 
