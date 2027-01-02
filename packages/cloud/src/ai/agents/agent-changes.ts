@@ -84,6 +84,9 @@ export const findManagedAgent = async (tx: SQL, caller: AgentCaller, shortId: st
  * Locks the agent and then what the change rests on, and ends the change unless the caller manages the agent. A message
  * goes on meanwhile. `touched` names whose entry the change is about.
  *
+ * Who manages the agent is asked before the first lock and again behind the last one. Without the first question somebody
+ * without access would wait for another change, or read that one is running, and so learn that the agent exists.
+ *
  * The agent comes first: a change that waits for it must not hold the groups of Cloud, which the end of the agent changes.
  * And a change that holds it never waits in the queue for the groups: the removal of a person can hold those and need the
  * agent.
@@ -94,6 +97,7 @@ export const lockManagedAgent = async (
   shortId: string,
   touched: { principal?: Principal; accessId?: SQLQuery; endsServiceAccount?: boolean } = {},
 ): Promise<Agent> => {
+  await findManagedAgent(tx, caller, shortId);
   const agent = await readAgent(tx, caller, shortId, tx`FOR NO KEY UPDATE`);
   if (!(await lockAccessMutationAuthority({ subject: caller.authority.accessSubject, holdsRows: true, ...touched }, tx)))
     return refuse(noAgent(caller.locale));
