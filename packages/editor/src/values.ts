@@ -3,18 +3,36 @@
  * the same text means the same in both: `1.234,50`, `12 %`, `15.1.2027`.
  */
 import { dates, text as textFormat } from "@k2b/stdlib";
+import { parseNoteLink } from "./markdown/lib/heading-anchors";
+import { membersOf, sameMember } from "./markdown/lib/property-block";
+import { isTagName, normalizeTag } from "./markdown/lib/tags";
 import { readNumber } from "./table-number";
 
-export const VALUE_KINDS = ["text", "number", "euro", "percent", "date", "checkbox"] as const;
+/** A value of these kinds has one or more members: accounts, tags, or notes and web addresses. */
+export const MEMBER_KINDS = ["person", "tags", "link"] as const;
+export type MemberKind = (typeof MEMBER_KINDS)[number];
+/** What a note knows about itself. Such a value is never written: whoever shows it reads it from the note. */
+export const FACT_KINDS = ["created", "updated", "backlinks", "links", "files", "tasks"] as const;
+export type FactKind = (typeof FACT_KINDS)[number];
+
+export const VALUE_KINDS = ["text", "number", "euro", "percent", "date", "checkbox", ...MEMBER_KINDS, ...FACT_KINDS] as const;
 export type ValueKind = (typeof VALUE_KINDS)[number];
 
-/** A date is `2027-01-15`, a percentage its number of hundredths: 12 is 12 %. */
+export const isMemberKind = (kind: ValueKind): kind is MemberKind => MEMBER_KINDS.some((other) => other === kind);
+export const isFactKind = (kind: ValueKind): kind is FactKind => FACT_KINDS.some((other) => other === kind);
+
+/**
+ * A date is `2027-01-15`, a percentage its number of hundredths: 12 is 12 %. The members of a value stand one after the
+ * other: `user:<account id>`, `#garden, #harvest`, `note://abc123, https://example.com`.
+ */
 export type Value = string | number | boolean;
 
 export type ValueContext = {
   locale: string;
   /** The day of the person who types, as `2027-01-15`: `tomorrow`, `+14` and `15.1.` count from it. Without it they are no dates. */
   today?: string;
+  /** What a member is called today, such as the name behind an account; without an answer it shows as it is stored. */
+  nameOf?: (member: string) => string | undefined;
 };
 
 const DAY_MS = 86_400_000;
@@ -87,12 +105,48 @@ const readAmount = (text: string, locale: string): number | null => {
 const CHECKED = /^(?:true|\[x\]|x|ja|yes)$/i;
 const UNCHECKED = /^(?:false|\[ ?\]|nein|no)$/i;
 
+const ACCOUNT = /^(?:user:)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
+/** The account behind a member of a person's property. */
+export const accountOf = (member: string): string | null => ACCOUNT.exec(member)?.[1]?.toLowerCase() ?? null;
+
+const readAddress = (text: string): string | null => {
+  const whole = /^https?:\/\//i.test(text) ? text : /^[^\s/:@]+\.[a-z]{2,}(?::\d+)?(?:[/?#]|$)/i.test(text) ? `https://${text}` : "";
+  return whole && !/[\s\\]/.test(whole) && URL.canParse(whole) ? whole : null;
+};
+
+/** One member as it is stored; null when it does not fit. `example.com` becomes an address, `Garden` a tag. */
+export const readMember = (kind: MemberKind, source: string): string | null => {
+  const text = source.trim();
+  if (kind === "person") {
+    const account = accountOf(text);
+    return account && `user:${account}`;
+  }
+  if (kind === "tags") {
+    const name = normalizeTag(text);
+    return isTagName(name) ? `#${name}` : null;
+  }
+  return parseNoteLink(text) ? text : readAddress(text);
+};
+
+const readMembers = (kind: MemberKind, text: string): string | null => {
+  const members = membersOf(text).map((member) => readMember(kind, member));
+  const whole = members.filter((member) => member !== null);
+  if (whole.length === 0 || whole.length < members.length) return null;
+  return whole.filter((member, index) => whole.findIndex((other) => sameMember(other, member)) === index).join(", ");
+};
+
+/** A member as people read it: a tag with its sign, an address without its scheme, all others by their name. */
+export const showMember = (member: string, { nameOf }: Pick<ValueContext, "nameOf">): string =>
+  nameOf?.(member) ?? member.replace(/^https?:\/\/(?:www\.)?/i, "").replace(/^([^/?#]+)\/$/, "$1");
+
 /**
  * The value that a text, or a value of another kind, has as this kind; null when it does not fit. A number stored as such
  * is never read as text, so 1.234 does not become a thousand in German.
  */
 export const readValue = (kind: ValueKind, source: Value, context: ValueContext): Value | null => {
   if (kind === "text") return String(source);
+  if (isFactKind(kind)) return null;
+  if (isMemberKind(kind)) return typeof source === "string" ? readMembers(kind, source) : null;
   if (kind === "checkbox") {
     if (typeof source !== "string") return typeof source === "boolean" ? source : null;
     const word = source.trim();
@@ -119,7 +173,11 @@ const numberFormat = (locale: string, options: Intl.NumberFormatOptions): Intl.N
 };
 
 /** A value that `readValue` gave, as people of this language write it. */
-export const showValue = (kind: ValueKind, value: Value, { locale }: ValueContext): string => {
+export const showValue = (kind: ValueKind, value: Value, { locale, nameOf }: ValueContext): string => {
+  if (isMemberKind(kind))
+    return membersOf(String(value))
+      .map((member) => showMember(member, { nameOf }))
+      .join(", ");
   if (typeof value === "boolean") return isGerman(locale) ? (value ? "Ja" : "Nein") : value ? "Yes" : "No";
   if (kind === "date") return dates.formatDate(`${value}T00:00:00Z`, { locale });
   if (typeof value === "string") return value;

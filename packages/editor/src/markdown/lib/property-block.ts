@@ -13,6 +13,15 @@
  *
  * Every value is a whole line, so two people who change two properties at once keep both. Where both create the block,
  * the text has two of them, one after the other; they read as one, and of two lines with the same key the first counts.
+ *
+ * A property can hold several people, tags or links. Each of them is a line of its own with the same key, so two people
+ * who add one at once keep both, and an undo takes back only one's own:
+ *
+ *     owner: user:0b0c8b1e-3f0e-4a8e-9a55-3c1d2e4f5a6b
+ *     topics: #garden
+ *     topics: #harvest
+ *     related: note://abc123
+ *     related: https://example.com/plan
  */
 import { DATA_MAX_STRING_LENGTH, type NamedDataScalar, parseDataScalar } from "./data-scalar";
 
@@ -25,6 +34,8 @@ const FOOT = ":::\n";
 const HEAD_RE = /^@_properties[ \t]*\r?\n:::data[ \t]*\r?\n/;
 const LINE_RE = /^([A-Za-z][A-Za-z0-9_-]*)[ \t]*:[ \t]*(.*)$/;
 const ITEM_RE = /^\s{2}-\s+(.+)$/;
+/** An account, a tag, a note or a web address: what a property can hold several of. None of them has a space in it. */
+const MEMBER_RE = /^(?:user:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|#[^\s,]+|note:\/\/[^\s,]+|https?:\/\/\S+)$/i;
 
 export type PropertyValue = { key: string; value: NamedDataScalar };
 /** What to put in place of a part of the text. */
@@ -87,9 +98,45 @@ const firstEntries = (blocks: readonly Block[]): Map<string, Entry> => {
   return first;
 };
 
-/** The properties with a value, in the order of the text. A value that a data block could not read counts as it is written. */
-export const readProperties = (text: string): PropertyValue[] =>
-  [...firstEntries(blocksOf(text)).values()].flatMap(({ key, raw }) => (raw === "" ? [] : [{ key, value: parseDataScalar(raw) ?? raw }]));
+/** The single members of a value with several of them, such as `#garden, #harvest`. */
+export const membersOf = (value: string): string[] =>
+  value
+    .split(/,\s+/)
+    .map((member) => member.trim())
+    .filter(Boolean);
+
+/** A tag and an account have no upper and lower case; an address does. */
+const plainMember = (member: string) => (member.includes("://") ? member : member.replace(/^#/, "").normalize("NFC").toLowerCase());
+/** Whether two spellings mean one member, such as `#Garden` and `#garden`. */
+export const sameMember = (a: string, b: string): boolean => plainMember(a) === plainMember(b);
+
+const isMembers = (value: NamedDataScalar): value is string => {
+  if (typeof value !== "string") return false;
+  const members = membersOf(value);
+  return members.length > 0 && members.every((member) => MEMBER_RE.test(member));
+};
+const scalarOf = (raw: string): NamedDataScalar => parseDataScalar(raw) ?? raw;
+
+/**
+ * The properties with a value, in the order of the text. A value that a data block could not read counts as it is written.
+ * Further lines with a person, a tag or a link belong to the value of their key: `#garden, #harvest`.
+ */
+export const readProperties = (text: string): PropertyValue[] => {
+  const values = new Map<string, NamedDataScalar>();
+  for (const { entries } of blocksOf(text))
+    for (const { key, raw } of entries) {
+      if (raw === "") continue;
+      const value = scalarOf(raw);
+      const before = values.get(key);
+      if (before === undefined) values.set(key, value);
+      else if (isMembers(value)) {
+        const known = membersOf(String(before));
+        const more = membersOf(value).filter((member) => !known.some((other) => sameMember(other, member)));
+        if (more.length > 0) values.set(key, [...known, ...more].join(", "));
+      }
+    }
+  return [...values].map(([key, value]) => ({ key, value }));
+};
 
 /** The value as it stands behind its key, so that it reads back as the same value; "" for none. */
 export const writtenValue = (value: NamedDataScalar | null): string => {
@@ -100,7 +147,7 @@ export const writtenValue = (value: NamedDataScalar | null): string => {
   return parseDataScalar(line) === line ? line : JSON.stringify(line);
 };
 
-/** What stands behind a key now; "" without a value. */
+/** What stands behind the first line of a key now; "" without a value. */
 export const writtenProperty = (text: string, key: string): string => firstEntries(blocksOf(text)).get(key)?.raw ?? "";
 
 const lineOf = (key: string, written: string) => `${key}: ${written}\n`;
@@ -140,12 +187,144 @@ export const changeProperty = (text: string, key: string, written: string): Text
   return [...removed, change].sort((a, b) => a.from - b.from);
 };
 
+const entriesOf = (blocks: readonly Block[], key: string) => blocks.flatMap(({ entries }) => entries).filter((entry) => entry.key === key);
+
+/** Takes members out of one line, and the line with its last one. Only their own signs go, so two people can do it at once. */
+const withoutMembers = (text: string, entry: Entry, gone: readonly string[]): { all: boolean; changes: TextChange[] } => {
+  const isGone = (member: string) => gone.some((other) => sameMember(other, member));
+  const members = membersOf(String(scalarOf(entry.raw)));
+  const left = members.filter((member) => !isGone(member));
+  if (left.length === members.length) return { all: false, changes: [] };
+  if (left.length === 0) return { all: true, changes: [] };
+  const line = text.slice(entry.from, entry.to);
+  const at = line.lastIndexOf(entry.raw);
+  // A list below its key, or a text in quotes: the line is written anew.
+  if (at < 0 || scalarOf(entry.raw) !== entry.raw)
+    return { all: false, changes: [{ from: entry.from, to: entry.to, insert: lineOf(entry.key, left.join(", ")) }] };
+  const pieces = entry.raw.split(/(,\s+)/);
+  const changes: TextChange[] = [];
+  let from = entry.from + at;
+  let kept = false;
+  for (let index = 0; index < pieces.length; index += 2) {
+    const [piece, comma] = [pieces[index]!, pieces[index + 1] ?? ""];
+    const before = index > 0 ? pieces[index - 1]!.length : 0;
+    // The comma behind a member goes with it; behind the last one there is none, so the one before it goes.
+    if (isGone(piece.trim())) {
+      const last = pieces.slice(index + 2).every((other, offset) => offset % 2 === 1 || isGone(other.trim()));
+      changes.push(
+        last && kept
+          ? { from: from - before, to: from + piece.length, insert: "" }
+          : { from, to: from + piece.length + comma.length, insert: "" },
+      );
+    } else kept = true;
+    from += piece.length + comma.length;
+  }
+  return { all: false, changes };
+};
+
+/** The members that stand behind a key now, as they are written. */
+export const writtenMembers = (text: string, key: string): string[] =>
+  entriesOf(blocksOf(text), key).flatMap(({ raw }) => membersOf(String(scalarOf(raw))));
+
+export type MemberChange = {
+  add?: readonly string[];
+  remove?: readonly string[];
+  /** Where a member that is added goes: behind this one, or to the front with null. Without it, to the end. */
+  after?: string | null;
+};
+
+/** The place behind a member inside its line, where the line goes on with another one. */
+const insideLine = (text: string, entry: Entry, after: string): number | null => {
+  const pieces = entry.raw.split(/(,\s+)/);
+  const index = pieces.findIndex((piece, at) => at % 2 === 0 && sameMember(piece.trim(), after));
+  const at = text.slice(entry.from, entry.to).lastIndexOf(entry.raw);
+  if (index < 0 || index === pieces.length - 1 || at < 0 || scalarOf(entry.raw) !== entry.raw) return null;
+  return entry.from + at + pieces.slice(0, index + 1).join("").length;
+};
+
+/**
+ * The changes that add people, tags or links to a property and take others out of it. Everything else stays as it is
+ * written, so nobody takes back what another person adds at the same moment.
+ */
+export const changeMembers = (text: string, key: string, { add = [], remove = [], after }: MemberChange): TextChange[] => {
+  const blocks = blocksOf(text);
+  const entries = entriesOf(blocks, key);
+  const stays = (member: string) =>
+    !remove.some((other) => sameMember(other, member)) &&
+    entries.some(({ raw }) => membersOf(String(scalarOf(raw))).some((other) => sameMember(other, member)));
+  const added = add.filter((member, index) => !stays(member) && add.findIndex((other) => sameMember(other, member)) === index);
+  const written = added.map((member) => lineOf(key, writtenValue(member))).join("");
+  const gone = new Set<Entry>();
+  const changes = entries.flatMap((entry) => {
+    const { all, changes } = withoutMembers(text, entry, remove);
+    if (all || entry.raw === "") gone.add(entry);
+    return changes;
+  });
+  const last = entries.at(-1);
+  if (written) {
+    const before = after
+      ? entries.find(({ raw }) => membersOf(String(scalarOf(raw))).some((other) => sameMember(other, after)))
+      : undefined;
+    const inside = after && before && !gone.has(before) ? insideLine(text, before, after) : null;
+    // Right behind the others of this property. The line stays a line also when the one before it goes.
+    const at = inside ?? (after === null ? entries[0]?.from : before?.to) ?? last?.to ?? blocks[0]?.foot;
+    for (const { from, to } of gone) changes.push({ from, to, insert: "" });
+    const insert = inside === null ? written : added.map((member) => `, ${member}`).join("");
+    changes.push(at === undefined ? { from: 0, to: 0, insert: `${HEAD}${written}${FOOT}` } : { from: at, to: at, insert });
+  } else if (gone.size > 0 && blocks.every((block) => block.entries.every((entry) => gone.has(entry))))
+    return [{ from: 0, to: blocks.at(-1)!.to, insert: "" }];
+  else
+    for (const block of blocks)
+      changes.push(
+        ...without(
+          block,
+          block.entries.filter((entry) => gone.has(entry)),
+        ),
+      );
+  return changes.sort((a, b) => a.from - b.from || a.to - b.to);
+};
+
+/** The changes that make a stored value the whole value of a property: one line, or a line for each of its members. */
+export const setProperty = (text: string, key: string, value: NamedDataScalar | null): TextChange[] => {
+  if (value === null || !isMembers(value)) return changeProperty(text, key, writtenValue(value));
+  const members = membersOf(value);
+  return changeMembers(text, key, {
+    add: members,
+    remove: writtenMembers(text, key).filter((member) => !members.some((other) => sameMember(other, member))),
+  });
+};
+
+const PERSON_RE = /^user:[0-9a-f-]{36}$/i;
+
+/** The text without the people in its properties, for a reader who may not see who is named there. */
+export const withoutPeople = (text: string): string => {
+  const people = readProperties(text).flatMap(({ key, value }) => {
+    const remove = typeof value === "string" ? membersOf(value).filter((member) => PERSON_RE.test(member)) : [];
+    return remove.length > 0 ? [{ key, remove }] : [];
+  });
+  return people.reduce((left, { key, remove }) => applyTextChanges(left, changeMembers(left, key, { remove })), text);
+};
+/** As `withoutPeople`, with spaces in place of each account, where the places in the text have to stay what they are. */
+export const maskPeople = (text: string): string => {
+  const end = propertyBlockEnd(text);
+  return end === 0 ? text : text.slice(0, end).replace(/user:[0-9a-f-]{36}/gi, (person) => " ".repeat(person.length)) + text.slice(end);
+};
+
+/** What this person wrote last in each property: its one value, or the members they added (`changeMembers`). */
+export type OwnProperties = ReadonlyMap<string, string | ReadonlySet<string>>;
+
 /**
  * What two people did at the same moment can leave a line outside the block (one took the last value away while the other
  * added one), a second block, or two lines for one property. Whoever wrote such a line puts it right: `own` holds what
  * this person wrote last, by key. The other person's line stays as it is, so the two never undo each other.
  */
-export const settleProperties = (text: string, own: ReadonlyMap<string, string>): TextChange[] => {
+export const settleProperties = (text: string, own: OwnProperties): TextChange[] => {
+  const wrote = (key: string, raw: string) => {
+    const mine = own.get(key);
+    return typeof mine === "string" ? mine === raw : (mine?.has(raw) ?? false);
+  };
+  /** What there is once: a property, or a member of one that holds several. */
+  const nameOf = ({ key, raw }: Entry) => (typeof own.get(key) === "object" ? `${key}: ${plainMember(raw)}` : key);
   const blocks: Block[] = [];
   const loose: Entry[] = [];
   for (let at = 0; at < text.length; ) {
@@ -157,19 +336,17 @@ export const settleProperties = (text: string, own: ReadonlyMap<string, string>)
     }
     const to = lineEnd(text, at);
     const pair = LINE_RE.exec(text.slice(at, to).replace(/\r?\n$/, ""));
-    if (!pair || own.get(pair[1]!) !== pair[2]!.trim()) break;
+    if (!pair || !wrote(pair[1]!, pair[2]!.trim())) break;
     loose.push({ key: pair[1]!, raw: pair[2]!.trim(), from: at, to });
     at = to;
   }
-  const isOwn = (entry: Entry) => own.get(entry.key) === entry.raw;
+  const isOwn = (entry: Entry) => wrote(entry.key, entry.raw);
   const home = blocks[0];
   // A later block moves only when every line in it is from this person; otherwise the others' lines would move too.
   const moving = [...loose, ...blocks.slice(1).flatMap((block) => (block.entries.every(isOwn) ? block.entries : []))];
-  const settled = new Set(
-    blocks.flatMap((block, index) => (index > 0 && block.entries.every(isOwn) ? [] : block.entries.map(({ key }) => key))),
-  );
-  const arriving = new Map(moving.filter(({ key }) => !settled.has(key)).map((entry) => [entry.key, entry.raw]));
-  const insert = [...arriving].map(([key, raw]) => lineOf(key, raw)).join("");
+  const settled = new Set(blocks.flatMap((block, index) => (index > 0 && block.entries.every(isOwn) ? [] : block.entries.map(nameOf))));
+  const arriving = new Map(moving.filter((entry) => !settled.has(nameOf(entry))).map((entry) => [nameOf(entry), entry]));
+  const insert = [...arriving.values()].map(({ key, raw }) => lineOf(key, raw)).join("");
   const seen = new Set<string>();
   const lost = blocks.flatMap((block, index) =>
     index > 0 && block.entries.every(isOwn)
@@ -177,8 +354,8 @@ export const settleProperties = (text: string, own: ReadonlyMap<string, string>)
       : without(
           block,
           block.entries.filter((entry) => {
-            const double = seen.has(entry.key);
-            seen.add(entry.key);
+            const double = seen.has(nameOf(entry));
+            seen.add(nameOf(entry));
             return double && isOwn(entry);
           }),
         ),
