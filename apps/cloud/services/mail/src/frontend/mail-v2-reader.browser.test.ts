@@ -37,7 +37,8 @@ for (const width of [1440, 390]) {
           const box = element.getBoundingClientRect();
           const pane = element.closest('[data-k2-part="Pane"]')!;
           const area = pane.getBoundingClientRect();
-          const head = pane.querySelector('[data-k2-part="RecordHead"]')!.getBoundingClientRect();
+          // the row below the head, which holds the tags and who has it
+          const head = pane.querySelector(".k2-ohead-more")!.getBoundingClientRect();
           return [box.top - head.bottom, box.left - area.left, area.right - box.right];
         });
       await settled(page);

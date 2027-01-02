@@ -16786,8 +16786,8 @@
 @media (any-pointer: coarse) {
   /* a finger's 44 px around a link of the quiet line, without making the line taller */
   .k2-ui .k2-ohead-meta:has(a) {
-    margin-block: -20px -6px;
-    padding-block: 20px 6px;
+    margin-block: -22px -6px;
+    padding-block: 22px 6px;
   }
   .k2-ui .k2-ohead-meta a {
     position: relative;
@@ -16795,7 +16795,7 @@
   .k2-ui .k2-ohead-meta a::after {
     content: "";
     position: absolute;
-    inset: -20px auto -6px 0;
+    inset: -22px auto -6px 0;
     width: 100%;
     min-width: 44px;
   }

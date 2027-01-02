@@ -137,6 +137,12 @@ const record = (props: Place): RecordHeadProps => ({
   tabs: props.tabs ? tabs(props.tabs) : undefined,
 });
 
+/** Made once: a spread of a call would make the parts again at every read, and the page could not hydrate them. */
+const Head = (props: Place) => {
+  const shown = record(props);
+  return <RecordHead {...shown} />;
+};
+
 const listHead = (kind: Place["list"]): JSX.Element => {
   const end = (
     <Button variant="primary" icon="plus">
@@ -208,7 +214,7 @@ export const Fixture = (props: Place) => {
       detail={inSplit || props.back}
       label="Record"
       back={inSplit || props.back ? { label: "Service requests", href: "#back" } : undefined}
-      head={<RecordHead {...record(props)} />}
+      head={<Head {...props} />}
     >
       {content()}
     </Pane>

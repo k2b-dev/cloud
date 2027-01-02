@@ -687,8 +687,8 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // The head keeps the deeds that have room beside the subject, the others stand in "…"; it goes with the mails and the way back stays.
-  test("at 390 px the reader's head holds its deeds with room and …, scrolls away whole, and its way back stays", async () => {
+  // The head keeps Erledigt and "…" beside the subject, the other deeds stand in "…"; it goes with the mails and the way back stays.
+  test("at 390 px the reader's head holds Erledigt and …, scrolls away whole, and its way back stays", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
     const shots = process.env.MAIL_V2_SCREENSHOTS;
     try {
@@ -712,9 +712,8 @@ describe("Mail on the v2", () => {
       const top = await shown(pane);
       // the head keeps where it stands and its tags; Zuständig, Verknüpft and the deeds without room wait in "…"
       expect(top.facts).toEqual(["Angebot"]);
-      expect(top.deeds).toContain("Chatansicht");
       expect(top.deeds).not.toContain("Erinnere mich");
-      expect(top.deeds).toContain("Weitere Aktionen");
+      expect(top.deeds.filter((name) => ["Erledigt", "Weitere Aktionen"].includes(name))).toEqual(["Erledigt", "Weitere Aktionen"]);
       expect(top.deeds.filter((name) => ["Archivieren", "Später", "Löschen"].includes(name))).toEqual([]);
 
       await page.evaluate((pane) => {
@@ -746,7 +745,6 @@ describe("Mail on the v2", () => {
       await page.locator(".mail-history[open]").waitFor({ state: "hidden" });
       // "…" opens with Zuständig and Verknüpft, and holds Delete
       await more.click();
-      await page.getByRole("menuitem", { name: "Erledigt", exact: true }).first().waitFor();
       await page.getByRole("menuitem", { name: "Angebot 4471 prüfen", exact: true }).waitFor();
       await settled(page);
       expect(await page.getByRole("menuitem", { name: "Mira Solberg", exact: true }).count()).toBe(1);

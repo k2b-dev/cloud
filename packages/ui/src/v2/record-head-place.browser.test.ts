@@ -75,6 +75,8 @@ const withPage = async (
       window.__placeProps = props;
     }, props);
     await page.addScriptTag({ content: client });
+    // an error of the page says why it did not come alive, rather than a wait that ends
+    expect(errors).toEqual([]);
     await page.waitForFunction(() => window.__placeLive === true);
     await settled(page);
   };
