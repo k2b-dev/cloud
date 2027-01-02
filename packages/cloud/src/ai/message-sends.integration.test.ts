@@ -10,6 +10,7 @@ import { createTestSession } from "../services/session/session.test-fixture";
 import * as platformSettings from "../services/settings";
 import { prepareAgents } from "./agents/agents.test-fixture";
 import { inBrowser } from "./agents/chat-access.test-fixture";
+import type { AiFileStat } from "./files-store";
 import { AiMessageDraftError } from "./message-drafts";
 import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import { drainQueuedMessages } from "./message-queue";
@@ -47,7 +48,7 @@ type Answer = {
     conversation?: { draft: AiConversationDraft };
     missingFiles?: string[];
     draft: AiConversationDraft;
-    file: { mediaType: string; size: number; version: number };
+    file: AiFileStat;
   };
 };
 
