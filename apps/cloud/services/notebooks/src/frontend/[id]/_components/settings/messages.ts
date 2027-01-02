@@ -114,7 +114,7 @@ export const notebookSettingsMessages = i18n.define({
       deletingAndLockingNotesDescription: "Choose who can delete and permanently lock notes.",
       whoMayDeleteAndLockNotes: "Who can delete and lock notes",
       whoMayDeleteAndLockNotesHelp:
-        "Neither can be undone: a deleted note is gone with its subnotes, and a locked note can no longer be edited or restored. Everyone who can write still edits notes and can remove content; the version history keeps earlier versions.",
+        "A deleted note can be restored for 30 days, with its subnotes. Locking cannot be undone: a locked note can no longer be edited or set back to an earlier version. Everyone who can write still edits notes and can remove content; the version history keeps earlier versions.",
       deleteByWriters: "Everyone who can write",
       deleteByAdmins: "Admins only",
       loadingAccess: "Loading notebook access",
@@ -278,7 +278,7 @@ export const notebookSettingsMessages = i18n.define({
       deletingAndLockingNotesDescription: "Lege fest, wer Notizen löschen und endgültig sperren darf.",
       whoMayDeleteAndLockNotes: "Wer darf Notizen löschen und sperren",
       whoMayDeleteAndLockNotesHelp:
-        "Beides lässt sich nicht rückgängig machen: Eine gelöschte Notiz ist mit ihren Unternotizen weg, eine gesperrte Notiz lässt sich weder bearbeiten noch wiederherstellen. Alle mit Schreibrechten bearbeiten Notizen weiterhin und können Inhalte entfernen; der Versionsverlauf bewahrt frühere Fassungen.",
+        "Eine gelöschte Notiz lässt sich 30 Tage lang mit ihren Unternotizen wiederherstellen. Sperren lässt sich nicht rückgängig machen: Eine gesperrte Notiz lässt sich weder bearbeiten noch auf eine frühere Fassung zurücksetzen. Alle mit Schreibrechten bearbeiten Notizen weiterhin und können Inhalte entfernen; der Versionsverlauf bewahrt frühere Fassungen.",
       deleteByWriters: "Alle mit Schreibrechten",
       deleteByAdmins: "Nur Admins",
       loadingAccess: "Zugriff auf das Notizbuch wird geladen",
