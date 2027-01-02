@@ -5,7 +5,7 @@ section: Identity and access
 order: 305
 description: Five words and three rules explain accounts, permissions, API keys, and applications.
 tags: [identity, accounts, authorization, api-keys]
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # Who may do what
@@ -48,6 +48,7 @@ without a sign-in.
 | A person | This person or an administrator | Also the application that owns the work | Works again |
 | A service account with all rights of its person | Only this person | This person, an administrator, or the application that owns the work | Stays paused until this person resumes it |
 | A service account of a person with rights of its own | Nobody, there is no such mandate | – | – |
+| An [agent](/en/docs/identity/background-mandates#the-mandate-of-an-agent) | Nobody, it comes with the agent | Nobody, it ends with the agent | A personal agent stays paused until its person opens the Assistant |
 | A service account of the organization or of an object | An administrator | Also the application that owns the work | Works again when the account is enabled |
 
 ## Give a program less than you have

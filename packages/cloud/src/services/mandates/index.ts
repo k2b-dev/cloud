@@ -2,6 +2,8 @@ import { err, fail, ok, type PageParams, type Paginated, paginate, type Result }
 import type { SQL } from "bun";
 import { z } from "zod";
 import { getApp } from "../../_internal/registry";
+import { AGENT_RESOURCE_TYPE } from "../../ai/agents/contracts";
+import type { AgentDecision } from "../../ai/agents/rules";
 import type { CapabilityActionPolicy, NormalizedCapabilityCall } from "../../contracts/capabilities";
 import { CapabilityAppIdSchema } from "../../contracts/capabilities";
 import { sql } from "../../runtime/clients";
@@ -16,6 +18,8 @@ import { parsePgJsonValue } from "../postgres";
 import { startRuntimeInterval } from "../runtime-lifecycle";
 import { requireCoreForPerson } from "../service-accounts";
 import {
+  CODE_VERSION_ENTRY_APP_ID,
+  isAgentWorkload,
   isCodeVersionWorkload,
   isMandatePolicyNarrowing,
   type MandatePolicyV1,
@@ -32,6 +36,7 @@ export {
   CODE_VERSION_MANDATE_WORKLOAD_TYPE,
   type CodeVersionMandateBinding,
   capabilityGrantAllows,
+  isAgentWorkload,
   isCodeVersionWorkload,
   isMandatePolicyNarrowing,
   MANDATE_POLICY_MAX_IDENTIFIERS,
@@ -62,7 +67,7 @@ export type Mandate = {
   ownerAppId: string;
   workloadType: string;
   workloadId: string;
-  /** Null only for a new runner/code.version entry; legacy policies remain binding. */
+  /** Null only for a new runner/code.version entry, whose legacy policies remain binding, and for an agent. */
   policy: MandatePolicyV1 | null;
   state: MandateState;
   revision: number;
@@ -194,6 +199,10 @@ const subjectFromRow = (row: MandateRow): MandateSubject =>
     ? { type: "user", id: UUID.parse(row.subject_user_id) }
     : { type: "service_account", id: UUID.parse(row.subject_service_account_id) };
 
+/** Core checks each call of these itself, so their mandate needs no list. */
+const worksWithoutList = (workload: { ownerAppId: string; workloadType: string }): boolean =>
+  (workload.ownerAppId === CODE_VERSION_ENTRY_APP_ID && isCodeVersionWorkload(workload)) || isAgentWorkload(workload);
+
 const mapMandate = (row: MandateRow): Mandate => ({
   id: row.id,
   subject: subjectFromRow(row),
@@ -203,7 +212,7 @@ const mapMandate = (row: MandateRow): Mandate => ({
   workloadId: row.workload_id,
   policy:
     (row.owner_app_id === "core" && row.workload_type === "ai.chat-task") ||
-    (row.policy === null && row.owner_app_id === "runner" && row.workload_type === "code.version")
+    (row.policy === null && worksWithoutList({ ownerAppId: row.owner_app_id, workloadType: row.workload_type }))
       ? null
       : parseMandatePolicy(parsePgJsonValue(row.policy)),
   state: row.state,
@@ -314,6 +323,9 @@ const subjectAppAccess = async (
 const mayGive = (authority: MandateMutationAuthority, mandate: Pick<Mandate, "subject" | "personId">): boolean =>
   authority.kind !== "workload" && (authority.userId === mandate.personId || (authority.kind === "admin" && !isAccountOfPerson(mandate)));
 
+/** See `ai/agents/agent-mandates-migrate`. The database refuses the same from a version that does not know this type. */
+const agentMandateDenied = () => fail(err.forbidden("The mandate of an agent comes and ends with the agent. Nobody changes it."));
+
 const parsePolicyForWorkload = (
   policy: unknown,
   workload: { subject: MandateSubject; ownerAppId: string; workloadType: string },
@@ -393,6 +405,7 @@ const changedRow = async (
   const current = await load(mandateId, db);
   if (!current) return fail(err.notFound("Mandate"));
   if (!mutationAccess(current, authority)) return fail(err.forbidden("Cannot change this mandate"));
+  if (isAgentWorkload(current)) return agentMandateDenied();
   if (current.revision !== expectedRevision) return fail(err.conflict("Mandate revision changed"));
   if (current.state === "revoked") return fail(err.conflict("Mandate is revoked"));
   const result = await update(current);
@@ -428,12 +441,16 @@ const createMandateInDb = async (
   const workloadType = WorkloadTypeSchema.safeParse(input.workloadType);
   const workloadId = WorkloadIdSchema.safeParse(input.workloadId);
   if (!ownerAppId.success || !workloadType.success || !workloadId.success) return fail(err.badInput("Invalid mandate workload"));
+  if (isAgentWorkload({ ownerAppId: ownerAppId.data, workloadType: workloadType.data })) return agentMandateDenied();
   const [account] =
     input.subject.type === "service_account"
-      ? await db<{ kind: string; person: string | null }[]>`
-          SELECT kind, CASE WHEN account_access = 'owner' THEN owned_by_user_id END AS person
+      ? await db<{ kind: string; person: string | null; of_agent: boolean }[]>`
+          SELECT kind, CASE WHEN account_access = 'owner' THEN owned_by_user_id END AS person,
+            managed_for_type IS NOT DISTINCT FROM ${AGENT_RESOURCE_TYPE} AS of_agent
           FROM auth.service_accounts WHERE id = ${input.subject.id}::uuid`
       : [];
+  // One with a list would go around the rules of the agent.
+  if (account?.of_agent) return agentMandateDenied();
   const personId = input.subject.type === "user" ? input.subject.id : (account?.person ?? null);
   if (input.subject.type === "service_account" && personId !== null) requireCoreToGive();
   if (!mayGive(input.authority, { subject: input.subject, personId }))
@@ -579,6 +596,7 @@ const confirmMandateInDb = async (
   let existing = await load(input.mandateId, db);
   if (!existing) return fail(err.notFound("Mandate"));
   if (existing.ownerAppId !== input.authority.ownerAppId) return fail(err.forbidden("Cannot confirm this mandate"));
+  if (isAgentWorkload(existing)) return agentMandateDenied();
   await lockWorkload(existing.ownerAppId, existing.workloadType, existing.workloadId, db);
   const [current] = await db<(MandateRow & { reserved_subject: boolean })[]>`
     ${selectMandate(sql`, EXISTS (
@@ -751,6 +769,7 @@ const revokeMandateInDb = async (
   const existing = await load(input.mandateId, db);
   if (!existing) return fail(err.notFound("Mandate"));
   if (!mutationAccess(existing, input.authority)) return fail(err.forbidden("Cannot revoke this mandate"));
+  if (isAgentWorkload(existing)) return agentMandateDenied();
   if (existing.state === "revoked") return ok(existing);
   if (existing.revision !== input.expectedRevision) return fail(err.conflict("Mandate revision changed"));
   const [row] = await db<MandateRow[]>`
@@ -775,6 +794,12 @@ export const revokeMandate = (input: Parameters<typeof revokeMandateInDb>[0], op
   });
 
 export const MANDATE_POLICY_DENIED_MESSAGE = "Mandate policy does not allow this operation";
+const AGENT_RULE_DENIED_MESSAGE = "The rules of the agent do not allow this operation";
+
+/** What the agent does alone, and what somebody has approved. To ask the app about a call is not to do it. */
+const agentMayCall = (decision: AgentDecision, call: { operation: string; actionApproval?: "none" | "approved" }): boolean =>
+  decision.level === "auto" ||
+  (decision.level === "ask" && (call.actionApproval === "approved" || call.operation.startsWith("capability.action.review:")));
 
 export const validateMandateIssueAuthority = async (
   input: {
@@ -791,6 +816,8 @@ export const validateMandateIssueAuthority = async (
     requestId?: string;
     /** Set only inside the authenticated Code runner bridge after run/version admission. */
     codeRun?: boolean;
+    /** What `decideForAgent` says about exactly this call. Set only by Core. Without it the mandate of an agent allows nothing. */
+    agentDecision?: AgentDecision;
   },
   options: { db?: SQL } = {},
 ): Promise<Result<MandateIssueAuthority>> => {
@@ -841,11 +868,17 @@ export const validateMandateIssueAuthority = async (
   if (input.expectedRevision !== undefined && Number(row.revision) !== input.expectedRevision) {
     return denyMandateIssue(err.conflict("Mandate revision changed"));
   }
-  const codeVersion = isCodeVersionWorkload({ ownerAppId: row.owner_app_id, workloadType: row.workload_type });
+  const workload = { ownerAppId: row.owner_app_id, workloadType: row.workload_type };
+  const codeVersion = isCodeVersionWorkload(workload);
   if (codeVersion && !input.codeRun) return denyMandateIssue(err.forbidden("Code version invocations require the runner bridge"));
+  // The mandate of an agent has no list. So a call needs the decision about it, and a decision is worth nothing elsewhere.
+  if (isAgentWorkload(workload) !== (input.agentDecision !== undefined))
+    return denyMandateIssue(err.forbidden("Only Core calls for an agent, with the decision of its rules"));
+  if (input.agentDecision && !agentMayCall(input.agentDecision, { operation: operation.data, actionApproval: input.actionApproval }))
+    return denyMandateIssue(err.forbidden(AGENT_RULE_DENIED_MESSAGE));
   let policy: MandatePolicyV1 | null;
   try {
-    policy = row.policy === null && row.owner_app_id === "runner" && codeVersion ? null : parseMandatePolicy(parsePgJsonValue(row.policy));
+    policy = row.policy === null && worksWithoutList(workload) ? null : parseMandatePolicy(parsePgJsonValue(row.policy));
   } catch {
     return denyMandateIssue(err.forbidden("Mandate policy is invalid"));
   }
@@ -901,6 +934,7 @@ const metricForIssueDenial = (error: MandateIssueError): Exclude<MandateMetricNa
       return "issue_denied_revision";
     case "Mandate policy is invalid":
     case MANDATE_POLICY_DENIED_MESSAGE:
+    case AGENT_RULE_DENIED_MESSAGE:
       return "issue_denied_policy";
     default:
       return "issue_denied_invalid";

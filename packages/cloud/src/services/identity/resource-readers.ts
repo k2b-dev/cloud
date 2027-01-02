@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AGENT_MANDATE_WORKLOAD_TYPE, AGENT_RESOURCE_TYPE } from "../../ai/agents/contracts";
 import { type ResourcePrincipal, ResourcePrincipalSchema } from "../../contracts/capabilities";
 import type { AccessSubject, ServiceAccountAccess } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
@@ -26,6 +27,7 @@ type AccountRow = {
 };
 
 /** Resolve at most 500 current accounts, including the person who owns an account, account-category policy, expiry, and FreeIPA locks.
+ * An agent reads only while its mandate is active, as in a call and for an event.
  * Grants and resource bindings remain the resource provider's responsibility.
  */
 export const resolveResourceReaders = async (principals: readonly ResourcePrincipal[]): Promise<ResourceReader[]> => {
@@ -35,7 +37,11 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
   const accountIds = input.flatMap((principal) => (principal.type === "service_account" ? [principal.serviceAccountId] : []));
   const accounts = await sql<AccountRow[]>`
     SELECT id, account_access, owned_by_user_id, app_id, resource_type, resource_id
-    FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(accountIds)}::uuid[]) AND status = 'active'
+    FROM auth.service_accounts account WHERE id = ANY(${toPgUuidArray(accountIds)}::uuid[]) AND status = 'active'
+      AND (managed_for_type IS DISTINCT FROM ${AGENT_RESOURCE_TYPE} OR EXISTS (
+        SELECT 1 FROM auth.mandates mandate WHERE mandate.subject_service_account_id = account.id AND mandate.owner_app_id = 'core'
+          AND mandate.workload_type = ${AGENT_MANDATE_WORKLOAD_TYPE} AND mandate.workload_id = account.managed_for_id
+          AND mandate.state = 'active' AND mandate.confirmed_at IS NOT NULL))
   `;
   const users = await sql<UserRow[]>`
     SELECT u.id, category.value AS category_enabled FROM auth.users u

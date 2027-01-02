@@ -3,6 +3,8 @@ import type { AiModelRequest } from "../../shared/ai-models";
 
 /** How a reference names an agent, and what its service account is managed for. The id is the `shortId`. */
 export const AGENT_RESOURCE_TYPE = "core.agent";
+/** The type of work in the mandate of an agent. Core owns it, and the id of the work is the `shortId`. */
+export const AGENT_MANDATE_WORKLOAD_TYPE = "agent";
 
 /** The refusals of the database that a person can run into and that code turns into an answer. */
 export const DEFAULT_AGENT_CONSTRAINT = "ai_agents_keeps_default";

@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # Service accounts
@@ -250,7 +250,8 @@ It can also be the subject of a
 [mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person). Only
 the person who owns the account creates, widens and resumes this mandate. If the person is
 locked or expires, or the account is disabled, Cloud pauses the mandate, and it stays
-paused until the person resumes it. An API key of the account works again right after the
+paused until the person resumes it. The mandate of a personal agent goes on when its person
+opens the Assistant. An API key of the account works again right after the
 unlock. A mandate does not need a key, so it goes on when the
 [key is replaced or removed](#change-the-key).
 
@@ -443,6 +444,10 @@ name of the agent, so a history shows, for example, "Anna Berger via Gustav".
   because the log names it in its entries.
   An administrator reads it by its ID, for example with `cld admin service-accounts show <id>`.
   The answer says that Core keeps it for an agent, and names the person.
+- **It has one mandate.** The
+  [mandate of the agent](/en/docs/identity/background-mandates#the-mandate-of-an-agent) comes
+  and ends with the agent. Nobody can change it or give the account a second one. The account of a
+  shared agent has one, too.
 
 ## Keys have no scopes of their own
 

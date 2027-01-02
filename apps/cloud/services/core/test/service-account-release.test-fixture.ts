@@ -133,6 +133,15 @@ export const toReleaseSchema = async () => {
       ai.refuse_level_of_agent_access(), ai.entry_manages_agent(uuid), ai.note_manager_leaving_agent(),
       ai.note_manager_coming_to_agent(), ai.lock_entry_of_moving_place(), ai.refuse_agent_without_manager(),
       ai.refuse_agent_access_recipient(), auth.lock_chats_before_end(uuid, uuid), ai.delete_chats_of_ending_agent(uuid)`.simple();
+  // Only Code had a mandate without a list.
+  await sql`DROP TRIGGER agent_mandate_kept ON auth.mandates;
+    DROP TRIGGER agent_mandate_only ON auth.mandates;
+    DROP FUNCTION ai.refuse_agent_mandate_change(), ai.refuse_second_agent_mandate(), ai.give_new_agents_mandates(), ai.give_agent_mandates(uuid[]);
+    ALTER TABLE auth.mandates DROP CONSTRAINT mandates_code_entry_policy_check,
+      ADD CONSTRAINT mandates_code_entry_policy_check CHECK (
+        (policy IS NULL AND owner_app_id='runner' AND workload_type='code.version') OR
+        (policy IS NOT NULL AND policy->>'version' IS NOT DISTINCT FROM '1')
+      )`.simple();
   // The rules for the accounts of objects and for the accounts that an app looks after.
   await sql`DROP TRIGGER service_account_credential_unmanaged ON auth.service_account_credentials;
     DROP FUNCTION auth.refuse_account_of_ended_object(), auth.refuse_key_of_managed_account(),

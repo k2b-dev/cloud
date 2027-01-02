@@ -141,7 +141,11 @@ test("an event place without a batch hook uses its ordinary reader and returns o
   allowed = true;
   // A principal resolved before an account changes must not retain its old user's identity.
   const account = await accountLookup({ id: accountPrincipal.serviceAccountId });
-  accountLookup.mockResolvedValue({ ...account!, kind: "user_delegated", delegatedUserId: "22222222-2222-4222-8222-222222222222" });
+  accountLookup.mockResolvedValue({
+    ...account!,
+    access: "owner",
+    owner: { kind: "person", userId: "22222222-2222-4222-8222-222222222222" },
+  });
   const before = seen.length;
   expect(await invoke()).toEqual({ ok: true, data: { data: { readable: [userPrincipal] } } });
   expect(seen).toHaveLength(before + 1);

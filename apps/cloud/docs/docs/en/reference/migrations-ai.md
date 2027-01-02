@@ -5,7 +5,7 @@ section: Reference
 order: 1254
 description: Apply the ai and code migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # AI and Code migrations
@@ -269,7 +269,7 @@ What happens to the account of an agent depends on the kind of the agent:
 
 | Event | Personal agent | Shared agent |
 | --- | --- | --- |
-| Somebody deletes the agent | The database disables the account in the same transaction. The account stays, because comments, drafts and histories refer to it | The database deletes the account, and Core removes everything that was shared with it in any app |
+| Somebody deletes the agent | The database disables the account and revokes its mandate in the same transaction. The account stays, because comments, drafts and histories refer to it | The database deletes the account with its mandate, and Core removes everything that was shared with it in any app |
 | The person is removed | Their agents and all accounts of those agents go too, also the disabled ones | The agent continues |
 
 The database also protects the account of a personal agent when somebody writes with
@@ -281,6 +281,16 @@ plain SQL:
   a group.
 - It gets no API key.
 - No other agent gets the ID of a deleted personal agent.
+
+Every agent has one [mandate](/en/docs/identity/background-mandates#the-mandate-of-an-agent). The
+database writes it with the agent and refuses everybody else who writes it. When Core starts, it
+adds the mandate to every agent that has none, in one statement. It changes nothing else, and a
+later start finds nothing to do. The agents of somebody who is locked or has expired get a paused
+one. The statement took half a second for 1,000 agents and two seconds for 5,000.
+
+For this, the first start with this release replaces a constraint and adds two triggers
+on `auth.mandates`. Nobody can read or write the mandates for that moment. Core waits two seconds
+for each lock, then lets everybody else go first and tries again. Later starts take no lock there.
 
 The table of chats, `ai.conversations`, gets two columns. Both are empty in every chat
 until a later release:
@@ -368,8 +378,11 @@ the Assistant in the Cloud app on a phone, and to the panel that shows the Assis
 applications. If Core refuses or does not answer
 within two seconds, the page opens without an agent and the next opening tries again. The log
 of the Assistant then has one line: "The Assistant could not find or create the agent of a
-person." The error in this line says why. `permission denied for table agents` means that the
+person, or let it go on." The error in this line says why. `permission denied for table agents` means that the
 database role of the Assistant lacks the right to read `ai.agents`.
+
+After a lock or an expired account, the agents of a person are stopped. They go on in the same way:
+when the person opens the Assistant.
 
 ### The conversion of old data
 
