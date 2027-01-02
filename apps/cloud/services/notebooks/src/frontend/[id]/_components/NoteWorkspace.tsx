@@ -210,12 +210,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
               <Pane label={view().editor.noteTitle || t().untitled}>
                 {/* The note takes the whole height of its pane; the editor keeps its own scroller. */}
                 <Canvas label={t().editorSurface} height="fill">
-                  <div
-                    ref={surface}
-                    class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col"
-                    data-comments=""
-                    data-comment-cards={view().editor.initialAnnotations?.items.some((item) => item.state === "open") ? "" : undefined}
-                  >
+                  <div ref={surface} class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col" data-comments="">
                     <Show when={!isServer && Editor()}>
                       {(Loaded) => {
                         const Loaded_ = Loaded();

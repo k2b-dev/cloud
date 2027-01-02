@@ -98,10 +98,13 @@ const isLive = (part: Part) => part.run !== undefined || part.href !== undefined
 
 const STATE_ICON = { running: "loader-2", done: "check", failed: "alert-triangle", blocked: "info-circle" } as const;
 
-/** The content of an action cell: one to three controls that share it, whatever state each is in. */
-export const ActionCell = <T,>(props: { column: ActionsColumn<T>; row: () => T }) => {
+/**
+ * The content of an action cell: one to three controls that share it, whatever state each is in. A long table draws dozens
+ * of them at each step of a scroll, and Safari takes as long for each element, whatever it is (#7612). So two words stand
+ * in the cell without a box around them, and one that can be pressed holds its text and draws its symbol without elements.
+ */
+export const ActionCell = <T,>(props: { column: ActionsColumn<T>; row: () => T; cell: () => HTMLElement | undefined }) => {
   const t = useCellActionMessages();
-  let root: HTMLSpanElement | undefined;
   const words = () => props.column.actions.words !== undefined;
   const partOf = (value: CellAction | CellStatus | undefined): Part | undefined => {
     if (!value) return undefined;
@@ -138,11 +141,12 @@ export const ActionCell = <T,>(props: { column: ActionsColumn<T>; row: () => T }
     on(
       parts,
       () => {
-        const focused = root && document.activeElement;
-        if (!focused || !root?.contains(focused)) return;
+        const cell = props.cell();
+        const focused = cell && document.activeElement;
+        if (!focused || !cell.contains(focused)) return;
         queueMicrotask(() => {
           if (!focused.isConnected && (!document.activeElement || document.activeElement === document.body))
-            root?.querySelector<HTMLElement>(".k2-act")?.focus({ preventScroll: true });
+            cell.querySelector<HTMLElement>(".k2-act")?.focus({ preventScroll: true });
         });
       },
       { defer: true },
@@ -185,54 +189,69 @@ export const ActionCell = <T,>(props: { column: ActionsColumn<T>; row: () => T }
     </>
   );
 
-  return (
-    <span class="k2-acts" ref={root} data-form={words() ? "words" : "symbols"} data-pair={words() && parts().length === 2 ? "" : undefined}>
-      <Index each={parts()}>
-        {(part, index) => (
-          <Show when={part()} fallback={<span />}>
-            {(part) => (
-              <Show
-                when={part().href}
-                fallback={
-                  // written out, not `linkOr`: a long list draws dozens of these while it scrolls
-                  <button
-                    type="button"
-                    class="k2-act"
-                    onClick={() => press(index, part())}
-                    data-state={part().state === "ready" ? undefined : part().state}
-                    data-live={isLive(part()) ? "" : undefined}
-                    data-danger={part().danger ? "" : undefined}
-                    aria-label={`${part().says}: ${name()}`}
-                    aria-disabled={isLive(part()) ? undefined : "true"}
-                    aria-busy={part().state === "running" ? "true" : undefined}
-                    aria-pressed={part().pressed}
-                    aria-description={part().reason}
-                    data-k2-tip={tipText(part().tip)}
-                    data-k2-slot={`act-${index}`}
-                  >
-                    {face(part)}
-                  </button>
-                }
-              >
-                {(href) => (
-                  <Link
-                    class="k2-act"
-                    href={href()}
-                    onNavigate={part().onNavigate}
-                    data-live=""
-                    data-danger={part().danger ? "" : undefined}
-                    aria-label={`${part().says}: ${name()}`}
-                    data-k2-tip={tipText(part().tip)}
-                    data-k2-slot={`act-${index}`}
-                  >
-                    {face(part)}
-                  </Link>
-                )}
-              </Show>
-            )}
-          </Show>
-        )}
-      </Index>
+  /** Words that only wait for a press: the button itself draws them and their symbol. */
+  const plain = (part: Part) => words() && part.state === "ready" && part.run !== undefined;
+  const half = (index: number) => (words() && parts().length === 2 ? (index ? "second" : "first") : undefined);
+
+  const controls = (
+    <Index each={parts()}>
+      {(part, index) => (
+        <Show when={part()} fallback={<span />}>
+          {(part) => (
+            <Show
+              when={part().href}
+              fallback={
+                // written out, not `linkOr`: a long list draws dozens of these while it scrolls
+                <button
+                  type="button"
+                  class={plain(part()) ? `k2-act ti-${part().icon}` : "k2-act"}
+                  data-plain={plain(part()) ? "" : undefined}
+                  data-half={half(index)}
+                  onClick={() => press(index, part())}
+                  data-state={part().state === "ready" ? undefined : part().state}
+                  data-live={isLive(part()) ? "" : undefined}
+                  data-danger={part().danger ? "" : undefined}
+                  aria-label={`${part().says}: ${name()}`}
+                  aria-disabled={isLive(part()) ? undefined : "true"}
+                  aria-busy={part().state === "running" ? "true" : undefined}
+                  aria-pressed={part().pressed}
+                  aria-description={part().reason}
+                  data-k2-tip={tipText(part().tip)}
+                  data-k2-slot={`act-${index}`}
+                >
+                  <Show when={plain(part())} fallback={face(part)}>
+                    {part().text}
+                  </Show>
+                </button>
+              }
+            >
+              {(href) => (
+                <Link
+                  class="k2-act"
+                  data-half={half(index)}
+                  href={href()}
+                  onNavigate={part().onNavigate}
+                  data-live=""
+                  data-danger={part().danger ? "" : undefined}
+                  aria-label={`${part().says}: ${name()}`}
+                  data-k2-tip={tipText(part().tip)}
+                  data-k2-slot={`act-${index}`}
+                >
+                  {face(part)}
+                </Link>
+              )}
+            </Show>
+          )}
+        </Show>
+      )}
+    </Index>
+  );
+  // a column holds words or symbols for good
+  return words() ? (
+    controls
+  ) : (
+    <span class="k2-acts" data-form="symbols">
+      {controls}
     </span>
   );
 };

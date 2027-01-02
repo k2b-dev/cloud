@@ -116,7 +116,7 @@ const surfaces: { name: string; scene: string; width?: number; open: Open; press
     did: "2026-12-17",
   },
   { name: "PeriodPicker", scene: "period", open: enter(/Due/), press: button("Apply"), did: "range" },
-  { name: "ColorInput", scene: "color", open: enter("Custom colour"), press: (page) => page.locator(".k2-color-area"), did: "color" },
+  { name: "ColorInput", scene: "color", open: enter("Custom colour"), press: (page) => page.locator(".k2-color-wheel"), did: "color" },
   { name: "IconInput", scene: "icon", open: enter(/Symbol/), press: (page) => page.getByRole("gridcell"), did: "database" },
   { name: "FilterBar", scene: "filter", open: enter("Filter", "Enter"), press: option("Biberach"), did: "filter" },
   { name: "the rest of a Calendar's day", scene: "calendar", open: enter(/more/), press: button("01:15 PM Visit 13"), did: "13" },

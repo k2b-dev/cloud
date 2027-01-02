@@ -81,7 +81,7 @@ type MailMessageCardActions = {
   reassign: (messageId: string) => void | Promise<void>;
   split: (messageId: string) => void | Promise<void>;
   /** Undo send and cancel return the message as a draft; the conversation opens it in its place. */
-  openDraft?: (draftId: string) => void;
+  openDraft?: (draftId: string, written?: boolean) => void;
   /** Opens an attachment in the conversation's Lightbox, which steps through every attachment of the conversation. */
   openAttachment?: (messageId: string, attachmentId: string) => Promise<void>;
 };

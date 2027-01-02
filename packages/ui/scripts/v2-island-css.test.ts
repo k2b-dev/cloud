@@ -158,6 +158,23 @@ describe("transparentIslands", () => {
     expect(transparentIslands(".k2-row:has(> :where(.k2-lead, .k2-x) > .k2-y){x:1}", parts)).toContain(`>${W}>:where(.k2-lead,.k2-x)`);
   });
 
+  // A browser moves every element but these out of a table, and a wrapper with it. A place that skips empty wrappers made
+  // Chromium style all rows of a long table again at each step of a scroll (#7612).
+  test("a part of a table has no wrapper beside it: every relation to it and its place stay as written", () => {
+    for (const css of [
+      ".k2-table > tbody > tr:last-child > td{x:1}",
+      ".k2-table > :is(thead, tbody) > tr > :is(td, th):first-child{x:1}",
+      ".k2-table td:not(:where(:first-child, [data-a])){x:1}",
+      ".k2-table tr + tr > td{x:1}",
+      ".k2-table tr:has(+ tr[data-a]) > td{x:1}",
+    ])
+      expect(transparentIslands(css)).toBe(css.replaceAll(/ ?([>+,]) ?/g, "$1"));
+    expect(transparentIslands("tr:nth-last-child(1 of [data-a]) > td{x:1}")).toBe("tr:nth-last-child(1 of :is([data-a]))>td{x:1}");
+    // the table itself and what stands in a cell may be in a wrapper
+    expect(transparentIslands(".a > table > tbody{x:1}")).toBe(`.a>table>tbody,\n.a>${W}>table>tbody{x:1}`);
+    expect(transparentIslands("td > .b:first-child{x:1}")).toContain(`td>${W}>.b:nth-child(1 of :not(${E}))`);
+  });
+
   test("an :is() or :where() whose every selector names something never matches the wrapper itself", () => {
     expect(transparentIslands(".a :where(.b, [data-c]){x:1}")).toBe(".a :where(.b,[data-c]){x:1}");
     expect(transparentIslands(".a :where(.b, *){x:1}")).toContain(":where(:not(solid-island):not(solid-client))");

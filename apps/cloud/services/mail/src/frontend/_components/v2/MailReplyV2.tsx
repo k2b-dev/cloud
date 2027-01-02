@@ -63,9 +63,9 @@ export function createMailV2Reply(props: {
     }
     box?.open(mode, { message, window });
   };
-  const openDraft = (draftId: string) => {
+  const openDraft = (draftId: string, written?: boolean) => {
     setExpanded(true);
-    box?.openDraft(draftId);
+    box?.openDraft(draftId, written);
   };
   // What the box answers, which can be an older message. Until it says so, a reply to the latest one.
   const [answered, setAnswered] = createSignal<Parameters<NonNullable<MailReplyFrame["answers"]>>[0]>(null);

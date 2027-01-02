@@ -256,9 +256,11 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       return `Slider ${quote(value ?? "", 20)}${element.hasAttribute("data-disabled") ? " disabled" : ""}`;
     }
     if (name === "ColorInput") {
-      const code = element.querySelector(".k2-color-head input") as HTMLInputElement | null;
+      // the value as a form sends it: without a code beside it a row shows no text
+      const input = element.querySelector(":scope > input[type=hidden]");
+      const code = element.hasAttribute("data-none") ? "" : (input?.getAttribute("value") ?? "");
       const swatches = element.querySelectorAll(".k2-color-preset").length;
-      return `ColorInput ${quote(code?.value ?? code?.getAttribute("value") ?? "", 20)}${swatches ? ` · ${swatches} swatches` : ""}${element.hasAttribute("data-disabled") ? " disabled" : ""}`;
+      return `ColorInput ${quote(code, 20)}${swatches ? ` · ${swatches} swatches` : ""}${element.hasAttribute("data-disabled") ? " disabled" : ""}`;
     }
     if (name === "ImageInput") {
       const button = element.querySelector(".k2-image-end > .k2-btn .k2-btn-label");

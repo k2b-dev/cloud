@@ -6,7 +6,24 @@ import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import { accentStyle, pageAccent } from "./accent";
-import { appTint, colorStyle, contrast, darkScopes, safeColor, selectedTint } from "./colors";
+import {
+  appTint,
+  BLACK,
+  boxTones,
+  chipStyle,
+  colorStyle,
+  contrast,
+  darkScopes,
+  mix,
+  rgbOf,
+  SURFACE_DARK,
+  SURFACE_LIGHT,
+  safeColor,
+  selectedTint,
+  signStyle,
+  TAG_TINTS,
+  WHITE,
+} from "./colors";
 
 // Data colours reach a style only when they are colours, and their foregrounds stay readable whatever the colour is.
 const root = mkdtempSync(resolve(tmpdir(), "k2-v2-colors-"));
@@ -73,6 +90,66 @@ describe("a data colour", () => {
       expect(markup).not.toContain("z-index");
       expect(markup).not.toContain("--k2-c:");
     }
+  });
+});
+
+// light yellow, yellow, white, black, the middle greys, and colours from every side of the wheel
+const anyColour = ["#fef9c3", "#fde047", "#ffff00", "#ffffff", "#000000", "#777777", "#808080", "#00ff00", "#0000ff", "#dc2626", "#7c3aed"];
+
+describe("words on a tint of a colour somebody chose", () => {
+  test("a tag's words keep 4.5:1 on each of its tints, light and dark, whatever the colour is", () => {
+    for (const colour of anyColour) {
+      const style = chipStyle(colour)!;
+      const rgb = rgbOf(colour)!;
+      for (const tint of TAG_TINTS) {
+        expect([colour, contrast(rgbOf(style["--k2-c-words"]!)!, mix(rgb, tint, SURFACE_LIGHT)) >= 4.5]).toEqual([colour, true]);
+        expect([colour, contrast(rgbOf(style["--k2-c-words-dark"]!)!, mix(rgb, tint, SURFACE_DARK)) >= 4.5]).toEqual([colour, true]);
+      }
+    }
+    // a colour that reads well keeps the words it always had
+    expect(chipStyle("#1d4ed8")!["--k2-c-words"]).toBe("#173da8");
+    // what is no hex colour has no words of its own, and the stylesheet mixes them
+    expect(chipStyle("var(--k2-app)")).toEqual(colorStyle("var(--k2-app)"));
+    expect(chipStyle("red;")).toBeUndefined();
+  });
+
+  test("a box's title keeps 4.5:1 at every point of its gradient, light and dark, for every pair of colours", () => {
+    for (const from of anyColour)
+      for (const to of anyColour)
+        for (const tones of Object.values(boxTones(from, { to, angle: 135 })!)) {
+          const [, first, second] = /^linear-gradient\(135deg, (#\w{6}), (#\w{6})\)$/.exec(tones.background)!;
+          for (let step = 0; step <= 50; step++) {
+            const ground = mix(rgbOf(second!)!, step / 50, rgbOf(first!)!);
+            expect([from, to, step, contrast(rgbOf(tones.text)!, ground) >= 4.5]).toEqual([from, to, step, true]);
+          }
+        }
+  });
+
+  test("a box of one colour has one tint; a name or a wrong code makes no box", () => {
+    const { light, dark } = boxTones("#fef9c3")!;
+    for (const tones of [light, dark]) {
+      const [, first, second] = /^linear-gradient\(0deg, (#\w{6}), (#\w{6})\)$/.exec(tones.background)!;
+      expect(first).toBe(second!);
+      expect(contrast(rgbOf(tones.text)!, rgbOf(first!)!)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(boxTones("yellow")).toBeUndefined();
+    expect(boxTones("#fff", { to: "url(x)", angle: 0 })).toBeUndefined();
+    // an angle that is no number ends in no style
+    expect(boxTones("#ffffff", { to: "#000000", angle: Number.NaN })!.light.background).toStartWith("linear-gradient(0deg, ");
+  });
+
+  test("a sign on a colour is black or white, with an edge where neither reads everywhere", () => {
+    expect(signStyle("#fef9c3")).toEqual({ "--k2-color-sign": "#000000" });
+    expect(signStyle("#1e3a8a")).toEqual({ "--k2-color-sign": "#ffffff" });
+    expect(signStyle("#000000", "#ffffff")["--k2-color-edge"]).toBeDefined();
+    for (const colour of anyColour) {
+      const style = signStyle(colour);
+      expect(style["--k2-color-edge"]).toBeUndefined();
+      expect(contrast(rgbOf(style["--k2-color-sign"]!)!, rgbOf(colour)!)).toBeGreaterThanOrEqual(3);
+      expect([BLACK, WHITE]).toContainEqual(rgbOf(style["--k2-color-sign"]!)!);
+    }
+    // nearly clear black shows the light ground behind it
+    expect(signStyle("#00000010")).toEqual({ "--k2-color-sign": "#000000" });
   });
 });
 

@@ -128,6 +128,90 @@ export const colorStyle = (value: string | undefined): Record<string, string> | 
   };
 };
 
+/** The shares of the colour in the tints a tag stands on: in a line of mail, in a list, in a field that searches. */
+export const TAG_TINTS = [0.08, 0.12, 0.14] as const;
+/** The share of the colour in the words of a tag. */
+const WORDS = 0.78;
+
+/** The colour moved towards `target` in small steps until it has `ratio` on every one of `grounds`. */
+const readableOn = (grounds: readonly Rgb[], color: Rgb, target: Rgb, ratio: number): Rgb => {
+  for (let step = 0; step < 20; step++) {
+    // as it is drawn: in whole steps of each channel
+    const moved = mix(target, step / 20, color).map(Math.round) as unknown as Rgb;
+    if (grounds.every((ground) => contrast(moved, ground) >= ratio)) return moved;
+  }
+  return target;
+};
+
+/**
+ * The style values of a tag: `colorStyle`, and for a hex colour `--k2-c-words` / `--k2-c-words-dark`, its words, which have
+ * 4.5:1 on its tint whatever the colour is.
+ */
+export const chipStyle = (value: string | undefined): Record<string, string> | undefined => {
+  const style = colorStyle(value);
+  const rgb = value === undefined ? undefined : rgbOf(value.trim());
+  if (!style || !rgb) return style;
+  const words = (surface: Rgb, target: Rgb) =>
+    hexOf(
+      readableOn(
+        TAG_TINTS.map((tint) => mix(rgb, tint, surface)),
+        mix(rgb, WORDS, target),
+        target,
+        4.5,
+      ),
+    );
+  return { ...style, "--k2-c-words": words(SURFACE_LIGHT, BLACK), "--k2-c-words-dark": words(SURFACE_DARK, WHITE) };
+};
+
+/** The colours a gradient of two goes through; its direction changes where they stand, not which they are. */
+const through = (from: Rgb, to: Rgb): Rgb[] => Array.from({ length: 21 }, (_, step) => mix(to, step / 20, from));
+
+/** The grounds an opacity lets through, as the chequered one of the pickers in v2.css. */
+const CHEQUER: readonly Rgb[] = [
+  [255, 255, 255],
+  [212, 212, 216],
+];
+
+/**
+ * The style values of a sign on a colour itself, or on a gradient of two: `--k2-color-sign` is white or black, whichever
+ * reads better everywhere on it, and `--k2-color-edge` the other one where neither has 3:1 everywhere, as on black to white.
+ */
+export const signStyle = (from: string, to = from): Record<string, string> => {
+  const [first, second] = [rgbOf(from), rgbOf(to)];
+  if (!first || !second) return { "--k2-color-sign": "#ffffff" };
+  const shareOf = (code: string) => (code.length > 7 ? Number.parseInt(code.slice(7), 16) / 255 : 1);
+  const grounds = CHEQUER.flatMap((under) => through(mix(first, shareOf(from), under), mix(second, shareOf(to), under)));
+  const least = (sign: Rgb) => Math.min(...grounds.map((ground) => contrast(sign, ground)));
+  const [sign, other] = least(WHITE) < least(BLACK) ? [BLACK, WHITE] : [WHITE, BLACK];
+  return { "--k2-color-sign": hexOf(sign), ...(least(sign) < 3 && { "--k2-color-edge": hexOf(other) }) };
+};
+
+/** The share of the colour in the ground of a box, alone and in a gradient, which would be too faint to see otherwise. */
+const BOX_TINT = 0.09;
+const BOX_GRADIENT_TINT = 0.18;
+
+/** The ground of a box as a CSS image, and the colour of its title and its sign. */
+export type BoxTones = { background: string; text: string };
+
+/**
+ * A box of an application in a colour a person chose, such as a note's callout, or in a gradient of two: a tint of it for
+ * the ground, and a colour for the title and the sign that reaches 4.5:1 everywhere on that ground, in each direction and in
+ * both themes, whatever the colours are. `color` is a hex colour, as a `ColorInput` gives it (its opacity does not count);
+ * nothing for other text.
+ */
+export const boxTones = (color: string, gradient?: { to: string; angle: number }): { light: BoxTones; dark: BoxTones } | undefined => {
+  const [from, to] = [rgbOf(color.trim()), rgbOf((gradient?.to ?? color).trim())];
+  if (!from || !to) return;
+  const tones = (surface: Rgb, target: Rgb): BoxTones => {
+    const tint = (rgb: Rgb) => mix(rgb, gradient ? BOX_GRADIENT_TINT : BOX_TINT, surface);
+    // a little more than 4.5: a browser rounds the steps of a gradient its own way
+    const text = readableOn(through(tint(from), tint(to)), mix(from, WORDS, target), target, 4.6);
+    const angle = Number.isFinite(gradient?.angle) ? gradient?.angle : 0;
+    return { background: `linear-gradient(${angle}deg, ${hexOf(tint(from))}, ${hexOf(tint(to))})`, text: hexOf(text) };
+  };
+  return { light: tones(SURFACE_LIGHT, BLACK), dark: tones(SURFACE_DARK, WHITE) };
+};
+
 /** The shares of the app's tint (`--k2-app-tint-mix` in v2.css), light and dark; a test pins them to the stylesheet. */
 export const appTint = { light: 0.07, dark: 0.18 } as const;
 /** The blue tint of a chosen row (`--k2-blue-tint`), light and dark; a test pins them to the stylesheet. */

@@ -1,5 +1,5 @@
 import { type ChangeSet, type EditorState, type Extension, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, ViewPlugin } from "@codemirror/view";
 import { escapeHtml, HtmlWidget } from "@k2b/editor/markdown";
 import { markColor } from "../color";
 
@@ -60,16 +60,23 @@ class OrphanDot extends HtmlWidget {
     readonly color: string,
     readonly label: string,
     readonly strong: boolean,
+    readonly reachable: boolean,
   ) {
     super();
   }
 
   override eq(other: OrphanDot) {
-    return other.id === this.id && other.color === this.color && other.label === this.label && other.strong === this.strong;
+    return (
+      other.id === this.id &&
+      other.color === this.color &&
+      other.label === this.label &&
+      other.strong === this.strong &&
+      other.reachable === this.reachable
+    );
   }
 
   override html() {
-    return `<span class="cm-annotation-orphan" data-annotation="${escapeHtml(this.id)}"${this.strong ? ' data-strong=""' : ""} style="--annotation-color: ${escapeHtml(markColor(this.color))}" role="button" aria-label="${escapeHtml(this.label)}"></span>`;
+    return `<span class="cm-annotation-orphan" data-annotation="${escapeHtml(this.id)}"${this.strong ? ' data-strong=""' : ""}${this.reachable ? ' tabindex="-1"' : ""} style="--annotation-color: ${escapeHtml(markColor(this.color))}" role="button" aria-label="${escapeHtml(this.label)}"></span>`;
   }
 
   override ignoreEvent() {
@@ -91,7 +98,8 @@ class SuggestionPreview extends HtmlWidget {
   }
 }
 
-const decorationsFor = ({ marks, focus, preview, draft, flash }: AnnotationState, length: number): DecorationSet => {
+/** `reachable`: a script may focus the passages, for a text for reading, which cannot take the focus itself. */
+const decorationsFor = ({ marks, focus, preview, draft, flash }: AnnotationState, length: number, reachable = false): DecorationSet => {
   const ranges: { from: number; to: number; decoration: Decoration }[] = [];
   for (const mark of marks) {
     const strong = focus.active === mark.id || focus.hover === mark.id;
@@ -99,7 +107,7 @@ const decorationsFor = ({ marks, focus, preview, draft, flash }: AnnotationState
       ranges.push({
         from: mark.from,
         to: mark.from,
-        decoration: Decoration.widget({ widget: new OrphanDot(mark.id, mark.color, mark.label, strong), side: 1 }),
+        decoration: Decoration.widget({ widget: new OrphanDot(mark.id, mark.color, mark.label, strong, reachable), side: 1 }),
       });
       continue;
     }
@@ -115,6 +123,7 @@ const decorationsFor = ({ marks, focus, preview, draft, flash }: AnnotationState
           ...(mark.resolved ? { "data-resolved": "" } : {}),
           ...(strong ? { "data-strong": "" } : {}),
           ...(focus.active === mark.id ? { "data-active": "" } : {}),
+          ...(reachable ? { tabindex: "-1" } : {}),
           style: `--annotation-color: ${markColor(mark.color)}`,
           "aria-description": mark.label,
         },
@@ -165,7 +174,7 @@ export const staticAnnotations = (marks: readonly AnnotationMark[]): Extension =
  * The field is created when the editor adds the extension, which can be after the comments arrived: it starts from
  * `initial` then.
  */
-const createAnnotationField = (initial: () => readonly AnnotationMark[]) =>
+const createAnnotationField = (initial: () => readonly AnnotationMark[], reachable: boolean) =>
   StateField.define<AnnotationState>({
     create: (state) => ({
       marks: clampMarks(initial(), state.doc.length),
@@ -201,10 +210,33 @@ const createAnnotationField = (initial: () => readonly AnnotationMark[]) =>
       }
       return next;
     },
-    provide: (field) => EditorView.decorations.compute([field], (state) => decorationsFor(state.field(field), state.doc.length)),
+    provide: (field) => EditorView.decorations.compute([field], (state) => decorationsFor(state.field(field), state.doc.length, reachable)),
   });
 
+const passage = (view: EditorView, id: string) =>
+  [...view.contentDOM.querySelectorAll<HTMLElement>("[data-annotation]")].find((element) => element.dataset.annotation === id) ?? null;
+
+/** A passage is drawn anew when its look changes, such as under the mouse. The focus stays on it. */
+const keepPassageFocus = ViewPlugin.define((view) => {
+  let focused: string | undefined;
+  const at = () => {
+    const element = view.root.activeElement;
+    return element instanceof HTMLElement && view.contentDOM.contains(element) ? element.dataset.annotation : undefined;
+  };
+  return {
+    update() {
+      focused = at();
+    },
+    docViewUpdate() {
+      if (focused && !at()) passage(view, focused)?.focus({ preventScroll: true });
+      focused = undefined;
+    },
+  };
+});
+
 export type AnnotationHandlers = {
+  /** The editor shows its text for reading only, so the passages take the focus in its place. */
+  readOnly: boolean;
   /** The comments the editor starts with when it adds the extension. */
   initial: () => readonly AnnotationMark[];
   /** The pointer entered or left a passage or a dot; `null` when it left every one. */
@@ -225,7 +257,7 @@ const idsAt = (marks: readonly AnnotationMark[], pos: number): string[] =>
  * comments and focus through the effects above.
  */
 export const createAnnotations = (handlers: AnnotationHandlers) => {
-  const field = createAnnotationField(handlers.initial);
+  const field = createAnnotationField(handlers.initial, handlers.readOnly);
   const marks = (state: EditorState): readonly AnnotationMark[] => state.field(field, false)?.marks ?? [];
   const idsFromTarget = (view: EditorView, target: EventTarget | null): string[] => {
     if (!(target instanceof Element)) return [];
@@ -237,6 +269,7 @@ export const createAnnotations = (handlers: AnnotationHandlers) => {
   // The look of passages, dots and previews is in the app's stylesheet, shared with the server preview.
   const extension: Extension = [
     field,
+    handlers.readOnly ? keepPassageFocus : [],
     EditorView.domEventHandlers({
       mouseover(event, view) {
         handlers.onHover(idsFromTarget(view, event.target).at(-1) ?? null);
@@ -255,5 +288,5 @@ export const createAnnotations = (handlers: AnnotationHandlers) => {
       },
     }),
   ];
-  return { extension, marks, idsAt: (state: EditorState, pos: number) => idsAt(marks(state), pos) };
+  return { extension, marks, passage, idsAt: (state: EditorState, pos: number) => idsAt(marks(state), pos) };
 };

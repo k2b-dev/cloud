@@ -1,6 +1,7 @@
 import { createMemo, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import type { PartProps, SlotComponent } from "./behavior/adapter";
 import { Button } from "./button";
+import { chipStyle } from "./colors";
 import { useControlMessages } from "./control-messages";
 import type { FieldIds, SelectOption, SelectSearchProps } from "./controls";
 import type { LookupItem } from "./list-query";
@@ -219,7 +220,7 @@ export const SearchField = (props: {
           {(value) => {
             const option = createMemo(() => model.entry(value));
             // a value with a colour is a tag, and stands on its colour as a tag does everywhere
-            const tint = () => (option().face ? undefined : custom({ "--k2-c": option().color }));
+            const tint = () => (option().face ? undefined : chipStyle(option().color));
             return (
               <parts.Chip
                 class="k2-chip"

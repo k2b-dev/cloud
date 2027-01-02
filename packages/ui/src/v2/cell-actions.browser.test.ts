@@ -304,13 +304,20 @@ const weak = (page: Page, theme: "light" | "dark", within = "") =>
         known.set(layers.join(), value);
         return value;
       };
-      const inks = [...document.querySelectorAll<HTMLElement>(`${within} .k2-act > *, ${within} td[data-row-menu] > .k2-btn > *`)];
+      const inks = [
+        ...document.querySelectorAll<HTMLElement>(
+          `${within} .k2-act > *, ${within} .k2-act[data-plain], ${within} td[data-row-menu] > .k2-dots > *`,
+        ),
+      ];
       const found: string[] = [];
       for (const [colour, own] of colours) {
         document.body.style.setProperty("--k2-app", colour);
         document.body.style.setProperty("--k2-app-ink", own);
         for (const ink of inks) {
-          const ground = light(getComputedStyle(ink.closest("td")!).backgroundColor, getComputedStyle(ink.parentElement!).backgroundColor);
+          const ground = light(
+            getComputedStyle(ink.closest("td")!).backgroundColor,
+            getComputedStyle(ink.closest("button, a")!).backgroundColor,
+          );
           const [high, low] = [light(getComputedStyle(ink).color), ground].sort((a, b) => b - a);
           const ratio = (high! + 0.05) / (low! + 0.05);
           if (ratio < 4.5) found.push(`${colour} ${ink.closest("[aria-label]")?.getAttribute("aria-label")} ${ratio.toFixed(2)}`);
@@ -404,6 +411,24 @@ test("a symbol has 44 px and its column 1 px more for the line, also as the last
     expect(await boxes(page)).toEqual(before);
     await cells.first().getByRole("button", { name: "Approved, 14:20. Undo: Oak shelf" }).waitFor();
     expect(await boxes(page)).toEqual(before);
+  }));
+
+test("an action says its words in a hint only while they do not fit on it", () =>
+  within({ scene: "work" }, async (page) => {
+    const actions = row(page, "Oak shelf").locator("td[data-actions]").first().locator(".k2-act");
+    // as wide as its words, less what is missing: the browser cuts them as soon as they reach into the padding at the end
+    const room = (nth: number, missing: number) =>
+      actions.nth(nth).evaluate((part, missing) => {
+        part.style.width = "max-content";
+        part.style.width = `${Math.ceil(part.getBoundingClientRect().width) - missing}px`;
+      }, missing);
+    await room(0, 0);
+    await room(1, 4);
+    await actions.nth(1).hover();
+    await page.locator(".k2-tip:visible").getByText("Reject", { exact: true }).waitFor();
+    // beside an open hint the next one opens at once, so a hint for the words in full would stand here now
+    await actions.first().hover();
+    await page.locator(".k2-tip").waitFor({ state: "hidden" });
   }));
 
 // The room that no column asks for goes to a column of text, also when all of those are fixed: actions keep their width.

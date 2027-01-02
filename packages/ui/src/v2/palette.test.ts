@@ -1,15 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { BLACK, contrast, mix, rgbOf, SURFACE_DARK, SURFACE_LIGHT, WHITE } from "./colors";
+import { BLACK, chipStyle, contrast, mix, rgbOf, SURFACE_DARK, SURFACE_LIGHT, WHITE } from "./colors";
 import { dataColor, dataColorOf, dataColors, dataColorTones } from "./palette";
 
 // The named data palette: every colour keeps a chip's words readable on its tint in both themes, and v2.css holds the
 // same two steps as palette.ts.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
-/** The share of the colour in a tag chip's tint and in its words (`.k2-chip[data-kind="tag"]` in v2.css). */
+/** The share of the colour in a tag chip's tint (`.k2-chip[data-kind="tag"]` in v2.css). */
 const TINT = 0.12;
+/** The share of the colour in the words of a tag of no hex colour, which has no words of its own (`chipStyle`). */
 const WORDS = 0.78;
 
 describe("the data palette", () => {
@@ -20,12 +21,15 @@ describe("the data palette", () => {
       const dark = rgbOf(dataColorTones[name].dark)!;
       expect(contrast(mix(light, WORDS, BLACK), mix(light, TINT, SURFACE_LIGHT))).toBeGreaterThanOrEqual(4.5);
       expect(contrast(mix(dark, WORDS, WHITE), mix(dark, TINT, SURFACE_DARK))).toBeGreaterThanOrEqual(4.5);
+      const words = chipStyle(dataColorTones[name].light)!;
+      expect(contrast(rgbOf(words["--k2-c-words"]!)!, mix(light, TINT, SURFACE_LIGHT))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(rgbOf(words["--k2-c-words-dark"]!)!, mix(light, TINT, SURFACE_DARK))).toBeGreaterThanOrEqual(4.5);
     }
   });
 
   test("the chip mixes its tint and words with the shares this test assumes", () => {
     expect(css).toContain(
-      `background: color-mix(in srgb, var(--k2-c, var(--k2-n500)) ${Math.round(TINT * 100)}%, var(--k2-surface));\n  color: color-mix(in srgb, var(--k2-c, var(--k2-n500)) ${Math.round(WORDS * 100)}%, var(--k2-ink-mix));`,
+      `background: color-mix(in srgb, var(--k2-c, var(--k2-n500)) ${Math.round(TINT * 100)}%, var(--k2-surface));\n  --k2-chip-ink: color-mix(in srgb, var(--k2-c, var(--k2-n500)) ${Math.round(WORDS * 100)}%, var(--k2-ink-mix));`,
     );
   });
 

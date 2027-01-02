@@ -1163,10 +1163,12 @@ export default function MailConversationReader(props: {
                                   refresh: props.onReconcile,
                                   reassign: props.onReassignMessage,
                                   split: props.onSplitMessage,
-                                  openDraft: (draftId) => {
-                                    replyBox?.openDraft(draftId);
-                                    scrollToReplyBox();
-                                  },
+                                  // The box of now: when an answer brings its draft, another conversation can be open.
+                                  openDraft: ((box) => (draftId: string, written?: boolean) => {
+                                    const place = box ?? replyBox;
+                                    place?.openDraft(draftId, written);
+                                    if (!written && place === replyBox) scrollToReplyBox();
+                                  })(replyBox),
                                   openAttachment,
                                 }}
                               />
