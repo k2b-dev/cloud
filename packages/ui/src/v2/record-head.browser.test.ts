@@ -8,7 +8,7 @@ import type {} from "../../test/v2-record-head.client";
 import { measureV2Layout } from "./testing";
 
 // A record's head on the phone (W8, Weather at 390 px with a long place name; W7, the Kundenakte with four symbols):
-// avatar, name and the head's actions stand in one row, as the approved mockup's 57 px head, and a long name is cut
+// avatar, name and the head's actions stand in one row, as the approved mockup's 56 px head, and a long name is cut
 // with "…". Complete wrapped names and their server geometry are covered by record-wrap.browser.test.ts. The name comes before the kinds: it keeps at least 8ch; a kind without room
 // beside it leaves the head, it never takes a row of its own. Before #4373, avatar, name and "…" took a row each
 // (about 140 px), then the name shrank to 40 px beside the kinds. A place leads with its square mark instead of the
@@ -100,11 +100,11 @@ const shape = (page: Page) =>
 const aligned = (found: Awaited<ReturnType<typeof shape>>) =>
   expect([found.lead, ...found.actions, ...found.kinds]).toEqual([found.lead, ...found.actions, ...found.kinds].map(() => found.name));
 
-// The default (as the approved record and deliveries mockups): one line, cut with "…", 57 px. With `wrap` (the visitor
+// The default (as the approved record and deliveries mockups): one line, cut with "…", 56 px. With `wrap` (the visitor
 // head's mockup): two lines, 73 px, then cut. A short name stands the same in both.
 for (const wrap of [false]) {
   const form = wrap ? "wrap" : "default";
-  const [height, lines] = wrap ? [73, 2] : [57, 1];
+  const [height, lines] = wrap ? [73, 2] : [56, 1];
 
   test(`390 px, ${form}, a very long name with two kinds and four symbols: ${lines} line(s) in a head of ${height} px, cut, at least 8ch, the kinds without room left out`, async () => {
     await withPage({ kinds: true, width: 390, wrap }, async (page) => {
@@ -126,19 +126,19 @@ for (const wrap of [false]) {
     });
   });
 
-  test(`390 px, ${form}, a short name: one row of 57 px, the kinds without room beside its 8ch left out`, async () => {
+  test(`390 px, ${form}, a short name: one row of 56 px, the kinds without room beside its 8ch left out`, async () => {
     await withPage({ kinds: true, width: 390, name: "Ostbad", wrap }, async (page) => {
       const found = await shape(page);
-      expect([found.height, found.lines]).toEqual([57, 1]);
+      expect([found.height, found.lines]).toEqual([56, 1]);
       aligned(found);
       expect([found.halfCut, found.cut, found.inside]).toEqual([0, false, true]);
     });
   });
 
-  test(`700 px, ${form}, a short name with its kinds: one row of 57 px, the kinds beside the name on its middle`, async () => {
+  test(`700 px, ${form}, a short name with its kinds: one row of 56 px, the kinds beside the name on its middle`, async () => {
     await withPage({ kinds: true, width: 700, name: "Ostbad", wrap }, async (page) => {
       const found = await shape(page);
-      expect([found.height, found.lines]).toEqual([57, 1]);
+      expect([found.height, found.lines]).toEqual([56, 1]);
       expect(found.kinds).toHaveLength(2);
       aligned(found);
       expect([found.halfCut, found.cut, found.inside]).toEqual([0, false, true]);
@@ -187,7 +187,7 @@ for (const dark of [false, true])
 
 // A thing's record with a quiet line under its name (`RecordHead meta`, a run in gateway-ops as the mockup v7 shows it):
 // on the desktop the name stands on the first line and its line under it, never beside it, both beside the mark, in
-// the head's 56 px; on the phone the line gives way and the head keeps its one row of 57 px.
+// the head's 56 px; on the phone the line gives way and the head keeps its one row of 56 px.
 test("1440 px: a name with its line under it beside the mark, in the head's 56 px", async () => {
   await withPage(
     { kinds: true, width: 1440, name: "Suchindex nachziehen", mark: true, meta: "Job · Notizbücher · notebooks:reindex" },
@@ -212,12 +212,12 @@ test("1440 px: a name with its line under it beside the mark, in the head's 56 p
   );
 });
 
-test("390 px: the line gives way to the name, and the head keeps its one row of 57 px", async () => {
+test("390 px: the line gives way to the name, and the head keeps its one row of 56 px", async () => {
   await withPage(
     { kinds: false, width: 390, name: "Suchindex nachziehen", mark: true, meta: "Job · Notizbücher · notebooks:reindex" },
     async (page) => {
       const found = await shape(page);
-      expect(found.height).toBe(57);
+      expect(found.height).toBe(56);
       const meta = await page.evaluate(() => document.querySelector(".k2-record-meta")!.getBoundingClientRect().width);
       expect(meta).toBe(0);
       expect(found.inside).toBe(true);
@@ -239,7 +239,8 @@ for (const width of [1440, 1024, 390])
         bottom: name.getBoundingClientRect().bottom,
         head: name.closest(".k2-bar")!.getBoundingClientRect().bottom,
       }));
-      expect(title.cut).toBe(false);
+      // the overlong word and the rest take two lines on the phone, cut with "…"
+      expect(title.cut).toBe(width === 390);
       expect(title.full).toBe(unbroken);
       if (width === 390) expect(title.elided).toBe(true);
       expect(title.bottom).toBeLessThanOrEqual(title.head);

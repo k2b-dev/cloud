@@ -93,7 +93,9 @@ export const watchTableShare = (column: HTMLElement, rows: HTMLElement, windowOf
       offset = now.scroller.scrollTop;
       return;
     }
-    const from = at();
+    // without a record's head the browser holds the rows itself, and may have moved them already as it laid out the head
+    // that came: then the offset before counts, or the head's height would count twice
+    const from = before.headed ? at() : (windowOf(before.phone).pending() ?? offset);
     const held = hold && holds() && past(from);
     now = found;
     const turned = found.scroller !== before.scroller;

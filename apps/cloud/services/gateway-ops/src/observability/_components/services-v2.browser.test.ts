@@ -864,21 +864,22 @@ describe("the service pages of Observability on v2", () => {
         };
       });
     try {
-      const head = tab.locator(".k2-pane[data-detail] .k2-ohead");
+      // the draft's state is a fact: it stands in the row under the head
+      const state = tab.locator(".k2-pane[data-detail] .k2-ohead-more");
       await tab.getByRole("textbox", { name: /^Name/ }).fill("Bereitschaft Nacht");
-      await head.getByText("Noch nicht gespeichert").waitFor();
+      await state.getByText("Noch nicht gespeichert").waitFor();
       await settled(tab);
       expect(await fits()).toEqual({ name: true, overflow: true, deeds: true });
       expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
       if (shots) await tab.screenshot({ path: join(shots, "alert-draft-390.png") });
       await tab.getByRole("button", { name: "Speichern" }).click();
-      await head.getByText("Wird gespeichert …").waitFor();
+      await state.getByText("Wird gespeichert …").waitFor();
       await settled(tab);
       expect(await fits()).toEqual({ name: true, overflow: true, deeds: true });
       expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
       if (shots) await tab.screenshot({ path: join(shots, "alert-saving-390.png") });
       release?.();
-      await head.getByText(/^Gespeichert \d/).waitFor();
+      await state.getByText(/^Gespeichert \d/).waitFor();
       expect(errors).toEqual([]);
     } finally {
       release?.();
@@ -914,7 +915,7 @@ describe("the service pages of Observability on v2", () => {
       await name.fill("Bereitschaft Nacht");
       await save.click();
       await tab
-        .locator(".k2-ohead")
+        .locator(".k2-ohead-more")
         .getByText(/^Gespeichert \d/)
         .waitFor();
       expect(puts.at(-1)).toEqual(expect.objectContaining({ name: "Bereitschaft Nacht" }));

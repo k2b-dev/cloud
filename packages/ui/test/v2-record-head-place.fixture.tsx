@@ -89,6 +89,7 @@ const query = defineListQuery({
     }),
   },
   search: { label: "Search requests" },
+  sort: { fixed: { field: "created", direction: "desc", label: "Newest first" } },
 });
 const quiet = query.parse("").state;
 const set = { ...quiet, filters: { state: ["open" as const] } };
@@ -121,7 +122,9 @@ const record = (props: Place): RecordHeadProps => ({
         ],
       }
     : undefined,
-  note: props.note ? { icon: "info-circle", title: "The contract ends soon.", text: "Renew it before 24 January." } : undefined,
+  note: props.note
+    ? { tone: "note" as const, icon: "info-circle", title: "The contract ends soon.", text: "Renew it before 24 January." }
+    : undefined,
   problem: props.problem ? "One device has no location yet." : undefined,
   actions: props.actions ? (
     <>
@@ -141,14 +144,14 @@ const listHead = (kind: Place["list"]): JSX.Element => {
     </Button>
   );
   if (kind === "title" || kind === "filter" || kind === "filter-set" || kind === "status-row")
-    return <Bar start={<Text lead>Service requests</Text>} end={end} />;
+    return <Bar start={<Text type="lead">Service requests</Text>} end={end} />;
   if (kind === "tabs") return <Bar start={tabs(3, "Views")} end={end} />;
   if (kind === "title-tabs")
     return (
       <Bar
         start={
           <>
-            <Text lead>Service requests</Text>
+            <Text type="lead">Service requests</Text>
             {tabs(3, "Views")}
           </>
         }

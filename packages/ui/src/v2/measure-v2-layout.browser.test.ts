@@ -1350,7 +1350,7 @@ describe("measureV2Layout", () => {
           <div class="k2-scroll" data-head style="height:100%; overflow:auto">
             <div data-slot="head" style="display:contents">
               <div class="k2-ohead">
-                <button class="k2-btn">Edit</button><button class="k2-btn" style="margin-left:-30px">Save</button>
+                <div class="k2-ohead-top"><button class="k2-btn">Edit</button><button class="k2-btn" style="margin-left:-30px">Save</button></div>
               </div>
             </div>
             <div style="height:800px; flex:none; padding-top:120px">

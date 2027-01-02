@@ -21,12 +21,12 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
     row: ['[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]', "250,57 432x73"],
     // the reader head is `RecordHead` (its measures since #5517; it scrolls away with the thread, cloud-dev/mail-composer-v4 v2)
     // without a row of its own for who reads along (cloud-dev/mail-v3-study v3, V4)
-    readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x90"],
+    readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x56"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
-    head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x44"],
-    row: ['[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]', "0,44 390x73"],
+    head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x56"],
+    row: ['[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]', "0,56 390x73"],
   },
 };
 
@@ -183,9 +183,8 @@ describe("Mail on the v2", () => {
         expect(await item.locator(".k2-row-l2").evaluate(type)).toEqual(["13px", "20px", "600", "rgb(27, 30, 36)"]);
         expect(await item.locator(".k2-row-l3").evaluate(type)).toEqual(["12.5px", "20px", "400", "rgb(98, 102, 111)"]);
         if (pane) {
-          const subject = page.locator(".k2-record-title[data-clamp]");
-          expect(await subject.evaluate(type)).toEqual(["18px", "24px", "600", "rgb(27, 30, 36)"]);
-          expect(await subject.evaluate((el) => Number.parseFloat(getComputedStyle(el).letterSpacing))).toBeCloseTo(-0.4, 2);
+          const subject = page.locator(".k2-pane[data-detail] .k2-record-title");
+          expect(await subject.evaluate(type)).toEqual(["18px", "24px", "500", "rgb(27, 30, 36)"]);
           const ink = (el: Element) => getComputedStyle(el).color;
           const head = page.locator('[data-k2-part="RecordHead"]');
           expect(await head.locator(".ti-messages").evaluate(ink)).toBe("rgb(43, 47, 54)");

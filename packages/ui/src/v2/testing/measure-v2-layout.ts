@@ -1103,14 +1103,15 @@ function measureInPage(options: InPage): DomResult {
       // the head is a bar or a pane's tabs; a pane without a head starts with its status row
       // (the status's first row on the screen: set filters beside a StatusRow stand under it, though first in the page)
       const bar =
-        pane.querySelector(':scope > [data-slot="head"] > *') ??
+        pane.querySelector(':scope > [data-slot="head"] > *, :scope > .k2-scroll[data-head] > [data-slot="head"] > .k2-ohead') ??
         Array.from(pane.querySelectorAll(':scope > [data-slot="status"] > *'))
           .filter(visible)
           .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0];
       if (!bar || !visible(bar)) return null;
-      // a record's own head (a tinted block with its facts) is no bar: it stands taller than its neighbours on purpose
-      if (bar.matches("[data-k2-part='RecordHead']")) return null;
       const box = bar.getBoundingClientRect();
+      // a head that holds its toolbar draws its line under its own row, with the toolbar below it or in it
+      if (bar.parentElement?.hasAttribute("data-block") && getComputedStyle(bar).display === "grid")
+        return box.top + Number.parseFloat(getComputedStyle(bar).gridTemplateRows) + 1;
       const least = Number.parseFloat(getComputedStyle(bar).minHeight);
       return least > 0 && box.height > least + 0.5 ? null : box.bottom;
     };

@@ -75,7 +75,7 @@ test("at 1440 px the end of a status row stands whole: its chips and its action,
     const found = await page.evaluate(statusRow);
     expect(found.controls.map((control) => control.name)).toEqual(["Alle", "Apps", "Automationen", "Neue App"]);
     for (const control of found.controls) expect(control).toEqual({ ...control, seen: true, whole: true, inside: true });
-    expect([found.height, found.lead.fair]).toEqual([52, true]);
+    expect([found.height, found.lead.fair]).toEqual([56, true]);
   });
 });
 
@@ -84,7 +84,7 @@ test("at 1440 px the end of a status row stands whole: its chips and its action,
 test("at 390 px the end that has no room folds into one +n in the row's line of 52 px, and +n opens it", async () => {
   await withPage(390, async (page) => {
     const found = await page.evaluate(statusRow);
-    expect([found.height, found.lead.fair]).toEqual([52, true]);
+    expect([found.height, found.lead.fair]).toEqual([56, true]);
     const all = ["Alle", "Apps", "Automationen", "Neue App"];
     const shown = found.controls.filter((control) => control.seen && all.includes(control.name));
     for (const control of shown) expect(control).toEqual({ ...control, whole: true, inside: true });
@@ -117,7 +117,7 @@ test("at 390 px a short statement and one action stand in the row's one line of 
     const found = await page.evaluate(statusRow);
     expect(found.controls.map((control) => control.name)).toEqual(["Neue App"]);
     for (const control of found.controls) expect(control).toEqual({ ...control, seen: true, whole: true, inside: true });
-    expect(found.height).toBe(52);
+    expect(found.height).toBe(56);
   });
 });
 
@@ -130,7 +130,7 @@ test("at 390 px chips in a line fold into +n, each an entry of its words, symbol
     const height = await page.evaluate(() =>
       Math.round(document.querySelector('[data-k2-part="StatusRow"]')!.getBoundingClientRect().height),
     );
-    expect(height).toBe(52);
+    expect(height).toBe(56);
     const more = page.locator(".k2-bar-fold .k2-btn");
     const name = (await more.textContent()) ?? "";
     // what the eye reads ("+3") and what the name says ("3 weitere Filter")

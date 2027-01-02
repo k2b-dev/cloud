@@ -139,7 +139,7 @@ for (const width of [320, 390, 1440])
         const seen = await measure(page);
         expect(seen).toMatchObject({
           amount: "500 13px/20px",
-          hint: "400 13px/18px",
+          hint: "400 13px/20px",
           ink: true,
           amountLines: 1,
           hintLines: 1,
@@ -164,7 +164,7 @@ for (const width of [320, 390])
       ]);
       const seen = await measure(page);
       expect(seen).toMatchObject({ amountLines: 1, overlaps: false, inside: true, sideways: false });
-      expect(seen.hint).toBe("400 13px/18px");
+      expect(seen.hint).toBe("400 13px/20px");
     });
   });
 
@@ -257,7 +257,7 @@ test("a chip as the lead value keeps its centred place, and facts without lead l
       };
     });
     expect(seen.chip).toBeLessThanOrEqual(0.5);
-    expect(seen.plain).toEqual(["500 13px/20px", "400 13px/18px"]);
+    expect(seen.plain).toEqual(["500 13px/20px", "400 13px/20px"]);
     expect(seen.height).toBe(24);
   });
 });

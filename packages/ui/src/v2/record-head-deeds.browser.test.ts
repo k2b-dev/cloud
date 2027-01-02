@@ -66,7 +66,7 @@ for (const width of [1440, 390])
       const { page, errors } = await open(width, name);
       try {
         expect(await deeds(page)).toEqual([{ inRow: true, after: true, words: true }]);
-        expect(await page.locator(".k2-ohead-top").getByRole("button", { name: "Kopieren" }).isVisible()).toBe(true);
+        await page.locator(".k2-ohead-top").getByRole("button", { name: "Kopieren" }).waitFor({ state: "visible" });
         expect(await page.locator(".k2-ohead-top .k2-btn[aria-label='Weitere Aktionen']:visible").count()).toBe(0);
         await page.getByRole("button", { name: "Widerrufen" }).click();
         expect(await page.evaluate(() => window.__deedsRevoked)).toBe(1);

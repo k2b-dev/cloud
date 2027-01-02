@@ -1907,7 +1907,8 @@ describe("Datensatz", () => {
           .getByText(/^B-2207 · /)
           .first()
           .waitFor({ state: "visible" });
-        const read = await words(head);
+        // the facts stand in the white row under the head, or beside the name
+        const read = `${await words(head)} ${await words(tab.locator(".k2-ohead-more").filter({ visible: true }).first())}`;
         expect(read).toContain("Anna Roth");
         expect(read).toContain("258,61 €");
         // the numbers the page chooses by itself give way to the chosen facts

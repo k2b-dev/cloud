@@ -59,7 +59,7 @@ for (const place of ["alone", "head", "record", "bar"] as const)
         });
         // the tab starts at the head's line and is as high as tabs that are a head of their own, or as the bar around it
         expect(above).toBeLessThanOrEqual(0.5);
-        expect(height).toBe(place === "bar" ? heights.bar : heights.tabs);
+        expect(height).toBe(place === "bar" ? heights.bar : place === "alone" ? heights.head : heights.tabs);
         expect(off).toBeLessThanOrEqual(1);
         expect((await measureV2Layout(page, { root: "#root" })).problems).toEqual([]);
         expect(errors).toEqual([]);

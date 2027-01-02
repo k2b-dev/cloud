@@ -152,7 +152,7 @@ for (const width of [1440, 390])
             search: line(".k2-filters > .k2-fbar"),
           };
         });
-        expect(block).toMatchObject(hash !== "#search-summary" ? { head: "0px", height: 48, search } : { search });
+        expect(block).toMatchObject(hash !== "#search-summary" ? { head: "1px", height: 56, search } : { search });
       } finally {
         await page.close();
       }

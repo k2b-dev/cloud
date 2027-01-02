@@ -442,7 +442,7 @@ test("a selection takes the bar's place at the same height, so the list does not
   });
   await withPage("selecting", async (page) => {
     const bar = await rect(page, ".k2-bar[data-selecting]");
-    expect(bar.height).toBe(52);
+    expect(bar.height).toBe(56);
     expect((await rect(page, ".k2-tiles")).top).toBe(before);
     expect(await page.locator(".k2-bar[data-selecting] .k2-status-lead").textContent()).toBe("3 selected");
   });

@@ -305,7 +305,7 @@ const switchesStay = (width: number, host = width) =>
     host,
   );
 
-/** #5898: the selection takes the quiet toolbar's place in the head's one row (48 px) and moves nothing above the list. */
+/** #5898: the selection takes the quiet toolbar's place in the head's one row (56 px) and moves nothing above the list. */
 const selectionJoins = (width: number, which: "live" | "split" = "live", host = width) =>
   withPage(
     width,
@@ -401,7 +401,7 @@ const frames = (page: Page, next: Partial<LiveState>) =>
             toolbar: span(':scope > [data-slot="status"] :is(.k2-btn, .k2-status-lead, .k2-fbar-results)'),
             end: span(":scope > .k2-bar-end .k2-btn"),
             edges: [round(box.left + Number.parseFloat(own.paddingLeft)), round(box.right - Number.parseFloat(own.paddingRight))],
-            // whether the toolbar stands in the head's one row (48 px) or in a row of its own under it
+            // whether the toolbar stands in the head's one row (56 px) or in a row of its own under it
             row: (bar.querySelector(':scope > [data-slot="status"] > *')?.getBoundingClientRect().top ?? box.bottom) < box.top + 40,
           });
           if (seen.length < 12) requestAnimationFrame(read);
@@ -428,7 +428,7 @@ const apart = (frame: Frame) => {
  * Choosing never moves the quiet head (#5898). From a pane of 480 px the quiet toolbar stands in the head's row and a
  * selection takes its place ("fits": nothing moves; "gives way": the start gives way as beside the quiet toolbar). In a
  * pane under 480 px of a wide window ("own row") the start, a selection and the end have no room in one row: the quiet
- * toolbar stands as a status row under the head's line (which keeps its 48 px, so it meets a detail's), and a selection
+ * toolbar stands as a status row under the head's line (which keeps its 56 px, so it meets a detail's), and a selection
  * takes its place there. In every frame of both switches the head keeps its height, the list its top and
  * the toolbar its row, and the start, the toolbar and the end stand apart within the bar; once the selection ended,
  * all is as it was, `--k2-quiet-least` too.
@@ -442,9 +442,9 @@ const splitSelects = (host: number, which: "split" | "splitBare" | "splitQuick",
       const start = await aboveList(page);
       const before = await least(page);
       const [quiet] = await frames(page, {});
-      // the head's one row (48 px) and its line in every case: the toolbar in it or in the status row under its line
+      // the head's one row (56 px) and its line in every case: the toolbar in it or in the status row under its line
       expect({ height: quiet!.height, row: quiet!.row, least: before !== "" }).toEqual({
-        height: 48,
+        height: 56,
         row: room !== "own row",
         least: room !== "own row",
       });
@@ -505,7 +505,7 @@ describe.each([
       async (page) => {
         expect((await least(page)) !== "").toBe(room !== "own row");
         for (const frame of await frames(page, {})) {
-          expect({ row: frame.row, height: frame.height }).toEqual({ row: room !== "own row", height: 48 });
+          expect({ row: frame.row, height: frame.height }).toEqual({ row: room !== "own row", height: 56 });
           expect({ apart: apart(frame), frame }).toEqual({ apart: { ordered: true, toolbar: true }, frame });
         }
       },
@@ -541,7 +541,7 @@ describe.each([1440, 390])("%i px", (width) => {
         expect(found.length).toBeGreaterThan(1);
         for (const tab of found) {
           // A head bar centres the 20 px line above the hairline. Other tabs keep 9 px plus the 2 px mark.
-          const lineToBottom = which === "head" || which === "titled" ? (tab.height + 1 - 20) / 2 : 11;
+          const lineToBottom = which === "head" || which === "titled" || which === "tabsHead" ? (tab.height + 1 - 20) / 2 : 11;
           expect({ tab: tab.name, lineToBottom: tab.lineToBottom }).toEqual({ tab: tab.name, lineToBottom });
           expect({ tab: tab.name, count: Math.abs(tab.countOff) <= 0.5 }).toEqual({ tab: tab.name, count: true });
           // a symbol on the middle of the words' line

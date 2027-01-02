@@ -812,8 +812,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         control.getAttribute("data-k2-tip") === label.textContent &&
         labelStyle.textOverflow === "ellipsis" &&
         labelStyle.whiteSpace.startsWith("nowrap") &&
-        // Only a compact record head deliberately leaves the arrow alone.
-        (shown.width > 1 || labelStyle.getPropertyValue("--k2-back-label-width").trim() === "0px") &&
+        shown.width > 1 &&
         shown.left >= box.left - 0.5 &&
         shown.right <= box.right + 0.5
       )

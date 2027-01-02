@@ -10,7 +10,7 @@ import type {} from "../../test/v2-row-small.client";
 // 390 px, in Chromium and WebKit: a finger's area of a row's "…" ends at the row's edge and meets its neighbour's in
 // the middle, a link in a row's title keeps its whole focus ring (also in a line cut with "…", in a list and in a
 // virtual list of two lines, light and dark), title and time share a baseline, a record's head, its steps and its rows start at one
-// edge, and the tabs of a list head are 44 px high on the phone.
+// edge, and the tabs of a list head are 56 px high on the phone.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 // `inset` puts the workspace into a frame with its own inner edge, as a pane embedded in a side panel
@@ -352,7 +352,7 @@ for (const width of [1440, 390])
     });
   });
 
-test("390 px: the tabs of a list head are 44 px high; as one block with its filters, the line takes the filters' row", async () => {
+test("390 px: the tabs of a list head are 56 px high; as one block with its filters, the line takes the filters' row", async () => {
   const box = (page: Page, selector: string) =>
     page
       .locator(selector)
@@ -362,13 +362,13 @@ test("390 px: the tabs of a list head are 44 px high; as one block with its filt
         return { height, bottom };
       });
   await withScene(390, "tabs", async (page) => {
-    expect((await box(page, ".k2-tab")).height).toBe(44);
+    expect((await box(page, ".k2-tab")).height).toBe(56);
   });
   await withScene(390, "block", async (page) => {
     expect(await page.locator('[data-slot="head"]').getAttribute("data-block")).toBe("line");
     const [bar, tab, filters] = [await box(page, '[data-slot="head"] > .k2-bar'), await box(page, ".k2-tab"), await box(page, ".k2-fbar")];
     // The tabs extend over the hairline. The toolbar shares their row above it.
     expect([tab.height, filters.height, tab.bottom - filters.bottom]).toEqual([bar.height, bar.height - 1, 1]);
-    expect(tab.height).toBeLessThan(56);
+    expect(tab.height).toBe(56);
   });
 });

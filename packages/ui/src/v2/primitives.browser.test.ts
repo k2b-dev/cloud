@@ -211,7 +211,7 @@ describe("v2 primitives keep the numbers of the mockup", () => {
           });
           const edge = width < textEdge.phoneBelow ? textEdge.phone : textEdge.wide;
           expect(numbers.head).toBe(width < textEdge.phoneBelow ? heights.tabs : heights.head);
-          expect(numbers.status).toBe(heights.status);
+          expect(numbers.status).toBe(heights.head);
           // The rows as the mockup measures them: one line 40; two lines 53 and three lines 73 (their content of 36 and
           // 56 px, 8 px above and below, and the line); with a button at the end 60, as the last row of the list, which
           // ends without a line (look rule 4). On the phone one line takes 60.
@@ -297,9 +297,9 @@ describe("v2 primitives keep the numbers of the mockup", () => {
           await settled(page);
           expect(await page.locator(".k2-pane[data-detail] > .k2-scroll").evaluate((scroll) => scroll.scrollTop)).toBeGreaterThan(0);
           expect(await place()).toEqual(before);
-          // a status row above a list keeps its 52 px
+          // a status row above a list stands for its head
           expect(Math.round((await page.locator('[data-k2-part="StatusRow"]').first().boundingBox())?.height ?? 0)).toBe(
-            width < textEdge.phoneBelow ? 0 : heights.status,
+            width < textEdge.phoneBelow ? 0 : heights.head,
           );
         } finally {
           await page.close();
@@ -309,7 +309,7 @@ describe("v2 primitives keep the numbers of the mockup", () => {
     );
 
   // On the phone the title of an open entry is the page's title: beside the head's actions (their symbols below 600 px) it
-  // is never cut, it takes a second line and the head grows; on a wide screen it stays one line in a head of 52 px.
+  // is never cut, it takes a second line in the same head; on a wide screen it stays one line.
   for (const width of [390, 1440])
     test(
       `${width} px: the title of an open entry ${width < 1024 ? "wraps beside the actions instead of being cut" : "stays one line"}`,
@@ -335,10 +335,10 @@ describe("v2 primitives keep the numbers of the mockup", () => {
               cut: false,
               lines: 2,
               beside: true,
-              // two lines of the lead role, 8 px of air above and below (the bar's padding), the line below
-              height: 2 * typeRoles.lead.lineHeight + 2 * 8 + hairline.width,
+              // two lines of the lead role stand in the head's own height
+              height: heights.head,
             });
-          else expect(head).toMatchObject({ lines: 1, beside: true, height: heights.status });
+          else expect(head).toMatchObject({ lines: 1, beside: true, height: heights.head });
           expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
         } finally {
           await page.close();

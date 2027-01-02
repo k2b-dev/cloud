@@ -169,9 +169,11 @@ for (const name of ["testkonto_beispielladen_kaeufer_1234567890", "Erika Muster 
         const line = await title.evaluate((title) => Number.parseFloat(getComputedStyle(title).lineHeight));
         expect(box.height).toBeLessThanOrEqual(2 * line);
         const cut = await title.evaluate((title) => title.scrollHeight > title.clientHeight + 8);
-        expect(await page.locator(".k2-ohead-whole").first().innerText()).toBe(
-          `${cut ? `${name}\n` : ""}milan.horvat · Vollkonto · Login · Lokal`,
-        );
+        const meta = await head
+          .locator(".k2-ohead-meta")
+          .evaluate((line) => line.getBoundingClientRect().width > 2 && line.scrollWidth <= line.clientWidth + 1);
+        const whole = [cut && name, !meta && "milan.horvat · Vollkonto · Login · Lokal"].filter(Boolean);
+        expect((await page.locator(".k2-ohead-whole").first().innerText()).trim()).toBe(whole.join("\n"));
       },
       name,
     );

@@ -204,7 +204,8 @@ for (const width of [1440, 390])
         // stands at that line's end (Valentin 03.12.)
         expect(found.filter!.top).toBeGreaterThanOrEqual(found.end!.top + found.end!.height);
         expect(found.head!.right - found.filter!.right).toBe(16);
-        expect(found.head!.height).toBeLessThan(100);
+        // the head's 56 px and the quiet line under it
+        expect(found.head!.height).toBeLessThan(110);
         // there it is the funnel's symbol (named "Filter"), and the sliders of "Ansicht" stand at most once (03.12.)
         const phone = await phoneFilter(page);
         expect(phone).toEqual({ words: "", whole: true, icon: "filter", sliders: phone.sliders });

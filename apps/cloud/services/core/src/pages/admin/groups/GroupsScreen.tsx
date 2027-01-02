@@ -64,28 +64,18 @@ export default function GroupsScreen(props: GroupsScreenProps) {
     return next ? admin() && entries()[index]?.source !== next.source : !list.hasMore();
   };
 
-  const hero = (phone = false) => (
+  const hero = () => (
     <Show when={admin()}>
       <Hero
         figure={props.administrators ? number(props.administrators.total) : null}
         word={props.administrators ? t().administrators({ count: props.administrators.total }) : t().unknown}
         meta={props.administrators ? t().mayEverything({ count: props.administrators.total }) : null}
         beside={
-          <Show when={phone || props.open ? null : props.administrators}>
+          <Show when={props.open ? null : props.administrators}>
             {(found) => <AdministratorFaces administrators={found()} t={t()} href="/admin/people?admin=yes" />}
           </Show>
         }
-        phone={phone}
         grouped={listed() && !failed()}
-        action={
-          phone ? undefined : props.open ? (
-            <Button icon="plus" label={t().newGroup} onClick={() => setAsking(true)} />
-          ) : (
-            <Button variant="primary" icon="plus" onClick={() => setAsking(true)}>
-              {t().newGroup}
-            </Button>
-          )
-        }
       />
     </Show>
   );
@@ -106,18 +96,15 @@ export default function GroupsScreen(props: GroupsScreenProps) {
       scrollKey="admin-groups"
       width={props.open ? { min: 340, default: 432 } : undefined}
       head={
-        <>
-          <Show when={admin()}>
-            <Canvas label={t().groups}>{hero()}</Canvas>
-          </Show>
-          <Bar
-            start={
-              // where the list failed, the head names it instead of its count: never a head row of the search alone
-              <Show when={!failed()} fallback={<Text muted>{t().groups}</Text>}>
-                <Text muted>{(admin() ? t().groupCount : t().managedCount)({ count: total(), text: number(total()) })}</Text>
-              </Show>
-            }
-            end={
+        <Bar
+          start={
+            // where the list failed, the head names it instead of its count: never a head row of the search alone
+            <Show when={!failed()} fallback={<Text muted>{t().groups}</Text>}>
+              <Text muted>{(admin() ? t().groupCount : t().managedCount)({ count: total(), text: number(total()) })}</Text>
+            </Show>
+          }
+          end={
+            <>
               <HeadSearch
                 name="q"
                 label={t().searchGroups}
@@ -134,18 +121,23 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                   onSearch: searchFor,
                 }}
               />
-            }
-          />
-          <Show when={listed() && !failed()}>
-            <Canvas label={t().groups}>
-              <GroupColumnHead t={t()} grouped={admin()} opens={admin()} />
-            </Canvas>
-          </Show>
-        </>
+              <Show when={admin()}>
+                {props.open ? (
+                  <Button icon="plus" label={t().newGroup} onClick={() => setAsking(true)} />
+                ) : (
+                  <Button variant="primary" icon="plus" floats onClick={() => setAsking(true)}>
+                    {t().newGroup}
+                  </Button>
+                )}
+              </Show>
+            </>
+          }
+        />
       }
     >
+      {/* the figures stand under the head and scroll away with the rows */}
       <Show when={admin()}>
-        <Canvas label={t().groups}>{hero(true)}</Canvas>
+        <Canvas label={t().groups}>{hero()}</Canvas>
       </Show>
       <Show
         when={!failed()}
@@ -154,8 +146,17 @@ export default function GroupsScreen(props: GroupsScreenProps) {
         <Show when={listed()} fallback={empty()}>
           <Canvas label={t().groups}>
             <div class="pl pl-list" data-beside={props.open ? "" : undefined}>
-              <Show when={current()} fallback={<GroupPlaceholders rows={Math.min(entries().length, 40)} />}>
+              <Show
+                when={current()}
+                fallback={
+                  <>
+                    <GroupColumnHead t={t()} grouped={admin()} opens={admin()} />
+                    <GroupPlaceholders rows={Math.min(entries().length, 40)} />
+                  </>
+                }
+              >
                 <VirtualList
+                  head={<GroupColumnHead t={t()} grouped={admin()} opens={admin()} />}
                   label={t().groups}
                   items={entries()}
                   rowKey={(entry) => entry.id}

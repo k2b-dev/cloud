@@ -26,7 +26,7 @@ declare global {
      * `split`: a record beside its list, with deeds for a wide screen only; `controlled`: a panel whose caller keeps its
      * open state; `article`: a record whose content is a split with a picture, its button and free content.
      */
-    __deeds: "split" | "controlled" | "article";
+    __narrowScene?: "split" | "controlled" | "article";
     /** `controlled`: opens or closes the panel from outside, as its caller does from its own "…". */
     __openPanel?: (open: boolean) => void;
   }
@@ -56,7 +56,7 @@ const Controlled = () => {
   );
 };
 
-if (window.__deeds === "article") {
+if (window.__narrowScene === "article") {
   const [picked, setPicked] = createSignal(false);
   render(
     () => (
@@ -121,7 +121,7 @@ if (window.__deeds === "article") {
     ),
     root,
   );
-} else if (window.__deeds === "controlled") {
+} else if (window.__narrowScene === "controlled") {
   render(() => <Controlled />, root);
 } else {
   render(

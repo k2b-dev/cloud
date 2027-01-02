@@ -127,7 +127,7 @@ test("the head hydrates the server's tabs without a mismatch, each tab once, and
   }
 }, 20_000);
 
-test("in a wide head the tabs part by 24 px, under 768 px by 20 px, and the line keeps the same room on both sides", async () => {
+test("the tabs part by 24 px, closer together only before one folds, and the line keeps the same room on both sides", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 600 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -135,14 +135,14 @@ test("in a wide head the tabs part by 24 px, under 768 px by 20 px, and the line
     await open(page);
     // Übersicht | Verlauf | Notizen | (line) Kunde | Quelle | Weitere
     expect(await gaps(page)).toEqual([24, 24, 24, 24, 24, 24]);
-    // under 768 px a head with actions sets its tabs closer, the line before the links too
+    // a narrower head that has room keeps the same gaps, the line before the links too
     await width(page, 640);
     expect(await row(page)).toEqual({ shown: all, divided: "Kunde", cut: false });
-    expect(await gaps(page)).toEqual([20, 20, 20, 20, 20, 20]);
+    expect(await gaps(page)).toEqual([24, 24, 24, 24, 24, 24]);
     // folded, the views keep that room; the menu tab stands at the end of the room the tabs measure
     await width(page, 390);
     expect(await row(page)).toEqual({ shown: ["Übersicht", "Verlauf 12", "Weitere +5"], divided: null, cut: false });
-    expect((await gaps(page))[0]).toBe(20);
+    expect((await gaps(page))[0]).toBe(16);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
@@ -195,13 +195,13 @@ test("the focus ring keeps to a link's words, and with forced colors every tab s
     const plain = await mark(kunde);
     expect(plain.shadow).toContain("0px 0px 0px 3px");
     expect([plain.start, plain.end]).toEqual(["22px", "-3px"]);
-    // under 768 px the room after the line is 20 px: the ring leaves out the line and stands 3 px before the words
+    // the same in a narrower head: the ring leaves out the line and stands 3 px before the words
     await page.setViewportSize({ width: 640, height: 600 });
     await settled(page);
     await reach();
     const near = await mark(kunde);
     expect(near.shadow).toContain("0px 0px 0px 3px");
-    expect([near.start, near.end]).toEqual(["18px", "-3px"]);
+    expect([near.start, near.end]).toEqual(["22px", "-3px"]);
     // forced colors drop the shadow: an outline marks the focus instead
     await page.emulateMedia({ forcedColors: "active" });
     await settled(page);

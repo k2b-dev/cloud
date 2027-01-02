@@ -28,7 +28,7 @@ const withPage = async (width: number, deeds: "split" | "controlled" | "article"
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.evaluate((deeds) => {
-      window.__deeds = deeds;
+      window.__narrowScene = deeds;
     }, deeds);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Live === true);

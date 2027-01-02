@@ -18,7 +18,7 @@ afterAll(async () => {
 });
 
 for (const width of [1440, 1024, 390])
-  test(`RecordHead wrap keeps all words accessible before and after mounting at ${width}px`, async () => {
+  test(`RecordHead wrap takes two lines in the head's height and keeps all words in its tooltip before and after mounting at ${width}px`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     const errors = pageErrors(page);
     try {
@@ -52,12 +52,14 @@ for (const width of [1440, 1024, 390])
           };
         });
       const sent = await shape();
-      expect(sent.cut).toBe(false);
+      // two lines at most stand in the head's 56 px; the whole name is its tooltip
+      expect(sent.cut).toBe(width !== 1440);
       expect(sent.wordElided).toBe(width === 390);
       expect(sent.full).toBe(sent.text);
       expect(sent.inside).toBe(true);
       expect(sent.lines).toBeGreaterThan(1);
-      expect(sent.height).toBeGreaterThan(56);
+      expect(sent.lines).toBeLessThanOrEqual(2);
+      expect(sent.height).toBe(56);
       await page.addScriptTag({ content: client });
       await page.waitForFunction(() => window.__mounted === true);
       await settled(page);

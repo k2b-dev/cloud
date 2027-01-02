@@ -183,7 +183,7 @@ for (const width of [375, 390, 768, 1023, 1024, 1440])
         font: width < 1024 ? "16px" : "14px",
         inner: "12px",
         border: "0px/0px",
-        headBorder: "0px",
+        headBorder: "1px",
         quickVisible: true,
         overflow: false,
       });

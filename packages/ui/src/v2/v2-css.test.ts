@@ -328,6 +328,7 @@ const foreignVariables = new Set([
   "--tree-level",
   "--rating-fill",
   "--k2-quiet-least",
+  "--k2-facts-x", // where the facts of a record begin beside its name (measureRecordHead, fold-measure.ts)
   "--k2-cell-height", // watchCell writes the row height, text inset and measured draft height on the editor layer.
   "--k2-cell-inset",
   "--k2-edit-height",

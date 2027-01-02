@@ -7,6 +7,7 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-table-shares.client";
 import type { ShareHead, SharePart, Shares } from "../../test/v2-table-shares.fixture";
+import { foldScript } from "./fold-prepaint";
 
 // A large table under a record's head that shares its column with other content (#6903, pane-table-share.ts): a search
 // field, a notice, a line below it. Nothing opens a gap or stands behind the head, the column head and the group's row
@@ -178,7 +179,7 @@ const withPage = async (
   const { html, script } = render(props);
   try {
     await page.setContent(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<script>${foldScript}</script><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
     );
     await settled(page);
     const server = await place(page);
@@ -378,7 +379,12 @@ test("a hidden element and one without a height take no room, until they show so
     for (const part of ["hidden", "empty"] as const)
       for (const shown of [true, false]) {
         expect({ part, shown, ...(await change(page, { part, shown })) }).toEqual({ part, shown, first: 0, settled: 0 });
-        expect({ part, shown, over: (await place(page)).over, ...(await top(page)) }).toEqual({ part, shown, over, ...inView });
+        expect({ part, there: shown, over: (await place(page)).over, ...(await top(page)) }).toEqual({
+          part,
+          there: shown,
+          over,
+          ...inView,
+        });
       }
     await scrollTo(page, 0);
     expect(await place(page)).toEqual(start);
@@ -434,7 +440,8 @@ for (const table of ["virtual", "sticky", "both"] as const)
         ["record", "other", 250],
       ] as const)
         await withPage({ ...column, rows: 300, head: from }, async (page) => {
-          await scrollTo(page, 2000);
+          // in the middle of a group under either head, so a row and not the next group follows the group's row
+          await scrollTo(page, 1700);
           const before = await rows(page);
           await turnHead(page, to, count);
           expect({ size, from, moved: farthest(before, await rows(page)), ...(await top(page)) }).toEqual({
@@ -533,7 +540,7 @@ test("two large tables on the phone: the head goes with the column, and its tabs
       await frames(page);
       const now = await place(page);
       const name = await page.locator(".k2-ohead-top").evaluate((top) => top.getBoundingClientRect().bottom <= 0);
-      expect({ table, name, head: now.head, over: now.over }).toEqual({ table, name: true, head: 40, over: 40 });
+      expect({ table, name, head: now.head, over: now.over }).toEqual({ table, name: true, head: 41, over: 41 });
     });
 }, 30_000);
 

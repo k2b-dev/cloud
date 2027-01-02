@@ -105,7 +105,7 @@ const row = (page: Page) =>
     };
   });
 
-test("a client-only head reads its width only in the measuring layout", async () => {
+test("a client-only head reads its width first in the measuring layout, and once more after each measuring", async () => {
   await withPage(
     780,
     long,
@@ -114,7 +114,9 @@ test("a client-only head reads its width only in the measuring layout", async ()
         performance.getEntriesByName("head-width").map((entry) => entry instanceof PerformanceMark && entry.detail),
       );
       expect(reads.length).toBeGreaterThan(0);
-      expect(reads).not.toContain(false);
+      expect(reads[0]).toBe(true);
+      // the facts and the quiet line are measured on the head as it folded, never twice in a row
+      expect(reads.some((measuring, index) => !measuring && reads[index - 1] === false)).toBe(false);
     },
     {
       beforeMount: async (page) => {

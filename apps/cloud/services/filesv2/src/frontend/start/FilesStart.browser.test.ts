@@ -528,7 +528,7 @@ for (const [width, height] of [
         return { scrolled: column.scrollTop > 0, head: Math.max(0, Math.round(head.bottom - column.getBoundingClientRect().top)) };
       });
       expect(where).toEqual({ scrolled: true, head: width === 390 ? 0 : 56 });
-      expect(await pane.locator('[data-k2-part="Back"]').isVisible()).toBe(width === 390);
+      await pane.locator('[data-k2-part="Back"]').waitFor({ state: width === 390 ? "visible" : "hidden" });
       // the revoke stays in reach: scrolled back up, it is there again
       await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, 0));
       await page.getByRole("button", { name: "Widerrufen" }).first().waitFor({ state: "visible" });

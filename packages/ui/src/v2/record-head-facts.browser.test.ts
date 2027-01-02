@@ -167,6 +167,22 @@ for (const width of [1440, 390])
     });
   });
 
+/** Each value's box by its row, and whether what stands in it (a face, a control) stays inside it. */
+const values = (page: Page) =>
+  page.evaluate(() => {
+    const row = document.querySelector<HTMLElement>(".k2-pane[data-detail] .k2-ohead-more")!;
+    const found = [...row.querySelectorAll<HTMLElement>(".k2-ohead-fact > dd:not(.k2-ohead-hint)")].map((value) => {
+      const box = value.getBoundingClientRect();
+      const inner = [...value.querySelectorAll(".k2-av, .k2-btn")].map((part) => part.getBoundingClientRect());
+      return {
+        top: Math.round(box.top),
+        bottom: Math.round(box.bottom),
+        held: inner.every((part) => part.top >= box.top - 0.5 && part.bottom <= box.bottom + 0.5),
+      };
+    });
+    return { row: Math.round(row.getBoundingClientRect().height), values: found };
+  });
+
 // Every value stands on the face line (24 px), its content centred: a word, a face and a control in one row share the
 // value's top and bottom, and the row keeps its height when its only face goes. Before, a word stood 2 px above a face
 // beside it, and a row whose face came and went moved by 4 px.
