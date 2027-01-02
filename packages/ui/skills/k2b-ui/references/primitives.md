@@ -850,8 +850,10 @@ content, a list and its detail, one section and the next.
 ### ListGroup
 
 Group rows of one kind with `label`, `count` and one optional quiet `action`.
-See [first and later group heights](look.md#6-two-line-weights).
-Use `Section` for independent content.
+It has the head of a `Table` group: 36 px on a light ground with a line under it,
+the name in regular weight on one line, a tip where it is cut. See
+[group heads](look.md#6-two-line-weights). Use `Section` for independent content,
+and `Digest day` for the days of a history.
 
 ### Row
 
@@ -991,6 +993,16 @@ A tile can set a filter. Pass `current` while its filter is set, and give it
 the target that takes the filter away. Count the items without that filter,
 so the tiles stay. Keep the `label` of an item the same in both states: it
 says which tile keeps the focus. Changing numbers belong in `count`.
+
+Pass `choice` when the figure of a tile depends on a small selection, such as
+the account of an amount: `choice={{ label, options, value, onChange }}` shows
+the chosen option directly after the label, in its type. A press on it opens
+only the list; a press beside it opens the tile. `label` is its name for
+screen readers. Keep the options short: a long one is cut with "…" and never
+moves the `amount`. While the new figure loads, leave out `amount` and keep a
+`detail`, such as "Loading…", so the tile and its choice stay in place. Put no
+`Menu` or `Select` into `label` or `detail`. Keep a filter of the page in the
+`FilterBar`.
 
 The section decides the layout, so add no grid and no fold of your own: one
 column below 880 px of section width, two from 880, three from 1560 (four
@@ -1176,7 +1188,7 @@ ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's fl
 one-line mark/avatar; each row is exactly its slot, every line cut to one with "…"). Rows come from `row={(item, index) => …}`
 (accessors; a row stays by its `rowKey` with its focus and an open menu, recommended for focus, menus and live data) or
 `children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
-consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
+consecutive rows with sticky heads that look as a `ListGroup` (the days of a history, with `loadingShape={{ lead: "timeline" }}`, keep their quiet look); `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. `head` is the line with the column names that a screen ported from a mockup draws above its own rows: it stays in
 view, group heads and revealed rows stand below it, and its height is measured (hidden on the phone counts as 0). Never
 make that line sticky yourself; for columns of data use `Table`. Every entry, a group head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.

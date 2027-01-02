@@ -10,7 +10,7 @@ import { measureV2Layout } from "./testing";
 
 // A marked row (open or chosen) of a list parts by its tint alone (test/v2-marked-rows.client.tsx): neither its own quiet
 // line nor the one of the row before it shows, and no row moves. A table, in columns and in its phone form, keeps every
-// line, on a tint too (#7367). The clear lines are no row's: the line under the column heads, the one over a list's group
+// line, on a tint too (#7367). The clear lines are no row's: the line under the column heads, the one under a list's group
 // and the one of a section stay, also beside a marked first or last row and with every row chosen.
 // The test reads the lines off a picture: in a long list the marked row covers the line above it instead of asking its
 // neighbour to drop it (#6715), so the neighbour's own style still names a line that nobody sees.
@@ -42,10 +42,8 @@ const measure = async (page: Page) => {
     pixels.drawImage(picture, 0, 0);
     const paint = (x: number, y: number) => pixels.getImageData(Math.round(x), y, 1, 1).data.join(" ");
     const shown = (element: Element) => element.getClientRects().length > 0;
-    const ink = (style: CSSStyleDeclaration, side: "Top" | "Bottom" = "Bottom") => {
-      const clear = Number.parseFloat(style[`border${side}Width`]) === 0 || style[`border${side}Color`] === "rgba(0, 0, 0, 0)";
-      return clear ? "none" : style[`border${side}Color`];
-    };
+    const ink = (style: CSSStyleDeclaration) =>
+      Number.parseFloat(style.borderBottomWidth) === 0 || style.borderBottomColor === "rgba(0, 0, 0, 0)" ? "none" : style.borderBottomColor;
     const rows = [...document.querySelectorAll<HTMLElement>(".k2-row, .k2-table > tbody > tr:not([data-group], [data-detail])")].filter(
       shown,
     );
@@ -55,9 +53,6 @@ const measure = async (page: Page) => {
     };
     // the last pixel of a row against the ground two pixels above it, in the middle and at the end of each of its cells
     const line = (row: HTMLElement) => {
-      // a list group's head may lie over the row's last pixel: the clear line there is its own (`clear`)
-      const next = row.nextElementSibling;
-      if (next && shown(next) && next.getBoundingClientRect().top < row.getBoundingClientRect().bottom) return "none";
       const inks = (row instanceof HTMLTableRowElement ? [...row.cells] : [row]).flatMap((cell) => {
         const { left, right, bottom } = cell.getBoundingClientRect();
         const last = Math.round(bottom) - 1;
@@ -75,7 +70,7 @@ const measure = async (page: Page) => {
       detail: detail ? line(detail) : undefined,
       clear: [
         ...[...document.querySelectorAll("thead th")].filter(shown).map((head) => ink(getComputedStyle(head))),
-        ...[...document.querySelectorAll(".k2-list-group")].filter(shown).map((head) => ink(getComputedStyle(head), "Top")),
+        ...[...document.querySelectorAll(".k2-list-group")].filter(shown).map((head) => ink(getComputedStyle(head))),
         ...[...document.querySelectorAll(".k2-sec")].filter(shown).map((section) => ink(getComputedStyle(section))),
       ],
     };

@@ -1,10 +1,11 @@
 import { Show } from "solid-js";
 import { useLocale } from "../intl/locale";
 import { ActionButton } from "./button";
+import { tipText } from "./tips";
 import type { Action } from "./types";
 
 export type ListGroupProps = {
-  /** The group's name, such as "Heute". */
+  /** The group's name, such as "Heute". It stays on one line; where it is cut, its tip says it in full. */
   label: string;
   /** How many rows it holds: a number in the page's language and in full (1.284), words such as "99+" as given. */
   count?: number | string;
@@ -13,11 +14,10 @@ export type ListGroupProps = {
 };
 
 /**
- * A group inside one `List`, over its rows: a head in the row's type with its count quiet beside it, such as "Heute 20"
- * over today's entries of an activity, or "Personen 14" over the people of a group, with the clear line and more air
- * above it than a row has, and no line under it. For
- * a long list in parts of one kind; parts read on their own are `Section`s, the groups of a table its `group`. A
- * module of its own, so a list without groups loads none of it.
+ * A group inside one `List`, over its rows: the head that the groups of a `Table` have, 36 px on a light ground with a
+ * line under it, the name in regular weight and its count quiet beside it, such as "Personen 14" over the people of a
+ * group. For a long list in parts of one kind; parts read on their own are `Section`s, the groups of a table its
+ * `group`, the day over a history the `day` of a `Digest`. A module of its own, so a list without groups loads none of it.
  */
 export const ListGroup = (props: ListGroupProps) => <ListGroupHead {...props} role="listitem" />;
 
@@ -26,7 +26,9 @@ export const ListGroupHead = (props: ListGroupProps & { role?: "listitem" }) => 
   const locale = useLocale();
   return (
     <div class="k2-list-group" data-k2-part="ListGroup" role={props.role}>
-      {props.label}
+      <span class="k2-group-label" data-k2-tip={tipText()}>
+        {props.label}
+      </span>
       <Show when={props.count !== undefined}>
         <span class="k2-list-group-count">{typeof props.count === "number" ? props.count.toLocaleString(locale()) : props.count}</span>
       </Show>

@@ -320,7 +320,7 @@ export { type DataColor, dataColor, dataColorOf, dataColors, dataColorTones, isD
 export { useDataColorNames } from "./palette-names";
 // The name of an open object in its pane's head, once its own head scrolled away.
 export { PaneName, type PaneNameProps } from "./pane-name";
-export { Pending, type PendingItem, type PendingProps } from "./pending";
+export { Pending, type PendingChoice, type PendingItem, type PendingProps } from "./pending";
 export { PeriodPanel, type PeriodPanelProps, PeriodPicker, type PeriodPickerProps } from "./period-picker";
 // whether the window is the v2 phone (below 1024 px), for the few deeds that differ there; layout belongs to v2.css
 export { phoneQuery, usePhone } from "./phone";

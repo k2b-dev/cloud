@@ -379,9 +379,10 @@ try {
           return findings;
         });
         for (const finding of links) console.warn(`${label} ${width}: links: ${finding}`);
-        // rhythm (references/gold.md, point 6): in a list, the group heads (marked data-v2="ListGroup") must part with a
-        // visibly stronger line than its rows (data-v2="Row"), text-edge ratios and equal head heights. Colours go through a
-        // canvas, composited on the list's surface, so oklab(), color() and alpha count as they are seen.
+        // rhythm (references/look.md, rule 6): in a list, the group heads (marked data-v2="ListGroup") have equal heights. Heads
+        // without a ground of their own must also part with a visibly stronger line than the rows (data-v2="Row") and with
+        // the text-edge ratios. Colours go through a canvas, composited on the list's surface, so oklab(), color() and alpha
+        // count as they are seen.
         const rhythm = await page.evaluate(() => {
           const canvas = document.createElement("canvas");
           canvas.width = canvas.height = 1;
@@ -443,6 +444,7 @@ try {
                   element,
                   weight: lined ? seen(style.borderTopColor, surface) : null,
                   text: textEdges(element),
+                  grounded: seen(surfaceOf(element), surface) > 1.005,
                   height: element.getBoundingClientRect().height,
                 };
               });
@@ -450,14 +452,16 @@ try {
             const rows = read(':is([data-v2="Row"], [data-v2^="Row "])');
             if (!heads.length || !rows.length) continue;
             const name = list.id || list.className || list.tagName.toLowerCase();
-            const headWeight = Math.min(...heads.map((h) => h.weight).filter((w) => w !== null));
+            const headWeight = Math.min(...heads.map((h) => (h.grounded ? null : h.weight)).filter((w) => w !== null));
             const rowWeight = Math.max(...rows.map((r) => r.weight).filter((w) => w !== null));
             if (Number.isFinite(headWeight) && Number.isFinite(rowWeight) && headWeight - rowWeight < 0.12)
               findings.push(
                 `in "${name}" the group heads do not part with a visibly stronger line than the rows; heads take the clear line (--k2-line), rows the quiet one (--k2-line-subtle)`,
               );
-            // The first ListGroup has a shorter inset than subsequent groups.
-            const heights = heads.slice(heads[0].element === list.firstElementChild ? 1 : 0).map((head) => head.height);
+            // The first head without a ground may have a shorter inset than subsequent ones.
+            const heights = heads
+              .slice(heads[0].element === list.firstElementChild && !heads[0].grounded ? 1 : 0)
+              .map((head) => head.height);
             if (Math.max(...heights) - Math.min(...heights) > 1)
               findings.push(
                 `in "${name}" group head heights differ by ${(Math.max(...heights) - Math.min(...heights)).toFixed(2)} px (${heights.map((height) => height.toFixed(2)).join(", ")}); keep one fixed height, with quiet text-link actions only`,
@@ -474,7 +478,7 @@ try {
             const middle = Math.floor(gaps.length / 2);
             const rowGap = gaps.length % 2 ? gaps[middle] : (gaps[middle - 1] + gaps[middle]) / 2;
             for (const head of heads) {
-              if (!head.text) continue;
+              if (!head.text || head.grounded) continue;
               const before = byElement.get(head.element.previousElementSibling);
               const after = byElement.get(head.element.nextElementSibling);
               const title = head.element.textContent.trim().replace(/\s+/g, " ").slice(0, 60);

@@ -96,9 +96,10 @@ existing screen. A draft can start from the nearest [recipe](recipes.md).
   heads `data-v2="ListGroup"`, its rows `data-v2="Row"`, which the rhythm
   check of `shoot.mjs` reads): the port swaps
   exactly those and keeps the rest as markup.
-- **Text edges.** Follow [group geometry](look.md#6-two-line-weights),
-  including the shorter first `ListGroup`. The shooter checks visible
-  text gaps and compares heights of equivalent heads within 1 px.
+- **Group heads.** Follow [group geometry](look.md#6-two-line-weights): 36 px on
+  the light ground with the clear line under it. The shooter compares the heights
+  of the heads within 1 px. For heads without a ground, such as the days of a
+  history, it also checks the visible text gaps.
 - **Marks for large-app checks.** Mark the frame `data-v2="Workspace"`,
   content columns `data-v2="Pane"` (also `"Pane detail"`), and the phone
   head `data-v2="Bar head"`. Menu, short location and `data-v2="Tabs"`

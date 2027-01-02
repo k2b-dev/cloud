@@ -45,14 +45,26 @@ export type PendingState = {
   turns: boolean;
   words: "own" | "long" | "single";
   end: boolean;
+  /** The first two tiles take a choice of an account; "plain" gives them no target of their own. */
+  choice?: "own" | "long" | "plain";
+  account: string;
+  /** What the amount of the chosen account is doing. */
+  amount: "there" | "loading" | "empty" | "failed";
 };
 declare global {
   interface Window {
     __pending: (change: Partial<PendingState>) => void;
-    /** What the items heard: "navigate:" or "open:" and the label. */
+    /** What the items heard: "navigate:", "open:" or "choose:" and the label or the account. */
     __pendingLog: string[];
   }
 }
+
+const accounts = [
+  { value: "main", label: "Girokonto" },
+  { value: "save", label: "Rücklagen" },
+  { value: "long", label: "Gemeinschaftskonto der Werkstatt am Fluss für Material, Miete und Versicherungen" },
+];
+const details = { there: "Dezember", loading: "Wird geladen…", empty: "Keine Umsätze", failed: "Nicht geladen" };
 
 const rows = Array.from({ length: 2000 }, (_, i) => ({ id: String(i), name: `Position ${i}`, group: String(Math.floor(i / 200)) }));
 
@@ -65,6 +77,8 @@ export const Demo = () => {
     turns: false,
     words: "own",
     end: true,
+    account: "main",
+    amount: "there",
   });
   const change = (next: Partial<PendingState>) => setState((was) => ({ ...was, ...next }));
   if (typeof window !== "undefined") {
@@ -97,6 +111,25 @@ export const Demo = () => {
             }),
       };
     });
+    const { choice, account, amount } = state();
+    if (choice)
+      for (const [place, item] of made.slice(0, 2).entries())
+        made[place] = {
+          ...item,
+          ...(choice === "plain" ? { href: undefined, onNavigate: undefined, onOpen: undefined } : {}),
+          detail: details[amount],
+          due: undefined,
+          amount: amount === "there" ? item.amount : undefined,
+          choice: {
+            label: "Konto",
+            options: accounts,
+            value: choice === "long" ? "long" : account,
+            onChange: (value) => {
+              window.__pendingLog.push(`choose:${value}`);
+              change({ account: value });
+            },
+          },
+        };
     return reversed ? made.reverse() : made;
   };
   return (

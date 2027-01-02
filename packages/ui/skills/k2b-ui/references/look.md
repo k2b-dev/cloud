@@ -353,9 +353,9 @@ beside distinct surfaces, thick colour strips and grey heading bands.
   cell, 9 percent in dark. It shows equally on white, under the pointer, on a
   chosen row and on the open one. No line stands beside the selection boxes or
   a row's shortcuts. A table inside a `Group` draws no lines.
-- Lists and tables, including grids, end without a line. No line separates a
-  list's group heading from its first row; a table draws the clear line under
-  its group head, also under a closed one at the end.
+- Lists and tables, including grids, end without a line. The head of a group
+  has the clear line under it, in a list as in a table, also under a closed one
+  at the end. The day of a history has none.
 - Never two lines at one edge. When a table follows a head block, `StatusRow` or `FilterBar`
   directly, its column labels belong to that block: no line above them,
   one below.
@@ -373,7 +373,8 @@ beside distinct surfaces, thick colour strips and grey heading bands.
   Leave 12 px above and 8 px below.
 - A `Notice` that stands first under a pane's head meets the head: its tint is
   the edge, and the head draws no line above it.
-- Air carries the same hierarchy, measured **text edge to text edge**:
+- A head without a ground of its own, such as the day of a history, parts by
+  air, measured **text edge to text edge**:
   last row text bottom → head text top is at least **1.5 ×** the median
   row text bottom → next row text top; head text bottom → first row text
   top is at most **0.75 ×** that row gap. Use the first and last visible
@@ -384,17 +385,17 @@ beside distinct surfaces, thick colour strips and grey heading bands.
   Example with 44 px centred-text table rows and 17 px text boxes: row
   gap 27 px, before-head gap 41 px (1.52 ×), after-head gap 18 px
   (0.67 ×): both pass. The same padding does not give the same ratio.
-- Keep a list's group heads **43 px high**, the normal one-line `ListGroup`
-  box (16 + 20 + 6 + 1 px). Every `Table` has group heads of 36 px on a light
-  ground instead, also on the phone, their name in regular weight. In a list, place the text within that fixed box to meet
-    the ratios; taller rows may need more space before the box. A list's title
-  uses row type in 600, its count quiet beside it. An action is a quiet
-  text link on the same baseline; no button or hint line inside the head.
-  `ListGroup action` and `TableGroup.action` put one quiet text action after
-  the name and count on the same baseline; its small size comes from the
-  place. `ListGroup` has no fixed-height prop and makes the first head
-  38 px. Sections follow rule 9.
-  The first row under a head has no line.
+- Every group head is **36 px high** on a light ground (`--k2-group-ground`)
+  with the clear line under it, in `List`, `VirtualList` and `Table`, also on
+  the phone and also the first one. Its name has row type in regular weight and
+  stays on one line, its count stands quiet beside it. The ratios above do not
+  apply to it. An action is a quiet text link on the same line; no button or
+  hint line inside the head. `ListGroup action` puts it at the end of the line,
+  `TableGroup.action` after the name and count; its small size comes from the
+  place. Sections follow rule 9.
+- The day of a history (`Digest day`, the groups of a `VirtualList` with
+  `loadingShape={{ lead: "timeline" }}`) keeps its own look: row type in 600 and
+  quiet, 16 px above and 6 px below, without a ground or a line.
 - A **detail sub-head**, inside a detail column's section, has 16 px above
   and 4 px below. It is not another section head or a hint inside one.
 
@@ -555,8 +556,8 @@ Keep the list width while it has rows. With no matches, remove the empty preview
 ### 13. Calm surfaces: light lines, no grey bands
 
 The surface is white and calm; structure comes from type, one clear line
-and air, not from grey grounds (a `Table` grounds its own heads). A screen that stacks grey bands (a grey
-group head, a grey hint row, boxed figure tiles) reads as an old admin
+and air, not from grey grounds (only the heads of tables and of groups have one). A screen that stacks grey bands (a grey
+section head, a grey hint row, boxed figure tiles) reads as an old admin
 page even when every value is right.
 
 A calm screen still needs a centre: the open object in [the app's
@@ -564,10 +565,10 @@ colour](#2-the-apps-colour-says-whose-thing-it-is) or the list, a clear step
 in type and real data. Do not imitate depth with bevels, gloss or textures.
 Add no colour without a meaning.
 
-- **No grey bands.** A list's group heads and a "next step" line stand on the
-  surface. A table is the exception: its column head, quiet meta words (500
-  12px/16px, subtle) over the clear line, stands on grey (`--k2-n100`) and its
-  group heads on a lighter one (`--k2-n50`), both half a step stronger in dark.
+- **No grey bands.** A "next step" line stands on the surface. Two heads are
+  the exception: a table's column head, quiet meta words (500 12px/16px, subtle)
+  over the clear line, stands on grey (`--k2-n100`), and the group heads of
+  tables and lists on a lighter one (`--k2-n50`), both half a step stronger in dark.
   A card's table keeps a plain head. Otherwise grey ground is only for
   state and furniture: hover, pressed, the sidebar's ground, the track of
   a segmented control, code.

@@ -29,6 +29,7 @@ import { ListGroupHead, type ListGroupProps } from "./list-group";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
 import { type LoadingProps, LoadingRows, LoadingStatus } from "./states";
+import { heights } from "./tokens";
 import { useVirtualMessages } from "./virtual-messages";
 
 /**
@@ -193,6 +194,9 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   };
   const automatic = () => props.rowHeight === "auto";
   const height = () => measuredHeight() ?? rowHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
+  const timeline = () => props.loadingShape?.lead === "timeline";
+  /** A group's head is as high as one of a table, the day of a history keeps its air (`--k2-virtual-group`, v2.css). */
+  const groupHeight = () => (timeline() ? 44 : heights.columns);
   let root: HTMLDivElement | undefined;
   let end: HTMLDivElement | undefined;
   const left = useRowFocusLeft();
@@ -273,7 +277,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     },
     height: (index) => {
       const entry = entries()[index]!;
-      if ("group" in entry) return 44;
+      if ("group" in entry) return groupHeight();
       return sizes.get(entry.key) ?? height();
     },
     endHeight: () => (continuation()?.hasMore() ? virtualTailHeight(height(), paging.failed()) : 0),
@@ -437,7 +441,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       data-marked={props.marked ? "" : undefined}
       data-grouped={props.group ? "" : undefined}
       data-row-height={automatic() ? "auto" : rowHeight() ? "" : undefined}
-      data-timeline={props.loadingShape?.lead === "timeline" ? "" : undefined}
+      data-timeline={timeline() ? "" : undefined}
       style={rowHeight() ? { "--k2-virtual-row": `${rowHeight()}px` } : undefined}
       role="list"
       aria-label={props.label}

@@ -4,6 +4,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   on,
   onCleanup,
   onMount,
@@ -15,6 +16,7 @@ import { ringOnReturn } from "../internal/focus-return";
 import { KeyedFor } from "../internal/keyed-for";
 import { isVisible } from "../internal/visible";
 import { type RowProps, VisuallyHidden } from "./content";
+import { Select, type SelectOption } from "./controls";
 import { linkOr } from "./link";
 import { Loading } from "./loading";
 import { Icon, Mark } from "./marks";
@@ -38,8 +40,25 @@ export type PendingItem = Pick<RowProps, "href" | "onNavigate" | "onOpen" | "end
   detail?: string;
   amount?: string;
   due?: { label: string; tone?: "warn" | "bad" };
+  /**
+   * A small choice directly after the label, such as the account that the `amount` belongs to. A press on it opens only
+   * its list, a press beside it opens the tile. A long option is cut and never moves the amount. While a new amount
+   * loads, leave out `amount` and keep `detail`: the tile and its choice then stay where they are.
+   */
+  choice?: PendingChoice;
   /** The filter of this tile is set: the tile stays highlighted, and its `href` or `onOpen` takes the filter away. */
   current?: boolean;
+};
+
+/** A choice in a tile of `Pending`. */
+export type PendingChoice = {
+  /** What is chosen, such as "Account": its name for assistive technology, which hears the chosen option after it. */
+  label: string;
+  options: readonly Pick<SelectOption, "value" | "label">[];
+  /** The value of the chosen option. */
+  value: string;
+  /** Called with the value a person chose. */
+  onChange: (value: string) => void;
 };
 
 export type PendingProps = {
@@ -55,6 +74,7 @@ const FIRST = 3;
 
 /** The link or button of a tile. */
 const openerOf = (tile: Element | null | undefined) => tile?.querySelector<HTMLElement>('[data-k2-slot="open"]');
+const choiceOf = (tile: HTMLElement) => tile.querySelector<HTMLElement>('.k2-pending-choice [role="combobox"]');
 
 type TileProps = { item: PendingItem; folded: boolean; measured: () => unknown; onFocus: (tile: HTMLElement) => void; onBlur: () => void };
 
@@ -69,79 +89,122 @@ const Tile = (props: TileProps) => {
   createEffect(() => {
     props.measured();
     void props.item;
-    setCut([...tile.querySelectorAll(".k2-pending-label, .k2-pending-detail")].some((text) => text.scrollWidth > text.clientWidth));
+    setCut(
+      [...tile.querySelectorAll(".k2-pending-label, .k2-pending-detail, .k2-pending-choice .k2-input-value")].some(
+        (text) => text.scrollWidth > text.clientWidth,
+      ),
+    );
   });
   const whole = () => {
-    const { count, label, detail, amount, due } = props.item;
-    return [count === undefined ? label : `${count} ${label}`, detail, amount, due?.label].filter(Boolean).join(", ");
+    const { count, label, choice, detail, amount, due } = props.item;
+    const chosen = choice?.options.find((option) => option.value === choice.value)?.label;
+    return [count === undefined ? label : `${count} ${label}`, chosen, detail, amount, due?.label].filter(Boolean).join(", ");
   };
   const tip = () => [cut() && whole(), isSet() && t().clear].filter(Boolean).join(". ");
+  const single = () => (props.item.detail || props.item.due ? undefined : "");
+  // No control may stand inside a link or a button. So a tile with a choice opens through a target of its own, which lies
+  // under all its words and says them as its name; the words themselves are then only to be seen.
+  const covered = () => opens() && !!props.item.choice;
+  const seenOnly = () => (covered() ? "true" : undefined);
+  /** What opens the tile, or plain text. */
+  const Opener = (own: { class: string; name?: string; children?: JSX.Element }) => (
+    <Dynamic
+      component={linkOr(props.item.href, isButton() ? "button" : "span")}
+      class={own.class}
+      data-k2-slot={opens() ? "open" : undefined}
+      data-single={single()}
+      data-k2-tip={tip() ? tipText(tip()) : undefined}
+      type={isButton() ? "button" : undefined}
+      href={props.item.href}
+      onNavigate={props.item.onNavigate}
+      onClick={() => props.item.onOpen?.()}
+      aria-label={own.name}
+      aria-current={!isButton() && isSet() ? "true" : undefined}
+      aria-pressed={isButton() && props.item.current !== undefined ? (props.item.current ? "true" : "false") : undefined}
+    >
+      {own.children}
+    </Dynamic>
+  );
+  const words = () => (
+    <>
+      <Show when={props.item.mark}>
+        {(mark) => (
+          <span class="k2-pending-symbol" data-tone={props.item.due?.tone === "bad" ? "bad" : undefined} aria-hidden={seenOnly()}>
+            <Show when={mark().image || mark().video} fallback={<Icon name={mark().icon} label={mark().label} />}>
+              <Mark {...mark()} />
+            </Show>
+          </span>
+        )}
+      </Show>
+      <span class="k2-pending-text">
+        <span class="k2-pending-line">
+          <span class="k2-pending-label" aria-hidden={seenOnly()}>
+            <Show when={props.item.count !== undefined}>
+              <b>{props.item.count}</b>{" "}
+            </Show>
+            {props.item.label}
+          </span>
+          <Show when={props.item.choice}>
+            {(choice) => (
+              <span class="k2-pending-choice">
+                <span aria-hidden="true">·</span>
+                <Select
+                  label={choice().label}
+                  options={choice().options}
+                  value={choice().value}
+                  onChange={(value) => props.item.choice?.onChange(value)}
+                />
+              </span>
+            )}
+          </Show>
+          <Show when={props.item.amount}>
+            <span class="k2-pending-amount" aria-hidden={seenOnly()}>
+              {props.item.amount}
+            </span>
+          </Show>
+        </span>
+        <Show when={props.item.detail || props.item.due}>
+          <span class="k2-pending-line" data-quiet="" aria-hidden={seenOnly()}>
+            <Show when={props.item.detail}>
+              <span class="k2-pending-detail">{props.item.detail}</span>
+            </Show>
+            <Show when={props.item.due}>
+              {(due) => (
+                <span class="k2-pending-due" data-tone={due().tone}>
+                  {due().label}
+                </span>
+              )}
+            </Show>
+          </span>
+        </Show>
+      </span>
+      <Show when={isSet()}>
+        <Show when={!covered()}>
+          <VisuallyHidden>{t().clear}</VisuallyHidden>
+        </Show>
+        <span class="k2-pending-clear">
+          <Icon name="x" />
+        </span>
+      </Show>
+    </>
+  );
   return (
     <div
       ref={tile}
       class="k2-pending-tile"
       data-opens={opens() ? "" : undefined}
       data-set={isSet() ? "" : undefined}
+      data-choice={covered() ? "" : undefined}
       data-folded={props.folded ? "" : undefined}
       onFocusIn={() => props.onFocus(tile)}
       onFocusOut={() => props.onBlur()}
     >
-      <Dynamic
-        component={linkOr(props.item.href, isButton() ? "button" : "span")}
-        class="k2-pending-target"
-        data-k2-slot={opens() ? "open" : undefined}
-        data-single={props.item.detail || props.item.due ? undefined : ""}
-        data-k2-tip={tip() ? tipText(tip()) : undefined}
-        type={isButton() ? "button" : undefined}
-        href={props.item.href}
-        onNavigate={props.item.onNavigate}
-        onClick={() => props.item.onOpen?.()}
-        aria-current={!isButton() && isSet() ? "true" : undefined}
-        aria-pressed={isButton() && props.item.current !== undefined ? (props.item.current ? "true" : "false") : undefined}
-      >
-        <Show when={props.item.mark}>
-          {(mark) => (
-            <span class="k2-pending-symbol" data-tone={props.item.due?.tone === "bad" ? "bad" : undefined}>
-              <Show when={mark().image || mark().video} fallback={<Icon name={mark().icon} label={mark().label} />}>
-                <Mark {...mark()} />
-              </Show>
-            </span>
-          )}
-        </Show>
-        <span class="k2-pending-text">
-          <span class="k2-pending-line">
-            <span class="k2-pending-label">
-              <Show when={props.item.count !== undefined}>
-                <b>{props.item.count}</b>{" "}
-              </Show>
-              {props.item.label}
-            </span>
-            <Show when={props.item.amount}>
-              <span class="k2-pending-amount">{props.item.amount}</span>
-            </Show>
-          </span>
-          <Show when={props.item.detail || props.item.due}>
-            <span class="k2-pending-line" data-quiet="">
-              <Show when={props.item.detail}>
-                <span class="k2-pending-detail">{props.item.detail}</span>
-              </Show>
-              <Show when={props.item.due}>
-                {(due) => (
-                  <span class="k2-pending-due" data-tone={due().tone}>
-                    {due().label}
-                  </span>
-                )}
-              </Show>
-            </span>
-          </Show>
+      <Show when={covered()} fallback={<Opener class="k2-pending-target">{words()}</Opener>}>
+        <Opener class="k2-pending-cover" name={[whole(), isSet() && t().clear].filter(Boolean).join(". ")} />
+        <span class="k2-pending-target" data-single={single()}>
+          {words()}
         </span>
-        <Show when={isSet()}>
-          <VisuallyHidden>{t().clear}</VisuallyHidden>
-          <span class="k2-pending-clear">
-            <Icon name="x" />
-          </span>
-        </Show>
-      </Dynamic>
+      </Show>
       <Show when={end()}>
         <span class="k2-pending-end">{end()}</span>
       </Show>
@@ -215,14 +278,17 @@ const Tiles = (props: { items: readonly PendingItem[] }) => {
     if ((open() || !isNarrow()) && !held()?.tile.contains(document.activeElement)) setHeld(undefined);
   };
   // A browser takes the focus from an element that moves, and a tile that turns from a link into a button is another one.
-  let lost: { tile: HTMLElement; ring: boolean } | undefined;
+  // The open list of a choice stands in its tile, and a new item draws its options anew: the choice takes the focus then.
+  let lost: { tile: HTMLElement; ring: boolean; choice: boolean } | undefined;
   createComputed(
     on(
       () => props.items,
       () => {
         const was = held();
         const active = document.activeElement;
-        lost = was?.tile.contains(active) ? { tile: was.tile, ring: ringOnReturn(active) } : undefined;
+        lost = was?.tile.contains(active)
+          ? { tile: was.tile, ring: ringOnReturn(active), choice: !!active?.closest(".k2-pending-choice") }
+          : undefined;
         if (!lost) setHeld(undefined);
       },
       { defer: true },
@@ -235,7 +301,7 @@ const Tiles = (props: { items: readonly PendingItem[] }) => {
         const active = document.activeElement;
         if (!lost?.tile.isConnected || (active && active !== document.body)) return;
         const options: FocusOptions & { focusVisible?: boolean } = { preventScroll: true, focusVisible: lost.ring };
-        openerOf(lost.tile)?.focus(options);
+        ((lost.choice && choiceOf(lost.tile)) || openerOf(lost.tile))?.focus(options);
       },
       { defer: true },
     ),
