@@ -418,8 +418,7 @@ const PRESSABLE: Record<string, Pressable> = {
       await page.locator('.cm-content[contenteditable="true"]').waitFor();
       await page.waitForTimeout(500);
       await settle(page);
-      // With the caret in it, the heading shows its Markdown.
-      const heading = page.locator(".cm-line").filter({ hasText: /^(## )?Ganz unten$/ });
+      const heading = page.locator(".cm-line").filter({ hasText: /^Ganz unten$/ });
       const { top, scrolled } = await heading.evaluate((line) => {
         const port = line.closest(".k2b-scroll-area")!;
         return { top: line.getBoundingClientRect().top - port.getBoundingClientRect().top, scrolled: port.scrollTop };

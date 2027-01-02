@@ -8,6 +8,7 @@ import * as Y from "yjs";
 import { notebookTableOptions } from "../../../lib/table-options";
 import { handleSoftNoteNavigationRequests } from "../soft-navigation";
 import { editor } from "./index";
+import { drawsHeadingSign, noteSigns } from "./note-signs";
 import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "./notebook-options";
 
 const doc = [
@@ -55,7 +56,8 @@ const makeClient = (parent: HTMLElement, name: string, color: string, seed?: Y.D
         editor.dataBlocksExtension(),
         editor.namedBlocksExtension(),
         editor.linksExtension(notebookUrlOptions("n1")),
-        editor.markupExtension(),
+        editor.markupExtension({ headingDrawn: drawsHeadingSign }),
+        noteSigns(),
         editor.markExtension(),
         editor.subSupExtension(),
         editor.ligaturesExtension(notebookListOptions),
@@ -77,6 +79,7 @@ const left = document.createElement("div");
 const right = document.createElement("div");
 left.id = "a";
 right.id = "b";
+left.className = right.className = "nb-note";
 root.append(left, right);
 const a = makeClient(left, "Ada", "#7c3aed");
 const b = makeClient(right, "Grace", "#059669", a.ydoc);

@@ -148,7 +148,7 @@ describe("the signs of quotes and headings", () => {
     ["Enter in an empty last line before text", "> a\n> |\n\nb", "Enter", "> a\n\n|\n\nb"],
     ["Enter in two empty last lines", "> a\n> \n> |", "Enter", "> a\n\n|"],
     ["Enter in an empty last line of the inner quote", "> > a\n> > |", "Enter", "> > a\n>\n> |"],
-    ["Enter in an empty line between two others", "> a\n> |\n> b", "Enter", "> a\n> \n> |\n> b"],
+    ["Enter in an empty line between two others", "> a\n> |\n> b", "Enter", "> a\n>\n> |\n> b"],
     ["Enter in a list in a quote", "> - a|", "Enter", "> - a\n> - |"],
     ["Enter in a quote in a list", "- > a|", "Enter", "- > a\n  > |"],
     ["Enter in an empty last line of a quote in a list", "- > a\n  > |", "Enter", "- > a\n\n  |"],

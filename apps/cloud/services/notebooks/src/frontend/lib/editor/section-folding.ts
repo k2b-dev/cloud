@@ -84,7 +84,8 @@ const sectionTheme = EditorView.baseTheme({
     position: "absolute",
     insetInlineStart: "-16px",
     // Beside the words, also where the heading has room above and below (note-type.css).
-    top: "calc(var(--nb-heading-pad, 0px) + var(--nb-heading-line, 1lh) / 2)",
+    top: "calc(var(--nb-heading-pad, 0px) + 1lh / 2)",
+    lineHeight: "inherit",
     transform: "translateY(-50%)",
     display: "grid",
     placeItems: "center",

@@ -50,6 +50,7 @@ test("the note of every kind is drawn whole, for writing and for reading", () =>
 const NAME = `"><img src=x onerror=alert(1)><script>alert(1)</script>`;
 const HOSTILE: Record<NoteBlockKind, string[]> = {
   markup: [`**${NAME}** and <img src=x onerror=alert(1)>`, `> ${NAME}`, `<style>*{display:none}</style>`, `\`${NAME}\``],
+  signs: [`## ${NAME}`, `> > ${NAME}\n> ${NAME}`, `- > ${NAME}`],
   highlight: [`==${NAME}==`],
   subSup: [`H~${NAME.replaceAll(" ", "")}~O`, "x^<b>^"],
   ligature: [`${NAME} -> ${NAME}`],

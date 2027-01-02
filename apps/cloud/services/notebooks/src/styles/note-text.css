@@ -8,7 +8,6 @@
 }
 .notebook-book-content h1,
 .nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-line-1 {
-  --nb-heading-line: 32px;
   --nb-above: var(--nb-h1-above);
   --nb-below: var(--nb-h1-below);
   font-size: var(--nb-h1-size);
@@ -17,7 +16,6 @@
 }
 .notebook-book-content h2,
 .nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-line-2 {
-  --nb-heading-line: 26px;
   --nb-above: var(--nb-h2-above);
   --nb-below: var(--nb-h2-below);
   font-size: var(--nb-h2-size);
@@ -26,7 +24,6 @@
 }
 .notebook-book-content :is(h3, h4, h5, h6),
 .nb-note :is(.cm-line, .notebook-note-preview__line).nb-heading-line-3 {
-  --nb-heading-line: 25px;
   --nb-above: var(--nb-h3-above);
   --nb-below: var(--nb-h3-below);
   font-size: var(--nb-h3-size);
@@ -91,7 +88,6 @@
   letter-spacing: var(--nb-title-track);
 }
 .nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line {
-  --nb-heading-line: 40px;
   font-size: var(--nb-title-size);
   line-height: var(--nb-title-line);
   letter-spacing: var(--nb-title-track);
@@ -99,7 +95,6 @@
 @container k2b-app-area (max-width: 600px) {
   .notebook-book-content > h1:is(:first-child, .nb-look + h1),
   .nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line {
-    --nb-heading-line: 32px;
     font-size: var(--nb-title-size-phone);
     line-height: var(--nb-title-line-phone);
   }

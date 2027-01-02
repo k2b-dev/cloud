@@ -188,7 +188,7 @@ const freeLevel = (doc: Text, tree: Tree, number: number, title: number): number
   }
   return 0;
 };
-/** The mockup has three sizes; the smaller levels share the last one. */
+/** There are three sizes; the smaller levels share the last one. */
 const size = (level: number) => Math.min(level, 3);
 
 /**
