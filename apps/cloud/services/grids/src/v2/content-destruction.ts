@@ -215,7 +215,7 @@ async function destroyCopy(
           outcome: "allowed",
           actor: { userId: personIdOf(caller) },
           target: { type: "grids_v2_base", id: baseId },
-          metadata: { jobId: target.jobId, kind: "copy", actor: actorIdOf(caller.actor) },
+          metadata: { jobId: target.jobId, kind: "copy", actor: actorIdOf(caller) },
         },
         tx,
       );
@@ -347,14 +347,14 @@ export async function reconcileCopyDestruction(
 
 async function completeCopy(tx: SQL, baseId: string, target: CopyTarget, caller: BaseCaller) {
   await tx`UPDATE grids.content_destructions SET state='destroyed',destroyed_at=clock_timestamp(),updated_at=clock_timestamp(),
-    resolved_by=${actorIdOf(caller.actor)} WHERE base_id=${baseId}::uuid AND job_id=${target.jobId}::uuid AND state='unknown'`;
+    resolved_by=${actorIdOf(caller)} WHERE base_id=${baseId}::uuid AND job_id=${target.jobId}::uuid AND state='unknown'`;
   await audit.record(
     {
       action: "grids.content_destruction.copy",
       outcome: "allowed",
       actor: { userId: personIdOf(caller) },
       target: { type: "grids_v2_base", id: baseId },
-      metadata: { jobId: target.jobId, actor: actorIdOf(caller.actor), metadataPreserved: true },
+      metadata: { jobId: target.jobId, actor: actorIdOf(caller), metadataPreserved: true },
     },
     tx,
   );

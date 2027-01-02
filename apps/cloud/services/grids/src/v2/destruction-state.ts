@@ -88,7 +88,7 @@ export async function prepareAuditDestruction(
           outcome: "allowed",
           actor: { userId: personIdOf(caller) },
           target: { type: "grids_v2_base", id: baseId },
-          metadata: { jobId: selection.jobId, generation, actor: actorIdOf(caller.actor), images: selection.items.length },
+          metadata: { jobId: selection.jobId, generation, actor: actorIdOf(caller), images: selection.items.length },
         },
         tx,
       );
@@ -199,7 +199,7 @@ export function cancelPendingAuditDestruction(baseId: string, jobId: string, cal
   if (!z.uuid().safeParse(jobId).success) return Promise.resolve(fail(err.badInput("Invalid destruction job.")));
   return mutate(baseId, caller, async (tx, baseId) => {
     const [row] = await tx`UPDATE grids.content_destructions SET
-      updated_at=clock_timestamp(), state='cancelled',resolved_by=${actorIdOf(caller.actor)}
+      updated_at=clock_timestamp(), state='cancelled',resolved_by=${actorIdOf(caller)}
       WHERE base_id=${baseId}::uuid AND job_id=${jobId}::uuid
         AND state='pending' RETURNING job_id`;
     if (!row) {
@@ -213,7 +213,7 @@ export function cancelPendingAuditDestruction(baseId: string, jobId: string, cal
         outcome: "allowed",
         actor: { userId: personIdOf(caller) },
         target: { type: "grids_v2_base", id: baseId },
-        metadata: { jobId, actor: actorIdOf(caller.actor) },
+        metadata: { jobId, actor: actorIdOf(caller) },
       },
       tx,
     );
@@ -297,7 +297,7 @@ export async function reconcileAuditDestruction(
             message: "The destruction result cannot be established from its receipts. Backup restore remains blocked.",
             status: 409,
           });
-        const actor = actorIdOf(caller.actor);
+        const actor = actorIdOf(caller);
         if (complete && evidence.success) {
           // Job recovery requires physical completion before resolving unknown. A failed storage step
           // leaves both the durable uncertainty and its Hold/restore barriers in place.

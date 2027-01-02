@@ -9,6 +9,7 @@ import {
   lockAccessMutationAuthority,
   type PermissionLevel,
   type Principal,
+  requestCaller,
 } from "@k2b/cloud/server";
 import { audit, backgroundWork, logger } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
@@ -493,7 +494,7 @@ export const createBase = async (
         );
       await installTemplate(
         engine,
-        { id: actorIdOf(caller.actor) },
+        { id: actorIdOf(caller) },
         template,
         input.examples === true,
         weekDates
@@ -610,7 +611,7 @@ const auditBaseTrash = (tx: SQL, caller: BaseCaller, id: string, deletionId: str
     {
       action: `grids.base.${action}`,
       outcome: "allowed",
-      actor: { userId: personIdOf(caller), uid: actorIdOf(caller.actor) },
+      actor: { userId: personIdOf(caller), uid: actorIdOf(caller) },
       target: { type: "grids_v2_base", id },
       metadata: { deletionId },
     },
@@ -639,9 +640,9 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
       await store.transaction([{ sql: "DELETE FROM grids_meta WHERE key = ?", params: ["trashed"] }]);
       const base = await GridsBase.open(store, clock);
       await preDrainChanges(id, store);
-      await base.markTrashed({ id: actorIdOf(caller.actor) }, deletionId);
+      await base.markTrashed({ id: actorIdOf(caller) }, deletionId);
       drained = { store, batch: await drainChanges(tx, id, store) };
-      await tx`UPDATE grids.bases SET deletion_id = ${deletionId}::uuid, deleted_at = now(), deleted_by = ${actorIdOf(caller.actor)}, updated_at = now() WHERE id = ${id}::uuid`;
+      await tx`UPDATE grids.bases SET deletion_id = ${deletionId}::uuid, deleted_at = now(), deleted_by = ${actorIdOf(caller)}, updated_at = now() WHERE id = ${id}::uuid`;
       await revokeBaseExports(id, tx);
       await auditBaseTrash(tx, caller, id, deletionId, "trash");
       await publishBaseTrash(tx, id, deletionId, "trash");
@@ -751,7 +752,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
         caller,
       );
       if (!allowed.ok) return allowed;
-      await tx`UPDATE grids.bases SET purge_started_at = now(), purge_started_by = ${actorIdOf(caller.actor)} WHERE id = ${id}::uuid`;
+      await tx`UPDATE grids.bases SET purge_started_at = now(), purge_started_by = ${actorIdOf(caller)} WHERE id = ${id}::uuid`;
       await auditBaseTrash(tx, caller, id, input.deletionId, "purge_started");
       await publishBaseTrash(tx, id, input.deletionId, "purge_started");
     }
@@ -806,7 +807,9 @@ export async function checkBaseBackupCapacity(id: string, object: string, versio
 
 /** Live operator inventory of retained copies, including trashed bases; never blocks base writes for storage inspection. */
 export async function getBaseBackupUsage(id: string, caller: BaseCaller) {
-  if (caller.actor.kind !== "user" || caller.actor.sessionKind === "app" || !caller.actor.user.roles.includes("admin"))
+  // Only administrators who signed in themselves: no program of theirs, and not the Cloud app on a phone.
+  const request = "destruction" in caller ? null : requestCaller(caller.authority);
+  if (request?.account.kind !== "person" || request.credential?.kind === "mobile" || !request.person?.roles.includes("admin"))
     return fail(err.forbidden("Inspecting backup storage needs a Cloud administrator."));
   if (!UUID.test(id)) return fail(err.notFound("Base"));
   try {
@@ -1099,7 +1102,7 @@ export const restoreBackup = async (
       await probes.started?.();
       const next = await host.open(await host.nextGeneration(attempt.from.object, attempt.next));
       await probes.built?.();
-      await recordRestore(next, { id: actorIdOf(caller.actor) }, { version, before: input.before, backup: attempt.from.object });
+      await recordRestore(next, { id: actorIdOf(caller) }, { version, before: input.before, backup: attempt.from.object });
       await preDrainChanges(id, current);
       await probes.drained?.();
       if (!(await retire(current, token))) return fail(err.conflict("Another restore of this base is running."));
@@ -1259,7 +1262,7 @@ const removeDirectoryRows = async (id: string, caller: BaseCaller | undefined, t
       {
         action: "grids.base.purge",
         outcome: "allowed",
-        actor: { userId: personIdOf(caller), uid: actorIdOf(caller.actor) },
+        actor: { userId: personIdOf(caller), uid: actorIdOf(caller) },
         target: { type: "grids_v2_base", id },
       },
       tx,

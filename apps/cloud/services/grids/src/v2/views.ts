@@ -123,7 +123,7 @@ async function open(baseId: string, table: string, caller: BaseCaller, need: "re
   return t ? ok({ base: opened.data, table: t }) : fail(err.notFound("Table"));
 }
 
-const actorOf = (caller: BaseCaller): Actor => ({ id: actorIdOf(caller.actor) });
+const actorOf = (caller: BaseCaller): Actor => ({ id: actorIdOf(caller) });
 
 /** A table's views and its display; Read is required. */
 export const listViews = async (baseId: string, table: string, caller: BaseCaller): Promise<Result<V2TableViews>> => {

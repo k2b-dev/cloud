@@ -196,7 +196,7 @@ describe("Grids v2 file capability", () => {
         { scan: ref },
         {
           baseId: id,
-          actor: actorIdOf(context.actor),
+          actor: actorIdOf(callerOf(anna)),
         },
       ),
     );

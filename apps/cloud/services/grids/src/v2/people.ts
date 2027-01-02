@@ -1,5 +1,12 @@
 import { sql } from "@k2b/cloud";
-import { type AccessSubject, codeAccountPresenter, type RequestActor, resolveHistoryActors } from "@k2b/cloud/server";
+import {
+  type AccessSubject,
+  codeAccountPresenter,
+  type RequestAuthority,
+  requestCaller,
+  resolveHistoryActors,
+  serviceAccountOwnerWordSql,
+} from "@k2b/cloud/server";
 import { serviceAccounts } from "@k2b/cloud/services";
 import type { SQL } from "bun";
 
@@ -18,38 +25,44 @@ export type V2Person = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Identity that performed the request, independent of whose grants authorize it. */
-export const actorIdOf = (actor: RequestActor) =>
-  actor.kind === "user" ? `account:${actor.user.id}` : `service_account:${actor.serviceAccount.id}`;
+/** A request, or a stored destruction job, which has no sign-in and names the account that runs it. */
+type Acting = { authority: RequestAuthority } | { destruction: true; actorId: string };
+
+/** The account that acts, as the engine stores it, independent of whose grants authorize it. */
+export const actorIdOf = (caller: Acting): string => {
+  if ("destruction" in caller) return caller.actorId;
+  const { account } = requestCaller(caller.authority);
+  return `${account.kind === "person" ? "account" : account.kind}:${account.id}`;
+};
 
 /** The person whose rights apply, for an audit entry. The acting account is stored with it by the platform. */
 export const personIdOf = ({ accessSubject }: { accessSubject: AccessSubject }) =>
   accessSubject.type === "user" ? accessSubject.userId : undefined;
 
-const storedActor = (actor: RequestActor) => {
-  const [prefix = "", id = ""] = actorIdOf(actor).split(":");
+const storedActor = (caller: Acting) => {
+  const [prefix = "", id = ""] = actorIdOf(caller).split(":");
   return { kind: prefix === "account" ? "user" : prefix, id };
 };
 
 /** The acting service account, as the audit entries of Grids name it. */
-export const accountInAudit = (actor: RequestActor) => {
-  const { kind, id } = storedActor(actor);
+export const accountInAudit = (caller: Acting) => {
+  const { kind, id } = storedActor(caller);
   return kind === "service_account" ? { serviceAccountId: id } : {};
 };
 
-/** Every identity whose things this actor may treat as its own: a person and the programs with all their rights share them. */
-export const ownActorIds = async (actor: RequestActor, db?: SQL): Promise<string[]> =>
-  (await serviceAccounts.ownActors(storedActor(actor), db)).map((own) => `${own.kind === "user" ? "account" : own.kind}:${own.id}`);
+/** Every identity whose things this caller may treat as its own: a person and the programs with all their rights share them. */
+export const ownActorIds = async (caller: Acting, db?: SQL): Promise<string[]> =>
+  (await serviceAccounts.ownActors(storedActor(caller), db)).map((own) => `${own.kind === "user" ? "account" : own.kind}:${own.id}`);
 
-/** {@link ownActorIds} as a text array inside a query, which saves its statement: `owner = ANY(${ownActorIdsSql(actor)})`. */
-export const ownActorIdsSql = (actor: RequestActor) =>
+/** {@link ownActorIds} as a text array inside a query, which saves its statement: `owner = ANY(${ownActorIdsSql(caller)})`. */
+export const ownActorIdsSql = (caller: Acting) =>
   sql`ARRAY(SELECT CASE own.kind WHEN 'user' THEN 'account' ELSE own.kind END || ':' || own.id
-    FROM ${serviceAccounts.ownActorsSql(storedActor(actor))} own)`;
+    FROM ${serviceAccounts.ownActorsSql(storedActor(caller))} own)`;
 
 export type PersonRow = {
   id: string;
   name: string | null;
-  kind: string;
+  kind: V2Person["kind"];
   avatar_hash: string | null;
   account_name: string | null;
   title: string | null;
@@ -77,9 +90,10 @@ export function selectPeople(ids: Iterable<string>) {
         NULL AS account_name, NULL AS title, NULL AS status
       FROM auth.users WHERE id = ANY(${users}::uuid[])
       UNION ALL
-      SELECT 'service_account:' || id::text AS id, coalesce(nullif(title, ''), name) AS name, kind, NULL AS avatar_hash,
+      SELECT 'service_account:' || id::text AS id, coalesce(nullif(title, ''), name) AS name,
+        CASE WHEN ${serviceAccountOwnerWordSql(sql`account`)} = 'code' THEN 'code' ELSE 'service_account' END AS kind, NULL AS avatar_hash,
         name AS account_name, title, status
-      FROM auth.service_accounts WHERE id = ANY(${accounts}::uuid[])
+      FROM auth.service_accounts account WHERE id = ANY(${accounts}::uuid[])
       UNION ALL
       SELECT 'group:' || id::text AS id, name, 'group' AS kind, NULL AS avatar_hash, NULL AS account_name, NULL AS title, NULL AS status
       FROM auth.groups WHERE id = ANY(${groups}::uuid[])`;
@@ -98,7 +112,7 @@ export async function resolvePeople(ids: Iterable<string>, rows: PersonRow[]): P
         row.kind === "code"
           ? (await presentCode({ name: row.account_name ?? "", title: row.title, status: row.status ?? undefined })).displayName
           : (row.name ?? row.id),
-      kind: row.kind === "user" || row.kind === "group" || row.kind === "code" ? row.kind : "service_account",
+      kind: row.kind,
       ...(row.avatar_hash ? { avatarHash: row.avatar_hash } : {}),
     });
   // A deleted service account keeps its name.

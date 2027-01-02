@@ -38,8 +38,11 @@ import { actorIdOf, personIdOf } from "./people";
 type BaseIdentity = { actor: RequestActor; accessSubject: AccessSubject };
 export type BaseCaller = BaseIdentity & { locale?: string; timeZone?: string } & (
     | { authority: RequestAuthority; permissions: PermissionContext }
-    /** A stored destruction job. `confirmedBy` keeps who confirmed it, also when somebody else started it again. */
-    | { destruction: true; confirmedBy: string }
+    /**
+     * A stored destruction job. `confirmedBy` keeps who confirmed it, also when somebody else started it again, and
+     * `actorId` is the account that runs it now. Both are ids as `actorIdOf` writes them.
+     */
+    | { destruction: true; confirmedBy: string; actorId: string }
   );
 export function baseCaller(authority: RequestAuthority | undefined | null) {
   if (!authority) throw err.forbidden("Access denied");
@@ -52,7 +55,7 @@ export function baseCaller(authority: RequestAuthority | undefined | null) {
 }
 
 /** Whose confirmation a destruction belongs to: that of the stored job, or that of the caller. */
-export const confirmedByOf = (caller: BaseCaller) => ("destruction" in caller ? caller.confirmedBy : actorIdOf(caller.actor));
+export const confirmedByOf = (caller: BaseCaller) => ("destruction" in caller ? caller.confirmedBy : actorIdOf(caller));
 
 const RANK: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, admin: 3 };
 const lower = (a: PermissionLevel, b: PermissionLevel): PermissionLevel => (RANK[a] <= RANK[b] ? a : b);
@@ -198,7 +201,6 @@ type AccessRow = {
   authenticated_only: boolean;
   permission: PermissionLevel;
   created_at: Date;
-  service_account_kind: BaseAccessEntry["serviceAccountKind"] | null;
   user_display_name: string | null;
   user_uid: string | null;
   user_avatar_hash: string | null;
@@ -209,7 +211,7 @@ type AccessRow = {
   service_account_status: string | null;
   of_base: boolean | null;
   service_account_owner_name: string | null;
-  service_account_owner: BaseAccessEntry["serviceAccountOwner"] | null;
+  whose_account: Pick<BaseAccessEntry, "serviceAccountOwner" | "serviceAccountKind">;
   at_rest: boolean;
 };
 
@@ -221,13 +223,17 @@ export type BaseAccessEntry = z.infer<typeof BaseAccessEntrySchema>;
 export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: string): Promise<BaseAccessEntry[]> => {
   const rows = await db<AccessRow[]>`
     SELECT a.id AS access_id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
-      account.kind AS service_account_kind, u.display_name AS user_display_name, u.uid AS user_uid,
+      u.display_name AS user_display_name, u.uid AS user_uid,
       u.avatar_hash AS user_avatar_hash, g.name AS group_name, account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle,
       account.status AS service_account_status,
       account.owned_by_type = 'grids.base' AND account.owned_by_id = ba.base_id::text AS of_base,
       COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name,
-      ${serviceAccountOwnerWordSql(sql`account`)} AS service_account_owner, ${accessAtRest()} AS at_rest
+      -- The older kind stays in the answers until the next major version. Only this place reads it.
+      jsonb_strip_nulls(jsonb_build_object(
+        'serviceAccountOwner', ${serviceAccountOwnerWordSql(sql`account`)}, 'serviceAccountKind', account.kind
+      )) AS whose_account,
+      ${accessAtRest()} AS at_rest
     FROM grids.base_access ba
     JOIN auth.access a ON a.id = ba.access_id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
@@ -262,8 +268,7 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
         ...(row.at_rest ? { atRest: true as const } : {}),
         ...(row.of_base ? { ofBase: true as const } : {}),
         createdAt: row.created_at.toISOString(),
-        serviceAccountKind: row.service_account_kind ?? undefined,
-        serviceAccountOwner: row.service_account_owner ?? undefined,
+        ...row.whose_account,
         displayName: row.user_id
           ? row.user_display_name || row.user_uid || undefined
           : row.group_id
@@ -272,7 +277,7 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
         ...(row.user_id ? { avatarHash: row.user_avatar_hash } : {}),
         ...(row.service_account_owner_name ? { serviceAccountOwnerName: row.service_account_owner_name } : {}),
       };
-      return row.service_account_kind === "code"
+      return row.whose_account.serviceAccountOwner === "code"
         ? {
             ...entry,
             ...(await presentCode({

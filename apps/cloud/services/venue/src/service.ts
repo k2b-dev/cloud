@@ -17,9 +17,10 @@ import {
   type Principal,
   type Result,
   resolveDisplayNames,
+  serviceAccountOwnerWordSql,
   updateAccess,
 } from "@k2b/cloud/server";
-import { coreSettings, isUniqueViolation, logger, type ServiceAccountKind, toPgUuidArray } from "@k2b/cloud/services";
+import { coreSettings, isUniqueViolation, logger, toPgUuidArray } from "@k2b/cloud/services";
 import { stripImageDataUrlMetadata } from "@k2b/cloud/services/image-metadata";
 import { type PgError, parsePgJsonRecord } from "@k2b/cloud/services/postgres";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
@@ -427,12 +428,12 @@ const readAccessEntries = async (venueId: string, db: SqlClient = sql, options: 
       authenticated_only: boolean;
       permission: PermissionLevel;
       created_at: Date;
-      service_account_kind: ServiceAccountKind | null;
+      service_account_owner: AccessEntry["serviceAccountOwner"] | null;
       at_rest: boolean;
     }[]
   >`
     SELECT a.id AS access_id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
-           sa.kind AS service_account_kind, ${accessAtRest()} AS at_rest
+           ${serviceAccountOwnerWordSql()} AS service_account_owner, ${accessAtRest()} AS at_rest
     FROM venue.venue_access va
     JOIN venue.venues v ON v.id = va.venue_id
     JOIN auth.access a ON a.id = va.access_id
@@ -456,7 +457,7 @@ const readAccessEntries = async (venueId: string, db: SqlClient = sql, options: 
     permission: row.permission,
     ...(row.at_rest ? { atRest: true as const } : {}),
     createdAt: row.created_at.toISOString(),
-    serviceAccountKind: row.service_account_kind ?? undefined,
+    serviceAccountOwner: row.service_account_owner ?? undefined,
   }));
 };
 
