@@ -198,6 +198,8 @@ test("a selection with the keys and the mouse over the edge of a quote", async (
         throw new Error(`Missing ${words}`);
       }, at);
     };
+    // A press on selected words would carry them away.
+    await place(page, 0);
     const from = await point(above);
     const to = await point(two);
     await page.mouse.move(from.x + 1, from.y);
@@ -278,7 +280,9 @@ test.each([1, 2, 3, 4])(
           const outside = () => {
             for (;;) {
               const at = Math.floor(next() * (now.length + 1));
-              if (at < table[0] - 1 || at > table[1] + 1) return at;
+              // Nobody reaches the inside of the sign of a list entry, which is drawn.
+              const inSign = /(?:^|\n) *-$/.test(now.slice(0, at)) && now[at] === " ";
+              if ((at < table[0] - 1 || at > table[1] + 1) && !inSign) return at;
             }
           };
           const name = pick([...Object.keys(steps), "Enter twice"]);
