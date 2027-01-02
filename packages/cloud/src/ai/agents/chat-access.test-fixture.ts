@@ -57,6 +57,18 @@ export const passedOn = async (request: RequestAuthority): Promise<RequestAuthor
   return authority;
 };
 
+/** An account that is no agent acts with all rights of its person only under a mandate that is active now. This writes one. */
+const exampleMandate = async (accountId: string, personId: string) => {
+  const [mandate] = await sql<{ mandate_id: string; mandate_revision: number; workload_type: string; workload_id: string }[]>`
+    INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+    VALUES ('service_account', ${accountId}::uuid, 'core', 'example', ${crypto.randomUUID()}, '{"version": 1}'::jsonb, ${personId}::uuid)
+    RETURNING id AS mandate_id, revision::int AS mandate_revision, workload_type, workload_id`;
+  if (!mandate) throw new Error("The prepared mandate is missing");
+  return { ...mandate };
+};
+/** Without the rights of a person nothing looks for the mandate. */
+const noMandate = () => ({ mandate_id: crypto.randomUUID(), mandate_revision: 1, workload_type: "example", workload_id: "example" });
+
 /** An account that works on its own order: an agent under its mandate, or any other account. `personId`: it uses the rights of this person. */
 export const asAccount = async (accountId: string, personId?: string): Promise<RequestAuthority> => {
   const authority = await resolveIssuanceAuthority(
@@ -68,12 +80,7 @@ export const asAccount = async (accountId: string, personId?: string): Promise<R
       ...(personId ? { delegated_user_id: personId } : {}),
       credential_kind: "mandate",
       scopes: [],
-      ...((await mandateOf(accountId)) ?? {
-        mandate_id: crypto.randomUUID(),
-        mandate_revision: 1,
-        workload_type: "example",
-        workload_id: "example",
-      }),
+      ...((await mandateOf(accountId)) ?? (personId ? await exampleMandate(accountId, personId) : noMandate())),
     },
     "core",
   );

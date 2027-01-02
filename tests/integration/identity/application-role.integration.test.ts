@@ -796,11 +796,11 @@ databaseSuite()("an application with a database role of its own", () => {
       expect(await sql`SELECT name FROM ai.agents WHERE owner_user_id = ${reader.id}::uuid AND is_default`.values()).toEqual([["Gustav"]]);
       // Without the right to read mandates the agents count as stopped. So each page asks Core, and opens as before.
       await sql.unsafe(`REVOKE ALL ON auth.mandates FROM ${role}`).simple();
-      await open();
-      expect(asked).toBe(4);
+      expect(await open(reader)).toEqual([200, 200, 200]);
+      expect(asked.filter((userId) => userId === reader.id)).toHaveLength(4);
       await sql.unsafe(grants.find((grant) => grant.includes("auth.mandates"))!).simple();
-      await open();
-      expect(asked).toBe(4);
+      expect(await open(reader)).toEqual([200, 200, 200]);
+      expect(asked.filter((userId) => userId === reader.id)).toHaveLength(4);
       expect(told()).toHaveLength(1);
       // It reads only whether there is one, and nothing that a person writes into an agent.
       for (const column of ["name", "instructions"])

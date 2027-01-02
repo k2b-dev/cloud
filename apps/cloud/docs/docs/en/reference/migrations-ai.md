@@ -276,7 +276,7 @@ Nobody can open more chats than before. Two things are different for a person:
 ## Tables for agents
 
 Core creates the tables of agents when it starts. Every person gets a personal agent
-called Gustav. So far, it only [keeps what it learns](#what-an-agent-learns).
+called Gustav. Every chat belongs to an agent, and the agent [keeps what it learns](#what-an-agent-learns).
 
 | Table in the schema `ai` | What it holds |
 | --- | --- |
@@ -341,8 +341,9 @@ The table of chats, `ai.conversations`, gets three columns:
 A chat that has an agent keeps it. The database refuses another agent or none, and another id
 for this chat.
 
-Core adds the columns without reading the table. It builds their two indexes after the
-start, while people keep writing in their chats.
+Core adds the columns without reading the table. It builds their indexes when it converts
+the chats, while nobody can write in them. In a new installation, it builds them at the
+first start.
 
 For a job, the database refuses:
 
