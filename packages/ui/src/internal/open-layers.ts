@@ -1,3 +1,5 @@
+import { MODAL, POPOVER_OPEN } from "./top-layer";
+
 /** A layer in the stack of `@ui-sdk/core`, reduced to what this module reads and gives. */
 type OpenLayer = {
   el?: Element;
@@ -70,7 +72,7 @@ export const standAbove = (el: HTMLElement, active: () => boolean, takesEscape?:
  */
 export const standAbovePopover = (surface: HTMLElement, takesEscape?: () => boolean): void => {
   if (!openLayers()?.length) return;
-  const leave = standAbove(surface, () => surface.matches(":popover-open"), takesEscape);
+  const leave = standAbove(surface, () => surface.matches(POPOVER_OPEN), takesEscape);
   const end = () => {
     removed.disconnect();
     surface.removeEventListener("beforetoggle", toggled);
@@ -115,7 +117,7 @@ export const coversPage = (opened: Element): boolean =>
 export const belowModal = (el: Element): boolean => {
   const stack = openLayers() ?? [];
   const own = stack.findIndex((layer) => layer.el === el);
-  return own >= 0 && stack.slice(own + 1).some((layer) => layer.active() && (layer.modal === true || !!layer.el?.matches(":modal")));
+  return own >= 0 && stack.slice(own + 1).some((layer) => layer.active() && (layer.modal === true || !!layer.el?.matches(MODAL)));
 };
 
 let opened = 0;
@@ -152,8 +154,8 @@ export const inFrontOf = (el: Element, other?: Element): boolean =>
  * it, so `el` must leave that Escape alone.
  */
 export const coveredForEscape = (el: Element): boolean =>
-  [...document.querySelectorAll(":popover-open:not([popover=manual]), dialog:modal"), ...closing().map((layer) => layer.el)].some((other) =>
-    inFrontOf(el, other),
+  [...document.querySelectorAll(`${POPOVER_OPEN}:not([popover=manual]), dialog${MODAL}`), ...closing().map((layer) => layer.el)].some(
+    (other) => inFrontOf(el, other),
   );
 
 /**
@@ -195,5 +197,5 @@ export const popoverInFront = (el: Element): boolean => {
   const stack = openLayers() ?? [];
   const own = stack.findIndex((layer) => layer.el === el);
   const below = stack.slice(0, Math.max(own, 0)).map((layer) => layer.el);
-  return [...document.querySelectorAll(":popover-open")].some((popover) => !below.includes(popover));
+  return [...document.querySelectorAll(POPOVER_OPEN)].some((popover) => !below.includes(popover));
 };

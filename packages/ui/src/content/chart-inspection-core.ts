@@ -1,5 +1,6 @@
 import type { ChartDatum, ChartKind } from "../charts/core/types";
 import { positionTooltipSurface } from "../feedback/tooltip-position";
+import { hasPopovers, hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import type { ChartCursor, ChartCursorState } from "./chart-cursor";
 
 export {
@@ -222,7 +223,7 @@ export function createChartInspector(options: {
     }
     if (tooltip) {
       try {
-        if (tooltip.matches(":popover-open")) tooltip.hidePopover();
+        if (tooltip.matches(POPOVER_OPEN)) hidePopover(tooltip);
       } catch {
         /* Detached during navigation. */
       }
@@ -244,7 +245,7 @@ export function createChartInspector(options: {
       anchor = options.anchor(),
       container = options.container();
     if (!tooltip || !anchor || !container || !options.enabled()) return;
-    if ((active === entry || (seriesChart() && active && category(active) === category(entry))) && tooltip.matches(":popover-open")) {
+    if ((active === entry || (seriesChart() && active && category(active) === category(entry))) && tooltip.matches(POPOVER_OPEN)) {
       active = entry;
       for (const item of highlighted) item.element.dataset.inspected = hover ? "hover" : "true";
       return;
@@ -256,7 +257,7 @@ export function createChartInspector(options: {
       // The SVG title is a no-script fallback. Keep its accessible name while
       // the custom tooltip is open without also asking for a browser tooltip.
       const title = item.element.firstElementChild;
-      if (title?.localName === "title" && "showPopover" in tooltip && !item.element.hasAttribute("aria-label")) {
+      if (title?.localName === "title" && hasPopovers(tooltip) && !item.element.hasAttribute("aria-label")) {
         item.title = title;
         item.element.setAttribute("aria-label", title.textContent ?? "");
         title.remove();
@@ -346,7 +347,7 @@ export function createChartInspector(options: {
 
     describe(container, tooltip.id, true);
     try {
-      if (!tooltip.matches(":popover-open")) tooltip.showPopover();
+      if (!tooltip.matches(POPOVER_OPEN)) showPopover(tooltip);
       positionTooltipSurface(tooltip, anchor);
     } catch {
       /* SVG titles remain available without the Popover API. */
@@ -571,7 +572,7 @@ export function createChartInspector(options: {
     if (!options.enabled() || event.target !== options.container()) return false;
     if (event.key === "Escape") {
       // One Escape closes the tooltip, the next one what is below it.
-      if (options.tooltip()?.matches(":popover-open")) event.preventDefault();
+      if (options.tooltip()?.matches(POPOVER_OPEN)) event.preventDefault();
       close();
       return true;
     }
