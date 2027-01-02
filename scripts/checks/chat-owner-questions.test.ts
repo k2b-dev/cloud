@@ -7,12 +7,12 @@ import { checkChatOwnerSource, collectOwnerFunctions, formatBaseline, type Owner
 /** A platform of its own, in the shapes from which the rule reads who takes the owner of a chat. */
 const platform = {
   "packages/cloud/src/ai/types.ts": `
-type AiConversationOwnerInput = { owner: string } | { ownerUserId: string };
+type AiChatAskerInput = { owner: string } | { ownerUserId: string };
 export type AiConversationService = {
-  createConversation(input: AiConversationOwnerInput & { title: string }): Promise<string>;
-  getConversation(input: Partial<AiConversationOwnerInput> & { conversationId: string }): Promise<string>;
+  createConversation(input: AiChatAskerInput & { title: string }): Promise<string>;
+  getConversation(input: Partial<AiChatAskerInput> & { conversationId: string }): Promise<string>;
   listMessages(input: { conversationId: string }): Promise<string[]>;
-  findDraft(input: AiConversationOwnerInput): Promise<string>;
+  findDraft(input: AiChatAskerInput): Promise<string>;
 };`,
   "packages/cloud/src/ai/maps.ts": `
 export const aiMaps = { save: async (conversationId: string, ownerUserId: string, value: string) => value, get: async (conversationId: string) => conversationId };

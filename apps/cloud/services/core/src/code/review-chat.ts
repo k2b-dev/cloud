@@ -281,11 +281,10 @@ export async function startCodeReviewRevision(versionId: string) {
     if (error instanceof CodeDataError && ["NOT_FOUND", "FORBIDDEN"].includes(error.code)) return skip("access_lost");
     throw error;
   }
-  const conversation = await aiConversations.getConversation({
-    conversationId: work.conversation_id,
-    ownerUserId: work.user_id ?? undefined,
-  });
-  if (!conversation || conversation.createdByUserId !== work.user_id) return skip("conversation_gone");
+  const conversation = work.user_id
+    ? await aiConversations.getConversation({ conversationId: work.conversation_id, asker: { storedPersonId: work.user_id } })
+    : null;
+  if (!conversation) return skip("conversation_gone");
   if (ready.busy || ready.queued || !ready.delivered) throw new PgOutboxDeferred("The person's answer and queued messages go first");
   const text = work.locale.startsWith("de")
     ? `Gustav überarbeitet jetzt Version ${work.number}.`

@@ -39,12 +39,15 @@ export const resolveAiCapabilityActor = async (input: {
   getUser?: typeof accounts.users.get;
 }): Promise<AiCapabilityAuthority> => {
   if (input.persistedActor?.kind !== "user") throw new Error("Cloud capabilities require a current user-backed actor.");
-  const conversation = await input.store.getConversation({ conversationId: input.conversationId });
-  if (!conversation?.createdByUserId || conversation.createdByUserId !== input.persistedActor.user.id) {
-    throw new Error("Cloud capability actor no longer owns this conversation.");
-  }
+  // To read is enough here: whether the person may write was asked when the turn started.
+  const personId = input.persistedActor.user.id;
+  const conversation = await input.store.getConversation({
+    conversationId: input.conversationId,
+    asker: { storedPersonId: personId },
+  });
+  if (!conversation) throw new Error("Cloud capability actor may no longer open this conversation.");
 
-  const user = await (input.getUser ?? accounts.users.get)({ id: conversation.createdByUserId });
+  const user = await (input.getUser ?? accounts.users.get)({ id: personId });
   if (!user || isAccountExpired(user.accountExpires)) throw new Error("Cloud capability actor is no longer active.");
   if (!(await isAccountCategoryAllowed(user))) throw new Error("Cloud capability actor category is disabled.");
   // A turn started in the mobile app keeps its limits: no administrator role, and invocations say so.
@@ -133,7 +136,7 @@ const dispatchAiCapability = async (
       });
       const consent = await (dependencies?.getConsent ?? panelContextConsent.get)(input.authority.actor.user.id, "assistant");
       if (!consent?.allowed) throw new Error("Place consent is not allowed");
-      const conversation = await store.getConversation({ conversationId: input.conversationId });
+      const conversation = await store.getConversationUnchecked({ conversationId: input.conversationId });
       const ref = conversation?.place?.ref;
       if (!ref || ref.type !== input.entry.place.type || ref.id !== input.entry.place.id) throw new Error("Place binding changed");
       const place = await (dependencies?.provider ?? runPlaceProvider)(input.authority, ref, {

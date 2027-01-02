@@ -82,7 +82,7 @@ export const approvalRoutes = new Hono<AuthContext>()
       if (ctx instanceof Response) return ctx;
       const location = c.req.valid("param");
       c.header("Cache-Control", "private, no-store");
-      const content = await readReviewContent(location, c.req.valid("query").digest, ctx.ownerUserId, c.req.raw.signal);
+      const content = await readReviewContent(location, c.req.valid("query").digest, ctx.authority, c.req.raw.signal);
       return content ? c.json(content) : c.json({ message: "This review is no longer available." }, 404);
     },
   )
@@ -230,7 +230,7 @@ export const approvalRoutes = new Hono<AuthContext>()
       if (ctx instanceof Response) return ctx;
       const pending = await aiConversations.findPendingTurnActionByApproval({
         approvalId: c.req.valid("param").id,
-        ownerUserId: ctx.ownerUserId,
+        asker: ctx.authority,
       });
       if (!pending)
         return toAiActionFailureResponse(c, {
@@ -245,7 +245,7 @@ export const approvalRoutes = new Hono<AuthContext>()
         callId: pending.callId,
         action: { type: "approval_response", ...decision },
         decidedBy: {
-          userId: ctx.ownerUserId,
+          userId: ctx.userId,
           via: approvalDecisionChannel({
             credentialKind: c.get("credentialKind"),
             actor: ctx.actor,

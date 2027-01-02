@@ -1,9 +1,13 @@
+import type { SQL } from "bun";
 import { lazySync } from "../_internal/process-sync";
 import { sql } from "../runtime/clients";
 import { logger, trace } from "../services/logging";
 import { databaseFailure, errorText } from "../services/logging/database-error";
 import { startRuntimeInterval, superviseRuntimeTask } from "../services/runtime-lifecycle";
+import { loadCurrentUser } from "../services/session/user";
+import { chatAccess, chatLevelReaches } from "./agents/chat-access";
 import { aiModelAccess } from "./model-access";
+import { authorityFor } from "./projects-authorization";
 import { AiTranscriptionError, describeTranscriptionFailure, type RunAiTranscriptionInput, runAiTranscription } from "./transcription";
 
 const log = logger("ai:dictations");
@@ -28,6 +32,25 @@ type ClaimedDictation = {
   language: string | null;
   model_profile_id: string;
   attempts: number;
+};
+
+/**
+ * Whether the person who spoke may still write in the chat, so that a text from their recording may appear there. They
+ * recorded it themselves. The worker is not the person, so in a private chat of theirs it gets less, and only for that
+ * reason.
+ */
+const speakerMayWrite = async (db: SQL, { conversation_id, user_id }: ClaimedDictation): Promise<boolean> => {
+  const user = await loadCurrentUser({ userId: user_id }, db);
+  if (!user) return false;
+  const [chat] = await db`SELECT 1 FROM ai.conversations WHERE id = ${conversation_id} AND archived_at IS NULL`;
+  if (!chat) return false;
+  const speaker = authorityFor({ actor: { kind: "user", user }, accessSubject: { type: "user", userId: user_id } });
+  const { level, reason } = await chatAccess(speaker, conversation_id, { db });
+  return chatLevelReaches(level, "use") || reason === "only_in_person";
+};
+const assertSpeakerMayWrite = async (db: SQL, task: ClaimedDictation): Promise<void> => {
+  if (!(await speakerMayWrite(db, task)))
+    throw new AiTranscriptionError("transcription_chat_unavailable", "The person who spoke cannot write in this chat any more.");
 };
 
 /** Nessi 0.12 exposes normalized messages, not typed HTTP errors. Fail closed for unknown errors. */
@@ -67,10 +90,9 @@ export const processAiDictation = async (
     if (checking) return;
     checking = true;
     try {
-      const [row] = await sql`UPDATE ai.dictations d SET lease_until = now() + ${LEASE_MS} * interval '1 millisecond'
-        FROM ai.conversations c WHERE d.id = ${id} AND d.lease_token = ${token} AND d.status = 'running' AND d.disposition = 'pending'
-          AND c.id = d.conversation_id AND c.created_by_user_id = d.user_id AND c.archived_at IS NULL RETURNING d.id`;
-      if (!row) canceled.abort();
+      const [row] = await sql`UPDATE ai.dictations SET lease_until = now() + ${LEASE_MS} * interval '1 millisecond'
+        WHERE id = ${id} AND lease_token = ${token} AND status = 'running' AND disposition = 'pending' RETURNING id`;
+      if (!row || !(await speakerMayWrite(sql, task))) canceled.abort();
     } catch {
       canceled.abort();
     } finally {
@@ -80,9 +102,7 @@ export const processAiDictation = async (
   // runtime-timer: lease heartbeat of work already in flight; quiesce drains that work, so the lease must keep running.
   const timer = setInterval(() => void heartbeat(), 3_000);
   try {
-    const [conversation] =
-      await sql`SELECT id FROM ai.conversations WHERE id = ${task.conversation_id} AND created_by_user_id = ${task.user_id} AND archived_at IS NULL`;
-    if (!conversation) throw new Error("Conversation unavailable.");
+    await assertSpeakerMayWrite(sql, task);
     await aiModelAccess.assertAllowed(task.model_profile_id, { type: "user", userId: task.user_id });
     const result = await run({
       task: "dictation",
@@ -97,8 +117,15 @@ export const processAiDictation = async (
     combined.throwIfAborted();
     // Same text payload ceiling as the existing file-write endpoint.
     if (result.text.length > 12_000_000) throw new Error("Transcript exceeds the text file limit.");
-    await sql`UPDATE ai.dictations SET status = 'succeeded', result = ${result.text}, source_bytes = NULL, lease_token = NULL, lease_until = NULL, error_code = NULL, updated_at = now()
-      WHERE id = ${id} AND lease_token = ${token} AND status = 'running' AND disposition = 'pending'`;
+    await sql.begin(async (tx) => {
+      // The chat, then the person, then the recording, as everybody who writes one. What is gone by now took it along.
+      await tx`SELECT 1 FROM ai.conversations WHERE id = ${task.conversation_id} FOR SHARE`;
+      await tx`SELECT 1 FROM auth.users WHERE id = ${task.user_id} FOR KEY SHARE`;
+      await assertSpeakerMayWrite(tx, task);
+      await tx`UPDATE ai.dictations SET status = 'succeeded', result = ${result.text}, source_bytes = CASE WHEN keeps_sound THEN source_bytes END,
+          lease_token = NULL, lease_until = NULL, error_code = NULL, updated_at = now()
+        WHERE id = ${id} AND lease_token = ${token} AND status = 'running' AND disposition = 'pending'`;
+    });
   } catch (error) {
     failure = describeTranscriptionFailure(error, "configuration", combined.aborted);
     const interrupted = signal.aborted;
@@ -123,8 +150,10 @@ export const processAiDictation = async (
 
 /** DB recovery is authoritative, including a crash after upload commit but before enqueue. */
 export const sweepAiDictations = async (): Promise<void> => {
+  // It changes several recordings at once, so it waits for none of them: the next sweep comes back.
   await sql`UPDATE ai.dictations SET status = 'failed', error_code = 'attempts_exhausted', lease_token = NULL, lease_until = NULL, updated_at = now()
-    WHERE disposition = 'pending' AND attempts >= ${MAX_ATTEMPTS} AND (status = 'queued' OR (status = 'running' AND lease_until < now()))`;
+    WHERE id IN (SELECT id FROM ai.dictations WHERE disposition = 'pending' AND attempts >= ${MAX_ATTEMPTS}
+      AND (status = 'queued' OR (status = 'running' AND lease_until < now())) FOR UPDATE SKIP LOCKED)`;
   const tasks = await sql<{ id: string }[]>`SELECT id FROM ai.dictations WHERE disposition = 'pending'
     AND ((status = 'queued' AND next_attempt_at <= now()) OR (status = 'running' AND lease_until < now())) ORDER BY updated_at LIMIT 100`;
   for (const task of tasks) await queue().send({ data: { id: task.id }, orderingKey: task.id });

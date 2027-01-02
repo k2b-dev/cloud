@@ -153,7 +153,7 @@ const view = (row: DeviceRow, currentDeviceId?: string | null): PwaDeviceView =>
 
 const lockUser = async (tx: SQL, userId: string): Promise<UserRow | undefined> => {
   const [user] = await tx<UserRow[]>`
-    SELECT id, uid, display_name, provider, profile, auth_epoch, account_expires FROM auth.users WHERE id = ${userId}::uuid FOR UPDATE
+    SELECT id, uid, display_name, provider, profile, auth_epoch, account_expires FROM auth.users WHERE id = ${userId}::uuid FOR NO KEY UPDATE
   `;
   return user;
 };
@@ -371,7 +371,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
     const expiresAt = new Date(now + limits.pairingSeconds * 1000);
     await sql.begin(async (tx) => {
       const userId = targetUserId ?? actor.userId;
-      await tx`SELECT id FROM auth.users WHERE id IN (${actor.userId}::uuid, ${userId}::uuid) ORDER BY id FOR UPDATE`;
+      await tx`SELECT id FROM auth.users WHERE id IN (${actor.userId}::uuid, ${userId}::uuid) ORDER BY id FOR NO KEY UPDATE`;
       const account = await requireRecentWebSession(tx, actor, limits.recentSessionSeconds, (code) => fail(code, 403));
       if (targetUserId) {
         const [admin] = await tx`SELECT ${adminSql("u")} AS admin FROM auth.users u WHERE id = ${actor.userId}::uuid`;

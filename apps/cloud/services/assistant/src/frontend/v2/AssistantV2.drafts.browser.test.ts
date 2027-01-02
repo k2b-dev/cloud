@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { hoverInPlace, settled } from "../../../../../../../packages/ui/test/browser";
+import { withoutText } from "../recording.browser-fixture";
 import {
   FIXTURE_QUEUE,
   layoutProblems,
@@ -311,28 +312,37 @@ describe("The person's text in a chat on two pages", () => {
     stored: textOf(draft),
     cards: await conflict(page).count(),
   });
-  /** The server of a recording with the text "Danke dir.", which it puts behind the stored text. `answer` can hold back its answer. */
-  const takeRecording = async (page: Page, draft: StoredDraft, answer: Promise<unknown> = Promise.resolve()) => {
-    const recording = {
-      id: "d1",
-      sourcePath: "/Aufnahme.wav",
-      operationId: "",
-      status: "succeeded",
-      disposition: "pending",
-      text: "Danke dir.",
-    };
-    await page.route("**/dictations", (route) => {
-      if (route.request().method() !== "POST")
-        return route.fulfill({ json: { items: recording.operationId ? [recording] : [], nextCursor: null } });
-      recording.operationId = /name="operationId"\r\n\r\n([^\r]+)/.exec(route.request().postDataBuffer()!.toString("latin1"))![1]!;
-      return route.fulfill({ json: recording });
+  type Recording = { id: string; operationId: string; status: string; disposition: string; text: string | null };
+  /**
+   * The server of a recording with the text "Danke dir.", which it puts behind the stored text. `answer` can hold back what
+   * it says to that, and `taken` what it says to the upload. As in Core, a person has one recording at a time that waits.
+   */
+  const takeRecording = async (
+    page: Page,
+    draft: StoredDraft,
+    { answer, taken, recordings = [] }: { answer?: Promise<unknown>; taken?: Promise<boolean>; recordings?: Recording[] } = {},
+  ) => {
+    const waiting = () => recordings.filter((recording) => recording.disposition === "pending");
+    await page.route("**/dictations", async (route) => {
+      if (route.request().method() !== "POST") return route.fulfill({ json: { items: waiting().map(withoutText), nextCursor: null } });
+      const operationId = /name="operationId"\r\n\r\n([^\r]+)/.exec(route.request().postDataBuffer()!.toString("latin1"))![1]!;
+      const known = recordings.find((recording) => recording.operationId === operationId);
+      if (known) return route.fulfill({ json: withoutText(known) });
+      if (waiting().length) return route.fulfill({ status: 409, json: { message: "Eine andere Aufnahme wartet." } });
+      const recording = { id: "d1", operationId, status: "succeeded", disposition: "pending", text: "Danke dir." };
+      recordings.push(recording);
+      return (await (taken ?? true)) ? route.fulfill({ json: withoutText(recording) }) : route.abort();
     });
-    await page.route("**/dictations/d1/apply", async (route) => {
+    await page.route("**/dictations/*", (route) =>
+      route.fulfill({ json: recordings.find(({ id }) => route.request().url().endsWith(`/${id}`)) }),
+    );
+    await page.route("**/dictations/*/apply", async (route) => {
+      const recording = recordings.find(({ id }) => route.request().url().includes(`/${id}/`))!;
       const { expectedRevision, content } = route.request().postDataJSON() as { expectedRevision: number; content: unknown[] };
       if (expectedRevision !== draft.revision)
         return route.fulfill({ status: 409, json: { code: "draft_conflict", message: "Der Entwurf wurde geändert." } });
       Object.assign(draft, {
-        content: words(`${textOf({ content, revision: 0 })}\n\n${recording.text}`),
+        content: words([textOf({ content, revision: 0 }), recording.text].filter(Boolean).join("\n\n")),
         revision: draft.revision + 1,
       });
       recording.disposition = "applied";
@@ -340,6 +350,24 @@ describe("The person's text in a chat on two pages", () => {
       await answer;
       await route.fulfill({ json });
     });
+  };
+  const hearRecordings = (page: Page) =>
+    page.evaluate(
+      // The page tries a list that fails again, so nobody waits for its end here.
+      (conversationId) => void window.assistantV2DraftChanged({ type: "ai.recordings_changed", conversationId }).catch(() => undefined),
+      FIXTURE_OPEN_ID,
+    );
+  /** The page hears that a recording of the person changed, and has read the new list. */
+  const hearRecording = async (page: Page) => {
+    const read = page.waitForResponse((answer) => answer.url().endsWith("/dictations") && answer.request().method() === "GET");
+    await hearRecordings(page);
+    await read;
+    await settled(page);
+  };
+  const insert = (page: Page) => page.locator(".assistant-dictation-ready").getByRole("button", { name: "Einfügen" });
+  const startRecording = async (page: Page) => {
+    await page.getByRole("button", { name: "Diktieren" }).click();
+    await page.locator(".assistant-recording-wave [style]").first().waitFor({ state: "attached" });
   };
   const all = (text: string) => ({ field: text, stored: text, cards: 0 });
   const typesOf = (draft: StoredDraft) => draft.content.map((part) => (part as { type: string }).type);
@@ -376,8 +404,7 @@ describe("The person's text in a chat on two pages", () => {
       const { context, page } = await open(wide, CHAT, { draft, recording: true });
       try {
         await takeRecording(page, draft);
-        await page.getByRole("button", { name: "Diktieren" }).click();
-        await page.locator(".assistant-recording-wave [style]").first().waitFor({ state: "attached" });
+        await startRecording(page);
         const save = await slowSave(page, draft);
         await page.getByRole("button", { name: "Aufnahme stoppen" }).click();
         await save.asked();
@@ -404,9 +431,8 @@ describe("The person's text in a chat on two pages", () => {
     const { context, page } = await open(wide, CHAT, { draft, recording: true });
     const answer = Promise.withResolvers<void>();
     try {
-      await takeRecording(page, draft, answer.promise);
-      await page.getByRole("button", { name: "Diktieren" }).click();
-      await page.locator(".assistant-recording-wave [style]").first().waitFor({ state: "attached" });
+      await takeRecording(page, draft, { answer: answer.promise });
+      await startRecording(page);
       await page.getByRole("button", { name: "Aufnahme stoppen" }).click();
       await until(() => textOf(draft).endsWith("Danke dir."));
       await field(page).fill("Bitte prüfe das Angebot bis Freitag.");
@@ -416,6 +442,133 @@ describe("The person's text in a chat on two pages", () => {
       await until(() => textOf(draft) === text);
       await settled(page);
       expect(await shown(page, draft)).toEqual(all(text));
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const status of ["succeeded", "failed"])
+    test(`a recording of another window that ${status} leaves the one that runs here alone, and both texts arrive`, async () => {
+      const draft: StoredDraft = { content: words("Bitte prüfe das Angebot."), revision: 1 };
+      const { context, page } = await open(wide, CHAT, { draft, recording: true });
+      const other: Recording = { id: "d9", operationId: "other", status, disposition: "pending", text: "Bis Freitag." };
+      const recordings: Recording[] = [];
+      const canLeave = () => page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+      const failure = page.getByRole("alert").filter({ hasText: "Upload fehlgeschlagen" });
+      const stop = page.getByRole("button", { name: "Aufnahme stoppen" });
+      try {
+        await takeRecording(page, draft, { recordings });
+        await startRecording(page);
+        recordings.push(other);
+        await hearRecording(page);
+        expect(await stop.count()).toBe(1);
+        expect(await canLeave()).toBe(false);
+        // Core takes no second recording while the first one waits, so the sound stays here.
+        await stop.click();
+        await failure.waitFor();
+        expect(await canLeave()).toBe(false);
+        const before = status === "succeeded" ? "Bitte prüfe das Angebot.\n\nBis Freitag." : "Bitte prüfe das Angebot.";
+        if (status === "succeeded") {
+          await insert(page).click();
+          await waitForField(page, before);
+        } else {
+          other.disposition = "discarded";
+          await hearRecording(page);
+        }
+        await failure.waitFor();
+        await page.locator(".assistant-dictation-error").click();
+        await page.getByRole("menuitem", { name: "Erneut versuchen" }).click();
+        await until(() => recordings.length === 2);
+        if (status === "succeeded") await insert(page).click();
+        await waitForField(page, `${before}\n\nDanke dir.`);
+        await settled(page);
+        expect(await shown(page, draft)).toEqual(all(`${before}\n\nDanke dir.`));
+        expect(await failure.count()).toBe(0);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const arrives of [true, false])
+    test(`a recording whose text is in the field before the answer to its upload ${arrives ? "arrives" : "gets lost"} is done`, async () => {
+      const draft: StoredDraft = { content: [], revision: 0 };
+      const { context, page } = await open(wide, CHAT, { draft, recording: true });
+      const taken = Promise.withResolvers<boolean>();
+      const recordings: Recording[] = [];
+      try {
+        await takeRecording(page, draft, { taken: taken.promise, recordings });
+        await startRecording(page);
+        await page.getByRole("button", { name: "Aufnahme stoppen" }).click();
+        await until(() => recordings.length === 1);
+        await hearRecording(page);
+        await waitForField(page, "Danke dir.");
+        await page.getByRole("button", { name: "Diktieren" }).waitFor();
+        const ended = arrives
+          ? page.waitForEvent("requestfinished", (request) => request.url().endsWith("/dictations"))
+          : page.waitForEvent("requestfailed", (request) => request.url().endsWith("/dictations"));
+        taken.resolve(arrives);
+        await ended;
+        await settled(page);
+        expect(await page.getByRole("button", { name: "Diktieren" }).count()).toBe(1);
+        expect(await page.getByRole("alert").filter({ hasText: "Upload fehlgeschlagen" }).count()).toBe(0);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  test("a transcription that failed and a list that cannot be read show one failure after the other", async () => {
+    const draft: StoredDraft = { content: words("Bitte prüfe das Angebot."), revision: 1 };
+    const { context, page, errors } = await open(wide, CHAT, { draft, recording: true });
+    const failure = (text: string) => page.getByRole("alert").filter({ hasText: text });
+    const broken = { id: "d9", operationId: "other", status: "failed", disposition: "pending", text: null };
+    try {
+      await takeRecording(page, draft, { recordings: [broken] });
+      await hearRecording(page);
+      await failure("Die Transkription ist fehlgeschlagen.").waitFor();
+      await page.route("**/dictations", (route) => route.abort());
+      const lost = page.waitForEvent("requestfailed", (request) => request.url().endsWith("/dictations"));
+      await hearRecordings(page);
+      await lost;
+      await failure("Der Diktatstatus konnte nicht geladen werden.").waitFor();
+      // The page still works while the list cannot be read.
+      await field(page).fill("Bitte prüfe das Angebot bis Freitag.");
+      await until(() => textOf(draft) === "Bitte prüfe das Angebot bis Freitag.");
+      await page.unroute("**/dictations");
+      await takeRecording(page, draft, { recordings: [broken] });
+      await hearRecording(page);
+      await failure("Die Transkription ist fehlgeschlagen.").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a message for the queue waits for the recording that belongs to it", async () => {
+    const draft: StoredDraft = { content: [], revision: 0 };
+    const { context, page } = await open(wide, CHAT, { draft, recording: true, busy: true });
+    const queued: unknown[] = [];
+    try {
+      await takeRecording(page, draft);
+      await page.route("**/turns", (route) => {
+        queued.push(route.request().postDataJSON());
+        Object.assign(draft, { content: [], revision: draft.revision + 1 });
+        return route.fulfill({ json: { turn: null, message: null } });
+      });
+      await field(page).fill("Bitte prüfe das Angebot.");
+      await startRecording(page);
+      await field(page).press("Enter");
+      await settled(page);
+      expect(queued).toEqual([]);
+      expect(await field(page).inputValue()).toBe("Bitte prüfe das Angebot.");
+      await page.getByRole("button", { name: "Aufnahme stoppen" }).click();
+      await insert(page).click();
+      const text = "Bitte prüfe das Angebot.\n\nDanke dir.";
+      await waitForField(page, text);
+      expect(textOf(draft)).toBe(text);
+      await settled(page);
+      await field(page).press("Enter");
+      await until(() => queued.length === 1);
+      expect(queued[0]).toMatchObject({ queue: true });
     } finally {
       await context.close();
     }

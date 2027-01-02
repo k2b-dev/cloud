@@ -14,6 +14,7 @@ const empty: AssistantChatContextSnapshot = {
   resultsTruncated: false,
   files: [],
   fileCount: 0,
+  recordings: [],
   working: { groups: [], groupCount: 0, looseFiles: [], count: 0, bytes: 0 },
   storage: { usedBytes: 0, maxBytes: 100_000_000 },
   sources: [],

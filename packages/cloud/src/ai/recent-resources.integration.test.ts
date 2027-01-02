@@ -51,7 +51,6 @@ const fixture = async () => {
   };
   const list = (dependencies: NonNullable<Parameters<typeof listAiRecentResources>[0]["dependencies"]> = {}) =>
     listAiRecentResources({
-      ownerUserId: userId,
       authority,
       locale: "de",
       signal: new AbortController().signal,

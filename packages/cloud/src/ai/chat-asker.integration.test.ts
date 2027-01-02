@@ -1,0 +1,362 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { sql } from "../runtime/clients";
+import { approvals } from "../services/approvals";
+import { settleBackgroundIndexBuilds } from "../services/concurrent-index";
+import { prepareAgents } from "./agents/agents.test-fixture";
+import { type ChatLevel, chatLevelReaches } from "./agents/chat-access";
+import { addChat, asAccount, inBrowser, passedOn } from "./agents/chat-access.test-fixture";
+import { chatsOfAskerSql } from "./chat-asker";
+import {
+  createAiConversationArtifact,
+  createAiConversationView,
+  readAiConversationFile,
+  statAiConversationFile,
+  writeAiConversationFile,
+} from "./files-store";
+import { countAiOpenQuestions, listAiOpenQuestions } from "./open-questions";
+import { aiResourceMarker } from "./resource-markers";
+import { createAiShortId } from "./short-id";
+import { aiConversations } from "./store";
+import type { AiChatAsker, AiChatAskerInput, AiConversationService } from "./types";
+
+type Chat = { id: string; shortId: string };
+/** Whether the function did its work in this chat for the one who asks. */
+type Ask = (asker: AiChatAsker, chat: Chat) => Promise<boolean>;
+type Entry = { needs: "read" | "use"; ask: Ask };
+
+/** Every function of the service that takes an asker. A new one without an entry below does not pass the type check. */
+type AskedFunction = {
+  [Name in keyof AiConversationService]: Parameters<AiConversationService[Name]>[0] extends AiChatAskerInput ? Name : never;
+}[keyof AiConversationService];
+type Creates = "createConversation" | "createPlaceConversation";
+
+const bytes = new TextEncoder().encode("Example");
+const refOf = (chat: Chat) => ({ type: "example.item", id: chat.shortId });
+const placeAt = (chat: Chat) =>
+  sql`UPDATE ai.conversations SET place_type = 'example.item', place_id = ${chat.shortId}, place_title = 'Example' WHERE id = ${chat.id}::uuid`;
+const addFile = (chat: Chat) => sql`INSERT INTO ai.files (conversation_id, path, bytes, media_type, size, origin)
+  VALUES (${chat.id}::uuid, '/example.txt', ${bytes}, 'text/plain', ${bytes.byteLength}, 'assistant')`;
+const userOf = (asker: AiChatAsker) => {
+  if ("storedPersonId" in asker) return asker.storedPersonId;
+  if (asker.accessSubject.type !== "user") throw new Error("Only a person asks here");
+  return asker.accessSubject.userId;
+};
+/** The approval asks the person who asks here, so only the chat decides. */
+const addApproval = async (asker: AiChatAsker, chat: Chat): Promise<string> => {
+  const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status, run_config)
+    VALUES (${createAiShortId()}, ${chat.id}::uuid, 'waiting_for_action', '{"kind":"chat"}'::jsonb) RETURNING id`;
+  const request = await approvals.request({
+    appId: "mail",
+    action: "draft.send",
+    requester: { kind: "assistant_turn", appId: "assistant", ref: `${turn!.id}/send` },
+    subjectId: userOf(asker),
+    approverUserId: userOf(asker),
+    assurance: "standard",
+    sentence: "Send this draft",
+    input: {},
+    expiresInMs: 600_000,
+  });
+  if (!request.ok) throw new Error("The prepared approval is missing");
+  await sql`INSERT INTO ai.pending_actions (conversation_id, turn_id, call_id, kind, status, tool_name, args, approval_scope, approval_id)
+    VALUES (${chat.id}::uuid, ${turn!.id}::uuid, 'send', 'approval', 'pending', 'mail.draft.send', '{}'::jsonb, 'draft', ${request.id}::uuid)`;
+  return request.id;
+};
+const succeeds = (work: Promise<unknown>, refusal: string) =>
+  work.then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof Error && error.message === refusal) return false;
+      throw error;
+    },
+  );
+const shows = (chats: readonly { id: string }[], chat: Chat) => chats.some(({ id }) => id === chat.id);
+
+const SERVICE: Record<Exclude<AskedFunction, Creates>, Entry> = {
+  findPlaceConversation: {
+    needs: "read",
+    ask: async (asker, chat) => {
+      await placeAt(chat);
+      return (await aiConversations.findPlaceConversation({ asker, ref: refOf(chat) }))?.id === chat.id;
+    },
+  },
+  listConversations: { needs: "read", ask: async (asker, chat) => shows(await aiConversations.listConversations({ asker }), chat) },
+  listSidebarConversations: {
+    needs: "read",
+    ask: async (asker, chat) => shows(await aiConversations.listSidebarConversations({ asker }), chat),
+  },
+  listConversationsPage: {
+    needs: "read",
+    ask: async (asker, chat) => shows((await aiConversations.listConversationsPage({ asker, page: 1, perPage: 100 })).items, chat),
+  },
+  getConversationCounts: {
+    needs: "read",
+    ask: async (asker, chat) => {
+      const before = await aiConversations.getConversationCounts({ asker });
+      await placeAt(chat);
+      return (await aiConversations.getConversationCounts({ asker })).places.total === before.places.total + 1;
+    },
+  },
+  getConversation: {
+    needs: "read",
+    ask: async (asker, chat) => (await aiConversations.getConversation({ asker, conversationId: chat.id }))?.id === chat.id,
+  },
+  getConversationByShortId: {
+    needs: "read",
+    ask: async (asker, chat) => (await aiConversations.getConversationByShortId({ asker, shortId: chat.shortId }))?.id === chat.id,
+  },
+  listRecentSentResourceRefs: {
+    needs: "read",
+    ask: async (asker, chat) => {
+      const message = { role: "user", content: [{ type: "text", text: aiResourceMarker({ ref: refOf(chat) }) }] };
+      await sql`INSERT INTO ai.messages (short_id, conversation_id, seq, kind, role, message)
+        VALUES (${createAiShortId()}, ${chat.id}::uuid, 1, 'message', 'user', ${JSON.stringify(message)}::text::jsonb)`;
+      return (await aiConversations.listRecentSentResourceRefs({ asker })).some(({ ref }) => ref.id === chat.shortId);
+    },
+  },
+  listUserConversationResources: {
+    needs: "read",
+    ask: async (asker, chat) => {
+      await aiConversations.indexConversationResources({ conversationId: chat.id, resources: [{ ref: refOf(chat), title: "Example" }] });
+      const { resources } = await aiConversations.listUserConversationResources({ asker, place: "none" });
+      return resources.some(({ ref }) => ref.id === chat.shortId);
+    },
+  },
+  getConversationToUse: {
+    needs: "use",
+    ask: async (asker, chat) => (await aiConversations.getConversationToUse({ asker, conversationId: chat.id })).ok,
+  },
+  archivePlaceConversation: {
+    needs: "use",
+    ask: async (asker, chat) => {
+      await placeAt(chat);
+      return aiConversations.archivePlaceConversation({ asker, conversationId: chat.id, ref: refOf(chat) });
+    },
+  },
+  forkConversation: {
+    needs: "use",
+    ask: (asker, chat) =>
+      succeeds(
+        aiConversations.forkConversation({ asker, sourceConversationId: chat.id, throughSeq: 0 }),
+        "Source conversation no longer exists.",
+      ),
+  },
+  updateConversationMetadata: {
+    needs: "use",
+    ask: async (asker, chat) =>
+      (await aiConversations.updateConversationMetadata({ asker, conversationId: chat.id, title: "New name" }))?.title === "New name",
+  },
+  setConversationPinned: {
+    needs: "use",
+    ask: async (asker, chat) => Boolean(await aiConversations.setConversationPinned({ asker, conversationId: chat.id, pinned: true })),
+  },
+  setConversationDone: {
+    needs: "use",
+    ask: async (asker, chat) => (await aiConversations.setConversationDone({ asker, conversationId: chat.id, done: true })).ok,
+  },
+  archiveConversation: {
+    needs: "use",
+    ask: async (asker, chat) => Boolean(await aiConversations.archiveConversation({ asker, conversationId: chat.id })),
+  },
+  restoreConversation: {
+    needs: "use",
+    ask: async (asker, chat) => {
+      await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${chat.id}::uuid`;
+      return Boolean(await aiConversations.restoreConversation({ asker, conversationId: chat.id }));
+    },
+  },
+  markConversationViewed: {
+    needs: "use",
+    ask: (asker, chat) => aiConversations.markConversationViewed({ asker, conversationId: chat.id }),
+  },
+  findPendingTurnActionByApproval: {
+    needs: "use",
+    ask: async (asker, chat) => {
+      const approvalId = await addApproval(asker, chat);
+      return (await aiConversations.findPendingTurnActionByApproval({ asker, approvalId })) !== null;
+    },
+  },
+};
+
+const FUNCTIONS: Record<string, Entry> = {
+  statAiConversationFile: {
+    needs: "read",
+    ask: async (asker, chat) => {
+      await addFile(chat);
+      return (await statAiConversationFile({ asker, conversationId: chat.id, path: "/example.txt" })) !== null;
+    },
+  },
+  readAiConversationFile: {
+    needs: "read",
+    ask: async (asker, chat) => {
+      await addFile(chat);
+      return (await readAiConversationFile({ asker, conversationId: chat.id, path: "/example.txt" })) !== null;
+    },
+  },
+  createAiConversationArtifact: {
+    needs: "use",
+    ask: (asker, chat) =>
+      succeeds(
+        createAiConversationArtifact({
+          asker,
+          conversationId: chat.id,
+          path: "/example.txt",
+          bytes,
+          mediaType: "text/plain",
+          producerCallKey: "example",
+        }),
+        "Conversation access denied",
+      ),
+  },
+  writeAiConversationFile: {
+    needs: "use",
+    ask: (asker, chat) =>
+      succeeds(
+        writeAiConversationFile({
+          asker,
+          conversationId: chat.id,
+          path: "/example.txt",
+          bytes,
+          mediaType: "text/plain",
+          expectedVersion: null,
+        }),
+        "Conversation access denied",
+      ),
+  },
+  createAiConversationView: {
+    needs: "use",
+    ask: (asker, chat) =>
+      succeeds(
+        createAiConversationView({
+          asker,
+          conversationId: chat.id,
+          turnId: "turn",
+          runId: "run",
+          index: 0,
+          view: { version: 1, blocks: [{ kind: "Text", text: "Example" }] },
+        }),
+        "Conversation access denied",
+      ),
+  },
+  listAiOpenQuestions: {
+    needs: "read",
+    ask: async (asker, chat) => {
+      const id = await addApproval(asker, chat);
+      const { items } = await listAiOpenQuestions({ asker, locale: "en", timeZone: "UTC" });
+      return items.some((item) => item.id === id);
+    },
+  },
+  countAiOpenQuestions: {
+    needs: "read",
+    ask: async (asker, chat) => {
+      const before = await countAiOpenQuestions(asker);
+      await addApproval(asker, chat);
+      return (await countAiOpenQuestions(asker)) === before + 1;
+    },
+  },
+};
+
+/** The contract "who asks" (#7525): each function asks the one rule itself and knows its own level. */
+databaseSuite()("who asks for a chat", () => {
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  const agents = prepareAgents();
+  let [member, stranger, privateChats, team, teamAccount] = ["", "", "", "", ""];
+  const askers: { name: string; level: ChatLevel; asker: AiChatAsker; chat: () => Promise<string> }[] = [];
+
+  beforeAll(async () => {
+    database = await useMigratedDatabase("chat_asker");
+    [member, stranger] = [await agents.addPerson("Anna Example"), await agents.addPerson("Ben Example")];
+    const grants = [{ principal: { type: "user" as const, userId: member }, level: "read" as const }];
+    privateChats = (await agents.addPrivateChats({ grants })).id;
+    const shared = await agents.addTeam({ grants });
+    [team, teamAccount] = [shared.id, shared.accountId];
+    const inPrivate = () => addChat({ agentId: privateChats, privateTo: member });
+    const inTeam = () => addChat({ agentId: team });
+    const browser = await inBrowser(member);
+    askers.push(
+      { name: "the person in their private chat", level: "manage", asker: browser, chat: inPrivate },
+      { name: "a program for them in their private chat", level: "read", asker: await passedOn(browser), chat: inPrivate },
+      { name: "the stored person in their private chat", level: "read", asker: { storedPersonId: member }, chat: inPrivate },
+      { name: "the person in the chat of a team", level: "use", asker: browser, chat: inTeam },
+      { name: "the stored person in the chat of a team", level: "use", asker: { storedPersonId: member }, chat: inTeam },
+      { name: "a stranger", level: "none", asker: await inBrowser(stranger), chat: inPrivate },
+      { name: "a stored stranger", level: "none", asker: { storedPersonId: stranger }, chat: inTeam },
+    );
+  }, 60_000);
+  afterAll(async () => {
+    await settleBackgroundIndexBuilds();
+    await database?.drop();
+  }, 60_000);
+
+  const chatOf = async (id: string): Promise<Chat> => {
+    const [chat] = await sql<Chat[]>`SELECT id, short_id AS "shortId" FROM ai.conversations WHERE id = ${id}::uuid`;
+    if (!chat) throw new Error("The prepared chat is missing");
+    return chat;
+  };
+
+  for (const [name, { needs, ask }] of Object.entries({ ...SERVICE, ...FUNCTIONS }))
+    test(`${name} needs "${needs}"`, async () => {
+      for (const { name: who, level, asker, chat } of askers)
+        expect(`${who}: ${await ask(asker, await chatOf(await chat()))}`).toBe(`${who}: ${chatLevelReaches(level, needs)}`);
+    });
+
+  test("without somebody who asks, no function opens a chat", async () => {
+    const chat = await chatOf(await addChat({ userId: member }));
+    for (const [name, { ask }] of Object.entries(SERVICE)) {
+      if (name === "findPendingTurnActionByApproval") continue; // Its preparation needs a person already.
+      await expect(ask(undefined as unknown as AiChatAsker, chat)).rejects.toThrow("Say who asks");
+    }
+    const both = { asker: { storedPersonId: stranger }, ownerUserId: member } as unknown as AiChatAskerInput;
+    await expect(Promise.resolve().then(() => aiConversations.getConversation({ ...both, conversationId: chat.id }))).rejects.toThrow(
+      "Say who asks",
+    );
+    // The work of Cloud itself that holds a chat already asks nobody.
+    const held = await addChat({ userId: member });
+    expect((await aiConversations.getConversationUnchecked({ conversationId: held }))?.id).toBe(held);
+  });
+
+  test("a refusal names the way only for one's own private chat", async () => {
+    const chat = await chatOf(await addChat({ agentId: privateChats, privateTo: member }));
+    const ask = async (asker: AiChatAsker, shortId = chat.shortId) => {
+      const found = await aiConversations.getConversationToUse({ asker, shortId });
+      return found.ok ? "ok" : found.reason;
+    };
+    const browser = await inBrowser(member);
+    expect(await ask(browser)).toBe("ok");
+    expect(await ask(await passedOn(browser))).toBe("only_in_person");
+    expect(await ask({ storedPersonId: member })).toBe("only_in_person");
+    expect(await ask(await inBrowser(stranger))).toBe("not_found");
+    expect(await ask(await inBrowser(stranger), createAiShortId())).toBe("not_found");
+  });
+
+  test("the former owner is the same question as a stored person", async () => {
+    const chat = await chatOf(await addChat({ userId: member }));
+    const find = async (input: AiChatAskerInput) => (await aiConversations.getConversation({ ...input, conversationId: chat.id }))?.id;
+    expect(await find({ ownerUserId: member })).toBe(chat.id);
+    expect(await find({ asker: { storedPersonId: member } })).toBe(chat.id);
+    expect(await find({ ownerUserId: stranger })).toBeUndefined();
+  });
+
+  test("a query that locks a chat asks for a request and for a stored person alike", async () => {
+    const chat = await addChat({ userId: member });
+    const lock = (asker: AiChatAsker) =>
+      sql.begin(async (tx) => {
+        const mayUse = chatsOfAskerSql(asker, { atLeast: "use", alias: "chat" });
+        return (await tx`SELECT chat.id FROM ai.conversations chat WHERE chat.id = ${chat}::uuid AND ${mayUse} FOR UPDATE`).length;
+      });
+    expect(await lock(await inBrowser(member))).toBe(1);
+    expect(await lock({ storedPersonId: member })).toBe(1);
+    expect(await lock(await inBrowser(stranger))).toBe(0);
+    expect(await lock({ storedPersonId: stranger })).toBe(0);
+  });
+
+  test("a service account asks with its own request and has no questions that wait for it", async () => {
+    const asker = await asAccount(teamAccount);
+    const chat = await aiConversations.createConversation({ asker });
+    expect([chat.createdByUserId, chat.createdByServiceAccountId]).toEqual([null, teamAccount]);
+    expect((await aiConversations.getConversation({ asker, conversationId: chat.id }))?.id).toBe(chat.id);
+    expect(await aiConversations.getConversation({ asker: { storedPersonId: member }, conversationId: chat.id })).toBeNull();
+    expect(await countAiOpenQuestions(asker)).toBe(0);
+    expect(await listAiOpenQuestions({ asker, locale: "en", timeZone: "UTC" })).toMatchObject({ items: [], count: 0 });
+  });
+});
