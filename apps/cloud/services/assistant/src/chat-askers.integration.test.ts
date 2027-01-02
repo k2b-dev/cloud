@@ -394,7 +394,7 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
         return await answerOf(await askHostForFiles(authority, chat, path, init?.()));
       } catch (error) {
         const said = error instanceof Error ? error.message : "";
-        if (["User required", "Code execution is no longer authorized", ONLY_IN_PERSON.en].includes(said)) return { open: false, said };
+        if (["ACCESS_DENIED", "Code execution is no longer authorized", ONLY_IN_PERSON.en].includes(said)) return { open: false, said };
         throw error;
       }
     };
@@ -668,13 +668,9 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
         return { open };
       },
     },
-    "the list of files for running Code": { needs: "read", noAccounts: true, ask: fromHost("") },
-    "the bytes of a file for running Code": { needs: "read", noAccounts: true, ask: fromHost("/content?path=/example.txt") },
-    "a file that running Code hands over": {
-      needs: "use",
-      noAccounts: true,
-      ask: fromHost("", handOver),
-    },
+    "the list of files for running Code": { needs: "read", ask: fromHost("") },
+    "the bytes of a file for running Code": { needs: "read", ask: fromHost("/content?path=/example.txt") },
+    "a file that running Code hands over": { needs: "use", ask: fromHost("", handOver) },
   };
 
   const whileAnnaIs = async <T>(state: "locked" | "expired", ask: () => Promise<T>): Promise<T> => {
