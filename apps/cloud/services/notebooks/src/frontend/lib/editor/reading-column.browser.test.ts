@@ -400,7 +400,8 @@ for (const mode of ["write", "book"] as const) {
       // Inline code at 0.9em and code blocks at 0.85em, as in the Book.
       expect(sizes.code).toEqual(["14.4px", "13.6px"]);
       expect(sizes.cells.length).toBeGreaterThan(0);
-      expect(sizes.cells).toEqual(sizes.cells.map(() => "14px"));
+      // A table of the note has the size of the editor's grid.
+      expect(sizes.cells).toEqual(sizes.cells.map(() => (mode === "book" ? "15px" : "14px")));
     } finally {
       await page.close();
     }

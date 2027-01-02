@@ -169,6 +169,8 @@
 }
 .notebook-document-surface {
   --notebook-inset: 48px;
+  /* the strip of this margin in which a table shows its plus for another column */
+  --notebook-table-end: min(24px, var(--notebook-inset));
 }
 @container k2b-app-area (max-width: 880px) {
   .notebook-document-surface {
@@ -188,6 +190,7 @@
 }
 .notebook-document-surface .k2b-ste-table {
   --k2b-ste-room: var(--notebook-room);
+  --k2b-ste-end: var(--notebook-table-end);
 }
 /* A chart, and a list of notes drawn as a table, take the full width as a table does. */
 .notebook-document-surface
@@ -218,12 +221,6 @@
 }
 .dark .notebook-note-preview__scroller {
   color: var(--color-zinc-100);
-}
-/* In a small window a table's row handles are 2px wider (text-editor.css in @k2b/ui), and the grid stands that much further left. */
-@media (max-width: 63.999rem) {
-  .notebook-note-preview__scroller {
-    --text-room: min(42px, var(--notebook-inset));
-  }
 }
 .notebook-note-preview__content {
   padding-block: 4px;
@@ -264,7 +261,7 @@
   color: #f78;
 }
 .notebook-note-preview__content .k2b-ste-table {
-  --k2b-ste-bleed: var(--text-room);
+  --k2b-ste-bleed: var(--k2b-ste-gutter);
 }
 /* Source mode: Mono, CodeMirror's line height and the line numbers, which
    start at the note's inset. The grid keeps a number beside its wrapped line. */
@@ -462,6 +459,81 @@
 }
 .notebook-book-content :is(th, td) a.notebook-book-tag {
   overflow-wrap: break-word;
+}
+/* A table that stands in the note itself looks as in the editor, in Book, on the public page, in a version and on paper. All
+   values are those of the editor's grid (`--k2b-ste-*`, text-editor.css in @k2b/ui). The tables that queries and charts
+   draw keep their own look. */
+.notebook-book-content > .md-table-wrap {
+  margin-inline: 0;
+}
+.k2b-ui .notebook-book-content > .md-table-wrap > .md-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--k2b-ste-font-size);
+  line-height: var(--k2b-ste-line-height);
+}
+.k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr {
+  border: 0;
+  background: none;
+}
+.k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > * {
+  box-sizing: border-box;
+  height: 1px;
+  border: 0;
+  border-right: var(--k2b-ste-line);
+  border-bottom: var(--k2b-ste-line);
+}
+.k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > :first-child {
+  border-left: var(--k2b-ste-line);
+}
+.k2b-ui .notebook-book-content > .md-table-wrap > .md-table > :first-child > tr:first-child > :is(th, td) {
+  border-top: var(--k2b-ste-line);
+}
+.k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > th {
+  background-color: var(--k2b-ste-head-ground);
+}
+.k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > *::after {
+  content: none;
+}
+.k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > * > .md-table-cell {
+  box-sizing: border-box;
+  min-height: calc(var(--k2b-ste-font-size) * var(--k2b-ste-line-height) + 2 * var(--k2b-ste-pad));
+  padding: var(--k2b-ste-pad) var(--k2b-ste-pad-side);
+  overflow-wrap: anywhere;
+}
+.k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > th > .md-table-cell {
+  font-weight: var(--k2b-ste-head-weight);
+}
+.notebook-book-content > .md-table-wrap .md-align-right {
+  font-variant-numeric: tabular-nums;
+}
+/* On paper a table takes the width of the page, without the room for the arrows of the columns. */
+@media screen {
+  .k2b-ui .notebook-book-content > .md-table-wrap > .md-table {
+    width: max-content;
+    min-width: 100%;
+  }
+  .k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > * {
+    min-width: var(--k2b-ste-column);
+  }
+  .k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > * > .md-table-cell {
+    max-width: var(--k2b-ste-wrap);
+  }
+  .k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > th > .md-table-cell {
+    padding-right: var(--k2b-ste-pad-arrow);
+  }
+  .k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > * > :is(.md-align-right, .md-align-center) {
+    margin-left: auto;
+  }
+  .k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > * > .md-align-center {
+    margin-right: auto;
+  }
+  .k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > th > :is(.md-align-right, .md-align-center) {
+    padding-left: var(--k2b-ste-pad-arrow);
+  }
+  .k2b-ui .notebook-book-content > .md-table-wrap > .md-table > * > tr > th > .md-align-right {
+    padding-right: var(--k2b-ste-pad-side);
+  }
 }
 .notebook-book-content :is(th, td):has(> .md-table-cell) {
   padding: 0;

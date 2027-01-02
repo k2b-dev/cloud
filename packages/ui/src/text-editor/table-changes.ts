@@ -10,6 +10,7 @@ import type { MenuAction } from "./markdown-table";
 import { inspectClipboard } from "./paste-text";
 import type { Spot, TableTarget, TableTools } from "./table";
 import { CELLS, type Change, escapeCell, firstRow, gridLine, hasHeader, insertRow, rowCount, type Table } from "./table-lines";
+import { freeWidths } from "./table-look";
 import { keepWaiting, sendCells } from "./table-moves";
 import * as T from "./table-ops";
 
@@ -222,12 +223,7 @@ export const changeTable = (
 /** Another number of rows or columns: what is new comes from a table of that shape, and everything else stays where it is. */
 export const reshapeTable = (table: HTMLTableElement, next: HTMLTableElement) => {
   const [body, fresh] = [table.tBodies[0]!, next.tBodies[0]!];
-  if (table.rows[0]?.cells.length !== next.rows[0]?.cells.length && table.dataset.sized) {
-    // Another number of columns finds its widths anew.
-    table.querySelector("colgroup")?.remove();
-    table.removeAttribute("style");
-    delete table.dataset.sized;
-  }
+  if (table.rows[0]?.cells.length !== next.rows[0]?.cells.length && table.dataset.sized) freeWidths(table);
   const rowsOf = (part: Element) => part.querySelectorAll<HTMLTableRowElement>(":scope > tr");
   const rowOf = (part: Element, r?: string) => part.querySelector<HTMLTableRowElement>(`:scope > tr[data-r="${r}"]`);
   for (const row of rowsOf(body)) if (!rowOf(fresh, row.dataset.r)) row.remove();

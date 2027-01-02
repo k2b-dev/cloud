@@ -268,31 +268,20 @@ const renderedDocuments = new WeakMap<HTMLElement, Text>();
  */
 type DrawnHeight = { shape: string; height: number | null; id: object };
 const drawnHeights = new WeakMap<HTMLElement, DrawnHeight>();
-const paddingLeft = (element: HTMLElement | null) => (element ? Number.parseFloat(getComputedStyle(element).paddingLeft) : 0);
 /**
- * How far the grid may reach left of the text: its grip gutter and the first
- * cell's padding sit there, so cell text lines up with the paragraphs. It
- * never reaches past the first ancestor that clips, which would cut the grips.
+ * How far the grid may reach left of the text: its grips stand there, so its left line stands on the edge of the
+ * paragraphs. It never reaches past the first ancestor that clips, which would cut the grips.
  */
-const bleed = (view: EditorView, wrap: HTMLElement): number => {
-  const content = view.contentDOM;
-  // A plain line: one of a list or a quote is indented. Without any, an empty one says where the text begins.
-  let line = content.querySelector<HTMLElement>(':scope > [class="cm-line"]');
-  const probe = line ? null : wrap.appendChild(document.createElement("div"));
-  if (probe) {
-    probe.className = "cm-line";
-    line = probe;
-  }
-  const wanted = paddingLeft(wrap) + paddingLeft(wrap.querySelector(".k2b-ste-cell")) - paddingLeft(line);
-  probe?.remove();
-  const start = content.getBoundingClientRect().left + paddingLeft(content);
+const bleed = ({ contentDOM: content }: EditorView): number => {
+  const start = content.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(content).paddingLeft);
   let limit = 0;
   for (let element = content.parentElement; element; element = element.parentElement)
     if (getComputedStyle(element).overflowX !== "visible") {
       limit = element.getBoundingClientRect().left + element.clientLeft;
       break;
     }
-  return Math.max(0, Math.min(wanted, Math.floor(start - limit)));
+  // `--k2b-ste-gutter`
+  return Math.max(0, Math.min(20, Math.floor(start - limit)));
 };
 /** Says that columns go on behind an edge of the grid. */
 const showEdges = (wrap: HTMLElement, left: number, width: number, total: number) => {
@@ -308,7 +297,7 @@ const measureScroll = (view: EditorView, wrap: HTMLElement): void =>
       left: wrap.scrollLeft,
       width: wrap.clientWidth,
       total: wrap.scrollWidth,
-      bleed: bleed(view, wrap),
+      bleed: bleed(view),
       height: wrap.getBoundingClientRect().height / view.scaleY,
     }),
     write: ({ left, width, total, bleed, height }) => {
@@ -327,6 +316,7 @@ const measureScroll = (view: EditorView, wrap: HTMLElement): void =>
       // A hidden editor has no height to remember.
       if (drawn && height > 0) drawn.height = height;
       showEdges(wrap, left, width, total);
+      deferredParts()?.fitTable(view, tableTools, wrap, width);
       if (wrap.style.getPropertyValue("--k2b-ste-bleed") === `${bleed}px`) return;
       wrap.style.setProperty("--k2b-ste-bleed", `${bleed}px`);
       // The grid has another width now, so its height and its scrollbar can be others too.
@@ -389,7 +379,7 @@ class GridWidget extends WidgetType {
   // Every rebuild replaces the widget, and CodeMirror then takes this height for tables outside the drawn range too.
   // A guess there would shift every line below them, so a table that was drawn keeps its real height.
   override get estimatedHeight() {
-    return this.drawn.height ?? (T.rowCount(this.table) - firstRow(this.table)) * 41 + 16;
+    return this.drawn.height ?? (T.rowCount(this.table) - firstRow(this.table)) * 37 + 47;
   }
 }
 
@@ -494,8 +484,8 @@ export const gridHtml = (t: T.Table, text: GridText | null): string => {
     escapeHtml(text?.actionLabel?.(action) ?? fallback);
   // Grips sit in the gutters outside the grid and stay out of the Tab order; Shift+F10 is the key path.
   // Full icon names: icon subsets keep only the names that appear in the bundle.
-  const grip = (kind: "rowMenu" | "columnMenu", fallback: string, icon: string, c: number) =>
-    `<button type="button" tabindex="-1" class="k2b-ste-grip k2b-ste-${kind}" data-c="${c}" aria-label="${label(kind, fallback)}" aria-haspopup="menu"><i class="ti ${icon}" aria-hidden="true"></i></button>`;
+  const grip = (kind: "rowMenu" | "columnMenu", fallback: string, icon: string, c: number, place: string = kind) =>
+    `<button type="button" tabindex="-1" class="k2b-ste-grip k2b-ste-${place}" data-c="${c}" aria-label="${label(kind, fallback)}" aria-haspopup="menu"><i class="ti ${icon}" aria-hidden="true"></i></button>`;
   const rows = cells(t).map((row, r) => {
     if (r < firstRow(t)) return "";
     const tag = r === 0 ? "th" : "td";
@@ -503,7 +493,7 @@ export const gridHtml = (t: T.Table, text: GridText | null): string => {
       // A cell beyond the header's columns: email renderers drop it, so it is marked for review.
       const extra = c >= t.columns && (T.gridLine(t, r)?.cells.length ?? 0) > c ? ' data-extra="1"' : "";
       const placeholder = r === 1 && c === 0 && !raw ? ` data-placeholder="${label("emptyCell", "Type or paste cells")}"` : "";
-      return `<${tag} style="text-align: ${t.align[c] ?? "left"}"${extra} role="${r === 0 ? "columnheader" : "gridcell"}"><div class="k2b-ste-cell" data-r="${r}" data-c="${c}"${placeholder}></div>${c === 0 ? grip("rowMenu", "Row menu", "ti-grip-vertical", c) : ""}${r === firstRow(t) ? grip("columnMenu", "Column menu", "ti-grip-horizontal", c) : ""}</${tag}>`;
+      return `<${tag} style="text-align: ${t.align[c] ?? "left"}"${extra} role="${r === 0 ? "columnheader" : "gridcell"}"><div class="k2b-ste-cell" data-r="${r}" data-c="${c}"${placeholder}></div>${c === 0 ? grip("rowMenu", "Row menu", "ti-grip-vertical", c) : ""}${r === firstRow(t) ? grip("columnMenu", "Column menu", "ti-grip-horizontal", c) : ""}${r ? "" : grip("columnMenu", "Column menu", "ti-chevron-down", c, "columnArrow")}</${tag}>`;
     });
     return `<tr data-r="${r}" role="row">${drawn.join("")}</tr>`;
   });
@@ -1006,6 +996,7 @@ const place = (view: EditorView, wrap: HTMLElement) => {
     // The first column stays above the others while they scroll, and the field, which comes after the grid, above it.
     zIndex: c0 ? "1" : "2",
   });
+  deferredParts()?.cutFrame(wrap, field);
 };
 
 const labelOf = (view: EditorView, wrap: HTMLElement, { r, c }: Spot) =>
@@ -1086,7 +1077,7 @@ const bringIntoView = (view: EditorView, wrap: HTMLElement, { r, c }: Spot) => {
   if (c) {
     const frozen = bounds.left + (wrap.querySelector("tr > :first-child")?.getBoundingClientRect().width ?? 0);
     if (box.left < frozen) wrap.scrollLeft -= frozen - box.left;
-    else if (box.right > bounds.right - 16) wrap.scrollLeft += box.right - bounds.right + 16;
+    else if (box.right > bounds.right - 24) wrap.scrollLeft += box.right - bounds.right + 24;
   }
   const margins = view.state.facet(EditorView.scrollMargins).map((margin) => margin(view));
   const most = (side: "top" | "bottom") => Math.max(0, ...margins.map((margin) => margin?.[side] ?? 0));
@@ -1446,12 +1437,7 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     else menu();
   });
   for (const name of ["pointerover", "pointerleave"] as const)
-    wrap.addEventListener(name, ({ target }) => {
-      const column = cellIn(target)?.dataset.c;
-      wrap
-        .querySelectorAll<HTMLElement>(".k2b-ste-columnMenu")
-        .forEach((grip) => grip.toggleAttribute("data-hovered", grip.dataset.c === column));
-    });
+    wrap.addEventListener(name, ({ target }) => deferredParts()?.hoverCell(wrap, field, cellIn(target)));
   wrap.addEventListener("scroll", () => {
     showEdges(wrap, wrap.scrollLeft, wrap.clientWidth, wrap.scrollWidth);
     place(view, wrap);

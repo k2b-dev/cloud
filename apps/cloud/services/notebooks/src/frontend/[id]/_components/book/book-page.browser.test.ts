@@ -617,10 +617,9 @@ for (const width of [1440, 390]) {
       // the pane; the sidebar keeps the v1 reading order (k2b-ui gap: Nav tree)
       expect((await measureV2Layout(page, { root: '[data-k2-part="Pane"]' })).problems).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-      // a table stands where the editor draws its grid, with the room of its handles: on the desktop its first words stand
-      // on the text edge, its lines reach 12 px past them and end 32 px before the edge ("+ column"), and a wider table goes
-      // on to the note's own edge; on the phone the row handles take 30 px of which the page margin gives 20, and the lines
-      // reach the edge
+      // a table stands where the editor draws its grid: its left line on the text edge, its grips in the margin beside that.
+      // On the desktop it is as wide as the note, with the 24 px of "+ column" before the note's own edge; on the phone it
+      // is as wide as the text, and a wider one goes on to the edge of the screen
       const table = await page.evaluate(() => {
         const round = (value: number) => Math.round(value * 10) / 10 + 0;
         const prose = document.querySelector("#notebook-book-content > p")!.getBoundingClientRect();
@@ -635,17 +634,18 @@ for (const width of [1440, 390]) {
               document.querySelector(".notebook-book-main")!.clientWidth -
               wrap.getBoundingClientRect().right,
           ),
+          edge: round(document.querySelector(".notebook-book-main")!.getBoundingClientRect().right - wrap.getBoundingClientRect().right),
           words: round(first.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(first).paddingLeft) - prose.left),
         };
       });
       if (width === 1440) {
-        expect(table).toMatchObject({ lines: [-12, 32], words: 0 });
+        expect(table).toMatchObject({ lines: [0, table.box + 24], words: 11 });
         expect(table.box).toBeLessThan(-200);
-        expect(table.room).toBe(48);
+        expect(table.edge).toBe(48);
       } else {
         // words that need more room than the phone has, as with the wider letters of WebKit, scroll inside the table's box
         expect(table.lines[1]).toBeLessThanOrEqual(0);
-        expect({ ...table, lines: table.lines[0] }).toEqual({ lines: 10, box: 0, room: 20, words: 22 });
+        expect({ ...table, lines: table.lines[0] }).toMatchObject({ lines: 0, box: -20, room: 0, words: 11 });
       }
       // short and long notes keep one reading width
       expect(await page.locator(main).evaluate((port) => getComputedStyle(port).scrollbarGutter)).toBe("stable");

@@ -117,7 +117,7 @@ const presentationTheme = EditorView.theme({
     fontFamily: "var(--k2b-font-mono)",
     fontSize: "12.5px",
   },
-  ".k2b-ste-table td:has([data-notebook-total])": { borderTop: "1px solid var(--ui-border-strong)", fontWeight: "600" },
+  ".k2b-ste-table td:has([data-notebook-total])": { fontWeight: "600" },
   ".cm-notebook-formula-copy": {
     display: "inline-flex",
     alignItems: "center",

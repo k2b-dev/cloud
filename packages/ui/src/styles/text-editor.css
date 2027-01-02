@@ -33,19 +33,38 @@
 .k2b-ui .k2b-ste-hr { display: inline-block; width: 100%; height: 1.6em; vertical-align: top; background: linear-gradient(var(--k2b-border), var(--k2b-border)) center / 100% 1px no-repeat; }
 .k2b-ui .k2b-ste-source { font-family: var(--k2b-font-mono) !important; font-size: 13.5px; }
 
-/* Table grid: hairlines only between cells of an editable table (design rule: wide edit tables may). */
-/* The grid is a block of the editor, which measures blocks without margins: the space below is a transparent border,
-   and the lift toward the line above is an offset, so text after a table sits where the editor places it. */
-.k2b-ui .k2b-ste-table { position: relative; margin: 0; border-bottom: 4px solid transparent; overflow-x: auto; max-width: 100%; }
-.k2b-ui .k2b-ste-table table { border-collapse: collapse; min-width: 50%; font-size: 14px; line-height: 1.45; }
-.k2b-ui .k2b-ste-table th, .k2b-ui .k2b-ste-table td { padding: 0; border-bottom: 1px solid var(--k2b-border); vertical-align: top; min-width: 7rem; }
-.k2b-ui .k2b-ste-table th { font-weight: 650; text-align: left; }
-.k2b-ui .k2b-ste-cell { padding: 8px 12px; min-height: 1.45em; outline: none; border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
-.k2b-ui .k2b-ste-cell:hover { background: var(--k2b-hover); }
-.k2b-ui .k2b-ste-cell:focus, .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-cell[data-active] { background: var(--k2b-selected); outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: calc(-1 * var(--k2b-focus-width)); }
-.k2b-ui .k2b-ste-table [aria-selected] > .k2b-ste-cell { background: var(--k2b-selected); }
-.k2b-ui .k2b-ste-table[data-range] [aria-selected] > .k2b-ste-cell { border-radius: 0; }
-.k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-cell:hover { background: transparent; }
+/* The look of a table that a person writes in. These values are the only place for it: the grid below reads them, and so does
+   every other view of the same table, such as Book, a version and the public page in Notebooks. */
+.k2b-ui {
+  --k2b-ste-line: 1px solid var(--k2b-border);
+  --k2b-ste-head-ground: color-mix(in srgb, var(--k2b-surface-muted) 25%, var(--k2b-surface));
+  --k2b-ste-head-weight: 600;
+  --k2b-ste-font-size: 15px;
+  /* 22px. Relative to the text, so that code and other small text in a cell never makes its line higher. */
+  --k2b-ste-line-height: calc(22 / 15);
+  --k2b-ste-pad: 7px;
+  --k2b-ste-pad-side: 10px;
+  /* beside the title of a column: the arrow of its menu */
+  --k2b-ste-pad-arrow: 30px;
+  --k2b-ste-column: 84px;
+  --k2b-ste-wrap: 420px;
+  /* Room that is always kept free: for the grips left of the table and above it, and for "+ row" below it. */
+  --k2b-ste-gutter: 20px;
+  --k2b-ste-gutter-top: 8px;
+  --k2b-ste-row: 34px;
+}
+@media (max-width: 63.999rem) {
+ .k2b-ui { --k2b-ste-wrap: 208px; --k2b-ste-gutter-top: 16px; --k2b-ste-row: 44px; }
+}
+/* The grid is a block of the editor, which measures blocks without margins: the space below is a transparent border. */
+.k2b-ui .k2b-ste-table { position: relative; margin: 0; border-bottom: 4px solid transparent; }
+.k2b-ui .k2b-ste-table :is(th, td) { padding: 0; border: 0; border-right: var(--k2b-ste-line); border-bottom: var(--k2b-ste-line); text-align: left; vertical-align: top; }
+.k2b-ui .k2b-ste-table :is(th, td):first-child { border-left: var(--k2b-ste-line); }
+.k2b-ui .k2b-ste-table tr:first-child > * { border-top: var(--k2b-ste-line); }
+.k2b-ui .k2b-ste-table th { background-color: var(--k2b-ste-head-ground); font-weight: var(--k2b-ste-head-weight); }
+.k2b-ui .k2b-ste-cell { padding: var(--k2b-ste-pad) var(--k2b-ste-pad-side); outline: none; white-space: pre-wrap; word-break: break-word; }
+/* Numbers stand below each other. */
+.k2b-ui .k2b-ste-table [style*="right"] { font-variant-numeric: tabular-nums; }
 
 /* Remote cursors from y-codemirror.next */
 /* accent-stripes: allow the caret of another person writing along */
@@ -55,10 +74,9 @@
 
 /* A cell someone else is typing in: their colour and name, floating, no shift. */
 .k2b-ui .k2b-ste-table td[data-peer], .k2b-ui .k2b-ste-table th[data-peer] { position: relative; }
-.k2b-ui .k2b-ste-table td[data-peer] .k2b-ste-cell, .k2b-ui .k2b-ste-table th[data-peer] .k2b-ste-cell { box-shadow: inset 0 0 0 2px var(--pc); }
+.k2b-ui .k2b-ste-table td[data-peer], .k2b-ui .k2b-ste-table th[data-peer] { outline: 2px solid var(--pc); outline-offset: -2px; }
 .k2b-ui .k2b-ste-table td[data-peer]::after, .k2b-ui .k2b-ste-table th[data-peer]::after { content: attr(data-peer); position: absolute; right: 4px; top: -9px; padding: 0 6px; border-radius: 6px; background-color: var(--pc); color: #fff; font: 600 11px/18px var(--k2b-font-sans); pointer-events: none; }
-.k2b-ui .k2b-ste-table { padding-top: 10px; top: -6px; }
-.k2b-ui .k2b-ste-table td[data-extra] .k2b-ste-cell, .k2b-ui .k2b-ste-table th[data-extra] .k2b-ste-cell { background: var(--k2b-warning-surface); }
+.k2b-ui .k2b-ste-table td[data-extra], .k2b-ui .k2b-ste-table th[data-extra] { background-color: var(--k2b-warning-surface); }
 .k2b-ui .k2b-text-editor { position: relative; min-width: 0; color: var(--k2b-text); }
 /* Keep the app's sync state and table validation visible together. */
 .k2b-ui .k2b-ste-status { min-height: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 12px; font-size: 13px; color: var(--k2b-text-muted); }
@@ -98,8 +116,6 @@
  .k2b-ui .k2b-ste-views .k2b-segmented-control__option > span { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
  /* Only the editor's floating toolbar needs clearance; a host-owned toolbar does not cover the text. */
  .k2b-ui .k2b-text-editor[data-active="true"]:has(> .k2b-ste-toolbar-slot) .k2b-ste-host { padding-bottom: 96px; }
- .k2b-ui .k2b-ste-table table { min-width: 100%; }
- .k2b-ui .k2b-ste-table th, .k2b-ui .k2b-ste-table td { min-width: 6.5rem; }
  .k2b-ui .k2b-ste-notice { left: 8px; right: 8px; bottom: calc(64px + var(--k2b-ste-keyboard, 0px)); transform: none; width: auto; max-width: none; }
 }
 
@@ -108,49 +124,73 @@
 .k2b-ui .k2b-ste-align-choice { justify-content: center; }
 .k2b-ui .k2b-dropdown__row > .k2b-ste-align-choice > i:not(.k2b-dropdown__check) { display: inline-block; }
 
-/* Table affordances occupy reserved gutters outside the grid: grips left of the
-   rows and above the columns. Revealing them never changes size or covers text.
-   The grid reaches into the host's margin (`--k2b-ste-bleed`, measured) so cell
-   text lines up with the paragraphs. A page with free space right of its text
-   lets the grid go on there (`--k2b-ste-room`, a length): columns keep their own
-   width, and a table stands at least as wide as the text. */
+/* Table affordances occupy reserved room around the grid: grips on the left edge of a row and on the upper edge of a
+   column, "+ row" below and "+ column" beside it. Revealing them never changes size or covers text.
+   The grid reaches into the host's margin (`--k2b-ste-bleed`, measured), so its left line stands on the edge of the
+   text. A page with free space right of its text lets the grid go on there (`--k2b-ste-room`, a length), and every table
+   is as wide as that. Where the page keeps a margin beside that, "+ column" stands in it (`--k2b-ste-end`, its width, at
+   most 24px); otherwise the table leaves the room for it. */
 @property --k2b-ste-room { syntax: "<length>"; inherits: true; initial-value: 0px; }
-.k2b-ui .k2b-ste-table { --k2b-ste-gutter: 28px; --k2b-ste-gutter-top: 22px; display: grid; grid-template-columns: max-content 32px; container-type: inline-size; overflow-x: auto; overscroll-behavior-x: contain; padding: var(--k2b-ste-gutter-top) 0 0 var(--k2b-ste-gutter); margin-left: calc(-1 * var(--k2b-ste-bleed, 0px)); margin-right: calc(-1 * var(--k2b-ste-room)); max-width: calc(100% + var(--k2b-ste-bleed, 0px) + var(--k2b-ste-room)); isolation: isolate; }
+.k2b-ui .k2b-ste-table { --k2b-ste-left: max(7px, var(--k2b-ste-bleed, 0px)); --k2b-ste-add: var(--k2b-ste-end, 24px); --k2b-ste-right: max(var(--k2b-ste-room), var(--k2b-ste-end, 0px)); display: grid; grid-template-columns: max-content var(--k2b-ste-add); container-type: inline-size; overflow-x: auto; overscroll-behavior-x: contain; padding: var(--k2b-ste-gutter-top) 0 0 var(--k2b-ste-left); margin-left: calc(-1 * var(--k2b-ste-bleed, 0px)); margin-right: calc(-1 * var(--k2b-ste-right)); max-width: calc(100% + var(--k2b-ste-bleed, 0px) + var(--k2b-ste-right)); isolation: isolate; font-size: var(--k2b-ste-font-size); line-height: var(--k2b-ste-line-height); }
 .k2b-ui .k2b-ste-table > table { grid-column: 1; grid-row: 1; }
-.k2b-ui .k2b-ste-table table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: calc(100cqw - 32px - var(--k2b-ste-room)); }
-/* Every cell of a row is as tall as the row: focus, hover and marks fill it. */
-.k2b-ui .k2b-ste-table th, .k2b-ui .k2b-ste-table td { position: relative; height: 1px; min-width: 4.5rem; max-width: 18rem; }
-.k2b-ui .k2b-ste-cell { box-sizing: border-box; height: 100%; --k2b-ste-cell-width: 18rem; min-width: 4.5rem; width: max-content; max-width: var(--k2b-ste-cell-width); min-height: 37px; overflow-wrap: anywhere; }
+/* The columns share the room by what stands in them. */
+.k2b-ui .k2b-ste-table table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: calc(100cqw - var(--k2b-ste-add)); font-size: inherit; line-height: inherit; }
+/* Every cell of a row is as tall as the row: the frame and the marks fill it. */
+.k2b-ui .k2b-ste-table th, .k2b-ui .k2b-ste-table td { position: relative; box-sizing: border-box; height: 1px; min-width: var(--k2b-ste-column); }
+.k2b-ui .k2b-ste-cell { box-sizing: border-box; height: 100%; max-width: var(--k2b-ste-wrap); min-height: calc(var(--k2b-ste-font-size) * var(--k2b-ste-line-height) + 2 * var(--k2b-ste-pad)); overflow-wrap: anywhere; }
+.k2b-ui .k2b-ste-table :is([style*="right"], [style*="center"]) > .k2b-ste-cell { margin-left: auto; }
+.k2b-ui .k2b-ste-table [style*="center"] > .k2b-ste-cell { margin-right: auto; }
+/* The arrow of a column stands where its title does not: on the right, or on the left of a title that ends there. */
+.k2b-ui .k2b-ste-table th > .k2b-ste-cell { padding-right: var(--k2b-ste-pad-arrow); }
+.k2b-ui .k2b-ste-table th:is([style*="right"], [style*="center"]) > .k2b-ste-cell { padding-left: var(--k2b-ste-pad-arrow); }
+.k2b-ui .k2b-ste-table th[style*="right"] > .k2b-ste-cell { padding-right: var(--k2b-ste-pad-side); }
+/* Without the right to write, the cell itself shows where the person is. */
+.k2b-ui .k2b-ste-table[data-readonly="1"] :is(th, td):focus-within::after { content: ""; position: absolute; inset: -1px; border: 2px solid var(--k2b-focus-ring); pointer-events: none; }
 /* The first column stays; scrolled content fades flat beneath it (no shadow) and never shows in the grip gutter. */
 .k2b-ui .k2b-ste-table tr > :is(th,td):first-child { position: sticky; left: 0; z-index: 2; }
-.k2b-ui .k2b-ste-table[data-scrolled] tr > :first-child { background-color: var(--k2b-surface); box-shadow: calc(-1 * var(--k2b-ste-gutter)) 0 0 var(--k2b-surface); }
-.k2b-ui .k2b-ste-table[data-scrolled] tr:first-child > :first-child { box-shadow: calc(-1 * var(--k2b-ste-gutter)) 0 0 var(--k2b-surface), 0 calc(-1 * var(--k2b-ste-gutter-top)) 0 var(--k2b-surface), calc(-1 * var(--k2b-ste-gutter)) calc(-1 * var(--k2b-ste-gutter-top)) 0 var(--k2b-surface); }
-.k2b-ui .k2b-ste-table tr > :first-child::before { content: ""; position: absolute; top: 0; bottom: 0; left: 100%; width: 24px; background: linear-gradient(to right, var(--k2b-surface), transparent); opacity: 0; pointer-events: none; }
-.k2b-ui .k2b-ste-table[data-scrolled] tr > :first-child::before { opacity: 1; }
-.k2b-ui .k2b-ste-table tr > [aria-selected]:first-child:has(+ [aria-selected])::before { background: linear-gradient(to right, var(--k2b-selected), transparent); }
-.k2b-ui .k2b-ste-table[data-more] { mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
-.k2b-ui .k2b-ste-table :is(tr[data-marked] > :is(th, td), th[data-marked], td[data-marked]) { background-image: linear-gradient(var(--k2b-selected), var(--k2b-selected)); }
-.k2b-ui .k2b-ste-grip { position: absolute; z-index: 3; display: flex; justify-content: center; align-items: center; padding: 0; border: 0; border-radius: var(--k2b-radius-control); background: var(--k2b-surface); color: var(--k2b-text-muted); visibility: hidden; cursor: pointer; }
-.k2b-ui .k2b-ste-grip .ti { font-size: 14px; }
-.k2b-ui .k2b-ste-grip:hover { background: linear-gradient(var(--k2b-hover), var(--k2b-hover)) var(--k2b-surface); color: var(--k2b-text-secondary); }
-.k2b-ui .k2b-ste-grip[data-open] { visibility: visible; background: linear-gradient(var(--k2b-selected), var(--k2b-selected)) var(--k2b-surface); color: var(--k2b-action); }
-.k2b-ui .k2b-ste-table:has(.k2b-ste-grip[data-open]) .k2b-ste-grip:not([data-open]) { visibility: hidden; }
-.k2b-ui .k2b-ste-rowMenu { left: -24px; top: 5px; width: 20px; height: 26px; }
-.k2b-ui .k2b-ste-columnMenu { top: -20px; left: calc(50% - 15px); width: 30px; height: 18px; }
-.k2b-ui .k2b-ste-table tr:hover .k2b-ste-rowMenu, .k2b-ui .k2b-ste-table .k2b-ste-rowMenu[data-current],
-.k2b-ui .k2b-ste-table :is(th, td):hover .k2b-ste-columnMenu, .k2b-ui .k2b-ste-table .k2b-ste-columnMenu:is([data-hovered], [data-current]) { visibility: visible; }
+.k2b-ui .k2b-ste-table[data-scrolled] tr > td:first-child:not([data-extra]) { background-color: var(--k2b-surface); }
+.k2b-ui .k2b-ste-table[data-scrolled] tr > :first-child { box-shadow: calc(-1 * var(--k2b-ste-left)) 0 0 var(--k2b-surface); }
+.k2b-ui .k2b-ste-table[data-scrolled] tr:first-child > :first-child { box-shadow: calc(-1 * var(--k2b-ste-left)) 0 0 var(--k2b-surface), 0 calc(-1 * var(--k2b-ste-gutter-top)) 0 var(--k2b-surface), calc(-1 * var(--k2b-ste-left)) calc(-1 * var(--k2b-ste-gutter-top)) 0 var(--k2b-surface); }
+.k2b-ui .k2b-ste-table[data-scrolled] tr > :first-child::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(100% + 1px); width: 16px; background: linear-gradient(to right, var(--k2b-surface), transparent); pointer-events: none; }
+/* Several chosen cells, and the row or the column of an open menu. */
+.k2b-ui .k2b-ste-table :is([data-marked] > :is(th, td), th[data-marked], td[data-marked]), .k2b-ui .k2b-ste-table[data-range] [aria-selected] { --k2b-ste-tint: color-mix(in srgb, var(--k2b-focus-ring) 7%, transparent); background-image: linear-gradient(var(--k2b-ste-tint), var(--k2b-ste-tint)); }
+.k2b-ui .k2b-ste-grip { position: absolute; z-index: 3; display: flex; justify-content: center; align-items: center; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--k2b-text-muted); visibility: hidden; cursor: pointer; }
+.k2b-ui .k2b-ste-grip .ti { display: grid; place-items: center; font-size: 14px; line-height: 1; }
+.k2b-ui .k2b-ste-grip:is(:hover, [data-current], [data-open]) { color: var(--k2b-action); }
+.k2b-ui .k2b-ste-grip[data-open] { visibility: visible; }
+/* A grip is a small pill in the middle of the line. Its ground is solid, so neither the line nor the frame shows through. */
+.k2b-ui :is(.k2b-ste-rowMenu, .k2b-ste-columnMenu) .ti { border-radius: 4px; background: var(--k2b-surface); box-shadow: 0 0 0 1px var(--k2b-border-strong); }
+.k2b-ui .k2b-ste-grip:is(:hover, [data-current], [data-open]) .ti { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k2b-action) 50%, var(--k2b-surface)); }
+.k2b-ui .k2b-ste-rowMenu { left: -20px; top: calc(50% - 13px); width: 26px; height: 26px; justify-content: flex-end; }
+.k2b-ui .k2b-ste-rowMenu .ti { width: 13px; height: 26px; }
+.k2b-ui .k2b-ste-columnMenu { top: -7px; left: calc(50% - 23px); width: 46px; height: 13px; }
+.k2b-ui .k2b-ste-columnMenu .ti { width: 28px; height: 13px; }
+.k2b-ui .k2b-ste-columnArrow { top: 6px; right: 4px; width: 24px; height: 24px; color: var(--k2b-text-muted); }
+.k2b-ui .k2b-ste-columnArrow .ti { font-size: 15px; }
+.k2b-ui .k2b-ste-table th[style*="right"] .k2b-ste-columnArrow { right: auto; left: 4px; }
+.k2b-ui .k2b-ste-grip.k2b-ste-columnArrow:is(:hover, [data-open]) { background: var(--k2b-hover); color: var(--k2b-text); }
+.k2b-ui .k2b-ste-grip.k2b-ste-columnArrow .ti { box-shadow: none; }
+.k2b-ui .k2b-ste-table .k2b-ste-grip:is([data-hovered], [data-current]), .k2b-ui .k2b-ste-table .k2b-ste-columnMenu:is([data-hovered], [data-current], [data-open]) + .k2b-ste-columnArrow { visibility: visible; }
 .k2b-ui .k2b-ste-grip:focus-visible, .k2b-ui .k2b-ste-table-add button:focus-visible, .k2b-ui .k2b-ste-table-source button:focus-visible { outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: calc(-1 * var(--k2b-focus-width)); }
-/* Quieter than the table text; the column strip shows only while the table is hovered, in reserved space. */
+/* "+ row" and "+ column" show while the pointer is over the table or a cell is chosen. Their place is always there, and the
+   keyboard and a screen reader always reach them. */
 .k2b-ui .k2b-ste-table-add { display: contents; }
-.k2b-ui .k2b-ste-table-add .k2b-ste-addRow { grid-column: 1; grid-row: 2; position: sticky; left: 0; justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 4px 10px 4px 12px; font-size: 13px; color: var(--k2b-text-muted); }
-.k2b-ui .k2b-ste-table-add .k2b-ste-addColumn { grid-column: 2; grid-row: 1; align-self: stretch; justify-self: start; display: flex; align-items: center; justify-content: center; width: 24px; margin-left: 4px; padding: 0; color: var(--k2b-text-muted); opacity: 0; }
-.k2b-ui .k2b-ste-table:hover .k2b-ste-addColumn, .k2b-ui .k2b-ste-table .k2b-ste-addColumn:focus-visible { opacity: 1; }
+.k2b-ui .k2b-ste-table-add .k2b-ste-addRow { grid-column: 1; grid-row: 2; position: sticky; left: 0; justify-self: start; display: inline-flex; align-items: center; gap: 8px; height: var(--k2b-ste-row); padding: 0 10px; font-size: 14px; }
+/* Columns that go on beside the table pass below this strip. */
+.k2b-ui .k2b-ste-table-add .k2b-ste-addColumn { grid-column: 1 / -1; grid-row: 1; position: sticky; right: 0; z-index: 3; justify-self: end; display: flex; align-items: center; justify-content: center; width: var(--k2b-ste-add); padding: 0; }
+.k2b-ui .k2b-ste-table[data-more] .k2b-ste-table-add .k2b-ste-addColumn { border-radius: 0; background-color: var(--k2b-surface); }
+/* Also while it waits for its turn: an application can dim every button that is off, and the columns would shine through. */
+.k2b-ui .k2b-ste-table-add .k2b-ste-addColumn:disabled { opacity: 1; }
+.k2b-ui .k2b-ste-table[data-more] .k2b-ste-addColumn::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 16px; background: linear-gradient(to left, var(--k2b-surface), transparent); pointer-events: none; }
 .k2b-ui .k2b-ste-table-add .ti { font-size: 14px; }
-.k2b-ui .k2b-ste-table-add button { border: 0; border-radius: var(--k2b-radius-control); background: transparent; font-family: inherit; line-height: 1.45; cursor: pointer; }
+.k2b-ui .k2b-ste-table-add button { border: 0; border-radius: 4px; background: transparent; color: transparent; font-family: inherit; line-height: inherit; cursor: pointer; }
+.k2b-ui .k2b-ste-table:is(:hover, [data-active-r]) .k2b-ste-table-add button:not(:disabled), .k2b-ui .k2b-ste-table-add button:focus-visible { color: var(--k2b-text-muted); }
 .k2b-ui .k2b-ste-table-source button:not(.k2b-button) { border: 0; border-radius: var(--k2b-radius-control); background: var(--k2b-surface); color: var(--k2b-text-secondary); padding: 6px 12px; font: inherit; cursor: pointer; }
-.k2b-ui .k2b-ste-table-add button:hover, .k2b-ui .k2b-ste-table-source button:not(.k2b-button):hover { background: var(--k2b-hover); }
-.k2b-ui .k2b-ste-table[data-readonly="1"] { grid-template-columns: max-content; }
-.k2b-ui .k2b-ste-table[data-readonly="1"] table { min-width: calc(100cqw - var(--k2b-ste-room)); }
+.k2b-ui .k2b-ste-table .k2b-ste-table-add button:not(:disabled):hover { background: linear-gradient(var(--k2b-hover), var(--k2b-hover)) var(--k2b-surface); color: var(--k2b-text); }
+.k2b-ui .k2b-ste-table-source button:not(.k2b-button):hover { background: var(--k2b-hover); }
+@media (hover: none) { .k2b-ui .k2b-ste-table:not([data-active-r]) .k2b-ste-table-add button { pointer-events: none; } }
+/* Without that strip, the edge itself says that columns go on. */
+.k2b-ui .k2b-ste-table[data-more][data-readonly="1"] { mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
 .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-grip, .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-table-add { display: none; }
 /* Desktop copy menus use the context/key anchor; only phones show a copy control. */
 .k2b-ui .k2b-ste-copy-menu { display: inline-flex; visibility: hidden; gap: 6px; width: 0; height: 0; min-height: 0; padding: 0; border: 0; box-shadow: none; }
@@ -172,32 +212,33 @@
 @keyframes k2b-ste-source-changed { from { background-color: var(--k2b-selected); } }
 @media (prefers-reduced-motion: reduce) { .k2b-ui .k2b-ste-table tr[data-source-changed] > :is(th, td) { animation: none; } }
 @media (max-width: 63.999rem) {
- .k2b-ui .k2b-ste-table table { min-width: calc(100cqw - var(--k2b-ste-room)); }
- .k2b-ui .k2b-ste-table th, .k2b-ui .k2b-ste-table td { max-width: 14rem; }
- .k2b-ui .k2b-ste-cell { --k2b-ste-cell-width: 14rem; }
- .k2b-ui .k2b-ste-table tr > :first-child .k2b-ste-cell { --k2b-ste-cell-width: 8.5rem; }
- /* No hover on a phone: the focused cell's row and column show their grips, with 30 x 44 px targets in the gutters. */
- .k2b-ui .k2b-ste-table { --k2b-ste-gutter: 30px; --k2b-ste-gutter-top: 30px; grid-template-columns: max-content; }
- .k2b-ui .k2b-ste-table tr:hover .k2b-ste-rowMenu, .k2b-ui .k2b-ste-table :is(th, td):hover .k2b-ste-columnMenu, .k2b-ui .k2b-ste-table .k2b-ste-columnMenu[data-hovered] { visibility: hidden; }
- .k2b-ui .k2b-ste-table tr .k2b-ste-grip[data-current], .k2b-ui .k2b-ste-table tr .k2b-ste-grip[data-open] { visibility: visible; }
- .k2b-ui .k2b-ste-rowMenu { left: -30px; top: 0; width: 30px; height: 44px; }
- .k2b-ui .k2b-ste-columnMenu { top: -30px; left: calc(50% - 22px); width: 44px; height: 30px; }
+ /* No hover on a phone: the row and the column of the chosen cell show their grips, which a finger can meet. */
+ .k2b-ui .k2b-ste-table { --k2b-ste-add: var(--k2b-ste-end, 0px); }
+ .k2b-ui .k2b-ste-table[data-more] { mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
+ .k2b-ui .k2b-ste-table .k2b-ste-grip[data-hovered]:not([data-current], [data-open]), .k2b-ui .k2b-ste-table .k2b-ste-columnMenu[data-hovered]:not([data-current], [data-open]) + .k2b-ste-columnArrow { visibility: hidden; }
+ .k2b-ui .k2b-ste-rowMenu { top: calc(50% - 22px); height: 44px; }
+ .k2b-ui .k2b-ste-columnMenu { top: -16px; height: 24px; padding-top: 7px; }
  .k2b-ui .k2b-ste-copy-menu { visibility: visible; width: auto; height: auto; min-height: 44px; padding: 6px 12px; }
  .k2b-ui .k2b-ste-table[data-readonly="1"] { padding-bottom: 44px; }
  .k2b-ui .k2b-text-editor[data-readonly="true"] .k2b-ste-host { padding-bottom: 0; }
- .k2b-ui .k2b-ste-table-add .k2b-ste-addRow { min-height: 44px; visibility: hidden; }
+ .k2b-ui .k2b-ste-table-add .k2b-ste-addRow { visibility: hidden; }
  .k2b-ui .k2b-ste-table[data-active-r] .k2b-ste-addRow { visibility: visible; }
  .k2b-ui .k2b-ste-table-add .k2b-ste-addColumn { display: none; }
  .k2b-ui .k2b-ste-table-source :is(button, .k2b-button) { min-height: 44px; }
 }
 /* A stretched column is wider than its text may be. The cell fills it, and its text keeps its lines. */
-.k2b-ui .k2b-ste-table table[data-sized] .k2b-ste-cell { width: 100%; max-width: none; padding-right: max(12px, calc(100% - var(--k2b-ste-cell-width) + 12px)); }
+.k2b-ui .k2b-ste-table table[data-sized] .k2b-ste-cell { --k2b-ste-free: calc(100% - var(--k2b-ste-wrap)); max-width: none; margin: 0; padding-right: max(var(--k2b-ste-pad-side), var(--k2b-ste-free) + var(--k2b-ste-pad-side)); }
+.k2b-ui .k2b-ste-table table[data-sized] [style*="right"] > .k2b-ste-cell { padding-right: var(--k2b-ste-pad-side); padding-left: max(var(--k2b-ste-pad-side), var(--k2b-ste-free) + var(--k2b-ste-pad-side)); }
+.k2b-ui .k2b-ste-table table[data-sized] [style*="center"] > .k2b-ste-cell { padding-inline: max(var(--k2b-ste-pad-side), var(--k2b-ste-free) / 2 + var(--k2b-ste-pad-side)); }
+.k2b-ui .k2b-ste-table table[data-sized] th > .k2b-ste-cell { padding-right: max(var(--k2b-ste-pad-arrow), var(--k2b-ste-free) + var(--k2b-ste-pad-arrow)); }
+.k2b-ui .k2b-ste-table table[data-sized] th[style*="right"] > .k2b-ste-cell { padding-right: var(--k2b-ste-pad-side); padding-left: max(var(--k2b-ste-pad-arrow), var(--k2b-ste-free) + var(--k2b-ste-pad-arrow)); }
+.k2b-ui .k2b-ste-table table[data-sized] th[style*="center"] > .k2b-ste-cell { padding-inline: max(var(--k2b-ste-pad-arrow), var(--k2b-ste-free) / 2 + var(--k2b-ste-pad-arrow)); }
 /* The table's one input field. It lies over the chosen cells, below the grips, and has the box and the font of its cell. */
-.k2b-ui .k2b-ste-field { position: absolute; top: 0; left: 0; z-index: 1; box-sizing: border-box; width: 1px; height: auto; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 6px; outline: none; opacity: 0; pointer-events: none; caret-color: transparent; color: var(--k2b-text); font-size: 14px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
-.k2b-ui .k2b-ste-field[data-state] { opacity: 1; outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: calc(-1 * var(--k2b-focus-width)); }
-/* Without the right to write, the cell itself shows where the person is. */
+.k2b-ui .k2b-ste-field { position: absolute; top: 0; left: 0; z-index: 1; box-sizing: border-box; width: 1px; height: auto; min-width: 0; margin: 0; padding: 0; border: 0; outline: none; opacity: 0; pointer-events: none; caret-color: transparent; color: var(--k2b-text); font-size: inherit; line-height: inherit; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
+/* One frame of 2px: it covers the lines around the cells and the first pixel inside them. */
+.k2b-ui .k2b-ste-field[data-state] { opacity: 1; outline: 2px solid var(--k2b-focus-ring); outline-offset: -1px; }
 .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-field { outline: none; }
-.k2b-ui .k2b-ste-field:is([data-state="over"], [data-state="open"]) { overflow-y: auto; pointer-events: auto; caret-color: var(--k2b-action); background: linear-gradient(var(--k2b-selected), var(--k2b-selected)) var(--k2b-surface); }
+.k2b-ui .k2b-ste-field:is([data-state="over"], [data-state="open"]) { overflow-y: auto; pointer-events: auto; caret-color: var(--k2b-action); background: var(--k2b-surface); }
 .k2b-ui .k2b-ste-table-tool:has(.ti-chevron-down) { width: auto; display: inline-flex; gap: 6px; }
 .k2b-ui .k2b-ste-size-picker { display: grid; gap: 16px; }
 .k2b-ui .k2b-ste-size-grid { display: flex; flex-direction: column; gap: 4px; }
@@ -211,9 +252,9 @@
 .k2b-ui .k2b-ste-size-caption { padding-top: 8px; text-align: center; font: 13px/1.5 var(--k2b-font-sans); }
 .k2b-ui .k2b-ste-table[data-source] { box-sizing: border-box; }
 .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-cell[data-placeholder]:empty::before { content: none; }
-.k2b-ui .k2b-ste-table-add button:disabled { color: var(--k2b-text-muted); cursor: default; }
 /* What cannot be pressed now does not show on hover either; its room stays. */
-.k2b-ui .k2b-ste-table .k2b-ste-addColumn:disabled, .k2b-ui .k2b-ste-grip:disabled { opacity: 0; }
+.k2b-ui .k2b-ste-table-add button:disabled { cursor: default; }
+.k2b-ui .k2b-ste-grip:disabled { opacity: 0; }
 .k2b-ui .k2b-ste-table[data-source] { mask-image: none; }
 .k2b-ui .k2b-ste-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 

@@ -302,6 +302,18 @@ write in one cell is one undo step.
 If somebody removes the cell you are writing in, your text appears in a separate
 field so you can copy it.
 
+A table is as wide as the note, and its columns share that width by what stands
+in them. Their widths stay the same while you write. When you finish a cell with
+**Enter**, **Tab** or an arrow key, the columns adapt to the new text. In a table
+with more than 100 cells they adapt when you open the note again. A table with
+more columns than fit scrolls sideways.
+
+Point at a cell to see the controls of its column and row. On a phone, tap the
+cell instead. The arrow in the head of a column and the small grip on its upper
+edge open the menu of the column. The grip on the left edge opens the menu of the
+row. **+** beside the table adds a column on a wide screen, and **Row** below it
+adds a row.
+
 ### Calculate in a table
 
 Start a table cell with `=` to calculate, for example `=SUM(Price)` for the
