@@ -31,6 +31,8 @@ const attachments = ["Att001", "Att002"].map((id) => ({
   kind: "image" as const,
   mimeType: "image/svg+xml",
   sizeBytes: 2048,
+  notebookId: "book01",
+  createdBy: null,
   createdAt: NOW,
 }));
 const note = (page: Partial<NotePage> = {}): NotePage => ({ text: TEXT, head: { attachments }, ...page });
@@ -103,6 +105,8 @@ const places = (tab: Page) =>
     };
     return {
       surface: surface.width,
+      // without the room of its scroll bar
+      port: document.querySelector(".nb-note .k2b-scroll-area")!.clientWidth,
       above: box(".nb-above"),
       cover: box(".nb-look .nb-cover"),
       act: box(".nb-cover-act"),
@@ -163,13 +167,13 @@ for (const width of [1440, 390])
         release();
         await editor();
         expect(await places(tab)).toEqual(before);
-        const { cover, symbol, title, above, surface, act } = before;
+        const { cover, symbol, title, above, port, act } = before;
         const icon = page.look?.icon;
         expect(title!.height).toBe(phone ? 35 : 42);
         if (page.look?.cover) {
-          expect(cover).toEqual({ left: 0, top: 0, width: surface, height: phone ? 148 : 196 });
+          expect(cover).toEqual({ left: 0, top: 0, width: port, height: phone ? 148 : 196 });
           expect(act!.top).toBe(14);
-          expect(surface - act!.left - act!.width).toBeCloseTo(16, 1);
+          expect(port - act!.left - act!.width).toBeCloseTo(16, 1);
         } else expect(cover).toBeNull();
         if (icon) {
           expect(symbol!.height).toBe((page.look?.cover ? (phone ? 60 : 68) : 44) + 8);
@@ -245,6 +249,8 @@ for (const width of [1440, 820, 390])
         const { tab } = writer;
         const before = await places(tab);
         expect(before.title).toEqual(read);
+        // whole lines: no empty one above a word that is longer than the line
+        expect(read!.height % (width === 390 ? 35 : 42)).toBe(0);
         expect(
           await tab.evaluate(() => {
             const port = document.querySelector(".nb-note .k2b-scroll-area")!;
@@ -325,6 +331,7 @@ test("the button of the cover shows over the cover, and the offers over the titl
     expect(await opacity(tab, ".nb-cover-act")).toBe(1);
     expect(await opacity(tab, ".nb-offers > span")).toBe(0);
     await hoverInPlace(tab.locator(".nb-above"));
+    await settled(tab);
     expect(await opacity(tab, ".nb-cover-act")).toBe(1);
     await hoverInPlace(tab.locator(".nb-title-line"));
     await settled(tab);
@@ -349,6 +356,7 @@ test("the title is written as before: letters, a new line and undo beside the of
     await tab.mouse.click(surface.x + words!.left + words!.width + 3, surface.y + title!.top + 20);
     await tab.keyboard.type(" 2027");
     await until(() => site.text().startsWith("# Harbour festival 2027\n"));
+    await settled(tab);
     expect((await places(tab)).title).toEqual(title);
     await tab.keyboard.press("Enter");
     await tab.keyboard.type("Soon");

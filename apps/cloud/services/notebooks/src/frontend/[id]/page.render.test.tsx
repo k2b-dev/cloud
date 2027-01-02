@@ -502,7 +502,7 @@ const renderNotebookWithNotes = async (
   if (mode !== "graph") {
     spies.push(
       spyOn(routeState, "loadSelectedNoteRouteState").mockResolvedValue({
-        note: { ...note("note01", "Private folder"), id: "note01" },
+        note: { ...note("note01", "Private folder"), id: "note01", above: null },
         head: noteHeadOf("# Private folder", { noteAuthors }),
         readonlyMode: mode === "readonly",
       }),
@@ -561,6 +561,8 @@ const renderEditorPage = async (
     /** The note's symbol and cover. */
     icon?: string;
     cover?: { kind: "color" | "gradient" | "image"; value: string };
+    /** The note one level up. */
+    above?: { id: string; title: string; icon: string | null };
   } = {},
 ) => {
   const note = {

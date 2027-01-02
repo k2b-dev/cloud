@@ -321,6 +321,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       expect(renderPdf).toHaveBeenCalledWith(
         {
           properties: [{ key: "due", name: "Due", kind: "date" }],
+          look: { icon: null, cover: null },
           markdown,
           publicOrigin: "https://public.example.test:8443",
           title: "Trip plan",

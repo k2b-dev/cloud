@@ -586,7 +586,7 @@ for (const width of [1440, 1280, 390])
     }
     const [first] = measured;
     expect(measured).toEqual(views.map(([view]) => ({ ...first, view })));
-    expect(first).toMatchObject({ head: 0, type: [width === 390 ? 26 : 32, "600"], bar: [44, width === 390 ? 28 : 20] });
+    expect(first).toMatchObject({ head: 0, type: [width === 390 ? 28 : 34, "600"], bar: [44, width === 390 ? 28 : 20] });
     expect(first!.text).toBe("Lena Hartwig · zuletzt 16. Okt., 19:26");
   }, 60_000);
 
@@ -924,7 +924,7 @@ for (const width of [1440, 390])
       expect(measured.tones).toBe(5);
       expect(measured.title).toBe(measured.sign);
       // the first heading is the title, in the type the editor gives the note's first line
-      expect(measured.headings).toEqual([width === 390 ? 26 : 32, 18, 14, 14, 14, 14]);
+      expect(measured.headings).toEqual([width === 390 ? 28 : 34, 18, 14, 14, 14, 14]);
       // the 16 px box in the middle of the list step, 26 px on the desktop and 22 px on the phone
       expect(measured.task).toEqual([width === 390 ? 3 : 5, '""']);
       const opened = ["none", "text", false];

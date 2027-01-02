@@ -64,6 +64,16 @@ export default function NoteLookHead(props: {
 
   /** The one button that now opens this picker: behind the title, or what the note shows already. */
   const buttonOf = (picker: LookPicker) => props.surface?.()?.querySelector<HTMLElement>(`[${NOTE_LOOK_BUTTON}="${picker}"]`);
+  /**
+   * Where the open picker stands. The button of a press from before the editor went away with the first view, and the
+   * bar's "⋯" has none: then the one that the page shows now, if it shows one.
+   */
+  const openedFrom = (picker: LookPicker): HTMLElement | null => {
+    if (stands(opener)) return opener;
+    const button = buttonOf(picker);
+    opener = stands(button) ? button : (document.activeElement as HTMLElement | null);
+    return opener;
+  };
   const open = (picker: LookPicker, from: HTMLElement) => {
     opener = from;
     props.store.setPicker(props.store.picker() === picker ? null : picker);
@@ -91,10 +101,6 @@ export default function NoteLookHead(props: {
       if (module) setPickers(() => module.default);
       else close();
     });
-  });
-  // a picker opened from the bar's "⋯" starts from the note's place, not from an offer
-  createEffect(() => {
-    if (props.store.picker() && !opener) opener = (document.activeElement as HTMLElement | null) ?? null;
   });
   onMount(() => {
     onCleanup(props.store.claim(id));
@@ -178,7 +184,15 @@ export default function NoteLookHead(props: {
       <Show when={props.canEdit && props.store.owns(id) && props.store.picker() && Pickers()}>
         {(Loaded) => {
           const Panel = Loaded();
-          return <Panel store={props.store} picker={props.store.picker()!} me={props.me} opener={() => opener} onClose={close} />;
+          return (
+            <Panel
+              store={props.store}
+              picker={props.store.picker()!}
+              me={props.me}
+              opener={() => openedFrom(props.store.picker()!)}
+              onClose={close}
+            />
+          );
         }}
       </Show>
     </div>

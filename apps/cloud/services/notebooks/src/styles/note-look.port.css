@@ -83,7 +83,7 @@
   border: 0;
   border-radius: 7px;
   background: color-mix(in srgb, var(--k2-surface) 94%, transparent);
-  box-shadow: 0 0 0 1px rgb(15 23 42 / 0.08), 0 1px 3px rgb(15 23 42 / 0.12);
+  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
   color: var(--k2-n800);
   font: var(--k2-t-meta);
   font-size: 13px;
@@ -142,9 +142,10 @@
   margin-top: calc(var(--nb-symbol) / -2 - 4px);
   margin-bottom: -24px;
 }
-/* On a cover a dark symbol keeps a light edge and a light one a dark one, whatever colours the picture has. */
+/* On a cover an emoji keeps an edge in the page's colour and a thin dark one below it, whatever colours the picture has. */
 .nb-look[data-cover] .nb-pageicon[data-kind="emoji"] > .nb-emoji {
-  filter: drop-shadow(0 0 1px var(--k2-surface)) drop-shadow(0 0 1px var(--k2-surface)) drop-shadow(0 1px 2px rgb(15 23 42 / 0.35));
+  filter: drop-shadow(1px 0 0 var(--k2-surface)) drop-shadow(-1px 0 0 var(--k2-surface)) drop-shadow(0 1px 0 var(--k2-surface))
+    drop-shadow(0 -1px 0 var(--k2-surface)) drop-shadow(0 1px 0 rgb(15 23 42 / 0.3));
 }
 .nb-look[data-cover] .nb-pageicon[data-kind="sign"] > i {
   box-shadow: 0 0 0 3px var(--k2-surface);

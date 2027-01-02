@@ -308,6 +308,7 @@ export const startNotePage = async () => {
       }
       if (url.pathname === `/api/notebooks/book01/notes/${noteId}`)
         return Response.json({ id: noteId, ...NO_LOOK, ...notes[noteId]!.look });
+      if (url.pathname === "/api/notebooks/overview/activity") return Response.json({ data: [], nextCursor: null });
       if (url.pathname.endsWith("/annotations")) return Response.json({ text: text(noteId), ...annotationsOf(noteId) });
       if (url.pathname.endsWith("/block-preview")) {
         const { markdown = text(noteId) }: { markdown?: string } = await request.json();
