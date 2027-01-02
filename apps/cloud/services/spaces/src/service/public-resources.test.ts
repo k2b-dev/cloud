@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { testFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
-import { resolvePublicId, resolvePublicIds } from "./public-resources";
+import { projectSpaces, resolvePublicId, resolvePublicIds } from "./public-resources";
 
 describe("Spaces public resource boundary", () => {
   test("rejects legacy UUID selectors before database resolution", async () => {
@@ -30,6 +30,16 @@ describe("Spaces public resource boundary", () => {
       expect(await resolvePublicIds("spaces", [first.shortId, first.shortId, second.shortId])).toEqual([first.id, first.id, second.id]);
     } finally {
       await sql`DELETE FROM spaces.spaces WHERE id IN (${first.id}::uuid, ${second.id}::uuid)`;
+    }
+  });
+
+  testFor("database")("an answer that does not name who asks holds no address of a calendar", async () => {
+    const space = { id: crypto.randomUUID(), shortId: newShortId() };
+    try {
+      await sql`INSERT INTO spaces.spaces (id, short_id, name) VALUES (${space.id}::uuid, ${space.shortId}, 'Calendar address')`;
+      expect(await projectSpaces([{ id: space.id, icalToken: "address" }])).toEqual([{ id: space.shortId, icalToken: null }]);
+    } finally {
+      await sql`DELETE FROM spaces.spaces WHERE id = ${space.id}::uuid`;
     }
   });
 });
