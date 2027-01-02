@@ -46,6 +46,8 @@ type Answer = {
     queued?: true;
     conversation?: { draft: AiConversationDraft };
     missingFiles?: string[];
+    draft: AiConversationDraft;
+    file: { mediaType: string; size: number; version: number };
   };
 };
 
