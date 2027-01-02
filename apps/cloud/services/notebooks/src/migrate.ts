@@ -573,6 +573,25 @@ export const migrate = async (): Promise<void> => {
   });
   console.log("  ✓ notebooks.callout_looks table");
 
+  // The properties of a notebook's notes (lib/note-properties.ts): what a key is called and which kind its values have.
+  // A note holds only keys and values, in its text, so nothing is filled in here. The lock is the same as above.
+  await withTableLock(sql, "notebooks.notebooks", async (tx) => {
+    await tx`
+      CREATE TABLE IF NOT EXISTS notebooks.note_properties (
+        notebook_id UUID NOT NULL REFERENCES notebooks.notebooks(id) ON DELETE CASCADE,
+        key TEXT NOT NULL CONSTRAINT note_properties_key CHECK (key ~ '^[A-Za-z][A-Za-z0-9_-]{0,63}$'),
+        name TEXT NOT NULL CONSTRAINT note_properties_name_length CHECK (char_length(name) BETWEEN 1 AND 60),
+        kind TEXT NOT NULL CONSTRAINT note_properties_kind CHECK (kind IN ('text', 'number', 'euro', 'percent', 'date', 'checkbox')),
+        position INTEGER NOT NULL,
+        PRIMARY KEY (notebook_id, key)
+      )
+    `.simple();
+    await tx`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_note_properties_name ON notebooks.note_properties(notebook_id, lower(name))
+    `.simple();
+  });
+  console.log("  ✓ notebooks.note_properties table");
+
   // Short-id backfill — fills `short_id` for any rows created before
   // the column existed (or before the new code path was deployed).
   // Idempotent: each call is just a `WHERE short_id IS NULL` SELECT.

@@ -1,4 +1,5 @@
 import { logger } from "@k2b/cloud/services";
+import { type PropertyValue, readProperties } from "@k2b/editor/markdown/lib/property-block";
 import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
 import { drawnInEditor, partsOf } from "../lib/drawn-parts";
 import {
@@ -12,9 +13,11 @@ import {
   type OutlineItem,
   outlineSections,
 } from "../lib/note-insights";
+import type { NoteProperty } from "../lib/note-properties";
 import type { Attachment } from "./attachments";
 import { notebooksService } from "./index";
 import type { Backlink } from "./links";
+import { listUnchecked } from "./note-property-definitions";
 import type { Note, NoteVersion } from "./notes";
 import { extractTags } from "./tags";
 
@@ -62,6 +65,10 @@ export type NoteHeadData = {
   tasks: NoteTask[];
   /** The tags of the text, lowercased, in its order. */
   tags: string[];
+  /** The properties of the notebook, in their order. */
+  properties: NoteProperty[];
+  /** The values of this note, by the keys of them; also such as no property of the notebook stands for any more. */
+  propertyValues: PropertyValue[];
   words: number;
   /** How much room the text takes, in bytes. */
   textBytes: number;
@@ -103,7 +110,7 @@ export const loadNoteHead = async (params: {
     return null;
   };
   const { links: linkedIds, files: fileIds, tasks } = params.book?.parts ?? partsOf(drawnInEditor(note.contentMd));
-  const [files, backlinks, outgoing, noteAuthors, latest, versions, before] = await Promise.all([
+  const [files, backlinks, outgoing, noteAuthors, latest, versions, before, properties] = await Promise.all([
     fileIds.length > 0 ? attachment.listByShortIds({ shortIds: fileIds, notebookId: note.notebookId }) : [],
     notes.backlinks.list({ noteId: note.id, ...reader, limit: NOTE_LINKS_PAGE }),
     notes.outgoingLinks.list({ noteId: note.id, shortIds: linkedIds.slice(0, LINKED_NOTES_MAX), ...reader, limit: LINKED_NOTES_MAX }),
@@ -123,6 +130,7 @@ export const loadNoteHead = async (params: {
         failed("yesterday")(error);
         return "failed" as const;
       }),
+    listUnchecked(note.notebookId),
   ]);
   const headings = extractHeadingLines(note.contentMd);
   const anchors = new Map(params.book?.headings.map(({ id, line }) => [line, id]));
@@ -153,6 +161,8 @@ export const loadNoteHead = async (params: {
     ownContents: hasOwnContents(note.contentMd),
     tasks,
     tags: extractTags(note.contentMd),
+    properties,
+    propertyValues: readProperties(note.contentMd ?? ""),
     words: countWords(note.contentMd),
     textBytes: Buffer.byteLength(note.contentMd ?? ""),
     fileIds,

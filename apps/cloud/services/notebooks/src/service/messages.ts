@@ -27,6 +27,15 @@ export const notebookServiceMessages = i18n.define({
       calloutChangeEmpty: "Name at least one thing to change: icon, color, colorTo, angle, or showName.",
       calloutLimit: ({ count }: { count: number }) =>
         `A notebook can have looks for at most ${count} kinds of boxes. Reset one of them first.`,
+      propertyReadForbidden: "You need access to this notebook to see its properties.",
+      propertyForbidden: "You need write access to this notebook to create or change its properties.",
+      propertyNotFound: "This property does not exist in this notebook.",
+      propertyNameInvalid: ({ count }: { count: number }) => `Give the property a name of 1 to ${count} characters.`,
+      propertyNameTaken: ({ name }: { name: string }) =>
+        `A property named “${name}” already exists in this notebook. Use it, or choose another name.`,
+      propertyLimit: ({ count }: { count: number }) => `A notebook can have at most ${count} properties. Delete one first.`,
+      propertyValueInvalid: ({ name, kind }: { name: string; kind: string }) =>
+        `The value does not fit the property “${name}”, which is of the kind “${kind}”.`,
       showNotesWithTag: ({ tag }: { tag: string }) => `Show notes with #${tag}`,
       noteNotFound: ({ id }: { id: string }) => `Note ${id} not found`,
       noteNotFoundPlain: "Note not found",
@@ -107,6 +116,14 @@ export const notebookServiceMessages = i18n.define({
       calloutChangeEmpty: "Nenne mindestens eine Änderung: icon, color, colorTo, angle oder showName.",
       calloutLimit: ({ count }) =>
         `Ein Notizbuch kann das Aussehen von höchstens ${count} Arten von Kästen speichern. Setze zuerst eine zurück.`,
+      propertyReadForbidden: "Du brauchst Zugriff auf dieses Notizbuch, um seine Eigenschaften zu sehen.",
+      propertyForbidden: "Du brauchst Schreibzugriff auf dieses Notizbuch, um seine Eigenschaften anzulegen oder zu ändern.",
+      propertyNotFound: "Diese Eigenschaft gibt es in diesem Notizbuch nicht.",
+      propertyNameInvalid: ({ count }) => `Gib der Eigenschaft einen Namen mit 1 bis ${count} Zeichen.`,
+      propertyNameTaken: ({ name }) =>
+        `In diesem Notizbuch gibt es schon eine Eigenschaft „${name}“. Nimm sie, oder wähle einen anderen Namen.`,
+      propertyLimit: ({ count }) => `Ein Notizbuch kann höchstens ${count} Eigenschaften haben. Lösche zuerst eine.`,
+      propertyValueInvalid: ({ name, kind }) => `Der Wert passt nicht zur Eigenschaft „${name}“. Sie hat die Art „${kind}“.`,
       showNotesWithTag: ({ tag }) => `Notizen mit #${tag} anzeigen`,
       noteNotFound: ({ id }) => `Notiz ${id} nicht gefunden`,
       noteNotFoundPlain: "Notiz nicht gefunden",

@@ -4,6 +4,7 @@
  */
 import { frontMatterLength } from "@k2b/editor/markdown/lib/ligatures";
 import { literalMarkdownLines } from "@k2b/editor/markdown/lib/markdown-context";
+import { hideProperties, noteBody, propertyBlockEnd } from "@k2b/editor/markdown/lib/property-block";
 import { readHeading } from "./heading-text";
 import { parseNotebookTocBlocks } from "./query-blocks";
 
@@ -30,8 +31,9 @@ const DEFINITION = /^ {0,3}\[[^\]]+\]:/;
 export type HeadingLine = TocItem & { line: number };
 
 /** One-based source lines; literal blocks and duplicate ids follow the TOC rules. The text is that of the drawn heading. */
-export const extractHeadingLines = (md: string | null, options: { minDepth?: number; maxDepth?: number } = {}): HeadingLine[] => {
-  if (!md || !ANY_HEADING.test(md)) return [];
+export const extractHeadingLines = (source: string | null, options: { minDepth?: number; maxDepth?: number } = {}): HeadingLine[] => {
+  if (!source || !ANY_HEADING.test(source)) return [];
+  const md = hideProperties(source);
   const items: HeadingLine[] = [];
   const seen = new Map<string, number>();
   const minDepth = options.minDepth ?? 1;
@@ -89,8 +91,11 @@ export const titleLines = (first: string, second = ""): 0 | 1 | 2 => {
   return /^ {0,3}=+[ \t]*\r?$/.test(second) && extractHeadingLines(`${first}\n${second}`)[0]?.line === 1 ? 2 : 0;
 };
 
+/** The one-based line on which the note's own text begins: 1, or the one below its properties. */
+export const firstTextLine = (md: string | null): number => (md ?? "").slice(0, propertyBlockEnd(md ?? "")).split("\n").length;
+
 export const isTitled = (md: string | null): boolean => {
-  const [first, second] = (md ?? "").split("\n", 2);
+  const [first, second] = noteBody(md ?? "").split("\n", 2);
   return titleLines(first!, second) > 0;
 };
 
@@ -136,7 +141,10 @@ export const LINKED_NOTES_MAX = 500;
 export const hasOwnContents = (md: string | null): boolean => parseNotebookTocBlocks(md).blocks.length > 0;
 
 /** Words of the text: Markdown marks such as "#", "-" or "|" between spaces are no words. */
-export const countWords = (md: string | null): number => (md ?? "").split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
+export const countWords = (md: string | null): number =>
+  noteBody(md ?? "")
+    .split(/\s+/)
+    .filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
 
 /**
  * An outline entry with what stands directly under its heading, up to the next heading of any level: its tasks, and a
@@ -162,7 +170,7 @@ const digestOf = (text: string): string => {
 /** The headings of `md` (from `extractHeadingLines`) with the tasks and the digest of the text directly under each. */
 export const outlineSections = (md: string | null, headings: readonly HeadingLine[], tasks: readonly NoteTask[]): OutlineItem[] => {
   const lines = (md ?? "").split("\n");
-  const titled = isTitled(md);
+  const titleLine = isTitled(md) ? firstTextLine(md) : 0;
   return headings.map(({ line, ...item }, index) => {
     const end = headings[index + 1]?.line ?? lines.length + 1;
     const own = tasks.filter((task) => task.line > line && task.line < end);
@@ -176,6 +184,6 @@ export const outlineSections = (md: string | null, headings: readonly HeadingLin
           .trim(),
       ),
     };
-    return titled && line === 1 ? { ...section, title: true } : section;
+    return line === titleLine ? { ...section, title: true } : section;
   });
 };

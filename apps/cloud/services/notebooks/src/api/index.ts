@@ -94,6 +94,7 @@ import { resolveNotebookNoteIds } from "../service/tree-levels";
 import { annotationResourceRoutes, annotationRoutes } from "./annotations";
 import { CalloutLookSchema, calloutRoutes } from "./callouts";
 import { notebookApiMessages } from "./messages";
+import { NotePropertySchema, propertyRoutes } from "./properties";
 import {
   ResourceShortIdSchema,
   toPublicAttachment,
@@ -290,6 +291,14 @@ const NoteEditOperationSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("replace-block"), ...NoteEditBlockFields, includeHandle: z.boolean().optional(), content: z.string() }),
   z.object({ kind: z.literal("append-block"), ...NoteEditBlockFields, content: z.string() }),
   z.object({ kind: z.literal("prepend-block"), ...NoteEditBlockFields, content: z.string() }),
+  z.object({
+    kind: z.literal("set-property"),
+    property: z.string().min(1).max(200).describe("Key or name of a property of this notebook"),
+    value: z
+      .union([z.string().max(10_000), z.number(), z.boolean()])
+      .nullable()
+      .describe("New value, such as open, 12.5, 2027-01-15 or true; null removes it from the note"),
+  }),
 ]);
 
 const EditNoteContentSchema = z.object({
@@ -697,6 +706,10 @@ const NoteHeadSchema = z.object({
   ownContents: z.boolean().describe("The text draws its own contents"),
   tasks: z.array(z.object({ line: z.number().int().positive(), text: z.string(), done: z.boolean() })),
   tags: z.array(z.string()).describe("The tags of the text, lowercased"),
+  properties: z.array(NotePropertySchema).describe("Properties of the notebook, in their order"),
+  propertyValues: z
+    .array(z.object({ key: z.string(), value: z.union([z.string(), z.number(), z.boolean()]) }))
+    .describe("The values of the note's properties as its text holds them"),
   words: z.number().int().nonnegative(),
   textBytes: z.number().int().nonnegative().describe("The size of the text in bytes"),
   fileIds: z.array(ResourceShortIdSchema).describe("The files the text names, also those that do not exist in this notebook"),
@@ -1258,8 +1271,15 @@ const renderNotePdfResponse = async (c: Context<AuthContext>, input: z.infer<typ
     const filename = notePdfFilename(note.title);
     // Query blocks resolve for the same access subject checkNotebookAccess authorized.
     const subject = getNotebookAccessSubject(c);
+    const properties = await notebooksService.property.list({
+      notebookId,
+      permissions: c.get("notebookPermissions"),
+      locale: getLocale(c),
+    });
+    if (!properties.ok) return respond(c, properties);
     const rendered = await renderNotePdf(
       {
+        properties: properties.data,
         markdown: input.markdown,
         publicOrigin: publicCloudOrigin(await settings.get<string>("app.url")),
         title: note.title.trim() || filename.slice(0, -".pdf".length),
@@ -1312,6 +1332,7 @@ const app = new Hono<AuthContext>()
   .route("/annotations", annotationResourceRoutes)
   .route("/notes/:noteId/annotations", annotationRoutes)
   .route("/:id/callouts", calloutRoutes)
+  .route("/:id/properties", propertyRoutes)
 
   // ==========================
   // NOTEBOOKS
@@ -2922,7 +2943,8 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Notebooks"],
       summary: "Edit note content",
-      description: "Apply structured line or named-block markdown edits to a note.",
+      description:
+        "Apply structured line or named-block Markdown edits to a note, or set its properties. `set-property` names a property of the notebook by key or name; its value must fit the kind of the property.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(EditNoteContentResponseSchema, "Edited note content"),
@@ -2945,9 +2967,11 @@ const app = new Hono<AuthContext>()
       if (!noteCheck.ok) return respond(c, noteCheck);
       noteId = noteCheck.data.id;
 
+      const operations = await notebooksService.property.resolveEdits({ notebookId, operations: data.operations, locale: getLocale(c) });
+      if (!operations.ok) return respond(c, operations);
       const result = await notebooksService.note.editContent({
         noteId,
-        data,
+        data: { ...data, operations: operations.data },
         createdBy: user?.id ?? null,
         actor: getNotebookActivityActor(c),
       });
@@ -3300,6 +3324,7 @@ const app = new Hono<AuthContext>()
             targetNotebookId: targetNotebook!.id,
             targetParentId: resolvedTargetParentId,
             creatorId: user?.id ?? null,
+            actor: getNotebookActivityActor(c),
           }),
           targetNotebook!.shortId,
           getLocale(c),

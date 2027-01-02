@@ -44,6 +44,7 @@ import type { NotebookPermissions } from "../permissions";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 import * as activity from "./activity";
 import { dataPropertiesForContent } from "./note-properties";
+import { adopt } from "./note-property-definitions";
 import { reindexNoteRefsSafe } from "./note-refs";
 import { buildTextQuery } from "./search";
 import { invalidated, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
@@ -2568,6 +2569,7 @@ export const copyToNotebook = async (params: {
   targetNotebookId: string;
   targetParentId?: string | null;
   creatorId: string | null;
+  actor?: activity.NotebookActivityIdentity;
 }): Promise<MutationResult<Note>> => {
   const { noteId, targetNotebookId, targetParentId, creatorId } = params;
 
@@ -2590,12 +2592,29 @@ export const copyToNotebook = async (params: {
     });
     return { ok: false, error: "Failed to copy note content", status: 500 };
   }
-  return create({
-    data: {
-      notebookId: targetNotebookId,
-      parentId: targetParentId ?? undefined,
-      contentMd: contentMd ?? undefined,
-    },
-    creatorId,
-  });
+  const actor = params.actor ?? (creatorId ? { kind: "user" as const, id: creatorId } : { kind: "system" as const, id: null });
+  // A note that is not created leaves no property behind in the other notebook.
+  let refused: Extract<MutationResult<Note>, { ok: false }> | null = null;
+  try {
+    return await workspaceTransaction(async (tx) => {
+      const created = await create({
+        data: {
+          notebookId: targetNotebookId,
+          parentId: targetParentId ?? undefined,
+          contentMd: contentMd === null ? undefined : await adopt(tx, { contentMd, from: source.notebookId, to: targetNotebookId, actor }),
+        },
+        creatorId,
+        actor,
+        tx,
+      });
+      if (!created.ok) {
+        refused = created;
+        throw new Error(created.error);
+      }
+      return created;
+    });
+  } catch (error) {
+    if (refused) return refused;
+    throw error;
+  }
 };

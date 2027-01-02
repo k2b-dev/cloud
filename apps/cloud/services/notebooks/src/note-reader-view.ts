@@ -1,16 +1,19 @@
 import type { BlockView } from "@k2b/cloud/blocks";
+import { noteBody } from "@k2b/editor/markdown/lib/property-block";
 import { dates } from "@k2b/stdlib";
 import { notebookCapabilityMessages } from "./capability-messages";
 import { extractHeadingLines } from "./lib/note-insights";
 
 /** What a note preview shows at most; the note itself stays one click away. */
-export const NOTE_PREVIEW_LIMITS = Object.freeze({ outline: 12, tags: 12, excerptLines: 24, excerptChars: 1_500 });
+export const NOTE_PREVIEW_LIMITS = Object.freeze({ outline: 12, tags: 12, properties: 12, excerptLines: 24, excerptChars: 1_500 });
 
 export type NoteReaderViewSource = {
   title: string;
   notebook: string;
   updatedAt: string;
   tags: readonly string[];
+  /** The note's properties with a value. */
+  properties?: readonly { name: string; text: string }[];
   markdown: string;
   locale?: string;
   timeZone: string;
@@ -25,7 +28,7 @@ const excerpt = (markdown: string, title: string): string => {
   let length = 0;
   let fence: string | null = null;
   let directives = 0;
-  for (const line of markdown.replace(/\r\n?/g, "\n").split("\n")) {
+  for (const line of noteBody(markdown).replace(/\r\n?/g, "\n").split("\n")) {
     const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence) {
       if (marker?.startsWith(fence)) fence = null;
@@ -77,6 +80,9 @@ export const noteReaderView = (source: NoteReaderViewSource): BlockView => {
             label: t.previewModified,
             value: dates.formatDate(source.updatedAt, { locale: source.locale, timeZone: source.timeZone, style: "numeric" }),
           },
+          ...(source.properties ?? [])
+            .slice(0, NOTE_PREVIEW_LIMITS.properties)
+            .map(({ name, text }) => ({ label: name, value: text.slice(0, 500) })),
           ...(tags.length ? [{ label: t.previewTags, value: tags.map((tag) => `#${tag}`).join(" ") }] : []),
         ],
       },

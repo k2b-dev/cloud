@@ -1,3 +1,5 @@
+import { noteBody, propertyBlockEnd } from "@k2b/editor/markdown/lib/property-block";
+
 export const NOTE_TITLE_MAX_LENGTH = 200;
 export const UNTITLED_NOTE_TITLE = "Untitled";
 
@@ -59,7 +61,9 @@ const closesFence = (line: string, fence: Fence): boolean => {
 };
 
 const findNoteTitleCandidate = (markdown: string | null | undefined): { text: string; heading: boolean } | null => {
-  const lines = (markdown ?? "").replace(/\r\n?/g, "\n").split("\n");
+  const lines = noteBody(markdown ?? "")
+    .replace(/\r\n?/g, "\n")
+    .split("\n");
   let fence: Fence | null = null;
   let fallback: string | null = null;
   let previousContentLine: string | null = null;
@@ -116,6 +120,13 @@ export const deriveNoteTitle = (markdown: string | null | undefined): string =>
   normalizeNoteTitle(findNoteTitleCandidate(markdown)?.text ?? "");
 
 export const createInitialNoteMarkdown = (title: string, content = ""): string => {
-  const heading = `# ${normalizeNoteTitle(title)}\n`;
-  return content.length > 0 ? `${heading}\n${content}` : heading;
+  const start = propertyBlockEnd(content);
+  const heading = `${content.slice(0, start)}# ${normalizeNoteTitle(title)}\n`;
+  return content.length > start ? `${heading}\n${content.slice(start)}` : heading;
+};
+
+/** A text without a title gets one. The properties of the note stay above it. */
+export const withNoteTitle = (content: string, title: string): string => {
+  const start = propertyBlockEnd(content);
+  return `${content.slice(0, start)}# ${title}\n\n${content.slice(start)}`;
 };

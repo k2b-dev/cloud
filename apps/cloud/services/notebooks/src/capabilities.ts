@@ -15,6 +15,7 @@ import {
 } from "@k2b/cloud/contracts";
 import { hasPermission, type PermissionLevel } from "@k2b/cloud/server";
 import { type AuditActor, audit, coreSettings, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { noteBody } from "@k2b/editor/markdown/lib/property-block";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import type { z } from "zod";
 import { annotationActions, annotationQueries } from "./annotation-capabilities";
@@ -65,6 +66,7 @@ import { notebooksCapabilityPresentation } from "./capability-presentation";
 import { NoteComposeInputSchema } from "./commands";
 import { noteSignClass } from "./lib/note-appearance";
 import { noteContentHash, summarizeNoteEditBlocks } from "./lib/note-edit";
+import { noteProperties } from "./lib/note-properties";
 import { noteReaderView } from "./note-reader-view";
 import { capabilityPermissions, type NotebookMinimum, type NotebookPermissions } from "./permissions";
 import { RECENT_NOTES_LIMIT, recentNotesView } from "./recent-notes-view";
@@ -75,6 +77,7 @@ import { resolveNotebookApiKeyPermission } from "./service/api-key-permissions";
 import { loadBookBlockPreview } from "./service/book";
 import * as commentStore from "./service/comments";
 import * as noteLinks from "./service/links";
+import * as notePropertyDefinitions from "./service/note-property-definitions";
 import type { Notebook, NotebookWithPermission } from "./service/notebooks";
 import * as notebookStore from "./service/notebooks";
 import type { Note, NotePlacement } from "./service/notes";
@@ -343,7 +346,7 @@ const cleanSearchSnippet = (value: string | null): string | undefined =>
   value ? value.replaceAll("\uE000", "").replaceAll("\uE001", "").trim() || undefined : undefined;
 
 const compactSnippet = (content: string | null): string | undefined => {
-  const value = content?.replace(/\s+/g, " ").trim();
+  const value = content && noteBody(content).replace(/\s+/g, " ").trim();
   return value ? value.slice(0, 240) : undefined;
 };
 
@@ -392,6 +395,12 @@ const noteEditOperationReview = (operation: NoteEditOperation, locale?: string):
     case "prepend-block":
       effect = t.prependToTarget({ target });
       break;
+    case "set-property":
+      effect =
+        operation.value === null || operation.value === ""
+          ? t.clearProperty({ name: operation.property })
+          : t.setProperty({ name: operation.property, value: String(operation.value) });
+      break;
   }
   return effect;
 };
@@ -438,6 +447,8 @@ export const noteEditCapabilitySummary = (operations: NoteEditOperation[], title
       return t.updatedBlock({ name: operation.name, title });
     case "set-content":
       return t.replacedContent({ title });
+    case "set-property":
+      return t.changedProperty({ name: operation.property, title });
   }
 };
 
@@ -645,6 +656,9 @@ const runNoteRead = async (input: z.infer<typeof NoteReadInputSchema>, context: 
   const end = Math.min(content.length, input.contentOffset + input.contentLimit);
   const blocks = summarizeNoteEditBlocks(content);
   const tags = noteTags.extractTags(content);
+  const locale = context.locale ?? "en";
+  const properties = await notePropertyDefinitions.listUnchecked(resolved.data.notebook.id);
+  const values = noteProperties(content, properties, locale);
   const result = {
     data: {
       ...mapNote(note, resolved.data.notebook.shortId, await resolveParentShortId(note)),
@@ -671,6 +685,10 @@ const runNoteRead = async (input: z.infer<typeof NoteReadInputSchema>, context: 
       lineCount: content.split("\n").length,
       tags: tags.slice(0, 500),
       tagsTruncated: tags.length > 500,
+      properties: properties.map(({ key, name, kind }) => {
+        const shown = values.find((value) => value.key === key);
+        return { key, name, kind, value: shown?.value ?? null, fits: !shown?.unfit };
+      }),
       blocks: blocks.slice(0, 500),
       blocksTruncated: blocks.length > 500,
     },
@@ -680,6 +698,7 @@ const runNoteRead = async (input: z.infer<typeof NoteReadInputSchema>, context: 
       notebook: resolved.data.notebook.name,
       updatedAt: note.updatedAt,
       tags,
+      properties: values,
       markdown: content,
       locale: context.locale,
       timeZone: dates.normalizeTimeZone((await coreSettings.get<string>("app.timezone"))?.trim(), "Europe/Berlin"),
@@ -1163,11 +1182,17 @@ const commentMutationError = (status: number, locale?: string) => {
 const runNoteEdit = async (input: z.infer<typeof NoteEditInputSchema>, context: CapabilityExecutionContext) => {
   const resolved = await requireNoteByShortId(input.noteId, context, "write");
   if (!resolved.ok) return resolved;
+  const operations = await notePropertyDefinitions.resolveEdits({
+    notebookId: resolved.data.notebook.id,
+    operations: input.operations,
+    locale: context.locale,
+  });
+  if (!operations.ok) return operations;
   return audited(actionAudit(context, "note.edit", "note", resolved.data.note.id), async () => {
     const { noteId, blockLimit = 500, ...data } = input;
     const result = await noteStore.editContent({
       noteId: resolved.data.note.id,
-      data,
+      data: { ...data, operations: operations.data },
       createdBy: context.user?.id ?? null,
       actor: activityActor(context),
     });

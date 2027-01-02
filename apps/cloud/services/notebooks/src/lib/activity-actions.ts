@@ -10,6 +10,9 @@ export const NOTEBOOK_ACTIVITY_ACTIONS = [
   "comment.deleted",
   "callout.changed",
   "callout.reset",
+  "property.created",
+  "property.changed",
+  "property.deleted",
 ] as const;
 export type NotebookActivityAction = (typeof NOTEBOOK_ACTIVITY_ACTIONS)[number];
 export const isNotebookActivityAction = (value: string): value is NotebookActivityAction =>

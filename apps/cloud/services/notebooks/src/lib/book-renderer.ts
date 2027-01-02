@@ -5,6 +5,7 @@ import { anchorHash, headingAnchor, parseNoteLink } from "@k2b/editor/markdown/l
 import { frontMatterLength, LIGATURE_CLASS, ligatureHtml } from "@k2b/editor/markdown/lib/ligatures";
 import { literalMarkdownLines, notebookDirectiveLength } from "@k2b/editor/markdown/lib/markdown-context";
 import { extractNamedBlocks, type NamedDataValue, parseNamedDataBlockResult } from "@k2b/editor/markdown/lib/named-blocks";
+import { hideProperties } from "@k2b/editor/markdown/lib/property-block";
 import { renderPrettyTableHtml } from "@k2b/editor/markdown/pretty-table";
 import { dates, highlight, text } from "@k2b/stdlib";
 import {
@@ -24,7 +25,8 @@ import { notebookChartOptions } from "./chart-options";
 import { headingText, inlineMarksSyntax, inlineMathSyntax, sizedImageSyntax } from "./heading-text";
 import { type NotebookMapImage, type NotebookMapState, parseNotebookMapBlocks, renderNotebookMapFigure } from "./map-blocks";
 import { notebookMapMessages } from "./map-messages";
-import type { NoteParts } from "./note-insights";
+import { isTitled, type NoteParts } from "./note-insights";
+import { type NoteProperty, type NotePropertyValue, noteProperties } from "./note-properties";
 import { normalizeNoteTitle } from "./note-title";
 import { type NotePdfOmission, type NotePdfOmissionKind, notePdfOmissionLabel } from "./pdf-omissions";
 import {
@@ -85,6 +87,11 @@ export type NotebookBookInput = {
   mapState?: NotebookMapState;
   mapImages?: ReadonlyMap<number, NotebookMapImage>;
   mapImagesPending?: boolean;
+  /**
+   * The properties of the notebook, to draw those with a value under the title. Book and the editor draw them with the
+   * rest of what stands there (`noteHeadHtml`) and pass none.
+   */
+  properties?: readonly NoteProperty[];
 };
 
 const escape = highlight.escape;
@@ -104,6 +111,17 @@ const bookHref = (href: string, mode: "book" | "write" | "readonly"): string => 
   return `${url.pathname}${url.search}${url.hash}`;
 };
 
+/** The values as a list under the title, or above a text that begins without one. */
+const withProperties = (html: string, properties: readonly NotePropertyValue[], titled: boolean): string => {
+  if (properties.length === 0) return html;
+  const rows = properties.map(
+    ({ name, text }) =>
+      `<div class="md-data-row"><dt class="md-data-key">${escape(name)}</dt><dd class="md-data-value">${escape(text)}</dd></div>`,
+  );
+  const at = titled ? (/^\s*<h1\b[^>]*>[\s\S]*?<\/h1>/.exec(html)?.[0].length ?? 0) : 0;
+  return `${html.slice(0, at)}<div class="md-data-block"><dl class="md-data-grid">${rows.join("")}</dl></div>${html.slice(at)}`;
+};
+
 /**
  * The application-owned Book renderer. No browser state, CodeMirror, database
  * access or executable notebook scripts. Only authorized query snapshots enter
@@ -120,7 +138,9 @@ export const renderNotebookBook = (
   images: BookImagePlacement[];
   parts: NoteParts;
 } => {
-  const markdown = input.markdown.replace(/\r\n?/g, "\n");
+  const stored = input.markdown.replace(/\r\n?/g, "\n");
+  // The values are drawn from the definitions of the notebook; their lines keep the numbers of the lines below.
+  const markdown = hideProperties(stored);
   const { locale, t } = bookRendererMessages.resolve([input.locale]);
   const notebookId = encodeURIComponent(input.notebookId);
   const headings: BookHeading[] = [];
@@ -709,7 +729,7 @@ export const renderNotebookBook = (
     textOf: shownText,
   });
   const charts = new Map(chartResult.blocks.map((block) => [block.line, block.input]));
-  const frontMatter = frontMatterLength(markdown);
+  const frontMatter = frontMatterLength(stored);
   for (let index = 0, position = 0; position < frontMatter && index < tokens.length; position += tokens[index]!.raw.length, index++) {
     marked.walkTokens([tokens[index]!], (token) => {
       literalText.add(token);
@@ -796,7 +816,7 @@ export const renderNotebookBook = (
     });
   };
   return {
-    html: restoreCharts(html),
+    html: withProperties(restoreCharts(html), noteProperties(stored, input.properties ?? [], locale), isTitled(stored)),
     omissions,
     images,
     parts: { links: [...links], files: [...files], tasks },
