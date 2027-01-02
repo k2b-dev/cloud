@@ -416,9 +416,14 @@ test("a symbol has 44 px and its column 1 px more for the line, also as the last
 test("an action says its words in a hint only while they do not fit on it", () =>
   within({ scene: "work" }, async (page) => {
     const actions = row(page, "Oak shelf").locator("td[data-actions]").first().locator(".k2-act");
-    await actions.nth(1).evaluate((part) => {
-      part.style.width = "60px";
-    });
+    // as wide as its words, less what is missing: the browser cuts them as soon as they reach into the padding at the end
+    const room = (nth: number, missing: number) =>
+      actions.nth(nth).evaluate((part, missing) => {
+        part.style.width = "max-content";
+        part.style.width = `${Math.ceil(part.getBoundingClientRect().width) - missing}px`;
+      }, missing);
+    await room(0, 0);
+    await room(1, 4);
     await actions.nth(1).hover();
     await page.locator(".k2-tip:visible").getByText("Reject", { exact: true }).waitFor();
     // beside an open hint the next one opens at once, so a hint for the words in full would stand here now

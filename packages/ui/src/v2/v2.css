@@ -5581,7 +5581,7 @@
 }
 /* Words stand in their cell without a box around them, and one that only waits for a press (`data-plain`) draws its symbol
    and its text without elements: Safari takes as long for each element that comes into a scrolling table, whatever it is
-   (#7612). The rules above for words in a box (`k2-acts`) are for applications that still use Cloud 0.103.0. */
+   (#7612). The rules above for words in a box (`k2-acts`) are for applications on a release from before. */
 .k2-ui .k2-table td[data-actions="words"] > .k2-act {
   --k2-act-half: calc((100% - 1px) / 2);
   position: absolute;
@@ -5683,6 +5683,24 @@
   background: transparent;
   color: var(--k2-subtle);
 }
+/* An application on a release from before #7612 draws it as a `k2-btn`. `Table` draws none there any more, so the rules
+   for it, here and below, match nothing in a table of today and go when no application uses such a release. */
+.k2-ui .k2-table td[data-row-menu] > .k2-btn {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-table td[data-row-menu] > .k2-btn:focus-visible {
+  position: relative;
+}
 /* its focus ring lies around it, over the cells beside and below */
 .k2-ui .k2-dots:focus-visible {
   position: relative;
@@ -5697,6 +5715,7 @@
   }
 }
 .k2-ui .k2-table tr[data-menu-open] > td > .k2-dots,
+.k2-ui .k2-table tr[data-menu-open] > td[data-row-menu] > .k2-btn,
 .k2-ui .k2-act:focus-visible {
   background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 14%, transparent);
   color: var(--k2-text);
@@ -5707,6 +5726,7 @@
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:hover,
   .k2-ui .k2-table td:not([data-resting]) > .k2-act[data-live]:hover,
+  .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover,
   .k2-ui .k2-dots:hover {
     background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 14%, transparent);
   }
@@ -5714,12 +5734,14 @@
   .k2-ui .k2-table td:not([data-resting]) > .k2-act[data-live]:not([data-state="failed"], :active):hover {
     color: var(--k2-act-ink);
   }
+  .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover,
   .k2-ui .k2-dots:hover {
     color: var(--k2-text);
   }
 }
 .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:active,
 .k2-ui .k2-table td:not([data-resting]) > .k2-act[data-live]:active,
+.k2-ui .k2-table td[data-row-menu] > .k2-btn:active,
 .k2-ui .k2-dots:active {
   background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 24%, transparent);
   color: var(--k2-act-pressed);
