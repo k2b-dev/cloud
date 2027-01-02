@@ -30,8 +30,10 @@
   --nb-quote-pad: 2px;
   --nb-quote-line: #d3d5da;
   --nb-quote-ink: #3f434b;
-  /* the box of a task: 18 px */
+  /* a task: its box of 18 px, 10 px to the words, and with the room above and below 32 px from task to task */
   --nb-task-box: 1.125rem;
+  --nb-task-gap: 0.625rem;
+  --nb-task-pad: 0.2rem;
 }
 .dark {
   --nb-quote-line: #4a4d55;

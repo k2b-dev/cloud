@@ -547,6 +547,31 @@ describe("insert dialogs after the note became read-only", () => {
     undo(editor.view);
     expect(editor.text()).toBe("> One\n> Two\nThree");
   });
+  // Markdown counts a line below a quote to it, so without an empty line between them the line would stay quoted.
+  test.each([
+    ["the last line", "> One\n> t|wo", "> One\n\nt|wo"],
+    ["the middle line", "> One\n> t|wo\n> three", "> One\n\nt|wo\n> three"],
+    ["the first line", "> O|ne\n> two", "O|ne\n> two"],
+    ["below an empty line of the quote", "> One\n>\n> t|wo", "> One\n\nt|wo"],
+    ["a line without a sign", "> One\nt|wo", "> One\n\nt|wo"],
+    ["the outer quote of a line in two", "> > One\n> > t|wo", "> > One\n\n> t|wo"],
+    ["a quote in a list", "- > One\n  > t|wo", "- > One\n\n  t|wo"],
+    ["a box", "> [!note]\n> t|wo", "> [!note]\nt|wo"],
+  ] as const)("the quote button takes %s out with one press, as one step to undo", (_name, before, after) => {
+    const doc = before.replace("|", "");
+    using editor = mount(doc, before.indexOf("|"), undefined, [history()]);
+    toggleQuote(editor.view);
+    const { head } = editor.view.state.selection.main;
+    expect(`${editor.text().slice(0, head)}|${editor.text().slice(head)}`).toBe(after);
+    undo(editor.view);
+    expect(editor.text()).toBe(doc);
+  });
+  test("the quote button takes several lines out of the middle of a quote", () => {
+    using editor = mount("> One\n> two\n> three\n> four", 8, 18, [history()]);
+    toggleQuote(editor.view);
+    expect(editor.text()).toBe("> One\n\ntwo\nthree\n> four");
+    expect(editor.selected()).toBe("two\nthr");
+  });
   test("a note link follows remote changes and leaves the caret after the link", async () => {
     using editor = mount("One Two", 4, 7);
     const picker = spyOn(noteSearch, "openNoteLinkPrompt").mockResolvedValue({ id: "Other1", title: "Other" });

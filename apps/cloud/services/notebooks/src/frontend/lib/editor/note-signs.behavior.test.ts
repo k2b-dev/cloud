@@ -50,10 +50,20 @@ const mount = (marked: string, rich: boolean) => {
     const keyCode = { Enter: 13, Backspace: 8, Delete: 46, ArrowLeft: 37 }[key];
     runScopeHandlers(view, new KeyboardEvent("keydown", { key, keyCode } as KeyboardEventInit), "editor");
   };
+  /** One letter after the other, each through the editor's own handlers. */
+  const type = (text: string) => {
+    for (const letter of text) {
+      const { from, to } = view.state.selection.main;
+      const insert = () => view.state.update(view.state.replaceSelection(letter), { userEvent: "input.type" });
+      if (!view.state.facet(EditorView.inputHandler).some((handler) => handler(view, from, to, letter, insert))) view.dispatch(insert());
+      forceParsing(view, view.state.doc.length, 5000);
+    }
+  };
   return {
     view,
     marks,
     press,
+    type,
     [Symbol.dispose]() {
       view.destroy();
       dom.cleanup();
@@ -191,6 +201,10 @@ describe("the signs of quotes and headings", () => {
     ["whole lines", "|> a\n|b", "|> a\n|b"],
     ["whole lines above a quote", "|a\n\n|> b", "|a\n\n|> b"],
     ["from the middle of a line above a quote", "a|b\n|> c", "a|b\n> |c"],
+    ["over the signs of a quote alone", "|> |a", "> |a"],
+    ["over the signs of a quote in a quote alone", "a\n|> > |b", "a\n> > |b"],
+    ["over the signs of a heading alone", "a\n|## |b", "a\n## |b"],
+    ["over the last line", "a\n|> b|", "a\n> |b|"],
   ] as const)("the caret %s goes to the words", (_name, before, after) => {
     using editor = mount(before, true);
     expect(editor.marks()).toBe(after);
@@ -210,6 +224,52 @@ describe("the signs of quotes and headings", () => {
     using editor = mount("a\n\n> b", true);
     editor.view.dispatch({ selection: EditorSelection.range(0, 5), userEvent });
     expect(editor.marks()).toBe("|a\n\n|> b");
+  });
+
+  test("Shift and Home at the first letter choose nothing, and from the end the words", () => {
+    for (const [before, after] of [
+      ["a\n> |b", "a\n> |b"],
+      ["a\n> b|", "a\n> |b|"],
+      ["a\n## |b\nc", "a\n## |b\nc"],
+      ["a\n## b|\nc", "a\n## |b|\nc"],
+    ] as const) {
+      using editor = mount(before, true);
+      const { view } = editor;
+      const { head } = view.state.selection.main;
+      view.dispatch({ selection: { anchor: head, head: view.state.doc.lineAt(head).from }, userEvent: "select" });
+      expect(editor.marks(), before).toBe(after);
+    }
+  });
+
+  // What is typed in front of signs goes on there, although the caret already stands at the words behind them.
+  test.each([
+    ["a sign above a quote", "|a\n\n|> b", ["> "], "> > b"],
+    ["a sign above a quote in a quote", "|a\n|> > b", ["> "], "> > > b"],
+    ["two signs", "|a\n|> b", ["> > "], "> > > b"],
+    ["two signs without a space", "|a\n|> b", [">>"], ">>> b"],
+    ["the sign of a heading above a quote", "|a\n|> b", ["## "], "## > b"],
+    ["a sign above a heading", "|a\n|## b", ["> "], "> ## b"],
+    ["the sign of a heading above a heading", "|a\n|## b", ["# "], "# ## b"],
+    ["the sign of a heading in front of the title", "|# a", ["# "], "# # a"],
+    ["a sign that is taken back", "|a\n|> b", [">", "Backspace"], "> b"],
+    ["a sign with its space that is taken back", "|a\n|> b", ["> ", "Backspace"], "> b"],
+    ["the sign of a heading that is taken back", "|a\n|## b", ["#", "Backspace"], "## b"],
+  ] as const)("%s, as in the Markdown view", (_name, before, steps, after) => {
+    for (const rich of [true, false]) {
+      using editor = mount(before, rich);
+      for (const step of steps)
+        if (step === "Backspace") editor.press(step);
+        else editor.type(step);
+      expect(editor.view.state.doc.toString(), rich ? "formatted" : "Markdown").toBe(after);
+    }
+  });
+
+  test("after another step, a sign goes where the caret stands", () => {
+    using editor = mount("|a\n|> bc", true);
+    editor.type(">");
+    editor.view.dispatch({ selection: { anchor: editor.view.state.doc.length } });
+    editor.type(">");
+    expect(editor.marks()).toBe(">> bc>|");
   });
 
   test("the arrow to the left goes from the first letter to the line above", () => {

@@ -8,9 +8,10 @@ import { insertNewlineContinueMarkup } from "@codemirror/lang-markdown";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { type ChangeSpec, type EditorState, type Extension, type Line, Prec } from "@codemirror/state";
 import { type Command, type EditorView, keymap } from "@codemirror/view";
-import { blank, literalSpans, readRows, type SignRow } from "./note-signs";
+import { blank, literalSpans, readRows, type SignRow, writingAt } from "./note-signs";
 
-const rowAt = (state: EditorState, line: Line): SignRow | null => {
+/** What the signs say about a line, or null for a line without any and for a box. */
+export const rowAt = (state: EditorState, line: Line): SignRow | null => {
   const tree = ensureSyntaxTree(state, line.to, 50);
   return tree && (readRows(state.doc, tree, line.from, line.to, () => literalSpans(state.doc))[0] ?? null);
 };
@@ -19,21 +20,24 @@ const singleCaret = ({ selection, readOnly }: EditorState) => !readOnly && selec
 const emptyQuote = ({ line, quotes }: SignRow) => quotes.length > 0 && blank(line.text.slice(quotes.at(-1)!.to - line.from));
 
 /**
- * Takes a line out of its innermost quote, as one step to undo. Markdown counts the line below a quote to it as long as no
- * empty line stands between them, so one comes in; an empty last line of the quote becomes it.
+ * What keeps a line that leaves a quote out of it. Markdown counts the line below a quote to it as long as no empty line
+ * stands between them, so one comes in; an empty last line of the quote becomes it. `index` counts from the outermost quote.
  */
+export const setApart = (state: EditorState, { line, quotes, blocks }: SignRow, index: number): ChangeSpec[] => {
+  if (line.number === 1 || blocks[index]! >= line.from) return [];
+  const above = rowAt(state, state.doc.line(line.number - 1));
+  // The signs of the quotes around it, which go on; a line may also stand in a quote without a sign.
+  const outer = (line: Line, sign?: { from: number }) => (sign ? line.text.slice(0, sign.from - line.from).trimEnd() : "");
+  if (above?.quotes[index] && emptyQuote(above))
+    return [{ from: above.line.from + outer(above.line, above.quotes[index]).length, to: above.line.to }];
+  return [{ from: line.from, insert: `${outer(line, quotes[index])}\n` }];
+};
+
+/** Takes a line out of its innermost quote, as one step to undo. */
 const leaveQuote = (view: EditorView, row: SignRow, index: number, userEvent: string) => {
   const { state } = view;
-  const { line, quotes, blocks } = row;
-  const sign = quotes[index]!;
-  const changes: ChangeSpec[] = [{ from: sign.from, to: sign.to }];
-  if (line.number > 1 && blocks[index]! < line.from) {
-    const above = rowAt(state, state.doc.line(line.number - 1));
-    const outer = (row: SignRow) => row.line.text.slice(0, row.quotes[index]!.from - row.line.from).trimEnd();
-    if (above?.quotes[index] && emptyQuote(above)) changes.push({ from: above.line.from + outer(above).length, to: above.line.to });
-    else changes.push({ from: line.from, insert: `${outer(row)}\n` });
-  }
-  const change = state.changes(changes);
+  const sign = row.quotes[index]!;
+  const change = state.changes([{ from: sign.from, to: sign.to }, ...setApart(state, row, index)]);
   view.dispatch({
     changes: change,
     selection: { anchor: change.mapPos(state.selection.main.head, 1) },
@@ -66,14 +70,18 @@ const enterInQuote: Command = (view) => {
   return true;
 };
 
-/** At the first letter of a line in a quote. */
+/** At the first letter of a line in a quote, and behind a part of a sign that was just typed. */
 const backspaceInQuote: Command = (view) => {
   const { state } = view;
   if (!singleCaret(state)) return false;
   const { head } = state.selection.main;
-  const row = rowAt(state, state.doc.lineAt(head));
-  const index = row ? row.quotes.findLastIndex(({ to }) => to === head) : -1;
-  return index >= 0 && leaveQuote(view, row!, index, "delete");
+  const at = writingAt(state);
+  const row = rowAt(state, state.doc.lineAt(at));
+  const index = row ? row.quotes.findLastIndex(({ to }) => to === at) : -1;
+  if (index >= 0) return leaveQuote(view, row!, index, "delete");
+  if (at === head) return false;
+  view.dispatch({ changes: { from: at - 1, to: at }, selection: { anchor: head - 1 }, scrollIntoView: true, userEvent: "delete.backward" });
+  return true;
 };
 
 /** At the end of a line, the line below comes up without its signs. */

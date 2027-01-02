@@ -258,7 +258,8 @@ own icon and color; every other word is gray with a bookmark. A callout that
 starts with `:::note` looks the same as before.
 
 A quote has a line at its left side, and a quote in a quote has two. To write
-one, start a line with `>` and a space. **Enter** goes on with the quote, and
+one, start a line with `>` and a space, or use the quote button, which also
+takes lines out of a quote again. **Enter** goes on with the quote, and
 **Enter** in an empty last line ends it. **Backspace** in front of the first
 letter takes the line out of the quote. In a quote in a quote, both lead out by
 one level.

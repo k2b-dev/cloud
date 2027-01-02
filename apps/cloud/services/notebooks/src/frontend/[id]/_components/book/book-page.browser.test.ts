@@ -875,7 +875,7 @@ for (const width of [1440, 390])
                   : "text",
               ];
             }),
-          // the words of a bullet and of a task share one column, also in a box
+          // where the words of a bullet and of two tasks begin in a box
           columns: [...article.querySelectorAll<HTMLElement>(".k2b-callout li")].map((entry) => {
             const own = ownWords(entry);
             const range = document.createRange();
@@ -937,9 +937,8 @@ for (const width of [1440, 390])
         ["Im Kasten erledigt", ...done],
         ["Im Kasten offen", ...opened],
       ]);
-      // three entries of the box, one column
-      expect(measured.columns).toHaveLength(3);
-      expect(new Set(measured.columns).size).toBe(1);
+      // a task's words stand 10 px beside its box of 18 px, a bullet's one step in
+      expect(measured.columns).toEqual([width === 390 ? 22 : 26, 28, 28]);
       expect(measured.references).toEqual(Array(3).fill({ pieces: 1, beside: true, inLine: true }));
       expect(measured.code).toBe(true);
     } finally {

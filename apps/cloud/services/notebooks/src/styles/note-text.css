@@ -183,6 +183,16 @@
 /* ── tasks: the box stands at the start of its step; a finished task is quiet, without a line through it ── */
 .nb-note .custom-list-marker.custom-list-marker-task {
   justify-content: flex-start;
+  width: var(--nb-task-step);
+}
+.nb-note :is(.cm-line, .notebook-note-preview__line).custom-list-task {
+  --nb-task-in: calc(var(--list-step) * (var(--list-depth) + var(--list-markers, 1)) + var(--nb-task-more));
+  padding-block: var(--nb-task-pad);
+  padding-left: var(--nb-task-in) !important;
+  text-indent: calc(-1 * var(--nb-task-in));
+}
+.nb-note .custom-list-task .custom-list-gutter {
+  width: var(--nb-task-in);
 }
 .nb-note .custom-list .custom-list-task-marker,
 .notebook-book-content .notebook-book-task input[type="checkbox"] {
@@ -195,10 +205,12 @@
 .notebook-book-content .notebook-book-task-done {
   color: var(--k2b-placeholder-color);
 }
-/* a step of the editor's lists (`listTheme` in @k2b/editor) */
+/* a step of the editor's lists (`listTheme` in @k2b/editor), and how much further in the words of a task begin */
 .nb-note,
 .notebook-book-content {
   --nb-list-step: 1.625rem;
+  --nb-task-step: calc(var(--nb-task-box) + var(--nb-task-gap));
+  --nb-task-more: calc(var(--nb-task-step) - var(--nb-list-step));
 }
 @media (max-width: 640px) {
   .nb-note,

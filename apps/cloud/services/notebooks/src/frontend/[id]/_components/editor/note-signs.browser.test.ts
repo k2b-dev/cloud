@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { openNote } from "./long-note.browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
 
@@ -82,6 +82,11 @@ test("the arrow keys, Home and End lead through the words and never into a sign"
       // The sign of a list entry is one step.
       .filter((at) => !/\n-$/.test(note.slice(0, at)));
     const head = () => page.evaluate(() => window.noteHarness.blocks().head);
+    const chosen = () =>
+      page.evaluate(() => {
+        const { anchor, head } = window.noteHarness.blocks();
+        return [anchor, head];
+      });
     try {
       await place(page, all[0]!);
       const right = [await head()];
@@ -117,8 +122,13 @@ test("the arrow keys, Home and End lead through the words and never into a sign"
         await page.keyboard.press("Home");
         const home = await head();
         if (listEntry(note, start) === null) expect(home, `${name}, Home`).toBe(start);
+        // With Shift, Home chooses the words, and at the first letter nothing.
+        await page.keyboard.press("Shift+Home");
+        if (listEntry(note, start) === null) expect(await chosen(), `${name}, Shift+Home at the first letter`).toEqual([start, start]);
         await page.keyboard.press("End");
         expect(await head(), `${name}, End`).toBe(end);
+        await page.keyboard.press("Shift+Home");
+        if (listEntry(note, start) === null) expect(await chosen(), `${name}, Shift+Home`).toEqual([end, start]);
       }
       expect(await text(page)).toBe(note);
       expect(errors).toEqual([]);
@@ -214,6 +224,13 @@ test("a selection with the keys and the mouse over the edge of a quote", async (
     await page.evaluate(() => window.noteHarness.undo());
     expect(await text(page)).toBe(note);
 
+    // A whole sign goes in front of the one that is there, as in the Markdown view, which shows both.
+    await place(page, above, whole);
+    await page.keyboard.type("> ");
+    expect(await text(page)).toBe(note.replace("Above\n\n", "> "));
+    while (await page.evaluate(() => window.noteHarness.canUndo())) await page.evaluate(() => window.noteHarness.undo());
+    expect(await text(page)).toBe(note);
+
     // A press on selected words would carry them away.
     await place(page, 0);
     const from = await point(above);
@@ -236,6 +253,41 @@ test("a selection with the keys and the mouse over the edge of a quote", async (
     await page.close();
   }
 }, 60_000);
+
+// Only Chromium lets a test write with an input method.
+test.if(browserName === "chromium")(
+  "a word of an input method in place of whole lines above a sign gives the same text as in the Markdown view",
+  async () => {
+    for (const below of ["## Part", "> One line", "> > inside", "Plain"]) {
+      const note = `# Title\n\nAbove\n\n${below}\n\nEnd`;
+      for (const rich of [true, false]) {
+        const page = await open(note);
+        const errors = pageErrors(page);
+        try {
+          if (!rich) await page.evaluate(() => window.noteHarness.setRich(false));
+          await place(page, note.indexOf("Above"), note.indexOf(below));
+          const input = await page.context().newCDPSession(page);
+          for (const text of ["n", "ni", "nih"]) {
+            await input.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+            await settled(page);
+          }
+          await input.send("Input.insertText", { text: "日" });
+          await settled(page);
+          const written = note.replace("Above\n\n", "日");
+          expect(await text(page), `${below}, ${rich ? "formatted" : "Markdown"}`).toBe(written);
+          await page.keyboard.type("x");
+          expect(await text(page), `${below}, then a letter`).toBe(written.replace("日", "日x"));
+          while (await page.evaluate(() => window.noteHarness.canUndo())) await page.evaluate(() => window.noteHarness.undo());
+          expect(await text(page)).toBe(note);
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }
+    }
+  },
+  60_000,
+);
 
 /** A small generator with a fixed seed, so every run does the same. */
 const random = (seed: number) => () => {
@@ -302,8 +354,15 @@ test.each([1, 2, 3, 4])(
             }
           };
           const name = pick([...Object.keys(steps), "Enter twice"]);
-          const from = outside();
-          const to = next() < 0.3 ? Math.min(now.length, from + Math.floor(next() * 12)) : from;
+          const lineOf = (at: number) => now.lastIndexOf("\n", at - 1) + 1;
+          // Now and then whole lines, which end in front of the signs of the line below.
+          const whole = next() < 0.2;
+          const from = whole ? lineOf(outside()) : outside();
+          const to = whole
+            ? lineOf(Math.min(now.length, from + Math.floor(next() * 40)))
+            : next() < 0.3
+              ? Math.min(now.length, from + Math.floor(next() * 12))
+              : from;
           const range = to > table[0] - 2 && from < table[1] + 2 ? [from, from] : [from, to];
           const [anchor, head] = await place(formatted, range[0]!, range[1]!);
           await place(markdown, anchor, head);
@@ -400,6 +459,8 @@ for (const width of [1440, 390])
           small: heading("Small"),
           quote: [quote("A quote"), quote("inside")],
           boxes: boxes.map((box) => [box.width, box.height]),
+          beside: [top("Open").left - boxes[0]!.right, top("Done").left - boxes[1]!.right].map(Math.round),
+          step: Math.round((boxes[1]!.top - boxes[0]!.top) * 10) / 10,
           done: getComputedStyle(row("Done")).textDecorationLine,
           quiet: getComputedStyle(row("Done")).color !== getComputedStyle(row("Open")).color,
         };
@@ -414,6 +475,8 @@ for (const width of [1440, 390])
           [18, 18],
           [18, 18],
         ],
+        beside: [10, 10],
+        step: 32,
         done: "none",
         quiet: true,
       });

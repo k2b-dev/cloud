@@ -266,12 +266,20 @@
 .nb-book .notebook-book-content ul > .notebook-book-task::before {
   content: none;
 }
+.nb-book .notebook-book-content ol > .notebook-book-task::before {
+  --nb-sign-above: var(--nb-task-pad);
+}
+.nb-book .notebook-book-content .notebook-book-task {
+  --nb-task-in: var(--nb-task-more);
+  padding-block: var(--nb-task-pad);
+  padding-left: var(--nb-task-in);
+}
 .nb-book .notebook-book-content ol > .notebook-book-task {
-  padding-left: var(--nb-list-step);
+  --nb-task-in: calc(var(--nb-list-step) + var(--nb-task-more));
 }
 .nb-book .notebook-book-content li input[type="checkbox"] {
   position: absolute;
-  top: calc((1lh - var(--nb-task-box)) / 2);
+  top: calc((1lh - var(--nb-task-box)) / 2 + var(--nb-task-pad));
   left: calc(-1 * var(--nb-list-step));
   border: 1px solid var(--k2b-border-strong);
   border-radius: 0.25rem;
@@ -310,10 +318,14 @@
 .nb-book .notebook-book-content li > p:has(+ :is(ul, ol)) {
   margin-bottom: 0;
 }
-/* what is nested in a numbered task starts one step in, not two */
-.nb-book .notebook-book-content ol > .notebook-book-task > :is(ul, ol) {
-  width: calc(100% + var(--nb-list-step));
-  margin-left: calc(-1 * var(--nb-list-step));
+/* what is nested in a task starts one step in, as in every entry, and right below the room of the task's own line */
+.nb-book .notebook-book-content .notebook-book-task > :is(ul, ol) {
+  width: calc(100% + var(--nb-task-in));
+  margin-top: var(--nb-task-pad);
+  margin-left: calc(-1 * var(--nb-task-in));
+}
+.nb-book .notebook-book-content .notebook-book-task > :is(ul, ol):last-child {
+  margin-bottom: calc(-1 * var(--nb-task-pad));
 }
 
 /* A reference moves to the next line as one and wraps inside its fill only when it is wider than the line, so its sign
