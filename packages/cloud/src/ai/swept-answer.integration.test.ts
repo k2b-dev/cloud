@@ -156,7 +156,10 @@ databaseSuite()("an answer the model had not read when its turn ended", () => {
     answers = [];
     effects = [];
     conversationId = (
-      await aiConversations.createConversation({ ownerUserId: person.id, preloadTools: ["survey", "send_note", "publish_note"] })
+      await aiConversations.createConversation({
+        asker: { storedPersonId: person.id },
+        preloadTools: ["survey", "send_note", "publish_note"],
+      })
     ).id;
   });
   afterAll(async () => {
@@ -483,7 +486,7 @@ databaseSuite()("an answer the model had not read when its turn ended", () => {
     await sql`CREATE TRIGGER reject_answer_fixture BEFORE INSERT ON ai.messages FOR EACH ROW EXECUTE FUNCTION ai.reject_answer_fixture()`.simple();
     const brokenChat = conversationId;
     try {
-      conversationId = (await aiConversations.createConversation({ ownerUserId: person.id, preloadTools: ["survey"] })).id;
+      conversationId = (await aiConversations.createConversation({ asker: { storedPersonId: person.id }, preloadTools: ["survey"] })).id;
       const healthy = await answeredAndOverdue();
       const sweep = await aiConversations.sweepTurns();
       expect(sweep.failed.map((turn) => turn.turnId)).toEqual([healthy]);

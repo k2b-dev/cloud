@@ -80,7 +80,10 @@ export const withoutFacts = async () => {
     END $$ LANGUAGE plpgsql`.simple();
 };
 
-/** The tables of accounts and keys as the release cloud-v0.102.0 leaves them. Fails if a newer table is left. */
+/**
+ * The tables of accounts and keys as the release cloud-v0.102.0 leaves them. Fails if a newer table is left. The release
+ * cloud-v0.104.0 has the same ones in these schemas, so an update from there meets nothing else.
+ */
 export const toReleaseSchema = async () => {
   await sql`DROP TABLE auth.changeover_disabled_accounts, auth.service_account_changeover;
     ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_status_check, DROP COLUMN awaits_app,

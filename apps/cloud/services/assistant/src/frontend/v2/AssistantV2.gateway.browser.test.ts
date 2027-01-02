@@ -378,7 +378,7 @@ describe("the AI gateway in Gustav's settings", () => {
       expect(await question.count()).toBe(0);
       expect(gateway.writes).toEqual(["remove Diktier-App"]);
 
-      // the command "New chat" asks too: behind the settings is a chat of a Project, which gets the new one
+      // the command "New chat" asks too, also with an open chat behind the settings
       await page.getByRole("link", { name: "Rechnung 2026-118 prüfen" }).first().click();
       await page.waitForURL(/conversation=Tod003/);
       await page.getByRole("button", { name: "Personalize" }).click();

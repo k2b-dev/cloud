@@ -117,7 +117,6 @@ describe("Answer again in Assistant", () => {
         changeId: "6aa295df-11bb-4a31-9c89-7676238e2824",
         domains: ["conversation-detail"],
         conversationId: FIXTURE_OPEN_ID,
-        projectId: null,
         at: FIXTURE_NOW,
       } satisfies AiInvalidation);
       await page.locator(".k2b-chat-message[data-role='user']").nth(2).waitFor();

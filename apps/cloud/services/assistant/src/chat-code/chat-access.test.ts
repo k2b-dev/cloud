@@ -27,13 +27,11 @@ test("only a person, also in the Cloud app or through a program they connected, 
     runStatus: "idle",
     runError: null,
     unreadCompletion: false,
-    projectId: null,
-    draft: { content: [], revision: 1, updatedAt: null },
-    createdByUserId: owner.user.id,
     createdAt: "2030-01-01T00:00:00.000Z",
     updatedAt: "2030-01-01T00:00:00.000Z",
   };
   const read = spyOn(ai.aiConversations, "getConversation").mockResolvedValue(chat);
+  const use = spyOn(ai.aiConversations, "getConversationToUse").mockResolvedValue({ ok: true, conversation: chat });
   const account = {
     id: "44444444-4444-4444-8444-444444444444",
     name: "Report",
@@ -96,14 +94,20 @@ test("only a person, also in the Cloud app or through a program they connected, 
       "ACCESS_DENIED",
     ],
   ];
-  for (const [who, identity, expected] of rows) {
-    read.mockClear();
-    const answer = await requireToolChat(chat.id, identity, "code_run").then(
-      () => "opens",
-      (error) => error.code,
-    );
-    expect({ who, answer }).toEqual({ who, answer: expected });
-    // The chat is read as this person, and not at all for a program.
-    expect(read.mock.calls, who).toEqual(expected === "opens" ? [[{ conversationId: chat.id, ownerUserId: owner.user.id }]] : []);
-  }
+  for (const [who, request, expected] of rows)
+    for (const needs of ["read", "use"] as const) {
+      read.mockClear();
+      use.mockClear();
+      // The request stands there for everybody, so that only the rule for the account can refuse.
+      const identity = { ...request, authority: { ...owner.authority, ...request } };
+      const answer = await requireToolChat(chat.id, identity, "code_run", needs).then(
+        () => "opens",
+        (error) => error.code,
+      );
+      expect({ who, needs, answer }).toEqual({ who, needs, answer: expected });
+      // The chat is asked for by this request, and not at all for a program.
+      const asked = expected === "opens" ? [[{ conversationId: chat.id, asker: identity.authority }]] : [];
+      expect(read.mock.calls, who).toEqual(needs === "read" ? asked : []);
+      expect(use.mock.calls, who).toEqual(needs === "use" ? asked : []);
+    }
 });
