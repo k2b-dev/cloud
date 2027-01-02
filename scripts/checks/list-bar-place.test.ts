@@ -253,13 +253,13 @@ test("a search field of its own is refused in the status, in `above` and before 
   };
   const { findings, messages } = await check({ ...wrong, "parts.tsx": parts });
   expect(findings.sort()).toEqual([
-    "Above.tsx:4 `Pane above`",
-    "Beside.tsx:4 `Pane`",
-    "First.tsx:4 `Pane`",
-    "Row.tsx:4 `Pane status`",
-    "Status.tsx:4 `Pane status`",
-    "ValkeyAbove.tsx:4 `Pane above`",
-    "ValkeyStatus.tsx:4 `Pane status`",
+    "Above.tsx:5 `Pane above`",
+    "Beside.tsx:5 `Pane`",
+    "First.tsx:5 `Pane`",
+    "Row.tsx:5 `Pane status`",
+    "Status.tsx:5 `Pane status`",
+    "ValkeyAbove.tsx:5 `Pane above`",
+    "ValkeyStatus.tsx:5 `Pane status`",
   ]);
   expect(messages[0]).toContain("put it into a `FilterBar` in `Pane controls`");
 
