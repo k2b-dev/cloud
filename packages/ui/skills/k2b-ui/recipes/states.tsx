@@ -111,7 +111,7 @@ export default function IncomingGoods(props: Props) {
       <Pane
         label="Goods in"
         status={props.reconnecting && <StatusRow lead="Connection lost · reconnecting…" />}
-        filters={
+        controls={
           !props.done && (
             <FilterBar
               query={query}

@@ -107,7 +107,7 @@ export default function BrowserScreen(props: BrowserScreenProps) {
             </Show>
           </>
         }
-        filters={
+        controls={
           <FilterBar
             history="manual"
             query={query()}

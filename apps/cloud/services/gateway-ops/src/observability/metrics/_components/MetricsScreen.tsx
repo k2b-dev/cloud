@@ -93,7 +93,7 @@ export default function MetricsScreen(props: MetricsScreenProps) {
             }
           />
         }
-        filters={
+        controls={
           <FilterBar
             history="manual"
             statements="below"

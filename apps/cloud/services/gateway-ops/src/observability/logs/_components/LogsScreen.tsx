@@ -423,7 +423,7 @@ export default function LogsScreen(props: LogsScreenProps) {
               }
             />
           }
-          filters={
+          controls={
             <FilterBar
               history="manual"
               statements="below"

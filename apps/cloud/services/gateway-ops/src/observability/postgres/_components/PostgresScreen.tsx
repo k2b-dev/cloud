@@ -128,7 +128,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             </Show>
           </>
         }
-        filters={
+        controls={
           <FilterBar
             history="manual"
             statements="below"

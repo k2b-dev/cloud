@@ -55,7 +55,7 @@ import { phoneQuery, usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import { listenForSearch } from "./search-shortcut";
 import { QuietState } from "./states";
-import { ListFiltersContext, useStatusToolbar } from "./status-toolbar";
+import { ListControlsContext, useStatusToolbar } from "./status-toolbar";
 import { tipText } from "./tips";
 import { useToast } from "./toast";
 
@@ -799,8 +799,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const [stays, setStays] = createSignal(false);
   const [box, setBox] = createSignal<JSX.Element>();
   const searchBar = { box, held: () => set() || stays(), block: () => !below() };
-  // in `Pane filters` it stands in the column, above its list, also without a search
-  const overList = useContext(ListFiltersContext);
+  // in `Pane controls` it stands in the column, above its list, also without a search
+  const overList = useContext(ListControlsContext);
   const inColumn = () => overList || search() !== undefined;
   useStatusToolbar({
     quiet,

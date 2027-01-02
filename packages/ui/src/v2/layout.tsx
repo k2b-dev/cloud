@@ -54,7 +54,7 @@ import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
 import { boxesOf, columnsOf, keptAt, rowOf, standAtPlace, standing } from "./seam-pane";
 import { EmptyFrame, HeldValue, LoadingRows } from "./states";
-import { ListFiltersContext, type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
+import { ListControlsContext, type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
 import { tipText } from "./tips";
 import { watchTouch } from "./touch";
@@ -751,7 +751,7 @@ export type PaneProps = {
    * What stays under the head while the column scrolls: a `StatusRow` (52 px) above a list, or a `Bar` (40 px) with
    * the state of an open entry, such as "3 messages · Waiting for a reply · Tag" above a reader. With a `head` it is
    * one block: no line between them, close together; from 1080 px of the pane, or under a head of actions only, it
-   * joins the head's row. The `FilterBar` of a list belongs in `filters`, right above the list. Here it stands above
+   * joins the head's row. The `FilterBar` of a list belongs in `controls`, right above the list. Here it stands above
    * everything else, for a view whose filters change several lists or only figures and charts: a `FilterBar` joins the
    * head only while nothing is set ("+ Filter"); with a filter set its
    * statements take a row of their own under the head on every width, and the head's start and end stay where they were.
@@ -778,12 +778,12 @@ export type PaneProps = {
    * <Pane
    *   head={<Bar start={<Tabs label="Views" items={views} />} />}
    *   above={<Figures label="Open orders" value={open()} />}
-   *   filters={<FilterBar statements="below" query={query} state={state()} onChange={change} search={search} />}
+   *   controls={<FilterBar statements="below" query={query} state={state()} onChange={change} search={search} />}
    * >
    *   <Table label="Orders" rows={rows()} columns={columns} />
    * </Pane>
    */
-  filters?: JSX.Element;
+  controls?: JSX.Element;
   /**
    * A column that can be dragged wider: its minimum and default width; `narrow`: the default in a split narrower than
    * 1080 px, such as a list of 432 px that gives an open record more room at 340. With `wide: "table"` a list beside
@@ -1070,12 +1070,12 @@ const PaneColumn = (incoming: PaneProps) => {
       <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>
     </PaneFloatContext.Provider>
   ));
-  // the search and the filters of the list (`filters`): they count themselves in on their own, never with the head
+  // the search and the filters of the list (`controls`): they count themselves in on their own, never with the head
   const [listBars, setListBars] = createSignal<readonly StatusToolbar[]>([]);
-  const filters = resolveChildren(() => (
+  const controls = resolveChildren(() => (
     <PaneFloatContext.Provider value={float}>
       <StatusToolbarContext.Provider value={setListBars}>
-        <ListFiltersContext.Provider value={true}>{props.filters}</ListFiltersContext.Provider>
+        <ListControlsContext.Provider value={true}>{props.controls}</ListControlsContext.Provider>
       </StatusToolbarContext.Provider>
     </PaneFloatContext.Provider>
   ));
@@ -1121,7 +1121,7 @@ const PaneColumn = (incoming: PaneProps) => {
   // the server and in the browser, so both draw the same.
   const splitOnly = () => {
     const split = hosted();
-    if (!split || rolls() || foot() || filters.toArray().some(rendered)) return false;
+    if (!split || rolls() || foot() || controls.toArray().some(rendered)) return false;
     const items = content.toArray().filter(rendered);
     // (a bar of unsaved changes floats over the column)
     return items.length === (split.styled() ? 2 : 1) + (float.unsaved() ? 1 : 0) && items.some((item) => item === split.box);
@@ -1142,10 +1142,10 @@ const PaneColumn = (incoming: PaneProps) => {
     const own = (item: unknown) => boxes.some((box) => box === item);
     return { head: items.filter((item) => !own(item)), list: items.filter(own), held, block };
   });
-  // What stands right above the children: a bar with a search from the status, and what `filters` holds.
+  // What stands right above the children: a bar with a search from the status, and what `controls` holds.
   const listBar = createMemo(() => {
     const status = parted();
-    const given = filters.toArray().filter(rendered);
+    const given = controls.toArray().filter(rendered);
     const bars = listBars().flatMap((toolbar) => toolbar.search?.() ?? []);
     return {
       list: given.length === 0 ? status.list : status.list === undefined ? given : [status.list, given],

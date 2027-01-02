@@ -39,8 +39,8 @@ export type SearchAboveScene = {
   /** The list keeps a place per search and filters, as the applications do. */
   placePerQuery?: boolean;
   rows?: number;
-  /** Where the application hands over the bar: `Pane filters`, or `Pane status` as before there was such a place. */
-  place?: "filters" | "status";
+  /** Where the application hands over the bar: `Pane controls`, or `Pane status` as before there was such a place. */
+  place?: "controls" | "status";
   /** The bar holds filters alone. */
   noSearch?: boolean;
   /** Figures of the filtered orders stand above the bar; they load with every filter (`figures` ends that). */
@@ -167,7 +167,7 @@ export function SearchAbove(props: SearchAboveScene) {
     },
   };
   const own = {
-    get filters() {
+    get controls() {
       return bar();
     },
   };

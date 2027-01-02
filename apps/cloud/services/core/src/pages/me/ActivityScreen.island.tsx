@@ -382,7 +382,7 @@ export default function ActivityScreen(props: ActivityScreenProps) {
                   />
                 )
               }
-              filters={
+              controls={
                 kind === "open" ? undefined : (
                   <FilterBar
                     history="manual"

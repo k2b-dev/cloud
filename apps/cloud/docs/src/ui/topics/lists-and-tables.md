@@ -689,7 +689,7 @@ Use a `StatusRow` as the `status` of the [`Pane`](/en/ui/v2/frame/pane) above a 
 
 - Put what must always be readable into `lead`. In a narrow row the facts disappear first.
 - Put an exception into `marks` as a tinted chip, such as `<Chip status="bad">1 without access</Chip>`.
-- For filters people combine, use a [`FilterBar`](/en/ui/v2/filter-sort-group/filter-bar) in `filters` of the pane.
+- For filters people combine, use a [`FilterBar`](/en/ui/v2/filter-sort-group/filter-bar) in `controls` of the pane.
 
 #### Details
 

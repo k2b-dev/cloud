@@ -163,7 +163,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
             facts={rows() ? [{ value: rows()?.filter((group) => group.posix).length ?? 0, after: "POSIX" }] : []}
           />
         }
-        filters={
+        controls={
           <FilterBar
             history="manual"
             statements="below"

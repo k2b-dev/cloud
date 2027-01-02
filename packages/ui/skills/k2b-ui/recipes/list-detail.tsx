@@ -114,7 +114,7 @@ export default function SourcesScreen(props: Props) {
         <Pane
           label="Sources"
           width={{ min: 320, default: 400 }}
-          filters={
+          controls={
             <FilterBar
               query={query}
               state={state()}

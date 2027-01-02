@@ -785,7 +785,7 @@ function FeedbackPane(props: VenueWorkspaceProps & { refreshing: boolean }) {
             </Show>
           </>
         }
-        filters={
+        controls={
           <FilterBar
             history="manual"
             statements="below"

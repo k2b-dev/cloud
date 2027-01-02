@@ -369,7 +369,7 @@ export default function NotificationScreen(props: NotificationScreenProps) {
               </Show>
             </>
           }
-          filters={
+          controls={
             draft() ? undefined : (
               <FilterBar
                 history="manual"

@@ -121,7 +121,7 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
     <Workspace>
       <Pane
         label="Invoices"
-        filters={
+        controls={
           props.column && (
             <FilterBar
               query={query}

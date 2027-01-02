@@ -66,13 +66,13 @@ A standalone filter bar directly above a table shares the line below its column 
 
 #### The search above its table
 
-A page shows its tabs first, then notices, figures and charts, then the search with its filters, then the rows. Hand the `FilterBar` to `filters` of the [`Pane`](/en/ui/v2/frame/pane), with or without a search. The pane draws it directly above the rows:
+A page shows its tabs first, then notices, figures and charts, then the search with its filters, then the rows. Hand the `FilterBar` to `controls` of the [`Pane`](/en/ui/v2/frame/pane), with or without a search. The pane draws it directly above the rows:
 
 ```tsx
 <Pane
   head={<Bar start={<Tabs label="Views" items={views} />} />}
   above={<Figures label="Open orders" value={open()} />}
-  filters={<FilterBar statements="below" search={search} query={orderQuery} state={state()} onChange={change} />}
+  controls={<FilterBar statements="below" search={search} query={orderQuery} state={state()} onChange={change} />}
 >
   <Table label="Orders" rows={rows()} columns={columns} />
 </Pane>
@@ -143,7 +143,7 @@ It filters nothing. Read `state` in your service and query your data with it.
 
 Use a `FilterBar` when people narrow a list by several fields. It shows every active filter as a short sentence that opens its editor. For one search field, an [`Input`](/en/ui/v2/forms-and-input/input) with `type="search"` is enough.
 
-- Put it into `filters` of the [`Pane`](/en/ui/v2/frame/pane). [The search above its table](/en/ui/v2/filter-sort-group#the-search-above-its-table) says what stands where.
+- Put it into `controls` of the [`Pane`](/en/ui/v2/frame/pane). [The search above its table](/en/ui/v2/filter-sort-group#the-search-above-its-table) says what stands where.
 - Give it the `query` from [`defineListQuery`](/en/ui/v2/filter-sort-group#definelistquery) and the current `state`. Load the rows in `onChange`.
 - When the rows come from the server, set `history="manual"`, here and on `ListOrder`. Your code then writes the address once the new rows are there, and handles Back and Forward.
 
@@ -252,7 +252,7 @@ const columns: Column<Invoice>[] = [
 
 <Pane
   label={t.invoices}
-  filters={<FilterBar query={query} state={state()} onChange={change} history="manual" />}
+  controls={<FilterBar query={query} state={state()} onChange={change} history="manual" />}
 >
   <Table label={t.invoices} columns={columns} rows={rows()} filters={filters} />
 </Pane>

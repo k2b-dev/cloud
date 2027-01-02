@@ -160,7 +160,7 @@ export default function RemindersScreen(props: RemindersScreenProps) {
             }
           />
         }
-        filters={
+        controls={
           <FilterBar
             history="manual"
             statements="below"

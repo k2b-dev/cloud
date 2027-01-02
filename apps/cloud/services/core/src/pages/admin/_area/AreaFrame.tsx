@@ -21,7 +21,7 @@ export type AreaFrameProps = {
   /** For a section with a list: what stands above its filters, such as the settings that belong to it. */
   above?: PaneProps["above"];
   /** The search and the filters of the section's list; the `children` are then the list. */
-  filters?: PaneProps["filters"];
+  controls?: PaneProps["controls"];
   /** A column beside the settings with what belongs to them, such as the latest changes; only when it has some. */
   side?: { label: string; content: JSX.Element };
   children: JSX.Element;
@@ -69,7 +69,7 @@ export default function AreaFrame(props: AreaFrameProps) {
           {props.above}
         </>
       }
-      filters={props.filters}
+      controls={props.controls}
     >
       {props.children}
     </Pane>

@@ -184,7 +184,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               </Show>
             </>
           }
-          filters={
+          controls={
             <FilterBar
               history="manual"
               query={query()}

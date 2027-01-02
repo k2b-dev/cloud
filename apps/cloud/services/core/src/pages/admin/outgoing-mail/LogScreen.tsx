@@ -276,7 +276,7 @@ export default function LogScreen(props: LogScreenProps) {
               )}
             </Show>
           }
-          filters={<FilterBar history="manual" query={querySpec()} state={state()} onChange={change} />}
+          controls={<FilterBar history="manual" query={querySpec()} state={state()} onChange={change} />}
         >
           <Show
             when={!sourceFailed()}

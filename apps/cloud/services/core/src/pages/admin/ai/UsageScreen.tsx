@@ -536,7 +536,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                   </Show>
                 </>
               }
-              filters={bar()}
+              controls={bar()}
             >
               <Show when={comparisonView()}>
                 {(view) => (

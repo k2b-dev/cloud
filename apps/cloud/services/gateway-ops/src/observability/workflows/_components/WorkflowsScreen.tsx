@@ -260,7 +260,7 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
               />
             </>
           }
-          filters={
+          controls={
             <Show
               when={view === "runs"}
               fallback={

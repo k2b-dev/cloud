@@ -277,7 +277,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
               <Section icon="users" title={t().users} count={n(report().total)} />
             </>
           }
-          filters={
+          controls={
             <FilterBar
               history="manual"
               statements="below"

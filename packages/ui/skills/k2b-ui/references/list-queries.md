@@ -13,7 +13,7 @@ with shared selection and group links, see `recipes/article-table.tsx`.
 2. **Read** the address on the server with `query.parse(searchParams)`, query
    your own data with your own access checks, and render the first picture
    from that state. Resolve the names of lookup codes there too.
-3. **Show** the controls in `Pane filters`. For a searchable list, use
+3. **Show** the bar in `Pane controls`. For a searchable list, use
    `FilterBar` with `search` and `statements="below"`. Sort from the
    table headers. Put grouping and view choices at the end of the bar.
    `ListOrder` and `FilterBar` replace the current address by default.
@@ -24,21 +24,21 @@ with shared selection and group links, see `recipes/article-table.tsx`.
 
 ## Search above a list or table
 
-Put `FilterBar` in `Pane filters`, with or without a `search`. The pane draws
+Put `FilterBar` in `Pane controls`, with or without a `search`. The pane draws
 it directly above the table, below everything else. Every pane has this order:
 
 | Order | Content | Where |
 | --- | --- | --- |
 | 1 | tabs and actions, then one state of the whole list | `Pane head`, `Pane status` |
 | 2 | `Pending`, a `Notice`, figures, charts, the heading of the list | `Pane above` |
-| 3 | search and filters | `Pane filters` |
+| 3 | search and filters | `Pane controls` |
 | 4 | the table or list, or what replaces it | `children` |
 
 ```tsx
 <Pane
   head={<Bar start={<Tabs label="Views" items={views} />} />}
   above={<Figures label="Open orders" value={open()} />}
-  filters={<FilterBar statements="below" search={search} query={query} state={state()} onChange={change} />}
+  controls={<FilterBar statements="below" search={search} query={query} state={state()} onChange={change} />}
 >
   <Table label="Orders" rows={rows()} columns={columns} />
 </Pane>
@@ -46,7 +46,7 @@ it directly above the table, below everything else. Every pane has this order:
 
 Nothing stands between the search and the table: no count, no sort control,
 no notice and no heading. Put them in `above`. The pane draws everything where
-you put it, so the `children` begin with the table, and `filters` holds the bar
+you put it, so the `children` begin with the table, and `controls` holds the bar
 alone.
 
 A filter often changes the figures above it, such as a period. Give each figure

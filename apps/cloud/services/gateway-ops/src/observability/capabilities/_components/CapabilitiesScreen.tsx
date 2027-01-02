@@ -229,7 +229,7 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
           <KeyCells cells={props.cells} />
         </>
       }
-      filters={
+      controls={
         <FilterBar
           history="manual"
           query={query()}

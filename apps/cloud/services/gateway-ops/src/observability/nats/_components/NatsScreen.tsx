@@ -243,7 +243,7 @@ export default function NatsScreen(props: NatsScreenProps) {
               </Show>
             </>
           }
-          filters={
+          controls={
             <FilterBar
               history="manual"
               statements="below"

@@ -76,7 +76,7 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
             </Show>
           </>
         }
-        filters={
+        controls={
           <FilterBar
             history="manual"
             statements="below"

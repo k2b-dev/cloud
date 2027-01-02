@@ -155,7 +155,7 @@ export default function AuditScreen(props: AuditScreenProps) {
             }
           />
         }
-        filters={
+        controls={
           <FilterBar
             history="manual"
             statements="below"

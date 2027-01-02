@@ -1,10 +1,10 @@
 import { type Accessor, createContext, type JSX, onCleanup, useContext } from "solid-js";
 
-/** The bar stands in `Pane filters`, right above its list, also without a search. */
-export const ListFiltersContext = createContext(false);
+/** The bar stands in `Pane controls`, right above its list, also without a search. */
+export const ListControlsContext = createContext(false);
 
 /**
- * A FilterBar with its own search line, or any in `Pane filters`, as it tells its pane: it stands in the column, right
+ * A FilterBar with its own search line, or any in `Pane controls`, as it tells its pane: it stands in the column, right
  * above the table or the list, where it scrolls away while nothing is set.
  */
 export type StatusSearch = {

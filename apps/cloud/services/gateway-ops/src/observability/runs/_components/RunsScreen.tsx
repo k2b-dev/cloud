@@ -692,7 +692,7 @@ export default function RunsScreen(props: RunsScreenProps) {
           {firstLink()}
         </>
       }
-      filters={
+      controls={
         <FilterBar
           history="manual"
           statements="below"
@@ -859,7 +859,7 @@ export default function RunsScreen(props: RunsScreenProps) {
             {firstLink()}
           </>
         }
-        filters={
+        controls={
           <FilterBar
             history="manual"
             statements="below"

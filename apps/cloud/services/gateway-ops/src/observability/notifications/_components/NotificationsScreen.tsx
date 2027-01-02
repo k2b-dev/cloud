@@ -313,7 +313,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               facts={(props.legacy?.searchFacts ?? []).map((fact) => ({ after: fact }))}
             />
           }
-          filters={
+          controls={
             <>
               <Show when={props.registry}>
                 {(registry) => (

@@ -193,7 +193,7 @@ export function Screen(props: {
   tools?: JSX.Element;
   status?: JSX.Element;
   above?: JSX.Element;
-  filters?: JSX.Element;
+  controls?: JSX.Element;
   guest?: boolean;
   accent?: string;
   children: JSX.Element;
@@ -225,7 +225,7 @@ export function Screen(props: {
         }
         status={props.status}
         above={props.above}
-        filters={props.filters}
+        controls={props.controls}
       >
         {props.children}
         {/* The selection count stays live under a modal. Keep the menu in the same

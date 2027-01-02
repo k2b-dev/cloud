@@ -150,7 +150,7 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
           label={t().deletedAccounts}
           scrollKey="accounts-deleted"
           status={<StatusRow lead={historyList.rows() ? t().deletedAccountCount({ count: historyList.total() }) : d().loadFailed} />}
-          filters={
+          controls={
             <FilterBar
               history="manual"
               statements="below"

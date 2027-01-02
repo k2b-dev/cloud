@@ -136,7 +136,7 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
               <Section icon="route" title={t().gatewayRoutesTitle} count={props.routes.length} />
             </>
           }
-          filters={
+          controls={
             <FilterBar
               history="manual"
               query={query()}

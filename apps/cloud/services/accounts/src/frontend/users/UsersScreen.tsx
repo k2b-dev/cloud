@@ -410,7 +410,7 @@ export default function UsersScreen(props: UsersScreenProps) {
             ]}
           />
         }
-        filters={
+        controls={
           <FilterBar
             history="manual"
             statements="below"

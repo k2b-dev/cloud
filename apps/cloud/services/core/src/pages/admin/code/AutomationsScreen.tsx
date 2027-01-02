@@ -722,7 +722,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
           <AutomationSearch query={query} search={search()} onSearch={setSearch} filters={() => setShowFilters((v) => !v)} />
         </Canvas>
       }
-      filters={
+      controls={
         <Show when={showFilters()}>
           <FilterBar
             history="manual"
