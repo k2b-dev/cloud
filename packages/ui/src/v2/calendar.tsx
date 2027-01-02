@@ -59,7 +59,8 @@ export const Calendar = (incoming: CalendarProps) => {
   const dayName = (date: string) => formatDate(date, locale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const weeks = createMemo(() => monthGrid(first(), { weekStartsOn: weekStart(), fixedWeeks: false }));
   const days = createMemo(() => weeks().flat());
-  const grouped = createMemo(() => calendarEvents(props.events, days()[0]!, days().at(-1)!, props.timeZone, locale()));
+  const grouped = createMemo(() => calendarEvents(props.events, days()[0]!, days().at(-1)!, props.timeZone, locale(), ui().allDay));
+  const weekdays = createMemo(() => weekdayNames(locale(), "short", weekStart()));
   const agenda = createMemo(() => days().filter((day) => monthOf(day) === props.month && (day === props.today || grouped().has(day))));
   const [focused, setFocused] = createSignal<string>();
   const tabStop = createMemo(() => [focused(), props.today].find((date) => date && monthOf(date) === props.month) ?? first());
@@ -84,12 +85,14 @@ export const Calendar = (incoming: CalendarProps) => {
     const target = move();
     setFocused(target);
     if (monthOf(target) !== props.month) props.onMonthChange(monthOf(target));
-    root?.querySelector<HTMLElement>(`[data-day="${target}"]`)?.focus();
+    const next = root?.querySelector<HTMLElement>(`[data-day="${target}"]`);
+    next?.focus();
+    // focus() leaves a day that is partly in view where it is, also when the sticky head covers its number
+    next?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
 
   const Entry = (item: { entry: CalendarEntry; close?: () => void }) => {
     const event = () => item.entry.event;
-    const time = () => item.entry.time ?? ui().allDay;
     const button = () => event().href === undefined && Boolean(props.onEventActivate);
     return (
       <Dynamic
@@ -100,13 +103,13 @@ export const Calendar = (incoming: CalendarProps) => {
         data-event={event().id}
         aria-current={props.selected === event().id ? "true" : undefined}
         style={custom({ "--k2-c": dataColor(event().tone ?? "blue") })}
-        title={`${time()} · ${event().title}`}
+        title={[item.entry.time, event().title].filter(Boolean).join(" · ")}
         onClick={() => {
           if (button() || event().href !== undefined) item.close?.();
           if (button()) props.onEventActivate?.(event());
         }}
       >
-        <span class="k2-calendar-time">{time()}</span>
+        <Show when={item.entry.time}>{(time) => <span class="k2-calendar-time">{time()}</span>}</Show>
         <Show when={event().icon}>{(icon) => <Icon name={icon()} />}</Show>
         <span class="k2-calendar-title">{props.renderEvent?.(event()) ?? event().title}</span>
       </Dynamic>
@@ -141,37 +144,44 @@ export const Calendar = (incoming: CalendarProps) => {
 
   return (
     <div ref={root} class="k2-calendar" data-k2-part="Calendar">
-      <div class="k2-calendar-tools">
-        <Button
-          variant="ghost"
-          icon="chevron-left"
-          label={t().previousMonth}
-          onClick={() => props.onMonthChange(monthOf(addMonths(first(), -1)))}
-        />
-        <Button
-          variant="ghost"
-          icon="chevron-right"
-          label={t().nextMonth}
-          onClick={() => props.onMonthChange(monthOf(addMonths(first(), 1)))}
-        />
-        <span class="k2-calendar-month" aria-live="polite">
-          {monthName()}
-        </span>
-        <Button
-          variant="ghost"
-          onClick={() => {
-            setFocused(props.today);
-            props.onMonthChange(monthOf(props.today));
-            for (const day of root?.querySelectorAll('[aria-current="date"]') ?? []) day.scrollIntoView({ block: "center" });
-          }}
-        >
-          {ui().today}
-        </Button>
-        <div class="k2-calendar-actions">{props.toolbar}</div>
+      {/* The month line and the names of the weekdays stay in view together, whatever height the tools take. The names
+          a screen reader hears belong to the grid below. */}
+      <div class="k2-calendar-top">
+        <div class="k2-calendar-tools">
+          <Button
+            variant="ghost"
+            icon="chevron-left"
+            label={t().previousMonth}
+            onClick={() => props.onMonthChange(monthOf(addMonths(first(), -1)))}
+          />
+          <Button
+            variant="ghost"
+            icon="chevron-right"
+            label={t().nextMonth}
+            onClick={() => props.onMonthChange(monthOf(addMonths(first(), 1)))}
+          />
+          <span class="k2-calendar-month" aria-live="polite">
+            {monthName()}
+          </span>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setFocused(props.today);
+              props.onMonthChange(monthOf(props.today));
+              for (const day of root?.querySelectorAll('[aria-current="date"]') ?? []) day.scrollIntoView({ block: "center" });
+            }}
+          >
+            {ui().today}
+          </Button>
+          <div class="k2-calendar-actions">{props.toolbar}</div>
+        </div>
+        <div class="k2-calendar-head" aria-hidden="true">
+          <For each={weekdays()}>{(name) => <div>{name}</div>}</For>
+        </div>
       </div>
       <div class="k2-calendar-grid" role="grid" aria-label={monthName()}>
-        <div class="k2-calendar-head" role="row">
-          <For each={weekdayNames(locale(), "short", weekStart())}>
+        <div class="k2-calendar-names" role="row">
+          <For each={weekdays()}>
             {(name, index) => (
               <div role="columnheader" aria-label={weekdayNames(locale(), "long", weekStart())[index()]}>
                 {name}

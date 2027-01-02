@@ -599,6 +599,22 @@ describe("approved table menu transformations", () => {
     expect(T.moveColumn(table("| A | B |\n| --- | --- |\n| one |"), 0, 1)).toEqual([]);
   });
 
+  test("a whole column moves with its pipe: the same text, and nothing of both cells stays", () => {
+    for (const source of [
+      "A | B | C\n--- | ---: | :---\none \\| two | =SUM(A) | keep",
+      "| A | B | C |\n| --- | --- | --- |\n| same | same |  |",
+    ])
+      for (const [from, to] of [
+        [0, 1],
+        [2, 1],
+      ] as const) {
+        const changes = T.moveWholeColumn(source, table(source), from, to);
+        expect(T.applyChanges(source, changes)).toBe(T.applyChanges(source, T.moveColumn(table(source), from, to)));
+        expect(changes.map((change) => source.slice(change.from, change.to).replaceAll("\\|", "").split("|").length)).toEqual([2, 2, 2]);
+      }
+    expect(T.moveWholeColumn("| A | B |\n| --- | --- |\n| 1 | 2 |", table("| A | B |\n| --- | --- |\n| 1 | 2 |"), 0, 2)).toEqual([]);
+  });
+
   test("enabling a header fills its missing cells without losing later columns", () => {
     const source = "| | |\n| --- | --- |\n| Name |\n| Ada | 3 |";
     const shown = T.applyChanges(source, T.toggleHeader(source, table(source)));

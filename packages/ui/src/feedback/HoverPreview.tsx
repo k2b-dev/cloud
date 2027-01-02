@@ -1,6 +1,7 @@
 import { type Accessor, createEffect, createSignal, createUniqueId, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { positionTooltipSurface } from "./tooltip-position";
 
 /** A resting pointer moving from one anchor to another swaps the card this fast. */
@@ -78,7 +79,7 @@ const OWNS_SPACE = [
 ].join(", ");
 
 /** Open light-dismiss popovers, such as a menu or a date picker, close when another one opens. */
-const AUTO_POPOVER = ":is([popover=''], [popover='auto' i]):popover-open";
+const AUTO_POPOVER = `:is([popover=''], [popover='auto' i])${POPOVER_OPEN}`;
 
 /**
  * Creates the behavior of one hover preview card shared by a group of anchors,
@@ -205,7 +206,7 @@ export function createHoverPreview<T>(options: HoverPreviewOptions<T> = {}): Hov
     setOpen(false);
     listen(false);
     try {
-      surface?.hidePopover();
+      hidePopover(surface);
     } catch {
       // The card may already be disconnected during cleanup.
     }
@@ -234,7 +235,7 @@ export function createHoverPreview<T>(options: HoverPreviewOptions<T> = {}): Hov
       setCurrent(anchor);
       if (!open()) {
         try {
-          surface.showPopover();
+          showPopover(surface);
           standAbovePopover(surface);
         } catch {
           return false;

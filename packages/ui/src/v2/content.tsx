@@ -27,6 +27,7 @@ import { renderSafeMarkdown } from "../content/MarkdownView";
 import { cellRenders, holdsCell } from "../internal/cell-input-watch";
 import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
 import { wireSegmentedGlide } from "../internal/segmented-glide";
+import { signParts } from "../internal/words";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -387,15 +388,13 @@ export const FactGrid = (props: FactGridProps) => (
   </div>
 );
 
-/** After a run of the signs that join the parts of a technical value (an address, a path, a dotted name, an ID). */
-const signRun = /(?<=[/.?&=#:,;_@+-])(?=[^/.?&=#:,;_@+-])/;
 /**
  * A value read sign by sign may break after each run of its signs, so an address breaks between its parts and never
  * inside a word. A part longer than its line still breaks within it (`overflow-wrap: anywhere`). `<wbr>` is no
  * character: the value is selected and copied as it is. Other content stays as it is.
  */
 const signBreaks = (value: JSX.Element): JSX.Element => {
-  const parts = typeof value === "string" ? value.split(signRun) : [];
+  const parts = typeof value === "string" ? signParts(value) : [];
   return parts.length < 2 ? value : parts.flatMap((part, index) => (index === 0 ? [part] : [<wbr />, part]));
 };
 
@@ -2128,23 +2127,32 @@ export function Table<T>(incoming: TableProps<T>) {
   // picture is right at any width. In the browser its rows are built only once it shows: a wide table would build
   // about ten hidden elements a row for it (#4942). Its frame is always there, so the stylesheet still knows the table
   // has a phone form; a hydrating page keeps what the server sent.
-  const [phoneShown, setPhoneShown] = createSignal(isServer || sharedConfig.context !== undefined);
+  // `undefined`: the table does not know yet which form shows. Only the layout says it, so the table asks right after it
+  // mounted, and its rows come in the same step (#7625).
+  const [phoneShown, setPhoneShown] = createSignal<boolean | undefined>(
+    isServer || sharedConfig.context !== undefined || typeof ResizeObserver === "undefined" || undefined,
+  );
+  // That question lays out the page. An empty frame would make it shorter than it is, and the browser would pull back a
+  // column that somebody had scrolled already. So until the answer the frame is higher than any list; no paint shows it.
+  // Its margin takes the height back: text below would move away with it, and a browser that follows that text too.
+  const phoneRoom = (sign = "") => (phoneShown() === undefined ? `${sign}1000000px` : undefined);
   const watchPhone = (element: HTMLElement) => {
     if (untrack(phoneShown)) return;
-    if (typeof ResizeObserver === "undefined") {
-      setPhoneShown(true);
-      return;
-    }
-    const reveal = () => {
-      if (element.getClientRects().length === 0) return;
-      setPhoneShown(true);
-      observer.disconnect();
-    };
-    const observer = new ResizeObserver(reveal);
-    // History restores scroll before the first resize notification. A visible phone list must already have its height.
-    if (props.scrollKey) onMount(reveal);
-    observer.observe(element);
-    onCleanup(() => observer.disconnect());
+    // A width, not only a box: the document of a behavior test has no layout and gives every element an empty box.
+    const shows = () => element.offsetWidth > 0;
+    onMount(() => {
+      const now = shows();
+      setPhoneShown(now);
+      if (now) return;
+      // it reports before the paint that shows the form: a column that gets narrow, a tab or a dialog that opens
+      const observer = new ResizeObserver(() => {
+        if (!shows()) return;
+        setPhoneShown(true);
+        observer.disconnect();
+      });
+      observer.observe(element);
+      onCleanup(() => observer.disconnect());
+    });
   };
   const t = useTreeMessages();
   const ui = useUiMessages();
@@ -3754,10 +3762,11 @@ export function Table<T>(incoming: TableProps<T>) {
     );
   });
 
-  // A table that scrolls itself (windowed, or a large table) as a pane's column under a record's head: the head gives
-  // way to its rows as they scroll, on a wide screen down to its line (pane-head-shrink.ts), on the phone all the way
-  // (pane-head-away.ts); loaded only for such a table. It follows the table's scroller as it stands: an empty state
-  // takes its place and gives the head back whole.
+  // A large table (windowed, or `sticky`) in a pane's column under a record's head: where it scrolls its rows itself
+  // (pane-table-share.ts), the head gives way to its rows as they scroll, on a wide screen down to its line
+  // (pane-head-shrink.ts), on the phone all the way (pane-head-away.ts). The head can come later than the table, so only
+  // the table's place decides here; loaded only for such a table. It follows the table's scroller as it stands: an empty
+  // state takes its place and gives the head back whole.
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
   createEffect(() => {
     const place = scroller();
@@ -3786,22 +3795,22 @@ export function Table<T>(incoming: TableProps<T>) {
     if (element.parentElement) observer.observe(element.parentElement);
     onCleanup(() => observer.disconnect());
   });
+  // the kind alone: rows that change must not start the modules anew, which would take the rows' offset with them
+  const large = createMemo(() => (empty() ? undefined : virtualized() ? "virtual" : grid() ? "grid" : undefined));
   createEffect(() => {
     const rows = scroller();
-    if (!rows || empty() || !(virtualized() || grid())) return;
+    if (!rows || !large()) return;
     const column = rows.parentElement;
     const pane = column?.parentElement;
-    // under the search of the list the table scrolls with its column, so the record's head stays as it is
-    if (!column?.matches(".k2-scroll:not([data-filters])") || !pane?.matches(".k2-pane")) return;
-    if (!pane.querySelector(':scope > [data-slot="head"] > .k2-ohead')) return;
-    const stops: (() => void)[] = [];
+    if (!column?.matches(".k2-scroll") || !pane?.matches(".k2-pane")) return;
+    let stop: (() => void) | undefined;
     let gone = false;
-    void Promise.all([import("./pane-head-shrink"), import("./pane-head-away")]).then(([{ watchHeadShrink }, { watchHeadAway }]) => {
-      if (!gone) stops.push(watchHeadShrink(pane, rows), watchHeadAway(pane, rows));
+    void import("./pane-table-share").then(({ watchTableShare }) => {
+      if (!gone) stop = watchTableShare(pane, column, rows, (phone) => (phone ? phoneWindow : windowed));
     });
     onCleanup(() => {
       gone = true;
-      for (const stop of stops) stop();
+      stop?.();
     });
   });
 
@@ -4342,7 +4351,11 @@ export function Table<T>(incoming: TableProps<T>) {
             data-k2-fit={fitPx() === undefined ? undefined : fitId}
             data-virtual={virtualized() ? "" : undefined}
             data-grouped={props.group && !treeConfig() ? "" : undefined}
-            style={virtualized() && virtual()?.phoneRowHeight ? { "--k2-phone-row": `${phoneRowHeight()}px` } : undefined}
+            style={custom({
+              "min-height": phoneRoom(),
+              "margin-bottom": phoneRoom("-"),
+              "--k2-phone-row": virtualized() && virtual()?.phoneRowHeight ? `${phoneRowHeight()}px` : undefined,
+            })}
             ref={(element) => {
               phoneBody = element;
               setPhoneRoot(element);

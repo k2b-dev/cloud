@@ -1,6 +1,7 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createSignal, createUniqueId, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { showPopover } from "../internal/top-layer";
 
 import { useLocale } from "../intl/locale";
 import { setLayerOrigin } from "./behavior/layer-origin";
@@ -235,7 +236,7 @@ export function TableEditLayer<T>(props: {
   onMount(() => {
     options.reveal(props.cell.rowId, options.phone());
     setLayerOrigin(layer, () => locateCell()?.row);
-    layer.showPopover();
+    showPopover(layer);
     const anchor = locateCell();
     anchor?.cell.scrollIntoView({ block: "nearest", inline: "nearest" });
     place = watchCell(layer, locateCell, setPhone);

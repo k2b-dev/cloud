@@ -96,9 +96,9 @@ const result = await Bun.build({
       bare: archive("Bare.zip", undefined),
       footed: archive("Footed.zip", [by, foot]),
       twice: archive("Twice.zip", [heading, foot, { ...heading, label: "Second heading" }, { ...foot, label: "Second folder" }]),
-      awaiting: archive("Awaiting.zip", [
+      awaiting: { name: "Meadow.png", src: "/meadow.png", file: { path: "Meadow.png", size: 2516582 }, facts: [
         { ...heading, get value() { return changed(); } }, by, { ...foot, get value() { return place(); } },
-      ]),
+      ] },
       placedPdf: { name: "Placed.pdf", src: "/offer.pdf", facts: placed },
     };
     const items = query.get("files").split(",").map((name) => folder[name]);
@@ -1027,7 +1027,7 @@ describe("a heading and a foot among the facts", () => {
   };
 
   for (const width of [1440, 390])
-    test(`${width} px: the heading stands first and large, the foot at the lower edge, also with 30 facts and with none`, async () => {
+    test(`${width} px: the heading stands first and no larger than the name, the foot at the lower edge, also with 30 facts and with none`, async () => {
       const page = await details(width, "framed,crowded,bare,mystery");
       // a label for screen readers alone takes no room, so a short list and a foot of one line have nothing to scroll
       const overflow = () =>
@@ -1044,8 +1044,16 @@ describe("a heading and a foot among the facts", () => {
         expect(await list(page).locator("> div > dt").allTextContents()).toEqual(["Changed on Friday, 09:12", "Changed by", "File"]);
         expect(await first.locator(".k2-icon").count()).toBe(0);
         const [value, label] = [first.locator("dd"), first.locator("dt")];
-        const size = (locator: typeof value) => locator.evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
-        expect(await size(value)).toBeGreaterThan(1.4 * (await size(label)));
+        const type = (locator: typeof value) =>
+          locator.evaluate((element) => {
+            const { fontSize, lineHeight, fontWeight } = getComputedStyle(element);
+            return { size: parseFloat(fontSize), line: lineHeight, weight: fontWeight };
+          });
+        // the size of the other facts, semibold, and never larger than the name at the top
+        const [read, other] = [await type(value), await type(list(page).locator("> div:not([data-heading]) > dd").first())];
+        expect(read).toEqual({ ...other, weight: "600" });
+        expect(await type(label)).toMatchObject({ size: other.size, line: other.line, weight: "400" });
+        expect(read.size).toBeLessThanOrEqual((await type(page.locator(".k2-lightbox-name b"))).size);
         expect((await box(label)).y).toBeGreaterThanOrEqual((await box(value)).y + (await box(value)).height - 1);
         // a term and its value, and no heading; the foot says its label too
         const names = await panel(page).ariaSnapshot();
@@ -1126,24 +1134,37 @@ describe("a heading and a foot among the facts", () => {
     }
   });
 
-  test("a heading and a foot without a value show nothing, and their arrival moves no row", async () => {
-    const page = await load({ files: "awaiting" });
-    try {
-      await ready(page);
-      const rows = () => list(page).locator("> div:not([data-heading])");
-      const tops = () => rows().evaluateAll((all) => all.map((row) => row.getBoundingClientRect().top));
-      await list(page).locator("[data-heading]").waitFor({ state: "hidden" });
-      expect(await panel(page).ariaSnapshot()).not.toContain("Changed on Friday");
-      expect(await foot(page).count()).toBe(0);
-      const before = await tops();
-      await page.evaluate(() => (window as unknown as { arriveAtPlaces: () => void }).arriveAtPlaces());
-      await foot(page).waitFor();
-      expect(await list(page).locator("[data-heading] dd").textContent()).toBe("December 18, 2026");
-      expect(await tops()).toEqual(before);
-    } finally {
-      await page.context().close();
-    }
-  });
+  for (const width of [1440, 390])
+    test(`${width} px: a heading and a foot on the way show nothing, and no row moves while the file loads`, async () => {
+      let answer = () => {};
+      const hold = new Promise<void>((done) => {
+        answer = done;
+      });
+      const page = await load({ files: "awaiting", width, phone: width === 390, hold });
+      const rows = () => list(page).locator("> div");
+      const places = () =>
+        rows().evaluateAll((all) => all.map((row) => [row.getBoundingClientRect().top, row.getBoundingClientRect().height]));
+      try {
+        if (width === 390) await infoButton(page).click();
+        await panel(page).waitFor();
+        await settled(page);
+        await list(page).locator("[data-heading]").waitFor({ state: "hidden" });
+        expect(await panel(page).ariaSnapshot()).not.toContain("Changed on Friday");
+        expect(await foot(page).count()).toBe(0);
+        const before = await places();
+        expect(before.length).toBe(3);
+        await page.evaluate(() => (window as unknown as { arriveAtPlaces: () => void }).arriveAtPlaces());
+        answer();
+        await ready(page);
+        await foot(page).waitFor();
+        await settled(page);
+        expect(await list(page).locator("[data-heading] dd").textContent()).toBe("December 18, 2026");
+        expect(await places()).toEqual(before);
+      } finally {
+        answer();
+        await page.context().close();
+      }
+    });
 
   test("the pages of a PDF have no foot", async () => {
     const page = await load({ files: "placedPdf" });

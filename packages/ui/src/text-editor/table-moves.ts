@@ -4,7 +4,7 @@
  */
 import type { ChangeDesc, ChangeSet, ChangeSpec, EditorState, Text } from "@codemirror/state";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
-import type { Choice, Edit, Place, Spot, TableTools } from "./table";
+import type { Choice, Edit, Place, Spot, TableTools, Waiting } from "./table";
 import { type Change, escapeCell, gridLine, rowCount, type Table, width } from "./table-lines";
 
 /**
@@ -58,7 +58,7 @@ const typedOf = new WeakMap<Edit, Map<string, Range[]>>();
 /** Every letter for itself becomes one range again. */
 const joined = (ranges: Range[]) => {
   const all: Range[] = [];
-  for (const { from, to } of ranges.toSorted((a, b) => a.from - b.from)) {
+  for (const { from, to } of [...ranges].sort((a, b) => a.from - b.from)) {
     const last = all.at(-1);
     if (last && from <= last.to) last.to = Math.max(last.to, to);
     else if (from < to) all.push({ from, to });
@@ -190,7 +190,9 @@ const findCell = (
     // changed all their texts with each other.
     if (sides.length && edges(own, c).every((pos) => alive(seen, tools, pos) !== null) && sides.every((side) => side === sides[0]))
       same = there(sides[0]!);
-    if (same && (gridLine(hit.table, hit.r)?.cells[same.c]?.text ?? "") === (line.cells[c]?.text ?? "")) return same;
+    // A row that this person added while the column moved keeps its pipes, and the server puts its cells below their titles.
+    const titled = edges(old.lines[1]!, c).every((pos) => alive(seen, tools, pos) !== null);
+    if (same && titled && (gridLine(hit.table, hit.r)?.cells[same.c]?.text ?? "") === (line.cells[c]?.text ?? "")) return same;
   }
   // From here on only what the cells hold can tell. The last letters of this person can be missing in what moved.
   const was = textsOf(old);
@@ -199,7 +201,8 @@ const findCell = (
     for (let i = 0; i < count; i++) {
       const [text, now, known] = [a(i), b(i), held(i)];
       if (text === now) certain ||= !!text && !known;
-      else if (known?.includes(now)) exact = false;
+      // Somebody else can write in it while it moves.
+      else if (known?.includes(now) || (known && text && now.includes(text))) exact = false;
       else return false;
     }
     return exact || certain;
@@ -229,7 +232,10 @@ const findCell = (
       (at) => sides.includes(at) && column(is, c, at),
       (at) => is[hit.r]![at]!,
     );
-    if (side !== undefined) return there(side, is[hit.r]![side] !== was[r]![c]);
+    // Two moves that arrive at once can bring it back to where it was, with every letter written anew.
+    const cell = line.cells[c];
+    const anew = !!cell && alive(seen, tools, cell.from) === null;
+    if (side !== undefined) return there(side, anew || is[hit.r]![side] !== was[r]![c]);
   }
   for (const [table, now] of tables.entries()) {
     if ((hit && hit.table !== now) || rowCount(old) !== rowCount(now) || width(old) !== width(now)) continue;
@@ -262,7 +268,60 @@ const findCell = (
     );
     if (to !== undefined) return { table, r: hit?.r ?? r, c: to, moved: true };
   }
-  return same;
+  return same ?? findMoved(seen, tables, old, { r, c }, held, hit);
+};
+
+/**
+ * Several moves that arrive in one step can change the row and the column of a cell, or the order of all columns. Then the
+ * other texts of its row and of its column stand together with it in another order. Null when that is true for two places.
+ */
+const findMoved = (
+  seen: Seen,
+  tables: Table[],
+  old: Table,
+  { r, c }: Spot,
+  held: (r: number, c: number) => string[] | undefined,
+  hit: { table: Table; r: number } | null,
+): Place | null => {
+  const was = textsOf(old);
+  const text = was[r]?.[c];
+  if (text === undefined) return null;
+  const known = held(r, c) ?? [];
+  const row = was[r]!.filter((_, c) => !held(r, c)).sort();
+  const column = was
+    .map((cells) => cells[c]!)
+    .filter((_, r) => !held(r, c))
+    .sort();
+  if (!row.some(Boolean) || !column.some(Boolean)) return null;
+  /** All of these texts are there, each as often as it was. */
+  const has = (now: string[], texts: string[]) => {
+    const rest = [...now];
+    return texts.every((text) => {
+      const at = rest.indexOf(text);
+      if (at >= 0) rest.splice(at, 1);
+      return at >= 0;
+    });
+  };
+  const places: Place[] = [];
+  for (const [table, now] of tables.entries()) {
+    if ((hit && hit.table !== now) || rowCount(old) !== rowCount(now) || width(old) !== width(now)) continue;
+    const is = textsOf(now);
+    for (const [at, cells] of is.entries()) {
+      const line = gridLine(now, at)!;
+      if (hit ? at !== hit.r : !fresh(seen.changes, line.pipes[0] ?? line.from)) continue;
+      if (!has(cells, row)) continue;
+      for (const [to, cell] of cells.entries())
+        if (
+          (cell === text || known.includes(cell) || (text && cell.includes(text))) &&
+          has(
+            is.map((cells) => cells[to]!),
+            column,
+          )
+        )
+          places.push({ table, r: at, c: to, moved: true });
+    }
+  }
+  return places.length === 1 ? places[0]! : null;
 };
 
 /**
@@ -479,8 +538,18 @@ const moveText = (update: ViewUpdate, tools: TableTools, edit: Edit, was: Place,
   const before = gridLine(tablesIn(clear)[was.table]!, was.r);
   const cell = before?.cells[was.c];
   const left = survivors(update.changes, old);
-  if (!line || !found || !cell || !(found.text === cell.text || heldIn.get(edit)?.includes(found.text))) {
-    return false;
+  if (!line || !found || !cell) return false;
+  if (!(found.text === cell.text || heldIn.get(edit)?.includes(found.text))) {
+    // Somebody else wrote beside all of it. That belongs to the cell now, and Escape leaves it there.
+    const lead = cell.text && !left.length && !edit.owed && clear === startState && after === state ? found.text.indexOf(cell.text) : -1;
+    if (lead < 0) return false;
+    const { from, to } = old[0];
+    const content = edit.back.apply(startState.doc).sliceString(edit.back.mapPos(from, -1), edit.back.mapPos(to, 1)).trim();
+    const insert = found.text.slice(0, lead) + content + found.text.slice(lead + cell.text.length);
+    setTyped(edit, shift(typedAt.get(edit)?.was ?? [], found.from + lead - cell.from));
+    Object.assign(edit, { from: found.from, base: found.text, desc: ChangeSet.empty(state.doc.length).desc });
+    edit.back = ChangeSet.of(edit.wrote && insert !== found.text ? [{ from: found.from, to: found.to, insert }] : [], state.doc.length);
+    return true;
   }
   const place = (pos: number, side: number) => real?.mapPos(pos, side) ?? pos;
   // Beside the letters that are not its own yet; around them if it is empty.
@@ -1013,7 +1082,9 @@ export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string)
   let last = choices.get(view)?.field;
   const release = () => {
     clearTimeout(timer);
-    if (!waits.delete(view)) return;
+    // A slow answer comes after the time is up, and then the letters of a later move can wait here.
+    if (waits.get(view) !== waiting) return;
+    waits.delete(view);
     const choice = choices.get(view);
     for (const { at, text, held } of left) {
       const table = tablesIn(view.state)[at.table];
@@ -1028,7 +1099,7 @@ export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string)
     commit(view);
   };
   const timer = setTimeout(release, WAITS_MS);
-  waits.set(view, {
+  const waiting: Waiting = {
     leave: () => {
       const { a, edit, field, table } = choices.get(view)!;
       const at = { ...a, table };
@@ -1044,11 +1115,12 @@ export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string)
         return now ? { ...cell, at: now } : [];
       });
     },
-  });
+  };
+  waits.set(view, waiting);
   if (whole === undefined) return release;
   replacing.set(view, whole);
   return () => {
-    replacing.delete(view);
+    if (replacing.get(view) === whole) replacing.delete(view);
     release();
   };
 };

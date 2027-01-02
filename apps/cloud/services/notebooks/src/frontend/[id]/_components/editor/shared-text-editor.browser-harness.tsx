@@ -102,50 +102,110 @@ let mode: ServerMode = "apply";
 let posts = 0;
 const uploads: string[] = [];
 /** What the server has already and this editor does not know yet: `update` alone comes from the second person. */
-type Arrival = { update?: Uint8Array; receipt?: () => void };
+type Arrival = { update?: Uint8Array; receipt?: () => void; entry?: number };
 let held: Arrival[] | undefined;
 /** What else is kept back than table actions. */
 let holdsText = false;
 /** How long everything takes on its way, in each direction. */
 let latency = 0;
-/** Changes of this editor that the server did not confirm yet. */
-let unconfirmed = 0;
+/**
+ * Changes of this editor that the server did not confirm yet. Each one says how many entries of the server's log the text
+ * held when the oldest of them was typed, as the provider does it.
+ */
+const unconfirmed: number[] = [];
+/** How many entries of the log this text holds, how many arrived, and how many there are. */
+let holds = 0;
+let arrived = 0;
+let entries = 0;
+/** An editor that was opened before the update takes a table action at once, also while own letters are on their way. */
+const waits = params.get("waits") !== "no";
 /** The signs that the table actions of the server took out of the note. */
 let taken = "";
 const later = (run: () => void, by = latency) => {
   if (by) setTimeout(run, by);
   else run();
 };
-const land = ({ update, receipt }: Arrival) => (receipt ? receipt() : update && actions.apply(update, ""));
+const receive = (update: Uint8Array, entry = arrived, own: { actionId: string; cursor: string; retained: boolean } | null = null) => {
+  arrived = Math.max(arrived, entry);
+  if (actions.receive({ update, ...(own ?? { actionId: "" }) }, waits && unconfirmed.length > 0)) holds = arrived;
+};
+const settle = () => {
+  if (!actions.isWaiting()) return;
+  actions.settle();
+  holds = arrived;
+};
+const land = ({ update, receipt, entry }: Arrival) => (receipt ? receipt() : update && receive(update, entry));
 const arrive = (arrival: Arrival, text = false) => {
   if (held && (!text || holdsText)) held.push(arrival);
   else later(() => land(arrival));
 };
 const serverSession = crypto.randomUUID();
 
+const merge = (update: Uint8Array) => {
+  Y.applyUpdate(server, update, "remote");
+  Y.applyUpdate(peer, update, "remote");
+};
+/** Letters that do not know the last table actions go through the same code as in the room. */
+const cross = (update: Uint8Array, base: number, then: (followed: Uint8Array, refused: boolean) => void) => {
+  blocked = true;
+  void inTurn(async () => {
+    const response = await fetch("/fixture-late-input", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        session: serverSession,
+        state: encoding.toBase64(Y.encodeStateAsUpdate(server)),
+        update: encoding.toBase64(update),
+        base,
+      }),
+    });
+    const result: { update: string; entry: number; refused: boolean } = await response.json();
+    const followed = encoding.fromBase64(result.update);
+    merge(followed);
+    entries = result.entry;
+    then(followed, result.refused);
+    blocked = false;
+  });
+};
+
 doc.on("update", (update: Uint8Array, origin: unknown) => {
   if (origin === "remote" || actions.isRemoteOrigin(origin)) return;
-  unconfirmed++;
+  const base = unconfirmed[0] ?? holds;
+  unconfirmed.push(base);
+  const confirm = () => {
+    unconfirmed.shift();
+    if (!unconfirmed.length) settle();
+    if (latency) bump();
+  };
+  // The echo comes in the order of the server, so never before what the server did earlier.
+  const echo = () => {
+    if (held?.length) held.push({ receipt: confirm });
+    else later(confirm);
+  };
   later(() =>
     atServer(() => {
-      Y.applyUpdate(server, update, "remote");
-      Y.applyUpdate(peer, update, "remote");
-      const confirm = () => {
-        unconfirmed--;
-        if (latency) bump();
-      };
-      // The echo comes in the order of the server, so never before what the server did earlier.
-      if (held?.length) held.push({ receipt: confirm });
-      else later(confirm);
+      if (base === entries) {
+        merge(update);
+        echo();
+        return;
+      }
+      cross(update, base, (followed, refused) => {
+        // The room ends the editor here. This one goes on as with a server that only merges, and there nothing waits.
+        if (refused) arrive({ receipt: settle });
+        arrive({ update: followed, entry: entries });
+        echo();
+      });
     }),
   );
 });
 peer.on("update", (update: Uint8Array, origin: unknown) => {
   if (origin === "remote") return;
+  const base = entries;
   atServer(() => {
+    if (base !== entries) return cross(update, base, (followed) => arrive({ update: followed, entry: entries }));
     Y.applyUpdate(server, update, "remote");
     if (held && holdsText) arrive({ update }, true);
-    else later(() => actions.apply(update));
+    else later(() => receive(update));
   });
 });
 
@@ -161,24 +221,27 @@ const post = async (request: NoteTableActionRequest) => {
 /** The server does one thing after the other: it plans an action on the text that is still there when it writes it. */
 let turn: Promise<unknown> = Promise.resolve();
 let busy = false;
+/** Letters that crossed a table action are on their way through the server, and later ones wait behind them. */
+let blocked = false;
 const queue: (() => void)[] = [];
 const atServer = (run: () => void) => {
-  if (busy) queue.push(run);
+  if (busy || blocked) queue.push(run);
   else run();
 };
-const plan = (request: NoteTableActionRequest, mine: boolean) => {
+const inTurn = <Result,>(work: () => Promise<Result>): Promise<Result> => {
   const answer = turn.then(async () => {
     busy = true;
     try {
-      return await act(request, mine);
+      return await work();
     } finally {
       busy = false;
-      for (const run of queue.splice(0)) run();
+      while (!busy && !blocked && queue.length) queue.shift()!();
     }
   });
   turn = answer.catch(() => {});
   return answer;
 };
+const plan = (request: NoteTableActionRequest, mine: boolean) => inTurn(() => act(request, mine));
 const act = async (request: NoteTableActionRequest, mine: boolean) => {
   if (mode === "reject")
     return respond(409, { message: "The table changed. Check it and try again.", code: "table_target_rejected", accepted: false });
@@ -199,7 +262,9 @@ const act = async (request: NoteTableActionRequest, mine: boolean) => {
     !("cursor" in result) ||
     typeof result.cursor !== "string" ||
     !("retained" in result) ||
-    typeof result.retained !== "boolean"
+    typeof result.retained !== "boolean" ||
+    !("entry" in result) ||
+    typeof result.entry !== "number"
   )
     throw new Error("Invalid fixture receipt");
   const update = encoding.fromBase64(result.update);
@@ -211,8 +276,9 @@ const act = async (request: NoteTableActionRequest, mine: boolean) => {
   taken += [...before].filter((sign) => !after.includes(sign)).join("");
   Y.applyUpdate(server, update, "remote");
   Y.applyUpdate(peer, update, "remote");
-  const { cursor, retained } = result;
-  arrive({ update, ...(mine && { receipt: () => actions.apply(update, request.actionId, cursor, retained) }) });
+  const { cursor, retained, entry } = result;
+  entries = entry;
+  arrive({ update, entry, ...(mine && { receipt: () => receive(update, entry, { actionId: request.actionId, cursor, retained }) }) });
   if (mode === "accepted-failure")
     return respond(500, { message: "Saved later.", code: "table_action_persist_failed", accepted: true, cursor: "2", receipt: null });
   return respond(200, { changed: true, cursor: result.cursor, receipt: null, focus: "focus" in result ? result.focus : null });
@@ -259,7 +325,7 @@ function Harness() {
   const structure = createNotebookTableStructure({
     ytext,
     provider: {
-      canStructure: () => online && !unconfirmed && !actions.hasPending(),
+      canStructure: () => online && !unconfirmed.length && !actions.hasPending(),
       restoreRevision: () => "1",
       beginAction: (id) => actions.begin(id),
       setInverseHandler: (handler) => actions.setInverseHandler(handler),
@@ -534,14 +600,14 @@ function Harness() {
         const updates = arriving.flatMap(({ update }) => update ?? []);
         // An own action ends with its own receipt.
         const together = once && updates.length && arriving.every(({ update, receipt }) => !update || !receipt);
-        if (together) land({ update: Y.mergeUpdates(updates) });
+        if (together) land({ update: Y.mergeUpdates(updates), entry: Math.max(...arriving.map(({ entry }) => entry ?? 0)) });
         for (const arrival of arriving) if (!together || arrival.receipt) land(arrival);
       },
       delay(ms) {
         latency = ms;
       },
       taken: () => taken,
-      sent: () => !unconfirmed && !actions.hasPending(),
+      sent: () => !unconfirmed.length && !actions.hasPending(),
       peerText: () => peer.getText("codemirror").toString(),
       peerCursor(inside, color = "#0a7f5a") {
         peerAwareness.setLocalStateField("user", { userId: "u2", name: "Paul", color });

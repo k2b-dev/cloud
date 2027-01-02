@@ -1,4 +1,6 @@
 import { createEffect, getOwner, on, onCleanup, runWithOwner } from "solid-js";
+import { MODAL } from "../internal/top-layer";
+import { isVisible } from "../internal/visible";
 import type { ButtonMutation } from "./button";
 import { useOverlayMessages } from "./overlay-messages";
 import type { ShowToast } from "./toast";
@@ -15,11 +17,11 @@ const reported = new WeakMap<object, number>();
 /** The Buttons on the page that are bound to a mutation: each one's element while it takes a press, by its own rule. */
 const bound = new WeakMap<object, Set<() => HTMLElement | undefined>>();
 
-const visible = (element: Element) => element.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true });
+const visible = (element: Element) => isVisible(element, { visibilityProperty: true });
 /** Taken from the person by an ancestor or by the open native modal dialog (the last one, as in `overlayParent`). */
 const takenAway = (element: Element) =>
   element.closest('[inert], [aria-hidden="true"]') !== null ||
-  [...document.querySelectorAll("dialog:modal")].at(-1)?.contains(element) === false;
+  [...document.querySelectorAll(`dialog${MODAL}`)].at(-1)?.contains(element) === false;
 /** Whether a person can press the Button: it is visible, or what stands for it is (the bar's "…", the floating button). */
 const inSight = (button: HTMLElement) => {
   if (takenAway(button)) return false;

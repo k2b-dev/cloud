@@ -5707,7 +5707,6 @@
 }
 /* Fixed row geometry is shared by the table and list virtualizer; spacers never inherit a table cell's padding. */
 .k2-ui .k2-virtual {
-  overflow-anchor: none;
   --k2-virtual-row: var(--k2-h-row);
 }
 .k2-ui .k2-virtual[data-lines="2"] {
@@ -6021,8 +6020,11 @@
    pane's head, status and foot slots, its own phone form, a bar that floats over it or hidden words. Beside other
    content, such as an admin page's sections, it flows with the pane as they do; its own box would get only the
    height they leave (#6124). behavior/virtual.ts takes the table as its scroller only when this rule grows it.
-   Under the search of its list (`data-filters`) it always flows, as the search and the tiles scroll away with it. */
-.k2-ui .k2-scroll:where(:not([data-filters])) > .k2-table-scroll[data-virtual]:nth-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])):nth-last-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])) {
+   Under the search of its list (`data-filters`) it always flows, as the search and the tiles scroll away with it.
+   Under a record's head a script also sees content that takes no room, which no selector can tell, and says that the
+   table still scrolls itself (`data-k2-leads`, pane-table-share.ts). */
+.k2-ui .k2-scroll:where(:not([data-filters])) > .k2-table-scroll[data-virtual]:nth-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])):nth-last-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])),
+.k2-ui .k2-scroll:where(:not([data-filters])) > .k2-table-scroll[data-virtual][data-k2-leads] {
   flex: 1 1 auto;
   min-height: 0;
   overflow: var(--k2-table-clip, auto);
@@ -6639,6 +6641,11 @@
   flex: 1 1 auto;
   min-height: 0;
 }
+/* Two large tables in one column under a record's head: each that scrolls itself keeps its column head, a group's row and
+   four rows, and where that is more than the column has, the column scrolls too (pane-table-share.ts). */
+.k2-ui .k2-pane:has(> [data-slot="head"] > .k2-ohead) > .k2-scroll:where(:not([data-filters])) > .k2-table-scroll[data-grid]:not(:nth-child(1 of .k2-table-scroll:is([data-virtual], [data-grid]):not([hidden])):nth-last-child(1 of .k2-table-scroll:is([data-virtual], [data-grid]):not([hidden]))) {
+  min-height: calc(var(--k2-h-columns) + 36px + 4 * var(--k2-h-row));
+}
 /* A table that flows with its pane needs the pane to scroll both axes. A horizontal scrollport
    on the table would also trap the sticky head vertically. The stacked split still scrolls as one page. */
 .k2-ui .k2-pane > .k2-scroll:has(> .k2-table-scroll) {
@@ -6650,8 +6657,14 @@
   flex: none;
   overflow: var(--k2-table-clip, visible);
 }
-/* The windowed rows keep their own place as rows come and go (behavior/virtual.ts). */
-.k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
+/* A large table under a record's head holds the scrolled rows itself as content above them changes (pane-table-share.ts). */
+.k2-ui .k2-scroll[data-k2-holds] {
+  overflow-anchor: none;
+}
+/* The windowed rows keep their own place as rows come and go (behavior/virtual.ts), whatever scrolls them. Only the
+   rows are left out, never the box around them: the browser holds on to that box, so the rows also stay when something
+   above the list grows, shrinks or appears. */
+.k2-ui :is(.k2-virtual > *, .k2-table-scroll[data-virtual] > .k2-table, .k2-table-phone[data-virtual] > .k2-list > *, [data-k2-part="VirtualTableBody"]) {
   overflow-anchor: none;
 }
 .k2-ui .k2-table[data-grid] th {
@@ -9089,37 +9102,73 @@
   width: 100%;
   flex: 1 0 auto;
 }
-.k2-ui .k2-calendar-tools,
-.k2-ui .k2-calendar-actions {
+.k2-ui .k2-calendar-tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
+}
+.k2-ui .k2-calendar-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--k2-surface);
 }
 .k2-ui .k2-calendar-tools {
   padding: 4px var(--k2-edge);
   border-bottom: var(--k2-hairline);
-  background: var(--k2-surface);
-  position: sticky;
-  top: 0;
-  z-index: 1;
 }
 .k2-ui .k2-calendar-month {
   font: var(--k2-t-body);
   font-weight: 600;
   margin-inline: 4px;
 }
+/* The toolbar's controls stand in the row themselves, at its end: each keeps its own width and takes the next line
+   when it does not fit. Today, the row's one child button with words, pushes them there. */
+.k2-ui .k2-calendar-tools > .k2-btn:not([data-icon-only]) {
+  margin-inline-end: auto;
+}
 .k2-ui .k2-calendar-actions {
-  margin-inline-start: auto;
-  min-width: 0;
+  display: contents;
+}
+/* above `.k2-input[data-select]`, which fills its line */
+.k2-ui .k2-calendar-tools .k2-calendar-actions > :not(.k2-btn, [popover]) {
+  flex: 0 1 auto;
+  width: fit-content;
+  max-width: 100%;
+}
+/* Only a plain button, one symbol and a word and nothing else, gives up its symbol in a narrow row. Every other control,
+   such as a menu, a button with `forward` or `reserve`, or a button of a caller's own content, keeps its width and takes
+   the next line. A plain button is drawn from the end, its word first: without room for both, the symbol wraps below the
+   button's one line, which cuts it off, and the word stays. */
+/* stronger than a touch Workspace's 48 px `min-width` on every button, which would let the button cut its word */
+.k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) {
+  /* on the row as long as its word fits, and as wide as the symbol needs where there is room */
+  flex: 1 1 0;
+  flex-flow: row-reverse wrap;
+  align-content: flex-start;
+  min-width: min-content;
+  max-width: max-content;
+  overflow: hidden;
+  line-height: calc(var(--k2-calendar-button, var(--k2-h-control)) - 2px);
+}
+.k2-ui .k2-calendar-actions > .k2-btn[data-variant="text"] {
+  --k2-calendar-button: var(--k2-h-control-small);
+}
+.k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) > .k2-btn-label {
+  order: -1;
+}
+/* a finger's 48 px under a short word too: 48 less the border and the narrowest padding, 6 px a side */
+.k2-ui .k2-ws[data-k2-touch] .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) > .k2-btn-label {
+  min-width: 34px;
+  text-align: center;
 }
 .k2-ui .k2-calendar-grid {
   display: grid;
-  grid-template-rows: auto;
   grid-auto-rows: minmax(144px, 1fr);
   flex: 1 0 auto;
 }
-.k2-ui .k2-calendar-head,
 .k2-ui .k2-calendar-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -9129,11 +9178,23 @@
   border-top: var(--k2-hairline);
 }
 .k2-ui .k2-calendar-head {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   color: var(--k2-muted);
   font: var(--k2-t-meta);
   font-weight: 500;
   text-align: center;
   padding-block: 6px;
+  /* lies on the first week's line, and stays as the edge once the weeks scroll under it */
+  box-shadow: 0 1px 0 var(--k2-line);
+}
+.k2-ui .k2-calendar-names {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .k2-ui .k2-calendar-cell {
   display: flex;
@@ -9172,7 +9233,8 @@
   align-items: flex-start;
   font-weight: 600;
   border-radius: 0;
-  scroll-margin-top: var(--k2-h-head);
+  /* clear of the sticky month line and the weekdays */
+  scroll-margin-top: calc(var(--k2-h-control) + 40px);
 }
 .k2-ui .k2-calendar-day > span {
   display: grid;
@@ -9201,7 +9263,7 @@
 .k2-ui .k2-calendar-event {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
   gap: 4px;
   padding: 3px 4px;
@@ -9213,6 +9275,12 @@
   box-shadow: inset 0 0 0 1px var(--k2-c);
 }
 .k2-ui .k2-calendar-event .k2-icon {
+  /* as high as one line, so it stands beside the first line of a title with two */
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 1lh;
+  line-height: inherit;
   font-size: 14px;
   color: var(--k2-c);
 }
@@ -9265,6 +9333,15 @@
 .k2-ui .k2-calendar-agenda {
   display: none;
 }
+/* An entry of the list is as high as a finger: its line stands in the middle, the symbol still beside the first line of
+   a title with two. The title starts at no width, so it never wraps under the symbol. */
+.k2-ui .k2-calendar-agenda .k2-calendar-event {
+  flex-wrap: wrap;
+  align-content: center;
+}
+.k2-ui .k2-calendar-agenda .k2-calendar-title {
+  flex: 1 1 0;
+}
 .k2-ui .k2-calendar-agenda section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -9290,11 +9367,45 @@
   padding: var(--k2-edge);
 }
 @container k2-calendar (width < 800px) {
-  .k2-ui .k2-calendar-grid {
+  .k2-ui .k2-calendar-grid,
+  .k2-ui .k2-calendar-head {
     display: none;
   }
   .k2-ui .k2-calendar-agenda {
     display: block;
+  }
+}
+
+@container k2-calendar (width < 480px) {
+  .k2-ui .k2-calendar-tools {
+    padding-inline: 8px;
+  }
+  /* the month's own controls stand without gaps; the toolbar's keep theirs */
+  .k2-ui .k2-calendar-tools > .k2-btn[data-icon-only] {
+    margin-inline-end: -4px;
+  }
+  .k2-ui .k2-calendar-tools > .k2-btn[data-icon-only] {
+    width: 28px;
+  }
+  .k2-ui .k2-calendar-month {
+    margin-inline: 2px -2px;
+  }
+  .k2-ui .k2-calendar-tools > .k2-btn:not([data-icon-only]),
+  .k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) {
+    padding-inline: 8px;
+  }
+}
+
+@container k2-calendar (width < 380px) {
+  .k2-ui .k2-calendar-tools {
+    padding-inline: 4px;
+  }
+  .k2-ui .k2-calendar-month {
+    margin-inline: 0 -4px;
+  }
+  .k2-ui .k2-calendar-tools > .k2-btn:not([data-icon-only]),
+  .k2-ui .k2-calendar-tools .k2-calendar-actions > .k2-btn:not([data-icon-only], [data-menu], :has(> .k2-icon[data-name="chevron-right"], > .k2-btn-label[data-words])):has(> .k2-icon):has(> .k2-btn-label) {
+    padding-inline: 6px;
   }
 }
 
@@ -12414,7 +12525,8 @@
 /* a control in the flow of a column without a field, such as a reply box in a band or a colour in a popover, stands
    on the text edge */
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-input,
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-color {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-color,
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-icons-picker {
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-field-label {
@@ -13586,7 +13698,8 @@
   grid-auto-columns: max-content;
   width: 100%;
   height: auto;
-  overflow-x: auto;
+  /* it always runs over; with `auto`, Chromium forgets the room of the scroll bar when the strip shows again */
+  overflow: scroll hidden;
   overscroll-behavior-x: contain;
   padding-inline-end: 20px;
   scroll-padding-inline: var(--k2-seg-gap) 20px;
@@ -13607,9 +13720,59 @@
   min-height: 64px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  outline: none;
 }
 .k2-ui .k2-icons-row {
   display: grid;
+}
+/* what names a part of the grid, such as the last ones used, and what is said below the icons */
+.k2-ui .k2-icons-title,
+.k2-ui .k2-icons-note {
+  margin: 0;
+  padding: 4px;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-icons-grid [role="rowgroup"]:not(:first-child) > .k2-icons-title {
+  padding-top: 12px;
+}
+.k2-ui .k2-icons-note {
+  padding-block: 12px;
+  text-align: center;
+}
+/* the way to all icons: its words and its sign stand on the edges of the grid, its ground 8 px out of them */
+.k2-ui .k2-mi.k2-icons-more {
+  width: auto;
+  align-self: stretch;
+  margin-inline: -8px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-mi.k2-icons-more:hover {
+    background: var(--k2-n100);
+  }
+}
+.k2-ui .k2-mi.k2-icons-more:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+/* the picker in a panel of an application's own, which gives the width and may give less height than it wants */
+.k2-ui .k2-icons-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.k2-ui .k2-icons-picker[data-step] > div:not(.k2-pop-step),
+.k2-ui .k2-icons-picker[data-step] > button {
+  display: none;
+}
+/* its step reaches a little over the edges, so it does not cut what stands out of a control, such as its focus */
+.k2-ui .k2-icons-picker > .k2-pop-step.k2-icons {
+  --k2-edge: 8px;
+  margin-inline: -8px;
+  padding: 0;
 }
 .k2-ui .k2-icons-cell {
   position: relative;
@@ -13628,6 +13791,8 @@
 }
 .k2-ui .k2-icons-cell .k2-icon {
   font-size: 20px;
+  /* an icon the font does not have leaves its room, so its name stands in line with the others */
+  min-height: 1em;
 }
 .k2-ui .k2-icons-cell span {
   display: -webkit-box;
@@ -13664,6 +13829,16 @@
   min-height: 44px;
   min-width: 44px;
 }
+.k2-ui [data-presentation="sheet"] .k2-mi.k2-icons-more,
+.k2-ui [data-presentation="sheet"] .k2-icons-all > .k2-panel-back {
+  height: 44px;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-icons-picker > .k2-mi.k2-icons-more,
+  .k2-ui .k2-icons-picker > .k2-icons-all > .k2-panel-back {
+    height: 44px;
+  }
+}
 /* in a panel the parts stand on its edge, as in the picker's own; only the grid gives room in a low window */
 .k2-ui .k2-pop-step.k2-icons {
   gap: 8px;
@@ -13679,6 +13854,17 @@
   flex: 0 1 auto;
 }
 .k2-ui .k2-pop-step.k2-icons > .k2-icons-choice {
+  margin-inline: 0;
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-mi.k2-icons-more {
+  margin-inline: calc(var(--k2-edge) - 8px);
+}
+/* all icons stand in the room of the suggestions: the grid takes what the other parts leave of it */
+.k2-ui .k2-pop-step.k2-icons-all > .k2-icons-grid {
+  flex: 1 1 0;
+  height: auto;
+}
+.k2-ui .k2-icons-picker > .k2-icons-all > .k2-panel-back {
   margin-inline: 0;
 }
 /* a colour: its swatch and code in one line, the surface and the hue under it, the presets last */
@@ -17464,7 +17650,7 @@
   --k2-table-offset: calc(var(--k2-shrink-stack) - var(--k2-shrink-c));
   scroll-padding-top: var(--k2-table-offset);
 }
-.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll {
+.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll[data-k2-leads] {
   padding-top: var(--k2-shrink-stack);
   /* The whole column head and its groups stand within the scroller's padding. Move both by the same amount. */
   --k2-table-offset: calc(var(--k2-shrink-top) - var(--k2-shrink-stack));
@@ -17532,12 +17718,38 @@
 .k2-ui .k2-pane[data-head-away] > .k2-scroll {
   margin-top: calc(-1 * var(--k2-away-stack));
 }
-.k2-ui .k2-pane[data-head-away="column"] > .k2-scroll,
-.k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll {
+/* The column's first box, which scrolls with the rows. As its padding this room would count for its smallest height: under a
+   head taller than the window the column would end below the pane, and its last rows with it. */
+.k2-ui .k2-pane[data-head-away="column"] > .k2-scroll::before {
+  content: "";
+  flex: none;
+  height: var(--k2-away-stack);
+}
+.k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll[data-k2-leads] {
   padding-top: var(--k2-away-stack);
   /* The column head reaches the pane's top once the whole record has scrolled away. */
   --k2-table-offset: calc(-1 * var(--k2-away-stack));
   --k2-table-pad: var(--k2-away-stack);
+}
+/* Content above a large table that scrolls itself (pane-table-share.ts), such as a search field: the column reaches up
+   under the head, so this content stands lower by what the head still covers and goes up with the head's lower edge. It
+   and the table paint apart, so a list that opens in it lies over the column head. */
+.k2-ui .k2-pane[data-head-shrinks] [data-k2-above] {
+  z-index: 1;
+  translate: 0 calc(var(--k2-shrink-stack) - var(--k2-shrink-c));
+  /* a small table in there keeps its column head in its place */
+  --k2-table-offset: 0px;
+}
+.k2-ui .k2-pane[data-head-away="table"] [data-k2-above] {
+  z-index: 1;
+  translate: 0 calc(var(--k2-away-stack) - var(--k2-away));
+}
+/* on a wide screen the rows pass above the column head, behind the record's head: not behind this content */
+.k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll[data-k2-under] {
+  clip-path: inset(calc(var(--k2-shrink-stack) - var(--k2-shrink-c)) 0 0 0);
+}
+.k2-ui .k2-pane[data-head-away="table"] > .k2-scroll > .k2-table-scroll[data-k2-under] {
+  isolation: isolate;
 }
 
 /* Record: the identity in a head. Its name takes focus from a script once a detail opens; as no control it draws no
@@ -19223,13 +19435,13 @@
   white-space: nowrap;
   clip-path: inset(50%);
 }
-/* the fact an application puts first: its value large, its label below, no icon */
+/* the fact an application puts first: its value semibold, its label below, no icon */
 .k2-ui .k2-lightbox-facts > [data-heading] {
   grid-template-columns: minmax(0, 1fr);
 }
 .k2-ui .k2-lightbox-facts > [data-heading] > dd {
   grid-area: 1 / 1;
-  font: 600 24px/30px var(--k2-font);
+  font-weight: 600;
 }
 .k2-ui .k2-lightbox-facts > [data-heading] > dt {
   grid-area: 2 / 1;
@@ -20652,10 +20864,24 @@
 .k2-ui .k2-pop-step > * {
   flex: none;
 }
+/* a step of a step, such as all icons of an IconInput in a panel: one way back at a time */
+.k2-ui .k2-pop .k2-pop-step[data-step] {
+  padding: 0;
+  overflow: hidden;
+}
+.k2-ui .k2-pop-step[data-step] > div:not(.k2-pop-step),
+.k2-ui .k2-pop-step[data-step] > button {
+  display: none;
+}
+.k2-ui .k2-pop-step > .k2-pop-step,
+.k2-ui .k2-icons-picker > .k2-pop-step {
+  flex: 0 1 auto;
+}
 .k2-ui .k2-pop-step > .k2-panel-back {
   margin: 0 8px -4px;
 }
-.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step {
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step:not([data-step]),
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step > .k2-pop-step {
   padding: 16px 0 calc(24px + env(safe-area-inset-bottom));
 }
 .k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step > .k2-panel-back {

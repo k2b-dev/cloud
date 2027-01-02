@@ -14,6 +14,8 @@ const events: CalendarEvent[] = [
   { id: "9", start: "2026-12-17T16:00", title: "Museum", icon: "truck", tone: "emerald" },
   { id: "10", start: "2026-12-22T13:00", title: "Bookshop", icon: "truck", tone: "emerald" },
   { id: "11", start: "2026-12-24", end: "2026-12-27", title: "Closed", icon: "lock", tone: "zinc" },
+  // belongs to its day and has no time, unlike "Closed", which lasts all day
+  { id: "12", start: "2026-12-17", allDay: false, title: "Stock order due", icon: "package", tone: "blue" },
 ];
 const deliveries = events.filter((event) => event.icon === "truck");
 

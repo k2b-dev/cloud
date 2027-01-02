@@ -19,6 +19,7 @@ export {
   insertColumn,
   moveColumn,
   moveRow,
+  moveWholeColumn,
   parseTsv,
   setAlign,
   stepOf,

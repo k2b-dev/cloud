@@ -1,5 +1,6 @@
 import { dropdownPosition } from "../actions/Dropdown";
 import { standAbovePopover } from "../internal/open-layers";
+import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 
 /**
  * Marks the root of a controller. A controller owns the titles whose nearest
@@ -42,7 +43,7 @@ const fit = (path: HTMLElement) => {
     item.hidden = !hidden.has(item.dataset.index);
     if (!item.hidden) item.style.setProperty("--k2b-page-title-level", String(level++));
   }
-  if (!hidden.size && menu?.matches(":popover-open")) menu.hidePopover();
+  if (!hidden.size && menu?.matches(POPOVER_OPEN)) hidePopover(menu);
 };
 
 const menuItems = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>("a[data-index]:not([hidden])")];
@@ -134,11 +135,11 @@ export const installPageTitleController = (root: Element | Document = document):
     if (!button || !menu || !owns(button)) return;
     // The button names its menu through `popovertarget`; opening here places it before the first paint.
     event.preventDefault();
-    if (menu.matches(":popover-open")) {
-      menu.hidePopover();
+    if (menu.matches(POPOVER_OPEN)) {
+      hidePopover(menu);
       return;
     }
-    menu.showPopover();
+    showPopover(menu);
     standAbovePopover(menu);
     place(menu, button);
     menuItems(menu)[0]?.focus();

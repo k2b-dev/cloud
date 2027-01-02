@@ -2,6 +2,7 @@ import { ensureLiveRegions } from "../internal/live-region";
 import { coversPage, outlastLayers } from "../internal/open-layers";
 import { getK2bPortalRoot } from "../internal/portal";
 import { inheritUiScope } from "../internal/portal-scope";
+import { hasPopovers, hidePopover, MODAL, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { resolveUiMessages } from "../intl/messages";
 import { announce } from "./announce";
 import { createSuccessCheck } from "./success-check";
@@ -289,7 +290,7 @@ const rails = (doc: Document): HTMLElement[] => Array.from(doc.querySelectorAll<
 
 /** A dialog can already be open when the first toast arrives, or change while the stack is showing. */
 const syncModal = (rail: HTMLElement): boolean =>
-  rail.toggleAttribute("data-modal", rail.ownerDocument.querySelector("dialog:modal") !== null);
+  rail.toggleAttribute("data-modal", rail.ownerDocument.querySelector(`dialog${MODAL}`) !== null);
 
 /** The rail that shows at least one open toast or custom slot. */
 const shownRail = (doc: Document): HTMLElement | null =>
@@ -439,7 +440,7 @@ const ensureContainer = (): HTMLElement | null => {
   container = document.createElement("div");
   container.id = K2B_TOAST_CONTAINER_ID;
   container.setAttribute(CONTAINER_ATTRIBUTE, "");
-  if (typeof container.showPopover === "function") container.setAttribute("popover", "manual");
+  if (hasPopovers(container)) container.setAttribute("popover", "manual");
   container.setAttribute("role", "region");
   container.setAttribute("aria-label", `${messages.notifications}, ${STACK_SHORTCUT}`);
   container.setAttribute("aria-keyshortcuts", STACK_SHORTCUT);
@@ -495,13 +496,13 @@ const outlast = (rail: HTMLElement): void => {
 
 const promoteToTopLayer = (container: HTMLElement): HTMLElement => {
   const modal = syncModal(container);
-  if (typeof container.showPopover !== "function" || !container.isConnected) return wireRail(container);
+  if (!hasPopovers(container) || !container.isConnected) return wireRail(container);
   // Before the clone below, which would copy the `inert` that a v2 dialog gave the empty rail.
   outlast(container);
   let active = container;
   let restore: ((rail: HTMLElement) => void) | null = null;
   try {
-    if (container.matches(":popover-open") || modal) {
+    if (container.matches(POPOVER_OPEN) || modal) {
       restore = captureViewState(container);
       const next = container.cloneNode(false) as HTMLElement;
       while (container.firstChild) next.appendChild(container.firstChild);
@@ -513,7 +514,7 @@ const promoteToTopLayer = (container: HTMLElement): HTMLElement => {
       endOutlasting(container);
       outlast(next);
     }
-    if (!active.matches(":popover-open")) active.showPopover();
+    if (!active.matches(POPOVER_OPEN)) showPopover(active);
   } catch {
     active.removeAttribute("popover");
   }
@@ -529,10 +530,10 @@ const promoteToTopLayer = (container: HTMLElement): HTMLElement => {
 const hideEmptyContainers = (): void => {
   if (typeof document === "undefined") return;
   for (const container of rails(document)) {
-    if (container.childElementCount > 0 || typeof container.hidePopover !== "function") continue;
+    if (container.childElementCount > 0 || !hasPopovers(container)) continue;
     endOutlasting(container);
     try {
-      if (container.matches(":popover-open")) container.hidePopover();
+      if (container.matches(POPOVER_OPEN)) hidePopover(container);
     } catch {
       // Already hidden or disconnected.
     }
