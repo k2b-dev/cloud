@@ -292,6 +292,7 @@ GRANT USAGE ON SCHEMA auth TO application_role;
 GRANT SELECT ON auth.service_accounts TO application_role;
 GRANT SELECT ON auth.deleted_service_accounts TO application_role;
 GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
+GRANT SELECT (id, subject_service_account_id, owner_app_id, workload_type, workload_id, state, revision, confirmed_at, expires_at) ON auth.mandates TO application_role;
 GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
 GRANT USAGE ON SCHEMA code TO application_role;
 GRANT SELECT (id, code_id, created_at, started_at) ON code.runs TO application_role;
@@ -325,6 +326,14 @@ Each table is needed for something else:
   changeover disabled. Without the grant, an application cannot find or create the
   account for the keys of an object. Nobody can create a key in Spaces and Notebooks or
   a source key in Pulse, and Gateway cannot list, create or revoke metrics tokens.
+- **`auth.mandates`** exists already and holds the permissions for
+  [work in the background](/en/docs/identity/background-mandates). An agent sees an object only
+  while [its mandate](/en/docs/identity/background-mandates#the-mandate-of-an-agent) is active.
+  An application therefore reads these mandates whenever it checks who may see an object, such as
+  before it sends an event. Without the grant, this check fails for people, too, and so does every
+  call under the mandate of an agent. The Assistant also needs the grant to let the agents of a
+  person go on after a lock. Grant only these columns. An application that declares a capability
+  revision needs [more rights on this table](/en/docs/operations/capability-revisions#database-grants).
 - **`auth.ended_resources`** is new and lists the objects that are deleted, so that
   nobody can add a service account or Code to them. It holds only the type and the ID of
   each object. Without the grant, Contacts, Grids, Mail, Notebooks, Spaces, Venue and
