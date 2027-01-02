@@ -24,6 +24,7 @@ import { ensureManagedServiceAccount } from "../../services/object-service-accou
 import { toPgUuidArray } from "../../services/postgres";
 import { createApiToken } from "../../services/service-account-credentials";
 import { serviceAccounts } from "../../services/service-accounts";
+import { objectOfAccount } from "../caller";
 import { type AuthContext, auth, type RequestAuthority } from "../middleware/auth";
 import {
   accessAtRest,
@@ -283,6 +284,28 @@ suiteFor(
       }
     });
 
+    test("needs a rule that admits it, and then gets the level of what is public", async () => {
+      const open = addNote(await addEntry(null, "write"));
+      const rules = {
+        withoutBinding: grantRule({ name: "sign-in-notes.default", accessIds: (id) => notes.get(id) ?? [] }),
+        closed: grantRule({ name: "sign-in-notes.closed", accessIds: (id) => notes.get(id) ?? [], binding: () => false }),
+        // As in the guide, for accounts that stay at their object.
+        ownObject: grantRule({
+          name: "sign-in-notes.own",
+          accessIds: (id) => notes.get(id) ?? [],
+          binding: (authority, id) => {
+            const object = objectOfAccount(authority);
+            return object?.type === `${NOTES}.note` && object.id === id;
+          },
+        }),
+      };
+      for (const [way, authority] of Object.entries(await authoritiesOf(accounts[name]))) {
+        const context = createPermissionContext(authority, { app: NOTES });
+        for (const [rule, denies] of Object.entries(rules)) expect(await context.level(denies, open), `${way}, ${rule}`).toBe("none");
+        expect(await context.level(noteRule, open), way).toBe("write");
+      }
+    });
+
     test("may use no AI model that is shared with it", async () => {
       const models = [{ id: "listed", modelId: MODEL }];
       expect(await aiModelAccess.filterModels(models, { type: "service_account", serviceAccountId: accounts[name] })).toEqual([]);
@@ -296,9 +319,10 @@ suiteFor(
         expect(created, permission).toMatchObject(REFUSED);
         if (!created.ok) expect(created.error.message).toContain("ensureManagedServiceAccount()");
         expect(await updateAccess({ id: own, permission }), permission).toMatchObject(REFUSED);
-        expect(await renewAccess({ id: own, permission, resourceAccess: { own: [own], inherited: null } }), permission).toMatchObject(
-          REFUSED,
-        );
+        expect(
+          await renewAccess({ id: own, permission, resourceAccess: { own: [own], inherited: null }, requestedBy: null }),
+          permission,
+        ).toMatchObject(REFUSED);
       }
       // The object at which the account stands changes nothing.
       expect(await createAccess({ principal, permission: "admin", object: { type: "cloud.app", id: APP } })).toMatchObject(REFUSED);
@@ -314,7 +338,7 @@ suiteFor(
       expect(await updateAccess({ id: first, permission: "none" })).toMatchObject({ ok: true });
       expect((await getAccess({ id: first }))?.permission).toBe("none");
       const resourceAccess = { own: [second], inherited: null };
-      expect(await renewAccess({ id: second, permission: "none", resourceAccess })).toMatchObject({ ok: true });
+      expect(await renewAccess({ id: second, permission: "none", resourceAccess, requestedBy: null })).toMatchObject({ ok: true });
       expect((await getAccess({ id: second }))?.permission).toBe("none");
       for (const id of [first, second]) {
         expect(await deleteAccess({ id })).toMatchObject({ ok: true });

@@ -334,14 +334,16 @@ Skill. This has these effects:
   nothing. The list of grants then returns `atRest: true` for it.
 - When the person manages the Skill through the same entry again, the grant works again.
 - When the person manages the Skill in another way, for example through a group,
-  add the account again. The existing grant then rests on the new entry.
+  they add the account again. The existing grant then rests on the new entry.
 - When the entry on which the grant rests is deleted, the grant is deleted with it.
-  Add the account again when the person manages the Skill again.
+  The person adds the account again when they manage the Skill again.
+- Only the person who owns the account can add it or make its grant count again.
+  Everybody else who manages the Skill can change the level of the grant or remove it.
 
 Being an administrator of Cloud, or managing a Project that contains the Skill,
-is not enough. Cloud then refuses the grant with `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
-Such an account does not read the Skills that apps bring along until somebody
-shares them with it.
+is not enough. Under **Administration > AI Skills**, Cloud then refuses the grant with
+`403` and the code `ACCOUNT_OWNER_DOES_NOT_MANAGE`. Such an account does not read
+the Skills that apps bring along until somebody shares them with it.
 
 If the sole Skill administrator is removed outside the Skill service, a
 platform administrator can restore access under **Administration > AI Skills**. The
@@ -381,8 +383,11 @@ Use `--user`, `--group`, `--service-account`, or `--authenticated` to choose
 one recipient. Names require directory access; use the recipient's UUID when
 that access is unavailable. `access search-principals <query>` uses the same
 directory policy. `set` creates or updates a direct grant. Revoking needs `--yes`.
-For a grant at rest, use `grant` or `set` with the account again. `set --access-id`
-changes only its level.
+
+If you own a service account whose grant on a Skill is at rest, `grant` and `set` make
+the grant count again at the level you name, also `set --access-id`. You have to manage
+the Skill. If somebody else uses `set --access-id`, only the level changes, and the grant
+stays at rest. A Project takes no service account of a person, so it has no such grant.
 
 Skill HTTP management, including these CLI writes, requires a user-backed actor
 and Core app access. The list and read routes broker access through the Skill's

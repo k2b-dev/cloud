@@ -10,6 +10,7 @@ import {
   AccessMutationBusyError,
   type AccessSubject,
   lockAccessMutationAuthority,
+  lockAccountChangeAuthority,
   lockAccountDeletionAuthority,
 } from "../server/services/access";
 import { accounts } from "./accounts";
@@ -462,11 +463,9 @@ export const lockAccountChange = async (
 ): Promise<boolean> => {
   if (serviceAccountId)
     await db`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_accounts.change:' || lower(${serviceAccountId}), 0))`;
-  if (deletes && serviceAccountId && subject.type === "user") return lockAccountDeletionAuthority({ subject, serviceAccountId }, db);
-  return lockAccessMutationAuthority(
-    { subject, ...(serviceAccountId ? { principal: { type: "service_account" as const, serviceAccountId } } : {}) },
-    db,
-  );
+  if (!serviceAccountId) return lockAccessMutationAuthority({ subject }, db);
+  if (deletes && subject.type === "user") return lockAccountDeletionAuthority({ subject, serviceAccountId }, db);
+  return lockAccountChangeAuthority({ subject, serviceAccountId }, db);
 };
 
 /** Locks everything, an object last and by its app, then checks that the caller may give keys to accounts of this owner. */

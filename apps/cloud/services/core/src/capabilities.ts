@@ -1732,6 +1732,10 @@ export const aiCapabilities = defineCapabilities({
           if (input.accessId && !previous) return fail(err.notFound("Skill grant not found."));
           const principal = previous?.principal ?? input.principal;
           if (!principal) return fail(err.badInput("Recipient is required."));
+          if (input.principal && input.permission) {
+            const refusal = await aiSkills.grantRefusal(skill.id, context, { principal: input.principal, permission: input.permission });
+            if (refusal) return refusal;
+          }
           const [recipient] = await resolveDisplayNames([{ principal }]);
           const { t } = coreCapabilityMessages(context.locale);
           const level = (permission: "read" | "write" | "admin") => t[permission];

@@ -101,8 +101,9 @@ with their account.
 
 An app signs in with an account of its own, `cloud.app/<appId>`. This account only
 proves which app is calling, so it gets nothing through shares. It reads and uses
-what is public. This holds for every object, for the list of who may use an app, and
-for AI models.
+what is public. This holds for the list of who may use an app, for AI models, and for the
+objects of each application whose [`binding`](/en/docs/identity/permission-context#define-a-resource-rule)
+admits it.
 
 `createAccess()`, `updateAccess()` and `renewAccess()` refuse every level except
 `none` for it with the code `ACCOUNT_ONLY_SIGNS_APP_IN` and status `403`. An entry
@@ -186,7 +187,8 @@ key. A key that has reached its end stays there with the `state` `expired`.
 - No API key can use these routes, also not one of the person. The pages **Service
   accounts** and **Sign-in and devices** answer only the person who signed in, too. A key of
   an account with `owner` can read the activity of the person, which names service
-  accounts that the person created or changed.
+  accounts that the person created or changed. A key with all rights of a person finds in
+  the directory search what that person finds.
 - Everyone else gets the same `404` as for an account that does not exist,
   administrators too.
 
@@ -323,6 +325,10 @@ above, such as the entries of its folder. If your objects inherit nothing, pass
 `inherited: null`. Cloud picks the entry through which the owner manages the object
 and stores it as the basis. An entry of the object itself comes first.
 
+Only the owner adds the account. So pass the `accessSubject` of the request as
+`requestedBy`. For the person in the browser and for a program that acts with all their
+rights, it is the person.
+
 ```ts
 const created = await createAccess(
   {
@@ -332,6 +338,7 @@ const created = await createAccess(
       own: tx`SELECT access_id FROM inventory.item_access WHERE item_id = ${itemId}::uuid`,
       inherited: null,
     },
+    requestedBy: c.get("accessSubject"),
   },
   tx,
 );
@@ -345,8 +352,17 @@ const created = await createAccess(
 - If the owner does not manage the object through one of these entries, the answer
   is `403` with the code `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
 - The answer is the same if the owner loses **Manage** at the same moment.
-- Without `resourceAccess`, `createAccess()` refuses such an account. For
-  every other recipient the option changes nothing.
+- Everybody else gets `403` with the code `ACCOUNT_NOT_AVAILABLE`, also with the exact
+  ID. The answer is the same for an account that does not exist or is disabled. Pass it on
+  as it is, and do not say more, such as that the account belongs to somebody else.
+- An account with [all rights of its person](#an-account-with-all-rights-of-its-person)
+  gets no entry, because it reaches what the person reaches. The owner gets `403` with the
+  code `ACCOUNT_USES_RIGHTS_OF_ITS_PERSON`. An entry from before stays and works as before.
+- If nobody makes the request, such as in work of your application itself, pass
+  `requestedBy: null`. Then no account of a person can be added.
+- Without `resourceAccess` and `requestedBy`, `createAccess()` refuses every account of a
+  person with `ACCOUNT_NOT_AVAILABLE`. For every other recipient the two options change
+  nothing.
 
 ### Check it
 
@@ -422,9 +438,11 @@ If objects inherit entries, call `accessAtRest({ resourceAccessIds })` with the 
 query as above, and pass `resourceAccessIds` to `getAccess()`. Without it, every
 permission with an inherited basis is shown at rest.
 
-If somebody adds the account again and it has an entry at the object, call
-`renewAccess({ id, permission, resourceAccess })` instead of answering that it
-exists already. An entry at rest gets a new basis and the new level, unless an app
+If the person adds the account again and it has an entry at the object, call
+`renewAccess({ id, permission, resourceAccess, requestedBy })` instead of answering that it
+exists already. Only the owner renews it, with the same answers as `createAccess()`.
+Everybody else who manages the object can still lower the entry with `updateAccess()` or
+remove it. An entry at rest gets a new basis and the new level, unless an app
 signs in with the account. An entry that
 counts stays as it is, and the answer is `409`.
 
@@ -436,9 +454,10 @@ link row has to go as well, so its foreign key to `auth.access` needs
 
 Only the owner finds the account in a search, by name or by ID. Everyone else gets
 nothing, administrators too, and the number of hits does not tell either. An
-access list that contains the account shows its name to everyone who may see the
-list. Only the administration shows the account and its key to administrators, so that
-they can [stop it](#disable-and-enable).
+access list that contains the account shows its name and the name of the owner to everyone
+who may see the list. `resolveDisplayNames()` adds the owner as `serviceAccountOwnerName`;
+`toAccessMember()` leaves it out. Only the administration shows the account and its key to
+administrators, so that they can [stop it](#disable-and-enable).
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
@@ -610,15 +629,15 @@ application passes on and no order in the background works with it. Its access s
 as it is. Until a version of the application takes it over, a new key at the object works,
 because it gets an account of its own.
 
-Afterwards the old keys work again if their object is there. Every valid key has an account of
-its own at the object. The access of this account is at most what the key opened before. A key
-whose scopes did not open the object gets an account without access or ends, and an account
-without a valid key or an OAuth client is disabled.
+Afterwards the old keys work again if their object is there. Every old key that still works has
+an account of its own at the object. The access of this account is at most what the key opened
+before. A key whose scopes did not open the object gets an account without access or ends, and an
+account without a valid key or an OAuth client is disabled.
 
 Like every account of an object, it only reads what is public. So an old key that could
 write only through a public share can only read afterwards and needs a permission of its
-own. And every old key can read what is public, also one whose scopes opened nothing.
-Administrators can
+own. And an old key that still works can also read what is public, even if its scopes opened
+nothing. Administrators can
 [find the public shares that allow more](/en/docs/operations/deployment-upgrades#find-what-is-shared-publicly-with-edit-or-manage)
 before the update.
 
@@ -1055,8 +1074,8 @@ its admin grant. A personal API key creates a base for its person, who
 receives the admin grant. Cloud admins can restrict creation under
 Administration → Pulse → Bases; "people only" excludes every service account,
 personal API keys included. API keys at a resource
-cannot create bases. In Venue it lists its venues and reads
-their dashboards.
+cannot create bases. In Venue it lists the venues it was granted, reads their
+dashboards, and with an `admin` grant changes them.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
 person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, managing Pulse source tokens, personal
 views such as favorites and the Spaces work overview, editing or deleting
@@ -1068,14 +1087,20 @@ Managing the resource itself follows the grant: deleting a Space, Notebook, or
 contact book, renaming, importing, or exporting a contact book, administering a
 mailbox (its settings, access, sender identities, automations, and restoring it
 after deletion), deleting or clearing a Pulse base, changing a venue's
-settings, hours, shift templates, and page sections, listing a venue's API
-keys, and managing access in Pulse and Venue need an `admin` grant and a token
-with the `admin` scope. New clients from `cld admin service-accounts create` include
+settings, hours, shift templates, and page sections, deleting a venue, and
+managing access in Pulse and Venue need an `admin` grant. A new API key has no
+scopes, so only the grant of its account counts. A sign-in that carries scopes,
+such as an access token of an OAuth client, has them as an upper limit on top: it
+also needs the `admin` scope. In Venue this holds for a service account whoever it
+belongs to, except for
+[the account with which an app signs in](#the-account-with-which-an-app-signs-in).
+New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
-An API key at a resource keeps its binding to that resource. In Notebooks and
-Mail it also reaches the notebooks and mailboxes that were shared with its
-account. In another application it cannot create a resource at the top level.
-Only in Mail does its account have personal views of its own.
+An API key at a resource belongs to that resource and ends with it. Whether its account can
+also use other resources that somebody shares with it is
+[decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
+in Grids, Mail, Notebooks and Venue it can. In these as elsewhere, it cannot create a resource at
+the top level. Only in Mail does it have personal views of its own.
 
 Mail asks only for access entries, also for the account of a mailbox and for an
 [account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).

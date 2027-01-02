@@ -57,7 +57,6 @@ render(
         userId="user-1"
         calendarUrl="https://cloud.example.test/api/venue/calendar/calendar-token.ics"
         accessEntries={[]}
-        apiKeys={[]}
         initialView="feedback"
         initialCalendarView="week"
         initialCalendarDate="2026-09-28"

@@ -13,8 +13,7 @@ import {
   readCliInput,
   withCloudResourcePermalink,
 } from "@k2b/cloud/cli";
-import type { AccessEntry, ApiKeyState, PermissionLevel, Principal } from "@k2b/cloud/contracts";
-import { apiKeyStateCell } from "@k2b/cloud/shared/api-key-state";
+import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
 import type {
   OpeningRule,
   PublicSection,
@@ -28,22 +27,6 @@ import type {
   VenueInput,
 } from "./contracts";
 import { VENUE_PAGE_MAX } from "./contracts";
-
-type VenueApiKey = {
-  id: string;
-  name: string;
-  tokenPrefix: string;
-  permission: "none" | "read" | "write" | "admin";
-  state?: ApiKeyState;
-  expiresAt: string | null;
-  lastUsedAt: string | null;
-  createdAt: string;
-};
-
-type VenueApiKeyCreateResponse = {
-  credential: VenueApiKey;
-  token: string;
-};
 
 /** The assignment reader returns only the caller's own sign-ups; the dashboard names the caller only in `myUpcomingShifts`. */
 const ownAssignmentPermalinks = (ctx: CloudCliContext, dashboard: VenueDashboard) => {
@@ -141,17 +124,6 @@ const venueRows = (venues: Venue[]) =>
     public: venue.publicEnabled ? "yes" : "no",
     mode: `${venue.openMode}/${venue.signupMode}`,
     id: venue.id,
-  }));
-
-const apiKeyRows = (keys: VenueApiKey[], locale: string | undefined) =>
-  keys.map((key) => ({
-    id: key.id,
-    name: key.name,
-    prefix: key.tokenPrefix,
-    permission: key.permission,
-    state: apiKeyStateCell(key.state, locale),
-    expiresAt: key.expiresAt ?? "",
-    lastUsedAt: key.lastUsedAt ?? "",
   }));
 
 const venueAccessCommands = createAccessCommands({
@@ -316,7 +288,6 @@ export default defineCliCommands({
   summary: "Manage venues.",
   groupSummaries: {
     access: "Manage direct access to venues",
-    "api-keys": "Create, inspect, and revoke venue API keys",
     "opening-rules": "Manage recurring venue opening rules",
     sections: "Manage public venue sections",
     shifts: "Inspect and cancel venue shift assignments",
@@ -423,7 +394,7 @@ export default defineCliCommands({
       },
     }),
     command("delete", {
-      summary: "Delete a venue and all venue-owned data",
+      summary: "Delete a venue, its service accounts and all venue-owned data",
       args: { venue: arg.required({ valueLabel: "venue" }) },
       flags: { yes: confirmFlag("Delete the venue") },
       async run({ ctx, args, flags }) {
@@ -434,60 +405,6 @@ export default defineCliCommands({
       },
     }),
     ...venueAccessCommands,
-    command("api-keys list", {
-      summary: "List venue API keys",
-      args: { venue: arg.optional({ valueLabel: "venue" }) },
-      async run({ ctx, args }) {
-        const venue = await resolveVenueRef(ctx, args.venue);
-        const response = await apiGet<{ items: VenueApiKey[] }>(ctx, `/venues/${encode(venue.id)}/api-keys`);
-        printJsonOrTable(ctx, response, apiKeyRows(response.items, ctx.options.locale), [
-          { key: "name" },
-          { key: "prefix" },
-          { key: "permission" },
-          { key: "state" },
-          { key: "expiresAt" },
-          { key: "lastUsedAt" },
-          { key: "id" },
-        ]);
-      },
-    }),
-    command("api-keys create", {
-      summary: "Create a venue API key",
-      args: { venue: arg.optional({ valueLabel: "venue" }) },
-      flags: {
-        name: flag.string({ required: true }),
-        permission: flag.enum(["read", "write", "admin"] as const, { default: "read" }),
-        expiresAt: flag.string({ name: "expires-at", description: "ISO datetime or omit for no expiry" }),
-      },
-      async run({ ctx, args, flags }) {
-        const venue = await resolveVenueRef(ctx, args.venue);
-        const response = await apiJson<VenueApiKeyCreateResponse>(ctx, "POST", `/venues/${encode(venue.id)}/api-keys`, {
-          name: flags.name,
-          permission: flags.permission,
-          expiresAt: flags.expiresAt ?? null,
-        });
-        if (!printStructured(ctx, response)) {
-          ctx.print(`Created ${response.credential.name}`);
-          ctx.print("Store this token now. It cannot be shown again.");
-          ctx.print(`Prefix: ${response.credential.tokenPrefix}`);
-          ctx.print(`Token: ${response.token}`);
-        }
-      },
-    }),
-    command("api-keys revoke", {
-      summary: "Revoke a venue API key",
-      args: {
-        venue: arg.required({ valueLabel: "venue" }),
-        credential: arg.required({ valueLabel: "credential-id" }),
-      },
-      flags: { yes: confirmFlag("Revoke the API key") },
-      async run({ ctx, args, flags }) {
-        if (!flags.yes) throw new Error("Refusing to revoke without --yes.");
-        const venue = await resolveVenueRef(ctx, args.venue);
-        const result = await apiJson<unknown>(ctx, "DELETE", `/venues/${encode(venue.id)}/api-keys/${encode(args.credential)}`);
-        printMutationResult(ctx, result, "API key revoked");
-      },
-    }),
     command("opening-rules list", {
       summary: "List opening rules",
       args: { venue: arg.optional({ valueLabel: "venue" }) },

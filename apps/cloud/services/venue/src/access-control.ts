@@ -1,4 +1,4 @@
-import type { AccessSubject, PermissionLevel, User } from "@k2b/cloud/contracts";
+import type { AccessSubject, PermissionLevel } from "@k2b/cloud/contracts";
 import {
   actorCredentialScopeCeiling,
   createPermissionContext,
@@ -9,10 +9,6 @@ import {
   type RequestAuthority,
   type Result,
 } from "@k2b/cloud/server";
-import { serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
-
-const VENUE_APP_ID = "venue";
-const VENUE_RESOURCE_TYPE = "venue";
 
 export const venuePermissions = (authority: RequestAuthority, signal?: AbortSignal) => ({
   ...createPermissionContext(authority, { signal }),
@@ -22,47 +18,18 @@ export type VenuePermissions = ReturnType<typeof venuePermissions>;
 
 export type VenueAccessScope = {
   permissions: VenuePermissions;
-  user: User | null;
   subject: AccessSubject;
-  serviceAccountResourceId: string | null;
   credentialCeiling: PermissionLevel;
 };
 
 /**
- * Resolves who a request acts as. A user-delegated key acts as its user; a
- * standalone or agent account reads through its own grants and a
- * resource-bound key only through its bound venue. Every credential is capped
- * by its scopes.
+ * Whose access decides about a request, and the limit of its sign-in. The access of a venue says what a person or a
+ * service account may do there, whoever the account belongs to. A service account with rights of its own whose sign-in may
+ * not even read gets nothing, also not what is public.
  */
 export const venueAccessScopeFor = (authority: RequestAuthority, signal?: AbortSignal): Result<VenueAccessScope> => {
-  const { actor, accessSubject: subject } = authority;
-  const permissions = venuePermissions(authority, signal);
+  const { accessSubject: subject } = authority;
   const credentialCeiling = actorCredentialScopeCeiling(authority, null);
-  const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
-  if (actor.kind !== "service_account" || actor.serviceAccount.kind === "user_delegated") {
-    return ok({ permissions, user, subject, serviceAccountResourceId: null, credentialCeiling });
-  }
-
-  if (serviceAccountUsesOwnGrants(actor.serviceAccount.kind)) {
-    if (
-      subject.type !== "service_account" ||
-      subject.serviceAccountId !== actor.serviceAccount.id ||
-      !hasPermission(credentialCeiling, "read")
-    ) {
-      return fail(err.forbidden("Access denied"));
-    }
-    return ok({ permissions, user: null, subject, serviceAccountResourceId: null, credentialCeiling });
-  }
-
-  const resourceId = actor.serviceAccount.resourceId;
-  if (
-    actor.serviceAccount.appId !== VENUE_APP_ID ||
-    actor.serviceAccount.resourceType !== VENUE_RESOURCE_TYPE ||
-    !resourceId ||
-    !hasPermission(credentialCeiling, "read")
-  ) {
-    return fail(err.forbidden("Access denied"));
-  }
-
-  return ok({ permissions, user, subject, serviceAccountResourceId: resourceId, credentialCeiling });
+  if (subject.type === "service_account" && !hasPermission(credentialCeiling, "read")) return fail(err.forbidden("Access denied"));
+  return ok({ permissions: venuePermissions(authority, signal), subject, credentialCeiling });
 };

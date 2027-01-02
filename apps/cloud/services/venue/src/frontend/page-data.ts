@@ -1,5 +1,5 @@
 import type { AuthContext } from "@k2b/cloud/server";
-import { auth, expectUserBackedActor, getLocale, hasCredentialScope, ok } from "@k2b/cloud/server";
+import { auth, getLocale, hasCredentialScope, ok } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import type { ServiceError } from "@k2b/stdlib";
 import type { Context } from "hono";
@@ -29,13 +29,20 @@ export const OVERVIEW_VENUES = 50;
 export const OVERVIEW_SHIFTS = 12;
 export const OVERVIEW_SHIFT_DAYS = 14;
 
+/** The pages of Venue are for people: the role before them lets in nobody whose rights are not those of a person. */
+const personOf = <T extends AuthContext>(c: Context<T>) => {
+  const { person } = auth.getCaller(c);
+  if (!person) throw new Error("Expected a person after the role check");
+  return person;
+};
+
 /**
  * The person's next shifts across their venues, then a page of their venues (`q` searches them, `page` pages them),
  * each with how it stands now. Four statements whatever the number of venues and shifts: the shifts with their faces,
  * the page of venues with their permissions, their public ids, their hours.
  */
 export const loadVenueOverview = async <T extends AuthContext>(c: Context<T>): Promise<PageData<VenueOverviewProps>> => {
-  const actor = expectUserBackedActor(c);
+  const actor = personOf(c);
   const scope = venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
   if (!scope.ok) return { kind: "error", status: scope.error.status };
   const now = new Date();
@@ -111,7 +118,7 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
   const id = c.req.param("id");
   if (!id) return { kind: "error", status: 404 };
   const url = new URL(c.req.raw.url);
-  const user = expectUserBackedActor(c);
+  const user = personOf(c);
   const scope = venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
   if (!scope.ok) return { kind: "error", status: scope.error.status };
   const resolvedPermissions = await resolveVenuePermissions(id, scope.data);
@@ -189,8 +196,6 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
       userId: user.id,
       calendarUrl,
       accessEntries: accessEntries.data,
-      // API keys live on the settings page now (settings.page.tsx).
-      apiKeys: [],
       initialView: resolved.initialView,
       initialSectionId,
       initialPublicPreview: publicPreview,
@@ -215,7 +220,7 @@ export const loadVenueSettings = async <T extends AuthContext>(c: Context<T>): P
   const tab = TABS.find((entry) => entry === requested);
   if (requested !== undefined && (!tab || tab === "general"))
     return { kind: "redirect", to: `/app/venue/${encodeURIComponent(id)}/settings` };
-  const user = expectUserBackedActor(c);
+  const user = personOf(c);
   const scope = venueAccessScopeFor(auth.getAuthority(c), c.req.raw.signal);
   if (!scope.ok) return { kind: "error", status: scope.error.status };
   const permissions = await resolveVenuePermissions(id, scope.data);

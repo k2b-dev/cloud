@@ -737,10 +737,10 @@ const grantMailboxAccessWithAuthority = async (params: {
         unwrap(assertGrantShape(params.principal, params.permission, scope));
         const existing = await getPrincipalGrant(params.mailboxId, params.principal, tx);
         if (existing && !existing.at_rest) unwrap(fail(err.conflict("Mailbox access already exists")));
-        const resourceAccess = mailboxResourceAccess(params.mailboxId);
+        const ownAccount = { resourceAccess: mailboxResourceAccess(params.mailboxId), requestedBy: params.context.accessSubject };
         if (existing) {
           // The entry of an account with rights of its own counts again if its person manages the mailbox another way now.
-          unwrap(await renewAccess({ id: existing.id, permission: params.permission, resourceAccess }, tx));
+          unwrap(await renewAccess({ id: existing.id, permission: params.permission, ...ownAccount }, tx));
           if (existing.scope !== scope) await deleteGrantLinks(tx, params.mailboxId, existing.id);
         }
         const granted =
@@ -750,7 +750,7 @@ const grantMailboxAccessWithAuthority = async (params: {
               {
                 principal: params.principal,
                 permission: params.permission,
-                resourceAccess,
+                ...ownAccount,
                 object: mailboxObject(mailbox.short_id),
               },
               tx,
