@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { User } from "@k2b/cloud/contracts";
 import type { RequestActor } from "@k2b/cloud/server";
-import type { ServiceAccount } from "@k2b/cloud/services";
 import { factsOfSort, type StoredSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { isContactsAdministrator, mayReadBooks } from "./access";
 
