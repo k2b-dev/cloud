@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { hasRememberedAiToolApproval, rememberAiToolApproval } from "@k2b/cloud/ai";
+import { chatMaySkipCards, hasRememberedAiToolApproval, rememberAiToolApproval } from "@k2b/cloud/ai";
 import {
   type CapabilityCaller,
   capabilityCallFromTool,
@@ -162,6 +162,7 @@ export function createRuntimeCapabilities() {
         return response.data;
       };
       const review = target.action?.review ? await getReview() : null;
+      const maySkipCards = !target.action || !conversationId || (await chatMaySkipCards(conversationId));
       const scope = review ? (capabilityReviewRememberScope(review, target.action?.approval) ?? null) : null;
       const prepared = Prepared.parse({
         appId: target.appId,
@@ -172,14 +173,14 @@ export function createRuntimeCapabilities() {
         approval: target.action?.approval ?? null,
         title: target.operation.title,
         review,
-        allowAlways: scope !== null,
+        allowAlways: maySkipCards && scope !== null,
         scope,
         locale: caller.locale ?? undefined,
       });
       const remembered =
         scope !== null &&
         (await hasRememberedAiToolApproval({ actorUserId: actor.id }, { toolName: request.name, approvalScope: scope, conversationId }));
-      const automatic = !target.action || target.action.approval === "none" || remembered;
+      const automatic = !target.action || (maySkipCards && target.action.approval === "none") || remembered;
 
       const wording =
         !automatic && target.action

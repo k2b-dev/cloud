@@ -972,6 +972,87 @@ databaseSuite()("Assistant chat runner persistence", () => {
     }
   });
 
+  test.each([
+    { kind: "a chat of their own agent", asks: false },
+    { kind: "their private chat", asks: false },
+    { kind: "the chat of a team", asks: true },
+  ] as const)("what code may do without a card, in $kind", async ({ kind, asks }) => {
+    const [agentId, conversationId] = [crypto.randomUUID(), crypto.randomUUID()];
+    const [own, personal] = [kind === "a chat of their own agent", kind === "their private chat"];
+    await sql`INSERT INTO ai.agents(id,owner_user_id,private_chats) VALUES(${agentId}::uuid,${own ? owner.user.id : null}::uuid,${personal})`;
+    await sql`INSERT INTO ai.conversations(id,agent_id,private_to)
+      VALUES(${conversationId}::uuid,${agentId}::uuid,${personal ? owner.user.id : null}::uuid)`;
+    const action = {
+      description: "An Action of a test",
+      input: z.object({ value: z.string().describe("Value") }).strict(),
+      data: z.unknown(),
+      idempotency: "required",
+      destructive: false,
+      openWorld: false,
+      run: async () => ok({ data: {} }),
+    } as const;
+    const manifest = compileCapabilityManifest(
+      "carddemo",
+      defineCapabilities({
+        protocolVersion: 2,
+        actions: {
+          write: {
+            ...action,
+            title: "Write item",
+            approval: "rememberable",
+            review: async () => ok({ message: "Write item?", approvalScope: "items:one" }),
+          },
+          note: { ...action, title: "Note item", approval: "none" },
+        },
+      }),
+    );
+    const spies = [
+      spyOn(capabilityClient, "getCapabilityCatalogApp").mockResolvedValue({
+        ok: true,
+        data: { appId: "carddemo", appName: "Demo", appDescription: "", appIcon: "ti ti-app-window", manifest },
+      }),
+      spyOn(capabilityClient, "reviewCapabilityAction").mockResolvedValue({
+        ok: true,
+        data: { message: "Write item?", approvalScope: "items:one" },
+      }),
+      spyOn(capabilityClient, "getCapabilityActionWording").mockResolvedValue(null),
+      answerForChats((person, id) => checkConversation(id, person)),
+    ];
+    const execute = spyOn(capabilityClient, "invokeCapability").mockResolvedValue({ ok: true, data: { data: { written: true } } });
+    const allowed = { toolName: "carddemo.write", approvalScope: "items:one" };
+    try {
+      for (const { name, reach } of [
+        { name: "carddemo.note", reach: undefined },
+        { name: "carddemo.write", reach: null },
+        { name: "carddemo.write", reach: conversationId },
+      ]) {
+        const remembered = reach === undefined ? null : { ...allowed, conversationId: reach };
+        if (remembered) await rememberAiToolApproval({ actorUserId: owner.user.id }, remembered);
+        execute.mockClear();
+        const id = crypto.randomUUID();
+        const prepared = await runtimeCapabilities.prepare({ id, name, input: { value: "one" }, conversationId }, owner, {});
+        expect({ name, reach, status: prepared.status }).toEqual({ name, reach, status: asks ? "approval" : "completed" });
+        expect(execute).toHaveBeenCalledTimes(asks ? 0 : 1);
+        if (asks) {
+          // The card does not offer to ask less often, and the server takes no such answer.
+          expect(prepared).toMatchObject({ allowAlways: false });
+          await expect(runtimeCapabilities.resolve(id, { approved: true, remember: "always" }, owner, {})).rejects.toMatchObject({
+            code: "INVALID_INPUT",
+          });
+          expect(execute).not.toHaveBeenCalled();
+          expect(await runtimeCapabilities.resolve(id, { approved: true }, owner, {})).toMatchObject({ status: "completed" });
+          expect(execute).toHaveBeenCalledTimes(1);
+        }
+        if (remembered) await forgetAiToolApproval({ actorUserId: owner.user.id }, remembered);
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      execute.mockRestore();
+      await sql`DELETE FROM ai.conversations WHERE id=${conversationId}::uuid`;
+      await sql`DELETE FROM ai.agents WHERE id=${agentId}::uuid`;
+    }
+  });
+
   test("binary streams require this user's completed consent and fresh resource access", async () => {
     const conversationId = crypto.randomUUID();
     await sql`INSERT INTO ai.conversations(id) VALUES(${conversationId}::uuid)`;

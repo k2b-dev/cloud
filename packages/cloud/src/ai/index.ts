@@ -46,6 +46,7 @@ export {
   aiToolNeedsApproval,
   aiTurnAllowsWebsiteApprovals,
   aiWebsiteApprovalScope,
+  chatMaySkipCards,
   findRememberedAiToolApproval,
   forgetAiToolApproval,
   hasRememberedAiToolApproval,

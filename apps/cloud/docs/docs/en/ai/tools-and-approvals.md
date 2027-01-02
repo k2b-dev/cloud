@@ -569,7 +569,8 @@ In a chat, AI Core treats capability operation kinds as the approval boundary:
 | Action without `approval` | Require fresh approval for that call; it cannot be granted to a routine |
 | Action with `approval: "rememberable"` | Offer one-time approval or **Yes, and don't ask again in this chat** for the app-owned review scope |
 
-In the chat of a team agent, an Action asks with its card. It does not run automatically,
+In the chat of a team agent, every Action asks with its card, also one with
+`approval: "none"` and one that a submitted form calls. It does not run automatically,
 a remembered approval does not count, and the card does not offer
 **Yes, and don't ask again in this chat**.
 

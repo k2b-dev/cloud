@@ -21,6 +21,7 @@ An application does not opt in. When the Assistant, in a chat or in
 `cld assistant`, or code in an Assistant chat calls a Capability Action without
 `approval: "none"`, Cloud asks first, as described in
 [Approve Capability Actions](/en/docs/ai/tools-and-approvals#approve-capability-actions).
+In the chat of a team agent, Cloud asks for every Action.
 The application declares its Actions, an optional
 [review](/en/docs/platform/capabilities#describe-an-action-before-it-runs), and
 its approval sentence; Cloud does the rest. A direct call with a person's own

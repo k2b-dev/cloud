@@ -925,6 +925,7 @@ export class AiTurnExecutor {
 
   async run(input: { conversationId: string; turnId: string; claim: AiTurnClaim; signal: AbortSignal }): Promise<void> {
     const { conversationId, turnId, claim, signal } = input;
+    const maySkipCards = await chatMaySkipCards(conversationId);
     const pipeline = new StreamPipeline({
       conversationId,
       turnId,
@@ -932,7 +933,8 @@ export class AiTurnExecutor {
       startSeq: claim.liveSeq,
       leaseOwner: this.config.leaseOwner,
       seedBlocks: claim.liveBlocks ?? [],
-      allowRememberedApprovals: aiTurnAllowsRememberedApprovals(claim.runConfig) && (await chatMaySkipCards(conversationId)),
+      maySkipCards,
+      allowRememberedApprovals: maySkipCards && aiTurnAllowsRememberedApprovals(claim.runConfig),
     });
     const runConfig = claim.runConfig;
     if (!runConfig) {
@@ -1369,7 +1371,7 @@ export class AiTurnExecutor {
       !config.codeReview &&
       !config.wakeup &&
       !toolActor?.delegation &&
-      (await chatMaySkipCards(conversationId));
+      pipeline.maySkipCards;
     // A resumed question still belongs to the person, even when a newer review would no longer ask.
     const previousApprovalCalls = new Set(
       [...pendingRecords, ...resolvedRecords]
@@ -1502,6 +1504,7 @@ export class AiTurnExecutor {
             : {}),
           onReview: onCapabilityReview,
           formConsent,
+          everyActionAsks: !pipeline.maySkipCards,
           place: capabilityAuthority
             ? () =>
                 resolveAiPlaceTools({
@@ -2796,6 +2799,8 @@ class StreamPipeline {
   private readonly attempt: number;
   private readonly leaseOwner: string;
   private readonly mapper: ReturnType<typeof createEventMapper>;
+  /** The kind of the chat never changes, so a turn asks for it once. */
+  readonly maySkipCards: boolean;
   readonly allowRememberedApprovals: boolean;
   readonly timing: ReturnType<typeof createTurnTimingRecorder>;
   private lastSnapshotAt = 0;
@@ -2812,6 +2817,7 @@ class StreamPipeline {
     startSeq: number;
     leaseOwner: string;
     seedBlocks: AiTurnBlock[];
+    maySkipCards: boolean;
     allowRememberedApprovals: boolean;
   }) {
     this.timing = createTurnTimingRecorder(input.turnId);
@@ -2821,6 +2827,7 @@ class StreamPipeline {
     this.leaseOwner = input.leaseOwner;
     this.seq = input.startSeq;
     this.blocks = [];
+    this.maySkipCards = input.maySkipCards;
     this.allowRememberedApprovals = input.allowRememberedApprovals;
     this.mapper = createEventMapper(input.attempt, input.seedBlocks, input.allowRememberedApprovals, input);
   }
