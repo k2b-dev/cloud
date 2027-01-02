@@ -352,8 +352,9 @@ const accessSubjectForActor = (actor: RequestActor | undefined): AccessSubject |
 };
 
 /**
- * The chat of a run, as long as its person still has it. Asked each time an answer begins or goes on: since the person was
- * asked, the message can have waited, a card can have been open for hours, and Core can have started again.
+ * The chat of a run, as long as its person still has it. Asked each time an answer begins or goes on, and before each further
+ * step of the model: since the person was asked, the message can have waited, a card can have been open for hours, Core can
+ * have started again, and an answer can take half an hour.
  *
  * To read is enough here: whether the person may write was asked with their request, and without one nobody has more in a
  * private chat. A program writes for its person, so the same counts for it. A run that names no person is work of Cloud itself.
@@ -1901,8 +1902,10 @@ export class AiTurnExecutor {
         },
         noteSteering: turnPolicy.noteSteering,
       }),
+      // The loop asks for them before every step of the model, once the calls of the step before are done.
       tools: async () => {
         try {
+          await chatOfRun(conversationId, config);
           const current = authoringBudget.tools(await turnPolicy.tools()).filter((tool) => aiCodeReviewToolAllowed(config, tool.def.name));
           return current.map(
             (tool): Tool =>

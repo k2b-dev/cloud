@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { z } from "zod";
 import { personalApiKeys } from "../../../../scripts/fixtures/personal-api-keys";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
@@ -16,6 +17,8 @@ import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-
 import { aiRoutes } from "./routes";
 import * as aiSettings from "./settings";
 import { aiConversations } from "./store";
+import { defineAiTool } from "./tools";
+import type { AiRuntimeTool } from "./types";
 import { tickAiWakeups } from "./wakeup-tick";
 import { aiWakeups } from "./wakeups";
 
@@ -64,6 +67,8 @@ suiteFor(
   let model: ReturnType<typeof Bun.serve>;
   let answers: string[] = [];
   let requests = 0;
+  /** Happens while the model works on its next answer. */
+  let meanwhile: (() => Promise<void>) | null = null;
   let settings: { mockRestore(): void };
 
   beforeAll(async () => {
@@ -78,9 +83,11 @@ suiteFor(
       INSERT INTO ai.model_access (model_id, access_id) SELECT ${MODEL}, id FROM entry`;
     model = Bun.serve({
       port: 0,
-      fetch: () => {
+      fetch: async () => {
         requests++;
-        return new Response(answers.shift() ?? says("With pleasure."), { headers: { "Content-Type": "text/event-stream" } });
+        const answer = answers.shift() ?? says("With pleasure.");
+        await meanwhile?.();
+        return new Response(answer, { headers: { "Content-Type": "text/event-stream" } });
       },
     });
   }, 120_000);
@@ -89,6 +96,7 @@ suiteFor(
   });
   beforeEach(() => {
     answers = [];
+    meanwhile = null;
     const profile = aiModelFixture({
       ...{ id: MODEL, modelId: MODEL, providerId: MODEL, model: MODEL },
       provider: "openai-compatible",
@@ -160,9 +168,10 @@ suiteFor(
     return { ...target, claim: claimed };
   };
   /** Runs the open answer as the worker does, and returns how it ended. */
-  const answer = async (chat: Chat, from: From = "queue") => {
+  const answer = async (chat: Chat, from: From = "queue", tools: readonly AiRuntimeTool[] = []) => {
     const job = await claim(chat, from);
     await new AiTurnExecutor({
+      tools,
       leaseOwner: "answers",
       heartbeatMs: 5_000,
       enqueueContinuation: async () => {},
@@ -295,6 +304,44 @@ suiteFor(
         });
       }
   });
+
+  // The model first loads the tool, then it calls it, and then it would write its answer.
+  for (const moment of ["the tool runs", "the model asks for the tool"])
+    test(`an answer that runs ends with its step when the person loses the chat while ${moment}`, async () => {
+      for (const loses of [false, true]) {
+        const chat = await openChat("team");
+        let measured = 0;
+        requests = 0;
+        const measure = defineAiTool({
+          name: "measure_stand",
+          description: "Measures the stand",
+          inputSchema: z.strictObject({}),
+          outputSchema: z.strictObject({ width: z.string() }),
+          approval: "never",
+        }).server(async () => {
+          if (loses && moment === "the tool runs") await annaLoses(chat);
+          measured++;
+          return { width: "Five metres" };
+        });
+        meanwhile = async () => {
+          if (loses && moment === "the model asks for the tool" && requests === 2) await annaLoses(chat);
+        };
+        await send(chat, "How wide is the stand?");
+        answers = [calls("load", "load_tools", { names: ["measure_stand"] }), calls("measure", "measure_stand", {})];
+        const ended = await answer(chat, "queue", [measure]);
+        expect({ loses, ended, measured, requests }).toEqual({
+          loses,
+          ended: loses ? refused("a new message") : { status: "completed", error: null },
+          measured: 1,
+          requests: loses ? 2 : 3,
+        });
+        // What was written until then stays for everybody else.
+        const messages = JSON.stringify(await aiConversations.listMessages({ conversationId: chat.id }));
+        expect(messages).toContain("How wide is the stand?");
+        expect(messages).toContain("Five metres");
+        expect(messages.includes("With pleasure.")).toBe(!loses);
+      }
+    });
 
   test("the chat goes on for the others: the next answer is theirs", async () => {
     const chat = await openChat("team");
