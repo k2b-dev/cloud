@@ -306,7 +306,7 @@ Type `/` at the start of a line or after a space to open a menu of everything
 you can insert. Each entry says in one sentence what you get. Type a word to
 filter, such as `/table` or `/heading`, use the arrow keys, and press **Enter**.
 English and German words both work. **Esc** closes the menu. One undo takes the
-inserted part back. In a cell of a table, the menu offers only what fits into a
+inserted part and the typed word back. In a cell of a table, the menu offers only what fits into a
 cell.
 
 | Group | Entries |

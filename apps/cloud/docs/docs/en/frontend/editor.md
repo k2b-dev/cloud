@@ -118,9 +118,10 @@ until the person types; keep the actions of one group together in the list.
 
 The menu is part of the editor's state: it opens and filters in the same update
 as the key, and an Enter right after the last letter picks the match. A pointer
-picks when it is released. The typed `/name` leaves without an undo step, so one
-undo takes back exactly what the action did. An action that changes the text
-more than once should use one transaction.
+picks when it is released. One undo takes back what the action did together with
+the typed `/name`, so the line is as it was before the `/`. In a shared text,
+the table host's `groupUndo` joins them (see below). An action that changes the
+text more than once should use one transaction.
 
 An entry with `items` instead of `run` is a step, such as the languages of a
 code block. It needs a `backLabel` for the button that leads back. Enter or the
