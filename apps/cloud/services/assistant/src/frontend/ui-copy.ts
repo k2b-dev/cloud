@@ -107,6 +107,7 @@ const germanText: Record<string, string> = {
   "A reference with this name already exists.": "Eine Referenz mit diesem Namen ist bereits vorhanden.",
   "Add a durable fact about you or a preference for future answers. New entries start pinned.":
     "Füge eine dauerhafte Tatsache über dich oder eine Präferenz für künftige Antworten hinzu. Neue Einträge sind zunächst angeheftet.",
+  Access: "Zugriff",
   "Actions listed here can run without asking again. Revoking a decision applies immediately.":
     "Diese Aktionen können ohne erneute Freigabe ausgeführt werden. Ein Widerruf gilt sofort.",
   Add: "Hinzufügen",

@@ -2902,7 +2902,10 @@ suite("AI executor integration", () => {
         expect(JSON.stringify(requests[0])).toContain("Machine Skill rules");
         expect(JSON.stringify(requests[1])).toContain("Machine file rules");
         await aiSkills.revokeAccess(skill.id, grant.id, owner);
-        await expect(run()).rejects.toThrow("The selected Skill requires a model and tool scope that allow Skills.");
+        const ended = await run();
+        expect(ended?.status).toBe("failed");
+        const last = (await aiConversations.listTurnMessages({ conversationId: conversation.id, loopId: ended!.id })).at(-1);
+        expect(last?.meta?.turnError).toEqual({ code: "skill_unavailable" });
         expect(requests).toHaveLength(2);
       } finally {
         completionQueue = [];
