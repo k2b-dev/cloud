@@ -9,7 +9,7 @@ import * as Y from "yjs";
 import { fontPreloadLinks } from "../../../../../../../../../scripts/fixtures/cloud-font-head";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
-import { type NoteProperty, propertyKey } from "../../../../lib/note-properties";
+import { type NoteProperty, type PropertyPerson, propertyKey } from "../../../../lib/note-properties";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type { Backlink } from "../../../../service/links";
 import type { NoteHeadData } from "../../../../service/note-head";
@@ -57,6 +57,10 @@ export type NotePage = {
   notes?: Backlink[];
   /** The files of the notebook; without them, those of `head`. */
   files?: NoteHeadData["attachments"];
+  /** The tags of the notebook. */
+  tags?: string[];
+  /** The people this person finds in Cloud; `people` of `head` are those the note names. */
+  directory?: PropertyPerson[];
   /** The properties of the notebook; those of the note that the page opens with count. */
   properties?: NoteProperty[];
 };
@@ -290,6 +294,26 @@ export const startNotePage = async () => {
       if (url.pathname === `/api/notebooks/book01/notes/${noteId}/links`) {
         const asked = url.searchParams.get("ids")!.split(",");
         return Response.json((notes[noteId]!.notes ?? []).filter((note) => asked.includes(note.noteId)));
+      }
+      if (url.pathname === "/api/accounts/entities") {
+        const [search, ids] = [url.searchParams.get("search")?.toLowerCase() ?? "", url.searchParams.get("user_ids")?.split(",")];
+        const found = (notes.note01!.directory ?? []).filter((person) =>
+          ids ? ids.includes(person.id) : `${person.name} ${person.account}`.toLowerCase().includes(search),
+        );
+        return Response.json({
+          items: found.map(({ id, name, account, avatarHash }) => ({
+            kind: "user",
+            user: { id, displayName: name, uid: account, avatarHash },
+          })),
+          pagination: { page: 1, per_page: 20, total: found.length, has_next: false },
+        });
+      }
+      if (url.pathname === "/api/notebooks/book01/tags" && notes.note01!.tags)
+        return Response.json(notes.note01!.tags.map((tag) => ({ tag, count: 1 })));
+      if (url.pathname === "/api/notebooks/book01/titles") {
+        const search = url.searchParams.get("q")?.toLowerCase() ?? "";
+        const found = (notes.note01!.notes ?? []).filter((note) => note.title.toLowerCase().includes(search));
+        return Response.json({ data: found.map((note) => ({ id: note.noteId, title: note.title })) });
       }
       if (url.pathname === "/api/notebooks/book01/attachments")
         return Response.json(notes[noteId]!.files ?? notes[noteId]!.head?.attachments ?? []);

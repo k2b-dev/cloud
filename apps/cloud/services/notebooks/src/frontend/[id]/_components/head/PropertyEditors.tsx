@@ -1,4 +1,4 @@
-import type { ValueKind } from "@k2b/editor/values";
+import { FACT_KINDS, isFactKind, isMemberKind, type ValueKind } from "@k2b/editor/values";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
@@ -27,28 +27,32 @@ import {
   type PropertyAddEventDetail,
 } from "./head-events";
 import type { NoteHeadStore } from "./head-store";
+import { MemberPicker } from "./MemberPicker";
 import { type HeadProperty, KIND_ICONS } from "./note-head";
 import { notePropertyMessages } from "./property-messages";
 
-type Panel = { kind: "settings" | "date"; key: string } | { kind: "add" };
+type Panel = { kind: "settings" | "date" | "members"; key: string } | { kind: "add" };
 /** What a panel opens beside: its button, which the markup may draw anew (`MutationObserver` below). */
 type Shown = { panel: Panel; element: HTMLElement };
 
-const WIDTHS = { settings: 322, date: 264, add: 322 } as const;
+const WIDTHS = { settings: 322, date: 264, members: 284, add: 322 } as const;
+/** The panel that opens at the value of a kind; any other value is written in its row or checked. */
+const panelOf = (kind: ValueKind | undefined) => (kind === "date" ? "date" : kind && isMemberKind(kind) ? "members" : undefined);
 const selectorOf = (panel: Panel) =>
   panel.kind === "add"
     ? "[data-nb-add-property]"
-    : `[${panel.kind === "date" ? "data-nb-value" : "data-nb-property"}="${CSS.escape(panel.key)}"]`;
+    : `[${panel.kind === "settings" ? "data-nb-property" : "data-nb-value"}="${CSS.escape(panel.key)}"]`;
 const valueSelector = (key: string) => `[data-nb-value="${CSS.escape(key)}"]`;
 
 /** The kinds as a grid of buttons; a press chooses one. */
 const Kinds = (props: { chosen?: ValueKind; busy?: boolean; onPick: (kind: ValueKind) => void }) => {
   const locale = useLocale();
-  const kinds = () => propertyMessages.resolve([locale()]).t;
-  return (
+  const t = () => notePropertyMessages.resolve([locale()]).t;
+  const names = () => propertyMessages.resolve([locale()]).t;
+  const Group = (group: { title: string; kinds: readonly ValueKind[] }) => (
     <fieldset class="nb-prop-kinds" aria-busy={props.busy}>
-      <legend>{notePropertyMessages.resolve([locale()]).t.kind}</legend>
-      <For each={PROPERTY_KINDS}>
+      <legend>{group.title}</legend>
+      <For each={group.kinds}>
         {(kind) => (
           <button
             type="button"
@@ -58,11 +62,17 @@ const Kinds = (props: { chosen?: ValueKind; busy?: boolean; onPick: (kind: Value
             onClick={() => props.onPick(kind)}
           >
             <i class={`ti ti-${KIND_ICONS[kind]}`} aria-hidden="true" />
-            {kinds()[kind]}
+            {names()[kind]}
           </button>
         )}
       </For>
     </fieldset>
+  );
+  return (
+    <>
+      <Group title={t().kind} kinds={PROPERTY_KINDS.filter((kind) => !isFactKind(kind))} />
+      <Group title={t().fillsItself} kinds={FACT_KINDS} />
+    </>
   );
 };
 
@@ -174,7 +184,7 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
     if (!property) return;
     const unfit = property.value !== null && property.unfit;
     if (property.kind === "checkbox" && !unfit) properties.write(key, String(property.value !== true));
-    else if (property.kind === "date") element(valueSelector(key))?.click();
+    else if (panelOf(property.kind)) element(valueSelector(key))?.click();
     else write(property);
   };
 
@@ -218,10 +228,13 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
     const words = { name: property.name, kind: kindNames()[kind] };
     if (
       usage.unfit > 0 &&
-      !(await prompts.confirm(t().kindDetail({ count: usage.unfit, kind: words.kind }), {
-        title: t().kindQuestion(words),
-        confirmText: t().changeKind,
-      }))
+      !(await prompts.confirm(
+        isFactKind(kind) ? t().factKindDetail({ count: usage.unfit }) : t().kindDetail({ count: usage.unfit, kind: words.kind }),
+        {
+          title: t().kindQuestion(words),
+          confirmText: t().changeKind,
+        },
+      ))
     )
       return;
     const error = await redefine(property.key, { kind });
@@ -288,17 +301,22 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
         </Field>
         <p>{t().everyNote}</p>
         <Kinds chosen={panel.property.kind} onPick={(kind) => void changeKind(panel.property, kind)} />
+        <Show when={isFactKind(panel.property.kind)}>
+          <p>{t().factDetail}</p>
+        </Show>
         <div>
-          <Choice
-            icon="x"
-            onClick={() => {
-              close();
-              properties.write(key, "");
-              properties.hide(key);
-            }}
-          >
-            {t().removeHere}
-          </Choice>
+          <Show when={!isFactKind(panel.property.kind)}>
+            <Choice
+              icon="x"
+              onClick={() => {
+                close();
+                properties.write(key, "");
+                properties.hide(key);
+              }}
+            >
+              {t().removeHere}
+            </Choice>
+          </Show>
           <Choice icon="trash" danger onClick={() => void remove(panel.property)}>
             {t().deleteProperty}
           </Choice>
@@ -348,13 +366,20 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
     );
   };
 
+  const Members = (panel: { property: HeadProperty }) => (
+    <Show when={isMemberKind(panel.property.kind) ? panel.property.kind : undefined} keyed>
+      {(kind) => <MemberPicker head={props.head} property={panel.property} kind={kind} />}
+    </Show>
+  );
+
   /** Shows the row, and opens its value to type in at once. */
   const addToNote = (key: string) => {
     close();
     properties.show(key);
     afterPanel(() => {
       const property = find(key);
-      if (property?.kind === "checkbox") element(valueSelector(key))?.focus();
+      if (!property || isFactKind(property.kind)) element(`[data-nb-property="${CSS.escape(key)}"]`)?.focus();
+      else if (property.kind === "checkbox") element(valueSelector(key))?.focus();
       else change(key);
     });
   };
@@ -479,11 +504,11 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
     } else if (key && (event.key === "Enter" || event.key === "F2")) {
       const property = find(key);
       // A date opens its panel, and a box is checked, as their buttons do by themselves.
-      if (!property || property.kind === "date" || (property.kind === "checkbox" && event.key === "Enter")) return;
+      if (!property || (panelOf(property.kind) && event.key === "Enter") || (property.kind === "checkbox" && event.key === "Enter")) return;
       change(key);
     } else if (key && event.key.length === 1 && event.key !== " ") {
       const property = find(key);
-      if (!property || property.kind === "date" || property.kind === "checkbox") return;
+      if (!property || panelOf(property.kind) || property.kind === "checkbox") return;
       // The field takes the focus with its value selected, so this very key replaces it.
       write(property);
       return;
@@ -504,8 +529,8 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
         ? { kind: "settings", key: button.getAttribute("data-nb-property")! }
         : button.hasAttribute("data-nb-add-property")
           ? { kind: "add" }
-          : property?.kind === "date"
-            ? { kind: "date", key: property.key }
+          : property && panelOf(property.kind)
+            ? { kind: panelOf(property.kind)!, key: property.key }
             : undefined;
       // Known before the press reaches the button, so its own popover answers this very press.
       if (panel) {
@@ -569,7 +594,7 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
     const panel = shown()?.panel;
     return panel?.kind === "settings"
       ? t().settings({ name: subject()?.name ?? "" })
-      : panel?.kind === "date"
+      : panel?.kind === "date" || panel?.kind === "members"
         ? subject()?.name
         : t().addProperty;
   };
@@ -593,6 +618,9 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
                 </Match>
                 <Match when={now().panel.kind === "date" && subject()?.key}>
                   <DateValue property={subject()!} />
+                </Match>
+                <Match when={now().panel.kind === "members" && subject()?.key}>
+                  <Members property={subject()!} />
                 </Match>
               </Switch>
             </Canvas>

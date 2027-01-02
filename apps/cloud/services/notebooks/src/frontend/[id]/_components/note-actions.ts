@@ -25,6 +25,7 @@ import {
 import { openNotePdfDialog } from "./detail/NotePdfDialog";
 import { launchNotebookNoteAssistant } from "./detail/notebook-assistant-launch";
 import { useSaveAsTemplate } from "./detail/save-as-template";
+import type { PrintedValues } from "./head/note-head";
 import { printEntry } from "./NoteViewMenu";
 import { useCopyNoteLink } from "./note-link";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "./sidebar/workspace-events";
@@ -43,6 +44,8 @@ export const createNoteActions = (options: {
   mode: Accessor<"edit" | "read">;
   canWrite: boolean;
   presentationMode?: PresentationMode;
+  /** What the text does not say about the note's properties, for print. */
+  printedValues?: () => PrintedValues;
   favorite: Accessor<boolean>;
   toggleFavorite: () => void;
   /** Deletes the open note after a question; none where the person may not. */
@@ -90,7 +93,7 @@ export const createNoteActions = (options: {
   };
   const openPdf = (markdown: string) => {
     const { noteId, noteTitle } = note();
-    void openNotePdfDialog({ notebookId: options.notebookId, noteId, noteTitle, markdown });
+    void openNotePdfDialog({ notebookId: options.notebookId, noteId, noteTitle, markdown, printedValues: options.printedValues });
   };
   const exportPdf = () => {
     if (!editorTakes(EDITOR_PDF_EVENT, { open: openPdf })) openPdf(savedText());

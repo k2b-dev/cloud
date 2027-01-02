@@ -9,6 +9,7 @@ import { notebookMapMessages } from "../../../../lib/map-messages";
 import { captureNotebookMaps, decodeNotebookPrintImages, NotebookMapCaptureError } from "../../../lib/notebook-map-snapshots";
 import { openV2Dialog } from "../../../lib/open-v2-dialog";
 import { notebookWorkspaceMessages } from "../../messages";
+import type { PrintedValues } from "../head/note-head";
 
 type NotePdfTemplateId = "document" | "report" | "compact" | "custom";
 
@@ -17,6 +18,8 @@ type NotePdfDialogProps = {
   noteId: string;
   noteTitle: string;
   markdown: string;
+  /** What the text does not say about the note's properties, for the browser's own print. */
+  printedValues?: () => PrintedValues;
 };
 
 /** A report of one left-out map: it only holds the room a real report takes, before one came. */
@@ -229,6 +232,7 @@ function NotePdfDialog(props: NotePdfDialogProps & { close: () => void }) {
           mapImages: captured?.images,
           querySource: true,
           properties: await properties.json(),
+          ...props.printedValues?.(),
         }).html;
         document.body.append(article);
         document.documentElement.classList.add("notebook-map-printing");

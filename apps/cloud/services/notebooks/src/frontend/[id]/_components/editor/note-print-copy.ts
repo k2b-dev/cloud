@@ -2,6 +2,7 @@ import { renderMermaid } from "@k2b/editor/markdown/mermaid-render";
 import { chartSvgWithUiPalette } from "@k2b/ui/charts/core";
 import type { renderNotebookBook } from "../../../../lib/book-renderer";
 import type { NoteProperty } from "../../../../lib/note-properties";
+import type { PrintedValues } from "../head/note-head";
 import { createPrintDiagrams, mermaidFenceSources } from "./note-print-diagrams";
 
 type Options = {
@@ -11,6 +12,8 @@ type Options = {
   locale: () => string;
   /** The notebook's properties as the page knows them now. */
   properties?: () => readonly NoteProperty[];
+  /** What the text does not say about them: names, and what the note knows about itself. */
+  printedValues?: () => PrintedValues;
 };
 
 async function loadDiagrams() {
@@ -42,7 +45,7 @@ async function loadDiagrams() {
 /** A complete Book copy, independent of the editor's virtualized viewport. Mount per note. */
 export function createNotePrintCopy(article: HTMLElement, options: Options) {
   let renderBook: typeof renderNotebookBook | undefined;
-  let last: { markdown: string; locale: string; properties?: readonly NoteProperty[] } | undefined;
+  let last: { markdown: string; locale: string; properties?: readonly NoteProperty[]; printed?: PrintedValues } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cancelIdle: (() => void) | undefined;
   let disposed = false;
@@ -57,7 +60,8 @@ export function createNotePrintCopy(article: HTMLElement, options: Options) {
     const markdown = options.markdown();
     const locale = options.locale();
     const properties = options.properties?.();
-    if (last?.markdown === markdown && last.locale === locale && last.properties === properties) return;
+    const printed = options.printedValues?.();
+    if (last?.markdown === markdown && last.locale === locale && last.properties === properties && last.printed === printed) return;
     try {
       const { html } = renderBook({
         markdown,
@@ -66,6 +70,7 @@ export function createNotePrintCopy(article: HTMLElement, options: Options) {
         noteId: options.noteId,
         querySource: true,
         properties,
+        ...printed,
       });
       // Only the hidden print copy changes; the styled editor/Book keeps its drawing bytes.
       article.innerHTML = html.replace(
@@ -73,7 +78,7 @@ export function createNotePrintCopy(article: HTMLElement, options: Options) {
         (_match, viewport: string, svg: string) => viewport + chartSvgWithUiPalette(svg),
       );
       article.setAttribute("data-print-region", "");
-      last = { markdown, locale, properties };
+      last = { markdown, locale, properties, printed };
       diagrams.refresh();
       if (media.matches) eagerImages();
     } catch (error) {

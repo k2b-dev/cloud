@@ -20,6 +20,7 @@ export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): Note
     tags: noteTags(text),
     properties: [],
     propertyValues: readProperties(text),
+    people: {},
     words: countWords(text),
     textBytes: new TextEncoder().encode(text).length,
     fileIds: files,

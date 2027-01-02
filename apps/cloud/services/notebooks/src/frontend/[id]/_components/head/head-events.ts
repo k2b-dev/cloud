@@ -17,7 +17,7 @@ export type NoteHeadEventDetail = {
   textBytes: number;
   /** The files of the text, by their short ids, in its order. */
   files: string[];
-  /** The notes the text names, by their short ids, in its order. */
+  /** The notes the text names, by their short ids, in its order; without those in its properties. */
   links: string[];
   /** The text can be changed here; null while the editor still prepares to write. */
   writable: boolean | null;
@@ -43,7 +43,10 @@ export type ShowFileEventDetail = { id: string };
  * `preventDefault` as soon as it can write; until then the page keeps the value and shows it.
  */
 export const PROPERTY_WRITE_EVENT = "notebooks.head.writeProperty";
-export type PropertyWriteEventDetail = { key: string; written: string };
+export type PropertyWriteEventDetail =
+  | { key: string; written: string }
+  /** People, tags or links that go into a property and out of it; the others in it stay. */
+  | { key: string; add: readonly string[]; remove: readonly string[] };
 
 /** Properties → editor: the focus goes on from the rows into the title above them or the text below. */
 export const PROPERTIES_LEFT_EVENT = "notebooks.head.propertiesLeft";

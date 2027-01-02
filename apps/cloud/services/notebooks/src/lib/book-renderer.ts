@@ -93,6 +93,10 @@ export type NotebookBookInput = {
    * rest of what stands there (`noteHeadHtml`) and pass none.
    */
   properties?: readonly NoteProperty[];
+  /** What a person or a note in a property is called; without an answer it shows as it is stored. */
+  nameOf?: (member: string) => string | undefined;
+  /** What the note knows about itself, by the keys of the properties that show it (`printedValues`). */
+  facts?: ReadonlyMap<string, string>;
 };
 
 const escape = highlight.escape;
@@ -113,7 +117,7 @@ const bookHref = (href: string, mode: "book" | "write" | "readonly"): string => 
 };
 
 /** The values as a list under the title, or above a text that begins without one. */
-const withProperties = (html: string, properties: readonly NotePropertyValue[], titled: boolean): string => {
+const withProperties = (html: string, properties: readonly Pick<NotePropertyValue, "name" | "text">[], titled: boolean): string => {
   if (properties.length === 0) return html;
   const rows = properties.map(
     ({ name, text }) =>
@@ -819,8 +823,14 @@ export const renderNotebookBook = (
       }
     });
   };
+  const properties = input.properties ?? [];
+  const values = new Map(noteProperties(stored, properties, locale, input.nameOf).map(({ key, text }) => [key, text]));
+  const printed = properties.flatMap(({ key, name }) => {
+    const text = input.facts?.get(key) ?? values.get(key);
+    return text === undefined ? [] : [{ name, text }];
+  });
   return {
-    html: withProperties(restoreCharts(html), noteProperties(stored, input.properties ?? [], locale), isTitled(stored)),
+    html: withProperties(restoreCharts(html), printed, isTitled(stored)),
     omissions,
     images,
     parts: { links: [...links], files: [...files], tasks },

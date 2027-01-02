@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { extractNamedBlocks, type NamedBlock, type NamedBlockType, namedBlockBody } from "@k2b/editor/markdown/lib/named-blocks";
-import { applyTextChanges, changeProperty, PROPERTY_KEY, propertyBlockEnd, writtenValue } from "@k2b/editor/markdown/lib/property-block";
+import { applyTextChanges, PROPERTY_KEY, propertyBlockEnd, setProperty } from "@k2b/editor/markdown/lib/property-block";
 
 export type NoteEditBlockSelector = {
   name: string;
@@ -224,7 +224,7 @@ const applyOne = (content: string, operation: NoteEditOperation): string => {
     }
     case "set-property": {
       if (!PROPERTY_KEY.test(operation.property)) throw new NoteEditError("The property does not exist in this notebook.", "invalid");
-      return applyTextChanges(content, changeProperty(content, operation.property, writtenValue(operation.value)));
+      return applyTextChanges(content, setProperty(content, operation.property, operation.value));
     }
   }
 };

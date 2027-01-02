@@ -19,10 +19,14 @@ import {
 import { renderedHeadingLine } from "@k2b/editor/markdown/lib/heading-anchors";
 import { noteTags } from "@k2b/editor/markdown/lib/note-tags";
 import {
+  changeMembers,
   changeProperty,
+  type MemberChange,
   readProperties,
+  sameMember,
   settleProperties,
   type TextChange,
+  writtenMembers,
   writtenProperty,
 } from "@k2b/editor/markdown/lib/property-block";
 import {
@@ -121,6 +125,7 @@ import {
   TASK_TOGGLE_EVENT,
   type TaskToggleEventDetail,
 } from "../head/head-events";
+import type { PrintedValues } from "../head/note-head";
 import { markFile } from "../head/show-file";
 import type { NoteComments } from "../NotePageControls";
 import { writeSettings } from "../settings/NotebookSettingsStore";
@@ -218,6 +223,8 @@ type EditorInstanceProps = {
   noteHead?: (noteId: string) => string | null;
   /** The properties of the notebook as the workspace knows them now, for the printed note. */
   noteProperties?: () => readonly NoteProperty[];
+  /** What the text does not say about them, for the printed note. */
+  printedValues?: () => PrintedValues;
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
   /** What the page drew the note's first view from (`early-view.ts`): the editor starts with the same. */
@@ -1465,29 +1472,63 @@ function EditorInstance(
   };
 
   /** What this person wrote last in each property, to put their own lines right after two people wrote at once. */
-  const ownProperties = new Map<string, string>();
+  const ownProperties = new Map<string, string | Set<string>>();
   const changeTextProperties = (view: EditorView, changes: readonly TextChange[]) => {
     const change = () =>
       view.dispatch({ changes, annotations: [propertyWrite.of(true), ...(collabActive() ? [] : [isolateHistory.of("full")])] });
     if (collabActive() && undoManager) withoutUndoStep(undoManager, change);
     else change();
   };
+  const putChanges = (view: EditorView, changes: readonly TextChange[]): boolean => {
+    if (changes.length > 0) changeTextProperties(view, changes);
+    if (tocDebounceTimer) clearTimeout(tocDebounceTimer);
+    emitDerivedDocState();
+    return changes.length > 0;
+  };
   const putProperty = (key: string, written: string): boolean => {
     const view = editorView();
     if (!view || !writable()) return false;
     const changes = changeProperty(view.state.doc.toString(), key, written);
     ownProperties.set(key, written);
-    if (changes.length > 0) changeTextProperties(view, changes);
-    if (tocDebounceTimer) clearTimeout(tocDebounceTimer);
-    emitDerivedDocState();
-    return changes.length > 0;
+    return putChanges(view, changes);
+  };
+  const putMembers = (key: string, change: MemberChange): boolean => {
+    const view = editorView();
+    if (!view || !writable()) return false;
+    const changes = changeMembers(view.state.doc.toString(), key, change);
+    const own = ownProperties.get(key);
+    const mine = new Set(typeof own === "object" ? own : []);
+    for (const member of change.add ?? []) mine.add(member);
+    for (const member of change.remove ?? []) for (const other of mine) if (sameMember(other, member)) mine.delete(other);
+    ownProperties.set(key, mine);
+    return putChanges(view, changes);
+  };
+  /** One step for each person, tag or link, so an undo leaves all others where they are. */
+  const writeMembers = (key: string, { add = [], remove = [] }: MemberChange) => {
+    const stand = () => writtenMembers(editorView()?.state.doc.toString() ?? "", key);
+    const stands = (member: string) => stand().some((other) => sameMember(other, member));
+    const step = (member: string, adds: boolean) => {
+      if (stands(member) === adds) return;
+      const before = stand();
+      const at = before.findIndex((other) => sameMember(other, member));
+      const after = at < 0 ? undefined : (before[at - 1] ?? null);
+      const insert = () => !stands(member) && putMembers(key, { add: [member], after });
+      const take = () => stands(member) && putMembers(key, { remove: [member] });
+      if (!(adds ? insert() : take()) || !collabActive()) return;
+      provider?.addUndoStep(adds ? { undo: take, redo: insert } : { undo: insert, redo: take });
+      structureChanged();
+    };
+    for (const member of remove) step(member, false);
+    for (const member of add) step(member, true);
   };
   /** One step for undo, which takes back only this person's value: one that somebody else wrote since stays. */
   const onWriteProperty = (event: Event) => {
     const view = editorView();
     if (!view || !writable()) return;
     event.preventDefault();
-    const { key, written } = (event as CustomEvent<PropertyWriteEventDetail>).detail;
+    const detail = (event as CustomEvent<PropertyWriteEventDetail>).detail;
+    if (!("written" in detail)) return writeMembers(detail.key, detail);
+    const { key, written } = detail;
     const stands = () => writtenProperty(editorView()?.state.doc.toString() ?? "", key);
     const before = stands();
     if (!putProperty(key, written) || !collabActive()) return;
@@ -1740,6 +1781,7 @@ function EditorInstance(
       markdown: exportContent,
       locale,
       properties: props.noteProperties,
+      printedValues: props.printedValues,
     });
     writeSettings(props.notebookId, { lastNoteId: props.noteId });
     const opensHeading = linkedHeadingJump.open();

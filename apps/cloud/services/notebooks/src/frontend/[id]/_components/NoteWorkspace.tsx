@@ -192,6 +192,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
               mode,
               canWrite,
               presentationMode: props.ctx.presentationMode,
+              printedValues: head.properties.printed,
               favorite: () => sidebar.favorites.isFavorite({ id: note() }),
               toggleFavorite: () => void sidebar.favorites.toggleFavorite({ id: note() }),
               // the tree holds the open note's row; its question names the subnotes that go with it
@@ -236,6 +237,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                             dateConfig={props.ctx.dateConfig}
                             noteHead={(noteId) => (head.noteId() === noteId ? head.html() : null)}
                             noteProperties={head.properties.all}
+                            printedValues={head.properties.printed}
                             lookHead={lookHead}
                             pagePill={(comments) => (
                               <NotePagePill {...page(view(), head, people, actions)} look={look.look} comments={comments} />
