@@ -133,7 +133,7 @@ account is locked, expires, or is deleted, their session ends, or somebody delet
 the rule for chats again right after the change. Nothing of the chat reaches the window after that,
 also nothing that was written before. Two cases take longer:
 
-- A change that comes with a full sync of an account source counts within 5 seconds.
+- A change that an account source reports counts within 5 seconds.
 - If the message about the change gets lost, such as during a failure of the broker, the connection
   ends or asks the rule again after 50 seconds at the latest.
 
