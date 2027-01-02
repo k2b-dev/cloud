@@ -20,7 +20,7 @@ const database = infra ? await useMigratedDatabase("contacts_takeover") : null;
 await import("../../../scripts/fixtures/authorization-preload");
 const { contactsCapabilities } = await import("../../../apps/cloud/services/contacts/src/capabilities");
 const { takeOverBookAccounts } = await import("../../../apps/cloud/services/contacts/src/service/service-accounts");
-const { accountsAt, api, book, person } = await import("../../../apps/cloud/services/contacts/src/service-accounts.test-fixture");
+const { accountsAt, api, book, person, share } = await import("../../../apps/cloud/services/contacts/src/service-accounts.test-fixture");
 if (database) {
   useTestSettings({ "security.rate_limit_per_second": 1000 });
   // After the hooks of the fixtures, which still delete rows.
@@ -64,6 +64,9 @@ suiteFor(
   let manager: Awaited<ReturnType<typeof person>>;
   let suppliers: Awaited<ReturnType<typeof book>>;
   let archive: Awaited<ReturnType<typeof book>>;
+  let publicView: Awaited<ReturnType<typeof book>>;
+  let publicEdit: Awaited<ReturnType<typeof book>>;
+  const atPublic: Record<"openedNothing" | "wroteThroughPublic", string> = { openedNothing: "", wroteThroughPublic: "" };
   const made: Record<string, Made> = {};
   const combined: { entry: Level | undefined; scopes: string[]; token: string }[] = [];
 
@@ -124,6 +127,10 @@ suiteFor(
     manager = await person("Mia Muster");
     suppliers = await book(TITLE, { manager, ...SUPPLIERS });
     archive = await book("Archive", { manager });
+    publicView = await book("Opening hours", { manager });
+    await share(publicView, { type: "public" }, "read");
+    publicEdit = await book("Guest book", { manager });
+    await share(publicEdit, { type: "public" }, "write");
     await toReleaseSchema();
     const at = suppliers.id;
     const own = (key: string) => `${TITLE} API key: ${key}`;
@@ -147,6 +154,10 @@ suiteFor(
         const { tokens } = await add({ name: "Program", at: archive.id, entry, entryAt: archive.id, keys: [{ name: key, scopes }] });
         combined.push({ entry, scopes, token: tokens[0]! });
       }
+    const withoutEntry = async (at: string, name: string, scopes: string[]) =>
+      (await add({ name: own(name), at, keys: [{ name, scopes }] })).tokens[0]!;
+    atPublic.openedNothing = await withoutEntry(publicView.id, "Sign", ["contacts:admin"]);
+    atPublic.wroteThroughPublic = await withoutEntry(publicEdit.id, "Guests", ["write"]);
     await migrateAuth();
     await migrateRoomAccess();
     await changeOver();
@@ -213,6 +224,20 @@ suiteFor(
       const before = entry && RANK[entry] < RANK[scope] ? entry : entry ? scope : "none";
       const after = await levelOf(token, archive);
       expect({ entry, scopes, after }).toEqual({ entry, scopes, after: before === "none" ? 403 : before });
+    }
+  });
+
+  test("an old key reads what is public, even if its scopes opened nothing, and no longer writes through a public share", async () => {
+    const change = async (token: string, { shortId, contact }: typeof publicEdit) => {
+      const caller = { headers: { authorization: `Bearer ${token}` } };
+      return (await api(caller, "PATCH", `/books/${shortId}/contacts/${contact.shortId}`, { jobTitle: "Curator" })).status;
+    };
+    for (const [token, at] of [
+      [atPublic.openedNothing, publicView],
+      [atPublic.wroteThroughPublic, publicEdit],
+    ] as const) {
+      expect(await levelOf(token, at)).toBe("read");
+      expect(await change(token, at)).toBe(403);
     }
   });
 
