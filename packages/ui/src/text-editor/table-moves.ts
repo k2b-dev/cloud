@@ -1072,23 +1072,55 @@ const WAITS_MS = 3_000;
 
 /**
  * While the server moves a row or a column for this person, it writes the text that it knows. Letters typed meanwhile would
- * stay behind in the old place, so they wait in the field, or here when the person goes on to another cell. `whole`: the
- * server writes the whole table anew, with this text.
+ * stay behind in the old place, so they wait in the field, or here when the person goes on to another cell: one text for
+ * each cell, which the cell shows. `whole`: the server writes the whole table anew, with this text.
  */
 export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string): (() => void) => {
-  const { cellChanges, cellOf, choices, commit, follow, recover, tablesIn, textOf, waits } = tools;
+  const { cellChanges, cellOf, choices, commit, fillCells, findWrap, follow, recover, show, tablesIn, textOf, waits } = tools;
   if (waits.has(view)) return () => {};
   const textAt = (at: Place) => cellOf(tablesIn(view.state)[at.table], at)?.text ?? "";
-  let left: { at: Place; text: string; held: string }[] = [];
+  /** `held`: what the note had there when the person first wrote. */
+  type Word = { at: Place; text: string; held: string };
+  let left: Word[] = [];
+  /** What Undo takes back, and what Redo brings again. */
+  let done: [Word, string][] = [];
+  let undone: [Word, string][] = [];
   let last = choices.get(view)?.field;
+  const waitingAt = (at: Place) => left.find((word) => keyOf(word.at) === keyOf(at));
+  const draw = () =>
+    tablesIn(view.state).forEach((table, index) => {
+      const wrap = findWrap(view, index);
+      // Every cell, as a result can read one whose text waits.
+      if (wrap) fillCells(view, table, wrap, true);
+    });
+  const put = (word: Word, text: string) => {
+    if (text !== word.text) {
+      done.push([word, word.text]);
+      undone = [];
+      word.text = text;
+    }
+    draw();
+  };
   const release = () => {
     clearTimeout(timer);
     // A slow answer comes after the time is up, and then the letters of a later move can wait here.
     if (waits.get(view) !== waiting) return;
     waits.delete(view);
+    draw();
     const choice = choices.get(view);
+    const open = choice?.composing === "waits" ? keyOf({ ...choice.a, table: choice.table }) : undefined;
     for (const { at, text, held } of left) {
       const table = tablesIn(view.state)[at.table];
+      // Who came back to this cell has the newer text in the field. It is written below, unless somebody else wrote here.
+      if (keyOf(at) === open) {
+        if (textAt(at) === held) continue;
+        recover(view, textOf(choice!.field!));
+        choice!.field!.textContent = "";
+        choice!.composing = false;
+        choice!.edit = undefined;
+        show(view, findWrap(view, at.table)!);
+        continue;
+      }
       const changes = table && writeCell(cellChanges, table, at.r, at.c, text);
       if (!changes || !mayWrite(view, textAt(at), [held]) || (changes.length && !sendCells(view, tools, table, changes)))
         recover(view, text);
@@ -1104,16 +1136,43 @@ export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string)
       const { a, edit, field, table } = choices.get(view)!;
       const at = { ...a, table };
       last = field;
-      // What the person saw there. Somebody else can have written in the cell since, and the field did not show it.
-      left.push({ at, text: textOf(field!), held: edit?.base.trim() ?? textAt(at) });
+      const text = textOf(field!);
+      let word = waitingAt(at);
+      if (!word) {
+        // What the person saw there. Somebody else can have written in the cell since, and the field did not show it.
+        const held = edit?.base.trim() ?? textAt(at);
+        word = { at, text: held, held };
+        left.push(word);
+      }
       field!.textContent = "";
+      put(word, text);
+    },
+    typed: (at) => waitingAt(at)?.text,
+    write: (at, text) => {
+      const word = waitingAt(at);
+      if (word) put(word, text);
+      return !!word;
+    },
+    step: (step) => {
+      const [from, to] = step === "undo" ? [done, undone] : [undone, done];
+      const next = from.pop();
+      if (!next) return false;
+      const [word, text] = next;
+      to.push([word, word.text]);
+      word.text = text;
+      draw();
+      return true;
     },
     follow: (update) => {
-      left = left.flatMap((cell) => {
-        const now = follow(update, cell.at.table, cell.at);
-        if (!now) recover(view, cell.text, "cellRemoved");
-        return now ? { ...cell, at: now } : [];
+      left = left.filter((word) => {
+        const now = follow(update, word.at.table, word.at);
+        if (now) word.at = now;
+        else recover(view, word.text, "cellRemoved");
+        return now;
       });
+      done = done.filter(([word]) => left.includes(word));
+      undone = undone.filter(([word]) => left.includes(word));
+      draw();
     },
   };
   waits.set(view, waiting);

@@ -151,7 +151,16 @@ export type Choice = {
 };
 const choices = new WeakMap<EditorView, Choice>();
 /** While the server moves a row or a column for this person: `leave` takes the text of a cell that they leave. */
-export type Waiting = { leave: (view: EditorView) => void; follow: (update: ViewUpdate) => void };
+export type Waiting = {
+  leave: (view: EditorView) => void;
+  follow: (update: ViewUpdate) => void;
+  /** The text that waits for a cell which the person left, as they typed it. */
+  typed: (at: Place) => string | undefined;
+  /** Puts another text in its place, as Delete and a paste do. False when nothing waits for this cell. */
+  write: (at: Place, text: string) => boolean;
+  /** Undo and redo of what waits. False when there is nothing of that kind to take back. */
+  step: (step: "undo" | "redo") => boolean;
+};
 const waits = new WeakMap<EditorView, Waiting>();
 /** The table itself writes or selects, so the choice is already right. */
 const writing = new WeakSet<EditorView>();
@@ -534,9 +543,31 @@ const reshape = (view: EditorView, t: T.Table, wrap: HTMLElement) => {
   else table!.replaceWith(next!);
 };
 
+/**
+ * The table as the person last saw it typed: texts that wait stand in place of what the note has. A host draws a cell from
+ * the table, not only from its text, so it needs the whole table that way.
+ */
+const typedTable = (view: EditorView, t: T.Table): T.Table => {
+  const waiting = waits.get(view);
+  if (!waiting) return t;
+  const table = tablesIn(view.state).indexOf(t);
+  const changes = cells(t).flatMap((row, r) =>
+    row.flatMap((_, c) => {
+      const text = waiting.typed({ table, r, c });
+      if (text === undefined) return [];
+      const cell = cellOf(t, { r, c });
+      return cell ? T.cellChanges(cell.text, text, cell.from) : (T.addCell(t, r, c, T.escapeCell(text)) ?? []);
+    }),
+  );
+  if (!changes.length) return t;
+  const set = view.state.changes(changes);
+  return T.findTables(set.apply(view.state.doc).sliceString(t.from, set.mapPos(t.to, 1)))[0] ?? t;
+};
+
 /** Draws the cells whose text changed; `all` also asks for those that may depend on other cells. */
 const fillCells = (view: EditorView, t: T.Table, root: ParentNode, all: boolean) => {
-  const grid = cells(t);
+  const typed = typedTable(view, t);
+  const grid = cells(typed);
   const host = hostOf(view);
   root.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((el) => {
     const { r, c } = spotOf(el);
@@ -545,11 +576,11 @@ const fillCells = (view: EditorView, t: T.Table, root: ParentNode, all: boolean)
       if (!all || !host?.renderCell) return;
       // The host may read more than this cell, so every result is made again. Only another one changes the page.
       const next = el.cloneNode(false) as HTMLElement;
-      renderCell(view, next, raw, t, r, c);
+      renderCell(view, next, raw, typed, r, c);
       if (next.isEqualNode(el)) return;
     }
     el.dataset.raw = raw;
-    renderCell(view, el, raw, t, r, c);
+    renderCell(view, el, raw, typed, r, c);
   });
 };
 
@@ -1093,7 +1124,10 @@ const open = (view: EditorView, wrap: HTMLElement, offset?: number) => {
   const choice = choices.get(view);
   if (!choice) return;
   const edit = begin(view, choice, false);
-  const text = T.displayCell(edit.base);
+  const typed = waits.get(view)?.typed({ ...choice.a, table: choice.table });
+  // The person goes on with the text that waits for this cell, and it waits again.
+  if (typed !== undefined) choice.composing = "waits";
+  const text = typed ?? T.displayCell(edit.base);
   const field = fieldOf(wrap);
   field.textContent = text;
   show(view, wrap);
@@ -1190,12 +1224,13 @@ const copyCells = (view: EditorView, { clipboardData: data }: ClipboardEvent): b
     t = tableOf(view);
   if (!choice || !t || choice.edit || !data) return false;
   const area = areaOf(choice);
-  const raw = cells(t)
+  const typed = typedTable(view, t);
+  const raw = cells(typed)
     .slice(area.r0, area.r1 + 1)
     .map((row) => row.slice(area.c0, area.c1 + 1));
   data.setData(CELLS, JSON.stringify(raw));
   const parts = deferredParts();
-  if (parts) parts.copyShown(view, tableTools, data, t, area);
+  if (parts) parts.copyShown(view, tableTools, data, typed, area);
   // A copy cannot wait. Until the parts are there it holds the source of the cells, which has neither tabs nor lines.
   else data.setData("text/plain", raw.map((row) => row.join("\t")).join("\n"));
   return true;
@@ -1211,7 +1246,7 @@ const clearCells = (view: EditorView, wrap: HTMLElement) => {
   for (let r = r0; r <= r1; r++)
     for (let c = c0; c <= c1; c++) {
       const cell = cellOf(t, { r, c });
-      if (cell) changes.push(...T.cellChanges(cell.text, "", cell.from));
+      if (cell && !waits.get(view)?.write({ table: choice.table, r, c }, "")) changes.push(...T.cellChanges(cell.text, "", cell.from));
     }
   writeCells(view, t, changes);
   choose(view, wrap, a, b);
@@ -1229,7 +1264,10 @@ const writeCells = (view: EditorView, t: T.Table, changes: T.Change[]) => {
 const runHistory = (view: EditorView, wrap: HTMLElement, step: "undo" | "redo") => {
   const edit = choices.get(view)?.edit;
   finish(view);
+  // What still waits came last, so it goes first.
+  const waited = waits.get(view)?.step(step);
   if (edit && !edit.over) open(view, wrap, edit.caret[1]);
+  if (waited) return;
   undoing.set(view, choices.get(view));
   hostOf(view)?.[step]();
   if (wrap.isConnected && choices.has(view)) show(view, wrap);
@@ -1776,6 +1814,7 @@ const tableTools = {
   EditorSelection,
   EditorState,
   fieldOf,
+  fillCells,
   findTables: T.findTables,
   findWrap,
   finish,

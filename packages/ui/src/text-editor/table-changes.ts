@@ -331,9 +331,16 @@ const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: S
   const missing = at.r + grid.length - rowCount(t);
   if (missing > 0) apply(insertRow(t, rowCount(t) - 1).map((change) => ({ ...change, insert: change.insert.repeat(missing) })));
   if (grid.some((row, i) => gridLine(t, at.r + i)!.cells.length < at.c + row.length)) apply(T.completeColumns(t));
+  // A cell whose text still waits takes the value there, so the older text does not come back over it.
+  const waiting = wider ? undefined : tools.waits.get(view);
+  const index = tools.tablesIn(view.state).indexOf(initial);
   apply(
     grid.flatMap((row, i) =>
-      row.flatMap((value, j) => T.writeCell(cellChanges, t, at.r + i, at.c + j, raw ? cellDisplayMap(value).text : value)),
+      row.flatMap((value, j) => {
+        const text = raw ? cellDisplayMap(value).text : value;
+        const held = waiting?.write({ table: index, r: at.r + i, c: at.c + j }, text);
+        return held ? [] : T.writeCell(cellChanges, t, at.r + i, at.c + j, text);
+      }),
     ),
   );
   if (wider && host?.structure) {
@@ -489,6 +496,9 @@ export const formatCells = (
     const marker = formatMarker(name);
     for (let r = r0; r <= r1; r++)
       for (let c = c0; c <= c1; c++) {
+        // A format goes around text in the note. One that still waits is not there yet.
+        if (tools.waits.get(view)?.typed({ table: choice.table, r, c }) !== undefined)
+          return view.state.facet(tableHost)?.onError("structureUnavailable");
         const cell = cellOf(t, { r, c });
         if (!cell || (!cell.text && !one)) continue;
         // A cell that has the format already loses it.
