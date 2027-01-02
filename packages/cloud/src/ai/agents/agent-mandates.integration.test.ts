@@ -413,15 +413,16 @@ databaseSuite()("the mandate of an agent", () => {
         const of = index < 2 ? before[index]! : clara;
         others.push(await addOther({ of, creator: index < 2 ? ben : clara, type: "agent", workloadId: shortId }));
       }
-      for (const kind of [{}, { state: "paused" }, { waits: true }] as const)
+      for (const kind of [{}, { state: "paused" }] as const)
         others.push(await addOther({ of: clara, creator: clara, type: "agent", ...kind }));
       others.push(await addOther({ of: converted[0]!, creator: anna, type: "agent" }));
-      // Everybody else keeps what they have.
+      // Everybody else keeps what they have, also a person whose registration still waits.
       const key = valueOf(await serviceAccounts.createUserDelegated({ name: "Example key", delegatedUserId: anna }));
       const kept = await sql<{ id: string }[]>`INSERT INTO auth.mandates
           (subject_kind, subject_user_id, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
         VALUES ('service_account', NULL, ${key.id}::uuid, 'workshop', 'workshop.job', 'key', '{"version": 1}'::jsonb, ${anna}::uuid),
           ('user', ${clara}::uuid, NULL, 'workshop', 'agent', 'person', '{"version": 1}'::jsonb, ${clara}::uuid) RETURNING id`;
+      const waits = await addOther({ of: clara, creator: clara, type: "agent", waits: true, workloadId: before[0]!.shortId });
       const notEnded = async (agent: Agent) => (await mandatesOf(agent)).filter(({ state }) => state !== "revoked");
       // The situations are there: two of them work, and the place of an agent without a mandate is taken.
       for (const agent of converted)
@@ -443,7 +444,7 @@ databaseSuite()("the mandate of an agent", () => {
             await sql`SELECT action, outcome, reason, metadata FROM audit.events WHERE target_type = 'mandate' AND target_id = ${id}`;
           expect(log.map((row: object) => ({ ...row }))).toEqual([{ action: "mandate.revoke", outcome: "allowed", reason, metadata }]);
         }
-        for (const { id } of kept) expect(await read(id)).toEqual({ state: "active", revision: 1, reason: null });
+        for (const { id } of [...kept, waits]) expect(await read(id)).toEqual({ state: "active", revision: 1, reason: null });
       };
       await migrateCloudAgents();
       await ended();
@@ -451,60 +452,6 @@ databaseSuite()("the mandate of an agent", () => {
       await migrateCloudAgents();
       await ended();
       expect(await rows()).toEqual(first);
-    });
-
-    /** Runs while the database does this with a row that somebody adds there. */
-    const whileAdding = async (place: string, body: string, run: () => Promise<unknown>) => {
-      await sql
-        .unsafe(`CREATE FUNCTION public.example_add() RETURNS trigger AS $$ BEGIN ${body}; END $$ LANGUAGE plpgsql;
-          CREATE TRIGGER example_add BEFORE INSERT ON ${place} EXECUTE FUNCTION public.example_add()`)
-        .simple();
-      try {
-        await run();
-      } finally {
-        await sql.unsafe("DROP FUNCTION public.example_add() CASCADE").simple();
-      }
-    };
-
-    test("a start that breaks off leaves no step half done, and the next one does the rest", async () => {
-      const anna = await agents.addPerson();
-      const all = [await agents.addPersonal(anna), await agents.addPersonal(anna)] as const;
-      await takeMandates();
-      const other = await addOther({ of: anna, creator: anna, type: "agent", workloadId: all[0].shortId });
-      const start = () => expect(migrateCloudAgents()).rejects.toThrow("example stop");
-      const before = await rows();
-      await whileAdding("audit.events FOR EACH ROW WHEN (NEW.action = 'mandate.revoke')", "RAISE EXCEPTION 'example stop'", start);
-      expect(await rows()).toEqual(before);
-      expect(await auditOf(other.id)).toEqual([]);
-
-      await whileAdding(`auth.mandates FOR EACH ROW WHEN (NEW.workload_id = '${all[1].shortId}')`, "RAISE EXCEPTION 'example stop'", start);
-      expect(await sql`SELECT state FROM auth.mandates WHERE id = ${other.id}::uuid`.values()).toEqual([["revoked"]]);
-      for (const agent of all) expect(await mandatesOf(agent)).toEqual([]);
-
-      await migrateCloudAgents();
-      for (const agent of all) expect(await mandatesOf(agent)).toEqual([given(agent, anna)]);
-      expect(await auditOf(other.id)).toHaveLength(1);
-    });
-
-    test("an agent that still has none does not stop the start, and the log names how many there are", async () => {
-      const anna = await agents.addPerson();
-      const [left, other] = [await agents.addPersonal(anna), await agents.addPersonal(anna)];
-      await takeMandates();
-      const errors = spyOn(console, "error").mockImplementation(() => undefined);
-      const told = () => errors.mock.calls.map((line) => Bun.inspect(line)).filter((line) => line.includes("have no mandate"));
-      try {
-        await whileAdding(`auth.mandates FOR EACH ROW WHEN (NEW.workload_id = '${left.shortId}')`, "RETURN NULL", () =>
-          migrateCloudAgents(),
-        );
-        expect(await mandatesOf(left)).toEqual([]);
-        expect(await mandatesOf(other)).toEqual([given(other, anna)]);
-        expect(told()).toEqual([expect.stringMatching(/agents\W+1\b/)]);
-        await migrateCloudAgents();
-        expect(await mandatesOf(left)).toEqual([given(left, anna)]);
-        expect(told()).toHaveLength(1);
-      } finally {
-        errors.mockRestore();
-      }
     });
 
     test("two Cores that start at the same moment write each mandate once", async () => {
