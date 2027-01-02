@@ -114,7 +114,7 @@
   color: #fff;
 }
 
-/* ── the note's tags, and the contents right of them ── */
+/* ── the note's properties and tags, and the contents right of them ── */
 .nb-head-row {
   display: flex;
   gap: 36px;
@@ -154,6 +154,112 @@
 .nb-prop-value > span {
   display: flex;
   min-width: 0;
+}
+/* Every property: its name and its value; for a writer both are buttons. */
+.nb-prop[data-kind] {
+  position: relative;
+  margin-left: -10px;
+}
+.nb-prop[data-kind] :is(.nb-prop-name, .nb-prop-value) {
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+.nb-prop[data-kind] .nb-prop-name {
+  color: var(--k2-subtle);
+}
+.nb-prop[data-kind] .nb-prop-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-prop[data-kind] .nb-prop-value {
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.nb-prop .nb-prop-text {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.nb-prop .nb-prop-empty {
+  color: var(--k2-subtle);
+}
+.nb-prop[data-unfit] .nb-prop-value {
+  color: var(--k2-bad);
+}
+.nb-prop button.nb-prop-name {
+  cursor: pointer;
+}
+.nb-prop button.nb-prop-value {
+  cursor: text;
+}
+.nb-prop:is([data-kind="date"], [data-kind="checkbox"]) button.nb-prop-value {
+  cursor: pointer;
+}
+.nb-prop button:is(:hover, [aria-expanded="true"]),
+.nb-prop-add:is(:hover, [aria-expanded="true"]) {
+  background: var(--k2-n100);
+}
+:is(.nb-prop button, .nb-prop-add):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.nb-prop i.nb-prop-box {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0;
+  place-items: center;
+  border: 1.5px solid var(--k2-n300);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.nb-prop i.nb-prop-box[data-on] {
+  border-color: var(--k2-blue);
+  background: var(--k2-blue);
+  color: #fff;
+}
+.nb-prop-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin-left: -10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--k2-subtle);
+  font: inherit;
+  cursor: pointer;
+}
+.nb-prop-add i {
+  font-size: 16px;
+}
+/* The field lies exactly on the value, so nothing moves when it opens. */
+.nb-prop-field {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 184px;
+  box-sizing: border-box;
+  width: max(340px, calc(100% - 184px));
+  min-height: 34px;
+  padding: 5px 8px;
+  resize: none;
+  overflow: hidden;
+  border: 2px solid var(--k2-blue);
+  border-radius: 5px;
+  outline: none;
+  background: var(--k2-surface);
+  box-shadow: 0 4px 14px -4px #0f172a38;
+  color: var(--k2-text);
+  font: inherit;
+  overflow-wrap: anywhere;
 }
 /* A tag looks as it does in the text (note.port.css, `.nb-inline-tag`). */
 .nb-head .nb-tag {
@@ -299,6 +405,10 @@
   }
   .nb-prop-name {
     flex-basis: 132px;
+  }
+  .nb-prop-field {
+    left: 132px;
+    width: calc(100% - 132px);
   }
   .nb-bar-contents {
     display: contents;
@@ -638,4 +748,67 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ── the panels of the properties ── */
+.nb-prop-panel {
+  display: grid;
+  gap: 12px;
+}
+.nb-prop-panel p {
+  margin: 0;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+.nb-prop-kinds {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.nb-prop-kinds legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+.nb-prop-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--k2-text);
+  font: 400 14px/20px var(--k2-font);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.nb-prop-choice i {
+  flex: none;
+  color: var(--k2-subtle);
+  font-size: 16px;
+}
+.nb-prop-choice:is(:hover, [aria-pressed="true"]) {
+  background: var(--k2-n100);
+}
+.nb-prop-choice:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.nb-prop-choice[data-danger],
+.nb-prop-choice[data-danger] i {
+  color: var(--k2-bad);
+}
+.nb-prop-choices {
+  display: grid;
+  max-height: 320px;
+  overflow-y: auto;
 }

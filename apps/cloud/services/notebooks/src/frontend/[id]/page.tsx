@@ -126,6 +126,7 @@ export default ssr<AuthContext>(async (c) => {
     readonlyMode,
     graph,
     versionHistory,
+    properties,
     ctx,
     appUrl,
     currentHref,
@@ -159,6 +160,7 @@ export default ssr<AuthContext>(async (c) => {
           initialComparison={c.req.query("compare") || undefined}
           isLocked={!!selectedNote?.lockedAt}
           currentContentMd={selectedNote?.contentMd ?? null}
+          properties={properties}
           dateConfig={dateConfig}
           initialVersions={versionHistory?.versions}
           initialTotal={versionHistory?.total}

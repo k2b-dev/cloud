@@ -1,5 +1,6 @@
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import { noteBody, propertyBlockEnd } from "@k2b/editor/markdown/lib/property-block";
 import { prompts, toast } from "@k2b/ui";
 import { apiClient } from "@/api/client";
 import { isBlankPage, type PageTemplateSummary, pageTemplateBody } from "@/lib/page-templates";
@@ -18,7 +19,7 @@ const BLANK_NOTE_MAX_LENGTH = 1024;
  */
 export const isBlankNoteText = (text: string | Text): boolean => {
   if (text.length > BLANK_NOTE_MAX_LENGTH) return false;
-  const [title = "", next, ...rest] = text.toString().split("\n");
+  const [title = "", next, ...rest] = noteBody(text.toString()).split("\n");
   return rest.length === 0 && !next && isBlankPage(title);
 };
 
@@ -43,12 +44,17 @@ export const loadPageTemplateDraft = async (notebookId: string, templateId: stri
  */
 export const applyPageTemplate = (view: EditorView, contentMd: string): void => {
   const { state } = view;
-  if (isBlankPage(state.doc.toString())) {
-    const firstLine = contentMd.split("\n", 1)[0] ?? "";
+  const text = state.doc.toString();
+  if (isBlankPage(text)) {
+    // The note's own properties stay. A note without any takes those of the template.
+    const start = propertyBlockEnd(text);
+    const insert = start > 0 ? noteBody(contentMd) : contentMd;
+    const title = start + propertyBlockEnd(insert);
+    const firstLine = noteBody(insert).split("\n", 1)[0] ?? "";
     const marker = /^#\s+/.exec(firstLine);
     view.dispatch({
-      changes: { from: 0, to: state.doc.length, insert: contentMd },
-      selection: marker ? { anchor: marker[0].length, head: firstLine.length } : { anchor: 0 },
+      changes: { from: start, to: state.doc.length, insert },
+      selection: marker ? { anchor: title + marker[0].length, head: title + firstLine.length } : { anchor: title },
       scrollIntoView: true,
       userEvent: "input.template",
     });

@@ -1,13 +1,16 @@
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
+import { applyTextChanges, changeProperty, type PropertyValue, readProperties } from "@k2b/editor/markdown/lib/property-block";
 import { query } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
 import { type Accessor, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { apiClient } from "@/api/client";
 import { extractHeadingLines, LINKED_NOTES_MAX, type NoteTask, outlineSections } from "../../../../lib/note-insights";
+import type { NoteProperty } from "../../../../lib/note-properties";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
 import type { Backlink } from "../../../../service/links";
 import type { NoteActivitySnapshot, NoteHeadData } from "../../../../service/note-head";
 import { attachmentPreviewKind } from "../../../lib/attachment-preview-kind";
+import { reportUnsent } from "../../../lib/unsent-words";
 import { notebookWorkspaceMessages } from "../../messages";
 import {
   EDITOR_ADD_TAG_EVENT,
@@ -17,8 +20,16 @@ import {
   TOC_SCROLL_EVENT,
 } from "../detail/events";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { NOTE_HEAD_EVENT, type NoteHeadEventDetail, SHOW_FILE_EVENT, TASK_TOGGLE_EVENT } from "./head-events";
-import { headHeadings, headState, type LastChange, type NoteHeadState, noteHeadHtml, type Writer } from "./note-head";
+import {
+  NOTE_HEAD_EVENT,
+  type NoteHeadEventDetail,
+  PROPERTY_WRITE_EVENT,
+  type PropertyWriteEventDetail,
+  SHOW_FILE_EVENT,
+  TASK_TOGGLE_EVENT,
+} from "./head-events";
+import { headHeadings, headProperties, headState, type LastChange, type NoteHeadState, noteHeadHtml, type Writer } from "./note-head";
+import { notePropertyMessages } from "./property-messages";
 import { steadyHeadings } from "./steady-headings";
 
 export type ActivityItem = NoteActivitySnapshot["data"][number];
@@ -304,6 +315,58 @@ export const createNoteHead = (options: Options) => {
   };
   createEffect(on([noteId, writable], dropWaiting, { defer: true }));
 
+  // ── Properties ──
+  /** What the notebook says its properties are, newer than the page: this person changed one, or somebody else did. */
+  const [defined, setDefined] = createSignal<{ data: NoteHeadData; properties: NoteProperty[] }>();
+  const properties = createMemo(() => (defined()?.data === data() ? defined()!.properties : data().properties));
+  const defineProperties = (change: (before: readonly NoteProperty[]) => NoteProperty[]) =>
+    setDefined({ data: data(), properties: change(properties()) });
+  let reading = 0;
+  const readDefinitions = async () => {
+    const from = data();
+    const own = ++reading;
+    const response = await apiClient[":id"].properties.$get({ param: { id: options.notebookId } });
+    if (!response.ok) throw new Error(t().loadNoteFailed);
+    const found = await response.json();
+    if (own === reading && from === data()) setDefined({ data: from, properties: found });
+  };
+  /** Values the editor could not take yet: they show at once and go into the text as soon as it can be written in. */
+  const [unwritten, setUnwritten] = createSignal<ReadonlyMap<string, string>>(new Map());
+  const values = createMemo<PropertyValue[]>(() => {
+    const known = read()?.properties ?? data().propertyValues;
+    return [...unwritten()].reduce<PropertyValue[]>((before, [key, written]) => {
+      const [value] = readProperties(applyTextChanges("", changeProperty("", key, written)));
+      const at = before.findIndex((other) => other.key === key);
+      if (!value) return before.filter((other) => other.key !== key);
+      return at < 0 ? [...before, value] : before.with(at, value);
+    }, known);
+  });
+  const [added, setAdded] = createSignal<ReadonlySet<string>>(new Set());
+  createEffect(on(noteId, () => setAdded(new Set<string>()), { defer: true }));
+  const showProperty = (key: string) => setAdded((before) => new Set(before).add(key));
+  const sendValue = (detail: PropertyWriteEventDetail) =>
+    !window.dispatchEvent(new CustomEvent(PROPERTY_WRITE_EVENT, { detail, cancelable: true }));
+  const writeProperty = (key: string, written: string) => {
+    // The row stays where it is while the note is open, also once it has no value any more.
+    showProperty(key);
+    if (!sendValue({ key, written })) setUnwritten((before) => new Map(before).set(key, written));
+  };
+  const dropUnwritten = () => {
+    if (unwritten().size === 0) return;
+    const names = [...unwritten().keys()].map((key) => properties().find((property) => property.key === key)?.name ?? key);
+    setUnwritten(new Map<string, string>());
+    toast.error(notePropertyMessages.resolve([options.locale()]).t.notSaved({ name: names.join("”, “") }), { title: t().pressAgainTitle });
+  };
+  /** Once the editor says that it can write, or that it never will. */
+  const settleUnwritten = (writable: boolean | null) => {
+    if (writable === null || unwritten().size === 0) return;
+    if (!writable) return dropUnwritten();
+    const waiting = unwritten();
+    setUnwritten(new Map<string, string>());
+    for (const [key, written] of waiting) writeProperty(key, written);
+  };
+  createEffect(on([noteId, writable], dropUnwritten, { defer: true }));
+
   // ── Contents ──
   const [people, setPeople] = createSignal<NotebookPresenceParticipant[]>([]);
   /** Where they write, in the note whose editor said so. */
@@ -378,6 +441,9 @@ export const createNoteHead = (options: Options) => {
     files: files().length || (fileQuery.error() ? fileIds().length : 0),
     tasks: { done: tasks().filter((task) => task.done).length, total: tasks().length },
     tags: read()?.tags ?? data().tags,
+    properties: properties(),
+    values: values(),
+    added: added(),
     headings: headings(),
     ownContents: read()?.ownContents ?? data().ownContents,
     compare: comparing() ? "comparing" : yesterday() === "failed" ? "failed" : "ready",
@@ -397,8 +463,18 @@ export const createNoteHead = (options: Options) => {
 
   onMount(() => {
     if (!options.live) return;
+    onCleanup(reportUnsent(() => unwritten().size > 0));
+    const onDefinitions = (raw: Event) => {
+      const { event, cover } = (raw as CustomEvent<WorkspaceEventDetail>).detail;
+      if (event.type === "workspace.invalidated" && event.notebookId === options.notebookId && event.scopes.includes("properties"))
+        cover(readDefinitions());
+    };
+    window.addEventListener(WORKSPACE_EVENT, onDefinitions);
+    onCleanup(() => window.removeEventListener(WORKSPACE_EVENT, onDefinitions));
     const onText = (event: Event) => {
       const detail = (event as CustomEvent<NoteHeadEventDetail>).detail;
+      // After this event, so that the editor is done with what it says here.
+      if (detail.noteId === noteId() && unwritten().size > 0) queueMicrotask(() => settleUnwritten(detail.writable));
       if (ahead) leadOn();
       if (detail.noteId !== noteId() || waiting().size === 0) {
         setText(detail);
@@ -477,6 +553,16 @@ export const createNoteHead = (options: Options) => {
     /** Tasks can be checked here: not in Book, in a note that is only read, or once its sync ended. */
     writable,
     toggleTask,
+    properties: {
+      all: properties,
+      shown: createMemo(() => headProperties({ properties: properties(), values: values(), added: added() }, options.locale())),
+      /** The rows are there, with their "+"; without them the note's own offer starts the first. */
+      hasRows: () => html().includes('class="nb-props"'),
+      define: defineProperties,
+      show: showProperty,
+      hide: (key: string) => setAdded((before) => new Set([...before].filter((other) => other !== key))),
+      write: writeProperty,
+    },
     /** The heading of the contents a place in the text belongs to: one too deep for them counts for the one above it. */
     headingOf: (id: string | null) => {
       const shown = new Set(headings().map((heading) => heading.id));

@@ -18,6 +18,13 @@ import {
 } from "@k2b/editor/markdown";
 import { renderedHeadingLine } from "@k2b/editor/markdown/lib/heading-anchors";
 import {
+  changeProperty,
+  readProperties,
+  settleProperties,
+  type TextChange,
+  writtenProperty,
+} from "@k2b/editor/markdown/lib/property-block";
+import {
   linkClick,
   listenPopState,
   navigate,
@@ -42,6 +49,7 @@ import type { AnnotationProjection } from "../../../../lib/annotation-contracts"
 import { drawnInEditor, partsOf } from "../../../../lib/drawn-parts";
 import type { NoteLook } from "../../../../lib/note-appearance";
 import { countWords, extractHeadingLines, hasOwnContents, headingAtLine, outlineSections } from "../../../../lib/note-insights";
+import { type NoteProperty, withHistoryWarning } from "../../../../lib/note-properties";
 import { deriveNoteTitle } from "../../../../lib/note-title";
 import type { PageTemplateSummary } from "../../../../lib/page-templates";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
@@ -101,6 +109,10 @@ import {
 import {
   NOTE_HEAD_EVENT,
   type NoteHeadEventDetail,
+  PROPERTIES_LEFT_EVENT,
+  PROPERTY_WRITE_EVENT,
+  type PropertiesLeftEventDetail,
+  type PropertyWriteEventDetail,
   SHOW_FILE_EVENT,
   type ShowFileEventDetail,
   TASK_TOGGLE_EVENT,
@@ -138,6 +150,8 @@ import { editorText, NOTE_PREVIEW_ID } from "./note-preview";
 import { createNotePrintCopy } from "./note-print-copy";
 import { isBlankNoteText, loadPageTemplates } from "./page-templates";
 import { participantCursors, presenceLocations } from "./presence-locations";
+import { propertiesEnd, propertyLinesExtension, propertyWrite } from "./property-lines";
+import { propertyRowKeys } from "./property-row-keys";
 import {
   drawFirstScreen,
   drawnAt,
@@ -156,7 +170,7 @@ import {
   type TableStructureProvider,
   type UnknownTableAction,
 } from "./table-structure";
-import { showNoteHead, titleLineExtension } from "./title-line";
+import { showNoteHead, titleLineEnd, titleLineExtension } from "./title-line";
 
 const TOC_DEBOUNCE_MS = 300;
 /** A heading this close to the top of the page is the one the reader is at, also right after a press on it. */
@@ -199,6 +213,8 @@ type EditorInstanceProps = {
   lookHead?: () => JSX.Element;
   /** What stands under the title of that note (`noteHeadHtml`), as the workspace knows it now; none for another note. */
   noteHead?: (noteId: string) => string | null;
+  /** The properties of the notebook as the workspace knows them now, for the printed note. */
+  noteProperties?: () => readonly NoteProperty[];
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
   /** What the page drew the note's first view from (`early-view.ts`): the editor starts with the same. */
@@ -1060,6 +1076,7 @@ function EditorInstance(
   addExtension(editor.noteScroller);
   // What stands under the title, as the preview and Book draw it. A newer one is written into what is drawn.
   const noteHead = () => props.noteHead?.(props.noteId) ?? null;
+  addExtension(() => (richMode() ? [propertyLinesExtension, propertyRowKeys] : []));
   addExtension(() => titleLineExtension(untrack(noteHead), { rich: richMode() }));
   createEffect(() => {
     const head = noteHead();
@@ -1402,6 +1419,7 @@ function EditorInstance(
           ownContents: hasOwnContents(md),
           tasks,
           tags: extractTags(md),
+          properties: readProperties(md),
           words: countWords(md),
           textBytes: new TextEncoder().encode(md).length,
           files,
@@ -1431,6 +1449,62 @@ function EditorInstance(
     // Also after someone else took the task away: the panel shows the text as it is.
     if (tocDebounceTimer) clearTimeout(tocDebounceTimer);
     emitDerivedDocState();
+  };
+
+  /** What this person wrote last in each property, to put their own lines right after two people wrote at once. */
+  const ownProperties = new Map<string, string>();
+  const changeTextProperties = (view: EditorView, changes: readonly TextChange[]) => {
+    const change = () =>
+      view.dispatch({ changes, annotations: [propertyWrite.of(true), ...(collabActive() ? [] : [isolateHistory.of("full")])] });
+    if (collabActive() && undoManager) withoutUndoStep(undoManager, change);
+    else change();
+  };
+  const putProperty = (key: string, written: string): boolean => {
+    const view = editorView();
+    if (!view || !writable()) return false;
+    const changes = changeProperty(view.state.doc.toString(), key, written);
+    ownProperties.set(key, written);
+    if (changes.length > 0) changeTextProperties(view, changes);
+    if (tocDebounceTimer) clearTimeout(tocDebounceTimer);
+    emitDerivedDocState();
+    return changes.length > 0;
+  };
+  /** One step for undo, which takes back only this person's value: one that somebody else wrote since stays. */
+  const onWriteProperty = (event: Event) => {
+    const view = editorView();
+    if (!view || !writable()) return;
+    event.preventDefault();
+    const { key, written } = (event as CustomEvent<PropertyWriteEventDetail>).detail;
+    const stands = () => writtenProperty(editorView()?.state.doc.toString() ?? "", key);
+    const before = stands();
+    if (!putProperty(key, written) || !collabActive()) return;
+    const after = stands();
+    const turn = (from: string, to: string) => () => stands() === from && putProperty(key, to);
+    provider?.addUndoStep({ undo: turn(after, before), redo: turn(before, after) });
+    structureChanged();
+  };
+  // Two people who write at once can leave a second block or a line beside it. Whoever wrote the line puts it right.
+  addExtension(
+    EditorView.updateListener.of((update) => {
+      if (ownProperties.size === 0 || !update.docChanged || !update.transactions.some((tr) => tr.annotation(ySyncAnnotation))) return;
+      queueMicrotask(() => {
+        const view = editorView();
+        if (disposed || !view || !writable()) return;
+        const changes = settleProperties(view.state.doc.toString(), ownProperties);
+        if (changes.length > 0) changeTextProperties(view, changes);
+      });
+    }),
+  );
+  /** From the rows under the title back into the text. */
+  const onPropertiesLeft = (event: Event) => {
+    const view = editorView();
+    if (!view) return;
+    event.preventDefault();
+    const { to } = (event as CustomEvent<PropertiesLeftEventDetail>).detail;
+    const title = titleLineEnd(view.state);
+    const at = to === "title" ? title : Math.min(title + 1, view.state.doc.length);
+    view.focus();
+    view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
   };
 
   const onShowFile = (event: Event) => {
@@ -1488,7 +1562,9 @@ function EditorInstance(
   });
 
   const exportContent = () =>
-    historyIncomplete() ? `> **${t().historyIncompleteTitle}** ${t().historyIncompleteDetail}\n\n${currentText()}` : currentText();
+    historyIncomplete()
+      ? withHistoryWarning(currentText(), `**${t().historyIncompleteTitle}** ${t().historyIncompleteDetail}`)
+      : currentText();
 
   let printArticle!: HTMLElement;
   let printCopy: ReturnType<typeof createNotePrintCopy> | undefined;
@@ -1551,7 +1627,8 @@ function EditorInstance(
       return false;
     }
 
-    const at = target === "end" ? view.state.doc.length : 0;
+    // Behind the lines of the properties, which the formatted text does not show.
+    const at = target === "end" ? view.state.doc.length : propertiesEnd(view.state.doc);
     // Record focus in the selection transaction. A later focus-only update can
     // otherwise clear Android's deferred first Enter before it is applied.
     view.focus();
@@ -1575,7 +1652,7 @@ function EditorInstance(
       }
       return false;
     }
-    const firstLine = view.state.doc.line(1);
+    const firstLine = view.state.doc.lineAt(propertiesEnd(view.state.doc));
     const marker = /^#\s+/.exec(firstLine.text);
     const from = firstLine.from + (marker?.[0].length ?? 0);
     view.focus();
@@ -1643,7 +1720,13 @@ function EditorInstance(
   };
 
   onMount(() => {
-    printCopy = createNotePrintCopy(printArticle, { notebookId: props.notebookId, noteId: props.noteId, markdown: exportContent, locale });
+    printCopy = createNotePrintCopy(printArticle, {
+      notebookId: props.notebookId,
+      noteId: props.noteId,
+      markdown: exportContent,
+      locale,
+      properties: props.noteProperties,
+    });
     writeSettings(props.notebookId, { lastNoteId: props.noteId });
     const opensHeading = linkedHeadingJump.open();
     const startPosition = props.startPosition;
@@ -1828,6 +1911,8 @@ function EditorInstance(
     window.addEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
     window.addEventListener(TASK_TOGGLE_EVENT, onToggleTask);
     window.addEventListener(SHOW_FILE_EVENT, onShowFile);
+    window.addEventListener(PROPERTY_WRITE_EVENT, onWriteProperty);
+    window.addEventListener(PROPERTIES_LEFT_EVENT, onPropertiesLeft);
 
     themeObserver = new MutationObserver(() => {
       setIsDark(document.documentElement.classList.contains("dark"));
@@ -1865,6 +1950,8 @@ function EditorInstance(
     window.removeEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
     window.removeEventListener(TASK_TOGGLE_EVENT, onToggleTask);
     window.removeEventListener(SHOW_FILE_EVENT, onShowFile);
+    window.removeEventListener(PROPERTY_WRITE_EVENT, onWriteProperty);
+    window.removeEventListener(PROPERTIES_LEFT_EVENT, onPropertiesLeft);
     themeObserver?.disconnect();
     documentAbort.abort();
     documentClient?.dispose();

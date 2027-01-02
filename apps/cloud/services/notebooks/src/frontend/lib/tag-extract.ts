@@ -1,3 +1,5 @@
+import { noteBody } from "@k2b/editor/markdown/lib/property-block";
+
 /** Browser-side tag extraction shared by editor pills and notebook navigation.
  * Matches the server tag-index semantics without server-only dependencies. */
 
@@ -82,7 +84,7 @@ const readTag = (text: string, hashIndex: number): { tag: string; end: number } 
  *  body. Returns an empty array for null / empty input. */
 export const extractTags = (md: string | null | undefined): string[] => {
   if (!md) return [];
-  const stripped = stripCodeBlocks(md);
+  const stripped = stripCodeBlocks(noteBody(md));
   const tags = new Set<string>();
   for (let i = 0; i < stripped.length; i++) {
     if (stripped[i] !== "#") continue;

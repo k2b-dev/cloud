@@ -12,6 +12,8 @@ import { isApple, shortcutLabel } from "../../../lib/shortcut-label";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
 import type { SyncStateEventDetail } from "../detail/events";
+import { PROPERTY_ADD_EVENT, type PropertyAddEventDetail } from "../head/head-events";
+import { notePropertyMessages } from "../head/property-messages";
 import { openAttachmentPicker } from "./AttachmentPicker";
 import {
   type CaretFormat,
@@ -389,6 +391,12 @@ export default function EditorToolbar(props: Props) {
       { ...link(), label: t().webLink, icon: "ti-world" },
       attach(),
       action("tag", "ti-hash", t().inlineTag, startTagAtEnd, outsideCell),
+      action("property", "ti-list-details", notePropertyMessages.resolve([locale()]).t.property, () =>
+        // Once the menu has given the focus back.
+        requestAnimationFrame(() =>
+          window.dispatchEvent(new CustomEvent<PropertyAddEventDetail>(PROPERTY_ADD_EVENT, { detail: {}, cancelable: true })),
+        ),
+      ),
     ),
     { title: t().lists, items: entries(task(), bullet(), ordered()) },
     {

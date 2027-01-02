@@ -1,13 +1,18 @@
+import type { PropertyValue } from "@k2b/editor/markdown/lib/property-block";
+import type { ValueKind } from "@k2b/editor/values";
 import { highlight } from "@k2b/stdlib";
 import { personColor } from "@k2b/ui";
 import type { NotebookActivityActor } from "../../../../lib/activity-actions";
 import type { TaskProgress } from "../../../../lib/note-insights";
+import { type NoteProperty, type NotePropertyValue, propertyValues } from "../../../../lib/note-properties";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
+import { propertyMessages } from "../../../../lib/property-messages";
 import { tagTone } from "../../../../lib/tag-tone";
 import type { NoteHeadData } from "../../../../service/note-head";
 import { dayAndTime } from "../../../lib/short-when";
 import { buildTagPageUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
+import { notePropertyMessages } from "./property-messages";
 
 /** Who changed the note last and when, as far as it is known. */
 export type LastChange = { by: NotebookActivityActor | null; at: string | null };
@@ -37,6 +42,11 @@ export type NoteHeadState = {
   files: number;
   tasks: TaskProgress;
   tags: string[];
+  /** The properties of the notebook, and the values of this note. */
+  properties: readonly NoteProperty[];
+  values: readonly PropertyValue[];
+  /** The keys of properties that show without a value, because this person added them. */
+  added: ReadonlySet<string>;
   headings: HeadHeading[];
   /** The text has contents of its own (`:::toc`), so the note needs no second ones. */
   ownContents: boolean;
@@ -124,6 +134,9 @@ export const headState = (data: NoteHeadData): NoteHeadState => ({
   files: data.attachments.length,
   tasks: { done: data.tasks.filter((task) => task.done).length, total: data.tasks.length },
   tags: data.tags,
+  properties: data.properties,
+  values: data.propertyValues,
+  added: new Set(),
   headings: headHeadings(data.tocItems, data.yesterday),
   ownContents: data.ownContents,
   compare: data.yesterday === "failed" ? "failed" : "ready",
@@ -155,7 +168,7 @@ type HeadOptions = {
   notebookId: string;
   /** How the notes behind a tag open; without one, as their notebook does. */
   presentationMode?: PresentationMode;
-  /** The person writes here, so the tags end with a button that starts another one. */
+  /** The person writes here: values and names of properties are buttons, and the tags end with one that starts another tag. */
   addsTags?: boolean;
 };
 
@@ -223,7 +236,66 @@ const contentsHtml = (state: NoteHeadState, locale: string): string => {
   }</nav>`;
 };
 
-/** The note's tags as its one property, left of the contents. A note without any has no row: "+" in the bar starts the first. */
+export const KIND_ICONS: Record<ValueKind, string> = {
+  text: "align-left",
+  number: "hash",
+  euro: "currency-euro",
+  percent: "percentage",
+  date: "calendar",
+  checkbox: "checkbox",
+};
+
+/** A property this note shows. */
+export type HeadProperty = NotePropertyValue | (NoteProperty & { value: null });
+
+/** The rows of the note, in the order of the notebook: what has a value in it, and what this person added. */
+export const headProperties = (state: Pick<NoteHeadState, "properties" | "values" | "added">, locale: string): HeadProperty[] => {
+  const values = new Map(propertyValues(state.values, state.properties, locale).map((property) => [property.key, property]));
+  return state.properties.flatMap(
+    (property) => values.get(property.key) ?? (state.added.has(property.key) ? { ...property, value: null } : []),
+  );
+};
+
+const boxHtml = (on: boolean) => `<i class="nb-prop-box ti ${on ? "ti-check" : ""}"${on ? ' data-on=""' : ""} aria-hidden="true"></i>`;
+
+const propertyHtml = (property: HeadProperty, options: HeadOptions): string => {
+  const { t } = notePropertyMessages.resolve([options.locale]);
+  const { key, name, kind } = property;
+  const unfit = property.value !== null && property.unfit;
+  const box = kind === "checkbox" && !unfit;
+  const on = property.value === true;
+  const shown =
+    property.value === null
+      ? box
+        ? boxHtml(false)
+        : `<span class="nb-prop-empty">${highlight.escape(t.empty)}</span>`
+      : box
+        ? `${boxHtml(on)}${options.addsTags ? "" : `<span class="nb-sr">${highlight.escape(property.text)}</span>`}`
+        : `<span class="nb-prop-text">${highlight.escape(property.text)}</span>`;
+  const reason = unfit ? t.unfit({ kind: propertyMessages.resolve([options.locale]).t[kind] }) : "";
+  const sign = unfit ? `${icon("ti ti-alert-triangle")}<span class="nb-sr"> · ${highlight.escape(reason)}</span>` : "";
+  const label = `${icon(`ti ti-${KIND_ICONS[kind]}`)}<span>${highlight.escape(name)}</span>`;
+  const head = `<div class="nb-prop" role="group" data-nb-key="p:${key}" data-kind="${kind}"${unfit ? ' data-unfit=""' : ""} aria-label="${highlight.escape(name)}"${unfit ? ` title="${highlight.escape(reason)}"` : ""}>`;
+  if (!options.addsTags)
+    return `${head}<span class="nb-prop-name" aria-hidden="true">${label}</span><span class="nb-prop-value">${shown}${sign}</span></div>`;
+  const value = box
+    ? `role="checkbox" aria-checked="${on}" aria-label="${highlight.escape(name)}"`
+    : `aria-label="${highlight.escape(`${t.changeValue({ name })}: ${property.value === null ? t.empty : property.text}${reason && ` · ${reason}`}`)}"`;
+  return `${head}<button type="button" class="nb-prop-name" data-nb-property="${key}" aria-label="${highlight.escape(t.settings({ name }))}">${label}</button><button type="button" class="nb-prop-value" data-nb-value="${key}" ${value}>${shown}${sign}</button></div>`;
+};
+
+/** The note's properties and its tags, left of the contents. A note without any has no row. */
+const propertiesHtml = (state: NoteHeadState, options: HeadOptions): string => {
+  const rows = headProperties(state, options.locale).map((property) => propertyHtml(property, options));
+  const tags = tagsHtml(state.tags, options);
+  if (rows.length === 0 && !tags) return "";
+  const add = options.addsTags
+    ? `<button type="button" class="nb-prop-add" data-nb-add-property="">${icon("ti ti-plus")}${highlight.escape(notePropertyMessages.resolve([options.locale]).t.property)}</button>`
+    : "";
+  return `<div class="nb-props">${rows.join("")}${tags}${add}</div>`;
+};
+
+/** A note without any tag has no row: "+" in the bar starts the first. */
 const tagsHtml = (tags: readonly string[], options: HeadOptions): string => {
   if (tags.length === 0) return "";
   const t = notebookWorkspaceMessages.resolve([options.locale]).t;
@@ -234,12 +306,12 @@ const tagsHtml = (tags: readonly string[], options: HeadOptions): string => {
   const add = options.addsTags
     ? `<button type="button" class="nb-tag nb-tag-add" data-nb-add-tag="">${icon("ti ti-plus")}${highlight.escape(t.inlineTag)}</button>`
     : "";
-  return `<div class="nb-props"><div class="nb-prop" role="group" aria-label="${highlight.escape(t.tags)}"><span class="nb-prop-name" aria-hidden="true">${icon("ti ti-tag")}${highlight.escape(t.tags)}</span><span class="nb-prop-value">${chips.join("")}${add}</span></div></div>`;
+  return `<div class="nb-prop" role="group" data-nb-key="tags" aria-label="${highlight.escape(t.tags)}"><span class="nb-prop-name" aria-hidden="true">${icon("ti ti-tag")}${highlight.escape(t.tags)}</span><span class="nb-prop-value">${chips.join("")}${add}</span></div>`;
 };
 
 /**
- * What stands under a note's title: the line of who changed it last, its links, files and tasks, and below it the tags
- * with the contents to their right. One string for the server's preview, the editor and Book, so the three draw the same thing and nothing
+ * What stands under a note's title: the line of who changed it last, its links, files and tasks, and below it the
+ * properties and tags with the contents to their right. One string for the server's preview, the editor and Book, so the three draw the same thing and nothing
  * moves when the browser takes over. Every name and word in it is escaped here.
  */
 export const noteHeadHtml = (state: NoteHeadState, options: HeadOptions): string => {
@@ -250,7 +322,7 @@ export const noteHeadHtml = (state: NoteHeadState, options: HeadOptions): string
     state.files > 0 ? partHtml("files", icon("ti ti-paperclip"), t.fileCount({ count: state.files })) : "",
     state.tasks.total > 0 ? partHtml("tasks", icon("ti ti-checklist"), t.tasksDone(state.tasks)) : "",
   ].join("");
-  return `<div class="nb-head"><div class="nb-title-meta" role="group" aria-label="${highlight.escape(t.aboutNote)}">${parts}</div><div class="nb-head-row">${tagsHtml(state.tags, options)}${contentsHtml(state, options.locale)}</div></div>`;
+  return `<div class="nb-head"><div class="nb-title-meta" role="group" aria-label="${highlight.escape(t.aboutNote)}">${parts}</div><div class="nb-head-row">${propertiesHtml(state, options)}${contentsHtml(state, options.locale)}</div></div>`;
 };
 
 /** Where the page's own text starts: after the note's symbol and cover (`bookLookHtml`, service/book.ts), nested divs. */

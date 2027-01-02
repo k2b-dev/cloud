@@ -2,13 +2,15 @@ import { elementFrom } from "@k2b/editor/markdown";
 import { pageMoves } from "@k2b/editor/markdown/lib/page-moves";
 
 /** Attributes a panel writes onto the button that opened it; the new markup must not take them back. */
-const KEPT = new Set(["id", "aria-expanded", "aria-controls", "data-open", "data-state"]);
+const KEPT = new Set(["id", "aria-haspopup", "aria-expanded", "aria-controls", "data-open", "data-state"]);
+const OPENS = ["data-nb-property", "data-nb-value", "data-nb-add-property"];
 
 const patchAttributes = (now: Element, next: Element) => {
-  const keeps = (name: string) => now.hasAttribute("data-nb-part") && KEPT.has(name);
+  const opens = now.hasAttribute("data-nb-part") || OPENS.some((name) => now.hasAttribute(name));
+  const keeps = (name: string) => opens && KEPT.has(name);
   for (const { name, value } of [...next.attributes]) if (!keeps(name) && now.getAttribute(name) !== value) now.setAttribute(name, value);
   if (now.hasAttribute("data-nb-part")) return;
-  for (const { name } of [...now.attributes]) if (!next.hasAttribute(name)) now.removeAttribute(name);
+  for (const { name } of [...now.attributes]) if (!next.hasAttribute(name) && !keeps(name)) now.removeAttribute(name);
 };
 
 /**
@@ -17,17 +19,23 @@ const patchAttributes = (now: Element, next: Element) => {
  */
 const keyOf = (node: Node) => (node instanceof Element ? (node.getAttribute("data-nb-key") ?? node.getAttribute("data-nb-part")) : null);
 
+/** A field that somebody writes in right now (`PropertyEditors`) is no part of the markup, and stays. */
+const passOwn = (node: ChildNode | null): ChildNode | null => {
+  while (node instanceof Element && node.hasAttribute("data-nb-own")) node = node.nextSibling;
+  return node;
+};
+
 const patchChildren = (now: Element, next: Element) => {
   const keyed = new Map([...now.childNodes].flatMap((node) => (keyOf(node) === null ? [] : [[keyOf(node), node] as const])));
   // First of all, so that a heading below one that goes need not move: an element that moves loses the focus.
   const stays = new Set([...next.childNodes].map(keyOf));
   for (const [key, node] of keyed) if (!stays.has(key)) node.remove();
-  let at = now.firstChild;
+  let at = passOwn(now.firstChild);
   for (const wanted of [...next.childNodes]) {
     const key = keyOf(wanted);
     const kept = key === null ? at : keyed.get(key);
     if (kept && keyOf(kept) === key && kept.nodeName === wanted.nodeName) {
-      if (kept === at) at = at.nextSibling;
+      if (kept === at) at = passOwn(at.nextSibling);
       else now.insertBefore(kept, at);
       if (kept instanceof Element && wanted instanceof Element) {
         patchAttributes(kept, wanted);
@@ -36,7 +44,7 @@ const patchChildren = (now: Element, next: Element) => {
     } else now.insertBefore(wanted, at);
   }
   while (at) {
-    const rest: ChildNode | null = at.nextSibling;
+    const rest = passOwn(at.nextSibling);
     at.remove();
     at = rest;
   }

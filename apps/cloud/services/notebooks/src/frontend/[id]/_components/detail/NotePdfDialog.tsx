@@ -213,6 +213,8 @@ function NotePdfDialog(props: NotePdfDialogProps & { close: () => void }) {
         captured = cachedMaps;
       }
       if (print) {
+        const properties = await apiClient[":id"].properties.$get({ param: { id: props.notebookId } }, { init: { signal } });
+        if (!properties.ok) throw new Error(await responseError(properties, t().pdfRateLimited, t().pdfFailed));
         const { renderNotebookBook } = await import("../../../../lib/book-renderer");
         const article = document.createElement("article");
         article.className = "notebook-map-print-document notebook-book-content";
@@ -226,6 +228,7 @@ function NotePdfDialog(props: NotePdfDialogProps & { close: () => void }) {
           browserImages: true,
           mapImages: captured?.images,
           querySource: true,
+          properties: await properties.json(),
         }).html;
         document.body.append(article);
         document.documentElement.classList.add("notebook-map-printing");

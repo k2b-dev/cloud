@@ -1,3 +1,4 @@
+import type { PropertyValue } from "@k2b/editor/markdown/lib/property-block";
 import type { NoteTask, OutlineItem } from "../../../../lib/note-insights";
 
 /** Editor → line and contents: what the note's text says now, after each pause and at once after a task was checked. */
@@ -9,6 +10,8 @@ export type NoteHeadEventDetail = {
   tasks: NoteTask[];
   /** The tags of the text, lowercased, in its order. */
   tags: string[];
+  /** The values of the note's properties as the text holds them. */
+  properties: PropertyValue[];
   words: number;
   /** The size of the text in bytes. */
   textBytes: number;
@@ -34,3 +37,18 @@ export type TaskToggleEventDetail = { index: number };
  */
 export const SHOW_FILE_EVENT = "notebooks.head.showFile";
 export type ShowFileEventDetail = { id: string };
+
+/**
+ * Properties → editor: writes a value (`writtenInput`) into the text, or takes it out with "". The editor takes it with
+ * `preventDefault` as soon as it can write; until then the page keeps the value and shows it.
+ */
+export const PROPERTY_WRITE_EVENT = "notebooks.head.writeProperty";
+export type PropertyWriteEventDetail = { key: string; written: string };
+
+/** Properties → editor: the focus goes on from the rows into the title above them or the text below. */
+export const PROPERTIES_LEFT_EVENT = "notebooks.head.propertiesLeft";
+export type PropertiesLeftEventDetail = { to: "title" | "text" };
+
+/** The note's page → properties: offer a property, beside the element that was pressed. */
+export const PROPERTY_ADD_EVENT = "notebooks.head.addProperty";
+export type PropertyAddEventDetail = { from?: HTMLElement };

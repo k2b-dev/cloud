@@ -25,6 +25,7 @@ import { commentMessages } from "../comments/messages";
 import { earlyText } from "./early-text";
 import { earlyViewClasses } from "./early-view-styles";
 import { type EarlyView, editorAnnotations, editorText } from "./note-preview";
+import { propertyLinesDrawn } from "./property-lines";
 import { titleLineExtension } from "./title-line";
 
 /** So many rows fill a common screen. The later ones stand in groups of as many, which cost nothing until they come near the screen. */
@@ -82,6 +83,7 @@ export const earlyViewExtensions = (
   const locale = () => input.locale;
   return [
     staticHighlighting(earlyViewClasses),
+    propertyLinesDrawn,
     titleLineExtension(input.head, { rich: true }),
     pageNoteBlocks({
       notebookId: input.notebookId,

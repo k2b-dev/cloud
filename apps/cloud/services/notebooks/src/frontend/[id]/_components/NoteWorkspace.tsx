@@ -15,7 +15,9 @@ import type { EarlyView } from "./editor/note-preview";
 import { ContentsButton } from "./head/ContentsButton";
 import { HeadPanels } from "./head/HeadPanels";
 import { HeadStrokes } from "./head/HeadStrokes";
+import { PROPERTY_ADD_EVENT, type PropertyAddEventDetail } from "./head/head-events";
 import { createNoteHead, type NoteHeadStore } from "./head/head-store";
+import { PropertyEditors } from "./head/PropertyEditors";
 import NoteLookHead from "./look/NoteLook";
 import { createNoteLook, type LookImage } from "./look/note-look";
 import NotePillRow, { NotePagePill, type NotePageProps } from "./NotePageControls";
@@ -203,6 +205,14 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                 store={look}
                 canEdit={props.mode === "edit" && props.canEdit}
                 unavailable={failed()}
+                onAddProperty={
+                  head.properties.hasRows()
+                    ? undefined
+                    : (from) =>
+                        window.dispatchEvent(
+                          new CustomEvent<PropertyAddEventDetail>(PROPERTY_ADD_EVENT, { detail: { from }, cancelable: true }),
+                        )
+                }
                 me={view().editor.userId}
               />
             );
@@ -225,6 +235,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                             {...editing()}
                             dateConfig={props.ctx.dateConfig}
                             noteHead={(noteId) => (head.noteId() === noteId ? head.html() : null)}
+                            noteProperties={head.properties.all}
                             lookHead={lookHead}
                             pagePill={(comments) => (
                               <NotePagePill {...page(view(), head, people, actions)} look={look.look} comments={comments} />
@@ -250,6 +261,9 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                     />
                     <Show when={props.mode === "read" || !Editor()}>
                       <NotePillRow {...page(view(), head, people, actions)} look={look.look} text={view().text} />
+                    </Show>
+                    <Show when={props.mode === "edit" && view().editor.canWrite}>
+                      <PropertyEditors head={head} surface={() => surface} dateConfig={props.ctx.dateConfig} />
                     </Show>
                     <HeadPanels
                       head={head}

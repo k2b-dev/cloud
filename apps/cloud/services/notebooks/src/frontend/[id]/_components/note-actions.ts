@@ -7,6 +7,7 @@ import { useLocale } from "@k2b/ui";
 import { type MenuEntry, useToast } from "@k2b/ui/v2";
 import { type Accessor, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { notebookCommandMessages } from "../../../commands";
+import { withHistoryWarning } from "../../../lib/note-properties";
 import type { PresentationMode } from "../../../lib/presentation-mode";
 import { buildGraphUrl, buildVersionsUrl } from "../../params";
 import { notebookWorkspaceMessages } from "../messages";
@@ -72,7 +73,7 @@ export const createNoteActions = (options: {
 
   const savedText = () =>
     note().historyIncomplete
-      ? `> **${t().historyIncompleteTitle}** ${t().historyIncompleteDetail}\n\n${note().contentMd ?? ""}`
+      ? withHistoryWarning(note().contentMd ?? "", `**${t().historyIncompleteTitle}** ${t().historyIncompleteDetail}`)
       : (note().contentMd ?? "");
   const editorTakes = (name: string, detail?: EditorPdfEventDetail) =>
     options.mode() === "edit" && !window.dispatchEvent(new CustomEvent(name, { cancelable: true, detail }));
