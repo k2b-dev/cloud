@@ -1670,8 +1670,8 @@
   flex: none;
   margin-block: 0.25rem;
 }
-/* One line when everything fits. Otherwise time and origin wrap below the name, and a name longer than the
-   line truncates; nothing ever reaches past the card. */
+/* One line when everything fits. Otherwise time and origin wrap below the name, the origin below the time where a card is
+   too narrow for both, and a name longer than the line truncates; nothing ever reaches past the card. */
 .notebook-comment__byline {
   display: flex;
   flex: 1 1 auto;
@@ -1694,7 +1694,14 @@
 }
 .notebook-comment__time {
   color: var(--k2b-text-muted);
+}
+.notebook-comment__time > span {
   white-space: nowrap;
+}
+/* Time and origin never fit beside the name and the buttons of a card in the page: their own line goes on below the buttons. */
+.notebook-comments .notebook-comment__byline:has(+ .notebook-comment__actions) > .notebook-comment__time[data-via] {
+  flex: 0 0 calc(100% + 4rem);
+  margin-inline-end: -4rem;
 }
 .notebook-comment__actions {
   display: flex;
@@ -1757,10 +1764,12 @@
   background: var(--k2b-success-surface);
   text-decoration: none;
 }
+/* A hint that does not fit beside the buttons gets a line of its own. */
 .notebook-comment__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
   margin-top: 0.625rem;
 }
 .notebook-comment__hint {
@@ -1768,7 +1777,11 @@
   font-size: 0.75rem;
   color: var(--k2b-text-muted);
 }
-/* After the buttons (Accept, Reject), the hint follows them; before them (⌘↵, minutes left) it pushes them to the end. */
+/* Before the buttons (⌘↵, minutes left) the hint pushes them to the end, on every line they take; after them (Accept, Reject)
+   it follows them. */
+.notebook-comment__row:has(> .notebook-comment__hint:first-child) {
+  justify-content: flex-end;
+}
 .notebook-comment__row > :first-child + .notebook-comment__hint {
   margin-inline-start: 0;
 }

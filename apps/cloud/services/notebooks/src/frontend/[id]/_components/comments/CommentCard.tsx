@@ -27,12 +27,22 @@ const Who = (props: { ui: CommentsUi; person: Person; at: string; via: Annotatio
         kind={props.person.kind}
         size="xs"
       />
-      {/* The name truncates; time and origin move together to a second line when they no longer fit beside it. */}
+      {/* The name truncates; time and origin move to a second line when they no longer fit beside it. */}
       <span class="notebook-comment__byline">
         <b>{mine() ? t().you : props.person.name}</b>
-        <span class="notebook-comment__time">
-          {shortWhen(props.at, { locale: locale(), timeZone: timeZone() })}
-          <Show when={props.via}>{(via) => <> · {via() === "assistant" ? t().viaAssistant : t().viaMcp}</>}</Show>
+        <span class="notebook-comment__time" data-via={props.via ?? undefined}>
+          <span>
+            {shortWhen(props.at, { locale: locale(), timeZone: timeZone() })}
+            <Show when={props.via}> ·</Show>
+          </span>
+          <Show when={props.via}>
+            {(via) => (
+              <>
+                {" "}
+                <span>{via() === "assistant" ? t().viaAssistant : t().viaMcp}</span>
+              </>
+            )}
+          </Show>
         </span>
       </span>
       {props.actions}
@@ -100,18 +110,17 @@ const ReplyBox = (props: { ui: CommentsUi; item: Annotation }) => {
   const t = () => props.ui.t();
   const written = () => props.ui.written("reply", props.item);
   let box!: HTMLDivElement;
+  const { id } = props.item;
+  onCleanup(() => props.ui.leaveField(id));
   return (
     <div
       ref={box}
       class="notebook-comment__reply"
-      onFocusIn={() => {
-        props.ui.setAnswering(props.item.id);
-        if (props.ui.active() !== props.item.id) props.ui.setActive(props.item.id);
-      }}
+      onFocusIn={() => props.ui.answer(id)}
       // A card that moves in the page loses the focus for a moment and gets it back (comment-focus.ts).
       onFocusOut={() =>
         queueMicrotask(() => {
-          if (!box.contains(document.activeElement)) props.ui.setAnswering((id) => (id === props.item.id ? null : id));
+          if (!box.contains(document.activeElement)) props.ui.leaveField(id);
         })
       }
     >
@@ -229,13 +238,13 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
   const item = () => props.item;
   const active = () => props.ui.active() === item().id;
   const resolved = () => !isOpen(item());
-  const answered = () => props.ui.answered() === item().id;
+  const answered = () => props.ui.answered(item().id);
   const long = () =>
     resolved() ||
     item().suggestionState === "open" ||
     item().replies.length > WHOLE_REPLIES ||
     [item(), ...item().replies].some((entry) => entry.body.length > WHOLE_TEXT || entry.suggestionState === "open");
-  const folded = () => !active() && (props.place === undefined || long());
+  const folded = () => !active() && (props.place === undefined || (long() && !answered()));
   const writer = () => props.ui.canWrite();
   const openReplySuggestions = () => item().replies.filter((reply) => reply.suggestionState === "open").length;
   // Replies after the first page load on request and stay while the comment reloads.

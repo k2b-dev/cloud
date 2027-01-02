@@ -97,8 +97,11 @@ export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLEle
               <span class="notebook-comment__hint">
                 <CommentKeys keys="mod+enter" />
               </span>
+              {/* each in its own place, so the second one wraps in a narrow card */}
               <CommentTools>
                 <CommentAction label={t().cancel} disabled={current().saving} onClick={() => props.ui.cancelDraft()} />
+              </CommentTools>
+              <CommentTools>
                 <CommentAction
                   primary
                   label={current().failed ? t().retry : t().comment}

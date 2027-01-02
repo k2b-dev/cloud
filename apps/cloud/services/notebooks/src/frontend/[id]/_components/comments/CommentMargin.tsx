@@ -122,7 +122,7 @@ export function CommentMargin(props: Props) {
     frame = 0;
     const view = props.view();
     const host = props.host();
-    if (!view || !host) return;
+    if (!view || !host || ui.pressed()) return;
     const width = host.clientWidth;
     const hostBox = host.getBoundingClientRect();
     const content = view.contentDOM.getBoundingClientRect();
@@ -266,16 +266,43 @@ export function CommentMargin(props: Props) {
   );
 
   // What a person does shows at once. The rest can come from inside an update of the editor, which must end first.
-  createEffect(on([ui.active, ui.pinned, () => ui.draft()?.id, ui.editing, room], measure));
+  createEffect(on([ui.active, ui.pinned, () => ui.draft()?.id, ui.editing, room, ui.pressed], measure));
   createEffect(on([props.tick, ui.visible, props.marks, () => ui.store.items(), ui.store.error, ui.counts], soon));
 
   // The focus stays with its comment while that one moves or changes its form.
   createEffect(on(places, () => keepFocus(focused), { defer: true }));
 
-  // A click elsewhere closes the open comment, as Escape does.
+  // A press on a comment ends with its click. Without one it ends after the release, or when the mouse comes back without
+  // its button from where no release is told.
+  onMount(() => {
+    let end: ReturnType<typeof setTimeout> | undefined;
+    const onEnd = () => ui.setPressed(false);
+    const onDown = (event: MouseEvent) => {
+      clearTimeout(end);
+      ui.setPressed(event.composedPath().some((target) => target instanceof Element && target.matches(".notebook-comments")));
+    };
+    const onRelease = (event: MouseEvent) => {
+      if (!ui.pressed() || (event.type === "mousemove" && event.buttons)) return;
+      clearTimeout(end);
+      end = setTimeout(onEnd);
+    };
+    window.addEventListener("mousedown", onDown, true);
+    window.addEventListener("mouseup", onRelease, true);
+    window.addEventListener("mousemove", onRelease, true);
+    window.addEventListener("click", onEnd);
+    onCleanup(() => {
+      clearTimeout(end);
+      window.removeEventListener("mousedown", onDown, true);
+      window.removeEventListener("mouseup", onRelease, true);
+      window.removeEventListener("mousemove", onRelease, true);
+      window.removeEventListener("click", onEnd);
+    });
+  });
+
+  // A click elsewhere closes the open comment, as Escape does. One that began on a comment is none, wherever it ends.
   onMount(() => {
     const onClick = (event: MouseEvent) => {
-      if (!ui.active() || repeatsPress()) return;
+      if (!ui.active() || ui.pressed() || repeatsPress()) return;
       // the path as it was dispatched: a toast's Undo or a menu's entry has left the page by the time the click arrives
       if (event.composedPath().some((target) => target instanceof Element && target.matches(INSIDE))) return;
       ui.setActive(null);
@@ -313,6 +340,8 @@ export function CommentMargin(props: Props) {
   };
   const showList = () =>
     batch(() => {
+      // the list takes the cursor, also out of a comment's field
+      ui.leaveField(ui.active() ?? "");
       ui.setActive(null);
       setList(true);
     });

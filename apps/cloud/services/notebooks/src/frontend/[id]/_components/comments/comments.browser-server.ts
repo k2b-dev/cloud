@@ -229,6 +229,10 @@ export const SCENARIOS: Record<string, { text?: string; items: () => Annotation[
           .replaceAll(`"${people.jb.name}"`, '"Jana-Sophie Berger-Lindqvist von Hohenstein"'),
       ),
   },
+  /** The review in an earlier year: the longest dates, one beside "über Assistant". */
+  lastyear: {
+    items: () => SCENARIOS.review!.items().map((item) => ({ ...item, createdAt: new Date("2025-10-26T12:00:00.000Z").toISOString() })),
+  },
   error: { items: base, error: true },
   loading: { items: base, delay: 60_000 },
 };
@@ -537,6 +541,10 @@ export const startCommentsServer = async () => {
     /** What other people do with the comments of the page served last. The page learns it from the workspace's event. */
     others: {
       comment: (by: keyof typeof people, quote: string, body: string) => void items.push(make(by, quote, body, 0, {}, text)),
+      reply: (by: keyof typeof people, quote: string, body: string) =>
+        void items
+          .find((item) => item.quote === quote)!
+          .replies.push({ ...agentReply(""), ...noSuggestion, id: crypto.randomUUID(), author: people[by], via: null, body }),
       resolve: (by: keyof typeof people, quote: string) =>
         void Object.assign(items.find((item) => item.quote === quote)!, {
           state: "resolved",

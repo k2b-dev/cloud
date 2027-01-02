@@ -655,6 +655,115 @@ describe("inline comments", () => {
       }
     }, 60_000);
 
+  const LEAVING = "Der Austritt ist zum Ende eines Quartals";
+  /** A note whose first comment is long and open, and the reply field of a short one below it. */
+  const belowLong = async () => {
+    const page = await open("s=base", 1440, 1800);
+    server.others.comment("jb", "Ruderverein Seewind", "Der Name steht so nicht im Register. ".repeat(28));
+    await toldByOthers(page);
+    const long = page.locator(".notebook-comments > [data-annotation-card]", { hasText: "nicht im Register" });
+    await long.locator("p").first().click();
+    await settle(page);
+    expect(await long.getAttribute("data-folded")).toBeNull();
+    const card = page.locator(".notebook-comments > [data-annotation-card]", { hasText: "Quartal ist für die Kasse" });
+    const reply = card.getByRole("textbox", { name: "Antworten" });
+    const top = async () => (await reply.boundingBox())!.y;
+    /** Presses the mouse in the field and holds it there. Nothing may move until it is released. */
+    const press = async () => {
+      const box = (await reply.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await settle(page);
+      expect(await reply.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(await top()).toBe(box.y);
+      return box;
+    };
+    /** The field has the cursor and the words, and its comment is the open one, here and in the text. */
+    const holds = async (words: string, step: string) => {
+      expect(await reply.evaluate((element) => element === document.activeElement), step).toBe(true);
+      expect(await reply.inputValue(), step).toBe(words);
+      expect(await card.getAttribute("data-active"), step).toBe("");
+      expect(await page.locator("[data-annotation-card][data-active]").count(), step).toBe(1);
+      const passages = await page
+        .locator(".cm-content [data-annotation][data-active]")
+        .evaluateAll((all) => all.map((one) => one.textContent));
+      expect(passages.join(""), step).toBe(LEAVING);
+    };
+    return { page, long, card, reply, press, holds };
+  };
+
+  test("a press into the field of a comment below an open long one moves nothing before the release, and answers that comment", async () => {
+    const { page, long, press, holds } = await belowLong();
+    try {
+      await press();
+      // another person's comment waits for the release, too
+      server.others.comment("ir", "Sitz in Uferstadt", "Uferstadt-Nord. ".repeat(12));
+      await toldByOthers(page);
+      await page.mouse.up();
+      await settle(page);
+      expect(await long.getAttribute("data-folded")).toBe("");
+      await holds("", "released");
+      await page.keyboard.type("Passt");
+      await holds("Passt", "typed");
+      server.others.reply("jb", LEAVING, "Eins");
+      server.others.reply("pw", LEAVING, "Zwei");
+      server.others.reply("ir", LEAVING, "Drei");
+      await toldByOthers(page);
+      await page.keyboard.type(" mir");
+      await holds("Passt mir", "a third reply arrived");
+      await page.keyboard.type(", wie es dort steht".repeat(14));
+      await page.keyboard.press("Enter");
+      await settle(page);
+      await settle(page);
+      await page.keyboard.type("Noch");
+      await holds("Noch", "a long reply was sent");
+      server.others.resolve("jb", LEAVING);
+      await toldByOthers(page);
+      await page.keyboard.type(" etwas");
+      await holds("Noch etwas", "the comment was resolved");
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+  test("a press that leaves the field before its release keeps the comment open, and its words stay when it closes", async () => {
+    const { page, card, reply, press, holds } = await belowLong();
+    try {
+      const box = await press();
+      await page.keyboard.type("Ja");
+      // as somebody does who marks the words with the mouse and lets go beside the card
+      await page.mouse.move(box.x - 60, box.y - 200, { steps: 4 });
+      await page.mouse.up();
+      await settle(page);
+      await holds("Ja", "released elsewhere");
+      await page.locator(".cm-content").click({ position: { x: 5, y: 5 } });
+      await settle(page);
+      expect(await card.getAttribute("data-active")).toBeNull();
+      // closed, with words in its field: others can neither fold it nor take it away
+      for (const words of ["Eins", "Zwei", "Drei"]) server.others.reply("jb", LEAVING, words);
+      server.others.resolve("jb", LEAVING);
+      await toldByOthers(page);
+      expect(await reply.inputValue()).toBe("Ja");
+      await reply.fill("");
+      await holds("", "emptied");
+      await settle(page);
+      // the cursor alone holds it, until the press on its own button has ended
+      const again = card.getByRole("button", { name: "Wieder öffnen" });
+      const at = (await again.boundingBox())!;
+      await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+      await page.mouse.down();
+      await settle(page);
+      expect(await again.boundingBox()).toEqual(at);
+      await page.mouse.up();
+      await settle(page);
+      await settle(page);
+      expect(server.calls.filter((call) => call.path.endsWith("/resolve")).map((call) => call.body)).toEqual([{ resolved: false }]);
+      expect(await card.getAttribute("data-resolved")).toBeNull();
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
   test("after a reply is sent the cursor stays in the field, and words typed meanwhile are the next reply", async () => {
     const page = await open("s=base");
     try {
@@ -821,6 +930,79 @@ describe("inline comments", () => {
       } finally {
         await close(page);
       }
+    }
+  }, 120_000);
+
+  test("in the narrowest card every line and every button stays inside, and a hint stands on a line of its own", async () => {
+    /** What reaches past the padding of the open card, and how many lines its hint takes. */
+    const inside = (page: Page) =>
+      page.evaluate(() => {
+        const card = document.querySelector<HTMLElement>(".notebook-comments > .notebook-comment[data-active]")!;
+        const box = card.getBoundingClientRect();
+        const [left, right] = [box.left + 11.5, box.right - 11.5];
+        const past: string[] = [];
+        const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          // words for a screen reader alone, as the names of the keys
+          if (walker.currentNode.parentElement!.getBoundingClientRect().width <= 1) continue;
+          // word by word: the space at the end of a line may hang over the edge, where nobody sees it
+          for (const word of walker.currentNode.textContent!.matchAll(/\S+/g)) {
+            const range = document.createRange();
+            range.setStart(walker.currentNode, word.index);
+            range.setEnd(walker.currentNode, word.index + word[0].length);
+            for (const part of range.getClientRects()) if (part.width && (part.right > right || part.left < left)) past.push(word[0]);
+          }
+        }
+        for (const button of card.querySelectorAll("button")) {
+          const { left: from, right: to } = button.getBoundingClientRect();
+          if (to > right + 0.5 || from < left - 0.5) past.push(`button ${button.textContent}`);
+        }
+        const hints = [...card.querySelectorAll<HTMLElement>(".notebook-comment__row > .notebook-comment__hint")];
+        return { width: Math.round(box.width), past, hints: hints.map((hint) => hint.offsetHeight) };
+      });
+    const page = await open("s=lastyear", 1440, 1400);
+    try {
+      const card = (words: string) => page.locator(".notebook-comments > [data-annotation-card]", { hasText: words });
+      const see = async (step: string, hints: number) => {
+        await settle(page);
+        const found = await inside(page);
+        expect(found.past, `${step} at ${found.width} px`).toEqual([]);
+        expect(found.hints, `${step} at ${found.width} px`).toHaveLength(hints);
+        for (const height of found.hints) expect(height, `${step} at ${found.width} px`).toBeLessThan(24);
+        return found.width;
+      };
+      const every = async () => {
+        let width = 0;
+        for (const [words, hints] of [
+          // a suggestion of the thread, one with the longest line of date and origin, and one in a reply
+          ["Schaffen wir das", 1],
+          ["Bis zu welchem Alter", 1],
+          ["Mustersatzung", 1],
+        ] as const) {
+          await card(words).locator("p").first().click();
+          width = await see(words, hints);
+        }
+        await card("Mustersatzung").getByRole("button", { name: "Weitere Aktionen" }).click();
+        await page.getByRole("menuitem", { name: "Bearbeiten" }).click();
+        await see("changing it", 2);
+        await page.keyboard.press("Escape");
+        await settle(page);
+        await comment(page, "regelmäßiges Training", "Auch Wandern?");
+        await see("writing one", 1);
+        await page.keyboard.press("Escape");
+        await settle(page);
+        return width;
+      };
+      let narrow = await every();
+      for (let width = 1440; narrow > 201; ) {
+        width -= Math.ceil(narrow - 200);
+        await page.setViewportSize({ width, height: 1400 });
+        await settle(page);
+        narrow = Math.round((await card("Schaffen wir das").boundingBox())!.width);
+      }
+      expect(await every()).toBe(narrow);
+    } finally {
+      await close(page);
     }
   }, 120_000);
 
