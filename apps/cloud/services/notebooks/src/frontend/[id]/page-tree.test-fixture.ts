@@ -11,6 +11,7 @@ type FixtureNode = {
   createdAt: string;
   updatedAt: string;
   lockedAt: string | null;
+  icon?: string | null;
   hasChildren?: boolean;
   children: FixtureNode[];
 };
@@ -42,6 +43,7 @@ export const mockNoteTree = (source: FixtureNode[] | (() => FixtureNode[])) => {
     createdAt: node.createdAt,
     updatedAt: node.updatedAt,
     lockedAt: node.lockedAt,
+    icon: node.icon,
   });
   const level = (parentId: string | null, scope: { sort: treeLevels.TreeSort; locale: string; homepageId: string | null }) =>
     treeLevels.sortLevel(
@@ -71,6 +73,7 @@ export const mockNoteTree = (source: FixtureNode[] | (() => FixtureNode[])) => {
             createdAt: item.createdAt,
             updatedAt: item.updatedAt,
             lockedAt: item.lockedAt,
+            icon: item.icon,
           })),
         };
       });
@@ -103,6 +106,7 @@ export const mockNoteTree = (source: FixtureNode[] | (() => FixtureNode[])) => {
             createdAt: item.createdAt,
             updatedAt: item.updatedAt,
             lockedAt: item.lockedAt,
+            icon: item.icon,
           })),
         };
       });
