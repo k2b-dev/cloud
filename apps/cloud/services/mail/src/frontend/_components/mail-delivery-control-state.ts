@@ -1,13 +1,15 @@
 import { swapPage } from "@k2b/ssr/nav";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { toast, useLocale } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { createEffect, createMemo, createRoot, createSignal, onCleanup } from "solid-js";
 import { apiClient } from "../../api/client";
-import type { CancelScheduledSendResult, DeliveryRecoveryRecipientMode, MailDraft } from "../../contracts";
+import type { DeliveryRecoveryRecipientMode, MailDraft } from "../../contracts";
 import type { MessageDetail } from "../../service/messages";
 import { readApiError } from "./api-response";
 import { mailDraftHref } from "./mail-compose-route";
+import { mailComposeWindowMessages } from "./mail-compose-window-messages";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
+import { takeDeliveryBack, turnedSince } from "./mail-delivery-undo";
 import { mailSendFailureReason, messageDeliveryControlLabel, undoSendSecondsRemaining } from "./mail-message-presentation";
 import { buildMailListHref } from "./mail-navigation";
 
@@ -73,7 +75,7 @@ export const failedActionLabel = (delivery: MailMessageDelivery, locale: string)
  * The deeds on a message's delivery, shared by v1's control and v2's notice: the seconds left to undo (the workspace is
  * reconciled once when they run out), cancelling a planned or retrying send back into its draft, and a recovery draft
  * for the recipients left or for everyone. Each opens the draft it brings: in its conversation with `onOpenDraft`, else
- * on the compose page.
+ * on the compose page. Somebody who has turned to writing since the press (`written`) is offered it instead.
  */
 export function createMailDeliveryControl(props: {
   readonly mailboxId: string;
@@ -81,7 +83,7 @@ export function createMailDeliveryControl(props: {
   readonly delivery: MailMessageDelivery;
   readonly canWrite: boolean;
   readonly onReconcile: () => Promise<void>;
-  readonly onOpenDraft?: ((draftId: string) => void) | undefined;
+  readonly onOpenDraft?: ((draftId: string, written?: boolean) => void) | undefined;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
@@ -89,10 +91,22 @@ export function createMailDeliveryControl(props: {
   let expiryTimer: number | undefined;
   let reconciledSubmissionId: string | null = null;
 
-  const openDraft = (draftId: string) => {
-    if (props.onOpenDraft) return props.onOpenDraft(draftId);
-    const returnHref = buildMailListHref(new URL(props.requestUrl, window.location.origin));
-    swapPage(mailDraftHref(props.mailboxId, draftId, returnHref));
+  type Brought = { draftId: string; written: boolean };
+  /** The reply box of this conversation as it was at the press: by the answer another conversation can be open. */
+  type Press = { state: MailMessageDelivery["state"]; box: typeof props.onOpenDraft };
+  const press = (): Press => ({ state: props.delivery.state, box: props.onOpenDraft });
+  /** This message is no longer on the screen, such as when the conversation refreshed before the answer came. */
+  let left = false;
+  const composeHref = (draftId: string) =>
+    mailDraftHref(props.mailboxId, draftId, buildMailListHref(new URL(props.requestUrl, window.location.origin)));
+  const openDraft = (draftId: string) => (props.onOpenDraft ? props.onOpenDraft(draftId) : swapPage(composeHref(draftId)));
+  /** Without a reply box that offers it, the way to a draft the person did not wait for stands in the toast. */
+  const wayTo = ({ draftId, written }: Brought, box: Press["box"]) =>
+    (written || left) && !box ? { label: t().openDraft, href: composeHref(draftId) } : null;
+  const receiveDraft = ({ draftId, written }: Brought, box: Press["box"]) => {
+    if (box) box(draftId, written);
+    else if (!written && !left) swapPage(composeHref(draftId));
+    void props.onReconcile().catch(() => undefined);
   };
 
   const clearExpiryTimer = () => {
@@ -135,49 +149,53 @@ export function createMailDeliveryControl(props: {
     tick();
   });
 
-  const cancel = mutations.create<CancelScheduledSendResult, { submissionId: string }, { state: MailMessageDelivery["state"] }>({
-    onBefore: () => ({ state: props.delivery.state }),
-    mutation: async ({ submissionId }, { abortSignal }) => {
-      const route = apiClient.mailboxes[":mailboxId"]["scheduled-sends"][":scheduledSendId"];
-      const response = await route.cancel.$post(
-        {
-          param: { mailboxId: props.mailboxId, scheduledSendId: submissionId },
-          json: { disposition: "draft" },
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(await readApiError(response, t().undoSendFailed));
-      return await response.json();
-    },
-    onSuccess: (result, context) => {
-      // a planned send names what happened in its title; an undo says it in one short line
-      if (context?.state === "scheduled") toast.success(t().scheduledCancelledDraft, { title: t().sendCancelled });
-      else toast.success(t().sendUndone);
-      openDraft(result.draftId);
-    },
-    onError: (error) => toast.error(error.message),
-  });
+  // What was asked for goes on without this message: its answer still brings the draft, or says why not.
+  const cancel = createRoot(() =>
+    mutations.create<Brought, { submissionId: string }, Press>({
+      onBefore: press,
+      mutation: ({ submissionId }) =>
+        takeDeliveryBack({
+          mailboxId: props.mailboxId,
+          submissionId,
+          failed: t().undoSendFailed,
+          unanswered: mailComposeWindowMessages.resolve([locale()]).t.reopenUnanswered,
+        }),
+      onSuccess: (result, context) => {
+        // a planned send names what happened in its title; an undo says it in one short line
+        const action = wayTo(result, context?.box);
+        if (context?.state === "scheduled") toast.success(t().scheduledCancelledDraft, { title: t().sendCancelled, action });
+        else toast.success(t().sendUndone, { action });
+        receiveDraft(result, context?.box);
+      },
+      onError: (error) => toast.error(error.message),
+    }),
+  );
 
-  const recoveryDraft = mutations.create<MailDraft, { mode: DeliveryRecoveryRecipientMode }>({
-    mutation: async ({ mode }, { abortSignal }) => {
-      const response = await apiClient.mailboxes[":mailboxId"]["scheduled-sends"][":scheduledSendId"]["recovery-draft"].$post(
-        {
+  const recoveryDraft = createRoot(() =>
+    mutations.create<Brought, { mode: DeliveryRecoveryRecipientMode }, Press>({
+      onBefore: press,
+      mutation: async ({ mode }) => {
+        const written = turnedSince();
+        const response = await apiClient.mailboxes[":mailboxId"]["scheduled-sends"][":scheduledSendId"]["recovery-draft"].$post({
           param: { mailboxId: props.mailboxId, scheduledSendId: props.delivery.submissionId },
           json: { recipientMode: mode, includeAttachments: true, idempotencyKey: crypto.randomUUID() },
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(await readApiError(response, t().recoveryDraftFailed));
-      return response.json();
-    },
-    onSuccess: (draft) => openDraft(draft.id),
-    onError: (error) => toast.error(error.message),
-  });
+        });
+        if (!response.ok) throw new Error(await readApiError(response, t().recoveryDraftFailed));
+        const draft: MailDraft = await response.json();
+        return { draftId: draft.id, written: written() };
+      },
+      onSuccess: (result, context) => {
+        const action = wayTo(result, context?.box);
+        if (action) toast.success(t().recoveryDraftWaits, { title: t().recoveryDraftReady, action });
+        receiveDraft(result, context?.box);
+      },
+      onError: (error) => toast.error(error.message),
+    }),
+  );
 
   onCleanup(() => {
     clearExpiryTimer();
-    cancel.abort();
-    recoveryDraft.abort();
+    left = true;
   });
 
   return { remainingSeconds, visible, cancel, recoveryDraft, openDraft };

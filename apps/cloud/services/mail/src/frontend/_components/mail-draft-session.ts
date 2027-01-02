@@ -1,7 +1,7 @@
 import { liveConnection } from "@k2b/cloud/browser/live";
 import { onBeforeLeave } from "@k2b/ssr/nav";
 import { crypto as cryptoUtils } from "@k2b/stdlib";
-import { toast } from "@k2b/ui";
+import { announce, toast } from "@k2b/ui";
 import type { Accessor } from "solid-js";
 import { batch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -116,6 +116,8 @@ export const createMailDraftSession = (options: {
    * local journal and the draft is created only once this turns false.
    */
   holdCreate?: Accessor<boolean>;
+  /** Another reply draft that stands in the conversation's one reply place, as the host knows it. */
+  occupiedBy?: Accessor<string | null>;
   /** A seed closed with typing its draft does not hold yet; `saved` resolves once that was tried, null without a draft. */
   onSeedClosing?: (saved: Promise<MailDraft | null>) => void;
   /** A shared draft closed inside the page with text that neither the server nor this device holds. */
@@ -833,6 +835,26 @@ export const createMailDraftSession = (options: {
     return initializePromise;
   };
 
+  /** Another reply has the conversation's one place: this text stays on the device, and the notice offers the other one. */
+  const occupy = (seedId: string, draftId: string | null) => {
+    stopScheduledSave();
+    tryWriteJournal(seedId, { revision: 0, content: options.content() });
+    setReplyBoxOccupied(true);
+    setOccupiedReplyDraftId(draftId);
+    setStatus("error");
+    setStatusMessage(t().replyDraftOccupiedLocal);
+    announce(t().replyDraftOccupiedLocal);
+  };
+  createEffect(() => {
+    const seed = options.initialSeed;
+    const draftId = options.occupiedBy?.();
+    if (!seed || !draftId || !initialized()) return;
+    // A first save on its way knows better: it may have created that very draft.
+    void serializeMutation(async () => {
+      if (!draft() && !seedAbandoned && !materializationUnresolved && !options.isDisposed()) untrack(() => occupy(seed.id, draftId));
+    });
+  });
+
   const runPersist = async (): Promise<MailDraft | null> => {
     let transportUnavailable = false;
     return await serializeMutation(async () => {
@@ -885,23 +907,16 @@ export const createMailDraftSession = (options: {
           }
           const failure = await readApiFailure(response, t().draftSaveFailed);
           if (failure.code === "DRAFT_REPLY_BOX_OCCUPIED") {
-            stopScheduledSave();
-            tryWriteJournal(options.initialSeed.id, { revision: 0, content: options.content() });
-            setReplyBoxOccupied(true);
-            setOccupiedReplyDraftId(failure.draftId);
+            occupy(options.initialSeed.id, failure.draftId);
+            return null;
           }
           setStatus("error");
-          setStatusMessage(failure.code === "DRAFT_REPLY_BOX_OCCUPIED" ? t().replyDraftOccupiedLocal : failure.message);
+          setStatusMessage(failure.message);
           return null;
         }
         currentDraft = await response.json();
         if (currentDraft.creationOutcome === "existing" || currentDraft.creationOutcome === "suggestion_skipped") {
-          stopScheduledSave();
-          tryWriteJournal(options.initialSeed.id, { revision: 0, content: options.content() });
-          setReplyBoxOccupied(true);
-          setOccupiedReplyDraftId(currentDraft.id);
-          setStatus("error");
-          setStatusMessage(t().replyDraftOccupiedLocal);
+          occupy(options.initialSeed.id, currentDraft.id);
           return null;
         }
         openedFrom = draftEditableContent(currentDraft);

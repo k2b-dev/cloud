@@ -100,6 +100,11 @@ export const usePickerPanel = (options: {
   sheet?: boolean;
   /** The class of the picker, wherever it opens. */
   class: string;
+  /**
+   * What the picker needs before it can open, such as its code: it opens once this is there, and stays closed when it
+   * never comes (`false`). Nothing to wait for opens it at once.
+   */
+  ready?: () => Promise<boolean> | undefined;
   content: () => JSX.Element;
 }) => {
   noteTouch();
@@ -115,10 +120,16 @@ export const usePickerPanel = (options: {
     presentation: options.sheet && phone() ? "sheet" : "popover",
     onOpenChange: (next) => {
       if (!next) return setOpen(false);
+      // at the press, also when the picker still has to load: later it is no longer known which press it was
       replaced();
-      find();
-      if (options.sheet) setAlign(alignTo(button));
-      setOpen(true);
+      const show = () => {
+        find();
+        if (options.sheet) setAlign(alignTo(button));
+        setOpen(true);
+      };
+      const ready = options.ready?.();
+      if (ready) void ready.then((is) => is && show());
+      else show();
     },
   }));
   const close = () => {

@@ -7,6 +7,7 @@ import type { Annotation } from "../../../../lib/annotation-contracts";
 import { shortWhen } from "../../../lib/short-when";
 import { CommentAction, CommentCorner, CommentField, CommentTools, useFailureToast } from "./comment-controls";
 import { type CommentsUi, isOpen, MUTATION_WINDOW_MS } from "./comments-ui";
+import type { CardForm } from "./margin-layout";
 
 /** The reader's own time zone decides what is "gestern"; the cards draw in the browser only. */
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -26,12 +27,22 @@ const Who = (props: { ui: CommentsUi; person: Person; at: string; via: Annotatio
         kind={props.person.kind}
         size="xs"
       />
-      {/* The name truncates; time and origin move together to a second line when they no longer fit beside it. */}
+      {/* The name truncates; time and origin move to a second line when they no longer fit beside it. */}
       <span class="notebook-comment__byline">
         <b>{mine() ? t().you : props.person.name}</b>
-        <span class="notebook-comment__time">
-          {shortWhen(props.at, { locale: locale(), timeZone: timeZone() })}
-          <Show when={props.via}>{(via) => <> · {via() === "assistant" ? t().viaAssistant : t().viaMcp}</>}</Show>
+        <span class="notebook-comment__time" data-via={props.via ?? undefined}>
+          <span>
+            {shortWhen(props.at, { locale: locale(), timeZone: timeZone() })}
+            <Show when={props.via}> ·</Show>
+          </span>
+          <Show when={props.via}>
+            {(via) => (
+              <>
+                {" "}
+                <span>{via() === "assistant" ? t().viaAssistant : t().viaMcp}</span>
+              </>
+            )}
+          </Show>
         </span>
       </span>
       {props.actions}
@@ -98,14 +109,27 @@ const EditBox = (props: { ui: CommentsUi; item: Annotation }) => {
 const ReplyBox = (props: { ui: CommentsUi; item: Annotation }) => {
   const t = () => props.ui.t();
   const written = () => props.ui.written("reply", props.item);
+  let box!: HTMLDivElement;
+  const { id } = props.item;
+  onCleanup(() => props.ui.leaveField(id));
   return (
-    <div class="notebook-comment__reply">
+    <div
+      ref={box}
+      class="notebook-comment__reply"
+      onFocusIn={() => props.ui.answer(id)}
+      // A card that moves in the page loses the focus for a moment and gets it back (comment-focus.ts).
+      onFocusOut={() =>
+        queueMicrotask(() => {
+          if (!box.contains(document.activeElement)) props.ui.leaveField(id);
+        })
+      }
+    >
       <CommentField
         label={t().replyLabel}
         placeholder={t().reply}
         rows={1}
         value={written()?.body ?? ""}
-        disabled={written()?.sending}
+        // never disabled while it is sent: that would take the cursor, and the next words with it
         onInput={(body) => props.ui.write("reply", props.item, { body, failed: false })}
         onKeyDown={(event) => {
           // Enter sends, Shift+Enter starts a new line; while an input method composes, Enter is its own. Safari reports
@@ -200,21 +224,35 @@ export const SuggestionDiff = (props: { from: string; to: string }) => (
   </>
 );
 
+/** So much a card beside the text shows at rest. A longer thread, or one with a suggestion to decide, waits folded. */
+const WHOLE_TEXT = 240;
+const WHOLE_REPLIES = 2;
+
 /**
- * One comment in the margin, a popover or a sheet. Closed, it shows the author, the first lines and the number of
- * replies; open, everything with its actions. People who may only read see no actions.
+ * One comment in the note's page or in a sheet. Beside the text it stands whole with its reply field, so a click into it
+ * moves nothing; a long one is folded until it is opened: the author, the first lines and the number of replies. People
+ * who may only read see no actions. `place` is where it stands in the page; in a sheet it has none.
  */
-export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (element: HTMLElement) => void; style?: JSX.CSSProperties }) {
+export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (element: HTMLElement) => void; place?: CardForm | null }) {
   const t = () => props.ui.t();
   const item = () => props.item;
   const active = () => props.ui.active() === item().id;
   const resolved = () => !isOpen(item());
+  const answered = () => props.ui.answered(item().id);
+  const long = () =>
+    resolved() ||
+    item().suggestionState === "open" ||
+    item().replies.length > WHOLE_REPLIES ||
+    [item(), ...item().replies].some((entry) => entry.body.length > WHOLE_TEXT || entry.suggestionState === "open");
+  const folded = () => !active() && (props.place === undefined || (long() && !answered()));
   const writer = () => props.ui.canWrite();
   const openReplySuggestions = () => item().replies.filter((reply) => reply.suggestionState === "open").length;
   // Replies after the first page load on request and stay while the comment reloads.
   const [more, setMore] = createSignal<{ items: Annotation["replies"]; cursor: string | null } | null>(null);
   const [loadingMore, setLoadingMore] = createSignal(false);
   const failure = useFailureToast();
+  const { id } = props.item;
+  onCleanup(() => props.ui.leave(id));
   const replies = () => {
     const first = item().replies;
     const seen = new Set(first.map((reply) => reply.id));
@@ -232,7 +270,6 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
       setLoadingMore(false);
     }
   };
-  const mine = () => item().author.kind === "user" && item().author.id === props.ui.me.id;
   const stateBy = () => {
     const by = item().stateBy;
     if (!by) return "";
@@ -245,8 +282,7 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
       ? [{ label: t().delete, icon: "trash", danger: true, onClick: () => void props.ui.remove(item()) }]
       : []),
   ];
-  const label = () =>
-    item().orphan ? t().deletedPassage({ name: item().author.name }) : t().commentBy({ name: mine() ? t().you : item().author.name });
+  const label = () => (item().orphan ? t().deletedPassage({ name: item().author.name }) : t().commentBy({ name: props.ui.nameOf(item()) }));
 
   return (
     <article
@@ -256,11 +292,16 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
       data-active={active() ? "" : undefined}
       data-hover={props.ui.hover() === item().id && !active() ? "" : undefined}
       data-resolved={resolved() ? "" : undefined}
-      style={props.style}
+      data-folded={folded() ? "" : undefined}
+      data-place={props.place?.form}
+      style={props.place ? { top: `${props.place.top}px`, left: `${props.place.left}px` } : undefined}
       tabIndex={0}
       aria-label={label()}
+      aria-description={item().orphan ? undefined : t().commentOn({ quote: item().quote })}
       onMouseEnter={() => props.ui.setHover(item().id)}
       onMouseLeave={() => props.ui.setHover(null)}
+      onFocus={(event) => props.ui.reach(item().id, event.currentTarget)}
+      onBlur={() => props.ui.leave(item().id)}
       onClick={(event) => {
         if (!active() && !(event.target as Element).closest("button, a, textarea, input")) props.ui.setActive(item().id);
       }}
@@ -333,7 +374,7 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
         </p>
       </Show>
       <Show
-        when={active() && !resolved()}
+        when={!folded() && (!resolved() || answered())}
         fallback={
           <Show when={item().replies.length && !resolved()}>
             <p class="notebook-comment__more">

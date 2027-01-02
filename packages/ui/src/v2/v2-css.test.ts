@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
+import { shippedV2Css } from "../../scripts/v2-island-css";
 import { listedClasses } from "../../test/listed-classes";
 import { splitTopLevel } from "../styles/css-contract-test-helpers";
 import { bottomBars } from "./selection-pin";
@@ -142,9 +143,26 @@ test("the dark theme is for the screen only", () => {
 type SelectorNode = selectorParser.Node;
 
 // Chromium groups the descendants affected by :has() across the sheet. A rule for a record header alone can
-// make a change to one subject line invalidate every avatar in a virtual list. Check the selectors, not a timer.
-test("a :has() on an ancestor never targets every row lead, avatar or icon", () => {
-  const targets = new Set(["k2-row-lead", "k2-av", "k2-icon"]);
+// make a change to one subject line invalidate every avatar in a virtual list, and a rule for the lines of a row that is
+// chosen made every scroll step style both lines of each row in view again (#7936). Check the selectors, not a timer. Let
+// the part ask for what it holds itself, or the ancestor say it in a custom property that the part reads.
+test("a :has() on an ancestor never targets a part that every row has", () => {
+  const targets = new Set([
+    "k2-virtual-item",
+    "k2-row-open",
+    "k2-row-lead",
+    "k2-row-l1",
+    "k2-row-title",
+    "k2-row-meta",
+    "k2-row-l2",
+    "k2-row-l3",
+    "k2-row-time",
+    "k2-row-end",
+    "k2-row-marks",
+    "k2-row-states",
+    "k2-av",
+    "k2-icon",
+  ]);
   const subjectStart = (nodes: readonly SelectorNode[]) => nodes.findLastIndex((node) => node.type === "combinator") + 1;
   const inSubject = (node: SelectorNode): boolean => {
     if (node.type === "class") return targets.has(node.value);
@@ -166,10 +184,15 @@ test("a :has() on an ancestor never targets every row lead, avatar or icon", () 
 // A row that is counted among the others (`:nth-last-child()`) makes Chromium work out the styles of all of them again
 // whenever one comes or goes, and in a window rows do so at every scroll step (#7645). The browser asks from left to right,
 // so what leaves the rows of a window out must stand before the count. `:last-child` and `:first-child` cost nothing here.
-test("no rule counts the rows of a window, so a scroll step styles only the rows that come", () => {
+// The sheet that ships writes some places in another form, so it is read as well: there `tr:last-child` counted the rows
+// again after #7645 had taken the count out of the source (#7612).
+test.each([
+  ["as written", () => root],
+  ["as it ships", () => postcss.parse(shippedV2Css(css))],
+])("no rule of the sheet %s counts the rows of a window, so a scroll step styles only the rows that come", (_, sheet) => {
   const counted: string[] = [];
   const problems: string[] = [];
-  root.walkRules((rule) => {
+  sheet().walkRules((rule) => {
     if (!rule.selector.includes(":nth-")) return;
     for (const selector of selectorParser().astSync(rule.selector).nodes) {
       let compound: SelectorNode[] = [];
@@ -323,8 +346,6 @@ const foreignVariables = new Set([
   "--k2-amount-in",
   "--k2-amount-out",
   "--color-picker-color",
-  "--color-area-background",
-  "--color-slider-background",
   "--tree-level",
   "--rating-fill",
   "--k2-quiet-least",
