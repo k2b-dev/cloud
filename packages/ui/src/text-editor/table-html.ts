@@ -1,22 +1,29 @@
 /** What a page without a browser shows of the tables in a text. */
 import * as T from "./markdown-table";
 import { textEditorMessages } from "./messages";
-import { gridHtml } from "./table";
+import { type GridText, gridHtml, lineHtml } from "./table";
 import { hasHeader } from "./table-lines";
 
 /**
  * The grid as a page without a browser shows it, for `tablesIn` of the same text. `editable` keeps the room of the add
- * buttons in a text the person may write in; they work once the editor has taken over.
+ * buttons in a text the person may write in; they work once the editor has taken over. `formulas` keeps the line above the
+ * table, which the editor has with a host that calculates.
  */
 export const tableGridHtml = (
   t: T.Table,
-  options: { editable: boolean; locale: string; cellHtml: (raw: string, table: T.Table, row: number, column: number) => string },
+  options: {
+    editable: boolean;
+    formulas?: boolean;
+    locale: string;
+    cellHtml: (raw: string, table: T.Table, row: number, column: number) => string;
+  },
 ): string => {
   const text = textEditorMessages.resolve([options.locale]).t;
-  const grid = gridHtml(t, {
+  const labels: GridText = {
     cellLabel: (row, column, name) => text.cellLabel({ row, column, name }),
     actionLabel: (action) => text[action],
-  });
+  };
+  const grid = gridHtml(t, labels);
   // The cells have the same box as in the editor, their content, and nothing of what only editing needs. The labels in the
   // grid are escaped, so these patterns meet nothing else.
   const html = grid
@@ -27,7 +34,8 @@ export const tableGridHtml = (
       / data-r="(\d+)" data-c="(\d+)"([^>]*>)/g,
       (_, r, c, rest) => rest + options.cellHtml(T.gridLine(t, Number(r))?.cells[c]?.text ?? "", t, Number(r), Number(c)),
     );
-  return `<div class="k2b-ste-table" data-header="${hasHeader(t)}" data-readonly="${options.editable ? 0 : 1}">${html}</div>`;
+  const table = `<div class="k2b-ste-table" data-header="${hasHeader(t)}" data-readonly="${options.editable ? 0 : 1}">${html}</div>`;
+  return options.editable && options.formulas ? `<div class="k2b-ste-block">${lineHtml(labels)}${table}</div>` : table;
 };
 
 /** What the bar above the editor says about the tables of `doc`, for a page without a browser; `null` when all are sound. */

@@ -131,7 +131,8 @@
    is as wide as that. Where the page keeps a margin beside that, "+ column" stands in it (`--k2b-ste-end`, its width, at
    most 24px); otherwise the table leaves the room for it. */
 @property --k2b-ste-room { syntax: "<length>"; inherits: true; initial-value: 0px; }
-.k2b-ui .k2b-ste-table { --k2b-ste-left: max(7px, var(--k2b-ste-bleed, 0px)); --k2b-ste-add: var(--k2b-ste-end, 24px); --k2b-ste-right: max(var(--k2b-ste-room), var(--k2b-ste-end, 0px)); display: grid; grid-template-columns: max-content var(--k2b-ste-add); container-type: inline-size; overflow-x: auto; overscroll-behavior-x: contain; padding: var(--k2b-ste-gutter-top) 0 0 var(--k2b-ste-left); margin-left: calc(-1 * var(--k2b-ste-bleed, 0px)); margin-right: calc(-1 * var(--k2b-ste-right)); max-width: calc(100% + var(--k2b-ste-bleed, 0px) + var(--k2b-ste-right)); isolation: isolate; font-size: var(--k2b-ste-font-size); line-height: var(--k2b-ste-line-height); }
+.k2b-ui :is(.k2b-ste-table, .k2b-ste-line) { --k2b-ste-add: var(--k2b-ste-end, 24px); --k2b-ste-right: max(var(--k2b-ste-room), var(--k2b-ste-end, 0px)); }
+.k2b-ui .k2b-ste-table { --k2b-ste-left: max(7px, var(--k2b-ste-bleed, 0px)); display: grid; grid-template-columns: max-content var(--k2b-ste-add); container-type: inline-size; overflow-x: auto; overscroll-behavior-x: contain; padding: var(--k2b-ste-gutter-top) 0 0 var(--k2b-ste-left); margin-left: calc(-1 * var(--k2b-ste-bleed, 0px)); margin-right: calc(-1 * var(--k2b-ste-right)); max-width: calc(100% + var(--k2b-ste-bleed, 0px) + var(--k2b-ste-right)); isolation: isolate; font-size: var(--k2b-ste-font-size); line-height: var(--k2b-ste-line-height); }
 .k2b-ui .k2b-ste-table > table { grid-column: 1; grid-row: 1; }
 /* The columns share the room by what stands in them. */
 .k2b-ui .k2b-ste-table table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: calc(100cqw - var(--k2b-ste-add)); font-size: inherit; line-height: inherit; }
@@ -212,7 +213,7 @@
 @media (prefers-reduced-motion: reduce) { .k2b-ui .k2b-ste-table tr[data-source-changed] > :is(th, td) { animation: none; } }
 @media (max-width: 63.999rem) {
  /* No hover on a phone: the row and the column of the chosen cell show their grips, which a finger can meet. */
- .k2b-ui .k2b-ste-table { --k2b-ste-add: var(--k2b-ste-end, 0px); }
+ .k2b-ui :is(.k2b-ste-table, .k2b-ste-line) { --k2b-ste-add: var(--k2b-ste-end, 0px); }
  .k2b-ui .k2b-ste-table[data-more] { mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
  .k2b-ui .k2b-ste-table .k2b-ste-grip[data-hovered]:not([data-current], [data-open]), .k2b-ui .k2b-ste-table .k2b-ste-columnMenu[data-hovered]:not([data-current], [data-open]) + .k2b-ste-columnArrow { visibility: hidden; }
  .k2b-ui .k2b-ste-rowMenu { top: calc(50% - 22px); height: 44px; }
@@ -223,6 +224,8 @@
  .k2b-ui .k2b-ste-table-add .k2b-ste-addRow { visibility: hidden; }
  .k2b-ui .k2b-ste-table[data-active-r] .k2b-ste-addRow { visibility: visible; }
  .k2b-ui .k2b-ste-table-add .k2b-ste-addColumn { display: none; }
+ /* The address and the content need the whole width here. Its menu is there again without a chosen cell. */
+ .k2b-ui .k2b-ste-line[data-active] .k2b-ste-line-menu { display: none; }
  .k2b-ui .k2b-ste-table-source :is(button, .k2b-button) { min-height: 44px; }
 }
 /* A stretched column is wider than its text may be. The cell fills it, and its text keeps its lines. */
@@ -238,6 +241,28 @@
 .k2b-ui .k2b-ste-field[data-state] { opacity: 1; outline: 2px solid var(--k2b-focus-ring); outline-offset: -1px; }
 .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-field { outline: none; }
 .k2b-ui .k2b-ste-field:is([data-state="over"], [data-state="open"]) { overflow-y: auto; pointer-events: auto; caret-color: var(--k2b-action); background: var(--k2b-surface); }
+/* The line above a table, from its left edge to its right one. Its height never changes, so choosing a cell moves nothing.
+   While a cell is chosen it stays at the top of the page, above the grid and its grips. */
+.k2b-ui .k2b-ste-line { position: relative; z-index: 4; display: flex; align-items: center; box-sizing: border-box; height: 30px; margin-right: calc(var(--k2b-ste-add) - var(--k2b-ste-right)); color: var(--k2b-text-muted); font: 13.5px/20px var(--k2b-font-sans); }
+.k2b-ui .k2b-ste-line[hidden] { display: none; }
+.k2b-ui .k2b-ste-line[data-active] { position: sticky; top: var(--k2b-ste-line-top, 0px); gap: 8px; background: var(--k2b-surface); }
+.k2b-ui .k2b-ste-line[data-waits] { position: relative; top: auto; }
+.k2b-ui .k2b-ste-line-name { flex: 1; }
+.k2b-ui .k2b-ste-line-bar { flex: 1; display: flex; align-self: stretch; box-sizing: border-box; min-width: 0; border: var(--k2b-ste-line); color: var(--k2b-text); }
+.k2b-ui .k2b-ste-line-bar:focus-within { border-color: var(--k2b-focus-ring); box-shadow: 0 0 0 1px var(--k2b-focus-ring); }
+.k2b-ui .k2b-ste-line:not([data-active]) > .k2b-ste-line-bar, .k2b-ui .k2b-ste-line[data-active] > .k2b-ste-line-name { display: none; }
+.k2b-ui .k2b-ste-line-address { flex: none; display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 46px; padding: 0 9px; border-right: var(--k2b-ste-line); background: var(--k2b-ste-head-ground); color: var(--k2b-text-secondary); font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.k2b-ui .k2b-ste-line button { flex: none; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; color: var(--k2b-text-muted); cursor: pointer; }
+.k2b-ui .k2b-ste-line button .ti { font-size: 16px; line-height: 1; }
+.k2b-ui .k2b-ste-line button:not(:disabled):hover { background: var(--k2b-hover); color: var(--k2b-text); }
+.k2b-ui .k2b-ste-line button:focus-visible { outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: calc(-1 * var(--k2b-focus-width)); }
+.k2b-ui .k2b-ste-line .k2b-ste-line-formula { width: 32px; border-right: var(--k2b-ste-line); }
+.k2b-ui .k2b-ste-line .k2b-ste-line-formula:disabled { opacity: 0.4; cursor: default; }
+.k2b-ui .k2b-ste-line-input { flex: 1; min-width: 0; box-sizing: border-box; padding: 4px 10px; overflow: auto hidden; scrollbar-width: none; outline: none; white-space: pre; cursor: text; }
+.k2b-ui .k2b-ste-line .k2b-ste-line-menu { width: 28px; height: 28px; border-radius: 4px; }
+.k2b-ui .k2b-ste-line:not([data-active]) .k2b-ste-line-menu:not(:hover, :focus-visible, [data-open]) { opacity: 0.5; }
+/* The Markdown of a table stands in its place, and the line keeps its room. */
+.k2b-ui .k2b-ste-block:has(> .k2b-ste-table[data-source]) > .k2b-ste-line { visibility: hidden; }
 .k2b-ui .k2b-ste-table-tool:has(.ti-chevron-down) { width: auto; display: inline-flex; gap: 6px; }
 .k2b-ui .k2b-ste-size-picker { display: grid; gap: 16px; }
 .k2b-ui .k2b-ste-size-grid { display: flex; flex-direction: column; gap: 4px; }

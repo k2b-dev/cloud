@@ -244,6 +244,8 @@ export const staticSpecialChars: Extension = EditorView.decorations.compute(["do
 type StaticTables = {
   /** The person may write in the text: the grid keeps the room of its controls. */
   editable: boolean;
+  /** The editor of this text calculates, so the line above each table stands here as well. */
+  formulas?: boolean;
   cellHtml: (raw: string, table: Table, row: number, column: number) => string;
   /** The links and files its cells draw. */
   drawn: (state: EditorState, table: Table) => DrawnPart[];

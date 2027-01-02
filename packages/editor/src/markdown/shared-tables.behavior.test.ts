@@ -154,38 +154,23 @@ describe("Notebook shared table presentation", async () => {
 
   test("formula errors stay localized and inert", async () => {
     const h = mount("| Preis |\n| --- |\n| =pries |\n| =1/0 |");
-    const copy = spyOn(clipboard, "copy").mockResolvedValue(undefined);
     try {
       const error = cell(h.dom.root, 1, 0).querySelector<HTMLElement>(".md-formula-error");
       expect(error?.title).toContain("Unbekannte Spalte");
       expect(error?.title).toContain("Vorschlag: Preis");
       expect(cell(h.dom.root, 2, 0).querySelector<HTMLElement>(".md-formula-error")?.title).toContain("nicht durch null teilen");
-      expect(h.dom.root.querySelector(".cm-notebook-formula-copy")).toBeNull();
-      error?.click();
-      expect(copy).not.toHaveBeenCalled();
+      expect(h.dom.root.querySelector(".k2b-ste-cell button")).toBeNull();
     } finally {
       await h.destroy();
     }
   });
 
-  test("grid copy uses the evaluated localized result and reports rejection with retry", async () => {
-    const doc = "| Value |\n| --- |\n| =1.5 |";
-    const h = mount(doc);
-    const copy = spyOn(clipboard, "copy").mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined);
+  test("a formula cell shows its result and nothing else", async () => {
+    const h = mount("| Value |\n| --- |\n| =1.5 |");
     try {
-      const button = h.dom.root.querySelector<HTMLButtonElement>(".cm-notebook-formula-copy")!;
-      button.click();
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(button.textContent).toContain("Kopieren fehlgeschlagen");
-      expect(button.disabled).toBe(false);
-      button.click();
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(copy).toHaveBeenLastCalledWith("1,5");
-      expect(button.textContent).toBe("Kopiert");
-      expect(h.view.state.doc.toString()).toBe(doc);
+      const drawn = cell(h.dom.root, 1, 0);
+      expect(drawn.textContent).toBe("1,5");
+      expect(drawn.querySelectorAll("button, i")).toHaveLength(0);
     } finally {
       await h.destroy();
     }

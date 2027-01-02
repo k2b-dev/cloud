@@ -25,7 +25,7 @@ let tabMovesFocus = false;
 let cellSelection: { anchor: number; head: number } | null = null;
 const root = document.getElementById("root")!;
 const labels = textEditorMessages.resolve(["en"]).t;
-const load = (doc: string, collaborative = false, maxLength = 2097152, customHistory = false) => {
+const load = (doc: string, collaborative = false, maxLength = 2097152, customHistory = false, formulas = false) => {
   editor?.destroy();
   tabMovesFocus = false;
   errors.length = 0;
@@ -39,6 +39,8 @@ const load = (doc: string, collaborative = false, maxLength = 2097152, customHis
     extensions: customHistory ? [] : [history(), keymap.of(historyKeymap)],
     host: {
       cellLabel: (row, column) => labels.cellLabel({ row, column }),
+      // A host that calculates has the line above its tables.
+      ...(formulas ? { formulas: { move: () => [], rename: () => [] }, actionLabel: (name) => labels[name] } : {}),
       maxLength,
       tabMovesFocus: () => tabMovesFocus,
       onCellSelection: (selection) => {
@@ -69,6 +71,7 @@ const fixture = "Before\n\n| Product | Count |\n| :--- | ---: |\n| Paper | 4 |\n
 load(fixture);
 window.sharedEditorHarness = {
   load,
+  loadWithLine: (doc) => load(doc, false, 2097152, false, true),
   text: () => editor.view.state.doc.toString(),
   errors: () => [...errors],
   cellSelection: () => cellSelection,
@@ -143,6 +146,8 @@ declare global {
   interface Window {
     sharedEditorHarness: {
       load: (doc: string, collaborative?: boolean, maxLength?: number, customHistory?: boolean) => void;
+      /** With the line above each table. */
+      loadWithLine: (doc: string) => void;
       text: () => string;
       errors: () => string[];
       tabMovesFocus: (on: boolean) => void;

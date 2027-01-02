@@ -1,6 +1,6 @@
 import { history, historyKeymap, redo, undo } from "@codemirror/commands";
-import type { Extension } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { type Extension, Transaction } from "@codemirror/state";
+import { EditorView, keymap, type ViewUpdate } from "@codemirror/view";
 import { clipboard } from "@k2b/stdlib/solid";
 import {
   children,
@@ -53,6 +53,7 @@ import {
   runTableAction,
   type TableHost,
   tableActionEnabled,
+  tableHost,
   tableIssuesIn,
   tablesIn,
 } from "./table";
@@ -292,7 +293,7 @@ const actionIcons = {
   toggleHeader: "table-row",
   deleteTable: "trash",
 } as const;
-type MenuScope = "row" | "column" | "cell";
+type MenuScope = "row" | "column" | "cell" | "table";
 const isInlineCommand = (command: string): command is Extract<InlineFormat, string> => inlineCommands.has(command);
 const shortcuts: Partial<Record<keyof typeof commands, string>> = { bold: "mod+b", italic: "mod+i", link: "mod+k" };
 const inlineCommands = new Set<string>(["bold", "italic", "code", "link", "strike"]);
@@ -309,7 +310,7 @@ export function TextEditor(props: TextEditorProps) {
   // after any other notice it goes on, and what comes back later joins the first.
   const [tooLong, setTooLong] = createSignal(false);
   const stopped = () => tooLong() && recovery() !== undefined;
-  const [notice, setNotice] = createSignal<{ message: string; images?: boolean }>();
+  const [notice, setNotice] = createSignal<{ message: string; images?: boolean; undo?: boolean }>();
   const [cell, setCell] = createSignal<HTMLElement>();
   const [localSource, setLocalSource] = createSignal(false);
   const [announcement, setAnnouncement] = createSignal("");
@@ -319,7 +320,7 @@ export function TextEditor(props: TextEditorProps) {
   const [documentRevision, setDocumentRevision] = createSignal(0);
   const [phoneMenu, setPhoneMenu] = createSignal(false);
   const [platform, setPlatform] = createSignal<KeyboardPlatform>("other");
-  /** What the open cell menu acts on: a row grip, a column grip, or the cell (right-click, keys, toolbar). */
+  /** What the open cell menu acts on: a row grip, a column grip, the whole table, or the cell (right-click, keys, toolbar). */
   const [scope, setScope] = createSignal<MenuScope>("cell");
   let grip: HTMLElement | undefined;
   createEffect(() => {
@@ -333,11 +334,13 @@ export function TextEditor(props: TextEditorProps) {
     }
     // A grip's menu marks its whole row or column, and the grip stays visible while the menu is open.
     const marked =
-      kind === "row"
-        ? [target.closest("tr")]
-        : [...(target.closest(".k2b-ste-table")?.querySelectorAll<HTMLElement>(`.k2b-ste-cell[data-c="${target.dataset.c}"]`) ?? [])].map(
-            (element) => element.parentElement,
-          );
+      kind === "table"
+        ? []
+        : kind === "row"
+          ? [target.closest("tr")]
+          : [...(target.closest(".k2b-ste-table")?.querySelectorAll<HTMLElement>(`.k2b-ste-cell[data-c="${target.dataset.c}"]`) ?? [])].map(
+              (element) => element.parentElement,
+            );
     const opener = grip;
     for (const element of marked) element?.setAttribute("data-marked", "");
     opener?.setAttribute("data-open", "");
@@ -481,11 +484,35 @@ export function TextEditor(props: TextEditorProps) {
     return blocked() || !view || !wrap || untrack(() => !tableActionEnabled(view, wrap, action));
   };
   const isMove = (action: MenuAction) => action.startsWith("move");
+  /** The table that this person deletes, until it is gone. A server can take a moment. */
+  let deleting: HTMLElement | undefined;
+  /** "Undo" means the deleted table only until this person changes something else. */
+  const offerUndo = ({ docChanged, startState, state, transactions }: ViewUpdate) => {
+    if (!docChanged) return;
+    const own =
+      transactions.some((transaction) => transaction.annotation(Transaction.userEvent) !== undefined) || props.host?.isUndoing?.();
+    if (deleting && !deleting.isConnected && tablesIn(state).length < tablesIn(startState).length) {
+      deleting = undefined;
+      setNotice({ message: t().tableDeleted, undo: true });
+    } else if (own && untrack(notice)?.undo) setNotice(undefined);
+  };
+  const undoDeletion = () => {
+    const view = editor?.view;
+    if (!view || blocked()) return;
+    setNotice(undefined);
+    // The button goes, and the person is in the text again.
+    if (!view.dom.contains(document.activeElement)) view.focus();
+    view.state.facet(tableHost)?.undo();
+  };
   const runAction = (action: MenuAction) => {
     const wrap = cell()?.closest<HTMLElement>(".k2b-ste-table");
     const focused = document.activeElement;
     const menuElement = focused instanceof HTMLElement ? focused.closest<HTMLElement>('[role="menu"]') : null;
-    if (editor && wrap && !actionDisabled(action)) runMenuAction(editor.view, wrap, action);
+    if (editor && wrap && !actionDisabled(action)) {
+      if (action === "deleteTable") deleting = wrap;
+      // The menu of a whole table also works while none of its cells is chosen, and then it chooses none.
+      runMenuAction(editor.view, wrap, action, wrap.dataset.activeR !== undefined || scope() !== "table");
+    }
     // The phone move sheet remains usable for another move. Local structural
     // focus belongs to the cell only after the menu has closed.
     if (isMove(action) && focused instanceof HTMLElement && menuElement) {
@@ -530,7 +557,7 @@ export function TextEditor(props: TextEditorProps) {
     return t().menuColumn(header?.dataset.raw || t().column(column + 1));
   };
   const menuHeading = (kind: MenuScope = scope()) =>
-    kind === "row" ? menuRow() : kind === "column" ? menuColumn() : `${menuRow()} · ${menuColumn()}`;
+    kind === "table" ? t().table : kind === "row" ? menuRow() : kind === "column" ? menuColumn() : `${menuRow()} · ${menuColumn()}`;
   const actionItem = (
     action: keyof typeof actionIcons,
     choice?: Pick<DropdownChoice, "choice" | "checked" | "class" | "ariaLabel">,
@@ -640,10 +667,10 @@ export function TextEditor(props: TextEditorProps) {
         },
         items: [],
       },
-      ...(kind === "column" ? [] : row),
-      ...(kind === "row" ? [] : column),
+      ...(kind === "column" || kind === "table" ? [] : row),
+      ...(kind === "row" || kind === "table" ? [] : column),
       {
-        sectionLabel: t().table,
+        sectionLabel: kind === "table" ? undefined : t().table,
         items: [
           actionItem("toggleHeader", {
             choice: "checkbox",
@@ -913,6 +940,7 @@ export function TextEditor(props: TextEditorProps) {
         }),
         EditorView.updateListener.of((update) => {
           schedulePosition();
+          offerUndo(update);
           if (!update.docChanged) return;
           if (untrack(recovery) === undefined) setTooLong(false);
           queueMicrotask(() => setDocumentRevision((revision) => revision + 1));
@@ -959,6 +987,7 @@ export function TextEditor(props: TextEditorProps) {
         },
         onError: (code, action) => {
           if (code === "textTooLarge") setTooLong(true);
+          deleting = undefined;
           const name = action && t()[action];
           setNotice({ message: code === "notLoaded" || code === "notApplied" ? t()[code](name) : t()[code] });
         },
@@ -1002,7 +1031,8 @@ export function TextEditor(props: TextEditorProps) {
       if (menuBlocked() || menuShown() || !(event instanceof CustomEvent) || !(event.detail.cell instanceof HTMLElement)) return;
       const target: HTMLElement = event.detail.cell;
       const opener = event.detail.anchor instanceof HTMLElement ? event.detail.anchor : undefined;
-      const kind: MenuScope = event.detail.scope === "row" || event.detail.scope === "column" ? event.detail.scope : "cell";
+      const { scope } = event.detail;
+      const kind: MenuScope = scope === "row" || scope === "column" || scope === "table" ? scope : "cell";
       const { x, y } = event.detail;
       let anchor: DropdownAnchor = opener ?? target;
       if (!opener && typeof x === "number" && typeof y === "number") {
@@ -1018,11 +1048,13 @@ export function TextEditor(props: TextEditorProps) {
         };
       }
       grip = opener;
+      // While no cell is chosen, the focus goes back to where it was pressed, and no cell gets it.
+      const back = kind === "table" && target.closest<HTMLElement>(".k2b-ste-table")?.dataset.activeR === undefined ? opener : undefined;
       setScope(kind);
       focus(event);
       // Focus returns to the menu's cell as it closes; moving a row or column moves that cell.
       queueMicrotask(() => {
-        if (!disposed && cell()?.isConnected) openCellMenu?.(anchor, tableFocus);
+        if (!disposed && cell()?.isConnected) openCellMenu?.(anchor, back ? () => back : tableFocus);
       });
     };
     const mutations = new MutationObserver(schedulePosition);
@@ -1059,7 +1091,10 @@ export function TextEditor(props: TextEditorProps) {
       tableActive: () => mode() === "formatted" && !!cell()?.isConnected,
       TableMenu: (trigger) => menu(trigger),
       formatCell: (format) => !!editor && !blocked() && !!cell()?.isConnected && formatActiveCell(editor.view, format),
-      notify: (message) => setNotice({ message }),
+      notify: (message) => {
+        deleting = undefined;
+        setNotice({ message });
+      },
     });
     onCleanup(() => {
       clearTimeout(pointerCheck);
@@ -1246,6 +1281,11 @@ export function TextEditor(props: TextEditorProps) {
                 <Show when={notice()?.images && props.onAttachImages} fallback={<span>{notice()?.message}</span>}>
                   <Button size="sm" variant="ghost" disabled={blocked()} onClick={() => props.onAttachImages?.()}>
                     {notice()?.message}
+                  </Button>
+                </Show>
+                <Show when={notice()?.undo}>
+                  <Button size="sm" variant="ghost" disabled={blocked()} onMouseDown={preserveSelection} onClick={undoDeletion}>
+                    {t().undo}
                   </Button>
                 </Show>
               </Show>

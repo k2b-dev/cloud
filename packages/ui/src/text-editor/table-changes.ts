@@ -451,8 +451,8 @@ export const formatCells = (
   const field = fieldOf(wrap);
   // Half a word is not in the note yet.
   if (choice.composing === true)
-    return field.addEventListener("compositionend", () => formatCells(view, tools, wrap, name, before), { once: true });
-  if (edit && field.ownerDocument.activeElement === field) edit.caret = selectionOffsets(field);
+    return inputOf(field).addEventListener("compositionend", () => formatCells(view, tools, wrap, name, before), { once: true });
+  if (edit && field.ownerDocument.activeElement === inputOf(field)) edit.caret = selectionOffsets(field);
   const text = textOf(field);
   /** The letters typed since then, and the caret in them. */
   let typed: { from: number; to: number; caret: [number, number] } | undefined;
@@ -525,7 +525,7 @@ export const formatCells = (
   now.title?.shown.add(titleOf(hit.table, hit.c));
   sync(view, now, hit.cell.from, hit.cell.to);
   show(view, wrap);
-  fieldOf(wrap).focus({ preventScroll: true });
-  write(fieldOf(wrap), now, { anchor, head });
+  inputOf(field).focus({ preventScroll: true });
+  write(field, now, { anchor, head });
   queueSelection(view);
 };

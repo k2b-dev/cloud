@@ -214,7 +214,7 @@ const renderBodyCellContent = (
   if (result.kind === "ok") {
     const progress = parseProgressValue(result.value);
     if (progress) return renderProgressCell(progress, formatFormulaValue(result.value, locale), alignCls, cell);
-    return `<span class="md-table-cell md-formula-ok${alignCls}" title="${escapeHtml(cell)}"><i class="ti ti-math-function"></i>${escapeHtml(formatFormulaValue(result.value, locale))}</span>`;
+    return `<span class="md-table-cell md-formula-ok${alignCls}" title="${escapeHtml(cell)}">${escapeHtml(formatFormulaValue(result.value, locale))}</span>`;
   }
   const tooltip = formatFormulaError(result, locale);
   return `<span class="md-table-cell md-formula-error${alignCls}" title="${escapeHtml(tooltip)}">⚠ ${escapeHtml(formulaErrorText(cell, result))}</span>`;

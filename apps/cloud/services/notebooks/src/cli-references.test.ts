@@ -41,9 +41,9 @@ test("the formula examples compute the values they are meant to show", async () 
     const computed = examples
       .filter((markdown) => /\| =/.test(markdown))
       .map((markdown) =>
-        [
-          ...renderNotebookBook({ markdown, notebookId: "Ab12Cd", locale: "en" }).html.matchAll(/md-formula-ok[^>]*><i[^>]*><\/i>([^<]*)/g),
-        ].map((match) => match[1]),
+        [...renderNotebookBook({ markdown, notebookId: "Ab12Cd", locale: "en" }).html.matchAll(/md-formula-ok[^>]*>([^<]*)/g)].map(
+          (match) => match[1],
+        ),
       );
     expect(computed).toEqual([
       ["60", "12", "72"], // markdown.md, tables: Price * Quantity and SUM(Total)

@@ -80,8 +80,9 @@ export const tableCellCompletions: Extension = ViewPlugin.define((view) => {
   let alive = true;
   const currentCell = () => {
     const focused = view.dom.ownerDocument.activeElement;
-    // A chosen cell leaves its keys to the table; only one that a person writes in completes.
-    const writes = focused instanceof HTMLElement && focused.matches('.k2b-ste-field:is([data-state="over"], [data-state="open"])');
+    // A chosen cell leaves its keys to the table; only one that a person writes in completes, there or in the line above.
+    const writes =
+      focused instanceof HTMLElement && focused.matches('.k2b-ste-field:is([data-state="over"], [data-state="open"]), .k2b-ste-line-input');
     return writes && view.contentDOM.contains(focused) ? focused : null;
   };
   const keydown = (event: KeyboardEvent) => {

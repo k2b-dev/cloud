@@ -533,7 +533,7 @@ const rewrite = (old: string, now: string, typed: Range[]) => {
 
 /** Writes all the letters in the cell, and takes them away where they were left. */
 const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
-  const { cellDisplayMap, ChangeSet, choices, chosenWrap, fieldOf, inTable, lose, own, placeSelection, queueSelection } = tools;
+  const { cellDisplayMap, ChangeSet, choices, chosenWrap, fieldOf, inputOf, inTable, lose, own, placeSelection, queueSelection } = tools;
   const { recover, show, sync } = tools;
   const { owed } = edit;
   const choice = choices.get(view);
@@ -599,7 +599,7 @@ const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
   if (active && !choice.composing) field.textContent = cellDisplayMap(source).text;
   const [anchor, head] = choice.edit?.caret ?? [0, 0];
   // New text in a field loses its caret, and the next letter would go to its beginning.
-  if ((choice.held || field.ownerDocument.activeElement === field) && !choice.composing) placeSelection(field, anchor, head);
+  if ((choice.held || field.ownerDocument.activeElement === inputOf(field)) && !choice.composing) placeSelection(field, anchor, head);
   if (active) queueSelection(view);
 };
 
@@ -791,7 +791,7 @@ const keepKeys = (view: EditorView, { choices, choose, findWrap, tableHost, tabl
       const leaves = key === "Escape" && at?.lost;
       if (!(arrow || leaves || key === "Tab" || key === "Enter") || altKey || ctrlKey || metaKey || isComposing || !at || choices.has(view))
         return;
-      if (!(target instanceof HTMLElement && target.matches(".k2b-ste-field"))) return;
+      if (!(target instanceof HTMLElement && target.matches(".k2b-ste-field, .k2b-ste-line-input"))) return;
       if (key === "Tab" && view.state.facet(tableHost)?.tabMovesFocus?.()) return;
       const tables = tablesIn(view.state);
       const table = tables.find(({ from, to }) => from < at.to && at.from < to);

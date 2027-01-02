@@ -188,7 +188,7 @@
 .notebook-document-surface .notebook-comments-host .cm-gutters + .cm-content {
   margin-inline: 0 auto;
 }
-.notebook-document-surface .k2b-ste-table {
+.notebook-document-surface :is(.k2b-ste-table, .k2b-ste-line) {
   --k2b-ste-room: var(--notebook-room);
   --k2b-ste-end: var(--notebook-table-end);
 }

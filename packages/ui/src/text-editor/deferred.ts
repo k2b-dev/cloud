@@ -2,7 +2,8 @@
 export { runCommand } from "./format";
 export { pasteText, replayPaste } from "./paste-text";
 export { afterRelease, changeTable, formatCells, offsetAt, pasteCells, reshapeTable } from "./table-changes";
-export { copyShown } from "./table-copy";
+export { copyShown, copyTable } from "./table-copy";
+export { attachLine, lineRoom } from "./table-line";
 export { cutFrame, fitTable, hoverCell } from "./table-look";
 export { followCell, followLetters, isTorn, leaveCell, moveEdit } from "./table-moves";
 export { openTableSource } from "./table-source";

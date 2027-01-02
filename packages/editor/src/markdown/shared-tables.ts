@@ -3,14 +3,11 @@ import { completionStatus } from "@codemirror/autocomplete";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, type Range, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin } from "@codemirror/view";
-import { i18n } from "@k2b/stdlib";
-import { clipboard } from "@k2b/stdlib/browser";
 import { type TableHost, tablesIn } from "@k2b/ui/text-editor";
 import { displayCell, type Table } from "@k2b/ui/text-editor/model";
 import { isFormula } from "../formula";
 import { moveTableFormulas, renameTableColumn } from "../formula-references";
 import { refreshMarkdownDecorationsEffect } from "./_lib/cursor-zone-field";
-import { escapeHtml } from "./_lib/escape-html";
 import type { DrawnPart } from "./_lib/html-widget";
 import { connectReferences } from "./_lib/inline-references";
 import { linkDefinitions, type NamedAddress } from "./_lib/link-target";
@@ -31,14 +28,6 @@ export type TablePresentationOptions = Omit<PrettyTableOptions, "locale" | "name
   /** Opens a file of a cell; without it the browser follows the file's address. */
   openLink?: (url: string, ref: string, label: string) => void;
 };
-
-const copyMessages = i18n.define({
-  baseLocale: "en",
-  messages: {
-    en: { copy: "Copy result", copied: "Copied", failed: "Could not copy. Try again." },
-    de: { copy: "Ergebnis kopieren", copied: "Kopiert", failed: "Kopieren fehlgeschlagen. Erneut versuchen." },
-  },
-});
 
 /** Padding belongs exclusively to the evaluated view. Original header indexes and source stay intact. */
 const presentationData = (table: Table): PrettyTableData => {
@@ -73,17 +62,6 @@ const addressesOf = (state: EditorState): NamedAddress => {
 };
 
 const presentationTheme = EditorView.theme({
-  ".k2b-ste-table .cm-notebook-formula-editor": {
-    position: "absolute",
-    top: "0",
-    left: "0",
-    width: "100%",
-    minWidth: "100%",
-    maxWidth: "100%",
-    minHeight: "100%",
-    zIndex: "5",
-    background: "var(--k2b-surface)",
-  },
   // One flat chip right below the edited cell, above the page so the table's scroll area never cuts it.
   ".cm-notebook-active-result": {
     position: "fixed",
@@ -118,59 +96,7 @@ const presentationTheme = EditorView.theme({
     fontSize: "12.5px",
   },
   ".k2b-ste-table td:has([data-notebook-total])": { fontWeight: "600" },
-  ".cm-notebook-formula-copy": {
-    display: "inline-flex",
-    alignItems: "center",
-    padding: "0 0.25rem",
-    border: "0",
-    borderRadius: "var(--k2b-radius-control)",
-    background: "transparent",
-    color: "var(--k2b-text-muted)",
-    font: "inherit",
-    cursor: "pointer",
-  },
-  ".cm-notebook-formula-copy:hover": { background: "var(--ui-data-row-hover)" },
-  ".cm-notebook-formula-copy:focus-visible": { outline: "2px solid var(--k2b-action)", outlineOffset: "2px" },
-  ".cm-notebook-formula-copy[data-failed]": { color: "var(--k2b-danger-text)" },
 });
-
-const copyButtonHtml = (value: string, locale: string): string => {
-  const label = escapeHtml(copyMessages.resolve([locale]).t.copy);
-  return `<button type="button" contenteditable="false" class="cm-notebook-formula-copy" data-copy="${escapeHtml(value)}" aria-label="${label}" aria-live="polite" title="${label}"><i class="ti ti-copy" aria-hidden="true"></i></button>`;
-};
-
-const connectCopyButton = (button: HTMLButtonElement, locale: string) => {
-  const t = copyMessages.resolve([locale]).t;
-  const value = button.dataset.copy ?? "";
-  // A copy press must not focus the surrounding editable cell (which would reveal source).
-  button.onmousedown = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-  };
-  button.onkeydown = (event) => event.stopPropagation();
-  button.onclick = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    button.disabled = true;
-    void clipboard
-      .copy(value)
-      .then(
-        () => {
-          button.textContent = t.copied;
-          button.setAttribute("aria-label", t.copied);
-          delete button.dataset.failed;
-        },
-        () => {
-          button.textContent = t.failed;
-          button.setAttribute("aria-label", t.failed);
-          button.dataset.failed = "";
-        },
-      )
-      .finally(() => {
-        button.disabled = false;
-      });
-  };
-};
 
 /** The formula that a person writes has its result or error right below the
  * input field, described to screen readers. Reuse the same evaluation as
@@ -179,6 +105,8 @@ let resultIds = 0;
 const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => PrettyTableOptions, currentLocale: () => string): Extension =>
   ViewPlugin.define((view) => {
     let field: HTMLElement | null = null;
+    /** What the person writes in: the field, or the line above the table. */
+    let input: Element | null = null;
     let result: HTMLElement | null = null;
     let alive = true;
     const place = () => {
@@ -188,10 +116,11 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
       result.style.top = `${box.bottom + 4}px`;
     };
     const clear = () => {
-      field?.removeAttribute("aria-describedby");
+      input?.removeAttribute("aria-describedby");
       result?.remove();
       result = null;
       field = null;
+      input = null;
       removeEventListener("scroll", place, true);
       removeEventListener("resize", place);
     };
@@ -199,8 +128,10 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
       queueMicrotask(() => {
         if (!alive) return;
         const focused = view.dom.ownerDocument.activeElement;
-        const target = focused instanceof HTMLElement && focused.matches(".k2b-ste-field") && view.dom.contains(focused) ? focused : null;
-        if (target !== field) clear();
+        const writes = focused?.matches(".k2b-ste-field, .k2b-ste-line-input") && view.dom.contains(focused);
+        // The result stands at the cell, also while the person writes in the line above the table.
+        const target = (writes && focused!.closest(".k2b-ste-block, .k2b-ste-table")?.querySelector<HTMLElement>(".k2b-ste-field")) || null;
+        if (target !== field || focused !== input) clear();
         if (!target || !isFormula(target.textContent ?? "")) {
           clear();
           return;
@@ -223,8 +154,9 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
           wrap.append(result);
           // Without popovers (Safari before 17) the result stands where it is placed in the table.
           result.showPopover?.();
-          target.setAttribute("aria-describedby", result.id);
           field = target;
+          input = focused;
+          input?.setAttribute("aria-describedby", result.id);
           addEventListener("scroll", place, true);
           addEventListener("resize", place);
         }
@@ -312,18 +244,11 @@ export const createNotebookTablePresentation = (
     // Links stay usable without focusing the cell and replacing the anchor with raw source.
     const drawn = (html: string) => applyLigatures(html.replaceAll("<a ", '<a contenteditable="false" '));
     if (row === 0) return drawn(presentation.headerHtml(column));
-    const cell = presentation.rows[row - 1]?.cells[column];
-    let html = drawn(presentation.cellHtml(row - 1, column));
-    if (cell && isFormula(cell.raw) && cell.result.kind === "ok") {
-      const copy = copyButtonHtml(formatFormulaValue(cell.result.value, locale), locale);
-      html = html.replace(/<\/span>$/, () => `${copy}</span>`);
-    }
+    const html = drawn(presentation.cellHtml(row - 1, column));
     // The attribute stands in the content, so a page without a browser marks the cell as well.
     return presentation.rows[row - 1]?.isTotalRow ? html.replace(/^<span/, '<span data-notebook-total=""') : html;
   };
   const connectCell = (element: HTMLElement) => {
-    const copy = element.querySelector<HTMLButtonElement>(".cm-notebook-formula-copy");
-    if (copy) connectCopyButton(copy, currentLocale());
     // Links remain usable without focusing the cell and replacing the anchor
     // with raw source before the browser can complete its click.
     connectReferences(element, options.openLink);
