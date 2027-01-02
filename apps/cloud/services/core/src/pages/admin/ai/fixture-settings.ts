@@ -151,7 +151,7 @@ const TASK_PROMPTS = {
   "ai.compaction_instructions": ["Hand the chat over completely: goals, decisions, open questions, every identifier."],
 };
 
-const run = (index: number, status: "ok" | "failed" | "skipped", title: string) => ({
+const run = (index: number, status: "ok" | "failed" | "skipped", title: string | null) => ({
   id: `run-${index}`,
   conversationId: `c0ffee00-0000-4000-8000-${String(index).padStart(12, "0")}`,
   status,
@@ -174,7 +174,8 @@ const enrichment = (state: string): NonNullable<AiSettingsData["enrichment"]> =>
     "Angebot Holzwerk Brandt",
     "Reisekosten November",
     "Fragen zur Datenschutzerklärung",
-    "Kundenbrief entwerfen",
+    // A private chat
+    null,
     "Q4-Bericht",
   ];
   const recentRuns = fresh

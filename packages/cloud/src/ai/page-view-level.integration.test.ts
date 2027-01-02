@@ -60,7 +60,7 @@ suiteFor(
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
       VALUES (${`page-level-${crypto.randomUUID()}`}, 'local', 'user', 'Aria') RETURNING id`;
     const token = await createTestSession(user!.id);
-    const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
     const abort = new AbortController();
     const headers = { Authorization: `Bearer ${token}`, ...(level ? { "x-cloud-view-level": level } : {}) };
     const get = (path: string, chatId = chat.shortId) =>
@@ -161,7 +161,7 @@ suiteFor(
     } finally {
       abort.abort();
       await session.revoke(token);
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${user!.id}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${user!.id}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
     }
   });

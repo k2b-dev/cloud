@@ -9,7 +9,7 @@ import {
 } from "@k2b/cloud/ai";
 import { buildAiMessageTimeline, collectAiWakeupLines } from "@k2b/cloud/ai/browser";
 import { aiLive } from "@k2b/cloud/ai/live";
-import { giveAgentOnOpen, loadPlaceAssistant, readDraftOnOpen, readPrefsOnOpen } from "@k2b/cloud/ai/server";
+import { giveAgentOnOpen, loadAiGatewayAccess, loadPlaceAssistant, readDraftOnOpen, readPrefsOnOpen } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import type { AuthContext } from "@k2b/cloud/server";
 import { auth, getLocale, getTimeZone, loadPendingApprovals } from "@k2b/cloud/server";
@@ -79,8 +79,8 @@ export default ssr<AuthContext>(async (c) => {
   const owner = { kind: "person" as const, userId: user.id };
   const panelScope = panelContext?.scope;
   const subject = { type: "user" as const, userId: user.id };
-  const catalog = catalogPerApp(locale, auth.getAuthority(c));
-  const identity = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const asker = auth.getAuthority(c);
+  const catalog = catalogPerApp(locale, asker);
   // Gustav › Code: the person's own Code and the Code of places they manage side by side, then the runs and failures of
   // every listed Code in one read each (Core's overview: managed, days, failures once per picture). Null: unreadable.
   const loadCodeList = async () => {
@@ -111,7 +111,7 @@ export default ssr<AuthContext>(async (c) => {
   // A chat the address names is read with everything else; without one, the page picks it from the sidebar below.
   const namedConversation =
     requestedConversationId && !approvalsOpen && !codeOpen && !prefsTab
-      ? aiConversations.getConversationByShortId({ shortId: requestedConversationId, ownerUserId: user.id })
+      ? aiConversations.getConversationByShortId({ shortId: requestedConversationId, asker })
       : null;
   // One stage for everything the first view needs that does not depend on another read (page audit 27.11.: six
   // stages one after another before).
@@ -132,6 +132,7 @@ export default ssr<AuthContext>(async (c) => {
       automations,
       placeState,
       prefsRead,
+      gatewayAccounts,
       prefsSkills,
       prefsSkillRead,
     ],
@@ -142,11 +143,7 @@ export default ssr<AuthContext>(async (c) => {
     Promise.all([
       assistantAiSettingsState(subject),
       getLiveDictationStatus(c.get("accessSubject")),
-      loadAssistantSidebarSnapshot(
-        { actor: c.get("actor"), accessSubject: c.get("accessSubject") },
-        { locale, timeZone, caller: openQuestionsCaller(c) },
-        placeAppsFromCatalog(catalog),
-      ),
+      loadAssistantSidebarSnapshot(asker, { locale, timeZone, caller: openQuestionsCaller(c) }, placeAppsFromCatalog(catalog)),
       coreSettings.get<string>("app.url"),
       getAiChatQuotas(subject).catch(() => null),
       // Only for the view; the sidebar counts what waits from the open questions, like the row above the field.
@@ -167,6 +164,8 @@ export default ssr<AuthContext>(async (c) => {
       // the name of their agent, and whether the OpenAI-compatible API is on; its models are the page's own read above (`settings`). Null:
       // unreadable now, so the page reads them itself and says so.
       prefsTab ? Promise.all([readPrefsOnOpen(codeCaller), coreSettings.get<boolean>("ai.openai_api_enabled")]).catch(() => null) : null,
+      // The service accounts of the AI gateway, for its tab. Null: unreadable now, the tab reads them and says so.
+      prefsTab === "api-access" ? loadAiGatewayAccess(c).catch(() => null) : null,
       // Every settings tab shows the Skills count. The list and the head share this first read.
       prefsTab ? listPublicAiSkills(c).catch(() => null) : null,
       // A Skill's editor: the Skill and its grants. Null: unreadable now, the editor reads it and says so.
@@ -178,7 +177,10 @@ export default ssr<AuthContext>(async (c) => {
   const initialPrefs = prefsRead?.[0]
     ? {
         prefs: prefsRead[0],
-        access: prefsRead[1] ? { baseUrl: `${publicCloudOrigin(appUrl)}/api/ai/openai/v1`, models: settings.options } : null,
+        access: prefsRead[1]
+          ? { baseUrl: `${publicCloudOrigin(appUrl)}/api/ai/openai/v1`, classes: settings.classes, options: settings.options }
+          : null,
+        ...(gatewayAccounts ? { gatewayAccounts } : {}),
         ...(prefsSkills ? { skills: prefsSkills } : {}),
         ...(prefsSkillRead ? { skillEditor: { skill: prefsSkillRead.skill, access: prefsSkillRead.access } } : {}),
       }
@@ -212,7 +214,7 @@ export default ssr<AuthContext>(async (c) => {
   const resolvedActiveConversation = selectedConversationId
     ? selectedConversationId === requestedConversationId && namedConversation
       ? namedChat
-      : await aiConversations.getConversationByShortId({ shortId: selectedConversationId, ownerUserId: user.id })
+      : await aiConversations.getConversationByShortId({ shortId: selectedConversationId, asker })
     : null;
   if (requestedConversationId && !resolvedActiveConversation) return ssr.error(c, 404);
   if (requestedConversationId && resolvedActiveConversation?.shortId !== requestedConversationId) {
@@ -225,22 +227,23 @@ export default ssr<AuthContext>(async (c) => {
   const initialConversations = conversations.map((conversation) =>
     conversation.id === activeConversation?.shortId ? { ...conversation, unreadCompletion: false } : conversation,
   );
+  // This request has read the chat above, so the views of it need not ask again.
+  const readChat = resolvedActiveConversation ? { chat: resolvedActiveConversation, readBy: asker } : undefined;
   // The open chat's views and the mark that the person saw it, in one stage.
   const [initialDetail, initialTimeline, initialContext, initialTabs, initialDraft] = activeConversation
     ? await Promise.all([
         loadAiStreamState(activeConversation, user.id, { locale, userId: user.id }),
         aiConversations.listConversationTimeline({ conversationId: activeConversation.id }),
-        // The chat was read above with this person as its owner; the views take it instead of reading it again.
-        loadAssistantChatContextSnapshot(identity, activeConversation.shortId, {
+        loadAssistantChatContextSnapshot(asker, activeConversation.shortId, {
           timeZone,
           locale,
-          conversation: resolvedActiveConversation ?? undefined,
+          conversation: readChat,
           caller: codeCaller,
           // Without the recordings the page loads the whole view itself.
         }).then((context) => (context?.recordings ? context : null)),
-        loadAssistantChatWorkspace(identity, activeConversation.shortId, activeConversation),
+        loadAssistantChatWorkspace(asker, activeConversation.shortId, readChat),
         readDraftOnOpen(activeConversation.shortId, codeCaller),
-        aiConversations.markConversationViewed({ conversationId: activeConversation.id, ownerUserId: user.id }),
+        aiConversations.markConversationViewed({ conversationId: activeConversation.id, asker }),
       ])
     : [null, [], null, null, null];
 

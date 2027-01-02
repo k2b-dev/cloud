@@ -41,7 +41,7 @@ databaseSuite()("messages to Gustav that an OAuth client left waiting", () => {
     return client!;
   };
   const wait = async (actor: RequestActor) => {
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     await enqueueChatMessage(
       crypto.randomUUID(),
       {

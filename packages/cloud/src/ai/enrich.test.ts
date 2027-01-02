@@ -32,7 +32,6 @@ const conversation = (overrides: Partial<AiEnrichmentCandidate> = {}): AiEnrichm
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: null,
   createdAt: "2026-07-09T10:00:00.000Z",
   updatedAt: "2026-07-09T10:05:00.000Z",
   // Exact Postgres timestamp — deliberately more precise than updatedAt.

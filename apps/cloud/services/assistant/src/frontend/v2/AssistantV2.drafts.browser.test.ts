@@ -596,7 +596,7 @@ describe("The person's text in a chat on two pages", () => {
         if ((await queue.getAttribute("data-open")) === null) await queue.locator(".gq-head").click();
         const save = saved ? await slowSave(page, draft) : null;
         if (save) await field(page).fill("Und zwar");
-        await queue.locator(".gq-deed--edit").click();
+        await queue.locator(".gq-deed--edit").first().click();
         await (save ? save.asked() : until(() => asked));
         await field(page).fill("Und zwar heute.");
         save?.go();

@@ -6,21 +6,30 @@ import { resolveIssuanceAuthority } from "../../services/identity/issue-invocati
 import { serviceAccounts } from "../../services/service-accounts";
 import { loadCurrentUser } from "../../services/session/user";
 import { createAiShortId } from "../short-id";
-import { addMandate } from "./agents.test-fixture";
+import { defaultAgentId, mandateOf } from "./agents.test-fixture";
 
 const HOUR = 3_600_000;
 
-type NewChat = { agentId?: string; privateTo?: string; userId?: string; accountId?: string };
+/** A thread of this agent, or of the default agent of `userId`. `privateTo` names the person of a private chat. */
+type NewChat = { userId: string } | { agentId: string; privateTo?: string };
 
-/** A chat with exactly these facts, also a state that Cloud never writes. */
-export const addChat = async ({ agentId, privateTo, userId, accountId }: NewChat, db: typeof sql = sql): Promise<string> => {
-  const [chat] = await db<{ id: string }[]>`
-    INSERT INTO ai.conversations (short_id, title, agent_id, private_to, created_by_user_id, created_by_service_account_id)
-    VALUES (${createAiShortId()}, 'Example chat', ${agentId ?? null}::uuid, ${privateTo ?? null}::uuid, ${userId ?? null}::uuid,
-      ${accountId ?? null}::uuid) RETURNING id`;
-  if (!chat) throw new Error("The prepared chat is missing");
-  return chat.id;
+export const addChat = async (chat: NewChat, db: typeof sql = sql): Promise<string> => {
+  const { agentId, privateTo = null } = "userId" in chat ? { agentId: await defaultAgentId(chat.userId, db) } : chat;
+  const [row] = await db<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, agent_id, private_to, is_main)
+    VALUES (${createAiShortId()}, 'Example chat', ${agentId}::uuid, ${privateTo}::uuid, ${privateTo !== null}) RETURNING id`;
+  if (!row) throw new Error("The prepared chat is missing");
+  return row.id;
 };
+
+/** A chat that the database refuses, such as a private one without its person. */
+export const addRefusedChat = ({ agentId, privateTo }: { agentId: string; privateTo?: string }): Promise<string> =>
+  sql.begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`.simple();
+    const [row] = await tx<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, agent_id, private_to)
+      VALUES (${createAiShortId()}, 'Example chat', ${agentId}::uuid, ${privateTo ?? null}::uuid) RETURNING id`;
+    if (!row) throw new Error("The prepared chat is missing");
+    return row.id;
+  });
 
 /** A browser session as the sign-in leaves it on the request. */
 export const inBrowser = async (userId: string): Promise<RequestAuthority> => {
@@ -48,7 +57,19 @@ export const passedOn = async (request: RequestAuthority): Promise<RequestAuthor
   return authority;
 };
 
-/** An account that works on its own order, such as an agent. `personId`: it uses the rights of this person. */
+/** An account that is no agent acts with all rights of its person only under a mandate that is active now. This writes one. */
+const exampleMandate = async (accountId: string, personId: string) => {
+  const [mandate] = await sql<{ mandate_id: string; mandate_revision: number; workload_type: string; workload_id: string }[]>`
+    INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+    VALUES ('service_account', ${accountId}::uuid, 'core', 'example', ${crypto.randomUUID()}, '{"version": 1}'::jsonb, ${personId}::uuid)
+    RETURNING id AS mandate_id, revision::int AS mandate_revision, workload_type, workload_id`;
+  if (!mandate) throw new Error("The prepared mandate is missing");
+  return { ...mandate };
+};
+/** Without the rights of a person nothing looks for the mandate. */
+const noMandate = () => ({ mandate_id: crypto.randomUUID(), mandate_revision: 1, workload_type: "example", workload_id: "example" });
+
+/** An account that works on its own order: an agent under its mandate, or any other account. `personId`: it uses the rights of this person. */
 export const asAccount = async (accountId: string, personId?: string): Promise<RequestAuthority> => {
   const authority = await resolveIssuanceAuthority(
     {
@@ -59,10 +80,7 @@ export const asAccount = async (accountId: string, personId?: string): Promise<R
       ...(personId ? { delegated_user_id: personId } : {}),
       credential_kind: "mandate",
       scopes: [],
-      mandate_id: personId ? await addMandate(accountId, personId) : crypto.randomUUID(),
-      mandate_revision: 1,
-      workload_type: "example",
-      workload_id: "example",
+      ...((await mandateOf(accountId)) ?? (personId ? await exampleMandate(accountId, personId) : noMandate())),
     },
     "core",
   );

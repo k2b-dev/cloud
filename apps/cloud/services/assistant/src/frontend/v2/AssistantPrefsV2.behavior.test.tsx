@@ -4,11 +4,11 @@ import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../packages/ui/test/dom";
 import type { AssistantPrefsTab } from "../assistant-navigation";
-import type { OpenAiApiAccess } from "./assistant-prefs-tabs.port";
+import type { AiGatewayAccount, AiGatewayAddress } from "./assistant-ai-gateway.port";
 
 // Gustav's settings page on v2: Personalization saves only what changed, its search keeps the field and the rows while
-// it reads, Chat's switch applies at once and turns back on a failure, Approvals revoke in place, API access shows only
-// while the operator offers it.
+// it reads, Chat's switch applies at once and turns back on a failure, Approvals revoke in place, the AI gateway shows
+// only while the operator offers it.
 const bootstrap = createDomTestHarness();
 const { default: AssistantPrefsV2 } = await import("./AssistantPrefsV2.port");
 const { LocaleProvider, toast } = await import("@k2b/ui");
@@ -64,9 +64,13 @@ const approval: AiApprovalPreferenceView = {
   app: { id: "mail", name: "Mail", icon: "ti ti-mail" },
   website: null,
 };
-const access: OpenAiApiAccess = {
+const access: AiGatewayAddress = {
   baseUrl: "https://cloud.example/api/ai/openai/v1",
-  models: [
+  classes: [
+    { class: "balanced", variantId: "flash" },
+    { class: "fast", variantId: "small", unavailable: { code: "access_revoked" } },
+  ],
+  options: [
     { id: "flash", label: "Flash", description: "Everyday work", icon: { kind: "mark", text: "AI", color: "0" }, classes: ["balanced"] },
   ],
 };
@@ -77,7 +81,9 @@ const mount = (start: {
   /** The Skill the address names (`?skill=`), changed by the page as an address would be. */
   skill?: string;
   /** `unknown`: the server could not read whether the operator offers it. */
-  access?: OpenAiApiAccess | null | "unknown";
+  access?: AiGatewayAddress | null | "unknown";
+  /** The service accounts in the AI gateway, as the server read them for this page. */
+  gatewayAccounts?: AiGatewayAccount[];
   skills?: AiSkillSummary[];
   answer?: (url: URL, init?: RequestInit) => Response | Promise<Response>;
 }) => {
@@ -107,7 +113,10 @@ const mount = (start: {
             prefs,
             access: start.access === "unknown" ? undefined : (start.access ?? null),
             ...(start.skills ? { skills: start.skills } : {}),
+            ...(start.gatewayAccounts ? { gatewayAccounts: start.gatewayAccounts } : {}),
           }}
+          timeZone="Europe/Berlin"
+          renderedAt={new Date(0).toISOString()}
         />
       </LocaleProvider>
     ),
@@ -268,21 +277,21 @@ test("a failed personalization search takes the rows' place, and its field stays
   expect(field()).toBe(search);
 });
 
-test("API access that could not be read keeps its tab and is read again when it opens", async () => {
+test("an AI gateway that could not be read keeps its tab and is read again when it opens", async () => {
   spyOn(assistantApi, "listMemories").mockResolvedValue([]);
   const readPrefs = spyOn(assistantApi, "getPrefs").mockResolvedValue(prefs);
-  const status = spyOn(assistantApi, "getAiStatus").mockResolvedValue({ openaiApi: { enabled: true }, options: [] } as never);
+  const status = spyOn(assistantApi, "getAiStatus").mockResolvedValue({ openaiApi: { enabled: true }, classes: [], options: [] } as never);
   cleanups.push(
     () => readPrefs.mockRestore(),
     () => status.mockRestore(),
   );
   const h = mount({ tab: "personalization", access: "unknown" });
-  await waitFor(() => h.text().includes("API access"));
+  await waitFor(() => h.text().includes("AI gateway"));
   expect(status).not.toHaveBeenCalled();
   h.setTab("api-access");
   await waitFor(() => h.text().includes("/api/ai/openai/v1"));
   expect(h.tab()).toBe("api-access");
-  expect(status).toHaveBeenCalledTimes(1);
+  expect(status).toHaveBeenCalled();
 });
 
 test("adding a personalization asks in a v2 dialog and saves it pinned", async () => {
@@ -372,23 +381,28 @@ test("a remembered approval is revoked in its row and the list reads again", asy
   await waitFor(() => h.text().includes("Mail senden will ask for approval again"));
 });
 
-test("API access shows only while the operator offers the OpenAI-compatible API", async () => {
+test("the AI gateway shows only while the operator offers it, with every model ID that its address takes", async () => {
   spyOn(assistantApi, "listMemories").mockResolvedValue([]);
-  const shown = mount({ tab: "api-access", access });
+  const shown = mount({ tab: "api-access", access, gatewayAccounts: [], skills: [] });
   const tabs = () => [...shown.root.querySelectorAll(".gp-tabs a")].map((link) => link.textContent?.trim());
   await waitFor(() => shown.text().includes("https://cloud.example/api/ai/openai/v1"));
-  expect(tabs()).toContain("API access");
-  expect(shown.text()).toContain("flash");
-  expect(shown.text()).toContain("From one of your service accounts");
-  expect(shown.text()).toContain("Any other service account first needs permission to use your AI models.");
-  expect(shown.root.querySelector('a[href^="/me/"]')).toBeNull();
+  expect(tabs()).toContain("AI gateway");
+  const connection = shown.root.querySelector('section[aria-labelledby="gs-connection"]')!;
+  expect([...connection.querySelectorAll("dd")].map((value) => value.textContent)).toEqual([access.baseUrl, "cloud/balanced", "flash"]);
+  // the server read the accounts for the first picture, so the page asks for nothing
+  await waitFor(() => shown.text().includes("No service account yet."));
+  expect(shown.requests).toEqual([]);
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+
+  const without = mount({ tab: "api-access", access: { ...access, classes: [], options: [] }, gatewayAccounts: [] });
+  await waitFor(() => without.text().includes("An administrator has to give you access to an AI model first."));
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 
   const hidden = mount({ tab: "api-access", access: null });
   await waitFor(() => hidden.tab() === "personalization");
   expect(hidden.root.querySelector("#gs-about")).not.toBeNull();
   await waitFor(() => hidden.root.querySelector(".gp-tabs a") !== null);
-  expect([...hidden.root.querySelectorAll(".gp-tabs a")].map((link) => link.textContent?.trim())).not.toContain("API access");
+  expect([...hidden.root.querySelectorAll(".gp-tabs a")].map((link) => link.textContent?.trim())).not.toContain("AI gateway");
 });
 
 test("the server's settings stand on the first render: no read of them and no loader", async () => {

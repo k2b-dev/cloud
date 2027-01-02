@@ -2,6 +2,7 @@ import type { AssistantMessage, CompactEvent, LoopAggregate, Message, NessiLoop,
 import { compact, nessi } from "@k2b/nessi";
 import { z } from "zod";
 import { capabilityReviewRememberScope } from "../_internal/capability-reviews";
+import { splitCapabilityChatAsks } from "../_internal/capability-sentences";
 import { getApp, getCapability, listCapabilities } from "../_internal/registry";
 import { BlockViewSchema } from "../blocks/schema";
 import { viewForm } from "../blocks/view-form";
@@ -23,6 +24,7 @@ import {
   aiToolAllowsAlways,
   aiToolApprovalScope,
   aiTurnAllowsRememberedApprovals,
+  chatMaySkipCards,
   hasRememberedAiToolApproval,
 } from "./approvals";
 import { aiChatAccessSubject, resolveAssistantAudioModel } from "./assistant-models";
@@ -46,6 +48,7 @@ import { aiChatMessages } from "./chat/messages";
 import { isFailedTool } from "./chat/tool-groups";
 import { aiTurnErrorText } from "./chat/turn-error";
 import { layoutAiTurn, showsNothing } from "./chat/turn-layout";
+import { mayReadChat } from "./chat-asker";
 import { createChoiceCapabilityOrigin, projectAiChoices, viewChoice } from "./choices";
 import {
   AUTOMATION_TURN_BUDGET,
@@ -112,7 +115,7 @@ import {
   recordAiWebsiteReceipts,
   settleAiToolCheck,
 } from "./store";
-import { currentAiSender, withStoredLimit } from "./stored-sender";
+import { AiSenderRefused, currentAiSender, withStoredLimit } from "./stored-sender";
 import { AI_LIVE_SNAPSHOT_INTERVAL_MS, publishAiWireEvent, subscribeAiTurnInterrupts } from "./stream";
 import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
@@ -349,6 +352,22 @@ const accessSubjectForActor = (actor: RequestActor | undefined): AccessSubject |
     return { type: "user", userId: actor.delegatedUser.id, delegatedByServiceAccountId: actor.serviceAccount.id };
   }
   return { type: "service_account", serviceAccountId: actor.serviceAccount.id };
+};
+
+/**
+ * An answer begins and goes on only while the person for whom it runs still has the chat. Asked each time it begins or goes on,
+ * before each further step of the model, and before each tool: since the person was asked, the message can have waited, a card
+ * can have been open for hours, Core can have started again, and an answer can take half an hour.
+ *
+ * To read is enough here: whether the person may write was asked with their request, and without one nobody has more in a
+ * private chat. A program writes for its person, so the same counts for it. A run that names no person is work of Cloud itself.
+ *
+ * Everybody in the chat can read the text when a tool did not run, so it says nothing about the person.
+ */
+const assertRunHasChat = async (conversationId: string, config: AiTurnRunConfig): Promise<void> => {
+  const subject = (config.kind === "chat" ? config.accessSubject : undefined) ?? accessSubjectForActor(config.actor);
+  if (subject?.type !== "user" || (await mayReadChat({ conversationId, asker: { storedPersonId: subject.userId } }))) return;
+  throw new AiTurnFailure("not_allowed", "This answer may not go on.");
 };
 
 const resourceContextForActor = (actor: RequestActor | undefined): AiResourceContext | null => {
@@ -884,7 +903,15 @@ const workerStopped = (): AiTurnFailureInfo => ({ error: { code: "interrupted" }
 
 const guardToolStart = (
   tool: Extract<Tool, { kind: "server" }>,
-  input: { conversationId: string; turnId: string; toolName: string; signal: AbortSignal; interruption: AiTurnInterruption },
+  input: {
+    conversationId: string;
+    turnId: string;
+    toolName: string;
+    signal: AbortSignal;
+    interruption: AiTurnInterruption;
+    /** Throws when the answer may not go on. Then the tool does not run, and no card of it opens. */
+    assertMayGoOn: () => Promise<void>;
+  },
 ): Extract<Tool, { kind: "server" }> => {
   const { conversationId, turnId } = input;
   return {
@@ -895,6 +922,8 @@ const guardToolStart = (
       await input.interruption.waitForDecision(signal);
       signal.throwIfAborted();
       input.interruption.assertCanStart();
+      await input.assertMayGoOn();
+      signal.throwIfAborted();
       let started = await aiToolAudit.noteToolStarted({
         conversationId,
         turnId,
@@ -929,6 +958,7 @@ export class AiTurnExecutor {
 
   async run(input: { conversationId: string; turnId: string; claim: AiTurnClaim; signal: AbortSignal }): Promise<void> {
     const { conversationId, turnId, claim, signal } = input;
+    const maySkipCards = await chatMaySkipCards(conversationId);
     const pipeline = new StreamPipeline({
       conversationId,
       turnId,
@@ -936,7 +966,8 @@ export class AiTurnExecutor {
       startSeq: claim.liveSeq,
       leaseOwner: this.config.leaseOwner,
       seedBlocks: claim.liveBlocks ?? [],
-      allowRememberedApprovals: aiTurnAllowsRememberedApprovals(claim.runConfig),
+      maySkipCards,
+      allowRememberedApprovals: maySkipCards && aiTurnAllowsRememberedApprovals(claim.runConfig),
     });
     const runConfig = claim.runConfig;
     if (!runConfig) {
@@ -1062,24 +1093,36 @@ export class AiTurnExecutor {
     let sourceToolNames: string[] = [];
     try {
       assertInteractiveChatTurn(config);
-      const conversation = await aiConversations.getConversation({ conversationId });
-      // A message can have waited long before its answer starts, so its person and their key may have changed since.
-      config =
-        config.actor && aiActorUser(config.actor) && conversation?.createdByUserId && claim.turn.attempt === 1 && !skipResolvedActions
-          ? { ...config, actor: await currentAiSender(config.actor, conversation.createdByUserId) }
-          : { ...config, actor: withStoredLimit(config.actor) };
-      const nextMaterial = await materializeChatConfig(config, abortController.signal, turnId);
+      // A message can have waited long before its answer starts, so its person and their key may have changed since. Asked
+      // before the chat: whoever is locked has lost every chat too, and this reason is the more exact one.
+      const stored = config.actor;
+      const sender = aiActorUser(stored);
+      const actor =
+        stored && sender && claim.turn.attempt === 1 && !skipResolvedActions
+          ? await currentAiSender(stored, sender.id).catch((error: unknown) => {
+              // For an alarm the host asks the same when it admits it below, and keeps the alarm for its owner.
+              if (config.wakeup && error instanceof AiSenderRefused) return stored;
+              throw error;
+            })
+          : withStoredLimit(stored);
+      config = { ...config, actor };
+      const [nextMaterial, conversation] = await Promise.all([
+        materializeChatConfig(config, abortController.signal, turnId),
+        aiConversations.getConversationUnchecked({ conversationId }),
+        // The host asks for an alarm when it admits it below, and keeps the alarm for its owner if they may not use the chat.
+        config.wakeup ? undefined : assertRunHasChat(conversationId, config),
+      ]);
+      if (!conversation) throw new AiTurnFailure("not_allowed", "The chat of this turn is gone.");
       material = nextMaterial;
       if ((config.toolSource?.kind === "default" || config.codeReview) && this.config.tools?.length) {
         material.tools = [...new Map([...material.tools, ...this.config.tools].map((tool) => [tool.def.name, tool])).values()];
       }
       material.tools = material.tools.filter((tool) => aiCodeReviewToolAllowed(config, tool.def.name));
-      if (!conversation) throw new Error("Conversation is no longer available.");
       allowedTools = conversation.allowedTools ?? null;
       const allowed = allowedTools === null ? null : new Set(allowedTools);
       sourceToolNames = material.tools.map((tool) => tool.def.name);
       if (allowed) material.tools = material.tools.filter((tool) => allowed.has(tool.def.name));
-      chatId ||= conversation?.shortId ?? "";
+      chatId ||= conversation.shortId;
       validated = await (this.config.validateTurn ?? validateAiTurnRequest)({
         input: config.input,
         hasImageAttachments: config.files?.attached.some((file) => isAiImageMediaType(file.mediaType)),
@@ -1131,9 +1174,12 @@ export class AiTurnExecutor {
     const appToolsEnabled = toolActor !== null && defaultToolSource?.appTools === true;
     let toolAuthority: Awaited<ReturnType<typeof resolveAiCapabilityActor>> | null = null;
     try {
-      toolAuthority = toolActor
-        ? await resolveAiCapabilityActor({ conversationId, persistedActor: material.actor, store: aiConversations })
-        : null;
+      // Also for a model without tools: a person who is gone or may not open the chat any more gets no answer.
+      const authority =
+        material.actor?.kind === "user"
+          ? await resolveAiCapabilityActor({ conversationId, persistedActor: material.actor, store: aiConversations })
+          : null;
+      if (toolActor) toolAuthority = authority;
     } catch (error) {
       signal.removeEventListener("abort", onSignal);
       await this.finalize(
@@ -1168,10 +1214,7 @@ export class AiTurnExecutor {
     const remembers = config.toolSource?.kind === "default" ? await chatMemoryOwner(conversationId) : null;
     const memoryPrefs = remembers && (remembers.userId === user?.id ? prefs : await aiUserPrefs.get(remembers.userId));
     const memoryActive = Boolean(memoryPrefs?.memoryEnabled);
-    const memory =
-      memoryActive && remembers?.agentId
-        ? await aiMemories.selectHot({ agentId: remembers.agentId, userId: remembers.userId }, query)
-        : null;
+    const memory = memoryActive && remembers ? await aiMemories.selectHot(remembers, query) : null;
     const timeZone = String((await coreSettings.get<string>("app.timezone")) || "").trim() || "UTC";
     const promptLocale = normalizeLocale(config.locale ?? (await coreSettings.get<string>("app.locale")));
     // Skills are an Assistant/default-tool capability. Custom and structured
@@ -1375,7 +1418,8 @@ export class AiTurnExecutor {
       !config.codeOrigin &&
       !config.codeReview &&
       !config.wakeup &&
-      !toolActor?.delegation;
+      !toolActor?.delegation &&
+      pipeline.maySkipCards;
     // A resumed question still belongs to the person, even when a newer review would no longer ask.
     const previousApprovalCalls = new Set(
       [...pendingRecords, ...resolvedRecords]
@@ -1508,6 +1552,7 @@ export class AiTurnExecutor {
             : {}),
           onReview: onCapabilityReview,
           formConsent,
+          everyActionAsks: !pipeline.maySkipCards,
           place: capabilityAuthority
             ? () =>
                 resolveAiPlaceTools({
@@ -1688,7 +1733,7 @@ export class AiTurnExecutor {
       );
       return;
     }
-    const chat = await aiConversations.getConversation({ conversationId });
+    const chat = await aiConversations.getConversationUnchecked({ conversationId });
     const workingPlan = chat?.todoPlan;
     const skillCatalogOffered = activeTools.some((tool) => ["load_skill", "load_local_skill"].includes(tool.def.name));
     const skillCreatorAvailable = availableSkills.some((skill) => skill.name === "skill-creator" && !skill.manualOnly);
@@ -1701,7 +1746,8 @@ export class AiTurnExecutor {
           {
             chat,
             turnId,
-            ownerUserId: user.id,
+            // Like memories: what the person does elsewhere goes only into a chat that nobody else reads.
+            asker: remembers ? { storedPersonId: user.id } : null,
             input: config.input,
             quotes: config.quotes,
             instructions: [settings.globalInstructions, memory?.text],
@@ -1904,8 +1950,10 @@ export class AiTurnExecutor {
         },
         noteSteering: turnPolicy.noteSteering,
       }),
+      // The loop asks for them before every step of the model, once the calls of the step before are done.
       tools: async () => {
         try {
+          await assertRunHasChat(conversationId, config);
           const current = authoringBudget.tools(await turnPolicy.tools()).filter((tool) => aiCodeReviewToolAllowed(config, tool.def.name));
           return current.map(
             (tool): Tool =>
@@ -1917,6 +1965,7 @@ export class AiTurnExecutor {
                     toolName: prepared.canonicalNames.get(tool.def.name) ?? tool.def.name,
                     signal: abortController.signal,
                     interruption,
+                    assertMayGoOn: () => assertRunHasChat(conversationId, config),
                   }),
           );
         } catch (error) {
@@ -1964,8 +2013,9 @@ export class AiTurnExecutor {
         abortController,
         interruption,
         prepared,
+        personId: user?.id,
         approvalContext: material.toolApprovalContext,
-        allowRememberedApprovals: aiTurnAllowsRememberedApprovals(config),
+        allowRememberedApprovals: pipeline.allowRememberedApprovals,
         rememberableCapabilityApprovals,
         capabilityActionReviews,
         capabilityOperations,
@@ -2070,6 +2120,8 @@ export class AiTurnExecutor {
     abortController: AbortController;
     interruption: AiTurnInterruption;
     prepared: PreparedAiTools;
+    /** The person this turn acts for. They decide about its actions. */
+    personId: string | undefined;
     approvalContext?: AiToolApprovalContext;
     allowRememberedApprovals: boolean;
     rememberableCapabilityApprovals: ReadonlyMap<string, string>;
@@ -2142,6 +2194,7 @@ export class AiTurnExecutor {
             conversationId,
             turnId,
             prepared,
+            personId: input.personId,
             approvalContext,
             allowRememberedApprovals,
             rememberableCapabilityApprovals,
@@ -2324,6 +2377,7 @@ export class AiTurnExecutor {
     conversationId: string;
     turnId: string;
     prepared: PreparedAiTools;
+    personId: string | undefined;
     approvalContext?: AiToolApprovalContext;
     allowRememberedApprovals: boolean;
     rememberableCapabilityApprovals: ReadonlyMap<string, string>;
@@ -2425,9 +2479,10 @@ export class AiTurnExecutor {
     let approvalId: string | undefined;
     let presented = event;
     if (event.kind !== "client_tool") {
-      const conversation = await aiConversations.getConversation({ conversationId });
-      const owner = conversation?.createdByUserId;
-      if (!owner) throw new Error("Approval requires a conversation owner");
+      // The person the turn acts for decides, not everybody who may use the chat.
+      const approver = input.personId;
+      const conversation = await aiConversations.getConversationUnchecked({ conversationId });
+      if (!conversation || !approver) throw new Error("Approval requires a person the turn acts for");
       const linked = input.linkedApprovals.get(event.callId);
       if (linked) {
         const record = await approvals.get(linked);
@@ -2436,11 +2491,11 @@ export class AiTurnExecutor {
           record.status !== "pending" ||
           record.requesterKind !== "assistant_turn" ||
           record.requesterAppId !== "assistant" ||
-          record.approverUserId !== owner ||
+          record.approverUserId !== approver ||
           !record.requesterRef.startsWith(`${conversationId}/code/`) ||
           !z.uuid().safeParse(record.requesterRef.slice(`${conversationId}/code/`.length)).success
         )
-          throw new Error("Approval does not belong to an open chat code request of the conversation owner");
+          throw new Error("Approval does not belong to an open chat code request of this person");
         approvalId = linked;
         // The card shows the question the effect's own record holds, never the text the relay sent.
         presented = { ...event, message: record.sentence };
@@ -2480,7 +2535,7 @@ export class AiTurnExecutor {
           callId,
           presentation,
           review: storedActionReview(
-            review ?? { message: record.sentence },
+            review ?? { message: splitCapabilityChatAsks(record.sentence).text },
             capability ? capabilityActionPolicy(capability.manifest, record.action) : undefined,
           ),
         });
@@ -2490,8 +2545,8 @@ export class AiTurnExecutor {
           ...approvalScopeFromToolName(toolName),
           approvalScope,
           requester: { kind: "assistant_turn", ref: `${turnId}/${event.callId}`, appId: "assistant", title: conversation.title },
-          subjectId: owner,
-          approverUserId: owner,
+          subjectId: approver,
+          approverUserId: approver,
           assurance: approvalAssurance(target !== undefined || capabilityApprovalScope !== undefined || aiToolAllowsAlways(approvalPolicy)),
           sentence: event.message ?? toolName,
           review,
@@ -2701,6 +2756,7 @@ export class AiTurnExecutor {
 
     let validated: ValidatedTurn;
     try {
+      await assertRunHasChat(conversationId, config);
       validated = await (this.config.validateTurn ?? validateAiTurnRequest)({
         input: "",
         modelPolicy: config.modelPolicy,
@@ -2820,7 +2876,9 @@ class StreamPipeline {
   private readonly attempt: number;
   private readonly leaseOwner: string;
   private readonly mapper: ReturnType<typeof createEventMapper>;
-  private readonly allowRememberedApprovals: boolean;
+  /** The kind of the chat never changes, so a turn asks for it once. */
+  readonly maySkipCards: boolean;
+  readonly allowRememberedApprovals: boolean;
   readonly timing: ReturnType<typeof createTurnTimingRecorder>;
   private lastSnapshotAt = 0;
   private snapshotDirty = false;
@@ -2836,6 +2894,7 @@ class StreamPipeline {
     startSeq: number;
     leaseOwner: string;
     seedBlocks: AiTurnBlock[];
+    maySkipCards: boolean;
     allowRememberedApprovals: boolean;
   }) {
     this.timing = createTurnTimingRecorder(input.turnId);
@@ -2845,6 +2904,7 @@ class StreamPipeline {
     this.leaseOwner = input.leaseOwner;
     this.seq = input.startSeq;
     this.blocks = [];
+    this.maySkipCards = input.maySkipCards;
     this.allowRememberedApprovals = input.allowRememberedApprovals;
     this.mapper = createEventMapper(input.attempt, input.seedBlocks, input.allowRememberedApprovals, input);
   }

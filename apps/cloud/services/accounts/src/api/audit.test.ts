@@ -5,6 +5,7 @@ import audit from "./audit";
 test("the history endpoints document their filters, admin checks and list projections", async () => {
   const spec = await generateSpecs(audit);
   for (const [path, filter, field, omitted] of [
+    ["/service-accounts", "search", "name", "kind"],
     ["/reminders", "status", "targetExpiryAt", "mail"],
     ["/deleted-accounts", "reason", "deletedAt", "meta"],
   ] as const) {

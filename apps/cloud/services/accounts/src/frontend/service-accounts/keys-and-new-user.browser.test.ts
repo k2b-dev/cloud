@@ -137,6 +137,8 @@ type Api = {
   shares: { id: string; label: string; principal: unknown; serviceAccountOwner: null }[];
   /** Pages of an account's keys the section asked the API for. */
   keyPages: number[];
+  /** The queries with which the page searched for people, groups and accounts. */
+  searches: URLSearchParams[];
 };
 const api = (patch: Partial<Api> = {}): Api => ({
   create: [],
@@ -149,6 +151,7 @@ const api = (patch: Partial<Api> = {}): Api => ({
   pages: [],
   shares: [],
   keyPages: [],
+  searches: [],
   ...patch,
 });
 
@@ -249,10 +252,12 @@ const open = async (view: View, address: string, answers: Api, state?: State) =>
       answers.deletes.push(url.pathname);
       return route.fulfill({ json: { revoked: true } });
     }
-    if (url.pathname === "/api/accounts/entities")
+    if (url.pathname === "/api/accounts/entities") {
+      answers.searches.push(url.searchParams);
       return route.fulfill({
         json: { items: [{ id: PERSON_ID, kind: "user", user: { id: PERSON_ID, uid: "ada", displayName: "Ada Renz", avatarHash: null } }] },
       });
+    }
     if (url.pathname.startsWith("/api/admin/identity/directory-shares/")) {
       if (method === "POST") {
         answers.posts.push({ path: url.pathname, body: request.postDataJSON() });
@@ -659,6 +664,8 @@ describe("an account's API keys and directory access as record sections", () => 
       await tab.getByRole("button", { name: "Eintrag hinzufügen", exact: true }).click();
       await tab.getByRole("searchbox", { name: "Eintrag hinzufügen suchen", exact: true }).fill("Ada");
       await tab.getByRole("option", { name: /Ada Renz/ }).click();
+      // No share can name the account of a shared agent, so the picker does not ask for one.
+      expect(answers.searches.map((search) => search.get("shared_agents"))).toEqual(["false"]);
       await tab.getByText(/Verzeichniszugriff konnte nicht geändert werden/).waitFor();
       await tab.getByRole("button", { name: "Änderung wiederholen" }).click();
       await tab.getByRole("button", { name: "Verzeichniszugriff widerrufen: Ada Renz" }).waitFor();

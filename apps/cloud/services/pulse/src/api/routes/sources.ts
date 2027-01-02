@@ -1,6 +1,6 @@
 import {
   type AuthContext,
-  auth,
+  fail,
   getLocale,
   jsonResponse,
   REQUEST_IDLE_TIMEOUT_SECONDS,
@@ -11,11 +11,11 @@ import {
 import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { resolvePulseMessages } from "../../messages";
 import { pulseService } from "../../service";
 import { projectPublicRelations, projectSources } from "../../service/public-resources";
 import { ingestJsonBody, ingestResponses, ingestTimeout, respondIngest } from "../ingest-response";
 import {
-  CreateSourceApiKeySchema,
   CreateSourceSchema,
   FetchMinuteSchema,
   IngestBatchSchema,
@@ -24,7 +24,6 @@ import {
   SOURCE_HOUR_MINUTES,
   SOURCE_PAGE_MAX,
   SourceAlertSchema,
-  SourceApiKeySchema,
   SourceEventSchema,
   SourceFiguresSchema,
   SourcePageQuerySchema,
@@ -32,14 +31,7 @@ import {
   SourceScrapeSchema,
   UpdateSourceSchema,
 } from "../schemas";
-import {
-  projectResult,
-  requestAccessScope,
-  requireBaseResourceParam,
-  requirePublicIdParam,
-  requireUserBackedActor,
-  requireUuidParam,
-} from "../shared";
+import { projectResult, requestAccessScope, requireBaseResourceParam, requirePublicIdParam } from "../shared";
 import { localizedScrapeResult } from "../source-errors";
 
 const sourceInputErrorResponse = jsonResponse(
@@ -163,7 +155,6 @@ const routes = new Hono<AuthContext>()
             pulseService.source.create({
               baseId: baseId.value,
               user: requestAccessScope(c),
-              actor: c.get("actor"),
               requestId: c.req.header("x-request-id"),
               ...c.req.valid("json"),
             }),
@@ -272,74 +263,31 @@ const routes = new Hono<AuthContext>()
       if (!baseId.ok) return respond(c, baseId.result);
       const sourceId = await requireBaseResourceParam(c.req.param("sourceId"), "source ID", "sources", baseId.value);
       if (!sourceId.ok) return respond(c, sourceId.result);
-      return respond(c, await pulseService.source.history({ baseId: baseId.value, sourceId: sourceId.value, user: requestAccessScope(c) }));
-    },
-  )
-  .get(
-    "/bases/:baseId/sources/:sourceId/api-keys",
-    describeRoute({
-      tags: ["Pulse"],
-      summary: "List Pulse HTTP ingest source API keys",
-      responses: { 200: jsonResponse(z.array(SourceApiKeySchema), "Pulse source API keys") },
-    }),
-    async (c) => {
-      const user = requireUserBackedActor(c);
-      if (!user.ok) return respond(c, user);
-      const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
-      if (!baseId.ok) return respond(c, baseId.result);
-      const sourceId = await requireBaseResourceParam(c.req.param("sourceId"), "source ID", "sources", baseId.value);
-      if (!sourceId.ok) return respond(c, sourceId.result);
-      return respond(c, pulseService.source.apiKeys.list({ baseId: baseId.value, sourceId: sourceId.value, user: user.data }));
-    },
-  )
-  .post(
-    "/bases/:baseId/sources/:sourceId/api-keys",
-    // A resource API key outlives the phone: the mobile app cannot create one.
-    auth.rejectAppSession,
-    describeRoute({
-      tags: ["Pulse"],
-      summary: "Create a Pulse HTTP ingest source API key",
-      responses: { 201: jsonResponse(z.object({ credential: SourceApiKeySchema, token: z.string() }), "Created source API key") },
-    }),
-    v("json", CreateSourceApiKeySchema),
-    async (c) => {
-      const user = requireUserBackedActor(c);
-      if (!user.ok) return respond(c, user);
-      const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
-      if (!baseId.ok) return respond(c, baseId.result);
-      const sourceId = await requireBaseResourceParam(c.req.param("sourceId"), "source ID", "sources", baseId.value);
-      if (!sourceId.ok) return respond(c, sourceId.result);
       return respond(
         c,
-        pulseService.source.apiKeys.create({
+        await pulseService.source.history({
           baseId: baseId.value,
           sourceId: sourceId.value,
-          user: user.data,
-          ...c.req.valid("json"),
+          user: requestAccessScope(c),
+          locale: getLocale(c),
         }),
-        201,
       );
     },
   )
-  .delete("/bases/:baseId/sources/:sourceId/api-keys/:credentialId", async (c) => {
-    const user = requireUserBackedActor(c);
-    if (!user.ok) return respond(c, user);
-    const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
-    if (!baseId.ok) return respond(c, baseId.result);
-    const sourceId = await requireBaseResourceParam(c.req.param("sourceId"), "source ID", "sources", baseId.value);
-    if (!sourceId.ok) return respond(c, sourceId.result);
-    const credentialId = requireUuidParam(c.req.param("credentialId"), "API key ID");
-    if (!credentialId.ok) return respond(c, credentialId.result);
-    return respond(
-      c,
-      pulseService.source.apiKeys.remove({
-        baseId: baseId.value,
-        sourceId: sourceId.value,
-        credentialId: credentialId.value,
-        user: user.data,
-      }),
-    );
-  })
+  // Older `cld` programs still call these routes, and print this message.
+  .on(
+    ["GET", "POST", "DELETE"],
+    ["/bases/:baseId/sources/:sourceId/api-keys", "/bases/:baseId/sources/:sourceId/api-keys/:credentialId"],
+    (c) =>
+      respond(
+        c,
+        fail({
+          code: "API_KEYS_MOVED",
+          status: 410 as const,
+          message: resolvePulseMessages(getLocale(c)).t.sourceKeysMoved({ source: c.req.param("sourceId") ?? "" }),
+        }),
+      ),
+  )
   .patch(
     "/bases/:baseId/sources/:sourceId",
     mirrorTimeout,
@@ -362,7 +310,6 @@ const routes = new Hono<AuthContext>()
               baseId: baseId.value,
               sourceId: sourceId.value,
               user: requestAccessScope(c),
-              actor: c.get("actor"),
               requestId: c.req.header("x-request-id"),
               ...c.req.valid("json"),
             }),
@@ -384,7 +331,6 @@ const routes = new Hono<AuthContext>()
         baseId: baseId.value,
         sourceId: sourceId.value,
         user: requestAccessScope(c),
-        actor: c.get("actor"),
         requestId: c.req.header("x-request-id"),
       }),
     );

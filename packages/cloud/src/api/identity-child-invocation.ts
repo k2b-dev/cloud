@@ -48,7 +48,7 @@ export function createIdentityChildInvocationRoutes(
   const authorizeTurn =
     dependencies.authorizeTurn ??
     (async (turn, userId, query) => {
-      const { conversation } = await authorizeCodeExecution(turn.conversationId, turn.turnId, userId);
+      const { conversation } = await authorizeCodeExecution(turn.conversationId, turn.turnId, { storedPersonId: userId });
       return !conversation.allowedTools || conversation.allowedTools.includes(query);
     });
   return new Hono().post("/invoke-child", async (c) =>

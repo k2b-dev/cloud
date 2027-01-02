@@ -1,7 +1,7 @@
-import { type AiConversation, type AiOpenQuestions, type AiResourceContext, aiConversations, listAiOpenQuestions } from "@k2b/cloud/ai";
+import { type AiConversation, type AiOpenQuestions, aiConversations, listAiOpenQuestions } from "@k2b/cloud/ai";
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { cloudResourceRefAppId } from "@k2b/cloud/contracts";
-import { getLocale } from "@k2b/cloud/server";
+import { getLocale, type RequestAuthority } from "@k2b/cloud/server";
 import type { Context } from "hono";
 import type { catalogPerApp } from "./code-place";
 
@@ -82,21 +82,20 @@ export const sidebarPage = <T>(open: readonly T[]): { conversations: T[]; more: 
 });
 
 export const loadAssistantSidebarSnapshot = async (
-  identity: AiResourceContext,
+  asker: RequestAuthority,
   context: { locale: string; timeZone: string; caller: CapabilityCaller },
   placeApp?: AssistantPlaceAppLookup,
 ): Promise<AssistantSidebarSnapshot> => {
-  if (identity.accessSubject.type !== "user") throw new Error("A user-backed identity is required.");
-  const userId = identity.accessSubject.userId;
+  if (asker.accessSubject.type !== "user") throw new Error("A user-backed identity is required.");
   const [questions, activeConversations, donePage, counts, placePage] = await Promise.all([
-    listAiOpenQuestions({ ownerUserId: userId, ...context }),
+    listAiOpenQuestions({ asker, ...context }),
     // One more than the sidebar shows tells whether the list goes on, in the same statement.
-    aiConversations.listSidebarConversations({ ownerUserId: userId, limit: ASSISTANT_SIDEBAR_CHATS + 1 }),
-    aiConversations.listConversationsPage({ ownerUserId: userId, done: true, page: 1, perPage: 15 }),
-    aiConversations.getConversationCounts({ ownerUserId: userId }),
+    aiConversations.listSidebarConversations({ asker, limit: ASSISTANT_SIDEBAR_CHATS + 1 }),
+    aiConversations.listConversationsPage({ asker, done: true, page: 1, perPage: 15 }),
+    aiConversations.getConversationCounts({ asker }),
     // A failed list leaves "At places" with its failure line; the rest of the sidebar still shows. Its total is in the
     // counts, so the list itself counts nothing.
-    aiConversations.listConversations({ ownerUserId: userId, place: "any", limit: PLACE_CHATS_PAGE }).catch(() => null),
+    aiConversations.listConversations({ asker, place: "any", limit: PLACE_CHATS_PAGE }).catch(() => null),
   ]);
   const open = sidebarPage(activeConversations);
   const moreConversations = open.more;

@@ -136,7 +136,7 @@ describe("Notebook settings", () => {
     expect(html).toContain(">View</button>");
     expect(html).toContain("Templates");
     expect(html).toContain("Access");
-    expect(html).toContain("API keys");
+    expect(html).toContain("Service accounts");
     expect(html).toContain("Export &amp; snapshots");
     expect(html).toContain(">Delete</button>");
     expect(html).toContain('data-k2-part="Section"');

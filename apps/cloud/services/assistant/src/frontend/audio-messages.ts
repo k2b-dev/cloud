@@ -8,6 +8,7 @@ export const audioMessages = i18n.define({
       inserting: "Inserting dictation…",
       discarding: "Discarding dictation…",
       discardDictation: "Discard dictation",
+      saveRecording: "Save recording",
       statusFailed: "Could not load the dictation status. Retry to check the recording.",
       applyFailed: "Could not insert the dictation. Review the draft and retry; the transcript is saved.",
       discardFailed: "Could not confirm that the dictation was discarded. Retry to finish discarding it.",
@@ -24,6 +25,7 @@ export const audioMessages = i18n.define({
       recordInsteadNote:
         "Try again in a moment or record. The text then appears after you stop, and the recording stays in this chat, only for you.",
       uploadFailed: "Upload failed. The recording is still available here; retry before leaving this page.",
+      unsentRecording: "Your recording was not sent. Only you have it.",
       conflict: "The saved draft was changed.",
       conflictDetail: "It was changed in another window or on another device. Your text here stays until you choose.",
       savedDraft: "Saved draft",
@@ -40,6 +42,7 @@ export const audioMessages = i18n.define({
       inserting: "Diktat wird eingefügt…",
       discarding: "Diktat wird verworfen…",
       discardDictation: "Diktat verwerfen",
+      saveRecording: "Aufnahme speichern",
       statusFailed: "Der Diktatstatus konnte nicht geladen werden. Versuche es erneut, um die Aufnahme zu prüfen.",
       applyFailed: "Das Diktat konnte nicht eingefügt werden. Prüfe den Entwurf und versuche es erneut. Das Transkript ist gespeichert.",
       discardFailed: "Das Verwerfen konnte nicht bestätigt werden. Versuche es erneut, um das Diktat zu verwerfen.",
@@ -56,6 +59,7 @@ export const audioMessages = i18n.define({
       recordInsteadNote:
         "Versuch es gleich noch mal oder nimm auf. Dann erscheint der Text nach dem Stopp, und die Aufnahme bleibt in diesem Chat, nur für dich.",
       uploadFailed: "Upload fehlgeschlagen. Die Aufnahme ist hier noch verfügbar. Versuche es erneut, bevor du die Seite verlässt.",
+      unsentRecording: "Deine Aufnahme wurde nicht gesendet. Nur du hast sie.",
       conflict: "Der gespeicherte Entwurf wurde geändert.",
       conflictDetail: "Er wurde in einem anderen Fenster oder auf einem anderen Gerät geändert. Dein Text hier bleibt, bis du wählst.",
       savedDraft: "Gespeicherter Entwurf",

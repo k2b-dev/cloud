@@ -63,21 +63,13 @@ suite("automatic rows in administrator lists", () => {
       // Other callers keep today's list: hiding is opt-in.
       expect(await serviceAccountCredentials.listOverview({ filter: { search: marker } })).toEqual(included);
       const agents = await serviceAccountCredentials.listOverview({
-        filter: { automatic: "hide", search: marker, serviceAccountKind: "agent" },
+        filter: { automatic: "hide", search: marker, owner: "organization" },
       });
-      expect(agents).toMatchObject({ total: 1, hiddenAutomaticCount: 0 });
-      // Several kinds match any of them; the admin's "Agent" filter covers both standalone kinds.
+      expect(agents).toMatchObject({ total: 2, hiddenAutomaticCount: 0 });
       expect(
-        await serviceAccountCredentials.listOverview({
-          filter: { automatic: "hide", search: marker, serviceAccountKind: ["standalone", "agent"] },
-        }),
+        await serviceAccountCredentials.listOverview({ filter: { automatic: "hide", search: marker, owner: "object" } }),
+        // The app owns its account too: its manual key and the fixture key.
       ).toMatchObject({ total: 2 });
-      expect(
-        await serviceAccountCredentials.listOverview({
-          filter: { automatic: "hide", search: marker, serviceAccountKind: ["resource_bound", "agent"] },
-        }),
-        // The app's own account is resource-bound too: its manual key, the fixture key, and the agent's key.
-      ).toMatchObject({ total: 3 });
       const unrelated = await serviceAccountCredentials.listOverview({ filter: { automatic: "hide", search: `missing-${marker}` } });
       expect(unrelated).toMatchObject({ total: 0, hiddenAutomaticCount: 0 });
 

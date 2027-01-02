@@ -651,7 +651,6 @@ export const ConversationGetDataSchema = z
                 displayName: z.string(),
                 avatarHash: NullableTextSchema,
                 type: z.enum(["user", "service_account"]).optional(),
-                serviceAccountKind: z.enum(["standalone", "agent", "resource_bound"]).optional(),
               })
               .strict(),
           )
@@ -1101,7 +1100,6 @@ const CollaboratorDataSchema = z
     displayName: z.string(),
     avatarHash: NullableTextSchema,
     type: z.enum(["user", "service_account"]).optional(),
-    serviceAccountKind: z.enum(["standalone", "agent", "resource_bound"]).optional(),
   })
   .strict();
 export const CollaborationDataSchema = z

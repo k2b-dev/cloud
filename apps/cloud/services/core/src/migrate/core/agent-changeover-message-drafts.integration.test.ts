@@ -4,6 +4,7 @@ import { serviceAccounts } from "@k2b/cloud/services";
 import type { SQL } from "bun";
 import { prepareAgents } from "../../../../../../../scripts/fixtures/agents";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { toOldChats } from "../../../test/old-chats.test-fixture";
 import { AGENT_CHANGEOVER_STEPS, migrate } from "./agent-changeover";
 import { messageDraftsStep } from "./agent-changeover-message-drafts";
 
@@ -15,6 +16,7 @@ databaseSuite()("the conversion gives the text of each chat to its person", () =
   const agents = prepareAgents();
   beforeAll(async () => {
     database = await useMigratedDatabase("agent_changeover_drafts");
+    await toOldChats();
   }, 60_000);
   beforeEach(async () => {
     await agents.cleanUp();
@@ -26,17 +28,14 @@ databaseSuite()("the conversion gives the text of each chat to its person", () =
   });
 
   let count = 0;
-  /** A chat as the newest release leaves it. Its triggers did not exist there, so they stay silent for this row. */
+  /** A chat as the newest release leaves it. */
   const addChat = async (owner: { user?: string; account?: string }, draft: { content: unknown; revision: number; archived?: true }) => {
     const id = crypto.randomUUID();
-    await sql.begin(async (tx) => {
-      await tx`SET LOCAL session_replication_role = replica`;
-      await tx`INSERT INTO ai.conversations (id, short_id, title, created_by_user_id, created_by_service_account_id, archived_at,
-          draft_content, draft_revision, draft_updated_at)
-        VALUES (${id}::uuid, ${`old-${++count}`}, 'Example', ${owner.user ?? null}::uuid, ${owner.account ?? null}::uuid,
-          ${draft.archived ? "2026-06-01T00:00:00Z" : null}::timestamptz, ${JSON.stringify(draft.content)}::text::jsonb, ${draft.revision},
-          ${draft.revision ? SAVED : null}::timestamptz)`;
-    });
+    await sql`INSERT INTO ai.conversations (id, short_id, title, created_by_user_id, created_by_service_account_id, archived_at,
+        draft_content, draft_revision, draft_updated_at)
+      VALUES (${id}::uuid, ${`old-${++count}`}, 'Example', ${owner.user ?? null}::uuid, ${owner.account ?? null}::uuid,
+        ${draft.archived ? "2026-06-01T00:00:00Z" : null}::timestamptz, ${JSON.stringify(draft.content)}::text::jsonb, ${draft.revision},
+        ${draft.revision ? SAVED : null}::timestamptz)`;
     return id;
   };
   const drafts = async () =>
@@ -93,7 +92,7 @@ databaseSuite()("the conversion gives the text of each chat to its person", () =
 
     const lines = await convert();
     expect(lines).toEqual([
-      "  ✓ agents: message drafts, drafts 6, of them empty 3, of service accounts, not converted 2, without a person, not converted 1, unreadable, now empty 1",
+      "  ✓ agents: message drafts, drafts 6, of them empty 3, without a person, not converted 3, unreadable, now empty 1",
     ]);
     const expected = [
       { chat: full, content: parts, revision: 7 },
@@ -164,56 +163,7 @@ databaseSuite()("the conversion gives the text of each chat to its person", () =
     expect(await convert()).toEqual([]);
     expect(await sql.begin((tx) => messageDraftsStep.run(tx))).toMatchObject({ drafts: 0 });
     expect(await drafts()).toEqual(converted);
-
-    // An older Core that still runs writes into each of these chats without an error, and every draft becomes its text. Only
-    // the number that PostgreSQL cannot hold stays outside: no program of Cloud ever stored one.
-    await sql`DELETE FROM ai.conversations WHERE draft_content #>> '{}' LIKE '%1e999999%'`;
-    await sql`UPDATE ai.conversations SET draft_content = ${JSON.stringify(text("edited"))}::text::jsonb, draft_revision = draft_revision + 1,
-      draft_updated_at = now()`;
-    const edited = await drafts();
-    expect(edited).toHaveLength(expected.length - 1);
-    for (const draft of edited) expect(draft).toMatchObject({ content: text("edited"), revision: 2 });
   }, 30_000);
-
-  test("a text that is newer than the conversion stays, whoever wrote it", async () => {
-    const anna = await agents.addPerson();
-    const chat = await addChat({ user: anna }, { content: text("old"), revision: 4 });
-    // An older Core saves after the tables were made and before the conversion ran.
-    await sql`UPDATE ai.conversations SET draft_content = ${JSON.stringify(text("newer"))}::text::jsonb, draft_revision = 5,
-      draft_updated_at = now() WHERE id = ${chat}::uuid`;
-    await convert();
-    expect(await drafts()).toEqual([expect.objectContaining({ chat, content: text("newer"), revision: 5 })]);
-  });
-
-  test("an older Core that writes while the conversion runs waits, and its text arrives", async () => {
-    const anna = await agents.addPerson();
-    const chat = await addChat({ user: anna }, { content: text("old"), revision: 4 });
-    const writer = await sql.reserve();
-    let write: Promise<unknown> | undefined;
-    try {
-      const [{ pid: writing }] = await writer`SELECT pg_backend_pid()::int AS pid`;
-      await sql.begin(async (tx) => {
-        await messageDraftsStep.run(tx);
-        const [{ pid: converting }] = await tx`SELECT pg_backend_pid()::int AS pid`;
-        write = writer`UPDATE ai.conversations SET draft_content = ${JSON.stringify(text("during"))}::text::jsonb, draft_revision = 5,
-          draft_updated_at = now() WHERE id = ${chat}::uuid`.execute();
-        // This writer waits for this conversion before its transaction ends.
-        const waits = async () =>
-          (await sql`SELECT ${converting}::int = ANY(pg_blocking_pids(${writing}::int)) AS waits`)[0].waits as boolean;
-        const deadline = performance.now() + 5_000;
-        while (!(await waits())) {
-          if (performance.now() >= deadline)
-            throw new Error("The write of the older Core did not wait for the conversion within 5 seconds");
-          await Bun.sleep(10);
-        }
-      });
-      await write;
-    } finally {
-      await Promise.allSettled([write]);
-      writer.release();
-    }
-    expect(await drafts()).toEqual([expect.objectContaining({ chat, content: text("during"), revision: 5 })]);
-  });
 
   test("a failure later in the conversion leaves no draft, and the next start does all of it", async () => {
     const anna = await agents.addPerson();

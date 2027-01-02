@@ -7,7 +7,7 @@
  * no client-side filter, results stay deterministic.
  */
 
-import { type AuthContext, expectUserBackedActor, getDateConfig, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { toPublicAttachment } from "@/api/public-resources";
@@ -35,7 +35,8 @@ const parsePage = (raw: string | undefined): number => {
 export default ssr<AuthContext>(async (c) => {
   const t = notebookWorkspaceMessages.resolve([getLocale(c)]).t;
   const printHint = notebooksPageMessages.resolve([getLocale(c)]).t.printHint;
-  const user = expectUserBackedActor(c);
+  const { person: user } = auth.getCaller(c);
+  if (!user) throw new Error("Only a person opens this page");
   const notebookShortId = c.req.param("id")!;
   const search = (c.req.query("search") ?? "").trim();
   const type = c.req.query("type");

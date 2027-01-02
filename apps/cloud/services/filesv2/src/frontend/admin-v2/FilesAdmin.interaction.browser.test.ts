@@ -161,7 +161,7 @@ for (const kind of ["grant", "create"] as const) {
                   items: [
                     {
                       kind: "service_account",
-                      serviceAccount: { id: "focus-agent", name: "Focus Export", kind: "agent", status: "active" },
+                      serviceAccount: { id: "focus-agent", name: "Focus Export", serviceAccountOwner: "organization", status: "active" },
                     },
                   ],
                 },

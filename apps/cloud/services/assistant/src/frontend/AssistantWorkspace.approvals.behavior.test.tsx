@@ -30,7 +30,6 @@ const blank: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: "user123",
   createdAt: "2026-10-08T09:00:00.000Z",
   updatedAt: "2026-10-08T09:00:00.000Z",
 };

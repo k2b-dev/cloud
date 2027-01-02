@@ -1,4 +1,4 @@
-import { type AuthContext, auth, expectUserBackedActor } from "@k2b/cloud/server";
+import { type AuthContext, auth } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import type { Context } from "hono";
@@ -27,14 +27,14 @@ export const completeDeviceDecision = async (c: Context<AuthContext>, input: z.i
   const requestOrigin = c.req.header("origin");
   if (requestOrigin && requestOrigin !== issuer) return refused(c, "origin_invalid");
 
-  const user = expectUserBackedActor(c);
+  const { person } = auth.getCaller(c);
   const confirmation = await oauth.device.consumeConfirmation(input.request);
-  if (!confirmation || confirmation.userId !== user.id) return c.redirect("/oauth/device?result=expired", 303);
+  if (!person || !confirmation || confirmation.userId !== person.id) return c.redirect("/oauth/device?result=expired", 303);
 
   const pending = await oauth.device.getPending(confirmation.deviceAuthorizationId);
   const client = pending ? await oauth.clients.getByClientId({ clientId: pending.clientId }) : null;
   if (!pending || !client || !oauth.clients.canUseDeviceGrant(client)) return c.redirect("/oauth/device?result=expired", 303);
-  if (!(await oauth.clients.canAuthorizeUser({ client, user }))) {
+  if (!(await oauth.clients.canAuthorizeUser({ client, user: person }))) {
     return refused(c, "account_not_allowed", pending.id);
   }
 
@@ -46,7 +46,7 @@ export const completeDeviceDecision = async (c: Context<AuthContext>, input: z.i
       client,
       decision: input.decision,
       authEpoch: session.data.authEpoch,
-      actor: { userId: user.id, uid: user.uid, provider: user.provider, roles: user.roles },
+      actor: { userId: person.id, uid: person.uid, provider: person.provider, roles: person.roles },
     });
   } catch (error) {
     if (!(error instanceof BrowserSignInRequiredError)) throw error;

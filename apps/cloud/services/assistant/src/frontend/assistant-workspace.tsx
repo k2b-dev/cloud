@@ -114,6 +114,7 @@ import type { ChatSidebarJump } from "./AssistantChatSidebar";
 import AssistantCodeBlock, { type AssistantCodeBlockInitial } from "./AssistantCodeBlock";
 import { openAssistantCloudReference, resolveAssistantCloudResource } from "./AssistantContextContent";
 import AssistantEmptyChat, { type AssistantStarterAction } from "./AssistantEmptyChat";
+import { AssistantLostChat, unsentFileNames } from "./AssistantLostChat";
 import AssistantPanelContext from "./AssistantPanelContext";
 import AssistantPlaceBar, { type AssistantPlaceBarState } from "./AssistantPlaceBar";
 import type { AssistantQueueEntry } from "./AssistantQueue";
@@ -444,21 +445,23 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const codeOpen = () => mainView() === "code";
   const [approvalsRendered, setApprovalsRendered] = createSignal(props.approvals.open);
   const [codeRendered, setCodeRendered] = createSignal(Boolean(props.code?.open));
-  const openApprovals = () => {
-    if (approvalsOpen()) return;
+  /** Gustav's settings, while they are open, ask first when opening something else would lose an open change. */
+  let prefsMayLeave: ((href: string) => Promise<boolean>) | undefined;
+  const openApprovals = async () => {
+    if (approvalsOpen() || (prefsMayLeave && !(await prefsMayLeave(basePath)))) return;
     navigationRequest++;
     setApprovalsRendered(false);
     setMainView("approvals");
     navigate(approvalsHref, { scroll: "manual", viewTransition: false });
   };
   const codeDetailShown = () => codeOpen() && codeRendered() && Boolean(props.code?.detail);
-  const openCode = () => {
+  const openCode = async () => {
     // A personal Code page leads back to the list, which the server renders with its counts.
     if (codeDetailShown()) {
       void swapPage(codeHref);
       return;
     }
-    if (codeOpen()) return;
+    if (codeOpen() || (prefsMayLeave && !(await prefsMayLeave(basePath)))) return;
     navigationRequest++;
     setCodeRendered(false);
     setMainView("code");
@@ -572,8 +575,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const [composerFocusToken, setComposerFocusToken] = createSignal(0);
   const [composerDrafts, setComposerDrafts] = createSignal<Record<string, string>>({});
   const [composerAttachments, setComposerAttachments] = createSignal<Record<string, AiComposerAttachment[]>>({});
+  /** The chat whose queue, files and tabs belong beside it. None once its reader lost it, while the page says so. */
+  const readableChatId = () => (chat.ended() ? null : chat.activeConversationId());
   const queuedMessages = query.create({
-    source: () => chat.activeConversationId(),
+    source: readableChatId,
     load: async (conversationId, { abortSignal }) => ({
       conversationId,
       messages: conversationId ? await assistantApi.loadQueuedMessages(conversationId, abortSignal) : [],
@@ -582,7 +587,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   // A refresh keeps the last good rows, but those of another chat never belong to this field.
   const currentQueue = () => {
     const snapshot = queuedMessages.data();
-    return snapshot && snapshot.conversationId === chat.activeConversationId() ? snapshot.messages : undefined;
+    return snapshot && snapshot.conversationId === readableChatId() ? snapshot.messages : undefined;
   };
   const queueUnavailable = () => Boolean(chat.activeConversationId() && (queuedMessages.error() || !currentQueue()));
   /** "Send now" of one entry runs; the queue locks its other buttons meanwhile. */
@@ -856,7 +861,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     if (submissionChecking()) return;
     setSubmissionChecking(true);
     try {
-      for (const id of Object.keys(chat.uncertainSubmissions())) {
+      // Only the chats that the notice names. What the person wrote in a chat that they lost and left goes nowhere unseen.
+      for (const id of Object.keys(uncertainSends())) {
         if ((await (retry ? chat.retrySubmission(id) : chat.reconcileSubmission(id))) !== "accepted") continue;
         setAcceptedSubmissions((ids) => [...ids, id]);
       }
@@ -1018,6 +1024,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const [panelStorageFailed, setPanelStorageFailed] = createSignal(false);
   const [panelLeaveAttempted, setPanelLeaveAttempted] = createSignal(false);
   const panelSelectionKey = `cloud.assistant.panel:${props.userId}`;
+  /** The panel opens on this chat again after the page changed. */
   const rememberPanelConversation = (id: string) => {
     if (!props.embedded) return;
     try {
@@ -1025,6 +1032,13 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       setPanelStorageFailed(false);
     } catch {
       setPanelStorageFailed(true);
+    }
+  };
+  const forgetPanelConversation = (id: string) => {
+    try {
+      if (window.sessionStorage.getItem(panelSelectionKey) === id) window.sessionStorage.removeItem(panelSelectionKey);
+    } catch {
+      // Whoever cannot write there never remembered a chat.
     }
   };
   // The draft the composer shows. When the new chat's own save creates it, the draft stays the same one there, so an
@@ -1145,8 +1159,17 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   };
   type UnknownExit = { sends: Record<string, string>; generations: Map<string, number>; creations: Map<string, string> };
   let confirmedUnknownExit: UnknownExit | undefined;
+  /**
+   * The person lost this chat and went on. What they had not sent there stood in the place of the chat, so it holds nothing up
+   * any more. Whoever is signed out can still come back to it.
+   */
+  const leftLostChat = (id: string) => {
+    const shown = chat.ended();
+    return chat.hasEnded(id) && shown?.id !== id && !shown?.signedOut;
+  };
+  const uncertainSends = () => Object.fromEntries(Object.entries(chat.uncertainSubmissions()).filter(([id]) => !leftLostChat(id)));
   const unknownExitSnapshot = (): UnknownExit => ({
-    sends: { ...chat.uncertainSubmissions() },
+    sends: uncertainSends(),
     generations: new Map(
       [...new Set([...sessions.keys(), ...creationRequests.keys()])].map((key) => [key, session(creationComposerKey(key)).editGeneration]),
     ),
@@ -1179,8 +1202,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       dictation.busy() ||
       dictation.hasLocalAudio() ||
       artifactWorkspace.hasDirty() ||
-      Object.entries(chat.uncertainSubmissions()).some(([id, sendKey]) => exit?.sends[id] !== sendKey) ||
+      Object.entries(uncertainSends()).some(([id, sendKey]) => exit?.sends[id] !== sendKey) ||
       [...sessions].some(([key, local]) => {
+        if (leftLostChat(key)) return false;
         const explicitlyDiscarded =
           exit &&
           chat.uncertainSubmissions()[key] !== undefined &&
@@ -1193,7 +1217,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   createEffect(() => {
     if (!hasUnsavedPanelState()) setPanelLeaveAttempted(false);
   });
-  const hasUnknownSends = () => Object.keys(chat.uncertainSubmissions()).length > 0;
+  const hasUnknownSends = () => Object.keys(uncertainSends()).length > 0;
   const unknownExitLabel = () => (hasUnknownSends() ? t().panelLeaveUnknown : t().panelLeaveUnknownCreate);
   const leaveUnknownSubmission = async () => {
     const exit = unknownExitSnapshot();
@@ -1240,7 +1264,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       }
       // Save known conversations first: a creation replay may resolve to one of these local drafts.
       for (const [key, local] of [...sessions]) {
-        if (key === "__new__" || !local.dirty || local.conflict) continue;
+        if (key === "__new__" || !local.dirty || local.conflict || leftLostChat(key)) continue;
         if (chat.uncertainSubmissions()[key] !== undefined) continue;
         if (!(await saveComposer(key, key))) return;
       }
@@ -1255,7 +1279,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         if (!(await createConversation(false, false, place, !current))) return;
       }
       for (const [original, local] of [...sessions]) {
-        if (!local.dirty || local.conflict) continue;
+        if (!local.dirty || local.conflict || leftLostChat(original)) continue;
         let target = original;
         if (target === "__new__") {
           const created = await createConversation(false, true, newChatPlace());
@@ -1301,10 +1325,14 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   });
   createEffect(() => {
     const id = chat.activeConversationId();
-    if (workspaceMounted() && id) rememberPanelConversation(id);
+    if (!workspaceMounted() || !id) return;
+    const ended = chat.ended();
+    if (!ended || ended.signedOut) rememberPanelConversation(id);
+    else if (props.embedded) forgetPanelConversation(id);
   });
   createEffect(() => {
-    if (composerSubmitting() || composerBusy()) return;
+    // A chat that the person lost takes no text. What they wrote stays on the page.
+    if (composerSubmitting() || composerBusy() || chat.ended()) return;
     const key = composerSessionKey();
     creationVersion();
     // An unknown creation is retried only by the person's explicit Save/Retry action.
@@ -1354,7 +1382,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         mentionsFor(conversationId).length === 0,
     );
   };
-  const createAndFocusConversation = async () => {
+  const createAndFocusConversation = async () => (prefsMayLeave && !(await prefsMayLeave(basePath)) ? false : newChat());
+  const newChat = async () => {
     if (!artifactWorkspace.canLeave()) return false;
     if (!activeChatIsBlank()) return createConversation(true);
     // The approvals and Code views open over the chat they came from; New chat returns to that empty chat instead of a
@@ -1371,7 +1400,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   onMount(() => {
     onCleanup(
       registerCommandHandler("assistant.chat.compose", ChatComposeInputSchema, async () => {
-        if (!(await createAndFocusConversation())) throw new Error(assistantCommandMessages.resolve([locale()]).t.failed);
+        if (prefsMayLeave && !(await prefsMayLeave(basePath))) return;
+        if (!(await newChat())) throw new Error(assistantCommandMessages.resolve([locale()]).t.failed);
       }),
     );
     void consumeCommandLink();
@@ -1402,6 +1432,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   trackNavigation(chat.loadingConversation);
   const openAndFocusConversation = async (conversationId: string) => {
     if (conversationId !== chat.activeConversationId() && !artifactWorkspace.canLeave()) return false;
+    if (prefsMayLeave && !(await prefsMayLeave(basePath))) return false;
     const requestId = ++navigationRequest;
     setMainView(null);
     const result = await chat.openConversation(conversationId);
@@ -1771,8 +1802,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     setBusy: setQueueBusy,
   };
 
-  const activeConversation = () =>
-    conversations().find((conversation) => conversation.id === chat.activeConversationId()) ?? chat.conversation();
+  const activeConversation = () => {
+    const id = readableChatId();
+    return id ? (conversations().find((conversation) => conversation.id === id) ?? chat.conversation()) : null;
+  };
   const todoItems = () => {
     const checkpoint = chat.conversation()?.todoPlan;
     let todos = checkpoint?.todos ?? [];
@@ -1857,7 +1890,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const contextState = createAssistantChatContextState(
     {
       get chatId() {
-        return chat.activeConversationId() ?? "";
+        return readableChatId() ?? "";
       },
       initial: props.initialContext,
     },
@@ -1996,8 +2029,12 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   // The tabs belong to the chat and the person: another chat shows its own tabs.
   createEffect(
     on(
-      () => chat.activeConversationId(),
-      (id) => artifactWorkspace.bindChat(id ?? null),
+      readableChatId,
+      (id) => {
+        const ended = chat.ended();
+        // Whoever signs in again comes back to the same tabs.
+        artifactWorkspace.bindChat(id, { lost: ended && !ended.signedOut ? ended.id : undefined });
+      },
       { defer: true },
     ),
   );
@@ -2254,6 +2291,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     configured: () => Boolean(props.status.audioModelConfigured) && canUseComposer() && !(emptyPlace() && !chat.activeConversationId()),
     key: composerSessionKey,
     target: chat.activeConversationId,
+    lost: chat.hasEnded,
     generation: (key) => {
       composerDraft(key);
       composerAttachmentsFor(key);
@@ -2543,7 +2581,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             </Show>
             <Show when={hasUnknownSends()}>
               <p>{t().panelUnknownHint}</p>
-              <For each={Object.keys(chat.uncertainSubmissions())}>
+              <For each={Object.keys(uncertainSends())}>
                 {(id) => (
                   <Button
                     size="sm"
@@ -3344,7 +3382,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   };
   const PanelTop = () => (
     <>
-      <Show when={props.embedded && !mainView()}>
+      <Show when={props.embedded && !mainView() && !chat.ended()}>
         <Show when={placeBar()}>{(state) => <AssistantPlaceBar state={state()} />}</Show>
         <Show when={composerDraft(composerSessionKey()).trim()}>
           <AssistantViewTarget
@@ -3382,9 +3420,22 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const MainContent = () => (
     <>
       <PanelTop />
+      <Show when={!mainView() && chat.ended()}>
+        {(ended) => (
+          <AssistantLostChat
+            reason={ended().reason}
+            signedOut={ended().signedOut}
+            leave={{ label: t().openOwnAgent, onClick: () => void createAndFocusConversation() }}
+            text={composerDraft(ended().id)}
+            files={unsentFileNames(composerAttachmentsFor(ended().id))}
+            onDiscard={() => hydrateComposer(ended().id, { content: [], revision: 0, updatedAt: props.renderedAt })}
+            recording={dictation.unsent()}
+          />
+        )}
+      </Show>
       <Show
         // The views beside the chat (Waiting for you, Code, the settings) are the frames' own.
-        when={!mainView()}
+        when={!mainView() && !chat.ended()}
       >
         <Chat class="assistant-chat-shell min-h-0 flex-1">
           <div class="assistant-chat-layout" ref={chatLayout} data-tabs={artifactWorkspace.state().tabs.length > 0 ? "open" : undefined}>
@@ -3645,6 +3696,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     chat,
     mainView,
     openPrefs,
+    mayLeavePrefs: (href: string) => prefsMayLeave?.(href) ?? true,
+    guardPrefs: (mayLeave: typeof prefsMayLeave) => {
+      prefsMayLeave = mayLeave;
+    },
     prefsTab,
     prefsSkill,
     openSkill,

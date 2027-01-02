@@ -15,7 +15,6 @@ import {
   enqueueAutomationChatMessage,
   enqueueChatMessage,
   listQueuedMessages,
-  mayChangeQueuedMessage,
   migrateAiMessageQueue,
   queuedMessageReceipt,
   reconcileQueuedInterruptions,
@@ -23,6 +22,7 @@ import {
   takeBackQueuedMessage,
   updateQueuedMessage,
 } from "./message-queue";
+import { queuedMessageRefusal, queuedMessageRights } from "./queued-message-rights";
 import { AiQuotaError, aiQuotas } from "./quotas";
 import { userResourceContext } from "./resource-context.test-fixture";
 import { aiConversations } from "./store";
@@ -83,7 +83,7 @@ suiteFor(
     credentialExpiresAt: null,
     ...(form === "now" ? { unscoped: true as const } : {}),
   });
-  const newChat = () => aiConversations.createConversation({ ownerUserId: owner });
+  const newChat = () => aiConversations.createConversation({ asker: { storedPersonId: owner } });
   const submission = (conversationId: string, text: string, actor: RequestActor) => ({
     conversationId,
     modelId: "fixture",
@@ -158,7 +158,7 @@ suiteFor(
       expect(await start(again)).toMatchObject([{ input: "Go" }]);
       expect(await requestQueuedMessageSendNow(now.id, now.first)).toEqual({ interrupt: null });
       expect(await start(now)).toMatchObject([{ input: "Go" }]);
-      expect(await aiConversations.archiveConversation({ conversationId: archived.id, ownerUserId: owner })).not.toBe(false);
+      expect(await aiConversations.archiveConversation({ conversationId: archived.id, asker: { storedPersonId: owner } })).not.toBe(false);
       expect(await ids(archived)).toEqual([]);
     });
 
@@ -171,7 +171,8 @@ suiteFor(
         WHERE id = ${forOthers}::uuid`;
       expect(await takeBack(forOthers)).toBeNull();
       const automated = await add(chat, "now");
-      await sql`UPDATE ai.queued_messages SET origin = '{"kind":"chat","id":"Abc234"}', automation_source = 'chat:Abc234' WHERE id = ${automated}::uuid`;
+      await sql`UPDATE ai.queued_messages SET origin = '{"kind":"automation","id":"c_example"}', automation_source = 'automation:c_example'
+        WHERE id = ${automated}::uuid`;
       expect(await takeBack(automated)).toBeNull();
       expect(await ids(chat)).toEqual([forOthers, automated]);
       const mine = await add(chat, form);
@@ -318,12 +319,22 @@ suiteFor(
 
     test("the Cloud app may change only what came from the app", async () => {
       const chat = await newChat();
-      const app: RequestActor = { ...anna, sessionKind: "app" };
+      const inApp: RequestActor = { ...anna, sessionKind: "app" };
+      const browser = await inBrowser(owner);
+      const app = { ...browser, actor: inApp };
       const fromProgram = await add(chat, form);
-      const fromApp = await add(chat, form, app);
-      expect(await mayChangeQueuedMessage(chat.id, fromProgram, app)).toBe(false);
-      expect(await mayChangeQueuedMessage(chat.id, fromApp, app)).toBe(true);
-      expect(await mayChangeQueuedMessage(chat.id, fromProgram, anna)).toBe(true);
+      const fromApp = await add(chat, form, inApp);
+      const toSend = (id: string, asker: typeof browser) => queuedMessageRefusal({ asker, conversationId: chat.id, id }, "maySend");
+      expect(await toSend(fromProgram, app)).toBe("started_elsewhere");
+      expect(await toSend(fromApp, app)).toBeNull();
+      expect(await toSend(fromProgram, browser)).toBeNull();
+      // What a program wrote for its person is theirs, so they also take it back or remove it, on each device.
+      for (const asker of [browser, app])
+        expect(await queuedMessageRights({ asker, conversationId: chat.id, id: fromProgram })).toMatchObject({
+          isTheirs: true,
+          mayEdit: true,
+          mayRemove: true,
+        });
     });
 
     test("only the person's own message changes its text in the queue", async () => {

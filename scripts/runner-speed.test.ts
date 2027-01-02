@@ -43,10 +43,11 @@ test("five rounds are measured, and a round that fails or never ends gives no ve
 
 test("each job with many suites measures its machine right before its first test", async () => {
   const job = z.object({ steps: z.array(z.looseObject({ run: z.string().optional() })) });
-  const { jobs } = z
-    .object({ jobs: z.object({ unit: job, webkit: job, integration: job, grids: job }) })
-    .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
-  for (const { steps } of Object.values(jobs)) {
+  const read = async (name: string) => Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows", name)).text());
+  const { jobs } = z.object({ jobs: z.object({ unit: job, integration: job, grids: job }) }).parse(await read("ci.yml"));
+  // ci.yml and nightly.yml both start the WebKit shards from this file.
+  const shared = z.object({ jobs: z.object({ webkit: job }) }).parse(await read("webkit.yml"));
+  for (const { steps } of Object.values({ ...jobs, ...shared.jobs })) {
     const tests = steps.findIndex((step) => /^bun run (test|--cwd \S+ test:all) /.test(step.run ?? ""));
     expect(tests).toBeGreaterThan(0);
     // A condition or `continue-on-error` on the step would let the tests run after a stop.

@@ -394,6 +394,62 @@ suiteFor(
       expect(await shown(neighbour, other)).toBe("admin");
     });
 
+    test("the list says whose account each one is, and only an account of the organization can be the last manager", async () => {
+      const { at, manager } = await staff("Roof");
+      const other = await venue("Basement", { manager });
+      const signIn = await serviceAccounts.getOrCreateResourceBound({
+        name: "Venue",
+        appId: "venue",
+        resourceType: "cloud.app",
+        resourceId: "venue",
+      });
+      if (!signIn.ok) throw new Error(signIn.error.message);
+      const before = await serviceAccounts.createStandalone({ name: `Helper ${crypto.randomUUID()}`, kind: "standalone" });
+      if (!before.ok) throw new Error(before.error.message);
+      const robot = await account(ofOrganization(anna.user), `Release bot ${crypto.randomUUID()}`);
+      const listed = {
+        "of this venue": [await createVenueAccount(manager.headers, at.shortId, "Backup", "admin"), "object"],
+        "of another venue": [await account(ofObject(anna.user, "venue", "venue", other.shortId), "Next door"), "object"],
+        "of a person": [await account(await ofPerson(manager, "own"), "Wall screen"), "person"],
+        "of the organization": [robot, "organization"],
+        "of the organization, stored before": [before.data, "organization"],
+        Code: [await codeContext(`venue.venue:${at.shortId}`), "code"],
+        "of the application": [signIn.data, "object"],
+      } as const;
+      for (const [sort, [{ id }]] of Object.entries(listed)) {
+        if (sort === "of this venue") continue;
+        // Venue refuses an entry for the account of an application, so the test writes it directly.
+        if (sort === "of the application") {
+          const [access] = await sql<{ id: string }[]>`
+            INSERT INTO auth.access (service_account_id, permission) VALUES (${id}::uuid, 'write') RETURNING id`;
+          await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${at.id}::uuid, ${access!.id}::uuid)`;
+        } else await share(at, { type: "service_account", serviceAccountId: id }, "write");
+      }
+      const entries = (await accessOf(manager, at)) as (Entry & { serviceAccountOwner?: string; serviceAccountAccess?: string })[];
+      const entryOf = (id: string) => entries.find(({ principal }) => principal.serviceAccountId === id)!;
+      const shownAs = Object.entries(listed).map(([sort, [{ id }]]) => [
+        sort,
+        [entryOf(id).serviceAccountOwner, entryOf(id).serviceAccountAccess],
+      ]);
+      expect(Object.fromEntries(shownAs)).toEqual(
+        Object.fromEntries(Object.entries(listed).map(([sort, [, owner]]) => [sort, [owner, "own"]])),
+      );
+
+      // The account of the venue has "Manage", and ends with the venue. So it does not count as somebody who stays.
+      const managing = entries.find(
+        ({ principal }) => principal.type === "user" && "userId" in principal && principal.userId === manager.user.id,
+      )!;
+      const leave = async () => {
+        const response = await api(manager.headers, "DELETE", `/venues/${at.shortId}/access/${managing.id}`);
+        return response.ok ? response.status : [response.status, await codeOf(response)];
+      };
+      expect(await leave()).toEqual([409, "LAST_MANAGER"]);
+      const raised = await api(manager.headers, "PATCH", `/venues/${at.shortId}/access/${entryOf(robot.id).id}`, { permission: "admin" });
+      expect(raised.status).toBe(200);
+      expect(await leave()).toBe(200);
+      expect(await shown(robot, at)).toBe("admin");
+    });
+
     test("only the person who owns an account adds it; for another manager of the venue it does not exist", async () => {
       const ben = await person("Ben Beispiel");
       const at = await venue("Corner shop", { manager: anna });
@@ -656,7 +712,8 @@ suiteFor(
         const deadline = performance.now() + 10_000;
         for (;;) {
           const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
-            WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval`;
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval
+            AND (${seconds}::float8 = 0 OR wait_event <> 'advisory')`;
           if (row?.count === asked.length) return;
           if (performance.now() > deadline) throw new Error(`${row?.count} of ${asked.length} requests wait for the venue`);
           await Bun.sleep(10);
@@ -664,22 +721,31 @@ suiteFor(
       };
       const holder = await sql.reserve();
       try {
+        // The change of the account has asked its first question and stops here, before it holds the account.
+        await holder`SELECT pg_advisory_lock(hashtextextended('auth.service_accounts.change:' || lower(${id}), 0))`;
+        asked.push(api(manager.headers, "PATCH", `${accountsAt(at.shortId)}/${id}`, { level: "write" }));
+        await allWait(0);
         await holder`BEGIN`;
         await holder`SELECT id FROM venue.venues WHERE id = ${at.id}::uuid FOR UPDATE`;
         for (const [verb, to, sent] of [
           ["DELETE", `/venues/${at.shortId}`, undefined],
           [method, `/venues/${at.shortId}${path}`, body],
-          ["PATCH", `${accountsAt(at.shortId)}/${id}`, { level: "write" }],
         ] as const) {
           asked.push(api(manager.headers, verb, to, sent));
           await allWait(0);
         }
+        // It goes on, holds the account and waits for the venue behind the other two.
+        await holder`SELECT pg_advisory_unlock_all()`;
         await allWait(1.2);
       } finally {
         await holder`ROLLBACK`;
+        await holder`SELECT pg_advisory_unlock_all()`;
         holder.release();
       }
       const answers = await Promise.all(asked);
+      const changed = answers[0]!;
+      expect([200, 404, 409]).toContain(changed.status);
+      if (changed.status === 200) expect(await changed.json()).toMatchObject({ id, level: "write" });
       const refused = answers.filter(({ status }) => ![200, 201, 404].includes(status));
       expect(refused.length).toBeGreaterThan(0);
       for (const answer of refused) {

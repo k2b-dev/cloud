@@ -80,7 +80,6 @@ const chat: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: user.id,
   createdAt: "2026-08-04T12:00:00.000Z",
   updatedAt: "2026-08-04T13:00:00.000Z",
 };
@@ -123,7 +122,11 @@ const storedMessage = (seq: number, message: AiStoredMessage["message"], overrid
   ...overrides,
 });
 
-beforeEach(() => setSystemTime(new Date("2026-04-07T09:00:00.000Z")));
+beforeEach(() => {
+  setSystemTime(new Date("2026-04-07T09:00:00.000Z"));
+  // Whoever reads the chat of this file may also write there.
+  spyOn(aiConversations, "getConversationToUse").mockResolvedValue({ ok: true, conversation: chat });
+});
 afterEach(() => {
   mock.restore();
   setSystemTime();
@@ -412,7 +415,7 @@ describe("Core AI capabilities", () => {
     const place = { type: "fixture.conversation", id: "Marta1" };
     await aiCapabilities.queries["ai.chats.search"].run({ query: "Marta", archived: false, limit: 10, place }, context);
     expect(list).toHaveBeenCalledWith({
-      ownerUserId: user.id,
+      asker: authority,
       search: "Marta",
       refs: undefined,
       place: "fixture.conversation:Marta1",
@@ -427,7 +430,7 @@ describe("Core AI capabilities", () => {
     const result = await aiCapabilities.queries["ai.chats.search"].run({ query: "release", archived: false, limit: 10 }, context);
 
     expect(list).toHaveBeenCalledWith({
-      ownerUserId: user.id,
+      asker: authority,
       search: "release",
       refs: undefined,
       place: "none",
@@ -473,7 +476,7 @@ describe("Core AI capabilities", () => {
 
     const result = await aiCapabilities.queries["ai.chat.read"].run({ id: chat.shortId, limit: 20 }, context);
 
-    expect(get).toHaveBeenCalledWith({ shortId: chat.shortId, ownerUserId: user.id, archived: false });
+    expect(get).toHaveBeenCalledWith({ shortId: chat.shortId, asker: authority, archived: false });
     expect(get).toHaveBeenCalledTimes(1);
     expect(listMessages).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
@@ -616,10 +619,10 @@ describe("Core AI capabilities", () => {
     const globalResult = await aiCapabilities.queries["ai.chats.resources"].run({ query: "release", limit: 20 }, context);
 
     expect(local).toHaveBeenCalledWith({ conversationId: chat.id, search: undefined, before: undefined, limit: 20 });
-    expect(global).toHaveBeenCalledWith({ ownerUserId: user.id, place: "none", search: "release", before: undefined, limit: 20 });
+    expect(global).toHaveBeenCalledWith({ asker: authority, place: "none", search: "release", before: undefined, limit: 20 });
     await aiCapabilities.queries["ai.chats.resources"].run({ place: { type: "fixture.conversation", id: "Marta1" }, limit: 20 }, context);
     expect(global).toHaveBeenLastCalledWith({
-      ownerUserId: user.id,
+      asker: authority,
       place: "fixture.conversation:Marta1",
       search: undefined,
       before: undefined,
@@ -644,7 +647,7 @@ describe("Core AI capabilities", () => {
 
     const result = await aiCapabilities.queries["ai.chat.read"].run({ id: chat.shortId, limit: 20 }, context);
 
-    expect(get).toHaveBeenLastCalledWith({ shortId: chat.shortId, ownerUserId: user.id, archived: true });
+    expect(get).toHaveBeenLastCalledWith({ shortId: chat.shortId, asker: authority, archived: true });
     expect(result).toMatchObject({ ok: true, data: { data: { chat: { id: chat.shortId, archived: true } } } });
   });
 

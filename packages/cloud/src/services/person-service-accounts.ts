@@ -1,5 +1,5 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL, TransactionSQL } from "bun";
+import type { SQL, SQLQuery, TransactionSQL } from "bun";
 import type { PersonServiceAccount } from "../contracts/person-service-accounts";
 import type { SaveServiceAccountAvatar } from "../contracts/profile";
 import type { ApiKeyState, PaginationParams, ServiceAccountAccess, User } from "../contracts/shared";
@@ -46,12 +46,16 @@ const accountNotFound = () => err.notFound("Service account");
 const createdByPerson = (userId: string) => sql`(sa.owned_by_user_id = ${userId}::uuid AND sa.managed_by_app IS NULL
   AND NOT (sa.status = 'disabled' AND ${disabledByChangeoverSql()}))`;
 
-/** The key that an account `sa` of the user `du` shows: the newest one that is not revoked, and one that works before one that has ended. */
+/** The key `c` that an account shows: the newest one that is not revoked, and one that works before one that has ended. */
+const newestKeyOf = (accountId: SQLQuery) => sql`FROM auth.service_account_credentials c
+      WHERE c.service_account_id = ${accountId} AND c.kind = 'api_token' AND c.status = 'active'
+      ORDER BY (c.expires_at <= now()) IS TRUE, c.created_at DESC, c.id LIMIT 1`;
+/** That key of an account `sa` of the user `du`. */
 const shownKey = () => sql`LEFT JOIN LATERAL (
-      SELECT c.id, c.created_at, c.expires_at, c.last_used_at, ${keyStateSql()} FROM auth.service_account_credentials c
-      WHERE c.service_account_id = sa.id AND c.kind = 'api_token' AND c.status = 'active'
-      ORDER BY (c.expires_at <= now()) IS TRUE, c.created_at DESC, c.id LIMIT 1
+      SELECT c.id, c.created_at, c.expires_at, c.last_used_at, ${keyStateSql()} ${newestKeyOf(sql`sa.id`)}
     ) key ON true`;
+/** When that key was last used, for another list of the same accounts. Only for a caller that `answers()` lets in. */
+export const keyLastUsedSql = (accountId: SQLQuery) => sql`(SELECT c.last_used_at ${newestKeyOf(accountId)})`;
 
 type AccountRow = {
   id: string;

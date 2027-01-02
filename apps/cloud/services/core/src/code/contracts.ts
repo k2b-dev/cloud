@@ -79,8 +79,9 @@ export const CODE_TABLES = {
   policyCoverage: "code.policy_coverage",
   policyPauseOutbox: "code.policy_pause_outbox",
 } as const;
-// One definition keeps the repeated date-time pattern within the capability-manifest budget, as `CodeOutputAt` does.
+// One definition keeps the repeated patterns of a date-time and a UUID within the capability-manifest budget, as `CodeOutputAt` does.
 export const CodeTimestampSchema = z.iso.datetime().meta({ id: "CodeTimestamp" });
+export const CodeUuidSchema = z.uuid().meta({ id: "CodeUuid" });
 const timestamp = CodeTimestampSchema;
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const CodeSchema = z
@@ -133,7 +134,7 @@ export const CodeSchema = z
 export type Code = z.infer<typeof CodeSchema>;
 export const CodeVersionSchema = z
   .object({
-    id: z.uuid(),
+    id: CodeUuidSchema,
     codeId: CodeIdSchema,
     number: z.number().int().positive(),
     sourceHash: hash,
@@ -142,7 +143,7 @@ export const CodeVersionSchema = z
     sourceBytes: z.number().int().nonnegative(),
     bundleBytes: z.number().int().nonnegative(),
     manifestAvailable: z.boolean(),
-    createdBy: z.uuid().nullable(),
+    createdBy: CodeUuidSchema.nullable(),
     createdAt: timestamp,
   })
   .strict();

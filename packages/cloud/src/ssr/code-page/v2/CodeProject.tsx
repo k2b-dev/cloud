@@ -1,7 +1,7 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { type Action, Button, Menu, type MenuEntry, type MenuItem, useToast } from "@k2b/ui/v2";
+import { type Action, Button, Menu, type MenuEntry, type MenuItem, Text, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { z } from "zod";
 import { openPanel } from "../../../browser/panel";
@@ -10,6 +10,7 @@ import { openActivationDialog, switchOnReady } from "../CodeActivation";
 import { missingCodeChat } from "../CodeChatBinding";
 import { runItems } from "../CodeLaunch";
 import { createCodeLive } from "../CodeLiveStrip";
+import { sharedAgentChatRule } from "../CodeRefusalNotice";
 import { followCodeRuns } from "../code-live";
 import type { CodeChatBinding, CodePageData, CodePageHidden, CodePageReady, CodePageTab } from "../data";
 import { type PageText, personal, usePageText, withQuery } from "../page-kit";
@@ -620,7 +621,7 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
             {(run) => (
               <span class="cp-wide">
                 {" · "}
-                <a href={withQuery(props.data.href, { tab: "runs", run: run().id })}>{run().word}</a>
+                <Text href={withQuery(props.data.href, { tab: "runs", run: run().id })}>{run().word}</Text>
               </span>
             )}
           </Show>
@@ -649,10 +650,10 @@ function Facts(props: { state: CodePageReady; data: CodePageData; text: CodeProj
             <dt>{v().factFailures}</dt>
             <Show when={failures().latest} fallback={<dd>{v().failuresNone}</dd>}>
               {(latest) => (
-                <dd data-tone="bad">
-                  <a class="cp-link" href={withQuery(props.data.href, { tab: "runs", run: latest().id })}>
+                <dd data-tone="bad" data-link-alone="">
+                  <Text weight="medium" href={withQuery(props.data.href, { tab: "runs", run: latest().id })}>
                     {v().failuresLatest({ count: failures().count, when: when(latest().createdAt) })}
-                  </a>
+                  </Text>
                 </dd>
               )}
             </Show>
@@ -744,8 +745,8 @@ const accessMissing = (state: CodePageReady): boolean =>
   Boolean(state.attentionReasons?.includes("access_missing") || state.refusal?.kind === "target_refused");
 
 /**
- * The one thing that needs someone, right in the head: a pause, a missing chat, a version that waits, or missing
- * access, which leads to Rights.
+ * The one thing that needs someone, right in the head: a pause, a missing chat, a version that waits, missing access,
+ * which leads to Rights, or a run that wrote into the chat of a shared agent, which leads to the failed runs.
  */
 function Problem(props: { state: CodePageReady; data: CodePageData; text: CodeProjectText; onActivate: () => void }) {
   const v = props.text.v;
@@ -826,6 +827,17 @@ function Problem(props: { state: CodePageReady; data: CodePageData; text: CodePr
                 {personal(props.data) ? r().missingSee : r().missingGive}
               </a>
             </Show>
+          </span>
+        </p>
+      </Match>
+      <Match when={props.state.attentionReasons?.includes("chat_of_shared_agent")}>
+        <p class="cp-problem" data-tone="bad">
+          <i class="ti ti-alert-triangle" aria-hidden="true" />
+          <span>
+            {props.text.t().runOwnFailedReason({ reason: sharedAgentChatRule(props.text.t(), Boolean(props.data.owner.runsAs)) })}{" "}
+            <a class="cp-link" href={withQuery(props.data.href, { tab: "runs", filter: "failed" })}>
+              {r().seeRun}
+            </a>
           </span>
         </p>
       </Match>

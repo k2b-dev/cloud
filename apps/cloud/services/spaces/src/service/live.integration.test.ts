@@ -161,11 +161,12 @@ suite("Spaces live updates", () => {
     ]);
     expect((await pendingFor(target.id)).slice(2)).toEqual([{ type: "item.transferred", itemId }]);
 
+    const [{ shortId }] = await sql<[{ shortId: string }]>`SELECT short_id AS "shortId" FROM spaces.spaces WHERE id = ${target.id}::uuid`;
     const account = await serviceAccounts.createResourceBound({
       name: "Import",
       appId: "spaces",
       resourceType: "space",
-      resourceId: target.id,
+      resourceId: shortId,
     });
     if (!account.ok) throw new Error(account.error.message);
     // Its own account may manage it, because the application names the object.

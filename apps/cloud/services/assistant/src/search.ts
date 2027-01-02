@@ -13,20 +13,20 @@ const textOf = (message: AiStoredMessage): string =>
         .replace(/\s+/gu, " ")
         .trim();
 
-/** Both projections reuse the existing owner-scoped Assistant search service. */
+/** Both projections search the chats that the request may read, also for a program of the person. */
 export const searchAssistant = async (
   input: UniversalSearchInput,
-  context: Pick<CapabilityExecutionContext, "actor" | "accessSubject" | "locale">,
+  context: Pick<CapabilityExecutionContext, "authority" | "accessSubject" | "locale">,
   store: SearchStore,
   places = false,
 ) => {
   const t = assistantCommandMessages.resolve([context.locale]).t;
-  if (context.accessSubject.type !== "user") return fail(err.forbidden(t.userRequired));
-  const ownerUserId = context.accessSubject.userId;
+  const asker = context.authority;
+  if (context.accessSubject.type !== "user" || !asker) return fail(err.forbidden(t.userRequired));
   if (input.scope) {
     if (input.scope.type !== "assistant.chat") return fail(err.badInput(t.invalidSearchScope));
-    const chat = await store.getConversationByShortId({ shortId: input.scope.id, ownerUserId });
-    if (!chat || chat.createdByUserId !== ownerUserId) return fail(err.notFound(t.chat));
+    const chat = await store.getConversationByShortId({ shortId: input.scope.id, asker });
+    if (!chat) return fail(err.notFound(t.chat));
     const page = await store.searchConversationMessages({ conversationId: chat.id, query: input.query, limit: input.limit });
     const data: CloudResourceView[] = page.messages.slice(0, input.limit).map((message) => ({
       ref: { type: "assistant.message", id: message.shortId },
@@ -40,7 +40,7 @@ export const searchAssistant = async (
     return ok({ data });
   }
   const chats = await store.listConversations({
-    ownerUserId,
+    asker,
     search: input.query,
     ...(places ? { place: "any" as const } : {}),
     limit: input.limit,

@@ -28,7 +28,7 @@ const readErrorMessage = async (response: Pick<Response, "json">, fallback: stri
  */
 export const openPermissionDialog = async (props: AdminNotebookActionsProps, locale: string, signal: AbortSignal) => {
   const t = notebooksAdminMessages.resolve([locale]).t;
-  const response = await apiClient[":id"].access.$get({ param: { id: props.notebookId } }, { init: { signal } });
+  const response = await apiClient[":id"].access.$get({ param: { id: props.notebookId }, query: {} }, { init: { signal } });
   if (!response.ok) throw new Error(t.loadPermissionsFailed);
   const initialEntries = (await response.json()) as AccessEntry[];
   // The page may have changed while the list loaded; never open the dialog over another page.

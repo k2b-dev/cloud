@@ -80,7 +80,6 @@ const conversation = (id: string): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: "fixture-user",
   createdAt: now,
   updatedAt: now,
 });

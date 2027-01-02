@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { databaseSuite, testInfra, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { defaultAgentId } from "./agents/agents.test-fixture";
 import { aiFileStore } from "./files-store";
 import { AiInvalidationSchema } from "./live-events";
 import { migrateCloudAi } from "./migrate";
@@ -21,6 +22,7 @@ afterAll(async () => {
   await database.drop();
 });
 
+/** A person with their agent, whose main chat is the first change of their AI data. */
 const insertUser = async (label: string): Promise<string> => {
   const suffix = crypto.randomUUID();
   const [row] = await sql<{ id: string }[]>`
@@ -28,6 +30,7 @@ const insertUser = async (label: string): Promise<string> => {
     VALUES (${`ai-live-${label}-${suffix}`}, 'local', 'user', ${`AI Live ${label}`}, ${`ai-live-${suffix}@example.test`}, 'AI', 'Live')
     RETURNING id
   `;
+  await defaultAgentId(row!.id);
   return row!.id;
 };
 
@@ -69,7 +72,8 @@ suite("AI live updates in the platform outbox", () => {
     const { runCoreSetup } = await import("../../../../apps/cloud/services/core/src/runtime-helpers");
     await runCoreSetup();
     const ownerId = await insertUser("first");
-    await aiConversations.createConversation({ ownerUserId: ownerId });
+    await clearUpdates();
+    await aiConversations.createConversation({ asker: { storedPersonId: ownerId } });
     expect(await updatesFor(ownerId)).toHaveLength(1);
   });
 
@@ -89,7 +93,7 @@ suite("AI live updates in the platform outbox", () => {
     const ownerId = await insertUser("owner");
     const otherId = await insertUser("other");
     await clearUpdates();
-    const conversation = await aiConversations.createConversation({ ownerUserId: ownerId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: ownerId } });
     const [created] = await updatesFor(ownerId);
     expect(created).toMatchObject({ type: "ai.invalidated", conversationId: conversation.shortId });
     expect(created?.domains).toEqual(["conversation-detail", "conversation-list"]);
@@ -112,16 +116,16 @@ suite("AI live updates in the platform outbox", () => {
       }),
     ).rejects.toThrow("rollback");
     expect(await updatesFor(ownerId)).toHaveLength(before);
-    expect((await aiConversations.getConversation({ conversationId: conversation.id }))?.title).toBe("New chat");
+    expect((await aiConversations.getConversationUnchecked({ conversationId: conversation.id }))?.title).toBe("New chat");
   });
 
   test("an older Core that starts again writes to the previous table until the next current Core migrates", async () => {
+    const ownerId = await insertUser("rollback");
+    await clearUpdates();
     await installPreviousFunction();
 
     // Meanwhile updates go to the previous table, which no current Core publishes.
-    const ownerId = await insertUser("rollback");
-    await clearUpdates();
-    await aiConversations.createConversation({ ownerUserId: ownerId });
+    await aiConversations.createConversation({ asker: { storedPersonId: ownerId } });
     expect(await updatesFor(ownerId)).toEqual([]);
     const [previous] = await sql<{ count: number }[]>`
       SELECT count(*)::int AS count FROM ai.live_invalidation_outbox WHERE audience_user_id = ${ownerId}::uuid
@@ -129,7 +133,7 @@ suite("AI live updates in the platform outbox", () => {
     expect(previous?.count).toBe(1);
 
     await migrateCloudAi();
-    await aiConversations.createConversation({ ownerUserId: ownerId });
+    await aiConversations.createConversation({ asker: { storedPersonId: ownerId } });
     expect(await updatesFor(ownerId)).toHaveLength(1);
   });
 });

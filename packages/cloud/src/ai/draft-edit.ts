@@ -16,6 +16,7 @@ import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { approvalArgsDigest, approvalReviewDigest } from "../services/approvals";
 import { chatAccessSql } from "./agents/chat-access";
+import { askUnderLock } from "./chat-asker";
 import { compactCapabilityReview, storedReviewWithContent } from "./review-content";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
 import type { AiTurnRunConfig } from "./types";
@@ -83,7 +84,8 @@ export async function editAiApprovalDraft(input: {
     const [user] = await tx<
       { epoch: string }[]
     >`SELECT auth_epoch::text AS epoch FROM auth.users WHERE id=${actor.user.id}::uuid FOR SHARE`;
-    const [row] = await tx<
+    const mayUse = chatAccessSql(input.authority, { atLeast: "use", alias: "c" }).condition;
+    const find = (lock: boolean) => tx<
       {
         id: string;
         app_id: string;
@@ -104,11 +106,12 @@ export async function editAiApprovalDraft(input: {
       WHERE r.id=${input.id}::uuid AND r.kind='action' AND r.requester_kind='assistant_turn'
         AND r.approver_user_id=${actor.user.id}::uuid AND r.subject_id=${actor.user.id}::uuid
         AND r.approver_auth_epoch=${user?.epoch ?? null}::bigint
-        AND ${chatAccessSql(input.authority, { atLeast: "use", alias: "c" }).condition} AND c.archived_at IS NULL
+        AND ${mayUse} AND c.archived_at IS NULL
         AND r.status='pending' AND r.expires_at>now() AND p.status='pending'
         AND t.status='waiting_for_action' AND t.cancel_requested_at IS NULL
         AND p.tool_name=r.app_id || '.' || r.action
-      FOR UPDATE OF r,p,t`;
+      ${lock ? tx`FOR UPDATE OF r,p,t` : tx``}`;
+    const row = await askUnderLock(find);
     if (!row) throw new DraftEditError(404, "Open editable approval not found.");
     if (row.review_digest !== input.digest) throw new DraftEditError(409, "This draft changed. Reload the approval.");
     const config = row.run_config;

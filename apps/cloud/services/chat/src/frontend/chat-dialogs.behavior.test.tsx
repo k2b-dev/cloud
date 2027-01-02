@@ -10,6 +10,7 @@ const load = async () => {
   const dom = createDomTestHarness();
   try {
     const { LocaleProvider } = await import("@k2b/ui");
+    const { accessMessages } = await import("@k2b/cloud/access/ui");
     const { NewChatDialog } = await import("./NewChatDialog");
     const { AddPeopleDialog, AddPeopleSummary } = await import("./AddPeopleDialog");
     const { ChatDetailsDialog } = await import("./ChatDetailsDialog");
@@ -19,6 +20,7 @@ const load = async () => {
     const { ChatRequestError } = await import("./chat-store");
     return {
       ChatRequestError,
+      accessMessages,
       LocaleProvider,
       NewChatDialog,
       AddPeopleDialog,
@@ -585,6 +587,7 @@ describe("chat dialogs and info", () => {
         expect(input('input:not([role="combobox"])').disabled).toBe(false);
         expect(input('input:not([role="combobox"])').value).toBe("Preserved name");
         expect(window.sessionStorage.length).toBe(0);
+        expect(dom.root.textContent).toContain("Selected member unavailable");
         type(input('input:not([role="combobox"])'), "Corrected name");
         submit();
         await settle();
@@ -797,7 +800,7 @@ describe("chat dialogs and info", () => {
       expect(dom.root.textContent).toContain(t.joining({ count: 1 }));
       expect(button(t.add).disabled).toBe(false);
     });
-    test(`starting without history excludes deactivated people and the viewer in ${locale}`, async () => {
+    test(`starting without history excludes deactivated people, the viewer and other people's service accounts in ${locale}`, async () => {
       const former = MemberSchema.parse({
         ...nora,
         accessId: "44444444-4444-4444-8444-444444444444",
@@ -810,6 +813,17 @@ describe("chat dialogs and info", () => {
         principal: { type: "user", userId: "55555555-5555-4555-8555-555555555555" },
         displayName: "Kai",
       });
+      const account = (id: string, facts: object) =>
+        MemberSchema.parse({
+          ...nora,
+          accessId: id,
+          principal: { type: "service_account", serviceAccountId: id },
+          displayName: "Report",
+          serviceAccountOwner: "person",
+          ...facts,
+        });
+      const mine = account("66666666-6666-4666-8666-666666666666", { yours: true });
+      const foreign = account("77777777-7777-4777-8777-777777777777", { serviceAccountOwnerName: "Kai" });
       const viewer = MemberSchema.parse({
         ...nora,
         accessId: viewerId,
@@ -822,7 +836,7 @@ describe("chat dialogs and info", () => {
           setDismissHandler: () => {},
           store: store({
             create,
-            members: async () => ({ items: [viewer, existing, former], self, managers: 1, nextCursor: null }),
+            members: async () => ({ items: [viewer, existing, former, mine, foreign], self, managers: 1, nextCursor: null }),
             previewMembers: async () => ({ joining: 1, memberCount: 3, throughGroups: 0 }),
           }),
           conversation: { ...conversation, name: null },
@@ -838,7 +852,7 @@ describe("chat dialogs and info", () => {
       button(t.startWithoutHistory).click();
       await settle();
       expect(create.mock.calls).toEqual([
-        [{ members: [existing.principal, nora.principal], allowDuplicate: true, createKey: expect.any(String) }],
+        [{ members: [existing.principal, mine.principal, nora.principal], allowDuplicate: true, createKey: expect.any(String) }],
       ]);
     });
     test(`a guest cannot start without history when the current entries include a group in ${locale}`, async () => {
@@ -1008,6 +1022,107 @@ describe("chat dialogs and info", () => {
         }
       });
     }
+    for (const guest of [false, true])
+      test(`${guest ? "a guest" : "the owner"} who manages ${guest ? "cannot add" : "adds"} their paused account again in ${locale}`, async () => {
+        const account = MemberSchema.parse({
+          ...nora,
+          principal: { type: "service_account", serviceAccountId: personId },
+          displayName: "Report",
+          serviceAccountOwner: "person",
+          yours: true,
+          atRest: true,
+        });
+        const addMembers = mock<ChatDialogStore["addMembers"]>(async () => ({ added: 1 }));
+        await mount(locale, () =>
+          createComponent(modules!.ChatInfoPanel, {
+            conversation,
+            viewerId,
+            guest,
+            active: true,
+            revision: 0,
+            store: store({ addMembers, members: async () => ({ items: [account], self, managers: 1, nextCursor: null }) }),
+            onClose: () => {},
+            onAddPeople: () => {},
+            onEditDetails: () => {},
+            onLeave: () => {},
+          }),
+        );
+        // Nobody reads what they cannot do, and a paused member has no level.
+        const words = modules!.accessMessages.resolve([locale]).t;
+        expect(dom.root.textContent).toContain(words.atRestMark);
+        expect(dom.root.textContent?.includes(words.atRestUntilYou)).toBe(!guest);
+        expect(dom.root.querySelector(`[aria-label="${t.permissionFor({ name: "Report" })}"]`)).toBeNull();
+        expect(button(t.removeName({ name: "Report" })).disabled).toBe(false);
+        const again = [...dom.root.querySelectorAll("button")].filter((item) => item.textContent?.trim() === t.addAgain);
+        expect(again).toHaveLength(guest ? 0 : 1);
+        again[0]?.click();
+        await settle();
+        expect(addMembers.mock.calls).toEqual(guest ? [] : [[conversation.id, [account.principal]]]);
+      });
+    test(`the member list follows the level that the viewer has now in ${locale}`, async () => {
+      const account = MemberSchema.parse({
+        ...nora,
+        principal: { type: "service_account", serviceAccountId: personId },
+        displayName: "Report",
+        serviceAccountOwner: "person",
+        serviceAccountOwnerName: "Kai Example",
+        atRest: true,
+      });
+      const [current, setCurrent] = createSignal(conversation);
+      let failing = false;
+      const members = mock<ChatDialogStore["members"]>(async () => {
+        if (failing) throw new Error("offline");
+        const permission = current().permission;
+        return {
+          items: [permission === "admin" ? account : { ...account, serviceAccountOwnerName: undefined }],
+          self: { ...self, permission: permission === "admin" ? "admin" : "read" },
+          managers: 1,
+          nextCursor: null,
+        };
+      });
+      await mount(locale, () =>
+        createComponent(modules!.ChatInfoPanel, {
+          get conversation() {
+            return current();
+          },
+          viewerId,
+          active: true,
+          revision: 0,
+          store: store({ members }),
+          onClose: () => {},
+          onAddPeople: () => {},
+          onEditDetails: () => {},
+          onLeave: () => {},
+        }),
+      );
+      expect(dom.root.textContent).toContain("Kai Example");
+      failing = true;
+      setCurrent({ ...conversation, permission: "read" });
+      await settle();
+      expect(members).toHaveBeenCalledTimes(2);
+      expect(dom.root.textContent).toContain(t.membersFailed);
+      expect(dom.root.textContent).not.toContain("Kai Example");
+      failing = false;
+      button(t.retry).click();
+      await settle();
+      expect(members).toHaveBeenCalledTimes(3);
+      expect(dom.root.textContent).toContain(t.personAccount);
+      expect(dom.root.textContent).not.toContain("Kai Example");
+    });
+    const pausedSentences =
+      locale === "en"
+        ? { Stock: "Stock is paused and gets access again.", "Stock,Report": "Stock and Report are paused and get access again." }
+        : { Stock: "Stock ruht und bekommt wieder Zugriff.", "Stock,Report": "Stock und Report ruhen und bekommen wieder Zugriff." };
+    for (const [list, sentence] of Object.entries(pausedSentences)) {
+      const names = list.split(",");
+      test(`the summary names the paused ${names.join(" and ")} beside a new person in ${locale}`, async () => {
+        await mount(locale, () =>
+          createComponent(modules!.AddPeopleSummary, { preview: { joining: 1, memberCount: 3, throughGroups: 0 }, renewed: names }),
+        );
+        expect(dom.root.textContent).toContain(t.joining({ count: 1 }));
+        expect(dom.root.textContent).toContain(sentence);
+      });
+    }
     for (const managers of [1, 2]) {
       test(`leaving with ${managers} managers ${managers === 1 ? "requires a successor" : "needs no successor"} in ${locale}`, async () => {
         const members = mock<ChatDialogStore["members"]>(async () => ({ items: [nora], self, managers, nextCursor: null }));
@@ -1040,6 +1155,60 @@ describe("chat dialogs and info", () => {
         expect(close.mock.calls).toEqual([[true]]);
       });
     }
+    test(`only a person or an account of the organization can take over a chat, as the server decides, in ${locale}`, async () => {
+      // The server's answers stand in "the accounts of people and objects never hold a chat; …".
+      for (const [owner, can] of [
+        ["organization", true],
+        ["person", false],
+        ["object", false],
+        ["code", false],
+      ] as const) {
+        const account = MemberSchema.parse({
+          ...nora,
+          principal: { type: "service_account", serviceAccountId: personId },
+          displayName: "Report",
+          serviceAccountOwner: owner,
+        });
+        await mount(locale, () =>
+          createComponent(modules!.LeaveChatDialog, {
+            setDismissHandler: () => {},
+            store: store({ members: async () => ({ items: [account], self, managers: 1, nextCursor: null }) }),
+            conversation,
+            viewerId,
+            locale,
+            close: () => {},
+          }),
+        );
+        expect(dom.root.textContent?.includes(t.chooseSuccessor), owner).toBe(can);
+        expect(dom.root.textContent?.includes(t.cannotLeaveAlone), owner).toBe(!can);
+        dispose();
+      }
+    });
+    test(`a draft from before the update, with the older word for an account, still opens in ${locale}`, async () => {
+      const serviceAccount = { type: "service_account" as const, serviceAccountId: personId };
+      const input = { members: [serviceAccount], allowDuplicate: false, createKey: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" };
+      window.sessionStorage.setItem(
+        `chat.create:${viewerId}:new`,
+        JSON.stringify({ input, chosen: [{ principal: serviceAccount, displayName: "Report", serviceAccountKind: "standalone" }] }),
+      );
+      const create = mock<ChatDialogStore["create"]>(async () => ({ outcome: "created", conversation }));
+      await mount(locale, () =>
+        createComponent(modules!.NewChatDialog, {
+          store: store({ create }),
+          guest: false,
+          viewerId,
+          locale,
+          dateConfig: { timeZone: "UTC" },
+          close: () => {},
+          setDismissHandler: () => {},
+        }),
+      );
+      expect(dom.root.textContent).toContain("Report");
+      expect(dom.root.textContent).toContain(t.createRecovery);
+      button(t.retry).click();
+      await settle();
+      expect(create.mock.calls).toEqual([[input]]);
+    });
     test(`an effective admin with a direct write entry leaves without a successor in ${locale}`, async () => {
       const members = mock<ChatDialogStore["members"]>(async () => ({
         items: [{ ...nora, permission: "admin" }],
@@ -1141,21 +1310,34 @@ describe("chat dialogs and info", () => {
       expect(onChange.mock.calls).toEqual([[[{ principal: nora.principal, displayName: "Nora" }]]]);
       expect(fetched).toEqual([]);
     });
-    test(`full-account picker accepts Code and ordinary service accounts in ${locale}`, async () => {
+    test(`the picker offers the viewer's own service accounts before typing, and with the organization's by name in ${locale}`, async () => {
       const people = mock<ChatDialogStore["people"]>(unexpected);
-      const agentId = "55555555-5555-4555-8555-555555555555";
-      const fetched = Promise.withResolvers<void>();
+      const mine = {
+        id: "66666666-6666-4666-8666-666666666666",
+        name: "Report account",
+        serviceAccountOwner: "person",
+        serviceAccountAccess: "own",
+      };
+      const shared = {
+        id: "55555555-5555-4555-8555-555555555555",
+        name: "Shared account",
+        serviceAccountOwner: "organization",
+        serviceAccountAccess: "own",
+      };
+      const asked: string[] = [];
       globalThis.fetch = Object.assign(
-        async () => {
-          fetched.resolve();
+        async (request: RequestInfo | URL) => {
+          const query = new URL(request instanceof Request ? request.url : String(request), "https://chat.test").searchParams;
+          asked.push(`${query.get("service_account_owner")} ${query.get("service_account_status")}`);
+          const account = query.get("service_account_owner") === "me" ? mine : shared;
           return Response.json({
             items: [
-              { id: "66666666-6666-4666-8666-666666666666", name: "Code account", kind: "code" },
-              { id: agentId, name: "Agent account", kind: "agent" },
-            ].map((account) => ({
-              kind: "service_account",
-              serviceAccount: { ...account, status: "active", appId: null, resourceType: null, resourceId: null },
-            })),
+              {
+                kind: "service_account",
+                serviceAccount: { ...account, status: "active", appId: null, resourceType: null, resourceId: null },
+              },
+            ],
+            pagination: { total: 1 },
           });
         },
         { preconnect: originalFetch.preconnect },
@@ -1165,24 +1347,34 @@ describe("chat dialogs and info", () => {
       expect(input("input").placeholder).toBe(
         locale === "en" ? "Add user, group, or service account…" : "Benutzer, Gruppe oder Dienstkonto hinzufügen…",
       );
-      type(input("input"), "account");
-      await fetched.promise;
+      const offered = () => [...dom.document.querySelectorAll('[role="option"]')].map((option) => option.textContent?.trim());
+      input("input").click();
+      await Bun.sleep(180);
       await settle();
-      expect([...dom.document.querySelectorAll('[role="option"]')].map((option) => option.textContent?.trim())).toEqual([
-        expect.stringContaining("Code account"),
-        expect.stringContaining("Agent account"),
+      expect(asked).toEqual(["me active"]);
+      // What it can get at most stands there before the choice.
+      expect(offered()).toEqual([
+        expect.stringMatching(
+          locale === "en"
+            ? /Report account.*Your service account · cannot manage/
+            : /Report account.*Dein Dienstkonto · kann nicht verwalten/,
+        ),
       ]);
-      expect(dom.document.body.textContent).toContain("Code account");
+      type(input("input"), "account");
+      await Bun.sleep(180);
+      await settle();
+      expect(asked.slice(1).sort()).toEqual(["me active", "organization active"]);
+      expect(offered()).toEqual([expect.stringContaining("Report account"), expect.stringContaining("Shared account")]);
       const option = dom.document.querySelector<HTMLButtonElement>('[role="option"]');
-      if (!option) throw new Error("Missing ordinary service-account option");
+      if (!option) throw new Error("Missing own account");
       option.click();
       expect(onChange.mock.calls).toEqual([
         [
           [
             {
-              principal: { type: "service_account", serviceAccountId: "66666666-6666-4666-8666-666666666666" },
-              displayName: "Code account",
-              serviceAccountKind: "code",
+              principal: { type: "service_account", serviceAccountId: mine.id },
+              displayName: mine.name,
+              serviceAccountOwner: "person",
             },
           ],
         ],
@@ -1193,7 +1385,7 @@ describe("chat dialogs and info", () => {
       const onPermission = mock<(permission: "read" | "write" | "admin") => void>();
       await mount(locale, () =>
         createComponent(modules!.ChatMemberRow, {
-          member: { ...nora, principal: { type: "service_account", serviceAccountId: personId }, serviceAccountKind: "code" },
+          member: { ...nora, principal: { type: "service_account", serviceAccountId: personId }, serviceAccountOwner: "code" },
           own: false,
           manager: true,
           locked: false,

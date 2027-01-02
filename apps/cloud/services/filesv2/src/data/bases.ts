@@ -1,8 +1,7 @@
 import { sql } from "@k2b/cloud";
-import type { RequestActor } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import type { Area, BaseKind } from "../contracts";
-import { actingPerson } from "../service/machine-access";
+import { actingPerson, type FilesActor } from "../service/machine-access";
 export type Binding = {
   id: string;
   lifecycle: "active" | "provisioning" | "retired" | "archived" | "deleted";
@@ -41,7 +40,7 @@ export const bindings = {
     >`SELECT id,lifecycle,area,kind,identity_id,identity_name,root,path,uid_number::double precision AS uid_number,gid_number::double precision AS gid_number FROM filesv2.bases WHERE (root=${candidate.root} AND path=${candidate.path})
       OR (area=${candidate.area} AND kind=${candidate.kind} AND identity_id=${candidate.identity_id})`;
   },
-  async claim(candidate: NewBinding, context?: { actor: RequestActor; requestId?: string | null; via?: string }): Promise<Binding[]> {
+  async claim(candidate: NewBinding, context?: { actor: FilesActor; requestId?: string | null; via?: string }): Promise<Binding[]> {
     await sql.begin(async (tx) => {
       const [created] = await tx<
         { id: string }[]

@@ -2,6 +2,7 @@ import { dates } from "@k2b/stdlib";
 import {
   type CapabilitySentencePart,
   capabilityAskReasonText,
+  capabilityChatAsksText,
   capabilityPersonText,
   capabilityQuestionText,
   capabilityReceiptParts,
@@ -9,6 +10,7 @@ import {
   capabilityReviewSentenceParts,
   capabilitySentenceParts,
   capabilitySentenceText,
+  splitCapabilityChatAsks,
 } from "../../_internal/capability-sentences";
 import { boundBlocks, findDraft } from "../../blocks/bound";
 import type { Block } from "../../blocks/schema";
@@ -447,7 +449,7 @@ export const toolBlockReview = (block: ToolBlock): AiStoredActionReview | null =
  * the app and the call repeats the question, and the generic hint says nothing.
  */
 const messageRows = (block: ToolBlock): { reason?: string; rows: AiLegacyReviewRow[] } => {
-  const message = block.approval?.message?.trim();
+  const message = splitCapabilityChatAsks(block.approval?.message ?? "").text.trim();
   if (!message || block.presentation?.kind === "capability") return { rows: [] };
   const lines = message.split("\n").map((entry) => entry.trim());
   // Managed code starts every approval with a "Label: value" line. A sentence before it says why the code asks
@@ -475,8 +477,13 @@ const messageRows = (block: ToolBlock): { reason?: string; rows: AiLegacyReviewR
 
 export type ToolOutcomeWords = LegacyCardInput["outcome"];
 
-/** The card for one tool block, in the reader's locale. */
-export const toolActionCard = (
+/** The card of a question that the chat asks, and not the app. */
+export const askedByChat = (card: ActionCard): ActionCard => ({
+  ...card,
+  reason: { ...card.reason, text: capabilityChatAsksText(card.locale) },
+});
+
+const blockCard = (
   block: ToolBlock,
   context: { locale: string; timeZone: string; outcome: (subject: string) => ToolOutcomeWords },
 ): ActionCard => {
@@ -510,6 +517,13 @@ export const toolActionCard = (
     },
     cardContext,
   );
+};
+
+/** The card for one tool block, in the reader's locale. */
+export const toolActionCard = (block: ToolBlock, context: Parameters<typeof blockCard>[1]): ActionCard => {
+  const card = blockCard(block, context);
+  // That an Action changed after the first question matters more than who asks.
+  return splitCapabilityChatAsks(block.approval?.message ?? "").chatAsks && !messageRows(block).reason ? askedByChat(card) : card;
 };
 
 /** An old review read from a pending approval, the same way the chat stores it. */

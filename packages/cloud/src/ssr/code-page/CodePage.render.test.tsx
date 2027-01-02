@@ -904,7 +904,7 @@ describe("Code page loader", () => {
     status: "active" as const,
     display: {
       displayName: "Code von info@",
-      serviceAccountKind: "code" as const,
+      serviceAccountOwner: "code" as const,
       serviceAccountDescription: "Dienstkonto eines Postfachs",
     },
   };
@@ -1457,6 +1457,46 @@ describe("Code page loader", () => {
     });
   }
 
+  for (const locale of ["de", "en"]) {
+    test(`${locale}: a call into the chat of a shared agent names the rule and no missing right`, async () => {
+      const { data } = await load(
+        "editor",
+        `?tab=runs&run=${RUN}`,
+        { ...failedRun, firstRefusedCallOrdinal: null },
+        {
+          ...policyCall,
+          capability: "core.ai.chat.send",
+          refusalKind: "chat_of_shared_agent",
+          result: { ok: false, error: { code: "chat_of_shared_agent" } },
+        },
+        manifest,
+        undefined,
+        ["user"],
+        { ui: "v2" },
+      );
+      if (data.state.kind !== "ready") throw new Error("Expected ready page");
+      expect(data.state.run?.refusal).toMatchObject({ kind: "chat_of_shared_agent" });
+      const markup = renderMarkup(() =>
+        createComponent(LocaleProvider, {
+          locale,
+          get children() {
+            return createComponent(CodeProject, { data });
+          },
+        }),
+      );
+      const happened = visibleText(/<p class="cp-what">.*?<\/p>/s.exec(markup)?.[0] ?? "");
+      expect(happened).toContain(
+        locale === "de"
+          ? "Code schreibt nur in Chats von Agenten, die dir allein gehören."
+          : "Code writes only into chats of agents that belong to you alone.",
+      );
+      for (const wrong of locale === "de"
+        ? ["Keine Berechtigung", "Kein Zugriff", "Wer das Ziel verwaltet"]
+        : ["No permission", "No access", "manages the target"])
+        expect(happened).not.toContain(wrong);
+    });
+  }
+
   test("an editor reads the refused call once at Core; the page asks no other app and names targets by type and ID", async () => {
     const { data, appCalls, coreCalls, fetches } = await load("editor");
     expect(appCalls).toEqual([]);
@@ -1558,7 +1598,8 @@ describe("Code page loader", () => {
     expect(rights.appCalls).toEqual([]);
     if (rights.data.state.kind !== "ready") throw new Error(`Expected a ready page, got ${rights.data.state.kind}`);
     expect(rights.data.state.refusal?.call?.target?.ref).toEqual(space);
-    expect(rights.data.state.account).toEqual(codeAccount);
+    // Core sends only the kind, and the page adds whose account it is.
+    expect(rights.data.state.account).toEqual({ ...codeAccount, display: { ...codeAccount.display, serviceAccountOwner: "code" } });
     // Every other tab, a reader, and a run without a target refusal ask nothing.
     for (const query of ["", "?tab=runs", "?tab=routes", "?tab=code"])
       expect(lookups((await load("editor", query, failedRun, policyCall, manifest, "Pacific/Auckland")).coreCalls)).toBe(0);

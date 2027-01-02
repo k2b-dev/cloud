@@ -2,6 +2,7 @@ import { sql } from "../../runtime/clients";
 import { toPgUuidArray } from "../../services/postgres";
 import { createAiShortId } from "../short-id";
 import { prepareAgents } from "./agents.test-fixture";
+import { addChat as newChat } from "./chat-access.test-fixture";
 import type { JobState } from "./job-states";
 import { changeJobState, createJob, finishJob, type Job, type JobEnd, type NewJob } from "./jobs";
 
@@ -65,13 +66,12 @@ const TURN: Record<JobState, string> = {
 export const prepareJobs = (agents = prepareAgents()) => {
   const chats: string[] = [];
 
-  /** Returns the id of the chat. Without `agentId` it is a chat of today, which belongs to no agent and holds no job. */
-  const addChat = async (agentId?: string): Promise<string> => {
-    const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, agent_id)
-      VALUES (${createAiShortId()}, 'Example chat', ${agentId ?? null}::uuid) RETURNING id`;
-    if (!chat) throw new Error("The prepared chat is missing");
-    chats.push(chat.id);
-    return chat.id;
+  /** A thread of this agent, or with private chats the one of a new person. Returns the id of the chat. */
+  const addChat = async (agentId: string): Promise<string> => {
+    const [agent] = await sql<{ private_chats: boolean }[]>`SELECT private_chats FROM ai.agents WHERE id = ${agentId}::uuid`;
+    const id = await newChat({ agentId, ...(agent?.private_chats ? { privateTo: await agents.addPerson() } : {}) });
+    chats.push(id);
+    return id;
   };
 
   const add = async ({ state = "queued", ...input }: Prepared = {}): Promise<Job> => {

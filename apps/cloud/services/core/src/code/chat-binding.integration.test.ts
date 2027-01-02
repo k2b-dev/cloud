@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:tes
 import { sql } from "@k2b/cloud";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import { type CapabilityExecutionContext, type CodeCheckedVersionManifest, UserSchema } from "@k2b/cloud/contracts";
+import { defaultAgentId } from "../../../../../../scripts/fixtures/agents";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import type { CodeContext } from "./access";
@@ -45,8 +46,8 @@ function context(id = owner): CodeContext {
   };
 }
 async function chat(id: string, account = owner) {
-  const [row] = await sql<{ id: string }[]>`INSERT INTO ai.conversations(short_id,title,created_by_user_id)
-    VALUES(${id},${`Chat ${id}`},${account}::uuid) RETURNING id`;
+  const [row] = await sql<{ id: string }[]>`INSERT INTO ai.conversations(short_id,title,agent_id)
+    VALUES(${id},${`Chat ${id}`},${await defaultAgentId(account)}::uuid) RETURNING id`;
   if (!row) throw new Error("Missing chat fixture");
   return row.id;
 }
@@ -146,7 +147,7 @@ databaseSuite()("personal Code chat binding", () => {
         ],
       ] as const) {
         const statements = await meter.during(call);
-        expect(statements).toHaveLength(operation === "review" ? 7 : 11);
+        expect(statements).toHaveLength(operation === "review" ? 9 : 13);
         expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
       }
     } finally {
@@ -343,7 +344,11 @@ databaseSuite()("personal Code chat binding", () => {
     expect((await listCodeAttention({}, context())).items).toContainEqual(
       expect.objectContaining({ code: expect.objectContaining({ id: item.id }), reasons: ["chat_missing"] }),
     );
-    const waiting = () => listCodeWaiting({ ownerUserId: owner, locale: "de", timeZone: "UTC" }, new AbortController().signal);
+    const waiting = () =>
+      listCodeWaiting(
+        { asker: { storedPersonId: owner }, ownerUserId: owner, locale: "de", timeZone: "UTC" },
+        new AbortController().signal,
+      );
     expect((await waiting()).items).toContainEqual(
       expect.objectContaining({ id: `code-attention:${item.id}`, short: "Unbound briefing braucht einen Chat" }),
     );
@@ -443,7 +448,10 @@ databaseSuite()("personal Code chat binding", () => {
     }
     const attention = await readCodeAttention({ owner: { kind: "person", userId: owner } }, context());
     const listed = await listCodeAttention({}, context());
-    const waiting = await listCodeWaiting({ ownerUserId: owner, locale: "de", timeZone: "UTC" }, new AbortController().signal);
+    const waiting = await listCodeWaiting(
+      { asker: { storedPersonId: owner }, ownerUserId: owner, locale: "de", timeZone: "UTC" },
+      new AbortController().signal,
+    );
     expect({
       missing: await codeChatMissing(codeId),
       notice: (await words()).notices.items.some((notice) => notice.code === "chat_missing"),
@@ -504,7 +512,11 @@ databaseSuite()("personal Code chat binding", () => {
     expect(
       (await loadCodeVersionReadModel({ codeId: item.id, versionId: version.id }, createCodeResourceContext(context()))).notices.items,
     ).toContainEqual(expect.objectContaining({ code: "chat_missing", severity: "block" }));
-    const waiting = () => listCodeWaiting({ ownerUserId: owner, locale: "de", timeZone: "UTC" }, new AbortController().signal);
+    const waiting = () =>
+      listCodeWaiting(
+        { asker: { storedPersonId: owner }, ownerUserId: owner, locale: "de", timeZone: "UTC" },
+        new AbortController().signal,
+      );
     expect((await waiting()).items.filter((row) => row.id === `code-attention:${item.id}`)).toEqual([
       expect.objectContaining({
         kind: "code_attention",

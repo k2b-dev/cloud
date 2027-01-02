@@ -59,7 +59,6 @@ const context = (name: string): SpaceSettingsContext => ({
   settings: { view: "list", hideSettings: false },
   permission: "admin",
   accessEntries: [],
-  apiKeys: [],
   wormholes: [],
   wormholeDestinations: [],
   githubTokenConfigured: false,
@@ -223,7 +222,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     expect(sections()).toEqual(["identity", "danger"]);
     for (const [label, expected] of [
       ["Workflow", ["statuses", "tags", "templates", "defaults"]],
-      ["Integrations", ["calendar", "wormholes", "github", "api-keys"]],
+      ["Integrations", ["calendar", "wormholes", "github", "service-accounts"]],
       ["Access", ["access"]],
     ] as const) {
       tabLinks(dom)
@@ -234,9 +233,7 @@ describe("Spaces settings while the Space changes elsewhere", () => {
       expect(sections()).toEqual([...expected]);
       if (label === "Workflow") expect(dom.root.textContent).not.toContain("Home widgets");
       if (label === "Integrations")
-        expect(dom.root.querySelector('[data-k2-part="Pane"] [data-k2-part="Section"]:last-of-type')?.getAttribute("aria-label")).toBe(
-          "API keys",
-        );
+        expect(dom.root.querySelector('#service-accounts[data-k2-part="Section"]')?.getAttribute("aria-label")).toBe("Service accounts");
     }
   });
 

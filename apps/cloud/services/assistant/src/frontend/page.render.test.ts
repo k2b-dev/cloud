@@ -172,6 +172,13 @@ const request = (href: string) => {
   return app.request(href);
 };
 
+/** The page asks for chats with the request itself, and not only with the ID of the person. */
+const asker = expect.objectContaining({
+  credentialKind: "session",
+  accessSubject: { type: "user", userId: user.id },
+  actor: expect.objectContaining({ kind: "user", sessionKind: "app" }),
+});
+
 const chat = {
   id: "chat1",
   shortId: "chat1",
@@ -188,7 +195,6 @@ const chat = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: user.id,
   createdAt: "2026-10-08T09:00:00.000Z",
   updatedAt: "2026-10-08T09:00:00.000Z",
 } satisfies ai.AiConversation;
@@ -463,6 +469,23 @@ test("Gustav's settings at ?prefs=<tab> render as the page's own view, so a relo
   expect(islandProps(html).initialPrefs).toMatchObject({ prefs, access: { baseUrl: "https://cloud.example.test/api/ai/openai/v1" } });
   expect(islandProps(html).initialPrefsTab).toBe("chat");
   expect(islandProps(html).initialConversationId).toBeNull();
+  // The AI gateway stands there with its accounts on the first picture, by the address that older links have too.
+  const account = { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000001" } as const;
+  spies.push(
+    spyOn(aiServer, "loadAiGatewayAccess").mockResolvedValue([
+      {
+        id: "50000000-0000-4000-8000-000000000001",
+        principal: account,
+        permission: "read",
+        createdAt: "2026-11-14T08:00:00.000Z",
+        displayName: "Dictation app",
+        lastUsedAt: null,
+      },
+    ]),
+  );
+  const gateway = await (await request("https://cloud.example.test/app/assistant?prefs=api-access")).text();
+  expect(gateway).toContain("Dictation app");
+  expect(gateway).toContain("Never used");
   // An unknown tab is no settings view.
   const unknown = await (await request("https://cloud.example.test/app/assistant?prefs=nothing")).text();
   expect(islandProps(unknown).initialPrefsTab).toBeNull();
@@ -602,7 +625,7 @@ test("an existing chat still loads at its old address under the name Gustav", as
   const response = await request("https://cloud.example.test/app/assistant?conversation=chat1");
   // Same address, no redirect: links and bookmarks to old chats keep working.
   expect(response.status).toBe(200);
-  expect(lookup).toHaveBeenCalledWith({ shortId: "chat1", ownerUserId: user.id });
+  expect(lookup).toHaveBeenCalledWith({ shortId: "chat1", asker });
   const html = await response.text();
   expect(html).toContain("<title>Gustav</title>");
   expect(html).toContain(chat.title);
@@ -690,7 +713,7 @@ test("a panel conversation selector does not bypass ownership or fall back to an
   spies.push(lookup);
   const response = await request("https://cloud.example.test/app/assistant/panel?conversation=foreign");
   expect(response.status).toBe(404);
-  expect(lookup).toHaveBeenCalledWith({ shortId: "foreign", ownerUserId: user.id });
+  expect(lookup).toHaveBeenCalledWith({ shortId: "foreign", asker });
   expect(await response.text()).not.toContain(chat.title);
 });
 

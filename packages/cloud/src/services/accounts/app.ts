@@ -16,7 +16,6 @@ import type {
   GroupMember,
   GroupRelations,
   MutationResult,
-  ServiceAccountKind,
   ServiceAccountStatus,
   User,
   UserDirectoryEntry,
@@ -25,7 +24,7 @@ import type {
 } from "../../contracts/shared";
 import { GroupNameInputSchema } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
-import type { ServiceAccountRequestActor } from "../../server/middleware/auth";
+import type { RequestActor, RequestAuthority } from "../../server/middleware/auth";
 import { ratelimit } from "../../server/ratelimit";
 import {
   err,
@@ -1201,7 +1200,7 @@ export const accountsAppService = {
         return paginateItems(filtered, config.pagination);
       },
       add: async (config: {
-        actor: AccountsActor | ServiceAccountRequestActor;
+        actor: AccountsActor | RequestActor;
         requestId?: string;
         id: string;
         provider?: UserProvider;
@@ -1240,7 +1239,7 @@ export const accountsAppService = {
         });
       },
       remove: async (config: {
-        actor: AccountsActor | ServiceAccountRequestActor;
+        actor: AccountsActor | RequestActor;
         requestId?: string;
         id: string;
         provider?: UserProvider;
@@ -1476,6 +1475,14 @@ export const accountsAppService = {
       search?: string;
       /** Internal: exact handle admitted by the target search route after Manage and rate-limit checks. */
       codeAccountHandle?: string;
+      /** Only for a list in which people choose who gets access: it then offers them the agents that they manage. */
+      agentsManagedBy?: RequestAuthority;
+      /**
+       * For the audit log: an administrator also finds the accounts of personal API keys, every shared agent, and the accounts
+       * with which apps sign in. It still leaves out the accounts of Code and of personal agents, and those with rights
+       * of their own that belong to another person. Anybody else finds nothing more with it.
+       */
+      forAuditLog?: boolean;
       locale?: string;
       kinds?: EntityKind[];
       provider?: UserProvider;
@@ -1483,9 +1490,13 @@ export const accountsAppService = {
       userIds?: string[];
       groupIds?: string[];
       serviceAccountIds?: string[];
-      serviceAccountKinds?: ServiceAccountKind[];
       /** Only service accounts that the organization owns, or only the actor's own with rights of their own. */
       serviceAccountOwner?: "organization" | "me";
+      /**
+       * Of the accounts of people, only those that act with all rights of their person. Only an administrator gets them;
+       * for anybody else this leaves no account of a person.
+       */
+      personalAccountAccess?: "owner";
       serviceAccountStatus?: ServiceAccountStatus;
       /** Also the accounts with which apps sign in, for a page that only looks accounts up. Only an administrator gets them. */
       signInAccountsOfApps?: boolean;
@@ -1511,17 +1522,21 @@ export const accountsAppService = {
         throw new Error("Guest accounts cannot use entity relation filters");
       }
       const { page, perPage } = paginate(config.pagination);
+      const administrator = isAdminActor(config.actor);
+      const forAuditLog = administrator && config.forAuditLog === true;
       const result = await entities.list({
         visibility: canSearchDirectory
           ? {
               type: "directory",
-              personalAccounts: isAdminActor(config.actor) && config.serviceAccountKinds?.includes("user_delegated") === true,
-              signInAccountsOfApps: isAdminActor(config.actor) && config.signInAccountsOfApps === true,
+              personalAccounts: forAuditLog || (administrator && config.personalAccountAccess === "owner"),
+              signInAccountsOfApps: forAuditLog || (administrator && config.signInAccountsOfApps === true),
             }
           : { type: "self_and_effective_groups", userId: config.actor.userId },
         ownAccountsOf: config.actor.userId,
         search: config.search,
         codeAccountHandle: config.codeAccountHandle,
+        agentsManagedBy: config.agentsManagedBy,
+        everySharedAgent: forAuditLog,
         locale: config.locale,
         kinds: config.kinds,
         provider: config.provider,
@@ -1529,8 +1544,8 @@ export const accountsAppService = {
         userIds: config.userIds,
         groupIds: config.groupIds,
         serviceAccountIds: config.serviceAccountIds,
-        serviceAccountKinds: config.serviceAccountKinds,
         serviceAccountOwner: config.serviceAccountOwner,
+        personalAccountAccess: config.personalAccountAccess,
         serviceAccountStatus: config.serviceAccountStatus,
         excludeUserIds: config.excludeUserIds,
         excludeGroupIds: config.excludeGroupIds,

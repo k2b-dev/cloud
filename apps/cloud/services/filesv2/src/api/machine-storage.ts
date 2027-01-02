@@ -1,4 +1,4 @@
-import { type AuthContext, auth, middleware, requiresAdmin, respond, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, middleware, requiresAdmin, respond, v } from "@k2b/cloud/server";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -29,7 +29,8 @@ export const machineStorageApi = new Hono<AuthContext>()
     v("query", z.object({ after: z.string().uuid().optional(), accounts: z.enum(["code", "other"]).optional() })),
     async (c) => {
       const query = c.req.valid("query");
-      return respond(c, ok(await service.storageGrants(requestCall(c), c.req.valid("param").id, query.after, query.accounts)));
+      const call = { ...requestCall(c), locale: getLocale(c) };
+      return respond(c, ok(await service.storageGrants(call, c.req.valid("param").id, query.after, query.accounts)));
     },
   )
   .post(

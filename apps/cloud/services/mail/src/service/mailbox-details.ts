@@ -75,7 +75,8 @@ export const getMailboxDetails = async (context: MailRequestContext, mailboxId: 
   const visible = await visibleAccess(context, access);
   return ok({
     permission,
-    access: visible,
+    // Who owns a service account is for the people who manage the mailbox, as in the list of members.
+    access: permission === "admin" ? visible : visible.map(({ serviceAccountOwnerName: _owner, ...entry }) => entry),
     hiddenAccessCount: access.length - visible.length,
     account: account ? { email: account.email, server: account.imap_host } : null,
     lastSyncAt: toIso(sync?.last_sync_at ?? null),

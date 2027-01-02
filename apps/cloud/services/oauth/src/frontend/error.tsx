@@ -1,4 +1,4 @@
-import { type AuthContext, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, type RequestCaller } from "@k2b/cloud/server";
 import { MinimalLayout } from "@k2b/cloud/ssr";
 import { Button } from "@k2b/ui/v2";
 import { ssr } from "../config";
@@ -29,15 +29,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * application is one an administrator set up (`mayBeNamed`), and the signed-in person is indeed not allowed to use it.
  * Anything else names nothing, so a guessed request or client reveals no name.
  */
-const refusedApp = async (
-  actor: AuthContext["Variables"]["actor"] | undefined,
-  request: string | undefined,
-): Promise<string | undefined> => {
-  if (actor?.kind !== "user" || !request || !UUID.test(request)) return undefined;
+const refusedApp = async ({ account, person }: RequestCaller, request: string | undefined): Promise<string | undefined> => {
+  if (account.kind !== "person" || !person || !request || !UUID.test(request)) return undefined;
   const pending = await oauth.device.getPending(request);
   const client = pending ? await oauth.clients.getByClientId({ clientId: pending.clientId }) : null;
   if (!client || !mayBeNamed(client)) return undefined;
-  const allowed = await oauth.clients.canAuthorizeUser({ client, user: actor.user });
+  const allowed = await oauth.clients.canAuthorizeUser({ client, user: person });
   return allowed ? undefined : client.name;
 };
 
@@ -46,9 +43,9 @@ export default ssr<AuthContext>(async (c) => {
   const { t } = oauthMessages.resolve([getLocale(c)]);
   const sent = c.req.query("error") ?? "";
   const reason = isErrorReason(sent) ? sent : undefined;
-  const sentence = reason
-    ? sentences[reason](t, reason === "account_not_allowed" ? await refusedApp(c.get("actor"), c.req.query("request")) : undefined)
-    : t.unknownError;
+  // the page is open to anyone, so nobody may be signed in
+  const app = reason === "account_not_allowed" && c.get("actor") ? await refusedApp(auth.getCaller(c), c.req.query("request")) : undefined;
+  const sentence = reason ? sentences[reason](t, app) : t.unknownError;
 
   c.get("page").title = t.authorizationError;
   return () => (

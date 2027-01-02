@@ -5,7 +5,7 @@ section: AI
 order: 1031
 description: Handle dictation revisions, failed turns, runtime budgets, and transient provider failures.
 tags: [ai, chat, streaming]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Chat turns and recovery
@@ -279,15 +279,29 @@ stable and never translated; clients word it in their reader's language:
 | `wait_expired` | An approval or an answer did not arrive before the wait's deadline | yes |
 | `interrupted` | Cloud stopped in an orderly way while it worked on the turn, or workers lost the turn repeatedly and it used up its recovery attempts | yes |
 | `sender_refused` | The sender of the message may not go on: the person is locked or expired, or the API key, the OAuth client or the account of the program has ended | no |
-| `not_allowed` | The chat may no longer use its model, apps, or background mandate, AI settings offer no usable model, or the background AI budget stopped the run | no |
+| `not_allowed` | The chat may no longer use its model, apps, or background mandate, the person for whom the answer runs may no longer use the chat, AI settings offer no usable model, or the background AI budget stopped the run | no |
 | `skill_unavailable` | The person can no longer use a Skill they selected for the message; `skills` holds its name when the message shows one | no |
 | `failed` | Any other cause | yes |
 
-When a worker ends a turn as failed after the person answered a waiting
-question, but before the model received the answer, the answer is saved as the
-result of that step. That includes a turn that ends with `skill_unavailable`. It
-does not include a turn that Cloud ends without a worker, after repeated
-interruptions or past its time limit: there the answer is not saved.
+A person can answer a step just before its turn ends, so that the model never
+receives the answer. The answer is then saved with the turn, and the next
+message gives it to the model. This is the same when a worker ends the turn as
+failed, for example with `skill_unavailable`, and when Cloud ends it without a
+worker: after repeated interruptions, past its time limit, or when no worker
+took up the answer before the wait's deadline.
+
+| The person | The chat keeps | The next model request reads |
+| --- | --- | --- |
+| Answered a question, or their window or computer returned a result | The answer as the result of the step | The same result |
+| Declined an approval | The step as rejected | That the person declined. For a step that asked while it ran, also that earlier effects are possible |
+| Approved a step that then returned nothing | The approval, with an unknown outcome | That the step returned nothing and may or may not have run |
+
+An approval never counts as a result, because Cloud cannot prove what became of
+the step. The approval itself ends with the turn, so a repeated step asks again.
+When one step asked several questions, the last one counts.
+
+A turn that the person stopped does not save such an answer. A step that nobody
+answered stays without a result.
 
 Cloud loads the Skills selected for a message again each time the turn starts or
 resumes. A Skill is gone when it is no longer shared with the person, is

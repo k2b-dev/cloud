@@ -21,13 +21,10 @@ import { sourceHistory } from "./source-history";
 import {
   countSources,
   createSource,
-  createSourceApiKey,
   getSource,
-  listSourceApiKeys,
   listSourceScrapes,
   listSources,
   removeSource,
-  removeSourceApiKey,
   sourceFigures,
   updateSource,
 } from "./source-management";
@@ -77,11 +74,6 @@ export const pulseService = {
     hour: sourceHour,
     alerts: sourceAlerts,
     history: sourceHistory,
-    apiKeys: {
-      list: listSourceApiKeys,
-      create: createSourceApiKey,
-      remove: removeSourceApiKey,
-    },
     create: createSource,
     update: updateSource,
     remove: removeSource,

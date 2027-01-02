@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import { accountIdentities } from "@k2b/cloud/services";
-import { testActor, testCall } from "../../test/files-call";
+import { filesActor, testActor, testCall } from "../../test/files-call";
 import * as observationData from "../data/activity-observations";
 import { type Binding, bindings } from "../data/bases";
 import * as operationModule from "../data/operations";
@@ -177,7 +177,9 @@ function fixture(ipa = false) {
     requestContext,
     counts,
     read: (path = "file.txt") =>
-      withActivityReadBudget(undefined, async (budget) => (await requestContext(actor, budget)).readOnlyAuthorized(baseId, path)),
+      withActivityReadBudget(undefined, async (budget) =>
+        (await requestContext(filesActor(actor), budget)).readOnlyAuthorized(baseId, path),
+      ),
     claim,
     requests,
     statFailures,
@@ -269,7 +271,7 @@ test("local history inspection preserves RequestActor and current grants without
   const f = fixture();
   const result = await f.read();
   expect(result.target).toBe("users/alice/file.txt");
-  expect(f.seenActor).toBe(actor);
+  expect(f.seenActor).toMatchObject(actor);
   expect(f.requests.every((request) => request.execution === null)).toBe(true);
   f.leafMode = "0000";
   expect((await f.read()).target).toBe("users/alice/file.txt");
@@ -396,7 +398,7 @@ test("entry refs cannot bypass membership checks or provision a missing home", a
 test("one request resolves identity/config/groups once and read-only base once, with fresh leaf checks", async () => {
   const f = fixture();
   await withActivityReadBudget(undefined, async (budget) => {
-    const current = await f.requestContext(actor, budget);
+    const current = await f.requestContext(filesActor(actor), budget);
     for (const path of ["one.txt", "two.txt", "two.txt"]) await current.readOnlyAuthorized(f.baseId, path);
   });
   expect(f.counts).toEqual({ self: 1, groups: 1, config: 1, bindings: 2 });
@@ -426,7 +428,7 @@ test("item-share listing uses read-only authorization and the actual current sta
         itemId: fileId,
       },
     });
-    expect(f.seenActor).toBe(actor);
+    expect(f.seenActor).toMatchObject(actor);
     expect(f.requests.some((request) => request.execution && JSON.parse(request.execution).uid === 1000)).toBe(true);
     expect(f.claim).not.toHaveBeenCalled();
     expect(provisions).toBe(0);

@@ -1,10 +1,5 @@
 import { createSql, sql } from "@k2b/cloud";
-import {
-  REQUEST_IDLE_TIMEOUT_MAX_SECONDS,
-  REQUEST_IDLE_TIMEOUT_SECONDS,
-  type RequestActor,
-  type resolveDisplayNames,
-} from "@k2b/cloud/server";
+import { REQUEST_IDLE_TIMEOUT_MAX_SECONDS, REQUEST_IDLE_TIMEOUT_SECONDS, type resolveDisplayNames } from "@k2b/cloud/server";
 import { audit, logger } from "@k2b/cloud/services";
 import type { SQL } from "bun";
 import {
@@ -21,7 +16,7 @@ import {
 import type { UserFilesCall } from "./activity";
 import { withActivityReadBudget } from "./activity-read-budget";
 import { FilesError } from "./errors";
-import { actingPerson } from "./machine-access";
+import { actingPerson, type FilesActor, principalMetadata } from "./machine-access";
 
 type Filter = ActivityExportInput & ReturnType<typeof exportWindow>;
 type Position = { time: string; id: string };
@@ -32,7 +27,7 @@ export interface ActivityExportSnapshot {
 }
 export type ActivityExportDeps = {
   /** Must resolve current canonical administration rights, never actor.roles from the request. */
-  requireAdmin(actor: RequestActor): Promise<unknown>;
+  requireAdmin(actor: FilesActor): Promise<unknown>;
   displayNames: typeof resolveDisplayNames;
   snapshot?: (filter: Filter, signal: AbortSignal) => Promise<ActivityExportSnapshot>;
   recordStart?: (call: UserFilesCall, input: ActivityExportInput, count: number, signal: AbortSignal) => Promise<void>;
@@ -222,6 +217,7 @@ export async function openActivityExportSnapshot(
 
 async function recordStart(call: UserFilesCall, input: ActivityExportInput, count: number, signal: AbortSignal): Promise<void> {
   const user = actingPerson(call.actor);
+  const account = principalMetadata(call.actor);
   // The default pool connection is separate from the read-only snapshot. Await its COMMIT before returning a stream.
   const owner = await reserveExportConnection(sql, signal);
   try {
@@ -246,8 +242,8 @@ async function recordStart(call: UserFilesCall, input: ActivityExportInput, coun
             count,
             invocationId: call.invocationId,
             callingApp: call.callingApp,
-            actorKind: call.actor.kind,
-            serviceAccountId: call.actor.kind === "service_account" ? call.actor.serviceAccount.id : null,
+            actorKind: account.principalType,
+            serviceAccountId: account.serviceAccountId ?? null,
           },
         },
         database,

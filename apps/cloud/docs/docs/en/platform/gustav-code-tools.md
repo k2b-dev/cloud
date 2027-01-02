@@ -5,7 +5,7 @@ section: Platform services
 order: 970
 description: Build, check, test and submit lasting Code in a Gustav conversation.
 tags: [code, ai, sdk, versions]
-updated: 2026-12-08
+updated: 2027-01-02
 ---
 
 # Build Code in Gustav
@@ -24,7 +24,7 @@ background tasks cannot use these tools to edit lasting Code.
 
 | Tool | What it does |
 | --- | --- |
-| `code_init` | Creates Code, returns its initial editable project and initializes this chat's draft. Omit `owner` for personal Code. |
+| `code_init` | Creates Code, returns its initial editable project and initializes this chat's draft. Omit `owner` for personal Code. In a chat of a shared agent the result has `startsWithoutChat`: the Code is not bound to this chat, and its owner chooses one on the Code page. |
 | `code_pull` or `code_read({codeId})` | Returns the latest submitted files and `code.json` metadata, including `baseVersionId`, and resets this chat's draft. |
 | `code_sdk` | Without `apps`, returns an index of every app export, method path, policy row and automation event. With `apps` and `descriptions: true`, returns only those apps' one-line method and event descriptions; `descriptions: true` requires `apps`. With `apps` alone (at most two per call), returns the generated `@sdk` declarations of those apps and of the shared `app`, page, `db`, `http` and event types. |
 | `code_write({codeId,path,content})` | Replaces one draft file and returns a compact summary of paths, byte counts, entry, base version and expiry. Use `{codeId,path,delete:true}` to remove a file or `{codeId,path,renameTo}` to rename it. |

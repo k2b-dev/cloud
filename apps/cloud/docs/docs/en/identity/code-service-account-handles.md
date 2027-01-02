@@ -5,7 +5,7 @@ section: Identity and access
 order: 359
 description: Find Code accounts by their copyable handle and show owner titles only within managed target resources.
 tags: [code, identity, permissions, service-accounts]
-updated: 2026-12-16
+updated: 2027-01-02
 ---
 
 # Find a Code service account
@@ -29,6 +29,12 @@ The server checks Manage through the target's own resource reader before
 including that account, so the target type needs a `reader`. No target, no Manage, a name, a UUID, or a partial
 handle never finds a Code account. Other directory results retain their
 existing visibility rules.
+
+For a Skill, a program with all rights of a person finds the account if this person may
+find it. Its sign-in has to allow managing: the scope `admin`, or an API key without
+scopes. If the person has the role `admin`, less is enough: `write` for an API key,
+`read` and `write` together for an OAuth sign-in. With only `read` the program finds
+nothing.
 
 Handle lookups share a Valkey budget per person across all targets. They use
 `security.rate_limit_per_second`; exceeding it returns `429 RATE_LIMITED`.
@@ -54,11 +60,11 @@ link to that app's Code in Administration › Code
 (`/admin/code?sec=code&app=<appId>`) is returned only when `cloudAdmin` is true. Resource links use the owner's registered Code page and
 are returned only in a managed target context.
 
-Resolved rows include `serviceAccountKind`, a manager-only `serviceAccountHandle`,
+Resolved rows include `serviceAccountOwner: "code"`, a manager-only `serviceAccountHandle`,
 `serviceAccountDescription`, and an optional `serviceAccountHref`. They contain
 no separate private owner-title field. Never forward a manager's response to a
 different viewer. Name resolution adds no SQL statements or owner-app calls:
-the existing account query reads the snapshot alongside the account kind.
+the existing account query reads the snapshot with the account.
 
 The previous `POST /api/resources/code-access/accounts` route is removed.
 Supply authorized names with the target's access list instead.
@@ -164,7 +170,7 @@ paused Code keep their identity. A disabled account is returned with
 The result is `CodeOwnerAccount`, exported from `@k2b/cloud/server` and
 `@k2b/cloud/contracts`: `{ principal, status, display }`. `principal` is a
 service-account subject; `display` includes `displayName`,
-`serviceAccountKind: "code"`, `serviceAccountDescription`, and an optional
+`serviceAccountOwner: "code"`, `serviceAccountDescription`, and an optional
 handle and Code link. The backing Core Query is `code.owner.account`, with
 `{ owner }` input and `{ account }` output. `codeOwnerAccount` and
 `CodeOwnerAccountSchema` are exported from the contracts barrel.

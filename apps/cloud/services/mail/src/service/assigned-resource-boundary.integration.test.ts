@@ -501,11 +501,12 @@ suite("Mail assigned resource and SSR boundaries", () => {
             resourceId: null,
             createdBy: null,
             createdAt: at,
+            access: "owner",
           },
           delegatedUser: users.admin!,
           scopes,
         });
-        c.set("accessSubject", { type: "service_account", serviceAccountId: accountId });
+        c.set("accessSubject", { type: "user", userId: users.admin!.id, delegatedByServiceAccountId: accountId });
         c.set("credentialKind", "api_key");
         c.set("credentialScopes", scopes);
         await next();

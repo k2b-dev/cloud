@@ -1,5 +1,4 @@
-// The addresses for memories, learning runs and settings name the default agent of the person who asks, and the first message
-// of somebody without an agent gives them one (#7540).
+// The addresses for memories, learning runs and settings name the default agent of the person who asks (#7540).
 
 import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { SignJWT } from "jose";
@@ -19,7 +18,6 @@ import { addChat } from "./agents/chat-access.test-fixture";
 import { makeDefaultAgent } from "./agents/personal-agents";
 import { aiMemories } from "./memories";
 import { aiMemoryLearningRuns } from "./memory-learning-runs";
-import { createCloudAiMemoryTool } from "./memory-tool";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
 import { aiRoutes } from "./routes";
 import * as aiSettings from "./settings";
@@ -44,7 +42,6 @@ suiteFor(
   const agents = prepareAgents();
   let origin: string;
   let anna: string;
-  const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
   const settings = spyOn(aiSettings, "readAiSettingsState").mockImplementation(async () =>
     aiSettingsFixture({
       profiles: [aiModelFixture({ id: "mock-memory", modelId: "mock-memory", providerId: "mock-memory", model: "mock-memory" })],
@@ -64,10 +61,8 @@ suiteFor(
   afterEach(async () => {
     await sql`DELETE FROM ai.conversations`;
     await agents.cleanUp();
-    warnings.mockClear();
   });
   afterAll(() => {
-    warnings.mockRestore();
     settings.mockRestore();
   });
 
@@ -99,10 +94,6 @@ suiteFor(
     return { status: response.status, body: text ? JSON.parse(text) : null };
   };
   const agentsOf = (person: string) => sql`SELECT name FROM ai.agents WHERE owner_user_id = ${person}::uuid`.values();
-  const say = async (caller: Caller, chat: string, key: string = crypto.randomUUID()) => {
-    const [row] = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.conversations WHERE id = ${chat}::uuid`;
-    return ask(caller, "POST", `/conversations/${row!.short_id}/turns`, { key, content: [{ type: "text", text: "I prefer tea." }] });
-  };
 
   test("reading gives nobody an agent and says so, and the first entry gives one", async () => {
     const caller = await inBrowser(anna);
@@ -128,7 +119,7 @@ suiteFor(
     ];
     const shown = await aiMemories.create({ ...ours, kind: "fact", content: "Drinks tea." });
     const hidden = await aiMemories.create({ ...theirs, kind: "fact", content: "Drinks tea." });
-    const chat = await addChat({ agentId: second.id, userId: anna });
+    const chat = await addChat({ agentId: second.id });
     const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status)
       VALUES (${createAiShortId()}, ${chat}::uuid, 'completed') RETURNING id`;
     await aiMemoryLearningRuns.start({
@@ -190,49 +181,5 @@ suiteFor(
     const without = await preview();
     expect(without).not.toContain("# Personalization");
     expect(without).not.toContain("Keeps bees on the roof.");
-  });
-
-  test("the first message with cld or an API key gives the person their one agent, and the tool can remember", async () => {
-    const remember = (conversationId: string) => {
-      const tool = createCloudAiMemoryTool("I prefer tea.");
-      if (tool.location !== "server") throw new Error("The memory tool runs on the server");
-      return tool.run({ action: "add", kind: "preference", content: "I prefer tea." }, { conversationId } as never);
-    };
-    for (const signIn of [withCld, withKey]) {
-      const person = await agents.addPerson();
-      const caller = await signIn(person);
-      const chats = [await addChat({ userId: person }), await addChat({ userId: person })];
-      expect(await remember(chats[0]!)).toMatchObject({ ok: false });
-      // A program still cannot ask for the agent.
-      expect((await ask(caller, "POST", "/agents/default")).status).toBe(403);
-      expect(await agentsOf(person)).toEqual([]);
-      const sent = await Promise.all(chats.map((chat) => say(caller, chat)));
-      expect(sent.map((answer) => answer.status)).toEqual([201, 201]);
-      expect(await agentsOf(person)).toEqual([["Gustav"]]);
-      expect(JSON.stringify(sent)).not.toContain("Gustav");
-      expect(await remember(chats[0]!)).toMatchObject({ ok: true });
-      expect((await ask(caller, "GET", "/memories")).body).toMatchObject([{ content: "I prefer tea.", agent: { name: "Gustav" } }]);
-    }
-  });
-
-  test("a message goes out while its person is being changed, and the next one brings the agent", async () => {
-    const caller = await inBrowser(anna);
-    const chat = await addChat({ userId: anna });
-    const holder = await sql.reserve();
-    try {
-      await holder`BEGIN`;
-      await holder`SELECT 1 FROM auth.users WHERE id = ${anna}::uuid FOR NO KEY UPDATE`;
-      expect((await say(caller, chat)).status).toBe(201);
-    } finally {
-      await holder`ROLLBACK`;
-      holder.release();
-    }
-    expect(await agentsOf(anna)).toEqual([]);
-    const lines = warnings.mock.calls.map((line) => Bun.inspect(line)).filter((line) => line.includes("got no agent"));
-    expect(lines).toHaveLength(1);
-    for (const secret of ["Anna", "tea"]) expect(lines[0]).not.toContain(secret);
-    await sql`UPDATE ai.turns SET status = 'completed', completed_at = now() WHERE conversation_id = ${chat}::uuid`;
-    expect((await say(caller, chat)).status).toBe(201);
-    expect(await agentsOf(anna)).toEqual([["Gustav"]]);
   });
 });

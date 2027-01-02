@@ -21,7 +21,7 @@ import { migrate as migrateVersions } from "../migrate/core/code-versions";
 import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
-import { clearCodeAttentionCache, codeAttentionContracts, listCodeAttention, readCodeSummary } from "./attention";
+import { clearCodeAttentionCache, codeAttentionContracts, listCodeAttention, readCodeAttention, readCodeSummary } from "./attention";
 import { listCodeAutomations } from "./automations";
 import { listCodeRunsWithEvents } from "./events";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
@@ -356,6 +356,26 @@ databaseSuite()("Core Code that needs its administrators, and own run counts", (
     // Someone who administers none of the owners sees nothing, also as a Cloud admin.
     expect((await listCodeAttention({}, ctx(ids.other))).items).toEqual([]);
     expect((await listCodeAttention({}, ctx(ids.admin, true))).items).toEqual([]);
+  });
+
+  test("a run that wrote into the chat of a shared agent has a reason of its own, and no access is missing", async () => {
+    managed.add("box-shared-chat");
+    const { code, versionId } = await mailboxCode("box-shared-chat");
+    const reasons = async () => {
+      clearCodeAttentionCache();
+      const one = await readCodeAttention({ owner: code.owner }, ctx(ids.manager));
+      const list = await listCodeAttention({}, ctx(ids.manager));
+      return [one.items.find((item) => item.codeId === code.id)?.reasons, list.items.find((item) => item.code.id === code.id)?.reasons];
+    };
+    const runId = await finishedRun(code.id, versionId, "failed", new Date("2026-10-31T10:00:00.000Z"));
+    const call = { capability: "core.ai.chat.send", target: { type: "core.ai.chat", id: "Example234" } };
+    await sql`INSERT INTO code.calls(run_id,ordinal,kind,call,state,refusal_kind,ended_at)
+      VALUES(${runId}::uuid,1,'action',${JSON.stringify(call)}::text::jsonb,'failed','chat_of_shared_agent',now())`;
+    const expected = ["run_failed", "chat_of_shared_agent"] as const;
+    expect(await reasons()).toEqual([[...expected], [...expected]]);
+    // The next run that succeeds clears both.
+    await finishedRun(code.id, versionId, "succeeded", new Date("2026-10-31T10:05:00.000Z"));
+    expect(await reasons()).toEqual([[], undefined]);
   });
 
   test("an owner that cannot answer skips its Code instead of failing the list", async () => {

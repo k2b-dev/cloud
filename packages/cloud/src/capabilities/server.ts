@@ -18,6 +18,7 @@ import { type CapabilityCaller, callerRequest, unavailable } from "./server-invo
 import { combineCapabilitySignals } from "./signals";
 import type { CapabilityCatalogAppClientResult, CapabilityInvocation, CapabilityReviewClientResult } from "./types";
 
+export { isChatCapabilityAction } from "../_internal/capabilities";
 export type { CapabilityActionWording } from "../_internal/capability-sentences";
 export { listResourceManagers } from "./resource-readers";
 export {

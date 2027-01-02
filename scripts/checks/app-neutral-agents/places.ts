@@ -102,7 +102,7 @@ export const PLACES: readonly Places[] = [
       "apps/cloud/services/core/src/code/events.ts": 1,
       "apps/cloud/services/core/src/code/runner-routes.ts": 2,
       "packages/cloud/src/api/capabilities.ts": 2,
-      "packages/cloud/src/services/mandates/index.ts": 4,
+      "packages/cloud/src/services/mandates/index.ts": 3,
       "packages/cloud/src/services/mandates/policy.ts": 1,
     },
   },

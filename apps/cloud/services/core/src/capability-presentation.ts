@@ -1,4 +1,5 @@
 import type { CapabilityPresentationCatalog } from "@k2b/cloud/contracts";
+import { agentQueryPresentation, agentTypePresentation } from "./agent-capability-presentation";
 
 import { generatedFilePresentation } from "./code/files/presentation";
 import { geoCapabilityPresentation } from "./geo-capability-presentation";
@@ -107,6 +108,7 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
           description: "Der Code hinter einer Änderung in einer anderen App, genannt über Version und Lauf.",
         },
         user: { title: "Benutzer", description: "Eine Benutzeridentität in Cloud." },
+        ...agentTypePresentation,
         "ai.chat": {
           title: "KI-Chat",
           description: "Ein privater KI-Chat, der dir gehört.",
@@ -121,6 +123,7 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        ...agentQueryPresentation,
         "account.setting.search": {
           title: "Einstellung des eigenen Kontos finden",
           description:

@@ -1,15 +1,21 @@
 import type { SQLQuery } from "bun";
+import { accessMessages } from "../../access/messages";
+import { managesAgentSql } from "../../ai/agents/agent-access";
+import { AGENT_RESOURCE_TYPE } from "../../ai/agents/contracts";
 import {
   CODE_ACCOUNT_HANDLE_PATTERN,
   type EntityKind,
   type EntityListItem,
+  type ServiceAccountAccess,
+  type ServiceAccountOwnerWord,
   type UserProfile,
   type UserProvider,
 } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
+import type { RequestAuthority } from "../../server/middleware/auth";
 import { codeAccountPresenter } from "../../server/services/code-account-display";
 import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "../postgres";
-import type { ServiceAccountKind, ServiceAccountStatus } from "../service-accounts";
+import type { ServiceAccountStatus } from "../service-accounts";
 import { buildBaseGroup, personalOwnerJoin } from "./base-group";
 import { buildBaseUser } from "./base-user";
 import {
@@ -18,6 +24,7 @@ import {
   ownAccountOfPersonSql,
   recursiveGroupIdsSubquery,
   recursiveServiceAccountGroupIdsSubquery,
+  serviceAccountOwnerWordSql,
   signInAccountOfAppSql,
 } from "./group-sql";
 import { adminSql } from "./identity";
@@ -28,7 +35,7 @@ type SqlFragment = SQLQuery;
 export type EntityListParams = {
   visibility: /**
    * `personalAccounts`: also the accounts that act with all rights of a person, such as that of a personal API key. They
-   * carry a name the person chose, so only an administrator who asks for this kind may get them.
+   * carry a name the person chose, so only an administrator who asks for them may get them.
    *
    * Nothing can be shared with the account with which an app signs in, so only the administration asks for these, with
    * `signInAccountsOfApps`.
@@ -38,6 +45,13 @@ export type EntityListParams = {
     | { type: "directory_shares"; serviceAccountId: string };
   /** The person who asks. Only they find their own accounts with rights of their own; nobody finds those of others. */
   ownAccountsOf: string | null;
+  /**
+   * The request that asks, so the accounts of the shared agents that its person manages are found too. Without it, and
+   * without `everySharedAgent`, nobody finds the account of an agent, also not by its exact ID.
+   */
+  agentsManagedBy?: RequestAuthority;
+  /** Every shared agent is found, whoever manages it. Only for the audit log, which shows their names to administrators. */
+  everySharedAgent?: boolean;
   search?: string;
   /** Internal only. Route verified Manage at a target and consumed the Valkey lookup budget. */
   codeAccountHandle?: string;
@@ -48,11 +62,14 @@ export type EntityListParams = {
   userIds?: string[];
   groupIds?: string[];
   serviceAccountIds?: string[];
-  serviceAccountKinds?: ServiceAccountKind[];
   /**
+   * A filter, not the word that a list shows (`ServiceAccountOwnerWord`).
    * Only service accounts that the organization owns, or with `me` only those of `ownAccountsOf` with rights of their own.
+   * `agentsManagedBy` adds the agents to those of the organization.
    */
   serviceAccountOwner?: "organization" | "me";
+  /** Leaves out the accounts of `ownAccountsOf` with rights of their own. `personalAccounts` lets the others in. */
+  personalAccountAccess?: "owner";
   serviceAccountStatus?: ServiceAccountStatus;
   excludeUserIds?: string[];
   excludeGroupIds?: string[];
@@ -401,12 +418,6 @@ const buildQuerySpec = (params: EntityListParams): EntityQuerySpec => {
   return buildNoRelationSpec();
 };
 
-/** An account of a person with rights of its own has no kind, and neither has the account of a personal agent. */
-const serviceAccountKind = (value: unknown): ServiceAccountKind | null => {
-  if (value === null || value === undefined) return null;
-  return value === "code" || value === "resource_bound" || value === "standalone" || value === "agent" ? value : "user_delegated";
-};
-
 const mapEntityRow = (row: DbRow): EntityListItem => {
   const direct = typeof row.direct === "boolean" ? row.direct : undefined;
 
@@ -424,9 +435,9 @@ const mapEntityRow = (row: DbRow): EntityListItem => {
       serviceAccount: {
         id: String(row.id),
         name: String(row.name ?? ""),
-        kind: serviceAccountKind(row.service_account_kind),
+        serviceAccountOwner: row.service_account_owner_word as ServiceAccountOwnerWord,
+        serviceAccountAccess: row.service_account_access as ServiceAccountAccess,
         status: row.status as ServiceAccountStatus,
-        delegatedUserId: typeof row.delegated_user_id === "string" ? row.delegated_user_id : null,
         appId: typeof row.app_id === "string" ? row.app_id : null,
         resourceType: typeof row.resource_type === "string" ? row.resource_type : null,
         resourceId: typeof row.resource_id === "string" ? row.resource_id : null,
@@ -483,7 +494,7 @@ export const list = async (
         : sql`(
           (kind = 'user' AND id = ${params.visibility.userId}::uuid)
           OR (kind = 'service_account' AND service_account_kind = 'code' AND code_handle = ${codeHandle})
-          OR (kind = 'service_account' AND service_account_kind IS NULL)
+          OR (kind = 'service_account' AND (service_account_kind IS NULL OR of_agent))
           OR (
             kind = 'group'
             AND id IN (${recursiveGroupIdsSubquery(params.visibility.userId)})
@@ -510,10 +521,6 @@ export const list = async (
     (params.excludeServiceAccountIds?.length ?? 0) === 0
       ? sql`TRUE`
       : sql`(kind <> 'service_account' OR id <> ALL(${toPgUuidArray(params.excludeServiceAccountIds ?? [])}::uuid[]))`;
-  const serviceAccountKindsCondition =
-    (params.serviceAccountKinds?.length ?? 0) === 0
-      ? sql`TRUE`
-      : sql`(kind <> 'service_account' OR service_account_kind = ANY(${toPgTextArray(params.serviceAccountKinds ?? [])}::text[]))`;
   const serviceAccountStatusCondition = params.serviceAccountStatus
     ? sql`(kind <> 'service_account' OR status = ${params.serviceAccountStatus})`
     : sql`TRUE`;
@@ -552,13 +559,6 @@ export const list = async (
     : params.managerOfGroupId
       ? sql`TRUE`
       : sql`NULL::boolean`;
-  // The account of another person is left out in every case, so `me` leaves only the caller's own.
-  const ownerCondition =
-    params.serviceAccountOwner === undefined
-      ? sql`TRUE`
-      : params.serviceAccountOwner === "me"
-        ? ownAccountOfPersonSql()
-        : organizationAccountSql();
   const where = sql`
     ${visibilityCondition}
     AND ${kindsCondition}
@@ -569,7 +569,6 @@ export const list = async (
     AND ${excludeUserCondition}
     AND ${excludeGroupCondition}
     AND ${excludeServiceAccountCondition}
-    AND ${serviceAccountKindsCondition}
     AND ${serviceAccountStatusCondition}
     AND ${userMemberOfGroupCondition}
     AND ${personalCondition}
@@ -604,6 +603,24 @@ export const list = async (
     )
   `;
 
+  const ofAgent = sql`(sa.managed_for_type IS NOT DISTINCT FROM ${AGENT_RESOURCE_TYPE})`;
+  // The agents are looked up once for the whole search. The account of a personal agent acts with all rights of its person,
+  // so nobody finds it.
+  const ofFoundAgent = params.everySharedAgent
+    ? sql`sa.account_access = 'own'`
+    : params.agentsManagedBy
+      ? sql`(sa.account_access = 'own' AND sa.id = ANY(ARRAY(
+        SELECT agent.account_id FROM ai.agents agent WHERE ${managesAgentSql(params.agentsManagedBy)})))`
+      : sql`FALSE`;
+  // The account of another person is left out in every case, so `me` leaves only the caller's own. Which agents a search finds
+  // is decided above, for `organization` too.
+  const ownerCondition =
+    params.serviceAccountOwner === undefined
+      ? sql`TRUE`
+      : params.serviceAccountOwner === "me"
+        ? ownAccountOfPersonSql()
+        : sql`(${organizationAccountSql()} OR ${ofAgent})`;
+
   const rows = await sql<DbRow[]>`
     WITH ${spec.recursive ? sql`RECURSIVE` : sql``}
       ${spec.prelude},
@@ -628,13 +645,15 @@ export const list = async (
           NULL::text AS code_title,
           NULL::text AS code_handle,
           NULL::text AS service_account_kind,
+          NULL::text AS service_account_owner_word,
+          NULL::text AS service_account_access,
           NULL::text AS status,
-          NULL::uuid AS delegated_user_id,
           NULL::text AS app_id,
           NULL::text AS resource_type,
           NULL::text AS resource_id,
           NULL::uuid AS created_by,
           NULL::timestamptz AS created_at,
+          FALSE AS of_agent,
           NULL::uuid AS personal_owner_id,
           NULL::text AS personal_owner_uid,
           NULL::text AS personal_owner_display_name,
@@ -663,13 +682,15 @@ export const list = async (
           NULL::text AS code_title,
           NULL::text AS code_handle,
           NULL::text AS service_account_kind,
+          NULL::text AS service_account_owner_word,
+          NULL::text AS service_account_access,
           NULL::text AS status,
-          NULL::uuid AS delegated_user_id,
           NULL::text AS app_id,
           NULL::text AS resource_type,
           NULL::text AS resource_id,
           NULL::uuid AS created_by,
           NULL::timestamptz AS created_at,
+          FALSE AS of_agent,
           personal_owner.personal_owner_id,
           personal_owner.personal_owner_uid,
           personal_owner.personal_owner_display_name,
@@ -703,24 +724,28 @@ export const list = async (
           sa.title AS code_title,
           sa.handle AS code_handle,
           sa.kind AS service_account_kind,
+          ${serviceAccountOwnerWordSql()} AS service_account_owner_word,
+          sa.account_access AS service_account_access,
           sa.status,
-          sa.delegated_user_id,
-          sa.app_id,
-          sa.resource_type,
-          sa.resource_id,
-          sa.created_by,
+          CASE WHEN NOT ${ofAgent} THEN sa.app_id END AS app_id,
+          CASE WHEN NOT ${ofAgent} THEN sa.resource_type END AS resource_type,
+          CASE WHEN NOT ${ofAgent} THEN sa.resource_id END AS resource_id,
+          CASE WHEN NOT ${ofAgent} THEN sa.created_by END AS created_by,
           sa.created_at,
+          ${ofAgent} AS of_agent,
           NULL::uuid AS personal_owner_id,
           NULL::text AS personal_owner_uid,
           NULL::text AS personal_owner_display_name,
           LOWER(sa.name) AS sort_label
         FROM auth.service_accounts sa
         WHERE CASE
+            WHEN ${ofAgent} THEN ${ofFoundAgent}
             WHEN ${ownAccountOfPersonSql()} THEN sa.owned_by_user_id = ${params.ownAccountsOf}::uuid
             WHEN sa.kind = 'code' THEN ${codeHandle}::text IS NOT NULL AND sa.handle = ${codeHandle}
             ELSE TRUE
           END AND (${personalAccounts} OR sa.account_access <> 'owner') AND NOT ${otherRelation} AND ${machineRelation}
             AND ${ownerCondition}
+            AND ${params.personalAccountAccess === "owner" ? sql`NOT ${ownAccountOfPersonSql()}` : sql`TRUE`}
             AND ${params.visibility.type === "directory" && params.visibility.signInAccountsOfApps ? sql`TRUE` : sql`NOT ${signInAccountOfAppSql()}`}
       ),
       entity_rows AS (
@@ -733,7 +758,7 @@ export const list = async (
     SELECT *, COUNT(*) OVER() AS total
     FROM entity_rows
     WHERE ${where}
-    ORDER BY sort_label, kind, id
+    ORDER BY COALESCE(code_handle = ${codeHandle}::text, FALSE) DESC, sort_label, kind, id
     LIMIT ${perPage}
     OFFSET ${offset}
   `;
@@ -742,11 +767,12 @@ export const list = async (
   let total = rows.length > 0 ? Number(rows[0]!.total) : 0;
   if (!rows.length && page > 1) total = (await list({ ...params, page: 1, perPage: 1 })).total;
   const presentCode = codeAccountPresenter({ canManageTarget: codeHandle !== null, locale: params.locale });
+  const { t } = accessMessages.resolve(params.locale ? [params.locale] : []);
   return {
     items: await Promise.all(
-      rows.map(async (row) => {
+      rows.map(async (row): Promise<EntityListItem> => {
         const entity = mapEntityRow(row);
-        if (entity.kind === "service_account" && entity.serviceAccount.kind === "code") {
+        if (entity.kind === "service_account" && entity.serviceAccount.serviceAccountOwner === "code") {
           const presentation = await presentCode({
             name: String(row.name),
             title: typeof row.code_title === "string" ? row.code_title : null,
@@ -762,6 +788,8 @@ export const list = async (
             },
           };
         }
+        if (entity.kind === "service_account" && row.of_agent === true)
+          return { ...entity, serviceAccount: { ...entity.serviceAccount, description: t.agent, managedByApp: true } };
         if (params.visibility.type !== "directory_shares") return entity;
         if (entity.kind === "group") return { ...entity, group: { ...entity.group, personalOwner: null } };
         if (entity.kind === "service_account")
@@ -769,7 +797,6 @@ export const list = async (
             ...entity,
             serviceAccount: {
               ...entity.serviceAccount,
-              delegatedUserId: null,
               createdBy: null,
               appId: null,
               resourceType: null,

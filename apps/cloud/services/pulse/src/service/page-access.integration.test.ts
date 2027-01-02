@@ -4,7 +4,8 @@ import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
-import { accessScopeFor, adminBaseIdsAmong, authorizeBase, baseIdFor, identityScope, scopeFromAuthority } from "./access-control";
+import { accessScopeFor } from "./access.test-fixture";
+import { adminBaseIdsAmong, authorizeBase, baseIdFor, identityScope, scopeFromAuthority } from "./access-control";
 
 /**
  * A page load reads a person's grant on a base once, however many services check it; nothing beyond that load

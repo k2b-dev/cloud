@@ -293,6 +293,27 @@ describe("Grids v2 › Frist erreicht", () => {
     }
   }, 60_000);
 
+  test("a removal that another change stopped says so, and not that the base has changed", async () => {
+    for (const [retryable, says] of [
+      [true, "Es wurde nichts geändert, weil eine andere Änderung dazwischenkam: Versuche es noch einmal."],
+      [false, "Die Base hat sich seit der Prüfung geändert."],
+    ] as const) {
+      const { context, tab, errors } = await openV2(wide, REVIEW);
+      try {
+        await tab.route(`${origin}${DESTROY}`, (route) =>
+          route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Internal diagnostic", retryable } }),
+        );
+        await pick(tab, "Angebot · Küche Lindqvist");
+        await tab.getByRole("toolbar", { name: "Auswahl" }).getByRole("button", { name: "Vernichten" }).click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Vernichten" }).click();
+        await tab.locator(".k2-toast").getByText(says, { exact: true }).waitFor();
+        expect(errors.filter((error) => !error.includes("409"))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a later page whose review changed while it was open offers only the first page, also after a reload", async () => {
     const { context, tab, errors } = await openV2(wide, `${REVIEW}?after=bmV4dA`);
     try {

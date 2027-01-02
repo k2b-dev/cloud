@@ -6,7 +6,7 @@ import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels";
 import { actorId, candidate, historyBinding, historyFixture, home, otherId, publicBaseId } from "../../test/activity-reader-fixture";
-import { testActor, testCall } from "../../test/files-call";
+import { filesActor, testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
 import type { ActivityCandidate } from "../data/activity-reader";
 import { bindings } from "../data/bases";
@@ -104,7 +104,7 @@ suite("Files listing facts in one batched page read", () => {
   /** The files service on one folder of fifty files, with the names of their authors read as given. */
   async function listingService(displayNames: typeof resolveDisplayNames = resolveDisplayNames) {
     const f = historyFixture();
-    const context = await withActivityReadBudget(undefined, (budget) => f.deps.requestContext(testActor, budget));
+    const context = await withActivityReadBudget(undefined, (budget) => f.deps.requestContext(filesActor(testActor), budget));
     const nodes = Array.from({ length: 50 }, (_, index) => f.node(`${home}/folder/file-${index}`, `stable-${index}`, false));
     const transport: typeof fetch = Object.assign(
       async (request: Parameters<typeof fetch>[0]) => {

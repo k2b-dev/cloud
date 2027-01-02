@@ -53,11 +53,15 @@ test("a page route test with a database of its own and a real session runs in a 
     phase.files
       .filter((file) => {
         const source = readFileSync(file, "utf8");
-        return /^import "[./]*scripts\/fixtures\/authorization-preload";$/m.test(source) && /await useMigratedDatabase\(/.test(source);
+        return (
+          /^(?:import |await import\()"[./]*scripts\/fixtures\/authorization-preload"\)?;$/m.test(source) &&
+          /await useMigratedDatabase\(/.test(source)
+        );
       })
       .map((file) => ({ file, phase: phase.name, files: phase.files.length })),
   );
   expect(alone.map((entry) => entry.file)).toContain(resolve(import.meta.dir, "../src/frontend/v2/bases/entry-route.integration.test.ts"));
+  expect(alone.map((entry) => entry.file)).toContain(resolve(import.meta.dir, "../src/api/base-service-accounts.integration.test.ts"));
   expect(alone.filter((entry) => entry.files !== 1)).toEqual([]);
 });
 

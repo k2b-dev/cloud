@@ -38,6 +38,9 @@ const meeting: SpaceItemTemplate = {
   createdAt: "2026-10-01T00:00:00.000Z",
   updatedAt: "2026-10-01T00:00:00.000Z",
 };
+/** `stored`: the entries as the routes behind the page answer them. */
+const stored: SpaceSettingsContext["accessEntries"] =
+  document.documentElement.dataset.state === "stored" ? await (await fetch("/api/spaces/Space1/access")).json() : [];
 const settings: SpaceSettingsContext = {
   space: {
     id: "Space1",
@@ -53,7 +56,7 @@ const settings: SpaceSettingsContext = {
     templates: document.documentElement.dataset.state === "templates" ? [meeting] : [],
   },
   settings: { view: "list", hideSettings: false },
-  permission: "admin",
+  permission: document.documentElement.dataset.state === "write" ? "write" : "admin",
   accessEntries:
     document.documentElement.dataset.state === "sharing"
       ? [
@@ -72,8 +75,7 @@ const settings: SpaceSettingsContext = {
             createdAt: "2026-01-01T00:00:00.000Z",
           },
         ]
-      : [],
-  apiKeys: [],
+      : stored,
   // a wormhole that stays while no Space is left to lead another one to
   wormholes:
     document.documentElement.dataset.state === "last-wormhole"

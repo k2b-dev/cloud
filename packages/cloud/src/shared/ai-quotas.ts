@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PrincipalSchema, ServiceAccountKindSchema } from "../contracts/shared";
+import { PrincipalSchema } from "../contracts/shared";
 import { AiPriceSchema } from "./ai-costs";
 
 export const AiBackgroundBudgetSchema = z
@@ -22,11 +22,16 @@ export const AiQuotaRuleSchema = z
           .object({
             principal: PrincipalSchema.refine((p) => p.type !== "public", "Chat quotas require an identity."),
             displayName: z.string().max(300).optional(),
-            /** Presentation only, like `displayName`: service-account grants show the same kind as the principal picker. */
-            serviceAccountKind: ServiceAccountKindSchema.optional(),
+            /**
+             * Accepted and dropped. A page that is still open, and a file that a `cld` up to version 0.103 exported, send the
+             * kind back. No answer has either field: that `cld` and a Core from before read this strict object too.
+             */
+            serviceAccountKind: z.unknown().optional(),
+            serviceAccountOwner: z.unknown().optional(),
             limit: AiPriceSchema.nullable(),
           })
-          .strict(),
+          .strict()
+          .transform(({ serviceAccountKind: _kind, serviceAccountOwner: _owner, ...grant }) => grant),
       )
       .max(1000)
       .refine((grants) => new Set(grants.map((g) => JSON.stringify(g.principal))).size === grants.length, "Duplicate quota principal."),

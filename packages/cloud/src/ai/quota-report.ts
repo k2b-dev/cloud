@@ -28,7 +28,6 @@ export async function quotaAdminConfig() {
           principal: grant.principal,
           limit: grant.limit,
           displayName: grant.displayName,
-          serviceAccountKind: grant.serviceAccountKind,
         };
       }),
     })),

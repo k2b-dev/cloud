@@ -1,32 +1,47 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
 import type { Provider } from "@k2b/nessi";
+import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
+import { ok } from "@k2b/stdlib";
+import { z } from "zod";
+import { compileCapabilities } from "../_internal/capabilities";
 import { reviewFixture } from "../_internal/capability-review.test-fixture";
+import { capabilityChatAsksText } from "../_internal/capability-sentences";
 import * as registry from "../_internal/registry";
 import { type BoundBlockView, BoundBlockViewSchema } from "../blocks/schema";
+import { defineCapabilities } from "../contracts/capabilities";
 import type { CapabilityActionPolicy, CapabilityAskReason } from "../contracts/capability-calls";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services/accounts";
+import { approvals } from "../services/approvals";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
-import { rememberAiToolApproval } from "./approvals";
+import { prepareAgents } from "./agents/agents.test-fixture";
+import { addChat, inBrowser } from "./agents/chat-access.test-fixture";
+import { AI_WEBSITE_APPROVAL_TOOL, rememberAiToolApproval } from "./approvals";
+import { buildAiCapabilityHistoryCatalog } from "./capabilities";
 import * as execution from "./capability-execution";
 import { AiTurnExecutor } from "./executor";
+import { authorizeWebRead } from "./firecrawl-tools";
 import { formApp, formCatalog, formResult } from "./forms.test-fixture";
 import { migrateCloudAi } from "./migrate";
 import { aiModelAccess } from "./model-access";
 import { aiModelFixture, aiSettingsFixture } from "./model-fixture";
 import { publicAiStoredMessages } from "./public-projection";
 import { aiConversations } from "./store";
+import type { AiChatAsker } from "./types";
 
 const suite = databaseSuite();
-/** `personal`: the person writes in the Assistant chat from a signed-in session. */
-const fixture = async (action = false, fixedInput = true, personal = false) => {
+/** `personal`: the person writes in the Assistant chat from a signed-in session. `addOther` prepares another chat than their own. */
+const fixture = async (action = false, fixedInput = true, personal = false, addOther?: (userId: string) => Promise<string>) => {
   const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, given_name, sn)
     VALUES (${`form-${crypto.randomUUID()}`}, 'local', 'user', 'Form Person', 'Form', 'Person') RETURNING id`;
   const user = await accounts.users.get({ id: row!.id });
   if (!user) throw new Error("Missing fixture user");
-  const conversation = await aiConversations.createConversation({ ownerUserId: user.id });
+  const conversation = addOther
+    ? await aiConversations.getConversationUnchecked({ conversationId: await addOther(user.id) })
+    : await aiConversations.createConversation({ asker: { storedPersonId: user.id } });
+  if (!conversation) throw new Error("Missing fixture chat");
   const config = {
     kind: "chat" as const,
     input: "Edit",
@@ -66,9 +81,14 @@ const fixture = async (action = false, fixedInput = true, personal = false) => {
     return source;
   };
   const source = await createSource();
-  const submit = (values: unknown = { title: "New", count: 0.3, ...(!fixedInput ? { revision: 3 } : {}) }, catalog = formCatalog) =>
+  const submit = (
+    values: unknown = { title: "New", count: 0.3, ...(!fixedInput ? { revision: 3 } : {}) },
+    catalog = formCatalog,
+    asker: AiChatAsker = { storedPersonId: user.id },
+  ) =>
     aiConversations.submitChatTurn({
       conversationId: conversation.id,
+      asker,
       modelId: "mock",
       runConfig: config,
       userMessage: { role: "user", content: [{ type: "text", text: "Untrusted client text" }] },
@@ -85,6 +105,24 @@ suite("form admission transaction", () => {
   useRegisteredTestApp("art", { kind: "signedIn" });
   useRegisteredTestApp("core", { kind: "signedIn" });
   beforeAll(migrateCloudAi);
+  test("whoever loses the chat while their form waits for it sends nothing", async () => {
+    const f = await fixture();
+    try {
+      const lost = inLockOrder(
+        async (holder) => {
+          await holder`SELECT id FROM ai.conversations WHERE id = ${f.conversation.id}::uuid FOR UPDATE`;
+          await holder`UPDATE auth.users SET status = 'locked' WHERE id = ${f.user.id}::uuid`;
+        },
+        [() => f.submit()],
+      );
+      // The route answers this with "expired", and a chat that does not exist as well.
+      await expect(lost).rejects.toThrow("form_closed");
+      const turns = await sql<{ id: string }[]>`SELECT id FROM ai.turns WHERE conversation_id = ${f.conversation.id}::uuid`;
+      expect(turns.map((turn) => turn.id)).toEqual([f.source.turn.id]);
+    } finally {
+      await f.cleanup();
+    }
+  });
   test.each([false, true])(
     "one concurrent submission wins and commits its real %s continuation, values and PWA actor together",
     async (action) => {
@@ -322,6 +360,7 @@ suite("form admission transaction", () => {
       const submit = (values: unknown) =>
         aiConversations.submitChatTurn({
           conversationId: f.conversation.id,
+          asker: { storedPersonId: f.user.id },
           modelId: "mock",
           runConfig: { ...f.config, timeZone: "Europe/Berlin" },
           userMessage: { role: "user", content: [{ type: "text", text: "Untrusted client text" }] },
@@ -387,7 +426,9 @@ suite("form admission transaction", () => {
     try {
       await f.createSource();
       await expect(f.submit()).rejects.toThrow("form_closed");
-      expect(await aiConversations.archiveConversation({ conversationId: f.conversation.id, ownerUserId: f.user.id })).not.toBe(false);
+      expect(
+        await aiConversations.archiveConversation({ conversationId: f.conversation.id, asker: { storedPersonId: f.user.id } }),
+      ).not.toBe(false);
       await expect(f.submit()).rejects.toThrow("form_closed");
     } finally {
       await f.cleanup();
@@ -399,6 +440,7 @@ suite("form admission transaction", () => {
       await expect(
         aiConversations.submitChatTurn({
           conversationId: f.conversation.id,
+          asker: { storedPersonId: "11111111-1111-4111-8111-111111111111" },
           modelId: "mock",
           runConfig: { ...f.config, actor: { ...f.config.actor, user: { ...f.user, id: "11111111-1111-4111-8111-111111111111" } } },
           userMessage: { role: "user", content: [{ type: "text", text: "Fake" }] },
@@ -419,6 +461,239 @@ suite("form admission transaction", () => {
       });
       expect(ordinary.message.meta?.form).toBeUndefined();
       expect(ordinary.turn.status).toBe("queued");
+    } finally {
+      await f.cleanup();
+    }
+  });
+});
+
+/** What lets something run without its card in a chat of one person. In the chat of a team nothing does (#7857 will decide). */
+const WITHOUT_A_CARD = {
+  "the app lets it run in a chat": { policy: { silent: "shared", chat: "automatic" } },
+  "the person allowed it for good": { policy: { silent: "shared" }, remembered: "always" },
+  "the person allowed it in this chat": { policy: { silent: "shared" }, remembered: "chat" },
+  "the person submitted a form": { policy: { silent: "shared" }, form: true },
+  "the app never asks": { approval: "none" },
+} as const satisfies Record<string, { policy?: CapabilityActionPolicy; approval?: "none"; remembered?: "always" | "chat"; form?: true }>;
+type WithoutACard = (typeof WITHOUT_A_CARD)[keyof typeof WITHOUT_A_CARD];
+const KINDS = ["a chat of their own agent", "their private chat", "the chat of a team"] as const;
+
+suite("what may run without a card, in each kind of chat", () => {
+  useRegisteredTestApp("art", { kind: "signedIn" });
+  useRegisteredTestApp("core", { kind: "signedIn" });
+  beforeAll(migrateCloudAi);
+
+  const prepare = async (kind: (typeof KINDS)[number], form: boolean) => {
+    const agents = prepareAgents();
+    const f = await fixture(form, false, true, async (userId) => {
+      const grants = [{ principal: { type: "user" as const, userId }, level: "read" as const }];
+      if (kind === "their private chat") return addChat({ agentId: (await agents.addPrivateChats({ grants })).id, privateTo: userId });
+      if (kind === "the chat of a team") return addChat({ agentId: (await agents.addTeam({ grants })).id });
+      return addChat({ userId });
+    });
+    return {
+      ...f,
+      cleanup: async () => {
+        await f.cleanup();
+        await agents.cleanUp();
+      },
+    };
+  };
+  const say = (f: Awaited<ReturnType<typeof fixture>>) =>
+    aiConversations.submitChatTurn({
+      conversationId: f.conversation.id,
+      modelId: "mock",
+      runConfig: f.config,
+      userMessage: { role: "user", content: [{ type: "text", text: "Save it" }] },
+    });
+
+  /** Runs a turn in which the model calls the Action once, unless a form already did, and then answers. */
+  const turnRunner = (f: Awaited<ReturnType<typeof fixture>>, call: { name: string; args: Record<string, unknown> } | null) => {
+    const profile = aiModelFixture({ id: "mock", modelId: "mock" });
+    const settings = aiSettingsFixture({ profiles: [profile] });
+    if (!settings.ok) throw new Error("Missing settings");
+    let next = call;
+    const provider: Provider = {
+      name: "cards",
+      family: "openai-compatible",
+      model: "mock",
+      contextWindow: 32_000,
+      capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: false },
+      stream: async function* () {
+        if (next) {
+          const block = { type: "tool_call" as const, id: "save", ...next };
+          next = null;
+          yield { type: "block_end", blockId: "save", index: 0, block };
+          yield { type: "usage", usage: { input: 1, output: 1, total: 2 }, finishReason: "tool_use" };
+          return;
+        }
+        yield { type: "block_end", blockId: "answer", index: 0, block: { type: "text", text: "Done" } };
+        yield { type: "usage", usage: { input: 1, output: 1, total: 2 }, finishReason: "stop" };
+      },
+    };
+    return async (turnId: string, from: "queue" | "waiting") => {
+      const target = { conversationId: f.conversation.id, turnId };
+      const claim = await aiConversations.claimTurn({
+        ...target,
+        leaseOwner: "card-executor",
+        leaseMs: 30_000,
+        from,
+        maxAttempts: 3,
+        runBudgetMs: 60_000,
+      });
+      if (!claim) throw new Error("Expected a claimed turn");
+      await new AiTurnExecutor({
+        leaseOwner: "card-executor",
+        heartbeatMs: 5_000,
+        enqueueContinuation: async () => {},
+        validateTurn: async () => ({ settings, resolved: { model: { id: "mock" }, profile, provider } }),
+      }).run({ ...target, claim, signal: new AbortController().signal });
+      return (await aiConversations.getTurn(target))?.status;
+    };
+  };
+
+  test.each(Object.entries(WITHOUT_A_CARD).flatMap(([reason, way]) => KINDS.map((kind) => [reason, kind, way as WithoutACard] as const)))(
+    "an Action where %s, in %s",
+    async (_reason, kind, way) => {
+      const asks = kind === "the chat of a team";
+      const form = "form" in way;
+      const f = await prepare(kind, form);
+      const policies: Record<string, CapabilityActionPolicy> = "policy" in way ? { save: way.policy } : {};
+      const current = {
+        ...formApp,
+        manifest: {
+          ...formApp.manifest,
+          policies,
+          actions: formApp.manifest.actions.map((action) => ({
+            ...action,
+            destructive: false,
+            ...("approval" in way ? { approval: way.approval, review: undefined } : { approval: "rememberable" as const }),
+          })),
+        },
+      };
+      if ("remembered" in way)
+        await rememberAiToolApproval(
+          { actorUserId: f.user.id },
+          { toolName: "art.save", approvalScope: "art:all", conversationId: way.remembered === "chat" ? f.conversation.id : null },
+        );
+      const { ask: _, ...proposal } = reviewFixture();
+      const spies = [
+        spyOn(registry, "listCapabilities").mockResolvedValue([current]),
+        spyOn(execution, "reviewAiCapability").mockResolvedValue("approval" in way ? null : { ...proposal, scope: "art:all" }),
+        spyOn(aiModelAccess, "assertAllowed").mockResolvedValue(),
+      ];
+      const execute = spyOn(execution, "executeAiCapability").mockResolvedValue({ data: {} });
+      const run = turnRunner(f, form ? null : { name: "art__action__save", args: { title: "New", count: 1, revision: 3 } });
+      try {
+        await aiConversations.loadTools({ conversationId: f.conversation.id, names: ["art.save"] });
+        const { turn } = form ? await f.submit(undefined, undefined, await inBrowser(f.user.id)) : await say(f);
+        const target = { conversationId: f.conversation.id, turnId: turn.id };
+        expect(await run(turn.id, "queue")).toBe(asks ? "waiting_for_action" : "completed");
+        expect(execute).toHaveBeenCalledTimes(asks ? 0 : 1);
+        const pending = await aiConversations.listPendingActionRecords(target);
+        expect(pending.map(({ kind }) => kind)).toEqual(asks ? ["custom_approval"] : []);
+        if (!asks) return;
+        const [card] = pending;
+        if (!card?.approvalId) throw new Error("Expected a card");
+        // The card never offers to ask less often, and once the person allows it, the Action runs exactly once.
+        expect(await aiConversations.listPendingTurnActions(target)).toMatchObject([{ allowAlways: false, allowChat: false }]);
+        // The app that never asks is not the one that asks here, and the card says so.
+        const [approval] = await sql<{ sentence: string }[]>`SELECT sentence FROM approvals.requests WHERE id = ${card.approvalId}::uuid`;
+        expect(approval?.sentence.split("\n").includes(capabilityChatAsksText("de"))).toBe("approval" in way);
+        expect(await approvals.decide(card.approvalId, { approved: true }, { userId: f.user.id, via: "web_session" })).toMatchObject({
+          ok: true,
+        });
+        await aiConversations.resolvePendingTurnAction({
+          ...target,
+          signedInSession: true,
+          callId: card.callId,
+          event: { type: "approval_response", callId: card.callId, approved: true },
+        });
+        expect(await run(turn.id, "waiting")).toBe("completed");
+        expect(execute).toHaveBeenCalledTimes(1);
+      } finally {
+        execute.mockRestore();
+        for (const spy of spies) spy.mockRestore();
+        await f.cleanup();
+      }
+    },
+  );
+
+  test.each([
+    { action: "code.label.set", kind: "the chat of a team", cards: 1 },
+    { action: "code.secret.set", kind: "the chat of a team", cards: 0 },
+    { action: "code.secret.set", kind: "a chat of their own agent", cards: 0 },
+  ] as const)("a value that the model passes to $action, in $kind, is in $cards cards", async ({ action, kind, cards }) => {
+    const f = await prepare(kind, false);
+    const value = `example-${crypto.randomUUID()}`;
+    const core = {
+      ...formApp,
+      appId: "core",
+      appName: "Core",
+      manifest: compileCapabilities(
+        "core",
+        defineCapabilities({
+          protocolVersion: 2,
+          actions: {
+            [action]: {
+              title: "Set a value",
+              description: "Set a value",
+              input: z.strictObject({ value: z.string().describe("Value") }),
+              data: z.object({}),
+              openWorld: false,
+              destructive: false,
+              approval: "none",
+              idempotency: "required",
+              run: async () => ok({ data: {} }),
+            },
+          },
+        }),
+      ).manifest,
+    };
+    const spies = [
+      spyOn(registry, "listCapabilities").mockResolvedValue([core]),
+      spyOn(aiModelAccess, "assertAllowed").mockResolvedValue(),
+    ];
+    const execute = spyOn(execution, "executeAiCapability").mockResolvedValue({ data: {} });
+    try {
+      await aiConversations.loadTools({ conversationId: f.conversation.id, names: [`core.${action}`] });
+      const [called] = buildAiCapabilityHistoryCatalog([core]).filter((entry) => entry.name === `core.${action}`);
+      if (!called) throw new Error("The catalog of the history misses the Action");
+      const { turn } = await say(f);
+      const status = await turnRunner(f, { name: called.providerName, args: { value } })(turn.id, "queue");
+      expect(status).toBe(cards ? "waiting_for_action" : "completed");
+      expect(execute).not.toHaveBeenCalled();
+      const [stored] = await sql<{ calls: number; cards: number; approvals: number }[]>`SELECT
+        (SELECT count(*)::int FROM ai.messages WHERE loop_id = ${turn.id} AND role = 'assistant' AND message::text LIKE ${`%${value}%`}) AS calls,
+        (SELECT count(*)::int FROM ai.pending_actions AS card WHERE turn_id = ${turn.id}::uuid AND card::text LIKE ${`%${value}%`}) AS cards,
+        (SELECT count(*)::int FROM approvals.requests AS request
+          WHERE requester_ref LIKE ${`${turn.id}/%`} AND request::text LIKE ${`%${value}%`}) AS approvals`;
+      // The model did pass it.
+      expect(stored).toEqual({ calls: 1, cards, approvals: cards });
+    } finally {
+      execute.mockRestore();
+      for (const spy of spies) spy.mockRestore();
+      await f.cleanup();
+    }
+  });
+
+  test.each([...KINDS])("a website that the person allowed in this chat, in %s", async (kind) => {
+    const f = await prepare(kind, false);
+    try {
+      const { turn } = await say(f);
+      await rememberAiToolApproval(
+        { actorUserId: f.user.id },
+        { toolName: AI_WEBSITE_APPROVAL_TOOL, approvalScope: "https://example.com", conversationId: f.conversation.id },
+      );
+      let asked = 0;
+      const read = await authorizeWebRead("page", "https://example.com/plan", {
+        actor: f.config.actor,
+        conversationId: f.conversation.id,
+        turnId: turn.id,
+        requestApproval: async () => ++asked > 0,
+      });
+      const asks = kind === "the chat of a team";
+      expect({ asked, withoutCard: read }).toEqual({ asked: asks ? 1 : 0, withoutCard: !asks });
     } finally {
       await f.cleanup();
     }

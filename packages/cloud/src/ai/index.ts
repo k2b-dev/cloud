@@ -1,7 +1,9 @@
 export type { DecisionAnswers, DecisionImage, DecisionQuestions } from "@k2b/nessi/ai";
 export * from "../shared/ai-models";
+export { type AgentProfile, readAgentProfile } from "./agents/agent-profile";
 export { migrateCloudAgents } from "./agents/agents-migrate";
 export { chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
+export { hasChatsFromBefore, switchOnChatRules } from "./agents/chats-migrate";
 export {
   AGENT_ACCESS_LEVELS,
   AGENT_PLACE_LEVELS,
@@ -15,6 +17,7 @@ export {
   type AgentRuleLevel,
 } from "./agents/contracts";
 export { AGENT_KINDS, type AgentKind, agentKindOf } from "./agents/kinds";
+export { addMainChats } from "./agents/main-chats";
 export {
   createPersonalAgent,
   DEFAULT_AGENT_NAME,
@@ -44,6 +47,7 @@ export {
   aiToolNeedsApproval,
   aiTurnAllowsWebsiteApprovals,
   aiWebsiteApprovalScope,
+  chatMaySkipCards,
   findRememberedAiToolApproval,
   forgetAiToolApproval,
   hasRememberedAiToolApproval,
@@ -52,13 +56,19 @@ export {
   rememberAiToolApproval,
   revokeAiToolApprovalPreference,
 } from "./approvals";
-export { assistantAiSettingsState, listAssistantAiModels, peopleAiModels, selectAssistantAiModel } from "./assistant-models";
+export {
+  assistantAiSettingsState,
+  listAssistantAiModels,
+  peopleAiModels,
+  selectAssistantAiModel,
+} from "./assistant-models";
 export { type AiAttachmentRef, aiAttachmentMarker, formatAiFileSize, parseAiAttachmentMarkers } from "./attachments";
 export { CloudAiTranscribeAudioInputSchema, CloudAiTranscribeAudioOutputSchema, createCloudAiTranscribeAudioTool } from "./audio-tool";
 export { CODE_RUNTIME_TOOL_NAMES, CodeResourceId, CodeRuntimeInput, parseCodeToolInput } from "./browser-code-contracts";
 export { aiCapabilityId, aiCapabilityToolName } from "./capabilities";
 /** Trusted runtime host: refresh the current conversation owner before calling a permission-aware service. */
 export { resolveAiCapabilityActor } from "./capability-execution";
+export { chatsOfAskerSql, personOfRunSql } from "./chat-asker";
 export { type AiChatOrigin, AiChatOriginSchema, type AiChatTurnTrigger } from "./chat-origin";
 export { getAiChatQuotas } from "./chat-quotas";
 export {
@@ -443,13 +453,14 @@ export type {
   AiApprovalTarget,
   AiAutomationTurnStop,
   AiCapabilityToolPresentation,
+  AiChatAsker,
+  AiChatAskerInput,
+  AiChatReference,
   AiClientToolId,
   AiCodeAuthoringStop,
   AiConversation,
   AiConversationCounts,
   AiConversationDraft,
-  AiConversationOwner,
-  AiConversationOwnerInput,
   AiConversationPage,
   AiConversationPlace,
   AiConversationPlaceFilter,
@@ -487,6 +498,7 @@ export type {
   AiSettingsErrorCode,
   AiSettingsState,
   AiStoredMessage,
+  AiStoredPerson,
   AiToolApprovalPolicy,
   AiToolDefinition,
   AiToolPresentation,
@@ -497,6 +509,7 @@ export type {
   AiTurnFinalizedEvent,
   AiTurnStatus,
   AiTurnToolSource,
+  AiUsableConversation,
   AiUserContentPart,
   AiWebsiteReceipt,
 } from "./types";

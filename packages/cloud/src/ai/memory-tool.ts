@@ -62,16 +62,8 @@ export const createCloudAiMemoryTool = (evidence = "") =>
     promptHint: "list, search, add, correct, pin, or forget lasting personal facts and preferences.",
   }).server(async (input, ctx) => {
     // The chat says whose memories these are, not the account that acts in it.
-    const chat = ctx.conversationId ? await chatMemoryOwner(ctx.conversationId) : null;
-    if (!chat) return { ok: false, message: "This chat has no personal memories." };
-    const { agentId, userId } = chat;
-    if (!agentId) {
-      if (input.action === "list" || input.action === "search") return { ok: true, message: "No memories found.", memories: [] };
-      // Core gives somebody their agent with their message. This process cannot do it.
-      if (input.action === "add") return { ok: false, message: "Nothing can be remembered yet. Ask the user to try again later." };
-      return { ok: false, message: "Memory not found." };
-    }
-    const owner = { agentId, userId };
+    const owner = ctx.conversationId ? await chatMemoryOwner(ctx.conversationId) : null;
+    if (!owner) return { ok: false, message: "This chat has no personal memories." };
 
     if (input.action === "list" || input.action === "search") {
       if (input.action === "search" && !input.query?.trim()) return { ok: false, message: "A search query is required." };

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { SQL } from "bun";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { toOldChats } from "../../../test/old-chats.test-fixture";
 import { type AgentChangeoverStep, migrate } from "./agent-changeover";
 
 databaseSuite()("the one conversion of old data to agents", () => {
@@ -13,6 +14,7 @@ databaseSuite()("the one conversion of old data to agents", () => {
   });
   // Before the conversion, which the setup of Core has already recorded.
   beforeEach(async () => {
+    await toOldChats();
     await sql`DELETE FROM ai.agent_changeover`;
     await sql`TRUNCATE public.old_data, public.old_parts`;
     await sql`INSERT INTO public.old_data VALUES ('chats', 1)`;
@@ -158,9 +160,43 @@ databaseSuite()("the one conversion of old data to agents", () => {
   test("an installation without any old data records the conversion too", async () => {
     expect(await logged(() => migrate())).toEqual([
       "  ✓ agents: default agents, created 0",
-      "  ✓ agents: message drafts, drafts 0, of them empty 0, of service accounts, not converted 0, without a person, not converted 0, unreadable, now empty 0",
+      "  ✓ agents: message drafts, drafts 0, of them empty 0, without a person, not converted 0, unreadable, now empty 0",
       "  ✓ agents: memories, entries 0, runs 0, observations 0",
+      "  ✓ agents: chats, threads 0, removed with their person 0",
     ]);
     expect(await mark()).toHaveLength(1);
   });
+
+  test("a new database has the tables of today from the start and only gets the mark", async () => {
+    await logged(() => migrate());
+    await sql`DELETE FROM ai.agent_changeover`;
+    expect(await logged(() => migrate(sql, [add(2)]))).toEqual([]);
+    expect(await data()).toEqual([["chats", 1]]);
+    expect(await mark()).toHaveLength(1);
+  });
+
+  test("a backup that still reads the chats makes it wait before the first step", async () => {
+    const backup = await sql.reserve();
+    let runs = 0;
+    const counts: AgentChangeoverStep = {
+      name: "counts",
+      run: async () => {
+        runs += 1;
+      },
+    };
+    try {
+      await backup`BEGIN`;
+      await backup`SELECT 1 FROM ai.conversations LIMIT 1`;
+      const lines = logged(() => migrate(sql, [counts]));
+      while (!(await backup`SELECT 1 FROM pg_locks WHERE relation = 'ai.conversations'::regclass AND NOT granted`).length)
+        await Bun.sleep(5);
+      expect(runs).toBe(0);
+      await backup`COMMIT`;
+      expect(await lines).toEqual(["  ✓ agents: counts"]);
+      expect(runs).toBe(1);
+    } finally {
+      await backup`ROLLBACK`;
+      backup.release();
+    }
+  }, 20_000);
 });

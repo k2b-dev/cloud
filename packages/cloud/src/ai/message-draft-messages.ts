@@ -7,6 +7,7 @@ const messages = i18n.define({
       only_in_person: "The text in the input belongs to the person who writes it. Programs and agents cannot read or change it.",
       not_found: "This chat does not exist any more.",
       read_only: "You can read this chat, but no longer write in it.",
+      chatOnlyInPerson: "Only you can write in this chat. Open it in the browser.",
       conflict: "The text in the input changed on another device.",
       programOutdated:
         "Nothing was saved or sent. Programs no longer write into the input of a chat. If this is `cld`, it is too old for this Cloud: run `cld plugins update assistant`, then send the message again. Any other program sends its text with `content` and `key` to `POST /api/ai/conversations/{id}/turns`.",
@@ -14,6 +15,8 @@ const messages = i18n.define({
       keyReused: "Not sent: this key already stands for another message. Choose a new one for each message.",
       queuePersonOnly:
         "Not sent: the assistant is busy in this chat or other messages wait, and a program with an API key cannot join this queue. Try again later.",
+      queuedMessageOfOthers:
+        "Only the person who wrote this message can change it or send it now. They can also remove it, and so can whoever manages the agent.",
       draftEmpty: "There is no text to send.",
       filesMissing: ({ names }: { names: string }) =>
         `Not saved or sent: ${names} is no longer there. Remove it from your message or attach it again.`,
@@ -31,6 +34,7 @@ const messages = i18n.define({
         "Der Text im Eingabefeld gehört der Person, die ihn schreibt. Programme und Agenten können ihn weder lesen noch ändern.",
       not_found: "Diesen Chat gibt es nicht mehr.",
       read_only: "Du kannst diesen Chat lesen, aber nicht mehr darin schreiben.",
+      chatOnlyInPerson: "Nur du selbst kannst in diesem Chat schreiben. Öffne ihn im Browser.",
       conflict: "Der Text im Eingabefeld wurde auf einem anderen Gerät geändert.",
       programOutdated:
         "Es wurde nichts gespeichert oder gesendet. Programme schreiben nicht mehr in das Eingabefeld eines Chats. Falls dies `cld` ist, ist es für diese Cloud zu alt: `cld plugins update assistant` ausführen und die Nachricht erneut senden. Jedes andere Programm sendet seinen Text mit `content` und `key` an `POST /api/ai/conversations/{id}/turns`.",
@@ -39,6 +43,8 @@ const messages = i18n.define({
       keyReused: "Nicht gesendet: Dieser Schlüssel steht schon für eine andere Nachricht. Wähle für jede Nachricht einen neuen.",
       queuePersonOnly:
         "Nicht gesendet: Der Assistent arbeitet in diesem Chat gerade oder andere Nachrichten warten, und ein Programm mit einem API-Schlüssel kann sich hier nicht anstellen. Versuche es später erneut.",
+      queuedMessageOfOthers:
+        "Nur wer diese Nachricht geschrieben hat, kann sie ändern oder jetzt senden. Entfernen kann sie auch, wer den Agenten verwaltet.",
       draftEmpty: "Es gibt keinen Text zum Senden.",
       filesMissing: ({ names }: { names: string }) =>
         `Nicht gespeichert oder gesendet: ${names} ist nicht mehr da. Entferne die Datei aus deiner Nachricht oder hänge sie neu an.`,

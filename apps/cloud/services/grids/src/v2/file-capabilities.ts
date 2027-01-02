@@ -6,7 +6,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { PAGE_MAX } from "../engine/page";
 import { gridsActionReview } from "../integrity-review";
-import { baseCaller, requireBase } from "./access";
+import { baseCaller, baseTransaction, requireBase } from "./access";
 import { openEngine } from "./bases";
 import { cleanFileName, maxFileBytes, readUpload, storeUploadedFile, type V2File } from "./files";
 import { actorIdOf, ownActorIds, ownActorIdsSql, personIdOf } from "./people";
@@ -61,14 +61,14 @@ async function withBase<T>(
   context.signal.throwIfAborted();
   const id = context.target?.id;
   if (!id || !z.uuid().safeParse(id).success) throw err.notFound("Base");
-  return sql.begin(async (tx) => {
+  return baseTransaction(async (tx) => {
     const [base] = await tx<Directory[]>`SELECT id, generation, object FROM grids.bases
       WHERE id=${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
     if (!base) throw err.notFound("Base");
     const [upload] = uploadId
       ? await tx<Upload[]>`SELECT * FROM grids.file_uploads
       WHERE id=${uploadId}::uuid AND base_id=${base.id}::uuid
-        AND actor_id=ANY(${ownActorIdsSql(context.actor)}) FOR UPDATE`
+        AND actor_id=ANY(${ownActorIdsSql(callerOf(context))}) FOR UPDATE`
       : [];
     const grant = await requireBase(base.id, callerOf(context), "write", tx);
     if (!grant) throw err.notFound("Base");
@@ -122,7 +122,8 @@ async function prepare(input: Input, context: CapabilityExecutionContext) {
         if (!name) throw err.badInput("A file needs a name.");
         const { base } = await engine(directory, input);
         const target = { ...context.target, id: directory.id };
-        const own = await ownActorIds(context.actor, tx);
+        const caller = callerOf(context);
+        const own = await ownActorIds(caller, tx);
         // The first one stands for all: the person, or an account with rights of its own.
         const operation = digest(["file.upload", target, own[0], context.idempotencyKey]);
         // Rows from before name who acted and their subject, so any of them can have begun it. They live for a day.
@@ -136,14 +137,14 @@ async function prepare(input: Input, context: CapabilityExecutionContext) {
         const request = digest([input.table, input.field, input.file]);
         await tx`INSERT INTO grids.file_uploads
         (base_id,operation_key,request_hash,actor_id,subject,generation,schema_version,table_name,field_name,name,media_type,size_bytes,expires_at)
-        SELECT ${directory.id}::uuid,${operation},${request},${actorIdOf(context.actor)},${JSON.stringify(context.accessSubject)}::text::jsonb,
+        SELECT ${directory.id}::uuid,${operation},${request},${actorIdOf(caller)},${JSON.stringify(context.accessSubject)}::text::jsonb,
           ${directory.generation},${base.schema.version},${input.table},${input.field},${name},${input.file.mediaType},${input.file.size}::bigint,
           now()+${KEEP_MS}*interval '1 millisecond'
         WHERE NOT EXISTS (SELECT 1 FROM grids.file_uploads WHERE operation_key=ANY(${tx.array(earlier, "text")}))
         ON CONFLICT(operation_key) DO NOTHING`;
         const [upload] = await tx<Upload[]>`SELECT * FROM grids.file_uploads
           WHERE operation_key=${operation} OR operation_key=ANY(${tx.array(earlier, "text")})
-          ORDER BY operation_key=${operation} DESC, actor_id=${actorIdOf(context.actor)} DESC, expires_at, id LIMIT 1 FOR UPDATE`;
+          ORDER BY operation_key=${operation} DESC, actor_id=${actorIdOf(caller)} DESC, expires_at, id LIMIT 1 FOR UPDATE`;
         if (!upload) throw err.unavailable("The file upload could not be prepared.");
         if (upload.request_hash !== request) throw err.conflict("This idempotency key belongs to a different file upload.");
         if (upload.expires_at.getTime() <= Date.now())

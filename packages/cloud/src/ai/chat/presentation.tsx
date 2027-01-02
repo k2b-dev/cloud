@@ -17,6 +17,7 @@ import {
 } from "solid-js";
 import { isServer } from "solid-js/web";
 import { blockWords } from "../../blocks/messages";
+import { importOnDemand } from "../../browser/reload";
 import type { AiActiveTurn } from "../client/projection";
 import { aiModelChooserMessages } from "../model-chooser-messages";
 import { type AiActiveTurnSegment, type AiTurnBlock, splitActiveTurnBlocks } from "../protocol";
@@ -27,6 +28,7 @@ import { aiChatDoneItem } from "./chat-done-line";
 import {
   type AiChatActions,
   AiChatActionsProvider,
+  type AiConfirmRetry,
   type AiSecretRequestView,
   createAssistantMessageActions,
   useAiChatActions,
@@ -182,6 +184,7 @@ const storedItems = (
   activeTurnId: string | null,
   /** The request's time zone; server and browser name the same clock time with it. */
   timeZone: string | undefined,
+  confirmRetry: AiConfirmRetry,
   renderedAt?: string,
 ): ChatTimelineItem[] => {
   const idle = activeTurnId === null;
@@ -218,8 +221,9 @@ const storedItems = (
   // An alarm fact the person or Cloud added afterwards never ends a turn's chance to continue.
   const lastEntry = messages.findLast((entry) => !entry.meta?.wakeupEvent && !entry.meta?.chatDone);
   const newestLoop = idle ? (lastEntry?.loopId ?? null) : null;
-  // Answering again after a failure deletes what came after the question, and the notice asks nothing. So it stands only
-  // at the newest answer, with nothing after it. A note that another chat is done stays and does not count.
+  // Answering again after a failure deletes what came after the question, and the person is asked about messages, not
+  // about a line such as an alarm's. So the notice offers it only at the newest answer, with nothing after it. A note that
+  // another chat is done stays and does not count.
   const retryLoop = idle ? (messages.findLast((entry) => !entry.meta?.chatDone)?.loopId ?? null) : null;
   const canRetry = (error: AiTurnError | undefined, loopId: string | null) =>
     Boolean(error && aiTurnErrorCanRetry(error) && loopId === retryLoop);
@@ -227,7 +231,11 @@ const storedItems = (
   // The person's message an answer belongs to, so the answer can be given again.
   let prompt: AiStoredMessage | null = null;
   const answerAgain = (message: AiStoredMessage | null) =>
-    message && !message.compactedAt && actions.onRetryMessage ? () => actions.onRetryMessage?.(message, { mode: "retry" }) : undefined;
+    message && !message.compactedAt && actions.onRetryMessage
+      ? async () => {
+          if (await confirmRetry(message)) await actions.onRetryMessage?.(message, { mode: "retry" });
+        }
+      : undefined;
   // The model never answered: the notice stands where the live turn showed its progress, under the same id.
   const unansweredNotice = (entry: AiStoredMessage, itemIndex: number): ChatTimelineItem[] => {
     const loopId = entry.loopId;
@@ -347,7 +355,7 @@ const storedItems = (
           item.entry.meta?.origin?.kind === "wakeup" ? alarms.get(item.entry.meta.origin.id) : undefined,
         ),
         attachments: aiUserMessageAttachments(item.entry, actions),
-        actions: createAiUserMessageActions(item.entry, actions, locale),
+        actions: createAiUserMessageActions(item.entry, actions, locale, confirmRetry),
         actionDisplay: "inline",
         anchorId: item.entry.seq,
       };
@@ -470,6 +478,7 @@ const storedItems = (
               copyText: finalText(layout),
               actions,
               prompt: answerPrompt,
+              confirmRetry,
             })
           : undefined;
       const task = firstSegment ? scheduledTask : null;
@@ -711,7 +720,24 @@ export function createAiChatTimeline(source: AiChatTimelineSource): Accessor<rea
   const reconnecting = createMemo(() => source.activeTurn()?.providerRetry === true || source.reconnecting?.() === true);
   const clock = createActiveTurnClock(source, reconnecting);
   const activeTurnId = createMemo(() => source.activeTurn()?.turnId ?? null);
-  const stored = createMemo(() => storedItems(source.messages(), actions, views, locale(), activeTurnId(), source.timeZone, renderedAt()));
+  // One place decides for every action that answers again whether to ask first. One question at a time: a second press
+  // while its code loads, or while it is open, does nothing.
+  let asking = false;
+  const confirmRetry: AiConfirmRetry = async (entry, onAsk) => {
+    if (asking) return false;
+    asking = true;
+    // Read before anything waits: a button that shows itself busy loses the focus.
+    const pressed = document.activeElement;
+    try {
+      const question = await importOnDemand(() => import("./retry-question"));
+      return question ? await question.askToRetry(source, entry, locale(), pressed, onAsk) : null;
+    } finally {
+      asking = false;
+    }
+  };
+  const stored = createMemo(() =>
+    storedItems(source.messages(), actions, views, locale(), activeTurnId(), source.timeZone, confirmRetry, renderedAt()),
+  );
   const active = createMemo(() => activeItems(source.activeTurn(), actions, views, clock, reconnecting(), locale()));
   return createMemo(() => {
     const items = [...stored(), ...active()];

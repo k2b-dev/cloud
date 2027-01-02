@@ -229,8 +229,7 @@ const chatTexts = () => aiChatMessages(typeof document === "undefined" ? "en" : 
 /** Why the stream ended. */
 const streamErrorText = (code: AiStreamErrorCode): string => {
   const t = chatTexts();
-  if (code === "login_required") return t.streamLoginRequired;
-  return code === "access_denied" ? t.streamAccessDenied : t.streamNotFound;
+  return code === "login_required" ? t.streamLoginRequired : t.streamAccessDenied;
 };
 
 /** A chat that cannot continue says why in the page's language; any other error shows its own message. */
@@ -243,6 +242,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const [runError, setRunError] = createSignal<AiRunError | null>(conversationRunError(options.initialDetail?.conversation));
   const [runStatusRaw, setRunStatusRaw] = createSignal<AiChatRunStatus | null>(null);
   const [streamStatus, setStreamStatus] = createSignal<AiStreamStatus>("idle");
+  /** The chats that ended for this person, until the server lets them read one again. */
+  const [endedConversations, setEndedConversations] = createSignal<
+    Readonly<Record<string, { id: string; reason: string; signedOut: boolean }>>
+  >({});
   const initialProjection = options.initialDetail ? detailToProjection(options.initialDetail) : emptyProjection();
   const [state, setState] = createStore<AiChatProjection>(initialProjection);
   const completedDuringSend = new Map<string, string>();
@@ -307,6 +310,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   let streamError: string | null = null;
   let streamGeneration = 0;
   let conversationOpenGeneration = 0;
+  /** Counts each time the open chat ended for its reader. What was asked for before never comes onto the page. */
+  let endings = 0;
   let historyTargetSeq: number | null = null;
   let historyLoadPromise: Promise<boolean> | null = null;
   let draftSaveQueue: Promise<unknown> = Promise.resolve();
@@ -315,6 +320,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const draftSaveFailures = new Map<string, AiDraftSaveFailure>();
 
   const isActiveConversation = (conversationId: string) => activeConversationId() === conversationId;
+  const hasEnded = (conversationId: string) => conversationId in endedConversations();
+  const ended = () => endedConversations()[activeConversationId() ?? ""] ?? null;
+  /** An answer that was under way when the chat ended comes too late to be shown. */
+  const isShownConversation = (conversationId: string) => isActiveConversation(conversationId) && !hasEnded(conversationId);
   const timeline = () => {
     const conversationId = activeConversationId();
     return conversationId ? (timelineByConversation()[conversationId] ?? []) : [];
@@ -322,10 +331,11 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const setTimeline = (conversationId: string, entries: AiConversationTimelineEntry[]) =>
     setTimelineByConversation((current) => ({ ...current, [conversationId]: entries }));
   const setConversationError = (conversationId: string, message: string) => {
-    if (isActiveConversation(conversationId)) setGlobalError(message);
+    if (isShownConversation(conversationId)) setGlobalError(message);
   };
+  /** True for a chat that the page does not show, because another one is open or its reader lost it. No copy of it stays here. */
   const invalidateInactiveCache = (conversationId: string): boolean => {
-    if (isActiveConversation(conversationId)) return false;
+    if (isShownConversation(conversationId)) return false;
     cache.delete(conversationId);
     return true;
   };
@@ -495,6 +505,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       onStatus: (status) => {
         if (!isCurrentStreamSession(streamSession, session)) return;
         setStreamStatus(status);
+        if (status === "open" && hasEnded(conversationId)) setEndedConversations(({ [conversationId]: _, ...others }) => others);
         if (status !== "open" || streamError === null) return;
         if (globalError() === streamError) setGlobalError(null);
         streamError = null;
@@ -513,7 +524,21 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const endStream = (conversationId: string, error: Error) => {
     closeStream();
     streamError = errorText(error, error.message);
-    setConversationError(conversationId, streamError);
+    // Whoever may no longer read the chat keeps nothing of it on the screen.
+    if (error instanceof AiStreamError) {
+      endings += 1;
+      clearPendingSend(conversationId);
+      setLoadingConversationId(null);
+      setTimeline(conversationId, []);
+      setHasMore(conversationId, false);
+      setRunStatusRaw(null);
+      setRunError(null);
+      setState(reconcile(emptyProjection(), { key: "id", merge: true }));
+      cache.delete(conversationId);
+      const ended = { id: conversationId, reason: streamError, signedOut: error.code === "login_required" };
+      setEndedConversations((others) => ({ ...others, [conversationId]: ended }));
+    }
+    if (isActiveConversation(conversationId)) setGlobalError(streamError);
   };
 
   // ---- frontend tools ---------------------------------------------------
@@ -615,7 +640,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         { method: "GET" },
         "Failed to load conversation timeline",
       );
-      if (isActiveConversation(conversationId)) setTimeline(conversationId, entries);
+      if (isShownConversation(conversationId)) setTimeline(conversationId, entries);
     } catch {
       // The navigator is optional; transcript navigation remains fully usable.
     } finally {
@@ -641,6 +666,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       return "current" as const;
     }
     const generation = ++conversationOpenGeneration;
+    const endingsBefore = endings;
     void markConversationViewed(conversationId);
     setGlobalError(null);
     setRunStatusRaw(null);
@@ -657,7 +683,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       loadDetail(conversationId, () => activeConversationId() === conversationId && generation === conversationOpenGeneration),
       loadDraft(conversationId),
     ]);
-    if (detail && activeConversationId() === conversationId && generation === conversationOpenGeneration) {
+    if (detail && activeConversationId() === conversationId && generation === conversationOpenGeneration && endings === endingsBefore) {
       const viewedDetail = { ...detail, conversation: { ...detail.conversation, unreadCompletion: false } };
       setRunError(conversationRunError(viewedDetail.conversation));
       // A cached view may hold history the fresh window doesn't — preserve it
@@ -683,13 +709,14 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
    * Loads the active chat again. Resolves `false` when it no longer exists or
    * is no longer readable: the chat then ends like its stream, with the reason
    * as its error, because no retry can load it. A response that a newer
-   * refresh or a newer opening of a chat overtook changes nothing.
+   * refresh, a newer opening or the end of a chat overtook changes nothing.
    */
   const refreshActiveConversation = async (): Promise<boolean> => {
     const conversationId = activeConversationId();
     if (!conversationId) return true;
     const refreshGeneration = ++conversationRefreshGeneration;
     const openGeneration = conversationOpenGeneration;
+    const endingsBefore = endings;
     const overtaken = () =>
       !isActiveConversation(conversationId) ||
       refreshGeneration !== conversationRefreshGeneration ||
@@ -703,6 +730,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       endStream(conversationId, refreshError);
       return false;
     }
+    if (endings !== endingsBefore) return false;
     if (overtaken()) return true;
     const windowOldest = detail.messages[0]?.seq;
     const preservedOlder = windowOldest === undefined ? [] : state.messages.filter((message) => message.seq < windowOldest);
@@ -726,7 +754,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   };
 
   const mergeOlderMessages = (conversationId: string, page: AiMessagesPage): boolean => {
-    if (!isActiveConversation(conversationId)) return false;
+    if (!isShownConversation(conversationId)) return false;
     const known = new Set(state.messages.map((message) => message.id));
     const fresh = page.messages.filter((message) => !known.has(message.id));
     if (fresh.length > 0) setState("messages", (prev) => [...fresh, ...prev]);
@@ -847,6 +875,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       setHasMore(conversation.id, false);
       if (generation !== conversationOpenGeneration || options.activate === false) return conversation;
       batch(() => {
+        // The chat before it may have been refused again meanwhile. Its reason does not belong to this one.
+        setGlobalError(null);
         options.beforeOpen?.(conversation);
         setState(reconcile(projection, { key: "id", merge: true }));
         setActiveConversationIdSignal(conversation.id);
@@ -1225,7 +1255,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         const { message } = result;
         const alreadyFinished = completedDuringSend.get(conversationId) === result.turn.id;
         completedDuringSend.delete(conversationId);
-        if (alreadyFinished) clearPendingSend(conversationId);
+        if (alreadyFinished || hasEnded(conversationId)) clearPendingSend(conversationId);
         else setPendingSends((current) => ({ ...current, [conversationId]: message }));
         if (invalidateInactiveCache(conversationId)) return true;
         // Replace the optimistic message with the persisted one.
@@ -1503,7 +1533,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       await request(`/conversations/${conversationId}/compact`, { method: "POST", body: JSON.stringify(input) }, "AI compaction failed");
       return true;
     } catch (compactError) {
-      if (!isActiveConversation(conversationId)) return false;
+      if (!isShownConversation(conversationId)) return false;
       setRunStatusRaw("failed");
       setConversationError(conversationId, compactError instanceof Error ? compactError.message : "AI compaction failed");
       return false;
@@ -1607,7 +1637,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   };
 
   const updateMessageFeedback = (conversationId: string, messageId: string, feedback: AiMessageFeedback | null) => {
-    if (!isActiveConversation(conversationId)) {
+    if (!isShownConversation(conversationId)) {
       const projection = cache.get(conversationId);
       if (projection)
         cache.set(conversationId, {
@@ -1691,7 +1721,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     turnId: string,
     action: { type: "approval_response"; callId: string; approved: boolean } | { type: "tool_result"; callId: string; result: unknown },
   ) => {
-    if (!isActiveConversation(conversationId) || state.activeTurn?.turnId !== turnId) return;
+    if (!isShownConversation(conversationId) || state.activeTurn?.turnId !== turnId) return;
     const waitingStatus = action.type === "approval_response" ? "awaiting_approval" : "awaiting_client";
     setState("activeTurn", (current) => {
       if (!current || current.turnId !== turnId) return current;
@@ -1799,7 +1829,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     // which the card shows with its own way to try again.
     const draft = await import("../../approvals/draft");
     const result = await draft.editApprovalDraft(requestInput.requestId, values, digest);
-    const projection = isActiveConversation(conversationId) ? state : cache.get(conversationId);
+    const projection = isShownConversation(conversationId) ? state : cache.get(conversationId);
     if (projection && "sentence" in result.review) {
       const review = result.review;
       const parent = requestInput.callId.replace(/-approval-[0-9]+$/, "");
@@ -1843,7 +1873,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
           "Failed to check the Action outcome",
         ),
       );
-    const projection = isActiveConversation(conversationId) ? state : cache.get(conversationId);
+    const projection = isShownConversation(conversationId) ? state : cache.get(conversationId);
     let effective = check;
     if (projection) {
       const storedMessage = projection.messages.find(
@@ -1929,6 +1959,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     runStatus,
     running,
     streamStatus,
+    /** The open chat ended for this person: they may no longer read it, it is gone, or they are signed out. Nothing of it is left here. */
+    ended,
+    /** The same for any chat of this page, such as one whose recording or file is still here. */
+    hasEnded,
     error,
     setError: setActiveError,
     openConversation,

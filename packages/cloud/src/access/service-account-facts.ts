@@ -1,4 +1,10 @@
-import type { ServiceAccountAccess, ServiceAccountKind, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
+import type {
+  ServiceAccountAccess,
+  ServiceAccountKind,
+  ServiceAccountManager,
+  ServiceAccountOwner,
+  ServiceAccountOwnerWord,
+} from "../contracts/shared";
 
 /**
  * What the rules for access ask about a service account: who owns it, whose rights it uses, and which app looks after
@@ -44,6 +50,10 @@ export const actsForPersonId = (account: Pick<AccountFacts, "owner" | "access">)
 export const isOwnAccountOfPerson = (account: Pick<AccountFacts, "owner" | "access">): boolean =>
   account.owner?.kind === "person" && account.access === "own";
 
+/** The account of a shared agent. It has rights of its own, and people give them to it as to an account of the organization. */
+export const isSharedAgentAccount = (account: Pick<AccountFacts, "access" | "managedBy">): boolean =>
+  account.access === "own" && account.managedBy?.appId === "core" && account.managedBy.for?.type === "core.agent";
+
 /** Created by hand and owned by the organization: it disappears neither with a person nor with an object or an app. */
 export const isOrganizationAccount = (account: AccountFacts): boolean =>
   account.owner === undefined || account.managedBy === undefined
@@ -60,3 +70,29 @@ export const isSignInAccountOfApp = (account: AccountFacts): boolean =>
 /** Belongs to one object or to an app, and ends with it. The account of a Code has rules of its own, so it is not one. */
 export const isAccountOfObject = (account: AccountFacts): boolean =>
   !isCodeAccount(account) && (account.owner === undefined ? account.kind === "resource_bound" : account.owner.kind === "resource");
+
+const OWNER_OF_KIND: Record<ServiceAccountKind, ServiceAccountOwnerWord> = {
+  standalone: "organization",
+  agent: "organization",
+  user_delegated: "person",
+  resource_bound: "object",
+  code: "code",
+};
+
+/**
+ * Whose account it is, as `serviceAccountOwner` names it in a list: what a person reads beside the name. Never decide about
+ * access with it. The account with which an app signs in is one of an object, and an account of Code whose Code is gone stays
+ * `code`. The account of a shared agent belongs to this agent, but people share with it as with one of the organization, so it
+ * has this word and stands in every list. `serviceAccountOwnerWordSql()` says the same in a query. Undefined if neither the
+ * owner nor a known kind is there.
+ */
+export function serviceAccountOwnerWord(account: AccountFacts & { kind: ServiceAccountKind | null }): ServiceAccountOwnerWord;
+export function serviceAccountOwnerWord(account: AccountFacts): ServiceAccountOwnerWord | undefined;
+export function serviceAccountOwnerWord(account: AccountFacts): ServiceAccountOwnerWord | undefined {
+  if (isCodeAccount(account)) return "code";
+  if (isSharedAgentAccount(account)) return "organization";
+  if (account.owner) return account.owner.kind === "resource" ? "object" : account.owner.kind;
+  // Only an account of a person with rights of its own has no kind.
+  if (account.kind === null) return "person";
+  return account.kind && OWNER_OF_KIND[account.kind];
+}

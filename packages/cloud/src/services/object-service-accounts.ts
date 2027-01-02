@@ -11,7 +11,8 @@ import { connections } from "../runtime/connections";
 import { requestCaller } from "../server/caller";
 import { actorCredentialScopeCeiling, hasCredentialScope } from "../server/credential-scope";
 import { clearServiceAccountAvatarIn, getServiceAccountAvatarState, updateServiceAccountAvatarIn } from "./accounts/avatar";
-import { audit } from "./audit";
+import { type AuditTarget, audit } from "./audit";
+import { auditActorOf } from "./audit/actor";
 import type { ManagedObject, ObjectServiceAccountCaller, ObjectServiceAccountType } from "./object-service-account-grants";
 import { busyOnLockConflict, isLockConflict, isObjectEndedError } from "./resource-end";
 import {
@@ -49,7 +50,7 @@ export type ObjectServiceAccount = {
 
 /** The same answer for an object that does not exist, has ended, or is hidden from the caller. */
 export const objectNotFound = () => err.notFound("Object");
-export const accountNotFound = () => err.notFound("Service account");
+const accountNotFound = () => err.notFound("Service account");
 const mustManage = () => err.forbidden("Only a person who manages this object can use its service accounts.");
 const managedElsewhere = (): ServiceError => ({
   code: "SERVICE_ACCOUNT_MANAGED",
@@ -301,6 +302,38 @@ const create = async (
   return ok({ account, key: "token" in created.data ? newKey(created.data.credential, created.data.token) : null });
 };
 
+/** What the audit log says about a refused change. It names the account only by the ID from the request. */
+type ChangeEntry = { action: string; target: AuditTarget; metadata: Record<string, unknown> };
+const objectFacts = ({ appId, localType }: ObjectServiceAccountType, { id }: ServiceAccountObject) => ({
+  appId,
+  resourceType: localType,
+  resourceId: id,
+});
+const refuseChange = ({ authority, requestId }: ObjectServiceAccountCaller, entry: ChangeEntry, reason: ServiceError) =>
+  audit.recordResult({ ...entry, actor: auditActorOf(authority.actor), requestId, result: fail(reason) });
+
+/**
+ * Comes before every change of an account: who asks, then the object, then whether the account belongs to this object and
+ * was made by hand. A refusal gets an entry in the audit log.
+ */
+const beforeChange = async (
+  type: ObjectServiceAccountType,
+  object: ServiceAccountObject,
+  accountId: string,
+  caller: ObjectServiceAccountCaller,
+  purpose: Purpose,
+  entry: ChangeEntry,
+): Promise<Result<{ person: User; account: ObjectServiceAccount }>> => {
+  const person = personWhoAsks(type, caller, purpose);
+  if (!person.ok) return refuseChange(caller, entry, person.error);
+  const found = await readWithObject(type, object, caller, async (tx) => (await readAccounts(tx, type, object, { id: accountId }))[0]);
+  if (!found.ok) return refuseChange(caller, entry, found.error);
+  const account = found.data;
+  if (!account) return refuseChange(caller, entry, accountNotFound());
+  if (account.managedBy) return refuseChange(caller, entry, managedElsewhere());
+  return ok({ person: person.data, account });
+};
+
 /** One change of an account made by hand, with one entry in the audit log. */
 const change = async <T>(
   type: ObjectServiceAccountType,
@@ -313,26 +346,24 @@ const change = async <T>(
     at: { account: ObjectServiceAccount; object: ServiceAccountObject; person: User; managed: ManagedObject },
   ) => Promise<{ data: T; metadata?: Record<string, unknown> }>,
 ): Promise<Result<T>> => {
-  const person = personWhoAsks(type, caller, options.changesKeys ? "change keys" : "change");
-  if (!person.ok) return person;
   const object = objectOf(type, objectId);
-  const changed = await inAuditedTransaction(
-    {
-      action: options.action,
-      actor: person.data,
-      target: { type: "service_account", id: accountId, label: null },
-      metadata: { appId: type.appId, resourceType: type.localType, resourceId: objectId },
-      requestId: caller.requestId,
-    },
-    async (tx) => {
-      const owner = ownerFor(type, object, caller, person.data);
-      await authorizeKeyOwner(tx, owner, accountId, options);
-      const account = await readAccount(tx, type, object, accountId);
-      if (account.managedBy) return refuse(managedElsewhere());
-      const done = await run(tx, { account, object, person: person.data, managed: owner.managed() });
-      return { target: { id: accountId, label: account.name }, ...done };
-    },
-  );
+  const entry = {
+    action: options.action,
+    target: { type: "service_account" as const, id: accountId, label: null },
+    metadata: objectFacts(type, object),
+  };
+  const known = await beforeChange(type, object, accountId, caller, options.changesKeys ? "change keys" : "change", entry);
+  if (!known.ok) return known;
+  const { person } = known.data;
+  const changed = await inAuditedTransaction({ ...entry, actor: person, requestId: caller.requestId }, async (tx) => {
+    const owner = ownerFor(type, object, caller, person);
+    await authorizeKeyOwner(tx, owner, accountId, options);
+    // Asked again in the transaction of the change. This answer counts.
+    const account = await readAccount(tx, type, object, accountId);
+    if (account.managedBy) return refuse(managedElsewhere());
+    const done = await run(tx, { account, object, person, managed: owner.managed() });
+    return { target: { id: accountId, label: account.name }, ...done };
+  });
   if (changed.ok) wakeIdentityAccessChanged();
   return changed;
 };
@@ -406,19 +437,6 @@ const changePicture = (
     },
   );
 
-/** Refuses a managed account and one of another object before a key is touched. */
-const beforeKey = async (
-  type: ObjectServiceAccountType,
-  object: ServiceAccountObject,
-  accountId: string,
-  caller: ObjectServiceAccountCaller,
-) => {
-  const account = await readWithObject(type, object, caller, async (tx) => (await readAccounts(tx, type, object, { id: accountId }))[0]);
-  if (!account.ok) return account;
-  if (!account.data) return fail(accountNotFound());
-  return account.data.managedBy ? fail(managedElsewhere()) : ok(account.data);
-};
-
 const addKey = async (
   type: ObjectServiceAccountType,
   objectId: string,
@@ -426,15 +444,25 @@ const addKey = async (
   caller: ObjectServiceAccountCaller,
   input: { expiresAt: string | null; replaces?: string; keepExpiry?: boolean },
 ): Promise<Result<NewKey>> => {
-  const person = personWhoAsks(type, caller, "change keys");
-  if (!person.ok) return person;
   const object = objectOf(type, objectId);
-  const known = await beforeKey(type, object, accountId, caller);
+  const entry = {
+    action: input.replaces ? "service_account_credential.replace" : "service_account_credential.create",
+    target: { type: "service_account_credential", id: null, label: null },
+    metadata: {
+      kind: "api_token",
+      ...(input.replaces ? { replacedCredentialId: input.replaces } : { access: "full" }),
+      serviceAccountId: accountId,
+      ...objectFacts(type, object),
+    },
+  };
+  const known = await beforeChange(type, object, accountId, caller, "change keys", entry);
   if (!known.ok) return known;
-  if (input.replaces && known.data.key?.id !== input.replaces) return fail(err.conflict("This API key was already replaced or revoked"));
+  const { person } = known.data;
+  if (input.replaces && known.data.account.key?.id !== input.replaces)
+    return refuseChange(caller, entry, err.conflict("This API key was already replaced or revoked"));
   let account: ObjectServiceAccount | undefined;
   const owner = {
-    ...ownerFor(type, object, caller, person.data),
+    ...ownerFor(type, object, caller, person),
     // In the transaction that makes the key. A read after it could fail and lose the key.
     authorize: async (tx: TransactionSQL) => {
       const allowed = await authorizeObject(tx, type, object, caller);
@@ -444,7 +472,13 @@ const addKey = async (
   };
   const { requestId } = caller;
   const added = input.replaces
-    ? await replaceApiKey({ credentialId: input.replaces, owner, expiresAt: input.keepExpiry ? undefined : input.expiresAt, requestId })
+    ? await replaceApiKey({
+        serviceAccountId: accountId,
+        credentialId: input.replaces,
+        owner,
+        expiresAt: input.keepExpiry ? undefined : input.expiresAt,
+        requestId,
+      })
     : await createApiKey({ serviceAccountId: accountId, owner, expiresAt: input.expiresAt, requestId });
   if (!added.ok) return added;
   if (!account) throw new Error("The account of the new key was not read");

@@ -1,3 +1,4 @@
+import { sql } from "@k2b/cloud";
 import {
   AI_OPEN_QUESTION_KINDS,
   AI_SHORT_ID_PATTERN,
@@ -7,6 +8,7 @@ import {
   AI_SKILL_REFERENCE_MAX_CHARS,
   AI_SKILL_REFERENCE_PATH_PATTERN,
   AiAccessRefusedError,
+  type AiChatOrigin,
   AiChatOriginSchema,
   type AiConversation,
   type AiConversationResourceRef,
@@ -22,6 +24,7 @@ import {
   aiCapabilityId,
   aiConversations,
   aiSkills,
+  chatsOfAskerSql,
   isConversationResourceCursor,
   listAiOpenQuestions,
 } from "@k2b/cloud/ai";
@@ -44,12 +47,13 @@ import {
   UniversalSearchDataSchema,
 } from "@k2b/cloud/contracts";
 import { codeVersionCardsContract } from "@k2b/cloud/contracts/code-version-cards";
-import { accessRevision, type RequestAuthority, resolveDisplayNames, userFromActor } from "@k2b/cloud/server";
+import { accessRevision, type RequestAuthority, requestCaller, resolveDisplayNames } from "@k2b/cloud/server";
 import { type AuditActor, accountsAppService, audit, coreGeo, coreGeoMap } from "@k2b/cloud/services";
 import { coreUserEvents, coreUserEventTypes } from "@k2b/cloud/services/core-user-events";
 import { principalLabel } from "@k2b/cloud/shared";
 import { err, fail, i18n, ok } from "@k2b/stdlib";
 import { z } from "zod";
+import { agentQueries, agentTypes } from "./agent-capability";
 import { aiChatCreateAction } from "./ai-chat-create";
 import { aiChatSendAction } from "./ai-chat-send";
 import { aiChatSendData, chatSendSnapshot } from "./ai-chat-send-result";
@@ -184,19 +188,14 @@ const codeDecisionBinding = ({ comment: _comment, ...binding }: z.infer<typeof C
 
 const CORE_APP_ID = "core";
 
-const capabilityAuditActor = (context: CapabilityExecutionContext): AuditActor =>
-  context.actor.kind === "user"
-    ? {
-        userId: context.actor.user.id,
-        uid: context.actor.user.uid,
-        provider: context.actor.user.provider,
-        roles: context.actor.user.roles,
-      }
-    : {
-        uid: `service-account:${context.actor.serviceAccount.id}`,
-        provider: "service_account",
-        roles: context.actor.scopes,
-      };
+const capabilityAuditActor = ({ authority }: CapabilityExecutionContext): AuditActor | null => {
+  // The framework supplies it with every call; without it nobody is known who acts.
+  if (!authority) return null;
+  const { account, person, credential } = requestCaller(authority);
+  return account.kind === "person" && person
+    ? { userId: person.id, uid: person.uid, provider: person.provider, roles: person.roles }
+    : { uid: `service-account:${account.id}`, provider: "service_account", roles: credential?.scopes ?? [] };
+};
 
 /** Audit envelope for irreversible Core Actions; `requestId` joins the row to the capability execution. */
 const actionAudit = (context: CapabilityExecutionContext, actionId: string, targetType: string, targetId: string) => ({
@@ -335,7 +334,7 @@ const ChatMessagesDataSchema = z
   .object({
     chat: ChatSummarySchema,
     messages: z.array(VisibleMessageSchema).max(40),
-    message: aiChatSendData.optional(),
+    message: aiChatSendData.extend({ origin: AiChatOriginSchema.optional() }).optional(),
   })
   .strict();
 
@@ -614,6 +613,26 @@ const visibleMessage = (stored: AiStoredMessage, locale: string) => {
   };
 };
 
+/** Where a message came from names another chat only to somebody who may read that one as well. */
+const withVisibleOrigins = async <Message extends { origin?: AiChatOrigin }>(
+  messages: readonly Message[],
+  asker: RequestAuthority,
+): Promise<Message[]> => {
+  const sources = messages.flatMap(({ origin }) => (origin?.kind === "chat" ? [origin.id] : []));
+  if (!sources.length) return [...messages];
+  const readable = await sql<{ short_id: string }[]>`SELECT chat.short_id FROM ai.conversations chat
+    WHERE chat.short_id IN ${sql(sources)} AND ${chatsOfAskerSql(asker, { atLeast: "read", alias: "chat" })}`;
+  const named = new Set(readable.map((chat) => chat.short_id));
+  return messages.map((message) =>
+    message.origin?.kind === "chat" && !named.has(message.origin.id) ? { ...message, origin: undefined } : message,
+  );
+};
+const visibleMessages = (stored: readonly AiStoredMessage[], asker: RequestAuthority, locale: string) =>
+  withVisibleOrigins(
+    stored.flatMap((message) => visibleMessage(message, locale) ?? []),
+    asker,
+  );
+
 const resourceData = (resource: AiConversationResourceRef) => ({
   ref: resource.ref,
   title: resource.title,
@@ -626,10 +645,16 @@ const resourceData = (resource: AiConversationResourceRef) => ({
   sourceCallId: resource.sourceCallId,
 });
 
-const ownedChat = async (chatId: string, userId: string, archived = false): Promise<AiConversation | null> =>
-  aiConversations.getConversationByShortId({ shortId: chatId, ownerUserId: userId, archived });
-const readableOwnedChat = async (chatId: string, userId: string): Promise<AiConversation | null> =>
-  (await ownedChat(chatId, userId)) ?? ownedChat(chatId, userId, true);
+/** Who asks for a chat here: a person, also through a program. Missing metadata fails closed, as for Skills. */
+const chatAsker = (context: CapabilityExecutionContext): RequestAuthority | null => (context.user && context.authority) ?? null;
+const readableChat = async (shortId: string, asker: RequestAuthority): Promise<AiConversation | null> =>
+  (await aiConversations.getConversationByShortId({ shortId, asker, archived: false })) ??
+  aiConversations.getConversationByShortId({ shortId, asker, archived: true });
+/** A chat has no access of its own to manage, so `admin` is never the answer. A program only reads in a private chat. */
+const chatPermission = async (chat: AiConversation, asker: RequestAuthority): Promise<"read" | "write"> => {
+  const found = await aiConversations.getConversationToUse({ conversationId: chat.id, asker, archived: chat.archivedAt !== null });
+  return found.ok ? "write" : "read";
+};
 
 export const aiCapabilities = defineCapabilities({
   protocolVersion: 2,
@@ -637,6 +662,7 @@ export const aiCapabilities = defineCapabilities({
   events: { ...coreUserEvents, ...codeReviewEvents },
   types: {
     ...coreUserEventTypes,
+    ...agentTypes,
     code: {
       title: "Code",
       description: "One independently versioned Code resource.",
@@ -669,6 +695,7 @@ export const aiCapabilities = defineCapabilities({
     },
   },
   queries: {
+    ...agentQueries,
     ...accountSettingQueries,
     ...generatedFileQueries,
     ...codeReadModelQueries,
@@ -701,17 +728,18 @@ export const aiCapabilities = defineCapabilities({
       data: AiOpenQuestionsSchema,
       openWorld: false,
       async run(input, context) {
-        const person = userFromActor(context.actor);
-        if (context.accessSubject.type !== "user" || !person || person.id !== context.accessSubject.userId)
+        const asker = context.authority;
+        const person = asker && requestCaller(asker).person;
+        if (!asker || context.accessSubject.type !== "user" || !person || person.id !== context.accessSubject.userId)
           return fail(err.forbidden("Your own waiting list requires a person"));
         return ok({
           data: await listAiOpenQuestions({
-            ownerUserId: context.accessSubject.userId,
+            asker,
             locale: context.locale,
             timeZone: input.timeZone,
             ...(input.kind ? { kind: input.kind } : {}),
             ...(input.cursor ? { cursor: input.cursor } : {}),
-            sources: [(request) => listCodeWaiting(request, context.signal)],
+            sources: [(request) => listCodeWaiting({ ...request, asker }, context.signal)],
           }),
         });
       },
@@ -1046,8 +1074,9 @@ export const aiCapabilities = defineCapabilities({
       data: z.array(z.object({ principal: PrincipalSchema, label: z.string() }).strict()),
       openWorld: false,
       async run(input, context) {
-        if (context.actor.kind !== "user") return fail(err.forbidden("Recipient search requires a user."));
-        const user = context.actor.user;
+        // A person, or a program with all rights of this person. An account with rights of its own sees nobody's directory.
+        const user = context.authority && requestCaller(context.authority).person;
+        if (!user) return fail(err.forbidden("Recipient search requires a user."));
         const result = await accountsAppService.entity.list({
           actor: { userId: user.id, uid: user.uid, roles: user.roles, provider: user.provider },
           search: input.query,
@@ -1170,9 +1199,10 @@ export const aiCapabilities = defineCapabilities({
       data: UniversalSearchDataSchema,
       openWorld: false,
       async run(input, context) {
-        if (!context.user) return fail(err.forbidden("AI conversations require a user-backed actor"));
+        const asker = chatAsker(context);
+        if (!asker) return fail(err.forbidden("AI conversations require a user-backed actor"));
         const chats = await aiConversations.listConversations({
-          ownerUserId: context.user.id,
+          asker,
           search: input.query || undefined,
           refs: input.refs,
           place: input.place ? `${input.place.type}:${input.place.id}` : "none",
@@ -1190,9 +1220,11 @@ export const aiCapabilities = defineCapabilities({
       data: ChatMessagesDataSchema.extend({ view: CloudResourceReaderViewSchema }),
       openWorld: false,
       async run(input, context) {
-        if (!context.user) return fail(err.forbidden("AI conversations require a user-backed actor"));
-        const chat = await readableOwnedChat(input.id, context.user.id);
+        const asker = chatAsker(context);
+        if (!asker) return fail(err.forbidden("AI conversations require a user-backed actor"));
+        const chat = await readableChat(input.id, asker);
         if (!chat) return fail(err.notFound("Chat"));
+        const view = { title: chat.title, permission: await chatPermission(chat, asker) };
         if (input.message) {
           const sent = await chatSendSnapshot(chat.id, chat.shortId, input.message);
           if (!sent.ok) return sent;
@@ -1204,12 +1236,16 @@ export const aiCapabilities = defineCapabilities({
                 limit: input.limit,
               })
             : [];
+          const [message] = await withVisibleOrigins<Omit<typeof sent.data.data, "origin"> & { origin?: AiChatOrigin }>(
+            [sent.data.data],
+            asker,
+          );
           return ok({
             data: {
               chat: chatSummary(chat),
-              view: { title: chat.title, permission: "write" as const },
-              message: sent.data.data,
-              messages: messages.flatMap((message) => visibleMessage(message, context.locale) ?? []).slice(-input.limit),
+              view,
+              message,
+              messages: (await visibleMessages(messages, asker, context.locale)).slice(-input.limit),
             },
             refs: [chatReference(chat)],
             links: [{ rel: "open" as const, href: chatHref(chat.shortId) }],
@@ -1224,8 +1260,8 @@ export const aiCapabilities = defineCapabilities({
         return ok({
           data: {
             chat: chatSummary(chat),
-            view: { title: chat.title, permission: "write" as const },
-            messages: page.messages.flatMap((message) => visibleMessage(message, context.locale) ?? []),
+            view,
+            messages: await visibleMessages(page.messages, asker, context.locale),
           },
           summary: coreCapabilityMessages(context.locale).t.chatRead({ title: chat.title }),
           refs: [chatReference(chat)],
@@ -1242,8 +1278,9 @@ export const aiCapabilities = defineCapabilities({
       data: ChatMessagesDataSchema,
       openWorld: false,
       async run(input, context) {
-        if (!context.user) return fail(err.forbidden("AI conversations require a user-backed actor"));
-        const chat = await readableOwnedChat(input.chatId, context.user.id);
+        const asker = chatAsker(context);
+        if (!asker) return fail(err.forbidden("AI conversations require a user-backed actor"));
+        const chat = await readableChat(input.chatId, asker);
         if (!chat) return fail(err.notFound("Chat"));
         const beforeSeq = input.cursor === undefined ? undefined : Number(input.cursor);
         if (beforeSeq !== undefined && (!Number.isSafeInteger(beforeSeq) || beforeSeq <= 0)) return fail(err.badInput("Invalid cursor"));
@@ -1254,7 +1291,7 @@ export const aiCapabilities = defineCapabilities({
           limit: input.limit,
         });
         return ok({
-          data: { chat: chatSummary(chat), messages: page.messages.flatMap((message) => visibleMessage(message, context.locale) ?? []) },
+          data: { chat: chatSummary(chat), messages: await visibleMessages(page.messages, asker, context.locale) },
           refs: [chatReference(chat)],
           links: [{ rel: "open", href: chatHref(chat.shortId) }],
           page: capabilityPage(page.nextCursor),
@@ -1269,8 +1306,9 @@ export const aiCapabilities = defineCapabilities({
       data: ChatResourcesDataSchema,
       openWorld: false,
       async run(input, context) {
-        if (!context.user) return fail(err.forbidden("AI conversations require a user-backed actor"));
-        const chat = await readableOwnedChat(input.chatId, context.user.id);
+        const asker = chatAsker(context);
+        if (!asker) return fail(err.forbidden("AI conversations require a user-backed actor"));
+        const chat = await readableChat(input.chatId, asker);
         if (!chat) return fail(err.notFound("Chat"));
         const page = await aiConversations.listConversationResources({
           conversationId: chat.id,
@@ -1294,9 +1332,10 @@ export const aiCapabilities = defineCapabilities({
       data: ChatsResourcesDataSchema,
       openWorld: false,
       async run(input, context) {
-        if (!context.user) return fail(err.forbidden("AI conversations require a user-backed actor"));
+        const asker = chatAsker(context);
+        if (!asker) return fail(err.forbidden("AI conversations require a user-backed actor"));
         const page = await aiConversations.listUserConversationResources({
-          ownerUserId: context.user.id,
+          asker,
           place: input.place ? `${input.place.type}:${input.place.id}` : "none",
           search: input.query,
           before: input.cursor,

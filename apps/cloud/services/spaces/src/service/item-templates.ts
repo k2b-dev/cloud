@@ -17,6 +17,8 @@ import {
 import { withShortId } from "../lib/short-id";
 import { defaultTemplateDate, draftFromTemplate, proposeTemplateDates, type TemplateItemDraft } from "../presentation/item-templates";
 import { listAssigneePrincipalsWithAccess, resolveAssigneePrincipals, validateAssigneeIdsInSpace, validateTagIdsInSpace } from "./items";
+import { spaceTransaction } from "./live";
+import { type AccountOwner, accountOwner, accountOwnerSql } from "./people";
 
 // ==========================
 // Item templates: per-Space defaults for new tasks and events. IDs here are internal UUIDs;
@@ -97,16 +99,15 @@ const loadRelations = async (rows: DbTemplate[]): Promise<SpaceItemTemplate[]> =
       ORDER BY t.name
     `,
     sql<
-      {
+      (AccountOwner & {
         template_id: string;
         kind: SpaceItemAssignee["kind"];
-        service_account_kind: SpaceItemAssignee["serviceAccountKind"] | null;
         id: string;
         display_name: string;
         avatar_hash: string | null;
-      }[]
+      })[]
     >`
-      SELECT ta.template_id, COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, sa.kind AS service_account_kind,
+      SELECT ta.template_id, COALESCE(u.id, sa.id) AS id, COALESCE(u.display_name, u.uid, sa.name) AS display_name, u.avatar_hash, ${accountOwnerSql(sql`sa`)},
         CASE WHEN ta.user_id IS NOT NULL THEN 'user' ELSE 'service_account' END AS kind
       FROM spaces.item_template_assignees ta
       LEFT JOIN auth.users u ON u.id = ta.user_id
@@ -134,7 +135,7 @@ const loadRelations = async (rows: DbTemplate[]): Promise<SpaceItemTemplate[]> =
         .filter((user) => withAccess.get(row.space_id)?.has(`${user.kind}:${user.id}`))
         .map((user) => ({
           kind: user.kind,
-          serviceAccountKind: user.service_account_kind ?? undefined,
+          ...accountOwner(user),
           id: user.id,
           displayName: user.display_name,
           avatarHash: user.avatar_hash,
@@ -240,7 +241,7 @@ export const create = async (params: {
   const rule = dateRuleColumns(data.dateRule);
   try {
     const created = await withShortId("template", (shortId) =>
-      sql.begin(async (tx): Promise<MutationResult<string>> => {
+      spaceTransaction(async (tx): Promise<MutationResult<string>> => {
         // One lock per Space serializes creates, so the bound below cannot be overrun by parallel requests.
         await tx`SELECT id FROM spaces.spaces WHERE id = ${spaceId}::uuid FOR UPDATE`;
         const [count] = await tx<{ count: number }[]>`
@@ -302,7 +303,7 @@ export const update = async (params: { id: string; data: UpdateItemTemplate }): 
   if (!relations.ok) return relations;
   const rule = dateRuleColumns(merged.dateRule);
   try {
-    const updated = await sql.begin(async (tx) => {
+    const updated = await spaceTransaction(async (tx) => {
       const [row] = await tx<{ id: string }[]>`
         UPDATE spaces.item_templates SET
           name = ${merged.name.trim()},

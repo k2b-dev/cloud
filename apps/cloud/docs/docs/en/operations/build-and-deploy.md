@@ -623,8 +623,8 @@ and chats with existing threads cannot become channels (`THREADS_UNAVAILABLE`).
 Member inputs also accept `{ type: "service_account", serviceAccountId }`.
 Accounts of the organization can read, write, and manage according to their
 membership. Resource-bound accounts can be added to their own conversation.
-Member responses include `serviceAccountKind`; an active manager of this
-sort can receive management when another member leaves.
+Member responses say with `serviceAccountOwner` whose account a member is. When the
+last manager leaves, only a person or an account of the organization can take over the chat.
 
 ## AI runtime upgrade to Nessi 5
 

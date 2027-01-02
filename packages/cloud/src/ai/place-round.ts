@@ -13,7 +13,7 @@ export const loadPlaceAssistantRound = async (input: {
   locale?: string;
   signal?: AbortSignal;
 }) => {
-  const conversation = await aiConversations.getConversation({ conversationId: input.conversationId });
+  const conversation = await aiConversations.getConversationUnchecked({ conversationId: input.conversationId });
   if (!conversation?.place) return null;
   const authority = await resolveAiCapabilityActor({ ...input, store: aiConversations });
   if (!(await panelContextConsent.get(authority.actor.user.id, "assistant"))?.allowed) return null;

@@ -1,7 +1,7 @@
 // What an agent learns belongs to the agent and the person (#7540): which chat stands for which pair, and that everything that
 // is stored or read keeps to it.
 
-import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import type { RequestActor } from "../../server";
@@ -11,7 +11,7 @@ import { listAiPendingWorkflowPatterns, listAiTurnWorkflowEvidence, recordAiMemo
 import { createAiShortId } from "../short-id";
 import { prepareAgents } from "./agents.test-fixture";
 import { addChat, inBrowser } from "./chat-access.test-fixture";
-import { type AiMemoryOwner, chatMemoryOwner, giveAgentForMemory } from "./chat-memory-owner";
+import { type AiMemoryOwner, chatMemoryOwner } from "./chat-memory-owner";
 import { makeDefaultAgent } from "./personal-agents";
 
 databaseSuite()("for whom a chat stands in everything that is learned", () => {
@@ -51,28 +51,19 @@ databaseSuite()("for whom a chat stands in everything that is learned", () => {
   };
   const textsOf = async (owner: AiMemoryOwner) => (await aiMemories.list(owner)).map((memory) => memory.content).sort();
 
-  test("a personal agent and its owner, a private chat and its person, no team, and the default agent without an agent", async () => {
+  test("a personal agent and its owner, a private chat and its person, and no team", async () => {
     const { anna, ben, first, second, bens, support, team } = await prepare();
-    const newcomer = await agents.addPerson();
     const pairOf = async (chat: Parameters<typeof addChat>[0]) => chatMemoryOwner(await addChat(chat));
-    expect(await pairOf({ agentId: second.id, userId: anna })).toEqual({ userId: anna, agentId: second.id });
-    // The chat decides, not who started it: somebody else or a program can have written the first message.
-    expect(await pairOf({ agentId: bens.id, userId: anna })).toEqual({ userId: ben, agentId: bens.id });
-    expect(await pairOf({ agentId: first.id, accountId: second.accountId })).toEqual({ userId: anna, agentId: first.id });
-    expect(await pairOf({ agentId: support.id, privateTo: ben, userId: ben })).toEqual({ userId: ben, agentId: support.id });
-    expect(await pairOf({ agentId: support.id, privateTo: anna, userId: anna })).toEqual({ userId: anna, agentId: support.id });
-    expect(await pairOf({ agentId: team.id, userId: anna })).toBeNull();
-    expect(await pairOf({ userId: anna })).toEqual({ userId: anna, agentId: first.id });
-    expect(await pairOf({ userId: newcomer })).toEqual({ userId: newcomer, agentId: null });
-    expect(await pairOf({ accountId: support.accountId })).toBeNull();
-    expect(await pairOf({})).toBeNull();
+    expect(await pairOf({ agentId: second.id })).toEqual({ userId: anna, agentId: second.id });
+    expect(await pairOf({ agentId: bens.id })).toEqual({ userId: ben, agentId: bens.id });
+    expect(await pairOf({ agentId: support.id, privateTo: ben })).toEqual({ userId: ben, agentId: support.id });
+    expect(await pairOf({ agentId: support.id, privateTo: anna })).toEqual({ userId: anna, agentId: support.id });
+    expect(await pairOf({ agentId: team.id })).toBeNull();
     expect(await chatMemoryOwner(crypto.randomUUID())).toBeNull();
-    // The old chats go with the default.
-    const old = await addChat({ userId: anna });
+    // A chat stays with its agent when its person makes another one the default.
+    const chat = await addChat({ userId: anna });
     await makeDefaultAgent({ userId: anna, shortId: second.shortId });
-    expect(await chatMemoryOwner(old)).toEqual({ userId: anna, agentId: second.id });
-    // Asking gave nobody an agent.
-    expect(await sql`SELECT 1 FROM ai.agents WHERE owner_user_id = ${newcomer}::uuid`).toHaveLength(0);
+    expect(await chatMemoryOwner(chat)).toEqual({ userId: anna, agentId: first.id });
   });
 
   test("two agents of a person and two people with the same agent keep their entries apart", async () => {
@@ -126,7 +117,7 @@ databaseSuite()("for whom a chat stands in everything that is learned", () => {
         content = "Prefers short answers.",
       }: { memoryIds?: string[]; chatAgent?: string; content?: string } = {},
     ) => {
-      const sourceConversationId = await addChat({ agentId: chatAgent, userId: anna });
+      const sourceConversationId = await addChat({ agentId: chatAgent });
       return aiMemories.applyBackgroundProposal({
         agentId,
         userId: anna,
@@ -165,30 +156,28 @@ databaseSuite()("for whom a chat stands in everything that is learned", () => {
     const { anna, ben, first, second, support, team } = await prepare();
     const patterns = async () =>
       (await listAiPendingWorkflowPatterns(50)).map(({ agentId, userId, observationCount }) => [agentId, userId, observationCount]);
-    const turn = await addTurn(await addChat({ agentId: first.id, userId: anna }));
-    for (let index = 0; index < 2; index++) await addTurn(await addChat({ agentId: second.id, userId: anna }));
-    await addTurn(await addChat({ agentId: support.id, privateTo: anna, userId: anna }));
-    await addTurn(await addChat({ agentId: support.id, privateTo: ben, userId: ben }));
-    for (let index = 0; index < 3; index++) await addTurn(await addChat({ agentId: team.id, userId: anna }));
+    const turn = await addTurn(await addChat({ agentId: first.id }));
+    for (let index = 0; index < 2; index++) await addTurn(await addChat({ agentId: second.id }));
+    await addTurn(await addChat({ agentId: support.id, privateTo: anna }));
+    await addTurn(await addChat({ agentId: support.id, privateTo: ben }));
+    for (let index = 0; index < 3; index++) await addTurn(await addChat({ agentId: team.id }));
     expect(await patterns()).toEqual([]);
     expect(await sql`SELECT 1 FROM ai.memory_workflow_evidence`).toHaveLength(5);
     expect(await listAiTurnWorkflowEvidence({ agentId: first.id, userId: anna }, turn)).toHaveLength(1);
     expect(await listAiTurnWorkflowEvidence({ agentId: second.id, userId: anna }, turn)).toEqual([]);
-    // A chat without an agent counts for the default one.
-    for (let index = 0; index < 2; index++) await addTurn(await addChat({ userId: anna }));
+    for (let index = 0; index < 2; index++) await addTurn(await addChat({ agentId: first.id }));
     expect(await patterns()).toEqual([[first.id, anna, 3]]);
-    // With another default these two chats stand for the other agent, so the pattern of the first one is gone.
+    // Another default agent changes nothing about the chats of this one.
     await makeDefaultAgent({ userId: anna, shortId: second.shortId });
-    expect(await patterns()).toEqual([]);
+    expect(await patterns()).toEqual([[first.id, anna, 3]]);
   });
 
   test("what was saved from a chat is what its agent knows about its person, and nothing in the chat of a team", async () => {
     const { anna, ben, first, second, support, team } = await prepare();
     const chats = {
-      own: await addChat({ agentId: second.id, userId: anna }),
-      private: await addChat({ agentId: support.id, privateTo: ben, userId: ben }),
-      old: await addChat({ userId: anna }),
-      team: await addChat({ agentId: team.id, userId: anna }),
+      own: await addChat({ agentId: second.id }),
+      private: await addChat({ agentId: support.id, privateTo: ben }),
+      team: await addChat({ agentId: team.id }),
     };
     const from = async (chat: string, agentId: string, userId: string) => {
       const memory = { agentId, userId, kind: "fact" as const, content: `From ${chat}.`, sourceConversationId: chat };
@@ -196,14 +185,12 @@ databaseSuite()("for whom a chat stands in everything that is learned", () => {
     };
     expect(await from(chats.own, second.id, anna)).toBe(chats.own);
     expect(await from(chats.private, support.id, ben)).toBe(chats.private);
-    expect(await from(chats.old, first.id, anna)).toBe(chats.old);
     // Another agent names no chat that is not its own, and then nothing is stored.
     expect(await from(chats.own, first.id, anna)).toBeNull();
     expect(await from(chats.team, first.id, anna)).toBeNull();
     const listed = async (chat: string) => (await aiMemories.listFromConversation(chat)).map((memory) => memory.content);
     expect(await listed(chats.own)).toEqual([`From ${chats.own}.`]);
     expect(await listed(chats.private)).toEqual([`From ${chats.private}.`]);
-    expect(await listed(chats.old)).toEqual([`From ${chats.old}.`]);
     expect(await listed(chats.team)).toEqual([]);
   });
 
@@ -217,7 +204,7 @@ databaseSuite()("for whom a chat stands in everything that is learned", () => {
       return tool.run(input, { conversationId, actor } as never);
     };
     const add: CloudAiMemoryInput = { action: "add", kind: "preference", content: text };
-    const own = await addChat({ agentId: second.id, accountId: first.accountId });
+    const own = await addChat({ agentId: second.id });
     // Ben acts in the chat of Anna's agent. What it remembers is about Anna.
     const added = await use(own, add, (await inBrowser(ben)).actor);
     expect(added).toMatchObject({ ok: true, memories: [{ content: text }] });
@@ -227,66 +214,18 @@ databaseSuite()("for whom a chat stands in everything that is learned", () => {
     expect(await use(own, { action: "list" })).toMatchObject({ memories: [{ content: text }] });
     for (const elsewhere of [
       await addChat({ userId: anna }),
-      await addChat({ agentId: support.id, privateTo: anna, userId: anna }),
-      await addChat({ agentId: support.id, privateTo: ben, userId: ben }),
+      await addChat({ agentId: support.id, privateTo: anna }),
+      await addChat({ agentId: support.id, privateTo: ben }),
       await addChat({ userId: newcomer }),
     ]) {
       expect(await use(elsewhere, { action: "list" })).toEqual({ ok: true, message: "No memories found.", memories: [] });
       expect(await use(elsewhere, { action: "delete", id: added.memories![0]!.id })).toMatchObject({ ok: false });
       expect(await use(elsewhere, { action: "update", id: added.memories![0]!.id, priority: "pinned" })).toMatchObject({ ok: false });
     }
-    const inTeam = await addChat({ agentId: team.id, userId: anna });
+    const inTeam = await addChat({ agentId: team.id });
     for (const input of [add, { action: "list" }] satisfies CloudAiMemoryInput[])
       expect(await use(inTeam, input)).toEqual({ ok: false, message: "This chat has no personal memories." });
-    // Without an agent it says in words that it cannot remember, and stores nothing.
-    expect(await use(await addChat({ userId: newcomer }), add)).toMatchObject({
-      ok: false,
-      message: expect.stringContaining("Nothing can be remembered yet"),
-    });
     expect(await sql`SELECT 1 FROM ai.memories`).toHaveLength(1);
-  });
-
-  test("the first message gives the person of the chat one agent, also two messages at once, and never the sender", async () => {
-    const [anna, sender] = [await agents.addPerson(), await agents.addPerson()];
-    const personal = await agents.addPersonal(sender);
-    const agentsOf = async (person: string) =>
-      (await sql<{ name: string }[]>`SELECT name FROM ai.agents WHERE owner_user_id = ${person}::uuid`).map(({ name }) => name);
-    const chat = await addChat({ userId: anna });
-    await Promise.all([giveAgentForMemory(chat), giveAgentForMemory(chat), giveAgentForMemory(chat)]);
-    expect(await agentsOf(anna)).toEqual(["Gustav"]);
-    await giveAgentForMemory(chat);
-    expect(await agentsOf(anna)).toEqual(["Gustav"]);
-    const newcomer = await agents.addPerson();
-    for (const other of [
-      await addChat({ agentId: personal.id, userId: newcomer }),
-      await addChat({ agentId: (await agents.addTeam()).id, userId: newcomer }),
-      await addChat({}),
-      crypto.randomUUID(),
-    ])
-      await giveAgentForMemory(other);
-    expect(await agentsOf(newcomer)).toEqual([]);
-  });
-
-  test("a message goes out when its person is changed at this moment, and the log gets one line without content", async () => {
-    const anna = await agents.addPerson("Anna Secret");
-    const chat = await addChat({ userId: anna });
-    const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
-    const holder = await sql.reserve();
-    try {
-      await holder`BEGIN`;
-      await holder`SELECT 1 FROM auth.users WHERE id = ${anna}::uuid FOR UPDATE`;
-      await giveAgentForMemory(chat);
-      const lines = warnings.mock.calls.map((line) => Bun.inspect(line)).filter((line) => line.includes("got no agent"));
-      expect(lines).toHaveLength(1);
-      expect(lines[0]).not.toContain("Anna");
-    } finally {
-      await holder`ROLLBACK`;
-      holder.release();
-      warnings.mockRestore();
-    }
-    expect(await chatMemoryOwner(chat)).toEqual({ userId: anna, agentId: null });
-    await giveAgentForMemory(chat);
-    expect(await chatMemoryOwner(chat)).toMatchObject({ agentId: expect.any(String) });
   });
 
   test("what an agent knows ends with the agent, and everything about a person with the person", async () => {
@@ -298,7 +237,7 @@ databaseSuite()("for whom a chat stands in everything that is learned", () => {
       [support.id, ben],
     ] as const)
       await aiMemories.create({ agentId, userId, kind: "fact", content: "Example." });
-    await addTurn(await addChat({ agentId: second.id, userId: anna }));
+    await addTurn(await addChat({ agentId: second.id }));
     const left = async () =>
       (await sql<{ agent_id: string; user_id: string }[]>`SELECT agent_id, user_id FROM ai.memories ORDER BY created_at`).map((row) => [
         row.agent_id,

@@ -17,7 +17,7 @@ const proposal: PendingAccessEntry = {
   permission: "write",
   display: {
     displayName: "Code of Inventory",
-    serviceAccountKind: "code",
+    serviceAccountOwner: "code",
     serviceAccountDescription: "Service account of an item",
     serviceAccountHref: "/code/c_inventory",
   },

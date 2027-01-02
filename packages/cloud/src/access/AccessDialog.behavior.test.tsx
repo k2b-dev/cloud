@@ -26,7 +26,7 @@ const user = (id: string, name: string, permission: AccessEntry["permission"]): 
   createdAt: "2026-11-03T00:00:00.000Z",
   displayName: name,
 });
-const codeKind = "code";
+const codeOwner = "code";
 const mia = user("1", "Mia Hoffmann", "admin");
 const lea = user("2", "Lea Schmitt", "read");
 const bot: AccessEntry = {
@@ -35,7 +35,7 @@ const bot: AccessEntry = {
   permission: "write",
   createdAt: "2026-11-03T00:00:00.000Z",
   displayName: "Lagerbot",
-  serviceAccountKind: "agent",
+  serviceAccountOwner: "organization",
 };
 
 /** happy-dom has no Popover API; the search's result list opens through it. */
@@ -186,6 +186,73 @@ describe("AccessDialog", () => {
       expect(ui.dom.root.textContent).toContain("Will be removed");
     } finally {
       ui.cleanup();
+    }
+  });
+
+  test("the account of a shared agent is called Agent and is never offered Manage, before and after it is added", async () => {
+    const reception: AccessEntry = {
+      ...bot,
+      id: "00000000-0000-4000-8000-000000000005",
+      principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000005" },
+      displayName: "Empfang",
+      serviceAccountDescription: "Agent",
+      serviceAccountManagedByApp: true,
+    };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async () =>
+        Response.json({
+          items: [
+            {
+              kind: "service_account",
+              serviceAccount: {
+                id: "20000000-0000-4000-8000-000000000004",
+                name: "Versand",
+                kind: "agent",
+                description: "Agent",
+                managedByApp: true,
+                appId: null,
+                resourceType: null,
+                resourceId: null,
+              },
+            },
+          ],
+        }),
+      { preconnect: originalFetch.preconnect },
+    );
+    const ui = await setup({ entries: [mia, bot, reception] });
+    installPopoverApi(ui.dom.window as unknown as Window);
+    /** Opens the menu of a row, so it is asked once for each row; a menu that did not open would offer nothing at all. */
+    const offersManage = (name: string) => {
+      ui.row(name).querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click();
+      const levels = Array.from(ui.row(name).querySelectorAll('[role="radio"]')).map((option) => option.textContent ?? "");
+      expect(levels.some((level) => level.includes("View"))).toBe(true);
+      return levels.some((level) => level.includes("Manage"));
+    };
+    try {
+      expect(ui.row("Empfang").textContent).toContain("Agent");
+      expect(ui.row("Empfang").textContent).not.toContain("Service account");
+      expect(ui.row("Lagerbot").textContent).toContain("Service account");
+      // A service account of the organization may still manage.
+      expect(offersManage("Lagerbot")).toBe(true);
+      expect(offersManage("Empfang")).toBe(false);
+
+      const input = ui.dom.root.querySelector<HTMLInputElement>("input[role=combobox]")!;
+      input.value = "Vers";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const option = () =>
+        ui.dom.document
+          .getElementById(input.getAttribute("aria-controls") ?? "")
+          ?.querySelector<HTMLButtonElement>('button[role="option"]');
+      await waitFor(() => option()?.textContent?.includes("Versand") === true, "the agent in the results");
+      expect(option()!.querySelector("small")?.textContent).toBe("Agent");
+      option()!.click();
+      await waitFor(() => !!ui.row("Versand"), "the added agent");
+      expect(ui.row("Versand").textContent).toContain("Agent");
+      expect(offersManage("Versand")).toBe(false);
+    } finally {
+      ui.cleanup();
+      globalThis.fetch = originalFetch;
     }
   });
 
@@ -343,7 +410,7 @@ describe("AccessDialog", () => {
       allowedLevels: ["admin", "write", "read"],
       findServiceAccount: async () => ({
         principal: { type: "service_account", serviceAccountId: "40000000-0000-4000-8000-000000000001" },
-        display: { displayName: "Code of Werkstatt", serviceAccountKind: "code" },
+        display: { displayName: "Code of Werkstatt", serviceAccountOwner: "code" },
       }),
     });
     try {
@@ -376,7 +443,7 @@ describe("AccessDialog", () => {
       ui.typeHandle("code-bbbbbbbbbb");
       pending.resolve({
         principal: { type: "service_account", serviceAccountId: "40000000-0000-4000-8000-000000000001" },
-        display: { displayName: "Code of the old mailbox", serviceAccountKind: codeKind },
+        display: { displayName: "Code of the old mailbox", serviceAccountOwner: codeOwner },
       });
       await Bun.sleep(30);
       expect(ui.dom.root.textContent).not.toContain("Code of the old mailbox");
@@ -606,7 +673,7 @@ describe("AccessDialog", () => {
       permission: "write",
       createdAt: "2026-11-03T00:00:00.000Z",
       displayName: "Code von einkauf@beispiel.de",
-      serviceAccountKind: codeKind,
+      serviceAccountOwner: codeOwner,
     };
     const field = (ui: Awaited<ReturnType<typeof setup>>) =>
       ui.dom.root.querySelector<HTMLInputElement>('input[aria-label="Handle of the service account"]');
@@ -660,7 +727,7 @@ describe("AccessDialog", () => {
     test("a Code account keeps its kind and is never offered Manage, also when added by its handle", async () => {
       const found: import("./AccessDialog").FoundServiceAccount = {
         principal: { type: "service_account" as const, serviceAccountId: "20000000-0000-4000-8000-000000000012" },
-        display: { displayName: "Code von lager@beispiel.de", serviceAccountKind: codeKind },
+        display: { displayName: "Code von lager@beispiel.de", serviceAccountOwner: codeOwner },
       };
       const ui = await setup({
         entries: [mia, codeAccount],
@@ -691,26 +758,25 @@ describe("AccessDialog", () => {
       }
     });
 
-    test("the account behind an object's API keys is an API key, never a service account", async () => {
-      const apiKey: AccessEntry = {
+    test("the account of an object is a service account with its robot, apart from Code", async () => {
+      const ofObject: AccessEntry = {
         id: "00000000-0000-4000-8000-000000000011",
         principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000011" },
         permission: "read",
         createdAt: "2026-11-03T00:00:00.000Z",
         displayName: "Shop-Import",
-        serviceAccountKind: "resource_bound",
+        serviceAccountOwner: "object",
       };
-      const ui = await setup({ entries: [mia, codeAccount, apiKey], findServiceAccount: async () => null });
+      const ui = await setup({ entries: [mia, codeAccount, ofObject], findServiceAccount: async () => null });
       try {
         const section = (title: string) =>
           Array.from(ui.dom.root.querySelectorAll("section")).find((item) => item.querySelector("h3")?.textContent?.startsWith(title));
         expect(section("Code accounts")?.textContent).toContain("Code von einkauf@beispiel.de");
         expect(section("Code accounts")?.textContent).not.toContain("Shop-Import");
-        expect(section("API keys")?.textContent).toContain("Shop-Import");
         const row = ui.row("Shop-Import");
-        expect(row.textContent).toContain("API key");
-        expect(row.textContent).not.toContain("Service account");
-        expect(row.querySelector('[data-shape="square"] .ti-key')).not.toBeNull();
+        expect(row.textContent).toContain("Service account");
+        expect(row.querySelector('[data-shape="square"]')).not.toBeNull();
+        expect(ui.dom.root.textContent).not.toContain("API key");
       } finally {
         ui.cleanup();
       }
@@ -731,7 +797,7 @@ describe("AccessDialog", () => {
       const handle = "code-7k2q9m4xwt";
       const found: import("./AccessDialog").FoundServiceAccount = {
         principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000012" },
-        display: { displayName: "Code von info@beispiel.de", serviceAccountKind: "code" },
+        display: { displayName: "Code von info@beispiel.de", serviceAccountOwner: "code" },
         description: "Service account of a mailbox",
       };
       /** Types into the search; directory requests are recorded so a test can prove the directory was not asked. */
@@ -809,7 +875,9 @@ describe("AccessDialog", () => {
           await waitFor(() => ui.directory.length > 0, "the directory search");
           await Bun.sleep(30);
           expect(ui.lookups).toEqual([]);
-          expect(ui.directory[0]!.searchParams.get("service_account_kinds")).toBe("agent,standalone");
+          expect(ui.directory[0]!.searchParams.get("service_account_owner")).toBe("organization");
+          // Without this word the search leaves out the shared agents that the person manages.
+          expect(ui.directory[0]!.searchParams.get("shared_agents")).toBe("true");
           expect(ui.options().length).toBe(0);
           for (const prefix of ["code-7k2q", "code-7k2q9m4xwtx", "CODE-7k2q9m4xwt"]) {
             const input = ui.dom.root.querySelector<HTMLInputElement>("input[role=combobox]")!;
@@ -852,7 +920,7 @@ describe("AccessDialog", () => {
 
     const mailboxCode: AccessEntry = {
       ...codeAccount,
-      serviceAccountKind: "code",
+      serviceAccountOwner: "code",
       serviceAccountDescription: "Service account of a mailbox",
       serviceAccountHref: "/app/mail/Mb4kd2/code",
     };
@@ -862,7 +930,7 @@ describe("AccessDialog", () => {
       permission: "read",
       createdAt: "2026-11-03T00:00:00.000Z",
       displayName: "Code of Werkstatt",
-      serviceAccountKind: "code",
+      serviceAccountOwner: "code",
       serviceAccountDescription: "Service account of an app",
     };
     const heading = (ui: Awaited<ReturnType<typeof setup>>) =>
@@ -871,7 +939,7 @@ describe("AccessDialog", () => {
         ?.querySelector("header");
     const found: import("./AccessDialog").FoundServiceAccount = {
       principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000014" },
-      display: { displayName: "Code von info@beispiel.de", serviceAccountKind: "code" },
+      display: { displayName: "Code von info@beispiel.de", serviceAccountOwner: "code" },
       description: "Service account of a mailbox",
     };
 
@@ -1122,7 +1190,7 @@ describe("AccessDialog", () => {
         entries: [mia],
         findServiceAccount: async () => ({
           principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000011" },
-          display: { displayName: "Code von info@beispiel.de", avatarHash: "abc123", serviceAccountKind: codeKind },
+          display: { displayName: "Code von info@beispiel.de", avatarHash: "abc123", serviceAccountOwner: codeOwner },
         }),
       });
       try {

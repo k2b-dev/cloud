@@ -3,18 +3,20 @@ title: Scheduled chat messages
 navTitle: Chat alarms
 section: AI
 order: 1032
-description: Schedule Gustav messages in an owned chat and handle missed alarms.
+description: Schedule Gustav messages in a chat and handle missed alarms.
 tags: [ai, chat, scheduling]
 updated: 2026-11-19
 ---
 
 # Scheduled chat messages
 
-A Gustav alarm schedules `ai.chat.send` in its owner's chat. It can run once
+A Gustav alarm schedules `ai.chat.send` in its chat. It can run once
 or repeat. It uses the ordinary chat queue, permission checks and automation
 budget. Long-running briefings remain Code automations.
 
-Only the chat owner with unrestricted personal access can manage alarms.
+Everybody who may write in a chat with unrestricted personal access can set alarms there. An alarm
+sends with the rights of the person who set it. So in the chat of a shared agent, only this person
+can change it or catch it up. Everybody else sees it and can delete it.
 App sessions, delegated credentials, conversations with `allowedTools`, and
 Code review turns cannot create them.
 
@@ -23,7 +25,7 @@ Code review turns cannot create them.
 The platform mounts these authenticated endpoints under
 `/api/ai/conversations/:conversationId/wakeups`. The conversation ID is its
 public short ID; alarm IDs are UUIDs. Mutations require a browser session.
-GET accepts authenticated credentials and applies the same owner check.
+GET accepts authenticated credentials and needs only the right to read the chat.
 
 | Method and suffix | Request | Result |
 | --- | --- | --- |
@@ -42,7 +44,8 @@ localized display text; show it instead of the cron expression.
 Keep the returned `revision` for the next mutation. A stale revision returns
 HTTP 409 with `wakeup_conflict`; read the list again. HTTP 400 means invalid
 timing or note, 403 means unavailable authority, and 404 means unavailable
-chat or alarm. A capacity or snooze refusal returns HTTP 409 with
+chat or alarm. 403 with `wakeup_other_person` means that somebody else set the alarm.
+A capacity or snooze refusal returns HTTP 409 with
 `wakeup_limit` or `wakeup_snooze_limit`. Catch-up with a full queue returns
 HTTP 409 with `wakeup_queue_full` and localized recovery text. Oversized request
 bodies return HTTP 413.

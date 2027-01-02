@@ -54,6 +54,15 @@ export const AiQueuedMessageSchema = /* @__PURE__ */ (() =>
     state: z.enum(["pending", "sending", "failed"]),
     createdAt: z.iso.datetime(),
     authorIsViewer: z.boolean(),
+    /**
+     * Whether the viewer may edit the entry, which takes it back into their draft: what they wrote, and what a program with
+     * their key, their alarm or their own agent in another chat wrote for them. Never what Code wrote.
+     */
+    mayEdit: z.boolean(),
+    /** Whether the viewer may send the entry now or try it again, in the session that asks: the app sends only what was queued in the app. */
+    maySend: z.boolean(),
+    /** Whether the viewer may remove the entry: the person whose message it is, and whoever manages the agent. */
+    mayRemove: z.boolean(),
     /** Why Cloud could not start or send the entry, as a stable code (e.g. `dispatch_failed`, `project_file_gone` or an `AiSenderRefusal`); null while nothing failed. */
     error: z.string().nullable(),
     /** Cloud could not start the entry and tries again by itself; `state` then still reads `failed`. */

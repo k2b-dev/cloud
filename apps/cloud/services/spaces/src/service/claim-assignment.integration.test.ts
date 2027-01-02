@@ -5,7 +5,7 @@ import { ItemFilterSchema } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import { backfillClaimAssignees } from "../migrate";
 import { testAuthority } from "../permissions.test-fixture";
-import { get, listFiltered, setAssignees, setCompleted, update } from "./items";
+import { get, listFiltered, persistCalendarEvent, setAssignees, setCompleted, update } from "./items";
 import { change, read } from "./task-work";
 
 const suite = databaseSuite();
@@ -93,6 +93,42 @@ suite("Spaces user claim assignments", () => {
       expect((await read(f.itemId)).claim).toBeNull();
       expect(await f.assignees()).toEqual([f.holder.id]);
       expect(await f.takeOvers()).toEqual([]);
+    });
+  });
+
+  test.each([
+    ["works", false],
+    ["works", true],
+    ["was deleted", false],
+  ] as const)("an invitation that makes the task an event ends its claim (holder %s, cancelled=%s)", async (holder, completed) => {
+    await withFixture(async (f) => {
+      await f.claim();
+      if (holder === "was deleted") await sql`DELETE FROM auth.users WHERE id = ${f.holder.id}::uuid`;
+      const stored = async () =>
+        (await sql<{ claim: unknown }[]>`SELECT claim FROM spaces.task_work WHERE item_id = ${f.itemId}::uuid`)[0]?.claim;
+      expect(await stored()).toMatchObject({ id: f.claimId });
+      const saved = await sql.begin((db) =>
+        persistCalendarEvent({
+          db,
+          spaceId: f.spaceId,
+          itemId: f.itemId,
+          createdBy: f.writer.id,
+          completed,
+          shortId: newShortId(),
+          data: {
+            title: "Meeting",
+            description: null,
+            location: null,
+            url: null,
+            startsAt: "2026-10-27T10:00:00Z",
+            endsAt: "2026-10-27T11:00:00Z",
+            allDay: false,
+            recurrenceRule: null,
+          },
+        }),
+      );
+      expect(saved).toMatchObject({ ok: true });
+      expect(await stored()).toBeNull();
     });
   });
 

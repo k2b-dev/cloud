@@ -20,7 +20,7 @@ type State = { state: "uploading"; progress: number } | { state: "failed" | "wai
  * with the draft. Each shows its progress, a failure with "Upload again", or offline that it waits for the network.
  */
 export const createFieldUploads = (input: {
-  chat: Pick<ReturnType<typeof createAiChatController>, "uploadFile" | "draftFileUrl">;
+  chat: Pick<ReturnType<typeof createAiChatController>, "uploadFile" | "draftFileUrl" | "hasEnded">;
   /** The fields whose chat exists, by the ID of the chat. */
   fields: () => Iterable<readonly [conversationId: string, attachments: readonly AiComposerAttachment[]]>;
   /** Puts `attachments` into the field of this chat, which need not be the open one, and sees to it that they are saved. */
@@ -31,6 +31,8 @@ export const createFieldUploads = (input: {
   refusalOver: (conversationId: string, reason: string) => void;
   text: () => { uploadAgain: string; waitingForNetwork: string };
 }) => {
+  /** A chat that the person lost takes no file, and a file of theirs never becomes one of that chat. */
+  const fields = () => [...input.fields()].filter(([conversationId]) => !input.chat.hasEnded(conversationId));
   const [states, setStates] = createSignal<Record<string, State>>({});
   /** The local picture of an uploaded image, so that it does not load again. */
   const previews = new Map<string, string | undefined>();
@@ -51,7 +53,7 @@ export const createFieldUploads = (input: {
       .then(
         (stored) => {
           previews.set(stored.id, aiChatAttachments([record])[0]?.previewUrl);
-          for (const [id, attachments] of untrack(() => [...input.fields()]))
+          for (const [id, attachments] of untrack(fields))
             if (attachments.some((other) => other.id === record.id))
               input.replace(
                 id,
@@ -60,6 +62,8 @@ export const createFieldUploads = (input: {
           setState(record.id, null);
         },
         (error: unknown) => {
+          // Once they may read the chat again, the file starts by itself.
+          if (untrack(() => input.chat.hasEnded(conversationId))) return setState(record.id, null);
           setState(record.id, { state: navigator.onLine ? "failed" : "waiting" });
           if (!(error instanceof Error && error.message)) return;
           refusals.set(record.id, [conversationId, error.message]);
@@ -68,14 +72,14 @@ export const createFieldUploads = (input: {
       );
   };
   createEffect(() => {
-    const shown = new Set([...input.fields()].flatMap(([, attachments]) => attachments.map(({ id }) => id)));
+    const shown = new Set(fields().flatMap(([, attachments]) => attachments.map(({ id }) => id)));
     for (const id of refusals.keys()) if (!shown.has(id)) untrack(() => endRefusal(id));
-    for (const [conversationId, attachments] of input.fields())
+    for (const [conversationId, attachments] of fields())
       for (const record of attachments) if ("file" in record && !untrack(states)[record.id]) untrack(() => start(conversationId, record));
   });
   onMount(() => {
     const resume = () => {
-      for (const [conversationId, attachments] of input.fields())
+      for (const [conversationId, attachments] of fields())
         for (const record of attachments) if ("file" in record && states()[record.id]?.state === "waiting") start(conversationId, record);
     };
     window.addEventListener("online", resume);

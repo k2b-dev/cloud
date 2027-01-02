@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
-import { type AiMemoryOwner, memoryOwnerForStoring } from "./agents/chat-memory-owner";
+import { defaultAgentId, memoryOwnerOf } from "./agents/agents.test-fixture";
+import type { AiMemoryOwner } from "./agents/chat-memory-owner";
 import { aiMemories, formatAiMemories, isAiMemoryBm25CapabilityError } from "./memories";
 import { AI_SHORT_ID_PATTERN, createAiShortId } from "./short-id";
 
@@ -13,13 +14,13 @@ const insertOwner = async (): Promise<AiMemoryOwner> => {
     VALUES (${`ai-memory-${suffix}`}, 'local', 'user', 'AI Memory Test', ${`ai-memory-${suffix}@example.test`}, 'AI', 'Memory')
     RETURNING id
   `;
-  return memoryOwnerForStoring({ agentId: null, userId: row!.id });
+  return memoryOwnerOf(row!.id);
 };
 
 const insertConversation = async ({ userId }: AiMemoryOwner, title: string): Promise<string> => {
   const [row] = await sql<{ id: string }[]>`
-    INSERT INTO ai.conversations (short_id, created_by_user_id, title)
-    VALUES (${createAiShortId()}, ${userId}::uuid, ${title})
+    INSERT INTO ai.conversations (short_id, agent_id, title)
+    VALUES (${createAiShortId()}, ${await defaultAgentId(userId)}::uuid, ${title})
     RETURNING id
   `;
   return row!.id;
@@ -448,7 +449,7 @@ databaseSuite()("aiMemories (integration)", () => {
       expect(await propose("replace", [second.shortId])).toMatchObject([{ action: "merged", content: "Keeps bees." }]);
       expect(await texts()).toEqual(["Has a large garden.", "Keeps bees."]);
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${owner.userId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${owner.userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${owner.userId}::uuid`;
     }
   });
@@ -482,7 +483,7 @@ databaseSuite()("aiMemories (integration)", () => {
       ).toEqual([]);
       expect((await aiMemories.list(owner)).map((item) => item.id)).toEqual([memory.id]);
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${owner.userId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${owner.userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${owner.userId}::uuid`;
     }
   });

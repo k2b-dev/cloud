@@ -1,4 +1,5 @@
 import { pageViewLoads } from "#assistant-views";
+import { assistantPrefsHref } from "../assistant-navigation";
 import type { AssistantWorkspaceParts } from "../assistant-workspace";
 import { useAssistantText } from "../ui-copy";
 import AssistantFrameV2 from "./AssistantFrameV2";
@@ -53,7 +54,9 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
           archiveConversation: deeds.archive,
           archiveBlocker: w.archiveBlocker,
           openAllChats: (view = "all") => w.setAllChats(view),
-          openPreferences: () => w.openPrefs("personalization"),
+          openPreferences: async () => {
+            if (await w.mayLeavePrefs(assistantPrefsHref(w.basePath, "personalization"))) w.openPrefs("personalization");
+          },
           onConversationUpdated: w.updateConversation,
         }}
         openContext={w.openChatContext}
@@ -102,6 +105,9 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
                         skill={w.prefsSkill()}
                         onSkill={w.openSkill}
                         initial={w.prefsSeed()}
+                        timeZone={w.props.timeZone}
+                        renderedAt={w.props.renderedAt}
+                        guardLeave={w.guardPrefs}
                       />
                     )
                   : null

@@ -24,6 +24,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "person", id: "u1", name: "Lena Vogt" },
     state: "pending",
     authorIsViewer: true,
+    mayEdit: true,
+    maySend: true,
+    mayRemove: true,
   },
   {
     id: "q2",
@@ -31,6 +34,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "automation", id: "a1", name: "Morgen-Briefing" },
     state: "pending",
     authorIsViewer: false,
+    mayEdit: false,
+    maySend: true,
+    mayRemove: true,
   },
   {
     id: "q3",
@@ -38,6 +44,9 @@ const ENTRIES: AssistantQueueEntry[] = [
     origin: { kind: "chat", id: "c1", name: "Messe Köln" },
     state: "pending",
     authorIsViewer: false,
+    mayEdit: true,
+    maySend: true,
+    mayRemove: true,
   },
 ];
 
@@ -88,6 +97,9 @@ describe("queued messages", () => {
             origin: { kind: "wakeup", id: "alarm1", name, scheduledAt: "2026-11-18T15:00:00.000Z" },
             state: "pending",
             authorIsViewer: false,
+            mayEdit: true,
+            maySend: true,
+            mayRemove: true,
           },
         ],
       },
@@ -96,7 +108,7 @@ describe("queued messages", () => {
     expect(visibleText(markup)).toContain(`${name} 16:00`);
     expect(markup).toContain("assistant-queue__sign ti ti-alarm");
     expect(markup).toContain('data-kind="wakeup"');
-    expect(places(markup)[0]).toEqual(["slot", locale === "de" ? "Entfernen" : "Remove", locale === "de" ? "Jetzt senden" : "Send now"]);
+    expect(places(markup)[0]).toEqual(locale === "de" ? ["Bearbeiten", "Entfernen", "Jetzt senden"] : ["Edit", "Remove", "Send now"]);
   });
 
   // QU replaces AssistantQueuedMessages; keep feat/code's distinct infrastructure failure states in its successor.
@@ -131,7 +143,7 @@ describe("queued messages", () => {
     expect(places(markup)).toEqual([
       ["Bearbeiten", "Entfernen", "Jetzt senden"],
       ["slot", "Entfernen", "Jetzt senden"],
-      ["slot", "Entfernen", "Jetzt senden"],
+      ["Bearbeiten", "Entfernen", "Jetzt senden"],
     ]);
   });
 

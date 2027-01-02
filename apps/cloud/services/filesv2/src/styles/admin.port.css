@@ -467,6 +467,16 @@ button.fa-open.fa-ttl {
 .fa-grow[data-tone="bad"] {
   color: var(--k2-bad);
 }
+.fa-word {
+  /* gives way before the name does */
+  flex: 0 4 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--k2-n500);
+  font-size: 12px;
+}
 .fa-lv {
   margin-left: auto;
   color: var(--k2-n500);

@@ -17,7 +17,7 @@ import type { NotebookPermissions } from "../permissions";
 import { builtInPageTemplates, findBuiltInPageTemplate, localizedBuiltInPageTemplate } from "../templates/pages";
 import { notebookServiceMessages } from "./messages";
 import * as notes from "./notes";
-import { invalidated, workspaceTransaction } from "./workspace-events";
+import { invalidated, notebookTransaction } from "./workspace-events";
 
 // ==========================
 // Page templates of one notebook. The notebook owns them: reading the notebook lists them, writing it makes pages from
@@ -155,7 +155,7 @@ export const create = async ({
   if (!content.ok) return content;
   const shortId = await generateUniqueShortId("page_template");
   try {
-    return await workspaceTransaction(async (tx): Promise<Result<PageTemplateSummary>> => {
+    return await notebookTransaction(async (tx): Promise<Result<PageTemplateSummary>> => {
       const current = await lockTemplateNotebook(tx, params.permissions, target, params.locale);
       if (!current.ok) return current;
       const notebookId = authorizedId(current.data, rule, "write");
@@ -202,7 +202,7 @@ export const update = async ({
   const content = params.noteId === undefined ? undefined : await pageContent(target, params.noteId, params.locale);
   if (content && !content.ok) return content;
   try {
-    return await workspaceTransaction(async (tx): Promise<Result<PageTemplateSummary>> => {
+    return await notebookTransaction(async (tx): Promise<Result<PageTemplateSummary>> => {
       const current = await lockTemplateNotebook(tx, params.permissions, target, params.locale);
       if (!current.ok) return current;
       const notebookId = authorizedId(current.data, rule, "write");
@@ -242,7 +242,7 @@ export const remove = async ({
       ? fail(err.badInput(messages(params.locale).pageTemplateBuiltIn))
       : notFound(params.locale);
   }
-  return workspaceTransaction(async (tx): Promise<Result<void>> => {
+  return notebookTransaction(async (tx): Promise<Result<void>> => {
     const current = await lockTemplateNotebook(tx, params.permissions, target, params.locale);
     if (!current.ok) return current;
     const notebookId = authorizedId(current.data, rule, "write");

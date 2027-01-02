@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { toOldChats } from "./old-chats.test-fixture";
 
 /** Every table of cloud-v0.102.0 in the schemas that hold accounts, their keys, the names of both, the events and the chats. */
 const RELEASE_TABLES: Record<string, string> = {
@@ -79,7 +80,23 @@ export const withoutFacts = async () => {
     END $$ LANGUAGE plpgsql`.simple();
 };
 
-/** The tables of accounts and keys as the release cloud-v0.102.0 leaves them. Fails if a newer table is left. */
+/** Chats that the test has created already name their person again. Their agents go, with the main chats, the mandates and the accounts. */
+const withoutPersonalAgents = () =>
+  sql.begin(async (tx) => {
+    // Past the rules that a chat keeps its agent and a person their default agent.
+    await tx`SET LOCAL session_replication_role = replica`.simple();
+    await tx`DELETE FROM ai.conversations WHERE is_main`;
+    await tx`UPDATE ai.conversations chat SET agent_id = NULL, created_by_user_id = agent.owner_user_id
+      FROM ai.agents agent WHERE agent.id = chat.agent_id`;
+    await tx`DELETE FROM auth.mandates WHERE subject_service_account_id IN (SELECT account_id FROM ai.agents)`;
+    await tx`DELETE FROM auth.service_accounts WHERE id IN (SELECT account_id FROM ai.agents)`;
+    await tx`DELETE FROM ai.agents`;
+  });
+
+/**
+ * The tables of accounts and keys as the release cloud-v0.102.0 leaves them. Fails if a newer table is left. The release
+ * cloud-v0.104.0 has the same ones in these schemas, so an update from there meets nothing else.
+ */
 export const toReleaseSchema = async () => {
   await sql`DROP TABLE auth.changeover_disabled_accounts, auth.service_account_changeover;
     ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_status_check, DROP COLUMN awaits_app,
@@ -91,12 +108,25 @@ export const toReleaseSchema = async () => {
     ALTER TABLE auth.service_account_credentials ALTER COLUMN scopes SET NOT NULL;
     CREATE UNIQUE INDEX uniq_service_accounts_user_delegated ON auth.service_accounts(delegated_user_id)
       WHERE kind = 'user_delegated' AND delegated_user_id IS NOT NULL`.simple();
+  // A chat named the person who started it, and everybody who acts for this person heard of it.
+  await toOldChats();
+  await withoutPersonalAgents();
   await withoutFacts();
+  await sql`CREATE OR REPLACE FUNCTION ai.enqueue_live_for_conversation(p_conversation_id uuid, p_domains text[]) RETURNS void AS $$
+      SELECT ai.enqueue_live_for_user(gen_random_uuid(), created_by_user_id, short_id, NULL, p_domains)
+      FROM ai.conversations WHERE id = p_conversation_id
+    $$ LANGUAGE sql;
+    CREATE OR REPLACE FUNCTION ai.live_conversation_row_changed() RETURNS trigger AS $$
+    DECLARE chat record;
+    BEGIN
+      IF TG_OP = 'DELETE' THEN chat := OLD; ELSE chat := NEW; END IF;
+      PERFORM ai.enqueue_live_for_user(gen_random_uuid(), chat.created_by_user_id, chat.short_id, NULL,
+        ARRAY['conversation-list', 'conversation-detail']);
+      RETURN NULL;
+    END $$ LANGUAGE plpgsql`.simple();
   // The text in the input of a chat stood at the chat itself, and its files were files of the chat.
-  await sql`DROP TRIGGER ai_former_chat_draft_written ON ai.conversations;
-    DROP TRIGGER ai_former_chat_draft_created ON ai.conversations;
-    DROP TABLE ai.message_drafts, ai.message_sends, ai.message_draft_files;
-    DROP FUNCTION ai.carry_former_chat_draft(), ai.former_chat_draft_parts(jsonb), ai.live_message_draft_changed()`.simple();
+  await sql`DROP TABLE ai.message_drafts, ai.message_sends, ai.message_draft_files;
+    DROP FUNCTION ai.live_message_draft_changed()`.simple();
   // The news of a recording went to everybody who acts for the person, and its sound was a file of the chat.
   await sql`DROP TRIGGER ai_live_dictations_changed ON ai.dictations;
     DROP TRIGGER ai_live_dictations_state_changed ON ai.dictations;
@@ -115,14 +145,19 @@ export const toReleaseSchema = async () => {
     ALTER TABLE ai.memory_workflow_evidence DROP COLUMN agent_id;
     CREATE UNIQUE INDEX idx_ai_memories_user_content_active ON ai.memories(user_id, lower(content))
       WHERE deleted_at IS NULL AND superseded_by_id IS NULL`.simple();
-  // Agents and their jobs, with the rules that they need at grants and accounts, and what a chat says about them.
-  await sql`DROP TRIGGER chat_agent_kept ON ai.conversations;
+  // Agents and their jobs, with the rules that they need at grants and accounts, and what a chat says about them. CASCADE
+  // takes the triggers at grants and at the members of groups, which tell who has got or lost an agent.
+  await sql`DROP FUNCTION ai.live_agent_grant_changed(), ai.live_agent_group_changed() CASCADE;
+    DROP FUNCTION ai.enqueue_agent_access_changed(uuid);
+    DROP TRIGGER chat_agent_kept ON ai.conversations;
+    DROP TRIGGER chat_fits_agent ON ai.conversations;
     ALTER TABLE ai.queued_messages DROP COLUMN job_id;
     ALTER TABLE ai.turns DROP COLUMN job_id;
     DROP TABLE ai.agent_jobs;
     DROP FUNCTION ai.check_agent_job_step(), ai.refuse_unknown_agent_job_giver(), ai.refuse_agent_job_delete(),
-      ai.refuse_agent_job_in_foreign_chat(), ai.refuse_chat_agent_change();
-    ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to;
+      ai.refuse_agent_job_in_foreign_chat(), ai.refuse_chat_agent_change(), ai.refuse_chat_unlike_agent();
+    DROP INDEX ai.idx_ai_conversation_creations_chat;
+    ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to, DROP COLUMN is_main;
     DROP TRIGGER agent_access_level ON auth.access;
     DROP TRIGGER agent_manager_leaves ON auth.access;
     DROP TRIGGER agent_manager_comes ON auth.access;
@@ -134,6 +169,15 @@ export const toReleaseSchema = async () => {
       ai.refuse_level_of_agent_access(), ai.entry_manages_agent(uuid), ai.note_manager_leaving_agent(),
       ai.note_manager_coming_to_agent(), ai.lock_entry_of_moving_place(), ai.refuse_agent_without_manager(),
       ai.refuse_agent_access_recipient(), auth.lock_chats_before_end(uuid, uuid), ai.delete_chats_of_ending_agent(uuid)`.simple();
+  // Only Code had a mandate without a list.
+  await sql`DROP TRIGGER agent_mandate_kept ON auth.mandates;
+    DROP TRIGGER agent_mandate_only ON auth.mandates;
+    DROP FUNCTION ai.refuse_agent_mandate_change(), ai.refuse_second_agent_mandate(), ai.give_new_agents_mandates(), ai.give_agent_mandates(uuid[]);
+    ALTER TABLE auth.mandates DROP CONSTRAINT mandates_code_entry_policy_check,
+      ADD CONSTRAINT mandates_code_entry_policy_check CHECK (
+        (policy IS NULL AND owner_app_id='runner' AND workload_type='code.version') OR
+        (policy IS NOT NULL AND policy->>'version' IS NOT DISTINCT FROM '1')
+      )`.simple();
   // Which accounts of a person may use their AI models, and which of them made a call.
   await sql`DROP TABLE ai.gateway_access, ai.gateways;
     ALTER TABLE ai.inference_calls DROP COLUMN asking_account_id`.simple();

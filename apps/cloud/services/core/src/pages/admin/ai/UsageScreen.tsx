@@ -413,7 +413,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
         ]
       : []),
     ...(row.providerModel ? [{ label: t().providerModel, value: row.providerModel, mono: true }] : []),
-    { label: t().message, value: row.conversationTitle },
+    { label: t().message, value: row.conversationTitle ?? t().privateChat },
     { label: t().responseCreated, value: date(row.createdAt) },
     { label: t().ratingUpdated, value: date(row.updatedAt) },
     { label: t().conversationId, value: row.conversationId, mono: true, copy: row.conversationId },
@@ -780,7 +780,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
               back={{ label: t().feedback, href: closed(), onNavigate: inPlace({ run: null, feedback: null }) }}
               head={
                 <Bar
-                  start={<Text type="body">{row().conversationTitle}</Text>}
+                  start={<Text type="body">{row().conversationTitle ?? t().privateChat}</Text>}
                   end={
                     <>
                       <Button

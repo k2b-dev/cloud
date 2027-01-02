@@ -225,6 +225,7 @@ export const resolveCommand = async (
   }
 };
 
+export { capabilityChatAsksText } from "../_internal/capability-sentences";
 export {
   actionReview,
   type CapabilityReviewForms,

@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
-import { audit, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { audit, isAccountOfObject, isOrganizationAccount, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { hasReservedEmergencyUid } from "@k2b/cloud/services/accounts/identity";
 import type {
   CreateOAuthClient,
@@ -743,7 +743,7 @@ const validateServiceAccountBinding = async (params: {
 
   const serviceAccount = await serviceAccounts.get({ id: serviceAccountId });
   if (!serviceAccount) return { ok: false, error: "Service account not found", status: 404 };
-  if (serviceAccount.kind !== "resource_bound" && !(serviceAccount.kind === "standalone" || serviceAccount.kind === "agent")) {
+  if (!isAccountOfObject(serviceAccount) && !isOrganizationAccount(serviceAccount)) {
     return { ok: false, error: "OAuth client credentials can only bind resource-bound or standalone service accounts", status: 400 };
   }
   if (serviceAccount.status !== "active") {

@@ -7,6 +7,7 @@ import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { type ServiceAccount, serviceAccounts } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
+import { prepareAgents } from "../../../../../../scripts/fixtures/agents";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { compileCapabilities, invokeCompiledCapability } from "../../../../../../scripts/fixtures/code-platform";
 import { asCore, bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
@@ -44,6 +45,7 @@ import { cancelDestruction, createDestruction } from "./destruction-jobs";
 import { v2FileActions } from "./file-capabilities";
 import { clearTestObjects, configureTestObjects } from "./file-objects.test-fixture";
 import { gridsLiveKey } from "./live";
+import { people } from "./people";
 import { listRecords } from "./record-list";
 import { createRecord, getRecord, listTrashedRecords, recordHistory } from "./records";
 import { createHold, releaseHold } from "./retention";
@@ -356,6 +358,8 @@ describe("Service accounts in Grids", () => {
       const { id } = await insertCodeAccount(`grids.base:${open.id}`, { title: "Entry form" });
       return (await serviceAccounts.get({ id }))!;
     },
+    // Its account belongs to the agent, which is an object of Cloud and no base.
+    "shared agent": async () => (await serviceAccounts.get({ id: (await prepareAgents().addTeam()).accountId }))!,
   };
   type Sort = keyof typeof sorts;
   /** An account that may not found a base neither restores one: nothing in the trash is there for it. */
@@ -626,6 +630,71 @@ describe("Service accounts in Grids", () => {
       // A sign-in that may only read does not finish it.
       expect(status(await finishTransferUpload(begun.id, programOf(script, ben, { scopes: ["read"] })))).toBe(403);
       must(await cancelTransfer(begun.id, browser()));
+    },
+    120_000,
+  );
+
+  accountTest(
+    "the list of access says whose account each one is and whose rights it uses, and a history draws only Code apart",
+    async () => {
+      const open = await fixture("Listed");
+      const appAccount = serviceAccounts.getOrCreateResourceBound({
+        name: "Grids",
+        appId: "grids",
+        resourceType: "cloud.app",
+        resourceId: "grids",
+      });
+      const listed = {
+        own: [await sorts.own(), "person"],
+        base: [await sorts.base(open), "object"],
+        "other base": [await sorts["other base"](), "object"],
+        organization: [await sorts.organization(), "organization"],
+        "stored before": [
+          await newAccount(serviceAccounts.createStandalone({ name: `Helper ${testUuid()}`, kind: "standalone" })),
+          "organization",
+        ],
+        code: [await sorts.code(open), "code"],
+        app: [await newAccount(appAccount), "object"],
+      } as const;
+      const seen: Record<string, unknown[]> = {};
+      for (const [sort, [account]] of Object.entries(listed)) {
+        // Grids refuses an entry for the account of an app, so the test writes it directly.
+        if (sort === "app")
+          await sql`WITH entry AS (
+              INSERT INTO auth.access (service_account_id, permission) VALUES (${account.id}::uuid, 'read') RETURNING id
+            ) INSERT INTO grids.base_access (base_id, access_id) SELECT ${open.id}::uuid, id FROM entry`;
+        else await grant(open.id, { type: "service_account", serviceAccountId: account.id }, "read");
+      }
+      const entries = await listBaseAccess(open.id);
+      for (const [sort, [account]] of Object.entries(listed)) {
+        const entry = entries.find(({ principal }) => principal.type === "service_account" && principal.serviceAccountId === account.id)!;
+        seen[sort] = [entry.serviceAccountOwner, entry.serviceAccountAccess];
+      }
+      expect(seen).toEqual(Object.fromEntries(Object.entries(listed).map(([sort, [, owner]]) => [sort, [owner, "own"]])));
+      const person = entries.find(({ principal }) => principal.type === "user")!;
+      expect([person.serviceAccountOwner, person.serviceAccountAccess]).toEqual([undefined, undefined]);
+
+      const program = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "Script", delegatedUserId: ben.id })));
+      const accounts = { ...Object.fromEntries(Object.entries(listed).map(([sort, [account]]) => [sort, account])), program };
+      const drawn = async () => {
+        const named = await people([`account:${anna.id}`, ...Object.values(accounts).map(({ id }) => `service_account:${id}`)]);
+        const kinds = Object.entries(accounts).map(([sort, { id }]) => [sort, named.get(`service_account:${id}`)?.kind]);
+        return { anna: named.get(`account:${anna.id}`)?.kind, ...Object.fromEntries(kinds) };
+      };
+      const sorted = {
+        anna: "user",
+        own: "service_account",
+        base: "service_account",
+        "other base": "service_account",
+        organization: "service_account",
+        "stored before": "service_account",
+        code: "code",
+        app: "service_account",
+        program: "service_account",
+      };
+      expect(await drawn()).toEqual(sorted);
+      must(await serviceAccounts.delete({ id: listed.organization[0].id }));
+      expect(await drawn()).toEqual(sorted);
     },
     120_000,
   );

@@ -5,7 +5,7 @@ section: Identity and access
 order: 310
 description: Resolve Cloud credentials into the actor and access subject used by an application.
 tags: [identity, authentication, sessions, middleware]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Request identity
@@ -41,24 +41,26 @@ grant. OAuth tokens need `read`, `write`, or `admin`. The response is private
 and is never cached:
 
 ```json
-{"kind":"service_account","id":"22222222-2222-4222-8222-222222222222","name":"Build bot","serviceAccountKind":"agent"}
+{"kind":"service_account","id":"22222222-2222-4222-8222-222222222222","name":"Build bot","serviceAccountOwner":"organization","serviceAccountAccess":"own"}
 ```
 
-A person receives `kind: "user"`, `id`, and `name`, without
-`serviceAccountKind`. A personal API key reports `kind: "service_account"`
-and `serviceAccountKind: "user_delegated"`; it still acts with its person's
-grants. Use `isAgentServiceAccountKind` from `@k2b/cloud/contracts` to recognize
-an account of the organization (`agent` or `standalone`). Resource-bound credentials report
-`resource_bound`. An
+A person receives `kind: "user"`, `id`, and `name`. A service account also receives two fields:
+
+| Field | What it says |
+| --- | --- |
+| `serviceAccountOwner` | Whose account it is: `organization`, `person`, `object`, or `code` |
+| `serviceAccountAccess` | `owner` if the account acts with all rights of its person, otherwise `own` |
+
+A personal API key reports `person` and `owner`. An
 [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
-reports `null`. The response
+reports `person` and `own`. The key of an object or of an application reports `object`. The response
 contains no token, credential metadata, roles, or group memberships, and
 grants no access.
 
 Clients can validate the response with `RequestIdentitySchema` from
 `@k2b/cloud/contracts`. A local profile name or a decoded, unverified token
-does not establish the account kind. Ignore extra fields and treat unknown
-account kinds as not of the organization. Older servers can return `404`, or `403` with
+does not establish whose account it is. Ignore extra fields and treat an unknown
+owner as not the organization. Older servers can return `404`, or `403` with
 `code: "app_access_denied"` for credentials without Core access. Neither
 response establishes an account of the organization.
 
@@ -533,9 +535,11 @@ is removed:
   `{ "code": "FORBIDDEN", "message": "Use Cloud on the web for this." }` for
   password changes, account deletion, SSH public keys, background mandates,
   and browser push endpoints;
-- resource API keys of Spaces, Notebooks, Contacts, and Pulse, service accounts
-  of a venue, and scheduled Assistant tasks (create, change, resume) answer the
-  same `403`;
+- scheduled Assistant tasks (create, change, resume) answer the same `403`;
+- creating a service account of an address book, a base in Grids, a base or an HTTP source in
+  Pulse, a mailbox, a notebook, a Space or a venue, with or without a key, deleting one, and creating, replacing, or deleting
+  its key answer the same `403`. A manager can list these accounts in the app and
+  change their name and level;
 - OAuth treats an app session as no session: `/oauth/authorize` leads to
   sign-in, and the consent and device pages ask the person to use the web;
 - Cloud Login pairing management and pairing another device answer

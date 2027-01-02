@@ -33,7 +33,10 @@ const catalog = i18n.define({
       noContactWithEmail: ({ email }: { email: string }) => `No readable contact has the email address "${email}".`,
       noteNotFound: "Note not found",
       tagNotFound: "Tag not found",
-      apiKeyNotFound: "API key not found",
+
+      // Moved
+      apiKeysMoved: ({ id }: { id: string }) =>
+        `API keys of a contact book are service accounts now. Run “cld plugins install service-accounts” and then “cld service-accounts ls contacts.book ${id}”. If you choose a profile with --profile, add it to both commands.`,
 
       // Conflicts
       bookAccessEntryExists: "Book access entry already exists",
@@ -105,7 +108,6 @@ const catalog = i18n.define({
       contactDeleted: "Contact deleted",
       noteDeleted: "Note deleted",
       tagDeleted: "Tag deleted",
-      apiKeyRevoked: "API key revoked.",
     },
     de: {
       bookNotFound: "Das Kontaktbuch wurde nicht gefunden",
@@ -124,7 +126,9 @@ const catalog = i18n.define({
       noContactWithEmail: ({ email }) => `Kein lesbarer Kontakt hat die E-Mail-Adresse „${email}“.`,
       noteNotFound: "Der Kommentar wurde nicht gefunden",
       tagNotFound: "Der Tag wurde nicht gefunden",
-      apiKeyNotFound: "Der API Key wurde nicht gefunden",
+
+      apiKeysMoved: ({ id }) =>
+        `API-Schlüssel eines Kontaktbuchs sind jetzt Dienstkonten. Führe „cld plugins install service-accounts“ und danach „cld service-accounts ls contacts.book ${id}“ aus. Wenn du mit --profile ein Profil wählst, gib es bei beiden Befehlen an.`,
 
       bookAccessEntryExists: "Dieser Zugriffseintrag existiert bereits",
       principalAlreadyHasAccess: "Dieser Zugriff besteht für dieses Kontaktbuch bereits",
@@ -191,7 +195,6 @@ const catalog = i18n.define({
       contactDeleted: "Kontakt gelöscht",
       noteDeleted: "Kommentar gelöscht",
       tagDeleted: "Tag gelöscht",
-      apiKeyRevoked: "API Key widerrufen",
     },
   },
 });

@@ -110,7 +110,7 @@ const fixture = async (
     const account = async (bound: boolean) => {
       const [row] = bound
         ? await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-            VALUES ('Bound reactor', 'resource_bound', 'spaces', 'space', ${space!.id}) RETURNING id`
+            VALUES ('Bound reactor', 'resource_bound', 'spaces', 'space', (SELECT short_id FROM spaces.spaces WHERE id = ${space!.id}::uuid)) RETURNING id`
         : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES ('Reaction agent', 'agent') RETURNING id`;
       accountIds.push(row!.id);
       await grant(null, row!.id, "write");

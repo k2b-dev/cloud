@@ -161,6 +161,24 @@ describe("fields screen store", () => {
       expect(words.restoreDestructionPending).toContain(locale === "de" ? "brich" : "cancel");
       expect(words.restoreDestructionUnknown).toContain(locale === "de" ? "klären" : "reconcile");
     });
+    test(`another change in the way offers the same ${locale} save again and does not say that the fields changed`, async () => {
+      const words = v2Messages.resolve([locale]).t;
+      const fetch = spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(Response.json({ code: "CONFLICT", retryable: true }, { status: 409 }))
+        .mockResolvedValueOnce(Response.json({ code: "CONFLICT" }, { status: 409 }));
+      try {
+        const store = apiFieldsStore(
+          "base",
+          "kunden",
+          () => words,
+          () => locale,
+        );
+        expect(await store.save(7, stored.fields, [])).toEqual({ ok: false, reason: words.changeFailed, retry: true });
+        expect(await store.save(7, stored.fields, [])).toEqual({ ok: false, reason: words.changedMeanwhile });
+      } finally {
+        fetch.mockRestore();
+      }
+    });
     test(`storage quota has its own ${locale} refusal for field changes and restore`, async () => {
       const words = v2Messages.resolve([locale]).t;
       const fetch = spyOn(globalThis, "fetch")

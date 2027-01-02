@@ -17,16 +17,19 @@ databaseSuite()("Core reads newly created place chats", () => {
     const title = "T".repeat(200);
     try {
       const chat = await aiConversations.createPlaceConversation({
-        ownerUserId,
+        asker: { storedPersonId: ownerUserId },
         place: { ref: { type: "place-fixture.conversation", id: "marta" }, title },
       });
       expect(chat.place?.title).toBe(title);
       const person = await accounts.users.get({ id: ownerUserId });
       if (!person) throw new Error("Missing place title fixture owner");
+      const actor = { kind: "user" as const, user: person };
+      const accessSubject = { type: "user" as const, userId: ownerUserId };
       const context: CapabilityExecutionContext = {
-        actor: { kind: "user", user: person },
+        authority: { actor, accessSubject, credentialKind: "session", scopes: [] },
+        actor,
         user: person,
-        accessSubject: { type: "user", userId: ownerUserId },
+        accessSubject,
         locale: "en",
         requestId: "place-title-contract",
         origin: "assistant",
@@ -43,7 +46,7 @@ databaseSuite()("Core reads newly created place chats", () => {
         expect(parsed.data.chat.title).toBe("T".repeat(120));
       }
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${ownerUserId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${ownerUserId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${ownerUserId}::uuid`;
     }
   });

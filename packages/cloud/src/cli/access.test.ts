@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { serviceAccountOwnerWord } from "../access/service-account-facts";
 import type { AccessEntry, Principal } from "../contracts";
 import { createAccessCommands, resolveAccessPrincipal } from "./access";
 import { type CloudCliContext, type CloudCliFlags, type CloudCliOutputMode, defineCliCommands } from "./index";
@@ -53,22 +54,24 @@ const serviceAccountEntry = (
   id: string,
   displayName: string,
   permission: AccessEntry["permission"],
-  serviceAccountKind?: AccessEntry["serviceAccountKind"],
+  serviceAccountOwner?: AccessEntry["serviceAccountOwner"],
+  serviceAccountAccess?: AccessEntry["serviceAccountAccess"],
 ): AccessEntry => ({
   id,
   principal: { type: "service_account", serviceAccountId: id },
   permission,
   displayName,
-  serviceAccountKind,
+  serviceAccountOwner,
+  serviceAccountAccess,
   createdAt: "2026-01-01T00:00:00.000Z",
 });
 
 const serviceAccountEntries = (): AccessEntry[] => [
   userEntry("read"),
-  serviceAccountEntry("33333333-3333-4333-8333-333333333333", "Release bot", "write", "agent"),
-  serviceAccountEntry("44444444-4444-4444-8444-444444444444", "CI export", "read", "standalone"),
-  serviceAccountEntry("55555555-5555-4555-8555-555555555555", "Roadmap API access", "write", "resource_bound"),
-  serviceAccountEntry("77777777-7777-4777-8777-777777777777", "Personal CLI key", "read", "user_delegated"),
+  serviceAccountEntry("33333333-3333-4333-8333-333333333333", "Release bot", "write", "organization"),
+  serviceAccountEntry("44444444-4444-4444-8444-444444444444", "CI export", "read", "organization"),
+  serviceAccountEntry("55555555-5555-4555-8555-555555555555", "Roadmap API access", "write", "object"),
+  serviceAccountEntry("77777777-7777-4777-8777-777777777777", "Personal CLI key", "read", "person", "owner"),
   serviceAccountEntry("66666666-6666-4666-8666-666666666666", "Unknown Service Account", "read"),
 ];
 
@@ -181,6 +184,35 @@ describe("access CLI helper", () => {
     ]);
   });
 
+  test("access list tells an account with all rights of its person from one with rights of its own", async () => {
+    const entry = (
+      id: number,
+      name: string,
+      owner: AccessEntry["serviceAccountOwner"],
+      access: AccessEntry["serviceAccountAccess"] = "own",
+    ) => serviceAccountEntry(`66666666-6666-4666-8666-66666666666${id}`, name, "read", owner, access);
+    const entries = [
+      entry(1, "A bot", "organization"),
+      entry(2, "B key", "object"),
+      entry(3, "C program", "person"),
+      entry(4, "D personal key", "person", "owner"),
+      entry(5, "E code", "code"),
+    ];
+    const mod = createModule({ entries, grants: [], updates: [], revokes: [] }, { allowServiceAccounts: true });
+    const list = async (flags: CloudCliFlags) => {
+      const { ctx, tables } = createContext(["access", "list", "resource-a"], flags, () => Response.json({}));
+      await mod.run(ctx);
+      return tableSummary(tables[0]);
+    };
+    const shown = ["C program | service account | read", "D personal key | user-bound | read", "E code | service account | read"];
+    expect(await list({})).toEqual(["A bot | service account | read", ...shown]);
+    expect(await list({ "include-service-accounts": true })).toEqual([
+      "A bot | service account | read",
+      "B key | resource-bound | read",
+      ...shown,
+    ]);
+  });
+
   test("access list table includes resource-bound service accounts on request", async () => {
     const state = { entries: serviceAccountEntries(), grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
     const mod = createModule(state, { allowServiceAccounts: true });
@@ -198,6 +230,36 @@ describe("access CLI helper", () => {
     ]);
   });
 
+  test("access list table calls an account by the word of the server, such as Agent, and keeps the sentence for Code out", async () => {
+    // A shared agent owns its account. Its entry is no key of an object, so the list shows it without being asked.
+    const ofAgent = { type: "core.agent", id: "desk" };
+    const word = serviceAccountOwnerWord({
+      kind: "resource_bound",
+      owner: { kind: "resource", ref: ofAgent },
+      access: "own",
+      managedBy: { appId: "core", for: ofAgent },
+    });
+    const agent = serviceAccountEntry("33333333-3333-4333-8333-333333333333", "Front desk", "write", word, "own");
+    const code = serviceAccountEntry("44444444-4444-4444-8444-444444444444", "Weekly report", "read", "code");
+    const state = {
+      entries: [
+        { ...agent, serviceAccountDescription: "Agent", serviceAccountManagedByApp: true as const },
+        { ...code, serviceAccountDescription: "Code of Weekly report" },
+      ],
+      grants: [] as Principal[],
+      updates: [] as string[],
+      revokes: [] as string[],
+    };
+    const mod = createModule(state, { allowServiceAccounts: true });
+    const { ctx, lines, tables } = createContext(["access", "list", "resource-a"], {}, () => Response.json({}));
+
+    await mod.run(ctx);
+
+    expect(tableSummary(tables[0])).toEqual(["Front desk | Agent | write", "Weekly report | service account | read"]);
+    // Nothing is left out.
+    expect(lines).toEqual([]);
+  });
+
   test("uuid principal refs are used directly instead of entity search", async () => {
     const state = { entries: [userEntry("read")], grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
     const mod = createModule(state);
@@ -208,6 +270,35 @@ describe("access CLI helper", () => {
     await mod.run(ctx);
 
     expect(state.updates).toEqual([`${accessId}:write`]);
+  });
+
+  describe("an ID in capital letters finds the entry", () => {
+    const id = "abcdef00-1111-4111-8111-abcdefabcdef";
+    const recipients: [flag: string, principal: Principal][] = [
+      ["user", { type: "user", userId: id }],
+      ["group", { type: "group", groupId: id }],
+      ["service-account", { type: "service_account", serviceAccountId: id }],
+    ];
+    const run = async (args: string[], flags: CloudCliFlags, principal: Principal) => {
+      const entries = [{ ...userEntry("read"), principal }];
+      const state = { entries, grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
+      await createModule(state).run(createContext([...args, "resource-a"], flags, () => Response.json({})).ctx);
+      return state;
+    };
+
+    test("set changes it and adds no second one", async () => {
+      for (const [name, principal] of recipients) {
+        const state = await run(["access", "set"], { [name]: id.toUpperCase(), permission: "write" }, principal);
+        expect(state).toMatchObject({ updates: [`${accessId}:write`], grants: [] });
+      }
+    });
+
+    test("revoke removes it", async () => {
+      for (const [name, principal] of recipients) {
+        const state = await run(["access", "revoke"], { [name]: id.toUpperCase(), yes: true }, principal);
+        expect(state).toMatchObject({ revokes: [accessId], entries: [] });
+      }
+    });
   });
 
   test("set creates a grant when no direct grant exists", async () => {
@@ -292,7 +383,7 @@ describe("access CLI helper", () => {
     });
 
     test("an entry that belongs to an app itself is only changed, because no person can add that account", async () => {
-      const ofApp: AccessEntry = { ...account(true), serviceAccountKind: "resource_bound" };
+      const ofApp: AccessEntry = { ...account(true), serviceAccountOwner: "object" };
       const { state, lines } = await set(ofApp, { "access-id": accessId });
       expect(state.grants).toEqual([]);
       expect(state.updates).toEqual([`${accessId}:write`]);
@@ -341,7 +432,7 @@ describe("access CLI helper", () => {
   });
 
   test("the list says how many entries it leaves out, also when it shows none", async () => {
-    const ofObject = (id: string) => serviceAccountEntry(id, "Key of another object", "write", "resource_bound");
+    const ofObject = (id: string) => serviceAccountEntry(id, "Key of another object", "write", "object");
     const [first, second] = [ofObject("55555555-5555-4555-8555-555555555555"), ofObject("66666666-6666-4666-8666-666666666666")];
     const listed = async (entries: AccessEntry[], locale: string, flags: CloudCliFlags = {}, output: CloudCliOutputMode = "text") => {
       const { ctx, lines, tables } = createContext(["access", "list", "resource-a"], flags, () => Response.json({}), output);
@@ -532,7 +623,7 @@ test("a Code handle is resolved only in the supplied target and becomes a UUID p
             serviceAccount: {
               id: "22222222-2222-4222-8222-222222222222",
               name: "Code von Werkstatt",
-              kind: "code",
+              serviceAccountOwner: "code",
               handle: "code-7k2q9m4xwt",
               status: "active",
             },

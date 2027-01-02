@@ -341,7 +341,7 @@ describe("Grids v2 views and display", () => {
     const engine = must(await openEngine(id));
     await applySchema(
       engine,
-      { id: actorIdOf(anna.caller.actor) },
+      { id: actorIdOf(anna.caller) },
       {
         ...engine.schema,
         tables: engine.schema.tables.map((t) =>

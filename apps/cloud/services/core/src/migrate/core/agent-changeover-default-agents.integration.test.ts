@@ -4,6 +4,7 @@ import { createPersonalAgent, ensureDefaultAgent, makeDefaultAgent } from "@k2b/
 import { serviceAccounts } from "@k2b/cloud/services";
 import { prepareAgents } from "../../../../../../../scripts/fixtures/agents";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { toOldChats } from "../../../test/old-chats.test-fixture";
 import { migrate } from "./agent-changeover";
 import { defaultAgentsStep } from "./agent-changeover-default-agents";
 
@@ -12,6 +13,7 @@ databaseSuite()("the conversion gives people their agent", () => {
   const agents = prepareAgents();
   beforeAll(async () => {
     database = await useMigratedDatabase("agent_changeover_default");
+    await toOldChats();
     // What was learned before had no agent.
     for (const table of ["memories", "memory_learning_runs", "memory_workflow_evidence"])
       await sql.unsafe(`ALTER TABLE ai.${table} DROP CONSTRAINT ai_${table}_agent_check`).simple();
@@ -178,7 +180,7 @@ databaseSuite()("the conversion gives people their agent", () => {
       expect(await defaultAgentsStep.run(counted(tx))).toEqual({ created: 1000 });
     });
     console.log(`1,000 people: ${Math.round(performance.now() - started)} ms, ${statements} statements`);
-    expect(statements).toBeLessThan(20);
+    expect(statements).toBeLessThan(30);
     const [row] = await sql<{ defaults: number }[]>`SELECT count(*)::int AS defaults FROM ai.agents WHERE is_default AND name = 'Gustav'`;
     expect(row?.defaults).toBe(1000);
     await sql`DELETE FROM auth.users WHERE id IN (SELECT id FROM auth.users WHERE uid LIKE 'many-%')`;

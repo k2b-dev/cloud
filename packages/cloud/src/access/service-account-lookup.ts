@@ -12,17 +12,15 @@ export const findTargetServiceAccount = async (
   const handle = value.trim();
   if (!CODE_ACCOUNT_HANDLE_PATTERN.test(handle)) return null;
   const response = await coreClient.accounts.entities.$get(
-    { query: { search: handle, target_type: target.type, target_id: target.id, kinds: "service_account", service_account_kinds: "code" } },
+    { query: { search: handle, target_type: target.type, target_id: target.id, kinds: "service_account" } },
     { init: { signal } },
   );
   if (!response.ok) throw new Error(response.statusText);
-  const found = (await response.json()).items.find(
-    (item) => item.kind === "service_account" && item.serviceAccount.kind === "code" && item.serviceAccount.handle === handle,
-  );
+  const found = (await response.json()).items.find((item) => item.kind === "service_account" && item.serviceAccount.handle === handle);
   if (!found || found.kind !== "service_account") return null;
   return {
     principal: { type: "service_account", serviceAccountId: found.serviceAccount.id },
-    display: { displayName: found.serviceAccount.name, serviceAccountKind: "code" },
+    display: { displayName: found.serviceAccount.name, serviceAccountOwner: "code", serviceAccountAccess: "own" },
     description: found.serviceAccount.description,
   };
 };

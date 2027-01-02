@@ -2,18 +2,17 @@ import {
   type AiFileLocation,
   type AiFileReference,
   AiFileVersionConflict,
-  aiConversations,
   aiFileContentVersion,
   listAiConversationFiles,
   normalizeAiFilePath,
   readAiConversationFile,
   writeAiConversationFile,
 } from "@k2b/cloud/ai";
-import { z } from "zod";
-import { ArtifactError, type ArtifactIdentity, user } from "./identity";
+import { chatOfCall } from "./chat-access";
+import { ArtifactError, type ArtifactIdentity, asker } from "./identity";
 
 type Container = Pick<AiFileLocation, "scope" | "id">;
-async function resolve(location: Container, identity: ArtifactIdentity) {
+async function resolve(location: Container, identity: ArtifactIdentity, needs: "read" | "use") {
   if (location.scope !== "chat") throw new ArtifactError("INVALID_INPUT");
   if ("path" in location && typeof location.path === "string") {
     const path = location.path;
@@ -21,16 +20,13 @@ async function resolve(location: Container, identity: ArtifactIdentity) {
     if (!canonical || canonical !== path || path.split("/").some((part) => part === "." || part === ".."))
       throw new ArtifactError("INVALID_INPUT");
   }
-  const input = { ownerUserId: user(identity).id };
-  const chat = z.uuid().safeParse(location.id).success
-    ? await aiConversations.getConversation({ ...input, conversationId: location.id })
-    : await aiConversations.getConversationByShortId({ ...input, shortId: location.id });
+  const chat = await chatOfCall(location.id, identity, needs);
   if (!chat || chat.archivedAt) throw new ArtifactError("ACCESS_DENIED");
   return { scope: location.scope, id: chat.id, title: chat.title };
 }
 export const chatFiles = {
   async list(container: Container, identity: ArtifactIdentity, after = "", limit = 100) {
-    const resolved = await resolve(container, identity);
+    const resolved = await resolve(container, identity, "read");
     const items = await listAiConversationFiles(resolved.id, undefined, { after, limit });
     return {
       container: resolved,
@@ -44,8 +40,8 @@ export const chatFiles = {
     };
   },
   async read(location: AiFileLocation, identity: ArtifactIdentity) {
-    const resolved = await resolve(location, identity);
-    const result = await readAiConversationFile({ conversationId: resolved.id, ownerUserId: user(identity).id, path: location.path });
+    const resolved = await resolve(location, identity, "read");
+    const result = await readAiConversationFile({ conversationId: resolved.id, asker: asker(identity), path: location.path });
     const file = result
       ? {
           bytes: result.bytes,
@@ -67,7 +63,7 @@ export const chatFiles = {
     return file;
   },
   async destination(location: AiFileLocation, expectedVersion: string | null, identity: ArtifactIdentity) {
-    const resolved = await resolve(location, identity);
+    const resolved = await resolve(location, identity, "use");
     const current = await chatFiles.read({ ...location, id: resolved.id }, identity);
     if ((current?.version ?? null) !== expectedVersion) throw new ArtifactError("CONFLICT");
     return resolved;
@@ -85,7 +81,7 @@ export const chatFiles = {
     try {
       await writeAiConversationFile({
         conversationId: target.id,
-        ownerUserId: user(identity).id,
+        asker: asker(identity),
         path: destination.path,
         mediaType: file.mediaType,
         bytes: file.bytes,

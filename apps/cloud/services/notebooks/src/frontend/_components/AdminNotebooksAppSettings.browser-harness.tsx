@@ -11,7 +11,7 @@ import { openNotebooksAppSettings } from "./AdminNotebooksAppSettings";
 declare global {
   interface Window {
     mountSettings: (locale: string) => void;
-    openBookSettings: (tab: string) => void;
+    openBookSettings: (tab: string, manages?: boolean) => void;
   }
 }
 
@@ -44,10 +44,10 @@ const notebook = {
   createdAt: "2026-08-10T10:00:00.000Z",
   updatedAt: "2026-08-10T10:00:00.000Z",
 };
-window.openBookSettings = (initialTab) => {
+window.openBookSettings = (initialTab, manages = true) => {
   void openNotebookSettingsDialog({
     notebook,
-    isAdmin: true,
+    isAdmin: manages,
     canWrite: true,
     dateConfig: { locale: "en", timeZone: "UTC" },
     initialTab,

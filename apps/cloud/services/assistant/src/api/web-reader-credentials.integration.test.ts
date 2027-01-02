@@ -24,7 +24,7 @@ suiteFor(
           const sessionToken = sessionHeaders.cookie?.replace("session_token=", "");
           if (!user || !sessionToken) throw new Error("Missing fixture");
           const keys = await personalApiKeys(userId, sessionToken);
-          const chat = await aiConversations.createConversation({ ownerUserId: userId });
+          const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
           const url = "https://example.com/article";
           const linked = "https://example.org/private-decision";
           const spies = [

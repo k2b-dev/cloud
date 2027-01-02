@@ -25,8 +25,8 @@ databaseSuite()("archived routine message reads", () => {
   beforeAll(async () => {
     const [owner] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid, provider, profile, mail)
       VALUES ('archived-routine-reads-owner', 'local', 'user', 'archive@example.test') RETURNING id`;
-    conversationId = (await aiConversations.createConversation({ ownerUserId: owner!.id })).id;
-    activeConversationId = (await aiConversations.createConversation({ ownerUserId: owner!.id })).id;
+    conversationId = (await aiConversations.createConversation({ asker: { storedPersonId: owner!.id } })).id;
+    activeConversationId = (await aiConversations.createConversation({ asker: { storedPersonId: owner!.id } })).id;
     const blocks: AiTurnBlock[] = [
       { id: "tool-archived-call", kind: "tool", callId, name: "demo.send", status: "failed", check: { state: "pending" } },
     ];

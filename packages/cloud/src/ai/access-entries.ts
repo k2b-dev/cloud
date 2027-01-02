@@ -1,7 +1,8 @@
 import type { SQL } from "bun";
-import type { ServiceAccountKind } from "../contracts/shared";
+import type { ServiceAccountAccess, ServiceAccountOwnerWord } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { type AccessEntry, accessAtRest, type Principal } from "../server/services/access";
+import { serviceAccountOwnerWordSql } from "../services/accounts/group-sql";
 import { withAiShortIdForDb } from "./short-id";
 
 /** The tables of the Assistant that tie an entry of `auth.access` to one thing, each entry with a short id of its own. */
@@ -24,7 +25,8 @@ type EntryRow<Level extends string> = {
   created_at: Date | string;
   display_name: string | null;
   avatar_hash: string | null;
-  service_account_kind: ServiceAccountKind | null;
+  service_account_access: ServiceAccountAccess | null;
+  service_account_owner_word: ServiceAccountOwnerWord | null;
   at_rest: boolean;
 };
 
@@ -49,7 +51,8 @@ export const listAccessEntries = async <Level extends string>(
   const rows = await db<EntryRow<Level>[]>`
     SELECT link.short_id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
            COALESCE(NULLIF(users.display_name, ''), users.uid, groups.name) AS display_name,
-           users.avatar_hash, service_accounts.kind AS service_account_kind, ${accessAtRest()} AS at_rest
+           users.avatar_hash, service_accounts.account_access AS service_account_access,
+           ${serviceAccountOwnerWordSql(sql`service_accounts`)} AS service_account_owner_word, ${accessAtRest()} AS at_rest
     FROM ${sql(table)} link
     JOIN auth.access a ON a.id = link.access_id
     LEFT JOIN auth.users users ON users.id = a.user_id
@@ -65,7 +68,8 @@ export const listAccessEntries = async <Level extends string>(
     permission: row.permission,
     displayName: row.display_name ?? undefined,
     ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
-    serviceAccountKind: row.service_account_kind ?? undefined,
+    ...(row.service_account_owner_word ? { serviceAccountOwner: row.service_account_owner_word } : {}),
+    ...(row.service_account_access ? { serviceAccountAccess: row.service_account_access } : {}),
     createdAt: new Date(row.created_at).toISOString(),
     ...(row.at_rest ? { atRest: true as const } : {}),
   }));

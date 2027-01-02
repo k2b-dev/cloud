@@ -243,13 +243,13 @@ databaseSuite()("a selected Skill the person lost", () => {
   beforeEach(async () => {
     requests = [];
     answers = [];
-    conversationId = (await aiConversations.createConversation({ ownerUserId: person.id })).id;
+    conversationId = (await aiConversations.createConversation({ asker: { storedPersonId: person.id } })).id;
   });
   afterAll(async () => {
     for (const spy of spies) spy.mockRestore();
     server?.stop(true);
     if (!testInfra.database || !owner || !person) return;
-    await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${person.id}::uuid`;
+    await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${person.id}::uuid)`;
     for (const id of skillIds) await aiSkills.admin.delete(id);
     await sql`DELETE FROM auth.users WHERE id IN (${owner.id}::uuid, ${person.id}::uuid)`;
   });

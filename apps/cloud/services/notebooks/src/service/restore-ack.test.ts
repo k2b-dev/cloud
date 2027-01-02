@@ -141,6 +141,7 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
     noteDeleted() {},
     noteUpdated: async () => {},
     workspaceTransaction: fixtureBegin,
+    notebookTransaction: fixtureBegin,
   }));
   const topic = {
     head: async () => {

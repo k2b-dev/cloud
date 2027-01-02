@@ -85,7 +85,6 @@ const conversation = (id: string, title: string, minutesAgo: number, place?: str
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: "user123",
   createdAt: at(600),
   updatedAt: at(minutesAgo),
   ...(place ? { place: placeOf(place) } : {}),

@@ -1,11 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@k2b/nessi";
-import { migrate as migrateAudit } from "../../../../apps/cloud/services/core/src/migrate/core/audit";
-import { migrate as migrateAuth } from "../../../../apps/cloud/services/core/src/migrate/core/auth";
-import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/src/migrate/core/events";
-import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
-import { migrateCloudAi } from "./migrate";
 import { aiConversations } from "./store";
 
 const insertUser = async () => {
@@ -46,25 +42,20 @@ const candidateIds = async () => (await aiConversations.listEnrichmentCandidates
 // conversation another suite leaves behind in the shared test database would
 // crowd this suite's fresh conversations out.
 databaseSuite()("enrichment store (integration)", () => {
-  let fresh: Awaited<ReturnType<typeof useFreshDatabase>>;
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   afterAll(async () => {
     await sql.close();
-    await fresh?.drop();
+    await database?.drop();
   });
+  // A chat needs the agent of its person, so the tables of the chats alone are not enough.
   beforeAll(async () => {
-    fresh = await useFreshDatabase("ai_enrich");
-    await migrateAuth();
-    await migrateAudit();
-    await sql`CREATE SCHEMA settings`;
-    await sql`CREATE TABLE settings.entries(key text PRIMARY KEY,value text)`;
-    await migrateEvents();
-    await migrateCloudAi();
+    database = await useMigratedDatabase("ai_enrich");
   });
   test("applyEnrichment with exact dirtyAsOf makes an unchanged conversation exactly clean", async () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       await seedUserMessage(conversation.id, "Hi");
 
@@ -89,7 +80,7 @@ databaseSuite()("enrichment store (integration)", () => {
       // Exactly clean — the millisecond-truncated ISO value would leave it dirty forever.
       expect(await candidateIds()).not.toContain(conversation.id);
 
-      const updated = await aiConversations.getConversation({ conversationId: conversation.id });
+      const updated = await aiConversations.getConversationUnchecked({ conversationId: conversation.id });
       expect(updated?.title).toBe("Greeting chat");
       expect(updated?.titleSource).toBe("auto");
       expect(updated?.description).toBe("A greeting.");
@@ -107,7 +98,7 @@ databaseSuite()("enrichment store (integration)", () => {
     const userId = await insertUser();
     const conversationIds: string[] = [];
     try {
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       conversationIds.push(conversation.id);
       await seedUserMessage(conversation.id, "Hi");
 

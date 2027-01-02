@@ -51,6 +51,8 @@ const get = async (path: string, as: User = user, record: PersonRecord | null = 
     app.use("*", async (c, next) => {
       c.set("actor", { kind: "user", user: as });
       c.set("user", as);
+      c.set("accessSubject", { type: "user", userId: as.id });
+      c.set("credentialKind", "session");
       c.set("runtime", runtime);
       await next();
     });

@@ -44,7 +44,7 @@ const account: NonNullable<CodePageReady["account"]> = {
   status: "active",
   display: {
     displayName: "Code von info@",
-    serviceAccountKind: "code",
+    serviceAccountOwner: "code",
     serviceAccountDescription: "Dienstkonto eines Postfachs",
     serviceAccountHandle: "code-7k2q9m4xwt",
   },
@@ -331,6 +331,30 @@ describe("CodeProject rights tab", () => {
       expect(words(note)).toContain("Zugriff geben");
       expect(rightsTab(markup)).toContain('class="cp-dot" data-tone="bad"');
     }
+  });
+
+  test("the head names the rule when a run wrote into the chat of a shared agent, and speaks of no missing access", () => {
+    const attentionReasons = ["run_failed", "chat_of_shared_agent"];
+    const note = (data: CodePageData, locale: string) => {
+      const markup = html({ data }, locale);
+      expect(rightsTab(markup)).not.toContain('data-tone="bad"');
+      return /<p class="cp-problem" data-tone="bad">(.*?)<\/p>/.exec(markup)?.[1] ?? "";
+    };
+    for (const tab of ["overview", "runs", "rights"] as const) {
+      const de = note(rights("personal", { attentionReasons }, { tab }), "de");
+      expect(words(de).trim()).toBe(
+        "Der Lauf ist fehlgeschlagen: Code schreibt nur in Chats von Agenten, die dir allein gehören. Dieser Chat gehört zu einem geteilten Agenten. Ändere den Code so, dass er in einen Chat eines deiner eigenen Agenten schreibt. Lauf ansehen",
+      );
+      expect(de).toMatch(/href="[^"]*\?tab=runs&amp;filter=failed"/);
+      expect(words(note(rights("personal", { attentionReasons }, { tab }), "en")).trim()).toBe(
+        "The run failed: Code writes only into chats of agents that belong to you alone. This chat belongs to a shared agent. Change the Code so that it writes into a chat of one of your own agents. See run",
+      );
+    }
+    // Somebody with whom the Code is shared reads whose agents count.
+    const shared = rights("personal", { attentionReasons });
+    shared.owner = { ...shared.owner, runsAs: { name: "Anna Example" } };
+    expect(words(note(shared, "de"))).toContain("deshalb muss der Code in einen anderen schreiben.");
+    expect(words(note(shared, "en"))).toContain("so the Code has to write into another one.");
   });
 
   test("with the refused run loaded, the head names what is missing and when it failed", () => {

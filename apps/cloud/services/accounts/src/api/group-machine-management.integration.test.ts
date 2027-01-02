@@ -127,7 +127,11 @@ suite("direct machine group management", () => {
           recursive: true,
         });
         expect(managers.items).toMatchObject([
-          { kind: "service_account", serviceAccount: { id: machine!.id, name: machine!.name, kind }, relation: { direct: true } },
+          {
+            kind: "service_account",
+            serviceAccount: { id: machine!.id, name: machine!.name, serviceAccountOwner: "organization" },
+            relation: { direct: true },
+          },
         ]);
         expect((await accountsAppService.group.manager.list({ id: managed!.id })).items).toMatchObject([
           { type: "service_account", id: machine!.id },

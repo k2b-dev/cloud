@@ -5,7 +5,7 @@ section: Identity and access
 order: 320
 description: Choose resource authorization rules, request contexts, and SQL filtering for application data.
 tags: [identity, authorization, permissions, services]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Resource authorization
@@ -121,19 +121,24 @@ person who owns it. Nobody else finds it, not even with its exact name or ID. On
 administrators, in the [list of keys](/en/docs/identity/service-accounts#see-every-key-and-its-owner)
 and on the record of the person.
 
+Agents and other programs find recipients with the query `core.entities.search`. It gives a
+person the entries that they may see here. A program with all rights of this person
+gets the same entries in the same order, if its sign-in may read. An account with rights of
+its own gets `403`, also one of the organization with shared directory entries.
+
 An account that acts with all rights of a person, such as the account of a
 personal API key, carries a name that the person typed. The search leaves it out
 for active and ended keys, for every filter and in the total. People do not find
 their own keys here either; those stand under **My account → Service accounts**. Only
 administrators get these accounts, when they ask for them with
-`service_account_kinds=user_delegated`.
+`personal_account_access=owner`.
 
 Nothing can be shared with the
 [account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in),
 so the search leaves it out as well, for every filter and in the total. Only
 administrators get these accounts, when they ask for them with
-`sign_in_accounts_of_apps=true`. The audit log does so. Do not send this parameter from a
-search for somebody to share with.
+`sign_in_accounts_of_apps=true`. Do not send this parameter from a search for somebody to
+share with. The audit log finds these accounts too, in a search of its own.
 
 Exact lookups accept `user_ids`, `group_ids`, and `service_account_ids`;
 all remain within the caller's directory visibility. Group relation queries
@@ -146,19 +151,25 @@ queries retain disabled members so a group manager can remove them.
 
 | Query parameter | Values | Default |
 | --- | --- | --- |
-| `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds except `user_delegated`; an empty list means the same. Only administrators get `user_delegated` |
 | `service_account_owner` | `organization`, or `me` for the caller's own accounts that have only the access they were given | Every owner |
+| `personal_account_access` | `owner`. Of the accounts of people, only those that act with all rights of their person. Only administrators get them; anybody else gets no account of a person | The caller's own accounts that have only the access they were given |
 | `service_account_status` | `active` or `disabled` | Both statuses |
 | `sign_in_accounts_of_apps` | `true`, only for administrators | Without the accounts with which apps sign in |
+| `shared_agents` | `true` or `false`: whether the caller also finds the accounts of the [shared agents](/en/docs/identity/service-accounts#the-account-of-a-shared-agent) that they manage | `true`; with `service_account_owner=organization`, `false` |
 
 These filters apply only to service-account rows, before totals and pagination;
-users and groups remain eligible. Unknown kinds or statuses return `400`.
+users and groups remain eligible. An unknown value returns `400`.
 For local group member selection, request
 `service_account_owner=organization&service_account_status=active` so
 ineligible matches cannot displace eligible accounts. The shared `EntitySearch`
-component from `@k2b/cloud/account/ui` forwards `serviceAccountKinds` and
+component from `@k2b/cloud/account/ui` forwards
 `serviceAccountStatus` when `includeServiceAccounts` is enabled. Omit these
 filters when listing direct members that may need removal after being disabled.
+
+Each service account in the answer has `serviceAccountOwner`: `organization`, `person`, `object`,
+or `code`; see [Show names instead of IDs](#show-names-instead-of-ids). Do not confuse it with the
+filter `service_account_owner` above, which chooses the accounts that are found. It also has
+`serviceAccountAccess`: `owner` if it acts with all rights of its person, otherwise `own`.
 
 To offer a person their own accounts before they type, request
 `kinds=service_account&service_account_owner=me&service_account_status=active` without
@@ -173,15 +184,6 @@ search. Applications may narrow results to accepted principal kinds, but
 client-provided filters never widen the caller's server-side visibility.
 Relationship filters are directory operations and remain limited to full user
 accounts.
-
-`GET /api/accounts/entities` accepts `service_account_kinds` (comma-separated
-`standalone`, `agent`, `resource_bound`, or `user_delegated`) and
-`service_account_status` (`active` or `disabled`). Omitting either filter
-leaves that field unrestricted; an empty kind list is also unrestricted. Accounts
-of personal API keys (`user_delegated`) appear only for an administrator who asks
-for this kind. For everybody else, asking for it returns nothing. Invalid
-values return `400`. These filters apply only to service accounts, before totals and
-pagination; user and group results keep their existing visibility.
 
 ### Local group recipients
 
@@ -294,7 +296,7 @@ For a service account of the organization it includes:
 - direct and nested local group grants;
 - public grants.
 
-An account of an object, such as an API key of a Space, and a Code account match
+An account of an object, such as one of a Space, and a Code account match
 direct grants, and public grants up to `read`. They have no group membership. The
 [account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
 matches only public grants, with their full level. An account of a person with rights of its own does the same as Code, but a
@@ -349,8 +351,15 @@ link reads a public resource. Decide it on the server with
 `getEffectivePermission` without the public tier and returns `none` for an
 anonymous caller. Return the list as `AccessMember` values from
 `@k2b/cloud/contracts`, through `toAccessMember(entry)`: principal, role,
-display name, avatar, and service-account kind, without grant IDs, dates, or
-scopes. Keep the full `AccessEntry` list for people who may manage access.
+display name, avatar, `serviceAccountOwner` and `serviceAccountAccess` for a service
+account, and `atRest: true` for an entry that gives no access now. It never holds
+grant IDs, dates, scopes, or the reason for the pause. Keep the full `AccessEntry`
+list for people who may manage access.
+
+Service accounts stand in this list like people and groups. Whoever sees the list
+sees which service accounts have access to the object, with name and level. Only
+people with **Manage** see the keys of its accounts. If a person added a service
+account of their own, the list does not say whose it is.
 
 ```ts
 import { toAccessMember } from "@k2b/cloud/contracts";
@@ -601,8 +610,10 @@ top level and so become its first manager.
 
 Check every change of an existing grant with `ensureManagerRemains()` from
 `@k2b/cloud/server`, including on administration routes. Lock the target,
-authorize in that transaction and read its entries with `serviceAccountKind`, or
-with `serviceAccountFacts` (`owner` and `managedBy`). Both give the same answer.
+authorize in that transaction and read its entries with `serviceAccountFacts`
+(`owner` and `managedBy`) and, beside them, `serviceAccountOwner`. The facts decide, but only the
+word still says that an account belonged to a Code that is gone. Read both from the
+database; do not store the word or take it from a request for this check.
 
 ```ts
 const authority = auth.getAuthority(c);
@@ -649,9 +660,12 @@ their own older check; see
 Call `resolveDisplayNames()` when adapter entries do not include names. It also
 accepts `{principal}` records for a proposed grant, preserves supplied fields,
 and adds optional `displayName`, optional `avatarHash`, and, for service-account
-principals, `serviceAccountKind`. A person's `displayName` is their display
-name, or their login name when they have none, so every permission editor names
-people the same way. Authorize the resource operation
+principals, `serviceAccountOwner` and `serviceAccountAccess`. Entries of an account that an
+application manages also have `serviceAccountManagedByApp: true`, and the account of a
+[shared agent](/en/docs/identity/service-accounts#the-account-of-a-shared-agent) also has the
+description `Agent`. Never decide about rights with these fields. A person's
+`displayName` is their display name, or their login name when they have none, so every
+permission editor names people the same way. Authorize the resource operation
 before resolving names. Finish the grant transaction before calling the resolver:
 it can read other principal tables and registry metadata. If a registry read
 fails or expires, managers still see the stored Code title snapshot and handle.
@@ -659,6 +673,32 @@ Other viewers see the generic Code type label; translated type details and
 resource links require registry metadata.
 A confirmation should show both name and principal ID;
 names are presentation, never identity or authorization.
+
+`serviceAccountOwner` says whose account it is, in the one word a list needs:
+
+| Value | The account belongs to |
+| --- | --- |
+| `organization` | The organization |
+| `person` | A person, with rights of its own or with all rights of that person |
+| `object` | An object, such as a mailbox, or an application that signs in with it |
+| `code` | Code of an object or an application, also after that Code was deleted |
+
+A deleted account has none. The word is for reading. Never decide about access with it. The
+one exception is `isManagerEntry()` with the rule of the last manager. It reads the word
+beside `serviceAccountFacts`, because only the word still says that an account belonged to a
+Code that is gone. Without the facts, the word alone decides.
+If your own query lists accounts, select `serviceAccountOwnerWordSql()` from
+`@k2b/cloud/server`; it expects `auth.service_accounts` as `sa`, or takes another alias. For an
+account that you already loaded, use `serviceAccountOwnerWord(account)` from
+`@k2b/cloud/services`. Both give the same word.
+
+`serviceAccountAccess` says whose rights the account uses: `own` for only the access it was given,
+`owner` for all rights of its person. A list needs it only for an account of a person. With `owner`
+beside `person`, the components of Cloud show the label "Personal" and its icon. If your own query
+lists accounts, select `sa.account_access`.
+
+The limits for AI costs send neither field. See
+[Usage and feedback](/en/docs/ai/usage-and-feedback).
 
 Missing principals have no `displayName`; audiences carry no stored name.
 Use `principalLabel(entry, locale)` from `@k2b/cloud/shared` or
@@ -707,8 +747,7 @@ branch can include a resource-bound account only when the `binding` of your appl
 admits it.
 User-delegated accounts are not independent recipients. Never expand public
 or authenticated grants into assignable accounts. Spaces uses these
-named-recipient rules for both people and machines; credential scopes still
-or authenticated grants into assignable accounts. Credential scopes still
+named-recipient rules for both people and machines. Credential scopes still
 cap operations performed by the selected account.
 
 Keep grant editing and credential creation separate. The permission editor
@@ -718,29 +757,40 @@ must not display raw keys or own secret lifecycle.
 For assignment forms that need identity selection without permission levels,
 use `PrincipalPicker` from `@k2b/cloud/access/ui`. Its `onSelect` callback returns
 a `Principal` and display metadata: `displayName`, optional `avatarHash`, and,
-for service accounts, `serviceAccountKind`. The consumer owns persistence and authorization.
+for service accounts, `serviceAccountOwner` and `serviceAccountAccess`. The consumer owns persistence and authorization.
 Pass `existing` to exclude already selected principals. Users and groups are
 searched through Accounts after two characters; personal Linux groups are left
 out, so people are granted directly. All signed-in users are
 available by default; `allowAuthenticated={false}` removes that option.
 Service accounts are included by default. Set
 `allowServiceAccounts={false}` only for a documented identity requirement.
-Public selection requires `allowPublic`. `PrincipalPicker` leaves service-account
-kinds and status unrestricted unless `serviceAccountKinds` or
-`serviceAccountStatus` is supplied. `PermissionEditor` forwards both options
+Public selection requires `allowPublic`. `PrincipalPicker` does not filter service
+accounts by owner or status unless `serviceAccountOwner` or
+`serviceAccountStatus` is supplied. `PermissionEditor` forwards `serviceAccountStatus`
 and defaults grant selection to active accounts; existing grant rows remain
 visible. Use the filters to match the resource's accepted recipients. `serviceAccountFilter` narrows the offered service accounts further on the
-client, for example to accounts bound to this resource. They never widen
+client, for example to accounts bound to this resource. These options never widen
 directory visibility; the service still checks every assignment. This picker grants no access itself.
+
+Set `ownAccounts` on either picker to offer the signed-in person's own service accounts too. Up to 10 of them stand
+there before the person types, and each says that it cannot manage. Nobody finds the account of another person. Use it
+only if your server passes `resourceAccess` and `requestedBy` to `createAccess()`, because it refuses these accounts
+otherwise.
 
 On a page built with `@k2b/ui/v2`, use `PrincipalPicker` from `@k2b/cloud/access/v2`, such as for the people of a new
 chat. It holds the chosen principals as chips, each removable by its name, with `value` and `onChange`
 (`PickedPrincipal[]`). "Add" opens the search beside the field; on the phone it is a sheet. The search is the same
 directory search with the same options (`existing`, `target`, `allowAuthenticated`, `allowPublic`,
-`allowServiceAccounts`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
-`takenReason`, `findServiceAccount`). Only this picker also has `serviceAccountOwner="organization"`, for a resource that
-accepts no account of a person or an object. It leaves these accounts out of the search. Code is still found by its exact
-handle. The search waits 200 ms after typing and aborts an older search. Each match shows its
+`allowServiceAccounts`, `ownAccounts`, `kinds`, `personalAccountAccess`, `serviceAccountStatus`, `serviceAccountFilter`,
+`takenReason`, `findServiceAccount`). On both pickers, the prop `serviceAccountOwner="organization"` is a filter,
+for a resource that accepts no account of a person or an object. It leaves these accounts out of the search. Code is still
+found by its exact handle. If the resource accepts shared agents too, add `allowSharedAgents`.
+`allowSharedAgents={false}` alone leaves out the shared agents that the person manages, for a resource that refuses
+them. The field `display.serviceAccountOwner` of a chosen principal has the same name, but it says
+whose account was chosen and can be any of the [four words](#show-names-instead-of-ids).
+For a page of an administrator, `personalAccountAccess="owner"` also finds the accounts that act with all rights of their
+person, such as that of a personal API key. It leaves out the administrator's own accounts with rights of their own.
+The search waits 200 ms after typing and aborts an older search. Each match shows its
 face (a person's avatar, a group's or a Code account's mark) and its kind. A principal already on the list stays
 dimmed with `takenReason`, or is left out without one. The keyboard moves from the search into the list, and Space
 picks. With `single`, a pick replaces the one before and closes the search; the v2 `PermissionEditor` adds this way:
@@ -790,11 +840,20 @@ as one list, with "What changes" below it. Nothing applies before **Save**: rows
 show what is pending ("New", "before View", "Will be removed" with **Undo**),
 and the summary lists each change once. Save asks again only when someone loses
 access, then calls the same `grantAccess`, `updateAccess`, and `revokeAccess`
-seams as `PermissionEditor`, one at a time: new grants first, then raised levels
-and removed denials, then lowered levels, other removals last, so the resource
-always keeps a manager. A failed call stops the
-save; changes already saved stay saved, and the dialog keeps exactly the open
-ones with **Try again**. Closing with open changes asks before discarding them.
+seams as `PermissionEditor`, one at a time: new grants and renewals first, then raised
+levels and removed denials, then lowered levels, then other removals, so the resource
+always keeps a manager. Grants and renewals of a person's own service accounts come last:
+they count only while the entry counts through which the person manages, and the same save
+can lower or remove that entry.
+
+A refused change does not stop the others of its kind. But once any other new grant or
+renewal, a raised level, or the removal of a denial is refused, the save lowers and removes
+nothing more: in a handover, the old manager stays until the new one has Manage. And as long as a
+change that takes access away is open, a person's own service account waits too. Changes
+already saved stay saved. The dialog keeps exactly the open ones, says why they are open,
+and **Try again** sends them in the same order. Closing with open changes asks
+before discarding them, and so does leaving the page from the v2 dialog, also while the
+form of a new service account is open.
 
 #### Start with proposed grants
 
@@ -858,6 +917,53 @@ compact groups and leaves scrolling to the page.
 />
 ```
 
+#### Offer a person's own service accounts
+
+Set `ownAccounts` on `openAccessDialog()`, `AccessEditor`, or `createAccessEditor()` of
+`@k2b/cloud/access/v2` only if your server passes `resourceAccess` and `requestedBy` to
+[`createAccess()`](/en/docs/identity/service-accounts#add-it-to-an-object), because Cloud
+otherwise refuses on **Save** what the dialog offers. The default is off. Your
+`grantAccess` also has to call
+[`renewAccess()`](/en/docs/identity/service-accounts#show-what-is-at-rest) for an account
+whose entry is at rest.
+
+While the empty add field has the focus, **Your service accounts** then stands in the place
+of the list: one row for each account with rights of its own that has no entry that counts
+here, and **New service account** at the end. An account gets at most Edit, and its row says
+the level before the person chooses it. The search finds these accounts by name too. Nobody
+else finds them.
+
+**New service account** shows the form in the window of the editor: in place of the list in
+the dialog, and as a page of the same window in a settings dialog. Only an editor on a linked
+page opens a dialog for it. The new account stands in the list as an open change, and only
+**Save** gives it access. If the person drops that change, the dialog says that the account
+exists without access here. If its grant was sent and not confirmed, the dialog says that
+this is not certain and asks the person to reload and look. **Add again** stands only at
+entries whose account is active.
+
+Use `ownAccounts="only"` for an editor that offers nothing else: no people, no groups, no
+accounts of others and no General section. With one entry in `allowedLevels` there is no
+level to choose either:
+
+```tsx
+<AccessEditor
+  ownAccounts="only"
+  allowedLevels={["read"]}
+  settings={settings}
+  resourceName={name}
+  initialEntries={entries}
+  grantAccess={grantAccess}
+  updateAccess={updateAccess}
+  revokeAccess={revokeAccess}
+/>
+```
+
+A row then ends with a button that removes the account, and an offer says **Add**. `entryDetail`
+stands in place of the owner, because every account in the list belongs to the person, but an entry at
+rest keeps its own sentence. `accountLastUsed(lastUsedAt, { locale, timeZone, now })` from the same
+entry says when an account was last used. For a page that the server renders first, pass the time
+of that render as `now` until the page is mounted.
+
 A linked page that unmounts tabs can call `createAccessEditor(props, settings)`
 in the page owner and render the returned component on its access tab. Keep the
 controller bound to one resource. After a partial save, retry sends only the
@@ -883,11 +989,14 @@ that gives no access now says so and shows no level. Like the summary, the list 
 out denials and service accounts of objects; the accounts of Code stay in it. Pass
 `objectAccounts` to list the accounts of objects too, and leave out of `entries` those
 that your page shows in its own section. In the v2 dialog, summary and list, people and
-accounts of the organization show their avatar; groups, Code's accounts, API keys and
-the audiences show a mark in their kind's colour.
+service accounts show their avatar; groups, Code's accounts and the audiences show a mark
+in their kind's colour.
 
 The v2 dialog lists access by kind: **People**, **Groups**, **Service accounts**,
-**Code accounts**, **API keys**, **General**, and inherited access. One add
+**Code accounts**, **General**, and inherited access. An account that belongs to a person
+says whose it is, such as "Belongs to Anna Berger", and its owner also reads "You". An entry
+at rest says that it is paused and what makes it count again. Its owner finds **Add again**
+there if they manage the resource. Like every change, it counts after **Save**. One add
 field (a person with a plus, "Person, group or service account", "Add …" on the
 phone) adds a person, group or service account by name or an account of Code by its exact
 handle; the level for new entries stands beside the field as "as View" and is
@@ -898,7 +1007,8 @@ listed says its level and, when chosen, highlights its row instead of adding it
 again. A section shows eight rows and every staged one, with **Show all** for the
 rest. Staged changes stand in the v2 unsaved bar in the dialog's foot ("3
 changes open · Discard · Save"); a failed save keeps the open changes there
-with **Try again**. Without changes the foot offers **Close** at the same height.
+with **Try again**, and a refused change says why in its own row. Without changes the
+foot offers **Close** at the same height.
 
 Pass `inherited: [{ from, href, entries }]` for access that applies because it is
 given on a container that holds the resource. The dialog shows it
@@ -935,7 +1045,7 @@ Pass the resource reference as `target: { type, id }`. The shared dialog
 provides **Add service account** and exact handle lookup automatically, including
 the same lookup from the search for people. It sends this target to Core, which
 checks current Manage and applies the shared rate limit. Applications do not
-implement a lookup callback. Code accounts (`serviceAccountKind: "code"`) appear in that section,
+implement a lookup callback. Code accounts (`serviceAccountOwner: "code"`) appear in that section,
 never offer Manage, and the section shows one note, naming the resource,
 which includes "Whoever edits the code acts with this right." while accounts
 are listed. The empty section explains how to add one; the note and empty text
@@ -982,17 +1092,20 @@ cleanup. If you pass an already-created section, construct it within the
 caller's own scope and tie its requests to the `signal` you pass. The service
 still checks every grant change.
 
-**Service accounts** lists only the accounts that Code of an object or an app
-runs as, with the kind `code`. The account behind an object's API keys
-(`resource_bound`) is labelled "API key" and has its own **API keys** section.
-It is never called a service account.
+In the v1 dialog, **Service accounts** lists only the accounts that Code of an object or an
+app runs as, with the kind `code`. In both dialogs, the account of an object
+(`resource_bound`) is called "Service account". If your page shows the accounts of this
+object in a section of its own, leave them out of the entries that you pass, and keep those of
+other objects. The dialog offers Manage for the account of an object only if its entry has Manage
+now; an account of this object gets Manage in the section
+[**Service accounts**](/en/docs/identity/resource-api-keys#show-the-section) of the object.
 
 When the dialog opens from settings that can close on their own, pass their
 `signal`. Aborting it closes the dialog without asking and sends nothing that is
 still pending; changes already saved stay saved, and the dialog resolves
-`false`. Reload the list after any change your seams saved, also when the
-dialog resolves `false`: a save can fail halfway and the person can discard
-the rest.
+`false`. Without that, the dialog resolves `true` as soon as it saved anything, also when
+a save failed halfway and the person discarded the rest. So reload the list after `true`,
+and after an abort if one of your seams saved something.
 
 Settings open the dialog from a summary instead of a second list:
 `AccessSummary` from `@k2b/cloud/access/ui` shows a few faces and one line such
@@ -1018,7 +1131,7 @@ before confirmation finishes, the pending change is not sent.
 
 A `code` service account receives `read` or `write` through the target's normal
 `grantAccess` callback, just like another principal. Pass
-`serviceAccountKind: "code"` in both selected display metadata and stored
+`serviceAccountOwner: "code"` in both selected display metadata and stored
 `AccessEntry` rows. `PermissionEditor` shows ordinary editable rows, filters out
 Manage even when `allowedLevels` includes it, and uses the normal update and
 revoke callbacks. Each row explains that anyone editing the Code acts with
@@ -1215,31 +1328,33 @@ managers it shows. Let its service return the number of managers, counted the
 way its `ensureManagerRemains()` check counts them, and lock a row when
 `isManagerEntry(row)` from `@k2b/cloud/access/ui` is true and that number is 1.
 
-### Show service-account kinds
+### Show whose service account it is
 
-Editor rows and picker results show one icon and label per service-account
-kind:
+Editor rows and picker results choose the icon and the label of a service account by its owner:
 
-| Kind | Icon | Label |
+| `serviceAccountOwner` | Icon | Label |
 | --- | --- | --- |
-| `agent`, `standalone` | `ti-robot` | Service account |
-| `code` | `ti-code` | Code |
-| `resource_bound` | `ti-key` | API key |
-| `user_delegated` | `ti-user-key` | Personal |
+| `organization` | `ti-robot` | Service account |
+| `object` | `ti-robot` | Service account |
+| `code` | `ti-code` | Service account |
+| `person` with `serviceAccountAccess: "owner"` | `ti-user-key` | Personal |
+| `person` otherwise | `ti-robot` | None in a row, “Service account” in a picker |
 
-Picker and entity-search results for resource-bound accounts show the app,
+With `ownAccounts`, the picker says “Your service account · cannot manage” for the service accounts of the
+person who shares.
+
+Picker and entity-search results for accounts of objects show the app,
 resource type, and resource ID instead of the label, because several such
 accounts often share a name.
 
-A row reads the kind from the entry's `serviceAccountKind`. Return entries
-from `resolveDisplayNames()`, or select `auth.service_accounts.kind` next to
-the name, both from the list and from `grantAccess`. A form that keeps new
-grants as a draft builds the entry from the `display` argument of
-`grantAccess`, which carries the kind the picker showed. An entry without a
-kind, or with a kind that the app's `@k2b/cloud` version does not know yet,
-shows a key icon and no label. A form that renders its own rows for
-`PrincipalPicker` selections, such as the AI cost limit rules, keeps
-`serviceAccountKind` from `onSelect` and uses the same icons and labels.
+A row reads `serviceAccountOwner` of the entry. Return entries from `resolveDisplayNames()`, or select
+`serviceAccountOwnerWordSql()` and `sa.account_access` next to the name, both from the list and from
+`grantAccess`. A form that keeps new grants as a draft builds the entry from the
+`display` argument of `grantAccess`, which carries what the picker showed. An entry
+without an owner, or with a value that the app's `@k2b/cloud` version does not
+know yet, shows a key icon and no label. A form that renders its own rows
+for `PrincipalPicker` selections keeps both fields from `onSelect` and uses the same icons
+and labels.
 
 On narrow screens the name and the label stay on one line. When both do not
 fit, each gets an equal share and the shorter one stays whole.

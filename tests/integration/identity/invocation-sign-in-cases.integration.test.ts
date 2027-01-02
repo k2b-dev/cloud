@@ -26,7 +26,7 @@ import {
   verifyInvocationToken,
 } from "../../../packages/cloud/src/services/identity/invocation-token";
 import { issueInvocationToken } from "../../../packages/cloud/src/services/identity/issue-invocation";
-import { addMandate, prepareAgents } from "../../../scripts/fixtures/agents";
+import { mandateOf, prepareAgents } from "../../../scripts/fixtures/agents";
 import { insertCodeAccount } from "../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
@@ -154,7 +154,11 @@ const EXPECTED: Record<SignIn, Record<Principal, Answer>> = {
   mandate: { ...ACCOUNT_CASES, "the person": "rights of the person" },
 };
 
-/** How many queries signing and admission cost together, measured before a call could name an account beside a session. */
+/**
+ * How many queries signing and admission cost together, measured before a call could name an account beside a session. Under a
+ * mandate an account that acts for its person costs one more for each of the two: the mandate is a read of its own, because an
+ * application with a database role of its own may not be allowed to read any.
+ */
 const KNOWN_FORMS: [SignIn, Principal, number][] = [
   ["session, browser", "the person", 4],
   ["session, mobile app", "the person", 4],
@@ -162,7 +166,7 @@ const KNOWN_FORMS: [SignIn, Principal, number][] = [
   ["oauth", "own account of this person", 4],
   ["api_key", "own account of this person", 4],
   ["mandate", "the person", 4],
-  ["mandate", "own account of this person", 4],
+  ["mandate", "own account of this person", 6],
 ];
 
 suiteFor("database", "valkey")("which sign-in may stand beside which account", () => {
@@ -173,17 +177,24 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
   const ids = {} as Record<AccountPrincipal, string>;
   /** What Core had loaded before an account or its person ended. */
   const loaded = {} as Record<AccountPrincipal, ServiceAccount>;
-  /** The mandate of every account that acts for a person. Without an active one, its call is refused for that reason alone. */
-  const mandates: Partial<Record<Principal, string>> = {};
+  /** The mandate of every agent and of every account that acts for a person. Without an active one, a call is refused for that reason alone. */
+  const mandates: Partial<Record<Principal, Partial<InvocationAuthority>>> = {};
   /** Who signs in beside the account, when it is not Anna. */
   const signedIn: Partial<Record<Principal, string>> = {};
   const people = {} as Record<string, User>;
   const personOf = (principal: Principal) => signedIn[principal] ?? anna;
   const claimsOfSignIn = (signIn: SignIn, principal: Principal) => {
     const mandate = signIn === "mandate" ? mandates[principal] : undefined;
-    return { ...SIGN_INS[signIn], ...(mandate ? { mandate_id: mandate } : {}) };
+    return { ...SIGN_INS[signIn], ...mandate };
   };
 
+  const addMandate = async (accountId: string, personId: string) => {
+    const [mandate] = await sql<{ id: string }[]>`
+      INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+      VALUES ('service_account', ${accountId}::uuid, 'core', 'example', ${accountId}, '{"version": 1}'::jsonb, ${personId}::uuid)
+      RETURNING id`;
+    return mandate!.id;
+  };
   const createPerson = async (uid: string) => {
     const id = await agents.addPerson(uid);
     people[id] = (await directory.users.get({ id }))!;
@@ -235,7 +246,9 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
     for (const [principal, id] of Object.entries(ids) as [AccountPrincipal, string][])
       loaded[principal] = (await serviceAccounts.get({ id }))!;
     for (const [principal, { id, owner, access }] of Object.entries(loaded) as [AccountPrincipal, ServiceAccount][])
-      if (access === "owner" && owner?.kind === "person") mandates[principal] = await addMandate(id, owner.userId);
+      mandates[principal] =
+        (await mandateOf(id)) ??
+        (access === "owner" && owner?.kind === "person" ? { mandate_id: await addMandate(id, owner.userId) } : undefined);
 
     for (const principal of ["disabled account", "disabled personal agent"] as const)
       await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${ids[principal]}::uuid`;
@@ -407,7 +420,7 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
     expect(answers).toEqual({ ...EXPECTED, api_key: { ...ACCOUNT_CASES, "the person": "rights of the person" } });
   });
 
-  test("a call of a form that existed before costs as many queries as before", async () => {
+  test("a call of a form that existed before costs a known number of queries", async () => {
     const meter = await meterSql();
     try {
       const counts: Record<string, number> = {};

@@ -4,9 +4,11 @@ import { aiConversations } from "@k2b/cloud/ai";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import { CapabilityActionCallReviewSchema, type CapabilityExecutionContext, type User } from "@k2b/cloud/contracts";
+import { type RequestAuthority, requestCaller } from "@k2b/cloud/server";
 import { nestedInvocationLeases } from "@k2b/cloud/services/identity";
 import { aiChatSendAction, aiChatSendInput } from "./ai-chat-send";
 import * as chatAuthority from "./ai-code-chat";
+import { accountsOf, callersOf } from "./callers.test-fixture";
 import { aiCapabilities } from "./capabilities";
 import * as chatBinding from "./code/chat-binding";
 
@@ -111,6 +113,23 @@ test("Code that came from a sign-in with a limit starts no turn, because a turn 
     error: { code: "source_restricted" },
   });
 });
+test("only the person in the browser writes into a chat; a program with all their rights does not", async () => {
+  const as = ({ actor, accessSubject, ...authority }: RequestAuthority): CapabilityExecutionContext => ({
+    ...context,
+    actor,
+    accessSubject,
+    user: requestCaller({ actor, accessSubject, ...authority }).person,
+    authority: { actor, accessSubject, ...authority },
+  });
+  const answerTo = async (authority: RequestAuthority) => {
+    const answer = await chatAuthority.chatWriteAuthority(as(authority), sql);
+    return answer.ok ? "writes" : answer.error.code;
+  };
+  const { browser, phone } = callersOf(user);
+  expect(await answerTo(browser)).toBe("writes");
+  expect(await answerTo(phone)).toBe("source_restricted");
+  for (const [who, authority] of accountsOf(user)) expect([who, await answerTo(authority)]).toEqual([who, "FORBIDDEN"]);
+});
 const fromTurn = (): CapabilityExecutionContext => ({
   ...context,
   origin: "assistant",
@@ -142,7 +161,6 @@ const sourceChat: Awaited<ReturnType<typeof aiConversations.createConversation>>
   runStatus: "running",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: user.id,
   createdAt: "2026-11-15T09:00:00Z",
   updatedAt: "2026-11-15T09:00:00Z",
 };
@@ -271,7 +289,7 @@ test.each(["en", "de"])("review hides unavailable chat lookups with NOT_FOUND in
       error: { code: "NOT_FOUND", status: 404 },
     });
     expect(lookup).toHaveBeenCalledTimes(1);
-    expect(lookup).toHaveBeenCalledWith(user.id, "Resolved433", sql);
+    expect(lookup).toHaveBeenCalledWith(context.authority, "Resolved433", sql, {});
   }
   expect(source).toHaveBeenCalledTimes(2);
   expect(resolve).toHaveBeenCalledTimes(2);

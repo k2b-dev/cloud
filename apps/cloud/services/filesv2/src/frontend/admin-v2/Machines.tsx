@@ -1,4 +1,5 @@
 import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
+import type { AccessMember } from "@k2b/cloud/contracts";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, confirm, Dialog, Field, Input, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
@@ -10,14 +11,7 @@ import { read } from "./actions";
 import { filesAdminMessages } from "./messages";
 
 /** A path permission of a machine storage, as the admin API answers it. */
-export type MachineGrant = {
-  id: string;
-  principal: { type: "user"; userId: string } | { type: "group"; groupId: string } | { type: "service_account"; serviceAccountId: string };
-  permission: string;
-  path: string;
-  displayName?: string;
-  serviceAccountKind?: string;
-};
+export type MachineGrant = AccessMember & { id: string; path: string };
 
 export type MachinesData = {
   storages: { items: MachineStorage[]; next: string | null };
@@ -79,7 +73,13 @@ export const createMachines = (props: {
     });
     const [who, setWho] = createSignal<PickedPrincipal[]>([]);
     const [path, setPath] = createSignal("");
-    const [level, setLevel] = createSignal<Level>("read");
+    const [chosenLevel, setLevel] = createSignal<Level>("read");
+    // Code and an account that an app looks after never manage, such as the account of an agent.
+    const neverManages = () => {
+      const account = who()[0]?.display;
+      return account?.serviceAccountOwner === "code" || account?.serviceAccountManagedByApp === true;
+    };
+    const level = (): Level => (neverManages() && chosenLevel() === "admin" ? "write" : chosenLevel());
     let saved = false;
     const close = () => {
       setGranting(undefined);
@@ -92,13 +92,11 @@ export const createMachines = (props: {
         if (!id || !picked) throw new Error(t().failed);
         const principal = picked.principal;
         if (principal.type !== "user" && principal.type !== "group" && principal.type !== "service_account") throw new Error(t().failed);
-        // A Code account never manages: the same ceiling as the initial form submission.
         const submittedPath = path().trim();
         const submittedLevel = level();
-        const permission = picked.display.serviceAccountKind === "code" && submittedLevel === "admin" ? "write" : submittedLevel;
         await read(
           await endpoint[":id"].grants.$post(
-            { param: { id }, json: { principal, path: submittedPath, permission } },
+            { param: { id }, json: { principal, path: submittedPath, permission: submittedLevel } },
             { init: { signal: abortSignal } },
           ),
           t().failed,
@@ -149,6 +147,7 @@ export const createMachines = (props: {
             target={{ type: "filesv2.storage", id: storageId }}
             // the API refuses every other account; that of a Code is found by its exact handle
             serviceAccountOwner="organization"
+            allowSharedAgents
             allowPublic={false}
             allowAuthenticated={false}
             allowServiceAccounts={true}
@@ -161,7 +160,7 @@ export const createMachines = (props: {
               options={[
                 { value: "read", label: t().levelRead },
                 { value: "write", label: t().levelWrite },
-                { value: "admin", label: t().levelAdmin },
+                ...(neverManages() ? [] : [{ value: "admin", label: t().levelAdmin }]),
               ]}
               value={level()}
               onChange={(next) => setLevel(next === "admin" || next === "write" ? next : "read")}

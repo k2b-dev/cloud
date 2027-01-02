@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
-import { UniversalSearchDataSchema, type User } from "@k2b/cloud/contracts";
+import { type EntityListItem, UniversalSearchDataSchema, type User } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import { accountsCapabilities } from "./capabilities";
-import { searchAccounts, serviceAccountHref } from "./search";
+import { searchAccounts } from "./search";
 
 const user: User = {
   id: "user",
@@ -40,8 +40,8 @@ test("account projection preserves admin-only targets and the Core actor", async
       async (request) => {
         expect(request.actor).toMatchObject({ userId: user.id, roles });
         expect(request.kinds).toEqual(roles.includes("admin") ? ["user", "group", "service_account"] : ["group"]);
-        // Without a choice of kinds the directory leaves out the accounts of personal keys, for an administrator too.
-        expect(request.serviceAccountKinds).toBeUndefined();
+        // Unless the search asks for them, the directory leaves out the accounts of personal keys, for an administrator too.
+        expect(request.personalAccountAccess).toBeUndefined();
         // The directory itself gives these accounts only to an administrator.
         expect(request.signInAccountsOfApps).toBe(true);
         expect(request.pagination).toEqual({ page: 1, perPage: 7 });
@@ -119,8 +119,39 @@ test("a call without a person says what is missing, in the language of the reque
   });
 });
 
-test("a found service account opens where it lives now: its record, or the person's own page", () => {
-  for (const kind of ["agent", "standalone", "resource_bound"] as const)
-    expect(serviceAccountHref({ id: "sa-1", kind })).toBe("/app/accounts/users/sa-1");
-  expect(serviceAccountHref({ id: "sa-1", kind: null })).toBe("/me/service-accounts");
+test("a found service account opens where it lives now: its record, or the person's own page", async () => {
+  const [ofOrganization, ofObject, own] = ["sa-1", "sa-2", "sa-3"];
+  const entry = (id: string): EntityListItem => ({
+    kind: "service_account",
+    serviceAccount: {
+      id,
+      name: id,
+      serviceAccountOwner: id === own ? "person" : id === ofObject ? "object" : "organization",
+      serviceAccountAccess: "own",
+      status: "active",
+      appId: null,
+      resourceType: null,
+      resourceId: null,
+      createdBy: null,
+      createdAt: "2026-12-01T00:00:00Z",
+    },
+  });
+  const result = await searchAccounts(
+    { query: "sa", tags: [], limit: 10 },
+    { authority: authorityOf({ ...user, roles: ["user", "admin"] }), locale: "en" },
+    async (request) => {
+      // The directory says which of the found accounts belong to this administrator.
+      if (request.serviceAccountOwner) expect(request).toMatchObject({ actor: { userId: user.id }, serviceAccountOwner: "me" });
+      const ids = request.serviceAccountOwner
+        ? [own].filter((id) => request.serviceAccountIds?.includes(id))
+        : [ofOrganization, ofObject, own];
+      return { items: ids.map(entry), page: 1, perPage: 10, total: ids.length, hasNext: false };
+    },
+  );
+  if (!result.ok) throw new Error("Expected result");
+  expect(result.data.data.map(({ ref, links }) => [ref.id, links[0]?.href])).toEqual([
+    [ofOrganization, "/app/accounts/users/sa-1"],
+    [ofObject, "/app/accounts/users/sa-2"],
+    [own, "/me/service-accounts"],
+  ]);
 });

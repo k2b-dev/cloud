@@ -7,9 +7,8 @@ import type { AiTurnBlock } from "../protocol";
 import type { AiQuoteSource } from "../quote-markers";
 import type { AiStoredMessage } from "../types";
 import type { AiWakeup } from "../wakeup-contracts";
-import type { AiChatActions } from "./message-actions";
+import type { AiChatActions, AiConfirmRetry, AiRetryDraft, AiRetrySend } from "./message-actions";
 import {
-  type AiRetryMessageInput,
   copyTextFromMessage,
   resourcesFromMessage,
   textAttachmentSummariesFromMessage,
@@ -140,7 +139,63 @@ export const aiUserMessageAttachments = (entry: AiStoredMessage, actions: AiChat
   })),
 ];
 
-export const createAiUserMessageActions = (entry: AiStoredMessage, actions: AiChatActions, locale: string): ChatAction[] => {
+/** The older dialog's code is on its way: a second press opens no second dialog. */
+let openingEdit = false;
+
+/**
+ * "Edit and try again". When the retry would delete later messages, the dialog makes way for the question and comes back
+ * with the changed words: to send them, or with nothing changed in the chat when the person cancelled.
+ */
+const openEditAndRetry = (
+  entry: AiStoredMessage,
+  actions: AiChatActions,
+  locale: string,
+  confirmRetry: AiConfirmRetry,
+  draft?: AiRetryDraft,
+  /** The newest message when the person agreed to the question that `draft` comes back from. */
+  agreedNewest?: string,
+) => {
+  let agreed = draft?.send === true;
+  const send: AiRetrySend = async (input, dialog) => {
+    let left = false;
+    let newestMessageId = agreedNewest;
+    if (!agreed) {
+      const answer = await confirmRetry(
+        entry,
+        dialog &&
+          (async () => {
+            left = true;
+            await dialog.leave();
+          }),
+      );
+      // What the person agreed to ends here: when the chat has gone on since, the server deletes nothing.
+      newestMessageId = actions.newestMessageId?.();
+      if (dialog && left) {
+        const draft = { text: dialog.text, send: answer === true };
+        return openEditAndRetry(entry, actions, locale, confirmRetry, draft, newestMessageId);
+      }
+      // The dialog stays open and says that it did not work.
+      if (!answer) throw new Error(aiChatMessages(locale).retryFailed);
+    }
+    agreed = false;
+    await actions.onRetryMessage!(entry, { ...input, newestMessageId });
+  };
+  if (actions.messageDialogs) return actions.messageDialogs.editAndRetry({ locale, entry, draft, send });
+  if (openingEdit) return;
+  openingEdit = true;
+  // The dialog loads with the first press; a chat's first frame never needs it.
+  void importOnDemand(() => import("./user-message-retry")).then((dialog) => {
+    openingEdit = false;
+    dialog?.openModifyRetryDialog(entry, send, locale, draft);
+  });
+};
+
+export const createAiUserMessageActions = (
+  entry: AiStoredMessage,
+  actions: AiChatActions,
+  locale: string,
+  confirmRetry: AiConfirmRetry,
+): ChatAction[] => {
   const t = aiChatMessages(locale);
   const result: ChatAction[] = [];
   const copyText = copyTextFromMessage(entry.message);
@@ -167,15 +222,7 @@ export const createAiUserMessageActions = (entry: AiStoredMessage, actions: AiCh
       id: "edit",
       label: t.actionEditPrompt,
       icon: "ti ti-pencil",
-      // The dialog loads with the first press; a chat's first frame never needs it.
-      onSelect: () => {
-        const newestMessageId = actions.newestMessageId?.();
-        const send = async (input: AiRetryMessageInput) => {
-          await actions.onRetryMessage!(entry, { ...input, newestMessageId });
-        };
-        if (actions.messageDialogs) actions.messageDialogs.editAndRetry({ locale, entry, send });
-        else void importOnDemand(() => import("./user-message-retry")).then((dialog) => dialog?.openModifyRetryDialog(entry, send, locale));
-      },
+      onSelect: () => openEditAndRetry(entry, actions, locale, confirmRetry),
     });
   }
   return result;

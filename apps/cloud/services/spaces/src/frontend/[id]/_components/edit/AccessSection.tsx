@@ -1,5 +1,5 @@
-import type { GrantableLevel, ResourceApiKey } from "@k2b/cloud/access/ui";
-import { createAccessEditor, ResourceApiKeys } from "@k2b/cloud/access/v2";
+import type { GrantableLevel } from "@k2b/cloud/access/ui";
+import { createAccessEditor } from "@k2b/cloud/access/v2";
 import type { Principal } from "@k2b/cloud/contracts";
 import type { Settings } from "@k2b/ui/v2";
 import { onCleanup } from "solid-js";
@@ -8,9 +8,6 @@ import type { AccessEntry } from "@/contracts";
 import { useSpaceMessages } from "../../messages";
 import { PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
-
-/** Object keys have their own tab; every other grant, agents included, belongs to who may use the space. */
-const visibleEntries = (entries: AccessEntry[]) => entries.filter((entry) => entry.serviceAccountKind !== "resource_bound");
 
 export function createSpaceAccess(props: { spaceId: string; spaceName: string; accessEntries: AccessEntry[]; settings: Settings }) {
   const m = useSpaceMessages();
@@ -39,13 +36,18 @@ export function createSpaceAccess(props: { spaceId: string; spaceName: string; a
     {
       target: { type: "spaces.space", id: props.spaceId },
       resourceName: props.spaceName,
+      ownAccounts: true,
       get initialEntries() {
-        return visibleEntries(props.accessEntries);
+        return props.accessEntries;
       },
       loadEntries: async (signal) => {
-        const response = await apiClient[":id"].access.$get({ param: { id: props.spaceId } }, { init: { signal } });
+        // The accounts of the Space itself stand under "Service accounts".
+        const response = await apiClient[":id"].access.$get(
+          { param: { id: props.spaceId }, query: { ownAccounts: "false" } },
+          { init: { signal } },
+        );
         if (!response.ok) throw new Error(await readErrorMessage(response, m.loadAccessFailed));
-        return visibleEntries(await response.json());
+        return response.json();
       },
       grantAccess,
       updateAccess,
@@ -57,33 +59,5 @@ export function createSpaceAccess(props: { spaceId: string; spaceName: string; a
     <PortSection id="access" title={m.peopleAndGroups} description={m.accessDescription} edge>
       <Editor />
     </PortSection>
-  );
-}
-
-export function ApiKeysSection(props: { spaceId: string; apiKeys: ResourceApiKey[]; settings: Settings; disabled: boolean }) {
-  const m = useSpaceMessages();
-  return (
-    <ResourceApiKeys
-      id="api-keys"
-      settings={props.settings}
-      disabled={props.disabled}
-      title={m.apiKeys}
-      description={m.apiKeysDescription}
-      initialKeys={props.apiKeys}
-      createKey={async (input) => {
-        const res = await apiClient[":id"]["api-keys"].$post({
-          param: { id: props.spaceId },
-          json: input,
-        });
-        if (!res.ok) throw new Error(await readErrorMessage(res, m.createApiKeyFailed));
-        return (await res.json()) as { credential: ResourceApiKey; token: string };
-      }}
-      revokeKey={async (credentialId) => {
-        const res = await apiClient[":id"]["api-keys"][":credentialId"].$delete({
-          param: { id: props.spaceId, credentialId },
-        });
-        if (!res.ok) throw new Error(await readErrorMessage(res, m.revokeApiKeyFailed));
-      }}
-    />
   );
 }

@@ -50,7 +50,7 @@ suiteFor("database", "valkey")("place chat creation route", () => {
       };
       load.mockResolvedValueOnce({ state: "consent_required" });
       expect((await post(body)).status).toBe(403);
-      expect(await aiConversations.findPlaceConversation({ ownerUserId: users[0]!, ref })).toBeNull();
+      expect(await aiConversations.findPlaceConversation({ asker: { storedPersonId: users[0]! }, ref })).toBeNull();
       const first = await post(body);
       expect(first.status).toBe(201);
       const chat = await first.json();
@@ -77,7 +77,7 @@ suiteFor("database", "valkey")("place chat creation route", () => {
     } finally {
       load.mockRestore();
       for (const user of users) {
-        await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${user}::uuid`;
+        await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${user}::uuid)`;
         await sql`DELETE FROM auth.users WHERE id = ${user}::uuid`;
       }
     }

@@ -10,7 +10,6 @@ import {
   editQueuedMessage,
   enqueueChatMessage,
   listQueuedMessages,
-  mayChangeQueuedMessage,
   migrateAiMessageQueue,
   queuedMessageReceipt,
   readQueuedTurnInterruption,
@@ -19,6 +18,7 @@ import {
   updateQueuedMessage,
 } from "./message-queue";
 import type { AiStoredMessageOrigin } from "./queue-contracts";
+import { queuedMessageRefusal } from "./queued-message-rights";
 import { AiQuotaError, aiQuotas } from "./quotas";
 import { userResourceContext } from "./resource-context.test-fixture";
 import { aiConversations } from "./store";
@@ -32,7 +32,7 @@ const fixture = async () => {
   await migrateAiMessageQueue();
   const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name,mail,given_name,sn)
     VALUES (${crypto.randomUUID()},'local','user','Queue owner','queue-owner@example.test','Queue','Owner') RETURNING id`;
-  const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
+  const chat = await aiConversations.createConversation({ asker: { storedPersonId: user!.id } });
   const { actor: author } = userResourceContext({ type: "user", userId: user!.id });
   if (author.kind !== "user") throw new Error("fixture actor must be a user");
   const input = (text: string, origin: AiStoredMessageOrigin = { kind: "person", id: user!.id }): Submission => ({
@@ -79,13 +79,17 @@ integration("one FIFO combines people, automations and chats; only the person's 
     ]);
     expect(entries[2]?.origin).toMatchObject({ name: f.chat.title, href: `/app/assistant?conversation=${f.chat.shortId}` });
     const hidden = await listQueuedMessages(f.chat.id, { userId: "00000000-0000-4000-8000-000000000099" });
-    expect(hidden[2]?.origin).toEqual({ kind: "chat", id: f.chat.shortId, name: f.chat.title });
+    // Who may not read the chat gets the same as for one that is gone.
+    expect(hidden[2]?.origin).toEqual({ kind: "chat", id: f.chat.shortId, name: "Chat" });
     expect(await editQueuedMessage(f.chat.id, automation, "Changed", { signedInSession: true, author: f.author })).toBe("not_found");
     expect(await editQueuedMessage(f.chat.id, person, "Edited", { signedInSession: true, author: f.author })).toBe("edited");
     // An automation entry runs as its owner, so a phone app session may not retry it or send it now.
     await sql`UPDATE ai.queued_messages SET submission=jsonb_set(submission,'{runConfig,actor}',(${JSON.stringify(f.author)}::text)::jsonb) WHERE id=${automation}::uuid`;
-    expect(await mayChangeQueuedMessage(f.chat.id, automation, { ...f.author, sessionKind: "app" })).toBe(false);
-    expect(await mayChangeQueuedMessage(f.chat.id, automation, f.author)).toBe(true);
+    const asker = await inBrowser(f.userId);
+    const onPhone = { ...asker, actor: { ...f.author, sessionKind: "app" as const } };
+    const entry = { conversationId: f.chat.id, id: automation };
+    expect(await queuedMessageRefusal({ ...entry, asker: onPhone }, "maySend")).toBe("started_elsewhere");
+    expect(await queuedMessageRefusal({ ...entry, asker }, "maySend")).toBeNull();
     expect(await updateQueuedMessage(f.chat.id, automation, "cancel")).toBe(true);
     const jobs: Array<{ conversationId: string; turnId: string }> = [];
     await drainQueuedMessages(async (job) => {
@@ -107,10 +111,11 @@ integration("the personal queue limit retains legacy entries above the limit", a
   try {
     for (let i = 0; i < AI_MESSAGE_QUEUE_LIMIT; i++) await f.add(`Entry ${i}`);
     await expect(f.add("Overflow")).rejects.toThrow(`full (${AI_MESSAGE_QUEUE_LIMIT} messages)`);
+    // An earlier release had no limit. Core names the writer of its entries when it starts, see `former-chats`.
     const legacy = crypto.randomUUID();
     await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,origin,author_user_id)
-      VALUES (${legacy}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy"))}::text::jsonb,'[]'::jsonb,NULL,NULL)`;
-    await migrateAiMessageQueue();
+      VALUES (${legacy}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy"))}::text::jsonb,'[]'::jsonb,
+        ${JSON.stringify({ kind: "person", id: f.userId })}::text::jsonb,${f.userId}::uuid)`;
     expect(await listQueuedMessages(f.chat.id)).toHaveLength(AI_MESSAGE_QUEUE_LIMIT + 1);
     await expect(f.add("Still full")).rejects.toThrow("full");
     expect((await listQueuedMessages(f.chat.id, { userId: f.userId })).at(-1)).toMatchObject({ id: legacy, authorIsViewer: true });
@@ -119,13 +124,14 @@ integration("the personal queue limit retains legacy entries above the limit", a
   }
 });
 
-integration("legacy queue backfill keeps non-person authorship and its separate capacity", async () => {
+integration("an entry from before automations had a capacity of their own counts for its automation and never for a person", async () => {
   const f = await fixture();
   try {
     const id = crypto.randomUUID();
     const origin = { kind: "automation" as const, id: "legacy-code", runId: "legacy-run" };
     await sql`INSERT INTO ai.queued_messages(id,conversation_id,submission,content,origin,author_user_id)
-      VALUES (${id}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy Code", origin))}::text::jsonb,'[]'::jsonb,NULL,NULL)`;
+      VALUES (${id}::uuid,${f.chat.id}::uuid,${JSON.stringify(f.input("Legacy Code", origin))}::text::jsonb,'[]'::jsonb,
+        ${JSON.stringify(origin)}::text::jsonb,NULL)`;
     await migrateAiMessageQueue();
     await migrateAiMessageQueue();
     const [stored] = await sql<{ origin: AiStoredMessageOrigin; author_user_id: string | null; automation_source: string }[]>`
@@ -147,7 +153,7 @@ integration("a service-account subject cannot bypass personal-chat ownership thr
     const submission = f.input("Mailbox Code", { kind: "automation", id: "mailbox-code" });
     submission.runConfig.accessSubject = { type: "service_account", serviceAccountId: f.userId };
     await expect(enqueueChatMessage(crypto.randomUUID(), submission, [{ type: "text", text: "Mailbox Code" }])).rejects.toThrow(
-      "owning person's",
+      "Conversation not found",
     );
     expect(await listQueuedMessages(f.chat.id)).toEqual([]);
   } finally {

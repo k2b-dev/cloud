@@ -89,6 +89,15 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
         AND owner.id = person AND owner.status = 'active'
         AND (owner.account_expires IS NULL OR owner.account_expires > clock_timestamp());
       IF NOT FOUND THEN
+        -- The mandate of an agent comes with the agent, also for somebody who cannot sign in. Only this place decides which of
+        -- them it pauses, because the time of a person can run out at any moment, and one refusal would stop all the others.
+        IF NEW.owner_app_id = 'core' AND NEW.workload_type = 'agent' AND NEW.policy IS NULL THEN
+          IF TG_OP = 'INSERT' THEN
+            UPDATE auth.mandates SET state = 'paused' WHERE id = NEW.id;
+            RETURN NEW;
+          END IF;
+          RAISE EXCEPTION 'The agent or its person is not active, so the agent stays stopped' USING ERRCODE = '23514', CONSTRAINT = 'ai_agent_stays_stopped';
+        END IF;
         RAISE EXCEPTION 'The service account of the mandate or its person is not active' USING ERRCODE = '23514';
       END IF;
       RETURN NEW;
@@ -98,7 +107,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     CREATE OR REPLACE FUNCTION auth.check_owner_mandate_policy() RETURNS trigger AS $$
     BEGIN
       -- Only the person widens the policy. The function that checks this says so here; an older version does not know it.
-      IF current_setting('cloud.checked_mandate_policy', true) IS DISTINCT FROM NEW.id::text AND EXISTS (
+      -- The steps that remove an application for good say so too: they only take it out of the policies.
+      IF COALESCE(current_setting('cloud.checked_mandate_policy', true), '') NOT IN (NEW.id::text, 'application_removed') AND EXISTS (
         SELECT 1 FROM auth.service_accounts WHERE id = NEW.subject_service_account_id AND account_access = 'owner'
       ) THEN
         RAISE EXCEPTION 'This version of Cloud cannot change the policy of this mandate' USING ERRCODE = '23514';

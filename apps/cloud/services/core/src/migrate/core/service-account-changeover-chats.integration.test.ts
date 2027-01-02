@@ -85,7 +85,7 @@ const queue = async (
   sent: Pick<Submission["runConfig"], "writerOrigin" | "turnTrigger" | "send"> = {},
   into?: { id: string; shortId: string },
 ) => {
-  const chat = into ?? (await aiConversations.createConversation({ ownerUserId: person(owner).id }));
+  const chat = into ?? (await aiConversations.createConversation({ asker: { storedPersonId: person(owner).id } }));
   const ids: string[] = [];
   for (const [index, text] of texts.entries()) {
     const path = `/files/${index}.txt`;
@@ -367,7 +367,8 @@ databaseSuite()("messages and answers across the changeover to one account for e
     for (const [name, chat] of Object.entries(chats))
       expect(await rows(chat)).toEqual(before[name]!.map(({ written, row }) => ({ written, row: { ...row, job_id: null } })));
     const [many] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM ai.queued_messages q
-      JOIN ai.conversations c ON c.id = q.conversation_id WHERE c.created_by_user_id = ${person("gus").id}::uuid AND q.status = 'pending'
+      JOIN ai.conversations c ON c.id = q.conversation_id JOIN ai.agents agent ON agent.id = c.agent_id
+      WHERE agent.owner_user_id = ${person("gus").id}::uuid AND q.status = 'pending'
         AND NOT q.submission#>'{runConfig,actor,serviceAccount}' ? 'access'`;
     expect(many!.count).toBe(1_000);
   });
@@ -450,7 +451,7 @@ databaseSuite()("messages and answers across the changeover to one account for e
       for (const serviceAccount of [before, now]) {
         const code: RequestActor = { kind: "service_account", serviceAccount, delegatedUser: null, scopes: [] };
         await expect(queue("anna", code, ["From an app"], { writerOrigin: origin, turnTrigger: origin })).rejects.toThrow(
-          "Only the owning person's access subject may write this chat.",
+          "Conversation not found.",
         );
       }
     });

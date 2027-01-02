@@ -65,9 +65,14 @@ const conversation = (ownerId: string): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: ownerId,
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
+});
+
+/** Like the store: the chat exists only for its person. */
+const storeOf = (ownerId: string): Parameters<typeof resolveAiCapabilityActor>[0]["store"] => ({
+  getConversation: async ({ asker }) =>
+    asker && "storedPersonId" in asker && asker.storedPersonId === ownerId ? conversation(ownerId) : null,
 });
 
 const app = () => {
@@ -103,10 +108,10 @@ const app = () => {
 };
 
 describe("AI capability authority", () => {
-  test("refreshes the conversation owner and rejects mismatched or non-user actors", async () => {
+  test("refreshes the person of the turn and rejects mismatched or non-user actors", async () => {
     const allowed = spyOn(categoryPolicy, "isAccountCategoryAllowed").mockResolvedValue(true);
     const current = user("11111111-1111-4111-8111-111111111111");
-    const store = { getConversation: async () => conversation(current.id) };
+    const store = storeOf(current.id);
     const resolved = await resolveAiCapabilityActor({
       conversationId: "conversation-1",
       persistedActor: { kind: "user", user: { ...current, displayName: "Stale name" } },
@@ -137,7 +142,7 @@ describe("AI capability authority", () => {
         store,
         getUser: async () => current,
       }),
-    ).rejects.toThrow("no longer owns");
+    ).rejects.toThrow("may no longer open");
     await expect(
       resolveAiCapabilityActor({ conversationId: "conversation-1", persistedActor: undefined, store, getUser: async () => current }),
     ).rejects.toThrow("current user-backed actor");
@@ -157,7 +162,7 @@ describe("AI capability authority", () => {
     const resolved = await resolveAiCapabilityActor({
       conversationId: "conversation-1",
       persistedActor: { kind: "user", user: { ...current, roles: ["user"] }, sessionKind: "app" },
-      store: { getConversation: async () => conversation(current.id) },
+      store: storeOf(current.id),
       getUser: async () => current,
     });
     expect(resolved).toEqual({
@@ -168,7 +173,7 @@ describe("AI capability authority", () => {
     });
   });
 
-  test("text from a phone app session goes only into turns started in the app", () => {
+  test("text goes only into turns of the same person, and from a phone app session only into those started in the app", () => {
     const person = user("11111111-1111-4111-8111-111111111111");
     const browser: RequestActor = { kind: "user", user: { ...person, roles: ["user", "admin"] } };
     const app: RequestActor = { kind: "user", user: person, sessionKind: "app" };
@@ -195,6 +200,7 @@ describe("AI capability authority", () => {
       delegatedUser: person,
       scopes: [],
     };
+    const somebodyElse: RequestActor = { kind: "user", user: user("22222222-2222-4222-8222-222222222222") };
     const cases: Array<[string, RequestActor, RequestActor | undefined, boolean]> = [
       ["browser into browser", browser, browser, true],
       ["browser into app", browser, app, true],
@@ -207,6 +213,9 @@ describe("AI capability authority", () => {
       ["cld into browser", cld, browser, true],
       ["cld into app", cld, app, true],
       ["browser into unknown", browser, undefined, true],
+      ["browser into somebody else's", browser, somebodyElse, false],
+      ["cld into somebody else's", cld, somebodyElse, false],
+      ["an account without a person into a person's", { ...cld, delegatedUser: null }, browser, false],
     ];
     expect(cases.map(([name, writer, stored]) => [name, mayWriteIntoAiTurn(writer, stored)])).toEqual(
       cases.map(([name, , , expected]) => [name, expected]),

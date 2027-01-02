@@ -5,7 +5,7 @@ section: Platform services
 order: 569
 description: Set classification rules for Code, preview affected versions and understand policy pauses.
 tags: [code, administration, policy, permissions]
-updated: 2026-12-24
+updated: 2027-01-02
 ---
 
 # Code policy
@@ -70,6 +70,13 @@ Action that declares `code: false`.
 The checker, submitted manifest and SDK index classify `core.ai.chat.send` as
 `ai_chat_you`. `core.ai.generate` and `core.ai.decide` use `ai`; chat reads use
 `read`, and creating a chat uses `silent_you`.
+
+Code of a person writes only into chats of agents that belong to this person
+alone, and a chat that it creates belongs to the person's default agent. In a
+chat of a shared agent, also in the person's private chat with it, Cloud refuses
+the message with `chat_of_shared_agent` and says so in the person's language. No
+policy and no approval changes this. Cloud decides when the Code writes, not when
+somebody switches it on.
 
 The chat worker rechecks the current policy and the **executed model** before
 inference. A positive token rate, including a cache-write rate, qualifies for

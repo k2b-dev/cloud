@@ -4,6 +4,7 @@ import type { SpaceActivityEvent, SpaceActivityIdentity } from "./activity";
 import { type ItemChanges, listDifference } from "./activity-metadata";
 import { activityOrigin, type SpaceActivityOriginView } from "./activity-origins";
 import { formerAccountMessages } from "./people";
+import type { IdleClaim } from "./task-work";
 
 /** `value` is the new value a line words, `before` the one it replaced; `names` the tags, people or fields it is about. */
 type Words = { actor: string; self: boolean; kind: "task" | "event"; value: string; before?: string; names: readonly string[] };
@@ -276,6 +277,10 @@ const detailWords = i18n.define({
       edited: "changed",
       addedNames: ({ names }: { names: string }) => `${names} added`,
       removedNames: ({ names }: { names: string }) => `${names} removed`,
+      freeDeleted: ({ date }: { date: string }) => `Free since ${date}: the service account was deleted`,
+      freeGone: "Free again: the account no longer exists",
+      freeDisabled: "Free again: the service account is disabled",
+      freeWaiting: "Free again: the service account waits for its app",
       title: "Title",
       status: "Status",
       deadline: "Due date",
@@ -299,6 +304,10 @@ const detailWords = i18n.define({
       edited: "geändert",
       addedNames: ({ names }) => `${names} hinzugefügt`,
       removedNames: ({ names }) => `${names} entfernt`,
+      freeDeleted: ({ date }) => `Frei seit ${date}: Das Dienstkonto wurde gelöscht`,
+      freeGone: "Wieder frei: Das Konto gibt es nicht mehr",
+      freeDisabled: "Wieder frei: Das Dienstkonto ist deaktiviert",
+      freeWaiting: "Wieder frei: Das Dienstkonto wartet auf seine App",
       title: "Titel",
       status: "Status",
       deadline: "Fälligkeit",
@@ -365,6 +374,8 @@ type Options = {
   origin?: SpaceActivityOriginView;
   /** The names of the people an entry assigned or removed, by ID. */
   names?: ReadonlyMap<string, string>;
+  /** The claim this entry recorded does not count any more, because its account does not. */
+  idle?: Pick<IdleClaim, "reason" | "since">;
 };
 type Action = keyof ReturnType<typeof itemHeadings.resolve>["t"];
 
@@ -594,6 +605,13 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
           : null;
   if (before && words.value && before.length + words.value.length <= BOTH_VALUES) words.before = before;
 
+  const free = ({ reason, since }: NonNullable<Options["idle"]>) => {
+    if (reason === "disabled") return d.freeDisabled;
+    if (reason === "waiting") return d.freeWaiting;
+    const deletedAt = date(since?.toISOString());
+    return deletedAt ? d.freeDeleted({ date: deletedAt }) : d.freeGone;
+  };
+
   /** What the line leaves out: the value before, or, for several changes, every field with both values. */
   const details = (): string[] => {
     const pair = <T>(label: string, change: { from: T; to: T } | undefined, word: (value: T) => string | null | undefined) =>
@@ -642,6 +660,7 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
     return [
       ...single,
       ...(typeof note === "string" ? [note] : []),
+      ...(options.idle ? [free(options.idle)] : []),
       ...(complete ? [] : lists).flatMap(({ added, removed }) => [
         ...(added.length ? [d.addedNames({ names: added.join(", ") })] : []),
         ...(removed.length ? [d.removedNames({ names: removed.join(", ") })] : []),

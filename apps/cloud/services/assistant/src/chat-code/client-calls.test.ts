@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import * as cloudAi from "@k2b/cloud/ai";
 import { aiConversations } from "@k2b/cloud/ai";
 import type { RequestActor } from "@k2b/cloud/server";
+import { answerForChats } from "./chats.test-fixture";
 import { clientCalls } from "./client-calls";
 import { testIdentity } from "./test-identity";
 
@@ -20,7 +21,7 @@ afterEach(() => {
 /** A live `code_secret` call in a turn that `startedBy` started. */
 const liveSecretCall = (startedBy: RequestActor | undefined) => {
   spies.push(
-    spyOn(aiConversations, "getConversation").mockResolvedValue({
+    answerForChats(() => ({
       id: conversationId,
       shortId: "abcdef",
       title: "Test",
@@ -36,10 +37,9 @@ const liveSecretCall = (startedBy: RequestActor | undefined) => {
       runStatus: "needs_attention",
       runError: null,
       unreadCompletion: false,
-      createdByUserId: owner.user.id,
       createdAt: "2026-11-20T00:00:00.000Z",
       updatedAt: "2026-11-20T00:00:00.000Z",
-    }),
+    })),
     spyOn(aiConversations, "getActiveTurn").mockResolvedValue({
       turn: {
         id: turnId,

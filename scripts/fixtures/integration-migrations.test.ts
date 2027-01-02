@@ -39,11 +39,7 @@ suiteFor("database")("direct migration fixture", () => {
     const indexes = await sql<{ name: string }[]>`SELECT c.relname AS name FROM pg_catalog.pg_index i
       JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
       WHERE c.relnamespace='ai'::regnamespace AND i.indisvalid AND i.indisready AND i.indislive
-        AND c.relname IN ('inference_calls_all_turn','idx_ai_conversations_owner_sidebar','idx_ai_conversations_account_sidebar')`;
-    expect(indexes.map((index) => index.name).sort()).toEqual([
-      "idx_ai_conversations_account_sidebar",
-      "idx_ai_conversations_owner_sidebar",
-      "inference_calls_all_turn",
-    ]);
+        AND c.relname IN ('inference_calls_all_turn','idx_ai_conversations_agent_sidebar')`;
+    expect(indexes.map((index) => index.name).sort()).toEqual(["idx_ai_conversations_agent_sidebar", "inference_calls_all_turn"]);
   }, 120_000);
 });

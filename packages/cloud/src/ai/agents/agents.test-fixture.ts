@@ -3,8 +3,17 @@ import { sql } from "../../runtime/clients";
 import { createAccess } from "../../server/services/access";
 import { toPgUuidArray } from "../../services/postgres";
 import { createAiShortId } from "../short-id";
-import { AGENT_RESOURCE_TYPE, type Agent, type AgentAccessLevel, type AgentPlaceLevel, type AgentRuleLevel } from "./contracts";
+import {
+  AGENT_MANDATE_WORKLOAD_TYPE,
+  AGENT_RESOURCE_TYPE,
+  type Agent,
+  type AgentAccessLevel,
+  type AgentPlaceLevel,
+  type AgentRuleLevel,
+} from "./contracts";
 import { AGENT_KINDS, type AgentKind } from "./kinds";
+import { addMainChats } from "./main-chats";
+import { ensureDefaultAgent } from "./personal-agents";
 
 type Prepared = {
   name?: string;
@@ -16,14 +25,38 @@ type Shared = Prepared & {
   places?: { type: string; id: string; title: string; level: AgentPlaceLevel }[];
 };
 
-/** An account with all rights of its person acts only under a mandate that is active now. This writes one and returns its id. */
-export const addMandate = async (accountId: string, personId: string): Promise<string> => {
-  const [mandate] = await sql<{ id: string }[]>`
-    INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
-    VALUES ('service_account', ${accountId}::uuid, 'core', 'example', ${crypto.randomUUID()}, '{"version": 1}'::jsonb, ${personId}::uuid)
-    RETURNING id`;
-  if (!mandate) throw new Error("The prepared mandate is missing");
-  return mandate.id;
+/** The default agent of a person, which Cloud creates when it is missing. A chat without another agent belongs to it. */
+export const defaultAgentId = async (userId: string, db: typeof sql = sql): Promise<string> => {
+  const agent = await ensureDefaultAgent({ userId }, { db });
+  if (!agent.ok) throw new Error(agent.error.message);
+  return agent.data.id;
+};
+
+/** Whose memories a chat of the default agent of this person uses. */
+export const memoryOwnerOf = async (userId: string, db?: typeof sql) => ({ agentId: await defaultAgentId(userId, db), userId });
+
+/**
+ * Moves a chat to another agent. Cloud never does that: a chat keeps its agent. Here it is the shortest way in which somebody
+ * loses or gets exactly one chat, such as while their message waits.
+ */
+export const moveChat = (chatId: string, to: { agentId: string; privateTo?: string }): Promise<void> =>
+  sql.begin(async (tx) => {
+    // Past the trigger that refuses it.
+    await tx`SET LOCAL session_replication_role = replica`.simple();
+    await tx`UPDATE ai.conversations SET agent_id = ${to.agentId}::uuid, private_to = ${to.privateTo ?? null}::uuid,
+      is_main = ${to.privateTo !== undefined} WHERE id = ${chatId}::uuid`;
+  });
+
+/** Takes this one chat from everybody and gives it to the default agent of `userId`. */
+export const giveChatTo = async (chatId: string, userId: string): Promise<void> =>
+  moveChat(chatId, { agentId: await defaultAgentId(userId) });
+
+/** The mandate of the agent with this account, as a signed call names it. The account of something else has none. */
+export const mandateOf = async (accountId: string) => {
+  const [mandate] = await sql<{ mandate_id: string; mandate_revision: number; workload_type: string; workload_id: string }[]>`
+    SELECT id AS mandate_id, revision::int AS mandate_revision, workload_type, workload_id FROM auth.mandates
+    WHERE subject_service_account_id = ${accountId}::uuid AND owner_app_id = 'core' AND workload_type = ${AGENT_MANDATE_WORKLOAD_TYPE}`;
+  return mandate ? { ...mandate } : null;
 };
 
 /**
@@ -41,7 +74,7 @@ export const addMandate = async (accountId: string, personId: string): Promise<s
  *
  * A test of an application imports it from `scripts/fixtures/agents`.
  *
- * The first agent of a person is the default one, as everywhere in Cloud.
+ * The first agent of a person is the default one, and every agent without private chats has its main chat, as everywhere in Cloud.
  *
  * `cleanUp()` removes the people and agents from here, with every grant, rule, place and account that they have by then.
  */
@@ -78,6 +111,7 @@ export const prepareAgents = () => {
           account_id AS "accountId", name, avatar, summary, instructions, model, revision, created_at AS "createdAt",
           updated_at AS "updatedAt"`;
       if (!row) throw new Error("The prepared agent is missing");
+      await addMainChats(tx, [row.id]);
       for (const { principal, level } of grants) {
         const access = await createAccess({ principal, permission: level }, tx);
         if (!access.ok) throw new Error(access.error.message);

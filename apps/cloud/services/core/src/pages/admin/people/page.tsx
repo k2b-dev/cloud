@@ -1,4 +1,4 @@
-import { type AuthContext, expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { accountsAppService, appApproval, coreSettings, pwaDevices, serviceAccountCredentials } from "@k2b/cloud/services";
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
@@ -73,7 +73,8 @@ const openPerson = async (
 export const peoplePage = ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const timeZone = getTimeZone(c);
-  const user = expectUserBackedActor(c);
+  const { person: user } = auth.getCaller(c);
+  if (!user) throw new Error("Only an administrator opens this page");
   const actor = { userId: user.id, uid: user.uid, roles: user.roles, provider: user.provider };
   const state = parsePeople(peopleQuery(locale), new URL(c.req.url).searchParams);
   const now = new Date();

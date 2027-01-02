@@ -71,6 +71,19 @@ for (const [name, kind, facts] of [
   });
 }
 
+test("the account of a shared agent uses no shared Skill, whatever its sign-in allows", () => {
+  const ofAgent = {
+    owner: { kind: "resource", ref: { type: "core.agent", id: "team" } },
+    access: "own",
+    managedBy: { appId: "core", for: { type: "core.agent", id: "team" } },
+  } as const;
+  for (const scope of ["read", "write", "admin"]) {
+    const subject = machine("resource_bound", [scope], ofAgent);
+    expect(aiResourcePermissionCap(subject)).toBe("none");
+    expect(() => requireAiResourceCreation(subject)).toThrow(AiResourceCredentialError);
+  }
+});
+
 test("the Code of an app uses shared Skills, although it belongs to the app", () => {
   const ofApp = { owner: { kind: "resource", ref: { type: "cloud.app", id: "demo" } }, access: "own" } as const;
   const code = machine("code", ["write"], { ...ofApp, managedBy: { appId: "core", for: { type: "core.code", id: "code-1" } } });

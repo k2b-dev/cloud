@@ -18,7 +18,8 @@ type MailboxDeleteDialogProps = {
   address: string;
   mails: number | null;
   folders: number;
-  accessEntries: number;
+  /** People and groups. The entries of service accounts are not among them. */
+  peopleAndGroups: number;
   code: MailboxCodeSummary | null;
   remove: () => Promise<MailboxDeleteOutcome>;
   close: (deleted: boolean) => void;
@@ -27,7 +28,7 @@ type MailboxDeleteDialogProps = {
 /**
  * Says what goes along, in numbers, and asks for the address. Failures stay inside the dialog with the address still
  * typed, because repeating the request is safe: a mailbox that is already deleted stays deleted. The request is never
- * aborted: closing the dialog meanwhile cannot hide that the mailbox and its Code are gone.
+ * aborted: closing the dialog meanwhile cannot hide that the mailbox, its service accounts and its Code are gone.
  */
 export function MailboxDeleteDialog(props: MailboxDeleteDialogProps) {
   const locale = useLocale();
@@ -69,7 +70,11 @@ export function MailboxDeleteDialog(props: MailboxDeleteDialogProps) {
         </li>
         <li class="flex items-start gap-3">
           <i class="ti ti-users mt-0.5 text-(--k2b-text-muted)" aria-hidden="true" />
-          <span>{t().deleteCascadeAccess({ entries: number(props.accessEntries) })}</span>
+          <span>{t().deleteCascadeAccess({ count: props.peopleAndGroups, entries: number(props.peopleAndGroups) })}</span>
+        </li>
+        <li class="flex items-start gap-3 font-medium" data-cascade="service-accounts">
+          <i class="ti ti-robot mt-0.5 text-(--k2b-danger-600)" aria-hidden="true" />
+          <span>{t().deleteCascadeServiceAccounts}</span>
         </li>
         <Show when={props.code?.exists !== false}>
           <li class="flex items-start gap-3 font-medium" data-cascade="code">

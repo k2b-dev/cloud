@@ -33,7 +33,10 @@ in your reply.
    incoming mail; creating it needs **Manage** access to the mailbox. For
    existing Code, `code_pull({codeId})` returns the project and its `baseVersionId`.
    Both initialize this Code's server-held draft for this chat; pull resets it
-   to the latest saved version and clears fixtures.
+   to the latest saved version and clears fixtures. If the result of `code_init`
+   has `startsWithoutChat`, the Code is not bound to this chat: tell the person
+   why, and that they choose one of their own agents' chats on the Code page
+   before `chat.send(...)` works.
 2. **Read the SDK in two steps.** `code_sdk({codeId})` returns an index: every
    app export with its method paths and policy row, plus every automation event.
    Pick at most two apps. For their method and event descriptions, read

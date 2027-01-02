@@ -2,7 +2,7 @@
 // sections and lines nearly 1:1, styled by `styles/people.port.css` under `.pl`; the deeds come in as slots, built with
 // @k2b/ui, and the record's head is its `RecordHead`.
 
-import { Icon } from "@k2b/ui/v2";
+import { Icon, Text } from "@k2b/ui/v2";
 import { children, For, type JSX, Show } from "solid-js";
 
 /** One section of a record: its head with a count and a deed, then lines. */
@@ -50,15 +50,11 @@ export const LineWords = (props: {
         {props.lead}
       </span>
       <span class="pl-words" data-port="">
-        <Show when={props.href} fallback={<b>{props.name}</b>}>
-          {(href) => (
-            <b>
-              <a class="pl-ref" data-port="" href={href()}>
-                {props.name}
-              </a>
-            </b>
-          )}
-        </Show>
+        <b data-link-alone={props.href ? "" : undefined}>
+          <Show when={props.href} fallback={props.name}>
+            {(href) => <Text href={href()}>{props.name}</Text>}
+          </Show>
+        </b>
         <Show when={props.meta}>
           <span>{props.meta}</span>
         </Show>

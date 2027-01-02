@@ -1,6 +1,5 @@
 import { sql } from "@k2b/cloud";
-import type { RequestActor } from "@k2b/cloud/contracts";
-import { ok } from "@k2b/cloud/server";
+import { ok, type RequestAuthority } from "@k2b/cloud/server";
 import { serviceAccounts } from "@k2b/cloud/services";
 import { z } from "zod";
 import { ALERT_CHECKS_PER_HOUR, ALERT_MAX_EXECUTION_MS } from "../alert-contracts";
@@ -8,7 +7,7 @@ import { prepareSql, SqlInputError } from "../sql-params";
 import type { ReadProfileName } from "../store/admin-contracts";
 import { READ_LIMITS, READ_PROFILES } from "../store/setup-sql";
 import { type SqlRows, sqlRunner } from "../store/sql-run";
-import { authorizeBase, type BaseIdentity, baseIdFor, identityScope } from "./access-control";
+import { actingAccount, authorizeBase, type BaseIdentity, baseIdFor, identityScope } from "./access-control";
 import { resolvePublicId } from "./public-resources";
 import { BASE_SLOTS, CLOUD_SLOTS, MAX_WAITING, sqlAdmission, WAIT_MS } from "./sql-admission";
 import { SqlError } from "./sql-errors";
@@ -38,10 +37,8 @@ type RunBaseSqlInput = BaseSqlInput & {
   runId?: string;
 };
 /** Who may cancel a query. A person and the programs with all their rights share it. */
-const actorKey = async (actor: RequestActor) => {
-  const [owner] = await serviceAccounts.ownActors(
-    actor.kind === "user" ? { kind: "user", id: actor.user.id } : { kind: "service_account", id: actor.serviceAccount.id },
-  );
+const actorKey = async (authority: RequestAuthority) => {
+  const [owner] = await serviceAccounts.ownActors(actingAccount(authority));
   return `${owner.kind}:${owner.id}`;
 };
 const running = new Map<string, AbortController>();
@@ -58,7 +55,7 @@ const authorizedBase = async (input: BaseSqlInput) => {
   if (!baseId) throw new SqlError("NO_READ_ACCESS", "Read access to this Pulse base is required");
   const access = await authorizeBase(baseId, scope.data, "read");
   if (!access.ok) throw new SqlError("NO_READ_ACCESS", "Read access to this Pulse base is required");
-  return loadSqlBase(baseIdFor(access.data, "read"));
+  return { ...(await loadSqlBase(baseIdFor(access.data, "read"))), authority: scope.data.authority };
 };
 const loadSqlBase = async (baseId: string) => {
   const [row] = await sql<
@@ -93,9 +90,10 @@ export const baseSqlLimits = async (input: BaseSqlInput): Promise<SqlServiceResu
  * resolution, never the SQL. All input checks run before admission/quota. */
 export const runBaseSql = async (input: RunBaseSqlInput): Promise<SqlServiceResult<SqlResult>> => {
   try {
-    return await executeBaseSql(await authorizedBase(input), {
+    const base = await authorizedBase(input);
+    return await executeBaseSql(base, {
       ...input,
-      ownerKey: await actorKey(input.actor),
+      ownerKey: await actorKey(base.authority),
       countQuota: input.via === "api" || input.via === "capability",
     });
   } catch (error) {
@@ -233,7 +231,7 @@ export const cancelBaseSql = async (input: BaseSqlInput & { runId: string }): Pr
   try {
     const base = await authorizedBase(input);
     if (!z.uuid().safeParse(input.runId).success) throw new SqlError("SQL_ERROR", "runId must be a UUID");
-    if (!(await sqlAdmission.cancel(base.id, input.runId, await actorKey(input.actor))))
+    if (!(await sqlAdmission.cancel(base.id, input.runId, await actorKey(base.authority))))
       throw new SqlError("NO_READ_ACCESS", "Only the query's own actor can cancel it");
     running.get(`${base.id}:${input.runId}`)?.abort();
     await sqlRunner.kill(base.id, input.runId);

@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import { userFromActor } from "../server/actor";
 import { type ApiErrorResponse, respond } from "../server/api";
-import type { AuthContext, RequestActor } from "../server/middleware/auth";
+import { type AuthContext, auth, type RequestActor, type RequestAuthority } from "../server/middleware/auth";
 import { err, fail } from "../server/services";
 import type { AiToolApprovalChangeContext, AiToolApprovalContext } from "./approvals";
 import { personalAiModelPolicy } from "./personal-agent";
@@ -10,7 +10,10 @@ import type { AiModelPolicy } from "./types";
 /** Everything a resolved, authorized request needs to run against the shared runtime. */
 export type AiChatRequestContext = {
   actor: RequestActor;
-  ownerUserId: string;
+  /** Who asks for a chat. */
+  authority: RequestAuthority;
+  /** The person who acts, or for whom a program acts. */
+  userId: string;
   modelPolicy: AiModelPolicy;
   toolApprovalContext: AiToolApprovalContext;
   toolApprovalChangeContext: AiToolApprovalChangeContext;
@@ -29,7 +32,8 @@ export const resolveAiChatRequestContext = async <T extends AuthContext>(
   if (!user) return respond(c, fail(err.forbidden("AI conversations require a user-backed actor.")));
   return {
     actor,
-    ownerUserId: user.id,
+    authority: auth.getAuthority(c),
+    userId: user.id,
     modelPolicy: personalAiModelPolicy,
     toolApprovalContext: { actorUserId: user.id },
     toolApprovalChangeContext: {

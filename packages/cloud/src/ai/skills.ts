@@ -1,6 +1,6 @@
 import type { SQL, SQLQuery } from "bun";
 import { listApps } from "../_internal/registry";
-import { isAccountOfObject, isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
+import { isAccountOfObject, isOrganizationAccount, isOwnAccountOfPerson, isSharedAgentAccount } from "../access/service-account-facts";
 import { AuthenticatedPrincipalSchema } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
@@ -220,9 +220,13 @@ const principalForSubject = (input: AiResourceContext): Principal => {
     : { type: "service_account", serviceAccountId: subject.serviceAccountId };
 };
 
+/** The entries of a Skill that count for this caller, beside the audience that an app gives its own Skill. */
 const accessMatch = (input: AiResourceContext | null, audience: SkillAudience): SQLQuery => {
   const subject = aiResourceAccessSubject(input);
-  return subject === null || (aiResourcePermissionCap(input) === "none" && audience.brokerReadAppIds.length === 0)
+  // No entry counts for the account of a shared agent, also not at the Skill of an app, which the cap alone would leave
+  // readable. Whoever lets these accounts use Skills changes this and `aiResourcePermissionCap()` together.
+  const ofSharedAgent = input?.actor?.kind === "service_account" && isSharedAgentAccount(input.actor.serviceAccount);
+  return subject === null || ofSharedAgent || (aiResourcePermissionCap(input) === "none" && audience.brokerReadAppIds.length === 0)
     ? sql`FALSE`
     : buildAccessPrincipalCondition({
         subject,

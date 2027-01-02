@@ -118,6 +118,9 @@ export const isPersonVisibleCapabilityQuery = (query: CapabilityQueryManifest): 
 /** Platform access controls are available only to explicit Core editors, never general-purpose tools. */
 export const isPersonVisibleCapabilityAction = (action: CapabilityActionManifest): boolean => !action.localId.startsWith("code.access.");
 
+/** Whether a chat and its Code may call this Action. A secret is entered in private, and a card would show and keep its value. */
+export const isChatCapabilityAction = (appId: string, localId: string): boolean => `${appId}.${localId}` !== "core.code.secret.set";
+
 type JsonSchema = Record<string, unknown>;
 /**
  * CAPABILITY_REGISTRY_CONFIG caps the complete JSON record at 512 KiB (524,288 B).

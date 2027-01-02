@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Service accounts
@@ -55,7 +55,9 @@ account of a program. An account of the organization authenticates as a
   Pulse source, and reaches that resource. The key can also sign in to other
   applications that are open to all signed-in people. There it can read what is
   public, and gets what is shared with this account; see [Which shares count](#which-shares-count).
-  An account that an application keeps for an automation has this kind too, but no key.
+  An account that an application keeps for an automation has this kind too, but no key. So does
+  [the account of a shared agent](#the-account-of-a-shared-agent), which lists and searches show
+  like an account of the organization.
   Applications [offer these accounts](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
   for their objects. Such an account can have `admin` only at
   [its own object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object),
@@ -68,12 +70,14 @@ account of a program. An account of the organization authenticates as a
   an account uses, or null for an account with rights of its own.
 
 A third-party app shows `agent` and `standalone` the same way, as "Service account"
-with the robot icon: use `isAgentServiceAccountKind(kind)` from
-`@k2b/cloud/contracts` in the browser, or `isOrganizationAccount(account)` from
-`@k2b/cloud/services` on the server.
+with the robot icon: ask for `serviceAccountOwner === "organization"` of the entry in the
+browser, or use `isOrganizationAccount(account)` from `@k2b/cloud/services` on the server.
 
 `isOwnAccountOfPerson(account)` from `@k2b/cloud/services` says whether a person gave
 the account rights of its own.
+
+`isAccountOfObject(account)` from `@k2b/cloud/services` says whether the account belongs
+to one object or to an app and ends with it. It is false for the account of Code.
 
 Do not ask for the kind in new code, because the kinds are going away. `owner` says whose
 account it is: `{ kind: "resource", ref }` names the object of an account by its type,
@@ -95,7 +99,7 @@ manages it (`managedBy`). Every resolver of the platform applies this table:
 | Owned by the organization | Yes | Yes | No | Yes |
 | Owned by an object, such as an API key at a Space | Yes | No | No | Yes, but only for reading |
 | With which an app itself signs in | No | No | No | Yes |
-| Managed by Core for Code | Yes, View or Edit | No | No | Yes, but only for reading |
+| Managed by Core for Code or for a shared agent | Yes, View or Edit | No | No | Yes, but only for reading |
 
 An API key of an object and Code read what is public and never change it, also
 when the public share allows Edit or Manage. To let them write, share the target
@@ -132,7 +136,9 @@ access once, and it never changes:
 
 - **`own`:** the account reaches only what the person adds it to. The next section,
   [An account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own),
-  says what your application does for it.
+  says what your application does for it. The person can also
+  [let it use their AI models](/en/docs/ai/openai-compatible-api#let-an-account-use-your-ai-models)
+  under **Assistant settings > AI gateway**.
 - **`owner`:** the account may do everything the person may do. See
   [An account with all rights of its person](#an-account-with-all-rights-of-its-person).
 
@@ -192,7 +198,8 @@ key. A key that has reached its end stays there with the `state` `expired`.
   accounts** and **Sign-in and devices** answer only the person who signed in, too. A key of
   an account with `owner` can read the activity of the person, which names service
   accounts that the person created or changed. A key with all rights of a person finds in
-  the directory search what that person finds.
+  the [directory search](/en/docs/identity/authorization#discover-principals-safely) what that
+  person finds.
 - Everyone else gets the same `404` as for an account that does not exist,
   administrators too.
 
@@ -290,7 +297,8 @@ It can also be the subject of a
 [mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person). Only
 the person who owns the account creates, widens and resumes this mandate. If the person is
 locked or expires, or the account is disabled, Cloud pauses the mandate, and it stays
-paused until the person resumes it. An API key of the account works again right after the
+paused until the person resumes it. The mandate of a personal agent goes on when its person
+opens the Assistant. An API key of the account works again right after the
 unlock. A mandate does not need a key, so it goes on when the
 [key is replaced or removed](#change-the-key).
 
@@ -394,7 +402,9 @@ that no longer count. For a query over accounts instead of one caller, such as
 If your rule depends on whose account it is, do not compare `kind`. For a query that
 calls `auth.service_accounts` `sa`, `@k2b/cloud/server` has one condition for each
 sort: `organizationAccountSql()`, `ownAccountOfPersonSql()`, `accountOfObjectSql()`
-and `signInAccountOfAppSql()`. The account of a Code is none of these.
+and `signInAccountOfAppSql()`. The account of a Code is none of these. To only show whose
+account it is, select `serviceAccountOwnerWordSql()`; see
+[Show names instead of IDs](/en/docs/identity/authorization#show-names-instead-of-ids).
 
 Whether the owner's kind of account is disabled is a setting that the database
 cannot read. A sign-in checks it. For work that you stored for an account and run
@@ -465,10 +475,14 @@ link row has to go as well, so its foreign key to `auth.access` needs
 
 Only the owner finds the account in a search, by name or by ID. Everyone else gets
 nothing, administrators too, and the number of hits does not tell either. An
-access list that contains the account shows its name and the name of the owner to everyone
-who may see the list. `resolveDisplayNames()` adds the owner as `serviceAccountOwnerName`;
-`toAccessMember()` leaves it out. Only the administration shows the account and its key to
-administrators, so that they can [stop it](#disable-and-enable).
+access list that contains the account shows its name to everyone who may see the list.
+`resolveDisplayNames()` adds the name of the owner as `serviceAccountOwnerName`, for the
+people who manage the object. In a list for others, leave it out. `toAccessMember()` does
+so, and says only with `atRest` that an entry gives no access now. To let the owner choose
+the account in the access dialog, see
+[Offer a person's own service accounts](/en/docs/identity/authorization#offer-a-persons-own-service-accounts).
+Only the administration shows the account and its key to administrators, so that they can
+[stop it](#disable-and-enable).
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
@@ -508,6 +522,66 @@ name of the agent, so a history shows, for example, "Anna Berger via Gustav".
   because the log names it in its entries.
   An administrator reads it by its ID, for example with `cld admin service-accounts show <id>`.
   The answer says that Core keeps it for an agent, and names the person.
+- **It has one mandate.** The
+  [mandate of the agent](/en/docs/identity/background-mandates#the-mandate-of-an-agent) comes
+  and ends with the agent. Nobody can change it or give the account a second one. The account of a
+  shared agent has one, too.
+
+## The account of a shared agent
+
+A shared agent belongs to nobody, and its account has rights of its own. It reaches what somebody
+shares with this account, and it can read what is public. Core creates the account with the agent,
+gives it the name of the agent, and deletes it with the agent. Everything that was shared with it
+then goes too.
+
+| Fact | Value |
+| --- | --- |
+| `owner` | The object `core.agent` with the ID of the agent |
+| `access` | `own` |
+| `managedBy` | `core`, for the same agent |
+| `serviceAccountOwner` and `serviceAccountAccess` in lists and searches | `organization` and `own` |
+
+**Who finds it.** Only a person who manages the agent now, in the browser or in the mobile app.
+They find it by its name, or with `service_account_ids` by its exact ID, in
+`GET /api/accounts/entities`. Everyone else gets the answer that they would get without the agent:
+people with "Use", administrators, and every key, program and agent of a manager. The number of
+hits does not tell either. A search with `service_account_owner=organization` finds it only with
+`shared_agents=true` beside it. Every other list of accounts leaves it out, such as the one for the
+members of a group. The administration of service accounts shows it, as it shows the account of any
+object.
+
+The audit log has a search of its own. There, administrators find every shared agent by its name,
+without managing it, and the entries keep this name after the agent is deleted.
+
+**How it is shown.** A search result and an access entry say `organization` in `serviceAccountOwner`,
+because people share with the agent as with an account of the organization, and `Agent` in the field
+`description` or `serviceAccountDescription`. Every access dialog already finds shared agents, so an
+application needs no change to share with them. These fields are only for people. For the rules of
+access it stays the account of an object: `isAccountOfObject(account)` is true. To ask on the server
+whether an account belongs to a shared agent, use `isSharedAgentAccount(account)` from
+`@k2b/cloud/services`.
+
+**What it can have.** Every level that the application offers, except "Manage". A search result has
+`managedByApp: true`, and an entry has `serviceAccountManagedByApp: true`. Then the dialogs of
+`@k2b/cloud/access` leave "Manage" out. This also holds for every other account that an application
+manages. If somebody asks for it anyway, `createAccess()` and `updateAccess()` answer `400` with
+`BAD_INPUT`. Pass `serviceAccountManagedByApp` on to `isManagerEntry()` with the entry, so that such
+an account never counts as the last manager.
+
+An application that reads its entries with SQL of its own instead of `resolveDisplayNames()` gets
+these fields from `managedAccountDisplay(row, locale)` in `@k2b/cloud/server`. Select the columns
+`managed_by_app` and `managed_for_type` of `auth.service_accounts` for it. If your service refuses a
+service account because of its `kind`, ask who owns the account instead.
+
+Code is shared only with people and groups, so an agent gets no access there. An agent cannot be
+in a [directory share](/en/docs/identity/directory-shares) either. A picker for something that an
+agent can never have asks with `shared_agents=false`, or `allowSharedAgents={false}` in
+`PrincipalPicker` from `@k2b/cloud/access/v2`. A [Skill](/en/docs/ai/files-skills-and-personalization#reuse-shared-skills) that
+somebody shares with an agent gives it nothing.
+
+**Access by the exact ID.** Somebody who manages an object and knows the ID of the account can share
+the object with it, also without managing the agent. This gives them nothing at the agent, and the
+people who manage the agent get nothing at the object.
 
 ## Keys have no scopes of their own
 
@@ -538,10 +612,12 @@ in an application:
 - `createServiceAccountWithKey({ owner, name, expiresAt })` creates the account,
   its key and its first access in one transaction. The owner is an object or the
   organization. If one step fails, nothing remains.
-- `replaceApiKey({ credentialId, owner, expiresAt })` ends the key and returns a
+- `replaceApiKey({ credentialId, owner, expiresAt, serviceAccountId })` ends the key and returns a
   new one for the same account. The old key is refused from the next request on
   and its live connections end. The account keeps its access everywhere. Without
-  `expiresAt`, the new key ends when the old one would have ended.
+  `expiresAt`, the new key ends when the old one would have ended. `serviceAccountId` is
+  optional: the account that the request names. If Cloud refuses the replacement, the
+  entry in the audit log then names the account by this ID and without its name.
 
 Outside Core, both refuse an account of a person.
 
@@ -585,6 +661,8 @@ covers:
 - Undo of a move in Mail. The sign-in that asks for Undo decides whether it is allowed, and the
   history names it beside the one that moved the message
 - comments on notes
+- a request in Pulse that saves or deletes an alert rule, repeated with the same
+  idempotency key within 24 hours
 - in Spaces: "My tasks", tasks that one of them took over, comments, and reactions. A task
   that a personal key takes over is assigned to its person
 - a running SQL query in Pulse, which any of them can cancel
@@ -595,11 +673,6 @@ a person.
 
 "Own" gives nobody a right. An application first checks whether the caller may read
 or change the object, and only then asks whose entry it is.
-
-Some things do not follow this rule yet:
-
-- A repeated request that saves an alert rule in Pulse is found across the keys,
-  but not between the browser and a key.
 
 An application that stores who acted stores two values: `kind` is `user` or
 `service_account`, and `id` is the id of the person or the account. Do not compare
@@ -677,8 +750,8 @@ have a list of their own.
 
 If one of your keys has ended, create a new one. A key of an object that is refused can
 be replaced the same way: create a new key at the object and enter it where the old one
-was used. For the programs that send data to Pulse, see
-[Replace the source keys of Pulse](/en/docs/operations/deployment-upgrades#replace-the-source-keys-of-pulse).
+was used. See
+[Replace a key that still waits](/en/docs/operations/deployment-upgrades#replace-a-key-that-still-waits).
 For a program with an OAuth client, an administrator can
 [link the client to another account](/en/docs/operations/deployment-upgrades#link-oauth-clients-of-objects-to-another-account).
 
@@ -1099,8 +1172,8 @@ cld spaces access search-principals "Release bot" --kind service_account
 
 The REST API takes the same principal:
 `{"principal":{"type":"service_account","serviceAccountId":"<id>"},"permission":"write"}`.
-The account's access entries carry `serviceAccountKind`, which the permission
-editor shows next to the name, and `cld spaces access list "Roadmap"` shows its
+The account's access entries carry `serviceAccountOwner: "organization"`, which the
+permission editor shows next to the name. `cld spaces access list "Roadmap"` shows its
 grant with type `service account`; see
 [Application CLI modules](/en/docs/platform/cli-modules#add-access-commands).
 
@@ -1125,8 +1198,8 @@ Two limits apply to every request, and the lower one wins:
 Scopes never add access to an existing resource, and there is no resource
 binding to widen or narrow. [Choose the credential](#choose-the-credential) lists
 the actions that need no grant.
-In Spaces every account with rights of its own, such as one of the organization or an API
-key at a Space, lists the Spaces that are shared with it and those that are public. With
+In Spaces every account with rights of its own, such as one of the organization or one
+of a Space, lists the Spaces that are shared with it and those that are public. With
 `write` it changes items, takes over tasks, reports progress, comments, and reacts under
 its own name. It has its own "My tasks", and it can edit and delete its own comments for
 10 minutes, like a person. In Notebooks
@@ -1148,8 +1221,10 @@ personal API keys included. API keys at a resource
 cannot create bases. In Venue it lists the venues it was granted, reads their
 dashboards, and with an `admin` grant changes them.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
-person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, managing Pulse source tokens, personal
-views such as favorites, writing comments in Notebooks, writing contact notes, and
+person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, reading and
+renewing the address of a Space's calendar, personal
+views such as favorites, writing, editing, and deleting in the page discussion of a note in Notebooks,
+writing contact notes, and
 signing up for or cancelling Venue shifts. Managing access in Spaces, Notebooks, and Contacts follows the admin grant
 and credential scope, also for service accounts. Listing
 API keys stays user-only in those applications.
@@ -1174,14 +1249,26 @@ entries of this person instead; see
 An API key at a resource belongs to that resource and ends with it. Whether its account can
 also use other resources that somebody shares with it is
 [decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
-in Chat, Grids, Mail, Notebooks and Venue it can. In these as elsewhere, it cannot create a resource at
-the top level. Only in Mail and Chat does it have personal views of its own.
+in Chat, Contacts, Grids, Mail, Notebooks, Pulse, Spaces and Venue it can, except for the key of a Pulse
+source. That key only sends data to its source and reads nothing, also when somebody shares a base with its
+account. In these as elsewhere, the account cannot create a resource at the top level. In Contacts it also
+reads public books. Only in Chat, Mail and Spaces does it have personal views of its own, such as "My tasks".
 
 Mail asks only for access entries, also for the account of a mailbox and for an
 [account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).
 Pinned and hidden mailboxes, private saved views and "Mine" belong to the person
 for an account with all rights of this person, and to the account itself for every
 other one.
+
+People who manage a Grids base
+[create its accounts in its settings](/en/apps/grids/guide#give-a-program-access-to-a-base).
+While the base is in the trash, its accounts do not reach it. Deleting it permanently
+deletes them with their API keys.
+
+People who manage a whole mailbox
+[create its accounts in its settings](/en/apps/mail/guide#give-a-program-access-to-a-mailbox).
+Deleting the mailbox deletes them with their API keys. If an administrator restores the
+mailbox, its programs need new accounts and new keys.
 
 ### What belongs to a person in Dashboard, Weather, Tools and Accounts
 

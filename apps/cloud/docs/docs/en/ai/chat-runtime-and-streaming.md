@@ -23,25 +23,141 @@ selection returns HTTP 403 before a retry changes the conversation.
 [Scheduled chat messages](/en/docs/ai/chat-alarms) use this same queue and send
 receipt contract for one-off and recurring Gustav alarms.
 
-## Store ownership
+## Who may use a chat
 
-Trusted platform runtime code using `aiConversations` can pass a typed `owner`:
-`{ type: "user", userId }` or `{ type: "service_account", serviceAccountId }`.
-The exported `AiConversationOwnerInput` accepts either this owner or the
-existing `ownerUserId` input, never both. Legacy callers keep person ownership.
-Creation, replay identities, lists, drafts, metadata, archive and place-chat
-uniqueness distinguish the two principal types, even when their UUIDs match.
+One rule decides what somebody may do with a chat, for every route, tool, and list. It gives
+one of these levels:
 
-`AiConversation.createdByUserId` remains the person's ID or `null`.
-`createdByServiceAccountId` contains the account owner's ID or `null` on updated
-stores. Removing the owner leaves an ownerless conversation; it does not
-assign the chat to an administrator or the account's creator.
+| Level | What it allows |
+| --- | --- |
+| `read` | Open the chat, find it in lists and in the search, and read its files |
+| `use` | Write, answer, start, and stop something, change files, rename, pin, and archive. A main chat cannot be archived (`409`) |
+| `manage` | Everything. No function needs this level yet. |
 
-The store is a trusted service, not an authorization entry point. Callers must
-resolve current authority and always pass an owner when handling untrusted
-input. Methods that already allow an omitted owner retain that internal
-runtime contract. Typed storage alone does not admit service accounts to the
-conversation HTTP API or change Cloud confirmations.
+Every chat belongs to one agent. A chat with a personal agent belongs to
+the person of this agent. In a chat with a shared agent, the access to the agent decides: "Use"
+gives `use`, and "Manage" gives `manage`. In a private chat, a program or an agent of the person
+only reads. A person whose account is locked or expired gets nothing, and neither does anybody
+without one of these ways. An administrator gets nothing beyond that either.
+
+A function of `aiConversations` that takes an `asker` asks this rule itself. You say who asks,
+and the function knows which level it needs. You never pass a level:
+
+```ts
+import { aiConversations } from "@k2b/cloud/ai";
+import { auth } from "@k2b/cloud/server";
+
+// Somebody sends a request: pass all of its authority.
+const chats = await aiConversations.listConversations({ asker: auth.getAuthority(c) });
+
+// Work that runs later or without a request: name the person.
+const chat = await aiConversations.getConversation({ conversationId, asker: { storedPersonId } });
+```
+
+With a request, always pass its authority. Only the authority says whether the person acts
+themselves or a program acts for them. A stored person gets what a program of this person gets.
+
+A function without an `asker` asks nothing. Give it only the ID of a chat that you got for the
+same asker:
+
+- Before you read something, call `getConversation()` or `getConversationByShortId()`. They
+  answer `null` for a chat of somebody else and for one that does not exist.
+- Before you write, answer, start, or stop something, call `getConversationToUse()`. It answers
+  `{ ok: true, conversation }`, or `{ ok: false, reason }`. The reason `not_found` stands for a
+  chat of somebody else and for one that does not exist, so answer both with the same `404`. The
+  reason `only_in_person` means that a program may only read this private chat. Cloud answers it
+  with `403` and the code `chat_only_in_person`.
+
+`getConversationUnchecked()` returns every chat and asks nobody. Use it only for a chat that
+your own work already holds, and never with an ID from a request.
+
+In a query of your own, `chatsOfAskerSql(asker, { atLeast, alias })` from `@k2b/cloud/ai` is the
+condition that lets through exactly the chats with at least this level. Right before you write,
+ask it again in the transaction that has locked the chat, because somebody can lose their access
+while your transaction waits.
+
+`submitChatTurn()` takes an optional `asker` and asks them after it has locked the chat. If they
+may not use the chat any more, nothing is sent and Cloud answers like for a chat that does not
+exist. An answer to a choice or a form always needs the `asker`.
+
+`chatCountsForPersonSql()` names the person for whom a chat counts in usage and reports. It does
+not decide about access.
+
+A service account has no chats. The store refuses to create one for it, and the routes for chats
+answer it with `403`.
+
+## When several people use a chat
+
+Everybody who may use a shared agent reads and writes in all of its chats, except in private ones.
+An answer still works with the rights of the person who wrote the message. So some things belong to
+one person, also in a shared chat:
+
+- **The text in the input,** its files, and recordings belong to
+  [the person who writes](#the-draft-belongs-to-the-person-who-writes-it).
+- **A running answer** takes more text only from the person who started it. Others send a message of
+  their own, and it waits until the answer is there. Everybody can stop the answer.
+- **An answer begins and goes on** only while the person for whom it runs may use the agent. This is the
+  person who wrote the message, who set the alarm, or who asked for another answer or a summary. Cloud
+  asks again when the answer begins, before each further step of the model, before each tool that Cloud
+  runs, and when the answer goes on after a card or a restart, also when a program wrote for the person.
+  If they may not, Cloud runs no further tool, and the answer ends. The table in
+  [Failed turns](/en/docs/ai/chat-turns-and-recovery#failed-turns) names the reason. A tool that already
+  runs is finished, but Code that runs is stopped. If a card, a question, or a step on a computer is open,
+  or the model asked for one in that same step, the answer first waits until somebody stops it or its time
+  is over. What is in the chat stays.
+- **A waiting message** is changed, taken back, sent now, or tried again only by the person who wrote
+  it. What a program wrote for a person, such as an alarm, counts as theirs. They can remove the
+  message, and so can whoever manages the agent. A message of Code belongs to nobody, so nobody can
+  change it or take it back. In the chat of one person they can still send it now or remove it. In the
+  chat of a team agent only whoever manages the agent can remove it. Every other try gets `403` with
+  the code `queued_message_of_others`. If a message was not sent, the page says what to do only to
+  whoever can edit it or send it again. Everybody else reads “Not sent”.
+- **An approval** is given only by the person whom it asks. They get the notice, unless they have the
+  chat open themselves. In the chat of a team agent, [every Action asks](/en/docs/ai/tools-and-approvals#approve-capability-actions).
+- **A question for a secret** waits only for the person who wrote the message.
+- **A step on a computer,** such as a command in `cld` or in an editor, is offered only to the person who
+  wrote the message. In the chat, everybody else sees that it runs.
+- **An alarm** is changed only by the person who set it, because it sends with their rights. Everybody
+  can delete it.
+- **Code that still runs** from an earlier answer ends as soon as Code of another person starts in the
+  chat. It never goes on with the rights of that person.
+- **The notice that an answer is ready** goes to the person who wrote the message, and only as long as
+  they may open the chat. If they may not, nobody gets it. In the chat of a personal agent and in a
+  private chat it goes to the person of the chat, whoever wrote, also when they may not use the agent
+  any more. It holds a fixed text and a link, and nothing from the chat.
+- **The rating of an answer** is given, changed, and removed only by the person who wrote the message.
+  In the chat of a personal agent and in a private chat it is the person of the chat. Everybody in the
+  chat sees the thumb. The reasons and the comment go only to this person and to the
+  [administration of AI](/en/docs/ai/usage-and-feedback).
+- **Limits and costs** count for the person who wrote the message.
+- **What an agent learns** never comes from a chat that several people read, and never goes into one.
+
+Everybody who may use the agent hears of changes in its chats at once. In a private chat only its
+person does.
+
+### When a person loses access
+
+An open window shows nothing more of a chat as soon as its person may no longer use the agent. It does
+not matter how they lose it: a grant ends, they leave a group, a group leaves another group, their
+account is locked, expires, or is deleted, their session ends, or somebody deletes the agent. Cloud asks
+the rule for chats again right after the change, usually within a second. Nothing of the chat reaches the
+window after that, also nothing that was written before. Two cases take longer:
+
+- A change from an account source counts within 5 seconds after Cloud has read it. Cloud reads FreeIPA
+  every five minutes by default.
+- Cloud keeps the message about the change until it is delivered. If a delivery fails, such as during a
+  failure of the broker, Cloud tries again after 2 seconds, and waits longer before each further try, up
+  to about 4 minutes. An open connection that has heard nothing at all from Core for 50 seconds asks the
+  rule again by itself. Any other message from Core starts these 50 seconds again, so they are not a
+  limit for one message that is late.
+
+In an agent with private chats, the window can still hear that something changed in the person's own
+chat, but not what.
+
+The page takes away the chat, its files, and its waiting messages, and says that the person has no
+access any more. What they have not sent stays with them: they can copy the text from the input, and
+save or discard a recording. When they get the access back, the chat opens again with everything that
+was written meanwhile.
 
 ## The draft belongs to the person who writes it
 
@@ -163,8 +279,9 @@ queued message come into the chat when the message starts. Until then, no list o
 them, and an agent that is still working does not find them. Removing the message deletes them.
 
 `POST /api/ai/conversations/:id/queue/:messageId/take-back` takes a waiting message back into the
-person's draft: their own, or one that a program wrote for them. In one transaction, the message leaves the queue and its text
-goes behind what the person has written meanwhile. Its uploads belong to the draft again. The answer is
+draft of the person whose message it is, also when a program wrote it for them. In one transaction,
+the message leaves the queue and its text goes behind what the person has written meanwhile. Its
+uploads belong to the draft again. The answer is
 `{ draft, content, missingFiles }`. `missingFiles` names files that changed or are gone, with the
 folder when another file in the text has the same name. Cloud compares the bytes of a file of the chat
 with the copy in the queue, so a file that was deleted and written again counts as changed too, unless
@@ -218,13 +335,16 @@ at that moment. Cloud reads the person, the API key and the account again and ke
 of the sign-in that sent the message. Nobody can change the scopes of a key after it was made,
 so the scopes stored with the message count. If the sender may not go on, the entry fails with
 one of these codes and keeps its text and files. Cloud never answers it with the rights of somebody else,
-also not with those of the chat's owner:
+also not with those of others who use the chat:
 
 | `error` | Meaning |
 | --- | --- |
 | `sender_blocked` | The person is locked, their account has expired, or their category may not use Cloud |
 | `sender_key_ended` | The API key was revoked, has expired, or no longer exists |
-| `sender_account_ended` | The OAuth client of the program was deleted, its account is disabled, is gone, or does not act for the person of this chat, or the message does not say how the program signed in |
+| `sender_account_ended` | The OAuth client of the program was deleted, its account is disabled, is gone, or does not act for the person for whom it sent the message, or the message does not say how the program signed in |
+
+If the person may still use Cloud but no longer has the chat, the entry fails with
+`chat_unavailable` and also keeps its text and files.
 
 A program with all rights of its person uses the person's 20 places and never counts as
 automation. `AiSenderRefusal` from `@k2b/cloud/ai/browser` names the three codes.
@@ -281,15 +401,19 @@ The owner-authorized queue API provides:
   `id`, `text`, `content`, `origin`, `state`, `createdAt`, and `authorIsViewer`,
   plus `error` (a stable code such as `dispatch_failed`, or `null`) and
   `retrying` (`true` while Cloud starts the entry again by itself; `state` then
-  reads `failed`). `AiQueuedMessageSchema` parses all of these fields.
+  reads `failed`). `mayEdit` says whether the caller can take this entry back to
+  change it, `maySend` whether they can send it now or try it again on this device,
+  and `mayRemove` whether they can remove it. Offer only what these three allow.
+  `AiQueuedMessageSchema` parses all of these fields.
   Send the header `x-cloud-ai-draft: separate` to get a file that comes with the
   message as the part `upload`. Without it, the part is `file` with a path that is
   not in the chat yet, for pages from before this part existed.
   The display states are `pending`, `sending`, and `failed`; storage keeps its
   existing `pending`, `failed`, `submitted`, and `cancelled` statuses.
 - `PATCH /conversations/:id/queue/:messageId` with `{ text }`: edit the person's
-  own queued text while retaining attachments and resource references. Automation
-  and other-chat entries cannot be edited.
+  own queued text while retaining attachments and resource references. What a
+  program wrote cannot be edited in place, because the entry names it as the writer.
+  Take it back instead, if `mayEdit` allows it.
 - `DELETE /conversations/:id/queue/:messageId`: remove an entry that has not started.
   Cloud deletes its copies of the files with it. To let the person go on with the message in their
   draft, call `POST /conversations/:id/queue/:messageId/take-back` instead, see
@@ -377,8 +501,9 @@ resolved display name. Personal Code stores its automation origin with
 `resource: { type: "core.code", id }`; Code's own reader then names and links it
 for each viewer who may read it. Without a readable name the projection says
 `named: false` and `name` is only “Automation”, so surfaces read “From an
-automation” instead of naming it. Chat and automation links appear only when the viewer
-can open the target. Durable provenance stores IDs, never translated names or
+automation” instead of naming it. Automation links appear only when the viewer
+can open the target. A chat has its title and a link only for a viewer who may read it.
+For everybody else, `name` is only “Chat”. Durable provenance stores IDs, never translated names or
 display links.
 
 The admission limit is defined by `AI_MESSAGE_QUEUE_LIMIT` for the existing
@@ -522,9 +647,15 @@ inside Assistant.
 Conversation creation accepts an optional UUID `requestId`. Keep it and the
 same creation input until `POST /api/ai/conversations` returns the conversation.
 Concurrent requests or retries after a lost response return that same conversation
-for the authenticated owner. Changed input returns a conflict. A deleted or
-archived conversation is unavailable; the request never creates a replacement.
+for the authenticated person. Changed input returns a conflict, and so does another
+agent, or an agent in only one of the two requests. A deleted or archived conversation
+is unavailable, also when it went with its agent; the request never creates a replacement.
 Use a new UUID only for a new, deliberate creation. Without `requestId`, each request creates a conversation.
+
+With an agent that has private chats, the request begins the one private chat of the person, or
+returns it. Send it only with the first draft, file, or message. The server creates the chat without
+them too, and it does not check this. Such an empty chat is seen only by its person, and the next
+request uses it again, so there is never more than one.
 
 The structured composer draft contains text, [files](#the-files-of-a-draft),
 zero or more Cloud resource refs, and up to ten quotes. A launch writes the draft
@@ -691,7 +822,7 @@ limit before creating anything.
 | `/conversations/:id/draft` | Optimistically save text, files, and Cloud resources |
 | `/conversations/:id/draft/files` | Upload, list, read, and delete the files of the person's own draft |
 | `/conversations/:id/messages/search` | Search visible text inside one owned conversation |
-| `/conversations/:id/messages/:messageId/feedback` | Set or remove private owner feedback for one Assistant message |
+| `/conversations/:id/messages/:messageId/feedback` | Rate one answer of Assistant, or remove the rating. Only the person for whom the answer ran may do this, also in the chat of a team. Everybody else who may use the chat gets `403`. |
 | `/conversations/:id/resources` | List or filter structured Cloud refs observed in one conversation |
 | `/resources` | List or filter structured Cloud refs across the user's active conversations |
 | `/resources/recent` | Up to 8 recently sent Cloud refs of the user, each re-read with its app's reader for this user before any title is returned |
@@ -819,10 +950,14 @@ that is archived or no longer the caller's ends the stream. The next
 connection attempt then receives 401, 403, or 404. The controller's default
 SSE transport does not retry these statuses. It stops the stream:
 `streamStatus()` becomes `idle` and `error()` explains, in the page's language,
-that the session ended, that access to the chat ended, or that the chat is no
-longer available. The transport reports the status as an `AiStreamError` code;
-the controller chooses the text. Reopening or refreshing the chat, or acting in
-it, subscribes again. Other failures keep reconnecting with backoff.
+that the session ended or that access to the chat ended. A chat that is gone
+gives the same answer as one that the person may not open. The controller then
+holds nothing of the chat any more, and `ended()` returns
+`{ id, reason, signedOut }` until the chat opens again. Show it in the place of
+the chat. `hasEnded(id)` says it of any chat of the page: make no request for such
+a chat, and give back to the person what they have not sent yet. The transport reports the status as an `AiStreamError` code; the
+controller chooses the text. Reopening or refreshing the chat, or acting in it,
+subscribes again. Other failures keep reconnecting with backoff.
 
 Each attempt numbers its events without holes and starts with
 `turn_started`, and a turn ends with `turn_finished` before the next one
@@ -898,16 +1033,22 @@ Core serves AI live updates on the shared
 `user` has an empty scope. Its data is an `AiInvalidation` from
 `@k2b/cloud/ai/live-events`: which of the five `AI_INVALIDATION_DOMAINS`
 changed, and for which conversation. Database triggers on the AI
-tables write each update in the transaction of the change, keyed
-`u:<user ID>`, so a rolled-back write publishes nothing. A conversation change
-reaches only its owner, also when the conversation came from a former Project.
+tables write each update in the transaction of the change, so a rolled-back
+write publishes nothing. Its key says who receives it:
+
+- `u:<user ID>`: a change in a chat with an agent of this person, or in a private chat of theirs.
+- `ai.agent:<agent ID>`: a change in a chat of a team agent. It reaches everybody who may use the agent.
+
 A Cloud administrator's decision on a submitted Code version writes
 `code-versions` for the person who submitted it, in the decision's
 transaction, so the version card in the chat shows the decision without
 polling.
 
-A socket follows only its own user's key, and its credential is checked again
-every 10 seconds; an ended session closes it with `1008`. A third-party UI
+A socket follows the key of its own user and the keys of the team agents that this user
+may use. Somebody who gets or loses such an agent gets or loses its key without connecting
+again. Nobody receives changes in the private chats of other people, not even whoever manages
+the agent. The credential is checked again every 10 seconds; an ended session closes the
+socket with `1008`. A third-party UI
 subscribes like Assistant and reads the cursor before its snapshot:
 
 ```ts
@@ -947,8 +1088,8 @@ before it moves the cursor. A reconnect replays what the tab missed; a cursor
 outside the replay window receives `resync`, which reloads every view. Core's
 window holds the latest updates of all users together, so a tab that was away
 during much activity reloads instead of replaying.
-Each conversation remains owned by its creator and only appears in that user's
-updates and queries.
+The queries ask the same rule as the updates: everybody who may use the agent finds its chats,
+and a private chat is found only by its person.
 
 ### Code decision activity
 
@@ -985,8 +1126,8 @@ The disposer removes that handler; ordinary turns do not invoke it.
 ### List the person's open questions
 
 Use `listAiOpenQuestions` from `@k2b/cloud/ai` on the server to seed a personal
-chat overview. Resolve `ownerUserId` from the authenticated user; the read
-includes that person's pending approvals in chats they own. An independently
+chat overview. Pass the authority of the request as `asker`. The list has the
+approvals that wait for this person in chats they may read. An independently
 deployed application passes a `caller` with the person's own credentials to
 read Core's other waiting sources through its authorized `ai.open_questions`
 Query. Only Core-owned code may pass `authority` for in-process dispatch; that
@@ -996,10 +1137,8 @@ authority must name the same person.
 import { listAiOpenQuestions } from "@k2b/cloud/ai";
 import { auth, getLocale, getTimeZone } from "@k2b/cloud/server";
 
-const { person } = auth.getCaller(c);
-if (!person) return c.json({ message: "Questions belong to a person" }, 403);
 const questions = await listAiOpenQuestions({
-  ownerUserId: person.id,
+  asker: auth.getAuthority(c),
   locale: getLocale(c),
   timeZone: getTimeZone(c),
   caller: {
@@ -1152,9 +1291,9 @@ do not replace the worker's configuration. Custom tool sources are unchanged.
 This advanced host seam lets Core register its permission-aware Code services
 without importing application contracts into the platform. Every tool must
 recheck its own authority. `resolveAiCapabilityActor` from `@k2b/cloud/ai`
-resolves the current conversation owner's user-backed session authority from
-a persisted actor and the conversation store, including account status and
-mobile-session limits. It is for the trusted runtime host, not an application
+loads the person whom the turn names again and returns their current session
+authority, if their account still counts and they may still open the chat. It
+keeps the limits of a mobile session. It is for the trusted runtime host, not an application
 credential exchange. `createCodeSourceTool` from `@k2b/cloud/ai/tools` exposes a retained chat
 file tool through its authenticated transport.
 
@@ -1269,7 +1408,7 @@ explanations through the same contract.
 
 Core's `ai.chat.create` Action and `POST /api/ai/conversations` share
 `aiConversations.createConversation`. A stable `requestId` claims one durable
-`ai.conversation_creations` receipt per owner, with normalized input hash.
+`ai.conversation_creations` receipt per person, with normalized input hash.
 Concurrent retries return the same active chat. Conflicting input fails;
 archiving or deleting the original never creates a replacement.
 `AiConversationCreationError` from `@k2b/cloud/ai/runtime` distinguishes

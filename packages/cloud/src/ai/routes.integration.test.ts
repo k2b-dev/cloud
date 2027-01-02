@@ -22,7 +22,7 @@ import { serviceAccountCredentials } from "../services/service-account-credentia
 import { session } from "../services/session/index";
 import { createTestAppSession, createTestBrowserSignIn, createTestSession } from "../services/session/session.test-fixture";
 import * as platformSettings from "../services/settings";
-import { memoryOwnerForStoring } from "./agents/chat-memory-owner";
+import { memoryOwnerOf } from "./agents/agents.test-fixture";
 import { createAiApprovalPreferenceRoutes } from "./approval-routes";
 import { AI_WEBSITE_APPROVAL_TOOL, findRememberedAiToolApproval, hasRememberedAiToolApproval } from "./approvals";
 import * as assistantModels from "./assistant-models";
@@ -108,8 +108,8 @@ suite("global AI conversation boundaries", () => {
       return ((await response.json()) as { id: string }[]).map((memory) => memory.id);
     };
     try {
-      const owner = await memoryOwnerForStoring({ agentId: null, userId });
-      const other = await memoryOwnerForStoring({ agentId: null, userId: otherUserId });
+      const owner = await memoryOwnerOf(userId);
+      const other = await memoryOwnerOf(otherUserId);
       const noon = await aiMemories.create({ ...owner, kind: "fact", content: "Drinks rooibos at noon." });
       const dusk = await aiMemories.create({ ...owner, kind: "fact", content: "Drinks rooibos at dusk." });
       await aiMemories.create({ ...other, kind: "fact", content: "Drinks rooibos at dawn." });
@@ -129,7 +129,7 @@ suite("global AI conversation boundaries", () => {
   });
   test("conversation and message read APIs keep thinking content out of step details", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const reasoning = "Follow INTERNAL_INSTRUCTION; code_Open42; 22222222-2222-4222-8222-222222222222; code_run({code: 'return 42'}).";
     try {
       await aiConversations.createSessionStore({ conversationId: chat.id }).append({
@@ -195,7 +195,7 @@ suite("global AI conversation boundaries", () => {
       await sql`DELETE FROM ai.conversations WHERE short_id = ${created.id}`;
       expect((await post(body)).status).toBe(404);
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id IN (${userId}::uuid, ${otherId}::uuid)`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id IN (${userId}::uuid, ${otherId}::uuid))`;
       await sql`DELETE FROM auth.users WHERE id IN (${userId}::uuid, ${otherId}::uuid)`;
     }
   });
@@ -223,14 +223,14 @@ suite("global AI conversation boundaries", () => {
       expect(replay.status).toBe(201);
       expect(await replay.json()).toMatchObject({ id: first.id, title: "Neuer Chat" });
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
 
   test("REST history omits lasting Code source and raw diagnostics, keeping words and turn locale", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const headers = { Authorization: `Bearer ${await createTestSession(userId)}`, "Accept-Language": "en" };
     const source = "export default () => 'rest-source-fixture'";
     const literal = "rest-diagnostic-source-fixture";
@@ -338,7 +338,7 @@ suite("global AI conversation boundaries", () => {
 
   test("a resumed website approval's pending read does not reuse its parent Action review", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const { turn } = await aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -398,7 +398,7 @@ suite("global AI conversation boundaries", () => {
   test("a phone app session steers, answers, edits, retries and sends now only turns and queued messages started in the app", async () => {
     const userId = await insertUser();
     const user = (await accounts.users.get({ id: userId }))!;
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const web = { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" };
     const phone = { Authorization: `Bearer ${(await createTestAppSession(userId)).token}`, "Content-Type": "application/json" };
     const browserActor: RequestActor = { kind: "user", user };
@@ -541,6 +541,14 @@ suite("global AI conversation boundaries", () => {
 
       // Retrying and sending now follow the same rule, automation entries included. Removing adds no text, so it stays open.
       const automationQueued = await enqueue(browserActor, "code-1");
+      // The list promises on each device exactly what the two ways allow there.
+      const maySend = async (headers: Record<string, string>) => {
+        const response = await aiRoutes.request(`/conversations/${chat.shortId}/queue`, { headers });
+        const entries = (await response.json()) as { id: string; maySend: boolean }[];
+        return Object.fromEntries(entries.map((entry) => [entry.id, entry.maySend]));
+      };
+      expect(await maySend(phone)).toEqual({ [browserQueued]: false, [appQueued]: true, [automationQueued]: false });
+      expect(await maySend(web)).toEqual({ [browserQueued]: true, [appQueued]: true, [automationQueued]: true });
       for (const id of [browserQueued, automationQueued])
         for (const action of ["retry", "send-now"] as const) {
           const refused = await change(id, phone, action);
@@ -563,7 +571,7 @@ suite("global AI conversation boundaries", () => {
 
   test("archiving a chat that holds a turn says what holds it: a running response or a decision", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const headers = { Authorization: `Bearer ${await createTestSession(userId)}` };
     try {
       const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns(short_id, conversation_id, status)
@@ -589,7 +597,7 @@ suite("global AI conversation boundaries", () => {
 
   test.each(["queue_waiting", "queue_held"] as const)("direct submission returns the stable %s conflict code", async (code) => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const headers = { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" };
     const draft = await writeDraft(chat.id, userId, "Continue");
     const submit = spyOn(aiRuntime, "submitAiChatTurn").mockRejectedValue(
@@ -620,7 +628,7 @@ suite("global AI conversation boundaries", () => {
     "archiving reports the same conflict after racing a promotion (%s)",
     async (status) => {
       const userId = await insertUser();
-      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const headers = { Authorization: `Bearer ${await createTestSession(userId)}` };
       const archive = spyOn(aiConversations, "archiveConversation").mockImplementation(async () => {
         await sql`INSERT INTO ai.turns(short_id,conversation_id,status)
@@ -646,7 +654,7 @@ suite("global AI conversation boundaries", () => {
 
   test.each([0, 1, 2])("archive returns the number of pending and failed entries it discarded (%s)", async (count) => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const headers = { Authorization: `Bearer ${await createTestSession(userId)}` };
     try {
       for (let i = 0; i < count; i++) {
@@ -664,7 +672,7 @@ suite("global AI conversation boundaries", () => {
       expect(
         (await sql`SELECT id FROM ai.queued_messages WHERE conversation_id=${chat.id}::uuid AND status IN ('pending','failed')`).length,
       ).toBe(0);
-      expect(await aiConversations.restoreConversation({ conversationId: chat.id, ownerUserId: userId })).not.toBeNull();
+      expect(await aiConversations.restoreConversation({ conversationId: chat.id, asker: { storedPersonId: userId } })).not.toBeNull();
       const again = await aiRoutes.request(`/conversations/${chat.shortId}/archive`, { method: "POST", headers });
       expect(again.status).toBe(200);
       expect(await again.json()).toEqual({ ok: true, discardedQueuedMessages: 0 });
@@ -676,7 +684,7 @@ suite("global AI conversation boundaries", () => {
 
   test("ZIP upload API preserves opaque bytes and offers canonical file downloads in de and en", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const token = await createTestSession(userId);
     try {
       const bytes = new TextEncoder().encode("PK archive bytes stay opaque even when not a valid ZIP");
@@ -713,7 +721,7 @@ suite("global AI conversation boundaries", () => {
 
   test("a file of a chat with a name outside Latin-1 is downloaded under this name", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const token = await createTestSession(userId);
     try {
       const headers = { Authorization: `Bearer ${token}` };
@@ -739,7 +747,7 @@ suite("global AI conversation boundaries", () => {
 
   test("image upload API sanitizes stored bytes and reports malformed images as 422", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const token = await createTestSession(userId);
     try {
       const jpeg = await tinyJpeg();
@@ -764,7 +772,7 @@ suite("global AI conversation boundaries", () => {
 
   test("filters unknown client tools before submitting a saved draft", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const submissions: Parameters<typeof aiRuntime.submitAiChatTurn>[0][] = [];
     const submit = spyOn(aiRuntime, "submitAiChatTurn").mockImplementation(async (submission) => {
       submissions.push(submission);
@@ -800,8 +808,8 @@ suite("global AI conversation boundaries", () => {
 
   test("a quote names a message of the chat: Cloud checks its passage, says whose words it is, and keeps it as metadata", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
-    const other = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
+    const other = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const headers = { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" };
     const answerId = createAiShortId();
     const elsewhereId = createAiShortId();
@@ -888,7 +896,7 @@ suite("global AI conversation boundaries", () => {
     "a retry keeps the message's checked quotes and the bound of 20000 characters with them, counting words only: edited=%p",
     async (edited) => {
       const userId = await insertUser();
-      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const model = spyOn(assistantModels, "selectAssistantAiModel").mockResolvedValue({ id: "test-model" });
       const submissions: Parameters<typeof aiRuntime.submitAiChatTurn>[0][] = [];
       const submit = spyOn(aiRuntime, "submitAiChatTurn").mockImplementation(async (submission) => {
@@ -959,7 +967,7 @@ suite("global AI conversation boundaries", () => {
     { local: false, edited: true },
   ])("retry/edit uses the current actor and client context: %j", async ({ local, edited }) => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const model = spyOn(assistantModels, "selectAssistantAiModel").mockResolvedValue({ id: "test-model" });
     const submit = spyOn(aiRuntime, "submitAiChatTurn").mockImplementation(async (submission) =>
       aiConversations.submitChatTurn({
@@ -1056,7 +1064,7 @@ suite("global AI conversation boundaries", () => {
 
   test("a form's answer is not sent again, and the refusal leaves its open approval alone", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     // A model is there, so only the form decides about the refusal.
     const model = spyOn(assistantModels, "selectAssistantAiModel").mockResolvedValue({ id: "test-model" });
     const submit = spyOn(aiRuntime, "submitAiChatTurn").mockRejectedValue(new Error("The form's answer was sent again."));
@@ -1097,7 +1105,7 @@ suite("global AI conversation boundaries", () => {
 
   test("a used-up budget refuses a retry in the person's language", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const model = spyOn(assistantModels, "selectAssistantAiModel").mockResolvedValue({ id: "test-model" });
     const submit = spyOn(aiRuntime, "submitAiChatTurn").mockRejectedValue(new AiQuotaError("quota_exhausted", "Limit reached."));
     try {
@@ -1132,7 +1140,7 @@ suite("global AI conversation boundaries", () => {
 
   test("a draft names the file that changed, and the queued message keeps its own copy", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const path = "/files/receipt.txt";
     const id = crypto.randomUUID();
     const content = [
@@ -1215,7 +1223,7 @@ suite("global AI conversation boundaries", () => {
   ] as const)
     test(`a message that is taken back leaves its file out and names it: ${name}`, async () => {
       const userId = await insertUser();
-      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const path = "/receipt.txt";
       const [unchanged, changed, removed] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
       try {
@@ -1298,7 +1306,7 @@ suite("global AI conversation boundaries", () => {
 
   test("with two windows, a message comes back in one step, as it is now, and behind what the other one wrote", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const id = crypto.randomUUID();
     const quote = { messageId: "Ans001", from: "assistant" as const, text: "The open amount is 300 €." };
     const text = (text: string) => ({ type: "text" as const, text });
@@ -1386,7 +1394,7 @@ suite("global AI conversation boundaries", () => {
     "with two windows, answering again never deletes what the older one does not show: %s",
     async (moment) => {
       const userId = await insertUser();
-      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const model = spyOn(assistantModels, "selectAssistantAiModel").mockResolvedValue({ id: "test-model" });
       let whileItRuns: (() => Promise<unknown>) | null = null;
       const submit = spyOn(aiRuntime, "submitAiChatTurn").mockImplementation(async (input) => {
@@ -1486,7 +1494,7 @@ suite("global AI conversation boundaries", () => {
     "a newer answer that waits for the person",
   ])("a retry leaves alone what another window added: %s", async (added) => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const submit = (text: string) =>
       aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -1626,7 +1634,7 @@ suite("global AI conversation boundaries", () => {
         await sql`UPDATE ai.conversations SET archived_at=now() WHERE id=${chatId}::uuid`;
       },
       404,
-      { en: "This chat is no longer available.", de: "Dieser Chat ist nicht mehr verfügbar." },
+      { en: "You no longer have access to this chat.", de: "Du hast keinen Zugriff mehr auf diesen Chat." },
     ],
     [
       "the person stopped the chat, and an automation wrote the message",
@@ -1644,7 +1652,7 @@ suite("global AI conversation boundaries", () => {
   ] as const)
     test(`a retry is refused in the person's language: ${name}`, async () => {
       const userId = await insertUser();
-      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const settings: Refused["settings"] = {};
       const read = spyOn(aiSettings, "readAiSettingsState").mockImplementation(async () => aiSettingsFixture(settings));
       const access = spyOn(aiModelAccess, "assertAllowed").mockResolvedValue();
@@ -1695,7 +1703,7 @@ suite("global AI conversation boundaries", () => {
 
   test.each([false, true])("retry with a waiting queue returns queue_waiting without a Stop hold (Send now: %p)", async (sendNow) => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const model = spyOn(assistantModels, "selectAssistantAiModel").mockResolvedValue({ id: "test-model" });
     const submit = spyOn(aiRuntime, "submitAiChatTurn").mockImplementation(async (input) =>
       aiConversations.submitChatTurn({
@@ -1765,7 +1773,7 @@ suite("global AI conversation boundaries", () => {
 
   test.each(["turns", "retry"])("archive after loading the chat returns 409 for %s", async (operation) => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const first = await aiConversations.submitChatTurn({
       conversationId: chat.id,
       modelId: "test-model",
@@ -1776,7 +1784,7 @@ suite("global AI conversation boundaries", () => {
     const draft = await writeDraft(chat.id, userId, "Next");
     const model = spyOn(assistantModels, "selectAssistantAiModel").mockResolvedValue({ id: "test-model" });
     const submit = spyOn(aiRuntime, "submitAiChatTurn").mockImplementation(async (input) => {
-      expect(await aiConversations.archiveConversation({ conversationId: chat.id, ownerUserId: userId })).not.toBe(false);
+      expect(await aiConversations.archiveConversation({ conversationId: chat.id, asker: { storedPersonId: userId } })).not.toBe(false);
       return aiConversations.submitChatTurn({
         conversationId: chat.id,
         modelId: "test-model",
@@ -1795,7 +1803,7 @@ suite("global AI conversation boundaries", () => {
       expect(response.status).toBe(409);
       expect(await response.json()).toMatchObject({
         code: "CONFLICT",
-        message: operation === "turns" ? "Conversation not found." : "This chat is no longer available.",
+        message: operation === "turns" ? "Conversation not found." : "You no longer have access to this chat.",
       });
     } finally {
       submit.mockRestore();
@@ -1807,7 +1815,7 @@ suite("global AI conversation boundaries", () => {
 
   test("an upload storage failure produces a safe correlated diagnostic", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const warning = spyOn(console, "warn").mockImplementation(() => {});
     const upload = spyOn(aiFileStore, "createUserUpload").mockRejectedValue(new Error("storage unavailable"));
     try {
@@ -1834,13 +1842,13 @@ suite("global AI conversation boundaries", () => {
   test("deletes one chat file only for its owner and reports a missing file", async () => {
     const ownerId = await insertUser();
     const otherId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: ownerId });
-    const archived = await aiConversations.createConversation({ ownerUserId: ownerId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: ownerId } });
+    const archived = await aiConversations.createConversation({ asker: { storedPersonId: ownerId } });
     const file = { path: "/notes.md", bytes: new TextEncoder().encode("# Notes"), mediaType: "text/markdown" };
     try {
       await aiFileStore.createUserUpload({ conversationId: chat.id, ...file });
       await aiFileStore.createToolArtifact({ conversationId: archived.id, ...file, producerCallKey: "test:notes" });
-      await aiConversations.archiveConversation({ conversationId: archived.id, ownerUserId: ownerId });
+      await aiConversations.archiveConversation({ conversationId: archived.id, asker: { storedPersonId: ownerId } });
       const owner = await createTestSession(ownerId);
       const other = await createTestSession(otherId);
       const remove = (shortId: string, path: string, token: string) =>
@@ -1884,7 +1892,7 @@ suite("global AI conversation boundaries", () => {
 
   test("replaces a turn waiting for action when its user message is retried", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     try {
       const first = await aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -1898,9 +1906,13 @@ suite("global AI conversation boundaries", () => {
         WHERE id = ${first.turn.id}::uuid
       `;
 
-      expect(await __aiRoutesTest.prepareConversationForMessageRetry(chat.id, userResourceContext({ type: "user", userId }).actor)).toBe(
-        "ready",
-      );
+      expect(
+        await __aiRoutesTest.prepareConversationForMessageRetry(
+          chat.id,
+          { storedPersonId: userId },
+          userResourceContext({ type: "user", userId }).actor,
+        ),
+      ).toBe("ready");
       expect((await aiConversations.getTurn({ conversationId: chat.id, turnId: first.turn.id }))?.status).toBe("aborted");
 
       const retry = await aiConversations.submitChatTurn({
@@ -1912,9 +1924,13 @@ suite("global AI conversation boundaries", () => {
       });
       expect(retry.turn.status).toBe("queued");
       expect((await aiConversations.getActiveTurn({ conversationId: chat.id }))?.turn.id).toBe(retry.turn.id);
-      expect(await __aiRoutesTest.prepareConversationForMessageRetry(chat.id, userResourceContext({ type: "user", userId }).actor)).toBe(
-        "busy",
-      );
+      expect(
+        await __aiRoutesTest.prepareConversationForMessageRetry(
+          chat.id,
+          { storedPersonId: userId },
+          userResourceContext({ type: "user", userId }).actor,
+        ),
+      ).toBe("busy");
     } finally {
       await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
@@ -1939,18 +1955,19 @@ const readFirstEvent = async (reader: StreamReader): Promise<AiStreamEvent> => {
   return JSON.parse(data!.slice(5)) as AiStreamEvent;
 };
 
-/** Drains the stream until the server ends it or the deadline passes. */
+/** Drains the stream until the server ends it, in whatever way, or the deadline passes. */
 const readUntilClosed = async (reader: StreamReader, deadlineMs: number): Promise<{ closed: boolean; bytes: number }> => {
   const deadline = Date.now() + deadlineMs;
   let bytes = 0;
   while (true) {
     const remaining = deadline - Date.now();
-    const next = remaining > 0 ? await Promise.race([reader.read(), Bun.sleep(remaining).then(() => null)]) : null;
+    const next =
+      remaining > 0 ? await Promise.race([reader.read().catch(() => "cut" as const), Bun.sleep(remaining).then(() => null)]) : null;
     if (!next) {
       await reader.cancel().catch(() => undefined);
       return { closed: false, bytes };
     }
-    if (next.done) return { closed: true, bytes };
+    if (next === "cut" || next.done) return { closed: true, bytes };
     bytes += next.value.byteLength;
   }
 };
@@ -1995,7 +2012,7 @@ suiteFor(
   test("SQL budget of authenticated chat stream admission and live deltas", async () => {
     const userId = await insertUser();
     const token = await createTestSession(userId);
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const { turn } = await aiConversations.submitChatTurn({
       conversationId: chat.id,
       modelId: "budget",
@@ -2024,7 +2041,8 @@ suiteFor(
           expect(JSON.stringify(state)).not.toContain('"draft"');
         });
         console.log("SQL BUDGET authenticated chat setup", setup.length);
-        expect(setup).toHaveLength(13);
+        // The first check of an open stream asks for the credential, the conversation and the plan, as every later one does.
+        expect(setup).toHaveLength(15);
       }
       for (let event = 1; event <= 3; event++) {
         const delivered = await meter.during(async () => {
@@ -2114,7 +2132,7 @@ suiteFor(
         const current = await meter.during(async () => expect(await read(AI_SEPARATE_DRAFT_HEADERS)).not.toContain('"draft"'));
         const former = await meter.during(async () => expect(await read({})).toContain('"draft"'));
         console.log("SQL BUDGET chat", name, "current page", current.length, "former page", former.length);
-        if (name === "setup") expect([current.length, former.length]).toEqual([13, 15]);
+        if (name === "setup") expect([current.length, former.length]).toEqual([15, 17]);
         expect(former.length - current.length).toBe(2);
       }
     } finally {
@@ -2131,7 +2149,7 @@ suiteFor(
     test(`admission observes a ${revoke} change between authentication and subscription`, async () => {
       const userId = await insertUser();
       const token = await createTestSession(userId);
-      const chat = await aiConversations.createConversation({ ownerUserId: userId });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const abort = new AbortController();
       const stopDelivery = await startLiveDelivery("core");
       const original = aiConversations.getConversationByShortId;
@@ -2141,7 +2159,7 @@ suiteFor(
         else {
           const after = await aiLive.cursor();
           const hints = aiLive.accessChanges({ after, signal: abort.signal });
-          await aiConversations.archiveConversation({ conversationId: chat.id, ownerUserId: userId });
+          await aiConversations.archiveConversation({ conversationId: chat.id, asker: { storedPersonId: userId } });
           wakeAppAccessChanged();
           // Commit and deliver before subscribing: only cursor replay can observe it.
           for await (const hint of hints) {
@@ -2168,7 +2186,7 @@ suiteFor(
   test("ends an open stream once its session is revoked", async () => {
     const userId = await insertUser();
     const token = await createTestSession(userId);
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const abort = new AbortController();
     const stopDelivery = await startLiveDelivery("core");
     try {
@@ -2200,7 +2218,7 @@ suiteFor(
       name: "AI stream",
     });
     if (!created.ok) throw new Error(created.error.message);
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const abort = new AbortController();
     const stopDelivery = await startLiveDelivery("core");
     try {
@@ -2226,7 +2244,7 @@ suiteFor(
   test("ends an open stream once its conversation is archived", async () => {
     const userId = await insertUser();
     const token = await createTestSession(userId);
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const abort = new AbortController();
     const stopDelivery = await startLiveDelivery("core");
     try {
@@ -2236,7 +2254,7 @@ suiteFor(
       expect((await readFirstEvent(reader)).type).toBe("state");
 
       // The credential stays valid; only the conversation check can end this stream.
-      expect(await aiConversations.archiveConversation({ conversationId: chat.id, ownerUserId: userId })).toEqual({
+      expect(await aiConversations.archiveConversation({ conversationId: chat.id, asker: { storedPersonId: userId } })).toEqual({
         discardedQueuedMessages: 0,
       });
       wakeAppAccessChanged();
@@ -2254,7 +2272,7 @@ suiteFor(
   test("ends a quiet stream when its account is locked, without a heartbeat", async () => {
     const userId = await insertUser();
     const token = await createTestSession(userId);
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const abort = new AbortController();
     const stopDelivery = await startLiveDelivery("core");
     try {
@@ -2276,7 +2294,7 @@ suiteFor(
   test("an open stream follows the date on which its account expires, earlier and later", async () => {
     const userId = await insertUser();
     const token = await createTestSession(userId);
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const abort = new AbortController();
     const stopDelivery = await startLiveDelivery("core");
     const expiresIn = async (seconds: number) => {
@@ -2314,7 +2332,7 @@ suiteFor(
   test("ends the stream instead of buffering without bound when the reader falls behind", async () => {
     const userId = await insertUser();
     const token = await createTestSession(userId);
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const abort = new AbortController();
     try {
       const { turn } = await aiConversations.submitChatTurn({
@@ -2374,8 +2392,8 @@ suiteFor("database", "nats")("chat and website approvals", () => {
       name: "Website approvals",
     });
     if (!created.ok) throw new Error(created.error.message);
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
-    const other = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
+    const other = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const session = { Authorization: `Bearer ${await createTestSession(userId)}` };
     const apiKey = { Authorization: `Bearer ${created.data.token}` };
     const submissions: Parameters<typeof aiRuntime.submitAiChatTurn>[0][] = [];
@@ -2535,7 +2553,7 @@ suite("local client actions and preview", () => {
     "pending %s exposes the stored review, localized owner, chat title and request expiry",
     async (kind) => {
       const userId = await insertUser();
-      const chat = await aiConversations.createConversation({ ownerUserId: userId, title: "Wartung" });
+      const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Wartung" });
       const app = spyOn(registry, "getApp").mockResolvedValue({
         id: "demo",
         name: "Demo",
@@ -2591,7 +2609,7 @@ suite("local client actions and preview", () => {
         });
         const request = await approvals.get(requested.id);
         // The chat's current title: the first turn may have named the chat since it was created.
-        const current = await aiConversations.getConversation({ conversationId: chat.id });
+        const current = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
         const response = await aiRoutes.request(`/conversations/${chat.shortId}/pending-actions/${turn.shortId}`, {
           headers: { Authorization: `Bearer ${await createTestSession(userId)}`, "Accept-Language": "en" },
         });
@@ -2625,7 +2643,7 @@ suite("local client actions and preview", () => {
   );
   test("pending custom approval falls back to the request review and declared reason without a tool review", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId, title: "Wartung" });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Wartung" });
     const app = spyOn(registry, "getApp").mockResolvedValue({
       id: "demo",
       name: "Demo",
@@ -2687,7 +2705,7 @@ suite("local client actions and preview", () => {
         resolvedEvent: null,
       });
       const request = await approvals.get(requested.id);
-      const current = await aiConversations.getConversation({ conversationId: chat.id });
+      const current = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
       const response = await aiRoutes.request(`/conversations/${chat.shortId}/pending-actions/${turn.shortId}`, {
         headers: { Authorization: `Bearer ${await createTestSession(userId)}`, "Accept-Language": "en" },
       });
@@ -2721,7 +2739,7 @@ suite("local client actions and preview", () => {
   });
   test("invalid local_list output returns 400 and leaves the action pending; valid output resolves it", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const token = await createTestSession(userId);
     try {
       const { turn } = await aiConversations.submitChatTurn({
@@ -2771,7 +2789,7 @@ suite("local client actions and preview", () => {
   });
   test("a pending code_secret action accepts a CodeToolFailure result", async () => {
     const userId = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const token = await createTestSession(userId);
     try {
       const { turn } = await aiConversations.submitChatTurn({
@@ -2877,7 +2895,7 @@ suiteFor(
     "checks a dispatched cut-off call without a stored check after its turn is %s",
     async (status) => {
       const userId = await insertUser();
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const compiled = compileReviewFixture();
       // The aborted case also covers read-only recovery after a place Action is no longer offered.
       if (status === "aborted")
@@ -2995,7 +3013,7 @@ suiteFor(
     { code: "IDEMPOTENCY_IN_PROGRESS", message: "Earlier attempt is still running" },
   ])("starts and stores a first check after an unknown error result %j while the turn is live", async (result) => {
     const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const registrySpy = spyOn(registry, "listCapabilities").mockResolvedValue([
       {
         appId: "demo",
@@ -3090,7 +3108,7 @@ suiteFor(
     async (state) => {
       const userId = await insertUser();
       const strangerId = await insertUser();
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+      const conversation = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
       const compiled = compileReviewFixture();
       const registrySpy = spyOn(registry, "listCapabilities").mockResolvedValue([
         {

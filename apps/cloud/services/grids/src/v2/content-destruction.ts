@@ -8,7 +8,7 @@ import { app } from "../config";
 import { AUDIT_EVENT_METADATA_SQL, AuditEventMetadataSchema } from "../engine/audit-event";
 import { auditImageInventory } from "../engine/audit-images";
 import { GRIDS_QUERY_BYTES, GridsDbError } from "../engine/store";
-import { type BaseCaller, confirmedByOf, requireBase } from "./access";
+import { type BaseCaller, baseTransaction, confirmedByOf, requireBase } from "./access";
 import { eraseConfirmedAuditImages } from "./audit-erasure";
 import { checkDestructionClaim, type DestructionClaim, type DestructionTarget } from "./destruction-contracts";
 import {
@@ -33,7 +33,7 @@ async function locked<T>(
   use: (tx: SQL, baseId: string, base: Directory) => Promise<Result<T>>,
 ): Promise<Result<T>> {
   if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
-  return sql.begin(async (tx): Promise<Result<T>> => {
+  return baseTransaction(async (tx): Promise<Result<T>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [base] = await tx<Directory[]>`SELECT generation,coalesce(object,id::text) AS object,created_at,purge_started_at
       FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
@@ -215,7 +215,7 @@ async function destroyCopy(
           outcome: "allowed",
           actor: { userId: personIdOf(caller) },
           target: { type: "grids_v2_base", id: baseId },
-          metadata: { jobId: target.jobId, kind: "copy", actor: actorIdOf(caller.actor) },
+          metadata: { jobId: target.jobId, kind: "copy", actor: actorIdOf(caller) },
         },
         tx,
       );
@@ -347,14 +347,14 @@ export async function reconcileCopyDestruction(
 
 async function completeCopy(tx: SQL, baseId: string, target: CopyTarget, caller: BaseCaller) {
   await tx`UPDATE grids.content_destructions SET state='destroyed',destroyed_at=clock_timestamp(),updated_at=clock_timestamp(),
-    resolved_by=${actorIdOf(caller.actor)} WHERE base_id=${baseId}::uuid AND job_id=${target.jobId}::uuid AND state='unknown'`;
+    resolved_by=${actorIdOf(caller)} WHERE base_id=${baseId}::uuid AND job_id=${target.jobId}::uuid AND state='unknown'`;
   await audit.record(
     {
       action: "grids.content_destruction.copy",
       outcome: "allowed",
       actor: { userId: personIdOf(caller) },
       target: { type: "grids_v2_base", id: baseId },
-      metadata: { jobId: target.jobId, actor: actorIdOf(caller.actor), metadataPreserved: true },
+      metadata: { jobId: target.jobId, actor: actorIdOf(caller), metadataPreserved: true },
     },
     tx,
   );

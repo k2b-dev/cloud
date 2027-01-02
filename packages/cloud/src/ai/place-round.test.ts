@@ -31,7 +31,6 @@ const conversation: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: user.id,
   createdAt: at,
   updatedAt: at,
   place: { ref, title: "Marta snapshot" },
@@ -51,7 +50,7 @@ const skill = (name: string): AiSkillSummary => ({
   updatedAt: at,
 });
 const setup = () => {
-  const get = spyOn(aiConversations, "getConversation").mockResolvedValue(conversation);
+  const get = spyOn(aiConversations, "getConversationUnchecked").mockResolvedValue(conversation);
   const resolve = spyOn(authority, "resolveAiCapabilityActor").mockResolvedValue(freshAuthority);
   const consent = spyOn(panelContextConsent, "get").mockResolvedValue({ allowed: true, revision: 1 });
   const run = spyOn(provider, "runPlaceProvider").mockResolvedValue(place);

@@ -35,13 +35,12 @@ const createFunctions = (db: SQL) => {
       ${body}
     END $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
     ${everybody ? "" : `REVOKE EXECUTE ON FUNCTION ${signature} FROM PUBLIC;`}`;
-  /** Every agent and account that goes along. */
+  /** Every agent that goes along, and every chat in which the person has a draft, whoever else uses it. */
   const ending = `agents := ARRAY(SELECT id FROM ai.agents WHERE owner_user_id = person OR id = agent);
-            accounts := ARRAY(SELECT account_id FROM ai.agents WHERE id = agent
-              UNION SELECT id FROM auth.service_accounts WHERE owned_by_user_id = person);`;
-  /** Every chat that goes along, or that loses the one who started it. */
-  const chats = `ai.conversations chat WHERE chat.agent_id = ANY(agents) OR chat.private_to = person OR chat.created_by_user_id = person
-              OR chat.created_by_service_account_id = ANY(accounts) ORDER BY chat.id FOR UPDATE`;
+            drafted := ARRAY(SELECT conversation_id FROM ai.message_drafts WHERE user_id = person);`;
+  /** Every chat that goes along, or that loses a draft. */
+  const chats = `ai.conversations chat WHERE chat.agent_id = ANY(agents) OR chat.private_to = person OR chat.id = ANY(drafted)
+              ORDER BY chat.id FOR UPDATE`;
   const managers = `auth.access held JOIN ai.agent_access grants ON held.id = grants.access_id
               WHERE grants.agent_id = OLD.agent_id AND ${managesAgentSql("held")}`;
   return db
@@ -140,7 +139,7 @@ const createFunctions = (db: SQL) => {
         define(
           "auth.lock_chats_before_end(person uuid, agent uuid)",
           "void",
-          "DECLARE agents uuid[]; accounts uuid[]; person_first boolean := false; waits boolean; started timestamptz := clock_timestamp();",
+          "DECLARE agents uuid[]; drafted uuid[]; person_first boolean := false; waits boolean; started timestamptz := clock_timestamp();",
           `IF current_setting('transaction_isolation') <> 'read committed' THEN
             RAISE EXCEPTION 'The end of a person or an agent needs a READ COMMITTED transaction' USING ERRCODE = '25000';
           END IF;

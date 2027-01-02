@@ -21,6 +21,10 @@ const entries = (state: Case): AssistantQueueEntry[] => [
     text: "Mein Morgenbriefing: Termine, Angebote älter als eine Woche, unbeantwortete Kundenmails.",
     origin: { kind: "automation", id: "a1", name: "Morgenbriefing", href: "/app/assistant/code/a1" },
     authorIsViewer: false,
+    // A program's message, unlike one of Code, is its person's own.
+    mayEdit: state === "refused",
+    maySend: true,
+    mayRemove: true,
     ...STATES[state],
   },
 ];

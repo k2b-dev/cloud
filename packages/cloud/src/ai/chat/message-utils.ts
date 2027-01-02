@@ -21,7 +21,7 @@ type AssistantToolResultMessage = Extract<Message, { role: "tool_result" }>;
 export type AiRetryMessageInput = {
   mode?: "retry" | "details" | "concise";
   content?: AiUserContentPart[];
-  /** What `AiChatActions.newestMessageId` said when the edit dialog opened. */
+  /** What `AiChatActions.newestMessageId` said when the person agreed to what the retry deletes. */
   newestMessageId?: string;
 };
 

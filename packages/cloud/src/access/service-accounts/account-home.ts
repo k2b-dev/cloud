@@ -81,10 +81,10 @@ export type AccountHome = {
   /** What a new key opens, for an access whose name alone does not say it clearly enough. */
   keyOpens?: (access: string | null) => string | undefined;
   /**
-   * For a home whose server wants a sign-in from a short time ago: asks, and leaves the page with what was entered. `leave`
-   * answers false and stays when the browser cannot keep it; `noRoom` says so.
+   * For a home whose server wants a sign-in from a short time ago: asks, and leaves with what was entered. When the person
+   * stays on the page, `leave` answers what they read there: what they do next, or why it failed.
    */
-  signInAgain?: { question: () => ConfirmOptions; leave: (draft: AccountDraft) => boolean; noRoom: () => string };
+  signInAgain?: { question: () => ConfirmOptions; leave: (draft: AccountDraft) => { words: string; failed: boolean } | undefined };
 };
 
 /**

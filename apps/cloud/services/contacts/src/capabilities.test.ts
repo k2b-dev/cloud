@@ -796,7 +796,7 @@ describe("contacts capabilities", () => {
     const bookList = contactsCapabilities.queries["book.list"];
     expect((await bookList.run(bookList.input.parse({}), context)).ok).toBeTrue();
     expect(adminList).not.toHaveBeenCalled();
-    expect(listPage).toHaveBeenCalledWith(expect.objectContaining({ subject: context.accessSubject, boundBookId: null }));
+    expect(listPage).toHaveBeenCalledWith(expect.objectContaining({ subject: context.accessSubject }));
 
     const search = spyOn(contacts, "search").mockResolvedValue({
       items: [],
@@ -819,29 +819,26 @@ describe("contacts capabilities", () => {
 
   test("service-account detail checks delegate actor and subject; collections keep scope limits", async () => {
     const agentId = "77777777-7777-4777-8777-777777777777";
-    const serviceAccountContext = (
-      account: { id: string; kind: "agent" | "resource_bound"; resourceId: string | null },
-      scopes: string[],
-    ) => {
+    const agent = (scopes: string[]) => {
       const result = {
         actor: {
           kind: "service_account",
           serviceAccount: {
-            id: account.id,
+            id: agentId,
             name: "Contacts service account",
-            kind: account.kind,
+            kind: "agent",
             status: "active",
             delegatedUserId: null,
-            appId: account.resourceId ? "contacts" : null,
-            resourceType: account.resourceId ? "contact_book" : null,
-            resourceId: account.resourceId,
+            appId: null,
+            resourceType: null,
+            resourceId: null,
             createdBy: null,
             createdAt: timestamp,
           },
           delegatedUser: null,
           scopes,
         },
-        accessSubject: { type: "service_account", serviceAccountId: account.id },
+        accessSubject: { type: "service_account", serviceAccountId: agentId },
         user: null,
         locale: "en",
         requestId: "req-test",
@@ -853,7 +850,6 @@ describe("contacts capabilities", () => {
         authority: { actor: result.actor, accessSubject: result.accessSubject, credentialKind: "api_key" as const, scopes },
       };
     };
-    const agent = (scopes: string[]) => serviceAccountContext({ id: agentId, kind: "agent", resourceId: null }, scopes);
     spyOn(books, "get").mockResolvedValue(book);
     spyOn(contacts, "findBookId").mockResolvedValue(bookId);
     spyOn(contacts, "get").mockResolvedValue(contact);
@@ -871,9 +867,7 @@ describe("contacts capabilities", () => {
 
     const listed = await bookList.run(bookList.input.parse({}), agent(["read"]));
     expect(listed.ok).toBeTrue();
-    expect(listPage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ subject: { type: "service_account", serviceAccountId: agentId }, boundBookId: null }),
-    );
+    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ subject: { type: "service_account", serviceAccountId: agentId } }));
     // Scopes cap the grant: a read-only token reports read access on a write grant.
     if (listed.ok) expect(listed.data.data.map((item) => item.permission)).toEqual(["read"]);
     const reader = agent(["read"]);
@@ -884,7 +878,7 @@ describe("contacts capabilities", () => {
     );
     const found = await contactsCapabilities.queries["contact.search"].run({ query: "Ada", tags: [], limit: 20 }, agent(["read"]));
     expect(found.ok && found.data.data.length).toBe(1);
-    expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ boundBookId: null }));
+    expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ subject: { type: "service_account", serviceAccountId: agentId } }));
 
     // Without a read scope nothing is reachable; without a grant the book is denied.
     expect((await bookList.run(bookList.input.parse({}), agent(["openid"]))).ok).toBeFalse();
@@ -895,25 +889,14 @@ describe("contacts capabilities", () => {
     listPage.mockClear();
     expect((await containers.run(containers.input.parse({}), agent(["openid"]))).ok).toBeFalse();
     expect(listPage).not.toHaveBeenCalled();
-    const boundReader = serviceAccountContext({ id: agentId, kind: "resource_bound", resourceId: bookId }, ["read"]);
-    expect((await containers.run(containers.input.parse({}), boundReader)).ok).toBeTrue();
+    expect((await containers.run(containers.input.parse({}), reader)).ok).toBeTrue();
     expect(listPage).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        subject: boundReader.accessSubject,
-        boundBookId: bookId,
+        subject: reader.accessSubject,
         offset: 0,
         filter: { minimumPermission: "read" },
       }),
     );
-
-    // Exact binding and detail scope caps are covered by api/book-permission.integration.test.ts.
-    permission.mockResolvedValue(["admin"]);
-    const bound = serviceAccountContext(
-      { id: "88888888-8888-4888-8888-888888888888", kind: "resource_bound", resourceId: "99999999-9999-4999-8999-999999999999" },
-      ["read"],
-    );
-    expect((await contactRead.run({ id: publicContactId }, bound)).ok).toBeFalse();
-    expect(permission).toHaveBeenLastCalledWith({ resources: [] }, expect.anything());
   });
 
   test("keeps exact resolution bounded and rejects unrelated contact fields", () => {
@@ -1098,8 +1081,8 @@ test("contact creation's domain replay hash includes the selected book", async (
       ).ok,
     ).toBe(true);
   }
-  expect(create.mock.calls[0]?.[0].idempotencyKeyHash).toBe(create.mock.calls[1]?.[0].idempotencyKeyHash);
-  expect(create.mock.calls[0]?.[0].requestHash).not.toBe(create.mock.calls[1]?.[0].requestHash);
+  expect(create.mock.calls[0]?.[0].receipt.idempotencyKeyHash).toBe(create.mock.calls[1]?.[0].receipt.idempotencyKeyHash);
+  expect(create.mock.calls[0]?.[0].receipt.requestHash).not.toBe(create.mock.calls[1]?.[0].receipt.requestHash);
 });
 
 for (const permission of ["admin", "write", "read", "none"] as const) {
@@ -1260,7 +1243,6 @@ describe("Contacts discussion provider", () => {
         subject: context.accessSubject,
         actor: context.actor,
         accessSubject: context.accessSubject,
-        boundBookId: null,
         offset: 1,
         pagination: { perPage: 3 },
         filter: { query: "Test", minimumPermission: "read" },

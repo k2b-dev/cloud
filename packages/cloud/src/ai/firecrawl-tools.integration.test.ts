@@ -22,7 +22,7 @@ databaseSuite()("web_extract provenance", () => {
       RETURNING id
     `;
     const userId = user!.id;
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const chat = await aiConversations.createConversation({ asker: { storedPersonId: userId } });
     const message = (seq: number, role: "user" | "tool_result", value: unknown, meta: unknown = null) =>
       sql`INSERT INTO ai.messages (short_id, conversation_id, seq, role, message, meta)
         VALUES (${testShortId()}, ${chat.id}::uuid, ${seq}, ${role}, (${JSON.stringify(value)}::text)::jsonb,

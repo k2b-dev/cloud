@@ -1,4 +1,4 @@
-import { type AuthContext, getLocale, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "@k2b/cloud/server";
 import { Layout, loadCodePage } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
 import { requestContext } from "../../../request-context";
@@ -29,8 +29,7 @@ export default ssr<AuthContext>(async (c) => {
     const mailboxShortId = c.req.param("mailboxId") ?? "";
     const mailboxId = await resolveSsrMailboxId(mailboxShortId);
     if (!mailboxId) return ssr.error(c, 404);
-    const actor = c.get("actor");
-    const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
+    const user = auth.getCaller(c).person;
     if (!user) return ssr.error(c, 403);
     // the page only reads: its mailbox, the sidebar and the history step check access against one read of the grants
     const context = requestContext(c);

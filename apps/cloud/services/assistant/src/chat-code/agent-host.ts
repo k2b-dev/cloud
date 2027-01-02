@@ -18,7 +18,7 @@ import type { CodeToolContext } from "./context";
 import { LIMITS } from "./contracts";
 import { hostFetch } from "./host-fetch";
 import { httpService } from "./http-service";
-import { user } from "./identity";
+import { asker, user as personOf } from "./identity";
 import { createRunnerCodeHost } from "./runner-code-host";
 export const AgentHostRequest = z
   .object({
@@ -95,17 +95,23 @@ export function createAgentHost(
 
   async function authorize(context: CodeToolContext, turnId: string) {
     if (!context.conversationId) throw new Error("Code host requires a user conversation");
-    const person = user(context);
-    await authorizeCodeExecution(context.conversationId, turnId, person.id);
-    return { user: person, key: context.conversationId };
+    await authorizeCodeExecution(context.conversationId, turnId, asker(context));
+    return { user: personOf(context), key: context.conversationId };
   }
 
   async function createSession(context: CodeToolContext, turnId: string): Promise<Session> {
     if (!context.conversationId) throw new Error("Conversation required");
-    const actorUserId = user(context).id;
-    await authorizeCodeExecution(context.conversationId, turnId, actorUserId);
     const key = context.conversationId;
-    const existing = sessions.get(key);
+    await authorizeCodeExecution(key, turnId, asker(context));
+    let existing = sessions.get(key);
+    // Code of an earlier turn can still run in the host of the chat, and asks with the rights of whoever holds the host. In a shared
+    // chat the next person never takes it over: it ends, and their code gets a host of its own. It can end slowly. By then the
+    // turn here may be over and the other person may have started code again, so both questions come again.
+    while (existing && personOf(existing.context).id !== personOf(context).id) {
+      await closeSession(existing);
+      await authorizeCodeExecution(key, turnId, asker(context));
+      existing = sessions.get(key);
+    }
     if (existing) {
       existing.turnId = turnId;
       existing.context = context;
@@ -132,7 +138,10 @@ export function createAgentHost(
           transport: session.capabilityTransport,
           current: () => ({ context: session.context, turnId: session.turnId }),
           approve: async (approval, signal) => {
-            const { config } = await authorizeCodeExecution(context.conversationId!, session.turnId, actorUserId);
+            // The turn that runs now asks, not the one that started the host.
+            const { context } = session;
+            const actorUserId = personOf(context).id;
+            const { config } = await authorizeCodeExecution(session.conversationId, session.turnId, asker(context));
             if (!session.lastCall) throw new Error("Approval has no originating code call");
             const { turnId, callId } = session.lastCall;
             const id = z.uuid().parse(approval.id);
@@ -222,6 +231,8 @@ export function createAgentHost(
           if (!row) throw new Error("Code call disappeared; no replay performed");
         }
       }
+      // The chat may have a host of somebody else by now. Only the one that ran this call may know and do anything for it.
+      if (row && session?.id !== row.host_id) session = undefined;
       if (!row) {
         session = await createSession(context, call.turnId);
         if (context.capabilityToken)

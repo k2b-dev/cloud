@@ -2,6 +2,7 @@ import { sql } from "@k2b/cloud";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
 import { contactEventState, publishContactUpdated } from "../app-events";
 import { withShortId } from "../lib/short-id";
+import { inBookTransaction } from "./access";
 import { publishContactChange } from "./live";
 import { isUuid, type SqlExecutor, toPgUuidArray } from "./shared";
 import type { ContactTag, CreateContactTagInput, UpdateContactTagInput } from "./types";
@@ -99,19 +100,18 @@ export const create = async (config: { bookId: string; data: CreateContactTagInp
   if (!isUuid(config.bookId)) return fail(err.notFound("Book"));
 
   try {
-    const row = await withShortId("tag", (shortId) =>
-      sql.begin(async (tx) => {
+    return await withShortId("tag", (shortId) =>
+      inBookTransaction(async (tx) => {
         const [created] = await tx<DbTag[]>`
           INSERT INTO contacts.tags (short_id, book_id, name, color)
           VALUES (${shortId}, ${config.bookId}::uuid, ${config.data.name.trim()}, ${config.data.color})
           RETURNING id, book_id, name, color, created_at, updated_at
         `;
-        if (created) await publishContactChange(tx, { type: "tags.changed", bookId: config.bookId });
-        return created;
+        if (!created) return fail(err.internal("Failed to create tag"));
+        await publishContactChange(tx, { type: "tags.changed", bookId: config.bookId });
+        return ok(mapTag(created));
       }),
     );
-    if (!row) return fail(err.internal("Failed to create tag"));
-    return ok(mapTag(row));
   } catch (error) {
     // PG error 23505 = unique_violation. The (book_id, name) unique constraint
     // hits when the user re-creates a tag with an existing name.

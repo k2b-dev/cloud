@@ -1,6 +1,6 @@
 {
   "name": "@k2b/cloud",
-  "version": "0.92.0",
+  "version": "0.93.0",
   "description": "Application platform library for independently deployed Hono and SolidJS services behind a dynamic gateway.",
   "license": "AGPL-3.0-or-later",
   "repository": {
@@ -175,6 +175,7 @@
     "./ai/ui": "./src/ai/ui.tsx",
     "./ai/v2": "./src/ai/v2.ts",
     "./account/ui": "./src/account/ui.ts",
+    "./access/agent": "./src/access/agent-access-dialog.ts",
     "./account/service-accounts": "./src/access/service-accounts/PersonServiceAccounts.tsx",
     "./access/members": "./src/access/access-members.ts",
     "./access/ui": "./src/access/ui.ts",
@@ -248,9 +249,9 @@
     "@tabler/icons": "3.61.0",
     "@tailwindcss/typography": "0.5.20",
     "@k2b/nessi": "5.0.0",
-    "@k2b/ssr": "0.26.4",
-    "@k2b/ui": "0.84.0",
-    "@k2b/stdlib": "0.45.0",
+    "@k2b/ssr": "0.26.5",
+    "@k2b/ui": "0.85.0",
+    "@k2b/stdlib": "0.45.1",
     "@k2b/sync": "7.4.1",
     "@nats-io/jetstream": "3.4.0",
     "@nats-io/transport-node": "3.4.0",
@@ -284,7 +285,7 @@
     "hash-wasm": "4.13.0",
     "@types/sanitize-html": "2.16.2",
     "@types/web-push": "3.6.4",
-    "@k2b/editor": "0.24.0",
+    "@k2b/editor": "0.25.0",
     "@typescript/typescript6": "6.0.2"
   },
   "devDependencies": {

@@ -52,7 +52,7 @@ export const createPlaceAssistantLoader =
     const app = await deps.capability(cloudResourceRefAppId(scope));
     const type = app?.manifest.types.find((entry) => `${app.appId}.${entry.localId}` === scope.type);
     if (!app || !type?.assistant) {
-      const conversation = await deps.conversation({ ownerUserId: actor.user.id, ref: scope });
+      const conversation = await deps.conversation({ asker: auth.getAuthority(c), ref: scope });
       if (!app) {
         return {
           state: "unavailable",
@@ -67,7 +67,7 @@ export const createPlaceAssistantLoader =
         : { state: "none" };
     }
     const place = await deps.provider(auth.getAuthority(c), scope, { locale: getLocale(c), signal: c.req.raw.signal });
-    const conversation = await deps.conversation({ ownerUserId: actor.user.id, ref: scope });
+    const conversation = await deps.conversation({ asker: auth.getAuthority(c), ref: scope });
     if ("unavailable" in place) {
       return {
         state: "unavailable",

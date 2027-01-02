@@ -21,6 +21,7 @@ import {
   isCurrentPlatformAdmin,
   mailboxAccessPrincipalCondition,
   mailboxRule,
+  mailboxTransaction,
   readableMailboxGrants,
   requireMailboxAccess,
   requireMailboxLifecycleAdmin,
@@ -198,7 +199,7 @@ export const createMailbox = async (context: MailRequestContext, input: CreateMa
             ${input.name.trim()},
             ${input.description?.trim() || null},
             ${owner.id}::uuid,
-            ${context.actor.kind === "service_account" ? context.actor.serviceAccount.id : null}::uuid
+            ${actorRef.kind === "service_account" ? actorRef.serviceAccountId : null}::uuid
           )
           RETURNING id, name, description, health, health_reason, sync_enabled, search_backend,
             automatic_reply_management_permission, compose_safety, draft_edit_mode, deleted_at, created_at, updated_at
@@ -411,7 +412,7 @@ export const updateMailbox = async ({
 }): Promise<Result<Mailbox>> => {
   return tryCatch(
     () =>
-      sql.begin(async (tx) => {
+      mailboxTransaction(async (tx) => {
         const [locked] = await tx<{ id: string }[]>`
           SELECT id FROM mail.mailboxes WHERE id = ${mailboxId}::uuid AND deleted_at IS NULL FOR UPDATE
         `;
@@ -489,7 +490,7 @@ export const deleteMailbox = async (context: MailRequestContext, mailboxId: stri
   const result = await tryCatch(
     async () => {
       const barrier = await withMailboxProviderOperationBarrier(mailboxId, resourceIds, async (assertLeaseActive) => {
-        await sql.begin(async (tx) => {
+        await mailboxTransaction(async (tx) => {
           const [row] = await tx<{ id: string; short_id: string; name: string; deleted_at: Date | string | null }[]>`
             SELECT id, short_id, name, deleted_at FROM mail.mailboxes WHERE id = ${mailboxId}::uuid FOR UPDATE
           `;
@@ -569,7 +570,7 @@ export const restoreMailbox = async (context: MailRequestContext, mailboxId: str
   let activityId: string | null = null;
   const result = await tryCatch(
     () =>
-      sql.begin(async (tx) => {
+      mailboxTransaction(async (tx) => {
         const [current] = await tx<DbMailbox[]>`
           SELECT ${mailboxColumns()}
           FROM mail.mailboxes m

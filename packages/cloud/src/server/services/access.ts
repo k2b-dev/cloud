@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { type ManagerCandidate, removesLastManager } from "../../access/managers";
 import { accessMessages } from "../../access/messages";
 import type { CloudResourceRef } from "../../contracts/resource-reference";
+import type { ServiceAccountAccess, ServiceAccountOwnerWord } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import {
   ACCESS_BASIS_INHERITED_ROWS_SETTING,
@@ -18,7 +19,6 @@ import {
   signInAccountOfAppSql,
 } from "../../services/accounts/group-sql";
 import { type PgError, toPgUuidArray } from "../../services/postgres";
-import type { ServiceAccountKind } from "../../services/service-accounts";
 import type { RequestAuthority } from "../middleware/auth";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../request-timeout";
 
@@ -120,7 +120,9 @@ export type AccessEntry = {
   displayName?: string;
   groupLabel?: string;
   avatarHash?: string | null;
-  serviceAccountKind?: ServiceAccountKind;
+  serviceAccountOwner?: ServiceAccountOwnerWord;
+  /** `owner`: the account acts with all rights of its person. */
+  serviceAccountAccess?: ServiceAccountAccess;
   serviceAccountHandle?: string;
   serviceAccountDescription?: string;
   serviceAccountHref?: string;
@@ -236,7 +238,7 @@ const managesOnlyOwnObject = () =>
  * The one answer for every account that this caller cannot add, whatever the reason. It must not tell an account that does
  * not exist from a disabled one or from the account of another person.
  */
-const accountNotAvailable = () =>
+export const accountNotAvailable = () =>
   fail({
     code: "ACCOUNT_NOT_AVAILABLE",
     status: 403,
@@ -712,7 +714,7 @@ const retainAuthority = async (
  * see each other. A manager is an `admin` entry for a user, a group, all
  * signed-in people, or an account of the organization that was created by hand;
  * service-account entries need their `serviceAccountFacts` or their
- * `serviceAccountKind`. Only a change from at least one
+ * `serviceAccountOwner`. Only a change from at least one
  * manager to none fails, with status 409 and code `LAST_MANAGER`. An app whose
  * own precedence lets another entry shadow `admin` drops the shadowed entries
  * from both lists first. An app whose permission editor names `admin`

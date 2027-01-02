@@ -89,6 +89,10 @@ suiteFor(
       idOf(sql`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
         VALUES ('Old keys', 'resource_bound', ${app}, ${type}, ${object}) RETURNING id`);
     const expected: Pick<Row, "application" | "type" | "object" | "account_id">[] = [];
+    // Notebooks also knows the public ID, and a UUID in capitals is the same ID. In other letters a public ID is another one.
+    await sql`INSERT INTO notebooks.notebooks (short_id, name) VALUES ('hArb28', 'Archive')`;
+    for (const object of ["hArb28", objects.notebooks!.living.toUpperCase()]) await account("notebooks", "notebook", object);
+    objects.notebooks!.missing.push("HARB28", crypto.randomUUID().toUpperCase());
     for (const [application, { type, living, missing }] of Object.entries(objects)) {
       await account(application, type, living);
       for (const object of missing) expected.push({ application, type, object, account_id: await account(application, type, object) });
@@ -99,8 +103,19 @@ suiteFor(
     const spellings = [hall!.id.toUpperCase(), hall!.short_id];
     for (const object of spellings) await account("venue", "venue", object);
     await account("spaces", "space", objects.spaces!.living.toUpperCase());
+    // The same holds for Contacts.
+    const [members] = await sql<{ id: string; short_id: string }[]>`
+      INSERT INTO contacts.books (name, short_id) VALUES ('Members', 'mEmb27') RETURNING id::text, short_id`;
+    for (const object of [members!.id.toUpperCase(), members!.short_id]) await account("contacts", "contact_book", object);
+    const otherLetters = { application: "contacts", type: "contact_book", object: members!.short_id.toUpperCase() };
+    expected.push({ ...otherLetters, account_id: await account("contacts", "contact_book", otherLetters.object) });
     for (const object of [crypto.randomUUID().toUpperCase(), hall!.short_id.toUpperCase()])
       expected.push({ application: "venue", type: "venue", object, account_id: await account("venue", "venue", object) });
+    // An account of a source that is gone is in the list, also if a base has the same public ID.
+    const [twin] = await sql<{ short_id: string }[]>`INSERT INTO pulse.bases (short_id, name) VALUES ('tWin27', 'Twin') RETURNING short_id`;
+    await account("pulse", "pulse_base", twin!.short_id);
+    const gone = { application: "pulse", type: "pulse_source", object: twin!.short_id };
+    expected.push({ ...gone, account_id: await account("pulse", gone.type, gone.object) });
     // The metrics are no object that can be deleted, and of an application from elsewhere the query knows nothing.
     await account("gateway-ops", "metrics", "cloud");
     await account("inventory", "item", "item-1");

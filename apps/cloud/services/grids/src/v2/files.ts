@@ -176,7 +176,7 @@ export async function storeUploadedFile(
   caller: BaseCaller,
   claims?: UploadClaims,
 ): Promise<Result<V2File>> {
-  const actor = actorIdOf(caller.actor);
+  const actor = actorIdOf(caller);
   const stored = await storeFile(base, input, actor);
   if (!stored.ok) return stored;
   input.signal?.throwIfAborted();

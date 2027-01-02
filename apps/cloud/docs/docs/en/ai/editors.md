@@ -93,6 +93,9 @@ for the rest. Writing or moving a file that becomes instructions for the
 assistant, such as `AGENTS.md` or a file under `.agents`, is never sent as an
 edit, so this mode still asks for it.
 
+In a chat that several people use, an Action that **Full access** approves runs
+without anybody seeing a card first.
+
 Actions that cannot be undone or reach other people, such as sending mail,
 deleting, sharing, or inviting, always wait for confirmation in Cloud. The
 editor can only reject them, and shows the link to the web chat. Choosing

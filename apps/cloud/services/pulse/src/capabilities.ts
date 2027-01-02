@@ -7,7 +7,6 @@ import {
   type CloudResourceView,
   capabilityPage,
   defineCapabilities,
-  hasRole,
   UniversalSearchDataSchema,
   type UniversalSearchInput,
   UniversalSearchInputSchema,
@@ -57,6 +56,7 @@ import { alertRules } from "./service/alert-rules";
 import { checkBaseCreation } from "./service/base-management";
 import { requireOwnedIngestSource } from "./service/owned-ingest";
 import { projectBases, projectSources, resolvePublicId } from "./service/public-resources";
+import { baseServiceAccounts, sourceServiceAccounts } from "./service/service-accounts";
 import { runBaseSql } from "./service/sql-service";
 import { SqlInputError, validateSqlInput } from "./sql-params";
 import { PULSE_NOT_CONFIGURED } from "./store/gate";
@@ -377,7 +377,6 @@ const sourceWriteTarget = async (
     baseId: baseIdFor(access.data, "write"),
     sourceId,
     user: scope.data,
-    actor: scope.data.authority.actor,
     requestId: context.requestId,
   });
 };
@@ -414,12 +413,7 @@ const creationTarget = async (context: CapabilityExecutionContext) => {
   if (!(await pulseStoreConfigured())) return fail({ ...PULSE_NOT_CONFIGURED, status: 500 });
   const scope = scopeFor(context);
   if (!scope.ok) return scope;
-  const { actor } = scope.data.authority;
-  return ok({
-    user: scope.data,
-    agent: actor.kind === "service_account",
-    isCloudAdmin: actor.kind === "user" && hasRole(actor.user, "admin"),
-  });
+  return ok({ user: scope.data });
 };
 const destroyTarget = async (input: z.infer<typeof BaseDestroyInputSchema>, context: CapabilityExecutionContext) => {
   if (!(await pulseStoreConfigured())) return fail({ ...PULSE_NOT_CONFIGURED, status: 500 });
@@ -471,6 +465,7 @@ export const pulseCapabilities = defineCapabilities({
       icon: "ti ti-activity-heartbeat",
       reader: "base.read",
       access: { managers: listBaseManagers },
+      serviceAccounts: baseServiceAccounts,
       pages: ["/app/pulse/:id"],
     },
     source: {
@@ -478,6 +473,7 @@ export const pulseCapabilities = defineCapabilities({
       description: "A telemetry source and its current ingest or scrape health.",
       icon: "ti ti-plug",
       reader: "source.read",
+      serviceAccounts: sourceServiceAccounts,
       pages: ["/app/pulse/:base/sources/:id"],
     },
   },

@@ -1,7 +1,7 @@
 import { type AuthContext, auth, getLocale, jsonResponse, requiresAdmin, resolveDisplayNames, respond, v } from "@k2b/cloud/server";
 import { accountsAppService, audit } from "@k2b/cloud/services";
 import { historyActorLabel } from "@k2b/cloud/shared";
-import { ok } from "@k2b/stdlib";
+import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -110,6 +110,11 @@ const DeletedAccountsSchema = z.object({
   pagination: PaginationResponseSchema,
 });
 
+const LogAccountsSchema = z.object({
+  items: z.array(z.object({ id: z.string(), name: z.string() })),
+  pagination: PaginationResponseSchema,
+});
+
 export type ReminderEntry = z.infer<typeof RemindersSchema>["items"][number];
 export type DeletedAccountEntry = z.infer<typeof DeletedAccountsSchema>["items"][number];
 
@@ -182,6 +187,48 @@ const app = new Hono<AuthContext>()
           pagination: createPagination(pagination, eventsPage.total),
         }),
       );
+    },
+  )
+  .get(
+    "/service-accounts",
+    describeRoute({
+      tags: ["Audit"],
+      summary: "Find the service account whose events to list",
+      description:
+        "Search service accounts by name, or name them by ID, for the filter `serviceAccountId`. Includes the accounts of personal API keys, of every shared agent and with which apps sign in, because their names stand in the log. Left out are the accounts of Code and of personal agents, and accounts with rights of their own that belong to another person.",
+      ...requiresAdmin,
+      responses: {
+        200: jsonResponse(LogAccountsSchema, "Service accounts by name"),
+        ...historyErrors,
+      },
+    }),
+    v(
+      "query",
+      PaginationQuerySchema.extend({
+        search: FilterTextSchema.optional(),
+        ids: z
+          .string()
+          .transform((ids) => ids.split(","))
+          .pipe(z.array(z.uuid()).max(100))
+          .optional()
+          .describe("Comma-separated IDs"),
+      }),
+    ),
+    async (c) => {
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, fail(err.forbidden("Admin access required")));
+      const query = c.req.valid("query");
+      const pagination = parsePagination(query);
+      const result = await accountsAppService.entity.list({
+        actor: { userId: person.id, uid: person.uid, roles: person.roles, provider: person.provider },
+        pagination: { page: pagination.page, perPage: pagination.perPage },
+        kinds: ["service_account"],
+        serviceAccountIds: query.ids,
+        search: query.search,
+        forAuditLog: true,
+      });
+      const items = result.items.flatMap((item) => (item.kind === "service_account" ? [item.serviceAccount] : []));
+      return respond(c, ok(LogAccountsSchema.parse({ items, pagination: createPagination(pagination, result.total) })));
     },
   )
   .get(

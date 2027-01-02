@@ -1,5 +1,5 @@
 import { hasRole } from "@k2b/cloud/contracts";
-import { type AuthContext, getLocale, userFromActor } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale } from "@k2b/cloud/server";
 import { i18n } from "@k2b/stdlib";
 import type { MiddlewareHandler } from "hono";
 import { ssr } from "../config";
@@ -26,7 +26,8 @@ export const notSetUpMessages = i18n.define({
 /** Authentication runs first so signed-out people keep the sign-in redirect. */
 export const pulseNotSetUpGate = (): MiddlewareHandler<AuthContext> => async (c, next) => {
   if (await pulseStoreConfigured()) return next();
-  const user = userFromActor(c.get("actor"));
+  if (!c.get("actor")) return next();
+  const user = auth.getCaller(c).person;
   if (!user) return next();
   const { t } = notSetUpMessages.resolve([getLocale(c)]);
   const cloudAdmin = hasRole(user, "admin");

@@ -6,6 +6,7 @@ import { migrate as migrateEvents } from "../../../../apps/cloud/services/core/s
 import { migrate as migrateLogging } from "../../../../apps/cloud/services/core/src/migrate/core/logging";
 import { migrate as migrateWorkflows } from "../../../../apps/cloud/services/core/src/migrate/core/workflows";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { prepareAgents } from "../ai/agents/agents.test-fixture";
 import { migrateCloudAi } from "../ai/migrate";
 import { sql } from "../runtime/clients";
 import { addColumns, createIndexes, MIGRATION_LOCK_WAIT_MS, replaceTrigger } from "./migration-ddl";
@@ -44,7 +45,8 @@ databaseSuite()("startup migrations next to a dump or an index build", () => {
   test("migrateCloudAi takes no lock on ai.conversations and lets its writers through", async () => {
     // A writer that keeps one conversation row locked: the start must not rewrite every row (#4515).
     const shortId = `held-${crypto.randomUUID()}`;
-    await sql`INSERT INTO ai.conversations (short_id) VALUES (${shortId})`;
+    const agent = await prepareAgents().addTeam();
+    await sql`INSERT INTO ai.conversations (short_id, agent_id) VALUES (${shortId}, ${agent.id}::uuid)`;
     const rowWriter = new SQL({ url: database!.url, max: 1 });
     await rowWriter`BEGIN`.simple();
     await rowWriter`SELECT 1 FROM ai.conversations WHERE short_id = ${shortId} FOR UPDATE`;
@@ -53,7 +55,9 @@ databaseSuite()("startup migrations next to a dump or an index build", () => {
     const migration = migrateCloudAi();
     try {
       await Bun.sleep(200);
-      const insert = elapsed(() => sql`INSERT INTO ai.conversations (short_id) VALUES (${`lock-${crypto.randomUUID()}`})`);
+      const insert = elapsed(
+        () => sql`INSERT INTO ai.conversations (short_id, agent_id) VALUES (${`lock-${crypto.randomUUID()}`}, ${agent.id}::uuid)`,
+      );
       expect(await within(MIGRATION_LOCK_WAIT_MS, insert)).toBeLessThan(MIGRATION_LOCK_WAIT_MS);
       await within(30_000, migration);
     } finally {
@@ -71,7 +75,8 @@ databaseSuite()("startup migrations next to a dump or an index build", () => {
     // An older function body, as before an upgrade: rows it wrote carry its stale search text.
     await sql`CREATE OR REPLACE FUNCTION ai.refresh_conversation_search() RETURNS trigger AS $$
       BEGIN NEW.search_text := 'stale'; RETURN NEW; END $$ LANGUAGE plpgsql`.simple();
-    await sql`INSERT INTO ai.conversations (short_id, title) VALUES (${shortId}, 'Fresh title')`;
+    const agent = await prepareAgents().addTeam();
+    await sql`INSERT INTO ai.conversations (short_id, title, agent_id) VALUES (${shortId}, 'Fresh title', ${agent.id}::uuid)`;
     const searchText = async () =>
       (await sql<{ text: string }[]>`SELECT search_text AS text FROM ai.conversations WHERE short_id = ${shortId}`)[0]?.text;
     expect(await searchText()).toBe("stale");

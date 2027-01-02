@@ -438,8 +438,8 @@ const fakeStore = (input: {
 };
 
 describe("loadAiTurnGuidance", () => {
-  const chat: AiTurnGuidanceChat = { id: "current", shortId: "cur", archivedAt: null, createdByUserId: "u1" };
-  const base = { chat, turnId: "t3", ownerUserId: "u1", ...offers };
+  const chat: AiTurnGuidanceChat = { id: "current", shortId: "cur", archivedAt: null };
+  const base = { chat, turnId: "t3", asker: { storedPersonId: "u1" }, ...offers };
 
   test("reads no history for a message that cannot start an offer case", async () => {
     const { store, calls } = fakeStore({});
@@ -506,6 +506,12 @@ describe("loadAiTurnGuidance", () => {
       fakeStore({ chats: pinned, total: 10 }).store,
     );
     expect(archived.recentWork?.chatCount).toBe(10);
+  });
+
+  test("in a chat that other people read, a capability question reads and names nothing that the person does elsewhere", async () => {
+    const { store, calls } = fakeStore({ chats: [{ id: "a", title: "Wochenbericht" }], total: 2 });
+    expect(await loadAiTurnGuidance({ ...base, asker: null, input: "Was kannst du für mich tun?" }, store)).toEqual({});
+    expect(calls).toEqual([]);
   });
 
   test("a capability question sent with a file asks about the file, so no summary", async () => {

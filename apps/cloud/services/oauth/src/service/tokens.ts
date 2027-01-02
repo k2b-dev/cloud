@@ -1,7 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { env } from "@k2b/cloud/config";
 import type { User } from "@k2b/cloud/contracts";
-import { accounts, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
+import { accounts, isAccountOfObject, isOrganizationAccount, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
 import { resolveOAuthJwksUrl } from "@k2b/cloud/services/identity/runtime-config";
 import * as jose from "jose";
 import { type OAuthClient, type OAuthScope, OAuthScopeSchema } from "@/contracts";
@@ -303,8 +303,8 @@ export const createTokens = async (
 };
 
 /**
- * Create a client-credentials access token for the client's resource-bound or
- * standalone service account.
+ * Create a client-credentials access token for the client's service account, which
+ * belongs to an object, an app or the organization.
  */
 export const createClientCredentialsToken = async (params: {
   client: OAuthClient;
@@ -319,10 +319,7 @@ export const createClientCredentialsToken = async (params: {
 
   const serviceAccount = await serviceAccounts.get({ id: client.serviceAccountId });
   if (!serviceAccount || serviceAccount.status !== "active") throw new InvalidOAuthServiceAccountError();
-  const resourceBound =
-    serviceAccount.kind === "resource_bound" && serviceAccount.appId && serviceAccount.resourceType && serviceAccount.resourceId;
-  if (!resourceBound && !(serviceAccount.kind === "standalone" || serviceAccount.kind === "agent"))
-    throw new InvalidOAuthServiceAccountError();
+  if (!isAccountOfObject(serviceAccount) && !isOrganizationAccount(serviceAccount)) throw new InvalidOAuthServiceAccountError();
 
   const requestedScopes = resolveRequestedScopes(client, scope);
   const expiresIn = ACCESS_TOKEN_LIFETIME_SECONDS;

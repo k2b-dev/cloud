@@ -5,7 +5,7 @@ section: Operations
 order: 920
 description: Size and diagnose Code route requests in the shared runner pool.
 tags: [code, runner, limits]
-updated: 2026-12-29
+updated: 2027-01-02
 ---
 
 # Operate Code requests
@@ -387,6 +387,10 @@ handles return `NOT_FOUND` (404) for missing, archived or foreign chats.
 For a missing bound chat, restore it or have the personal Code owner choose
 another active chat through
 [`code.chat_binding.set`](/en/docs/platform/code-data-model#choose-a-personal-codes-chat).
+A chat of a shared agent cannot be chosen: the owner gets `FORBIDDEN` with the
+rule. Code that names such a chat by its ID fails with `chat_of_shared_agent`
+(403). No grant changes this. The Code needs a chat of an agent that belongs to
+its owner alone.
 
 ## Scheduled chat messages
 

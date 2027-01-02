@@ -587,6 +587,7 @@ for (const viewport of [desktop, phone, { ...phone, viewport: { width: 320, heig
           "Organization",
           "Calendar invitations",
           "Access",
+          "Service accounts",
           "Delete",
         ]);
         // Even when the added tools make the rail scroll, the chosen tab stays in view.

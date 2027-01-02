@@ -63,7 +63,7 @@ export const fixtureSnapshot = (mode = "normal"): AppAccessSnapshot => {
         id: "00000004-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         principal: { type: "service_account", serviceAccountId: "44444444-4444-4444-8444-444444444444" },
         displayName: "Monatsabschluss",
-        serviceAccountKind: "standalone",
+        serviceAccountOwner: "organization",
         permission: "read",
         effectiveManager: false,
         createdAt: "2026-10-22T12:00:00.000Z",
@@ -137,15 +137,15 @@ export const fixtureEntity = {
     avatarHash: null,
   },
 };
-/** The viewer's own account with rights of its own, which only they find. It has no kind. */
+/** The viewer's own account with rights of its own, which only they find. */
 export const fixtureProgram = {
   kind: "service_account",
   serviceAccount: {
     id: "77777777-7777-4777-8777-777777777777",
     name: "Nachtlauf",
-    kind: null,
+    serviceAccountOwner: "person",
+    serviceAccountAccess: "own",
     status: "active",
-    delegatedUserId: null,
     appId: null,
     resourceType: null,
     resourceId: null,

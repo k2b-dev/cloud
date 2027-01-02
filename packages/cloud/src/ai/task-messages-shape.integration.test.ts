@@ -60,7 +60,7 @@ databaseSuite()("ai.task_messages keeps the shape of ai.messages across upgrades
   beforeAll(async () => {
     const [owner] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid, provider, profile, mail)
       VALUES ('task-messages-shape-owner', 'local', 'user', 'shape@example.test') RETURNING id`;
-    conversationId = (await aiConversations.createConversation({ ownerUserId: owner!.id })).id;
+    conversationId = (await aiConversations.createConversation({ asker: { storedPersonId: owner!.id } })).id;
     const message = JSON.stringify({ role: "assistant", content: [{ type: "text", text: "Kept" }] });
     await sql.begin(async (db) => {
       // Archived run history is read-only; only this private fixture writes one row before reading.

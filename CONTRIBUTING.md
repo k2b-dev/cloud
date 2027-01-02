@@ -147,7 +147,7 @@ A change reaches `main` through a pull request:
    permissions, or a migration, also needs a second, separate approval of that
    commit. The maintainers take care of it.
 4. The maintainers put the pull request into the merge queue. The queue tests
-   the result once more, also with unit, WebKit, and integration tests that the
+   the result once more, also with unit and integration tests that the
    pull request [did not run](apps/cloud/docs/docs/en/contributing/testing-ci.md#which-tests-run-when),
    and squash-merges it. Nobody pushes to `main` or merges by hand.
 

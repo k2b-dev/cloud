@@ -224,7 +224,9 @@ The Action returns `{ id, chatId, status, reason, origin }` promptly. Status is
 `queued`, `running`, `waiting`, `done`, `failed` or `cancelled`. A busy chat keeps
 the message in its existing queue, without consuming the person's draft. Read
 one later snapshot with `core.ai.chat.read({ id: "Chat23", message: sent.id })`;
-the Query returns `{ data: { chat, messages, message } }`. Finish the Code run
+the Query returns `{ data: { chat, messages, message } }`. Here `message.origin`
+can be missing: it is there only when the reader may also read the chat that the
+message came from. Check it before you use it. Finish the Code run
 when a person must answer; do not poll for approval.
 
 One required key identifies the intended message across Code runs for the same
@@ -233,7 +235,9 @@ may replay its admission response. Use `ai.chat.read` for current state. Changin
 text, context or destination under that key returns `idempotency_conflict`.
 
 An unrestricted signed-in person, a person-initiated Gustav turn and personal
-Code may send to that person's active chat. App sessions and source chats with
+Code may send to that person's active chat. Personal Code only reaches chats of
+agents that belong to the person alone, and a shared agent's chat returns
+`chat_of_shared_agent`. App sessions and source chats with
 an `allowedTools` ceiling return `source_restricted`. Service accounts and other
 people's chats are refused. A turn initiated by Code or another chat cannot send
 again (`chat_chain_forbidden`). Retry, resume and queue promotion preserve the

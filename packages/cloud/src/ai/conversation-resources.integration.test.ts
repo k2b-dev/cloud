@@ -20,8 +20,8 @@ databaseSuite()("AI conversation resources (integration)", () => {
   });
   test("indexes structured refs and searches their owned chat occurrences", async () => {
     const userId = await insertUser("resources");
-    const first = await aiConversations.createConversation({ ownerUserId: userId, title: "Release" });
-    const second = await aiConversations.createConversation({ ownerUserId: userId, title: "Mail" });
+    const first = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Release" });
+    const second = await aiConversations.createConversation({ asker: { storedPersonId: userId }, title: "Mail" });
     try {
       await aiConversations.indexConversationResources({
         conversationId: first.id,
@@ -54,14 +54,14 @@ databaseSuite()("AI conversation resources (integration)", () => {
       });
 
       const across = await aiConversations.listUserConversationResources({
-        ownerUserId: userId,
+        asker: { storedPersonId: userId },
         search: "deployment",
       });
       expect(across.resources).toHaveLength(1);
       expect(across.resources[0]).toMatchObject({ ref: { type: "mail.message", id: "eM1234" }, chat: { shortId: second.shortId } });
 
       const chats = await aiConversations.listConversations({
-        ownerUserId: userId,
+        asker: { storedPersonId: userId },
         refs: [{ type: "notebooks.note", id: "nT1234" }],
       });
       expect(chats.map((chat) => chat.shortId)).toEqual([first.shortId]);

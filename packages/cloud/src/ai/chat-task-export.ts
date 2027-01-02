@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { RequestActor } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services/accounts";
+import { textForAdministrationSql } from "./agents/chat-access";
 
 export const ChatTaskExportQuerySchema = z
   .object({
@@ -74,7 +75,7 @@ export const exportChatTasks = async (
     SELECT task.id::text AS cursor, jsonb_build_object(
       'kind', 'chat-task', 'id', task.short_id, 'ownerUserId', task.sponsor_user_id,
       'title', task.title, 'prompt', task.prompt, 'locale', task.locale,
-      'targetChat', jsonb_build_object('id', COALESCE(conversation.short_id, task.conversation_id::text), 'title', COALESCE(conversation.title, '')),
+      'targetChat', jsonb_build_object('id', COALESCE(conversation.short_id, task.conversation_id::text), 'title', COALESCE(${input.all ? textForAdministrationSql("conversation", sql`conversation.title`) : sql`conversation.title`}, '')),
       'schedule', CASE WHEN task.schedule_kind = 'once' THEN jsonb_build_object('kind', 'once', 'runAt', task.run_at)
         ELSE jsonb_build_object('kind', 'cron', 'cron', task.cron) END,
       'timezone', task.timezone, 'grants', COALESCE(snapshot.record->'policy'->'grants', '[]'::jsonb),

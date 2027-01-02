@@ -26,7 +26,6 @@ const chat = (id: string, title: string, minutesAgo: number, patch: Partial<AiCo
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  createdByUserId: "user-mira",
   createdAt: at(minutesAgo + 30),
   updatedAt: at(minutesAgo),
   ...patch,

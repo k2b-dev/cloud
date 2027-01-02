@@ -36,23 +36,31 @@ const labels = {
   en: {
     agent: "Service account",
     standalone: "Service account",
-    resource_bound: "API key",
+    resource_bound: "Service account",
     user_delegated: "Personal",
   },
   de: {
     agent: "Dienstkonto",
     standalone: "Dienstkonto",
-    resource_bound: "API Key",
+    resource_bound: "Dienstkonto",
     user_delegated: "Persönlich",
   },
 } as const;
 const icons: Record<Exclude<ServiceAccountKind, "code">, string> = {
   agent: "ti-robot",
   standalone: "ti-robot",
-  resource_bound: "ti-key",
+  resource_bound: "ti-robot",
   user_delegated: "ti-user-key",
 };
 const kinds = Object.keys(icons) as Exclude<ServiceAccountKind, "code">[];
+
+const whose = {
+  agent: { serviceAccountOwner: "organization", serviceAccountAccess: "own" },
+  standalone: { serviceAccountOwner: "organization", serviceAccountAccess: "own" },
+  resource_bound: { serviceAccountOwner: "object", serviceAccountAccess: "own" },
+  user_delegated: { serviceAccountOwner: "person", serviceAccountAccess: "owner" },
+  code: { serviceAccountOwner: "code", serviceAccountAccess: "own" },
+} as const satisfies Record<ServiceAccountKind, Pick<AccessEntry, "serviceAccountOwner" | "serviceAccountAccess">>;
 
 const serviceEntry = (kind?: ServiceAccountKind): AccessEntry => ({
   id: `access-${kind ?? "unknown"}`,
@@ -60,7 +68,7 @@ const serviceEntry = (kind?: ServiceAccountKind): AccessEntry => ({
   permission: "read",
   createdAt: "2026-09-30T00:00:00.000Z",
   displayName: `Granted ${kind ?? "unknown"}`,
-  ...(kind ? { serviceAccountKind: kind } : {}),
+  ...(kind ? whose[kind] : {}),
 });
 const binding = (kind: ServiceAccountKind) =>
   kind === "resource_bound"
@@ -287,9 +295,9 @@ describe("PermissionEditor service accounts", () => {
           async (input: string | URL | Request) => {
             requestedKinds.push(new URL(input instanceof Request ? input.url : input.toString()).searchParams.get("kinds") ?? "");
             return Response.json({
-              items: [...kinds, "code"].map((kind) => ({
+              items: [...kinds, "code" as const].map((kind) => ({
                 kind: "service_account",
-                serviceAccount: { id: `found-${kind}`, name: `Found ${kind}`, kind, ...binding(kind as ServiceAccountKind) },
+                serviceAccount: { id: `found-${kind}`, name: `Found ${kind}`, ...whose[kind], ...binding(kind) },
               })),
             });
           },
@@ -299,7 +307,11 @@ describe("PermissionEditor service accounts", () => {
         delegateEvents(["input", "click"]);
         const rowOf = (name: string) =>
           Array.from(dom.root.querySelectorAll<HTMLElement>(".group\\/access-row")).find((row) => row.textContent?.includes(name));
-        const granted: { principal: Principal; kind?: ServiceAccountKind }[] = [];
+        const granted: {
+          principal: Principal;
+          owner?: AccessEntry["serviceAccountOwner"];
+          access?: AccessEntry["serviceAccountAccess"];
+        }[] = [];
         const returned: AccessEntry[] = [];
         const dispose = render(
           () => (
@@ -308,7 +320,7 @@ describe("PermissionEditor service accounts", () => {
               allowAuthenticated={false}
               // A deferred draft builds its entry from the display metadata the picker hands over.
               grantAccess={async (principal, permission, display) => {
-                granted.push({ principal, kind: display?.serviceAccountKind });
+                granted.push({ principal, owner: display?.serviceAccountOwner, access: display?.serviceAccountAccess });
                 const entry: AccessEntry = { id: "access-new", principal, permission, createdAt: "2026-09-30T00:00:00.000Z", ...display };
                 returned.push(entry);
                 return entry;
@@ -322,10 +334,8 @@ describe("PermissionEditor service accounts", () => {
         try {
           for (const kind of kinds) {
             const row = rowOf(`Granted ${kind}`)!;
-            // Every service account row shows its picture in a square, never a bare icon; an API key without one its key.
-            if (kind === "resource_bound") expect(row.querySelector('[data-shape="square"] .ti-key')).not.toBeNull();
-            else
-              expect(row.querySelector(`img[src="/api/accounts/users/granted-${kind}/avatar"]`)?.getAttribute("data-shape")).toBe("square");
+            // Every service account row shows its picture in a square, never a bare icon.
+            expect(row.querySelector(`img[src="/api/accounts/users/granted-${kind}/avatar"]`)?.getAttribute("data-shape")).toBe("square");
             expect(row.textContent).toContain(`(${labels[locale][kind]})`);
           }
           // An entry whose consumer did not resolve the kind makes no claim about it.
@@ -352,7 +362,11 @@ describe("PermissionEditor service accounts", () => {
           options.find((element) => element.textContent?.includes(`Found ${selectedKind}`))!.click();
           await waitFor(() => rowOf(`Found ${selectedKind}`)?.hasAttribute("aria-busy") === false, "the granted agent row");
           expect(granted).toEqual([
-            { principal: { type: "service_account", serviceAccountId: `found-${selectedKind}` }, kind: selectedKind },
+            {
+              principal: { type: "service_account", serviceAccountId: `found-${selectedKind}` },
+              owner: whose[selectedKind].serviceAccountOwner,
+              access: whose[selectedKind].serviceAccountAccess,
+            },
           ]);
           const added = rowOf(`Found ${selectedKind}`)!;
           expect(added.querySelector(`img[src="/api/accounts/users/found-${selectedKind}/avatar"]`)).not.toBeNull();
@@ -375,6 +389,49 @@ describe("PermissionEditor service accounts", () => {
   }
 
   for (const expanded of [false, true])
+    test(`${expanded ? "expanded" : "compact"}: the account of a shared agent is called Agent and is never offered Manage`, async () => {
+      const dom = createDomTestHarness();
+      installPopoverApi(dom);
+      dom.document.documentElement.lang = "en";
+      const { default: PermissionEditor } = await import("./PermissionEditor");
+      const agent: AccessEntry = {
+        ...serviceEntry("agent"),
+        displayName: "Empfang",
+        serviceAccountDescription: "Agent",
+        serviceAccountManagedByApp: true,
+      };
+      const dispose = render(
+        () => (
+          <PermissionEditor
+            expanded={expanded}
+            initialEntries={[serviceEntry("standalone"), agent]}
+            allowAuthenticated={false}
+            grantAccess={async () => {
+              throw new Error("No selection expected");
+            }}
+            updateAccess={async () => {}}
+            revokeAccess={async () => {}}
+          />
+        ),
+        dom.root,
+      );
+      const row = (name: string) =>
+        Array.from(dom.root.querySelectorAll<HTMLElement>(".group\\/access-row")).find((item) => item.textContent?.includes(name))!;
+      const levels = (name: string) =>
+        Array.from(row(name).querySelectorAll('[role="option"], [role="menuitemradio"]')).map((option) => option.textContent ?? "");
+      try {
+        expect(row("Empfang").textContent).toContain(expanded ? "Agent" : "(Agent)");
+        expect(row("Empfang").textContent).not.toContain("Service account");
+        expect(levels("Granted standalone").some((level) => level.includes("Manage"))).toBe(true);
+        expect(levels("Empfang").length).toBeGreaterThan(0);
+        expect(levels("Empfang").some((level) => level.includes("Manage"))).toBe(false);
+      } finally {
+        dispose();
+        dom.cleanup();
+      }
+    });
+
+  for (const expanded of [false, true])
     test(`${expanded ? "expanded" : "compact"}: grant selection defaults to active accounts, forwards kind eligibility, and keeps existing rows`, async () => {
       const dom = createDomTestHarness();
       installPopoverApi(dom);
@@ -394,7 +451,6 @@ describe("PermissionEditor service accounts", () => {
             expanded={expanded}
             initialEntries={[{ ...serviceEntry("agent"), displayName: "Disabled agent" }]}
             allowAuthenticated={false}
-            serviceAccountKinds={["standalone", "agent"]}
             grantAccess={async () => {
               throw new Error("No selection expected");
             }}
@@ -411,7 +467,6 @@ describe("PermissionEditor service accounts", () => {
         input.dispatchEvent(new Event("input", { bubbles: true }));
         await waitFor(() => requests.length > 0, "filtered directory request");
         expect(requests[0]!.searchParams.get("kinds")).toBe("user,group,service_account");
-        expect(requests[0]!.searchParams.get("service_account_kinds")).toBe("standalone,agent");
         expect(requests[0]!.searchParams.get("service_account_status")).toBe("active");
         expect(dom.root.textContent).toContain("Disabled agent");
       } finally {
@@ -455,7 +510,6 @@ describe("PermissionEditor service accounts", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       await waitFor(() => requests.length > 0, "explicit status directory request");
       expect(requests[0]!.searchParams.get("service_account_status")).toBe("disabled");
-      expect(requests[0]!.searchParams.has("service_account_kinds")).toBe(false);
     } finally {
       dispose();
       globalThis.fetch = originalFetch;
@@ -464,20 +518,12 @@ describe("PermissionEditor service accounts", () => {
   });
 
   for (const scenario of [
-    { name: "unrestricted defaults", props: {}, kinds: "user,group,service_account", accountKinds: null, status: null, owner: null },
-    {
-      name: "empty kinds stay unrestricted",
-      props: { serviceAccountKinds: [] },
-      kinds: "user,group,service_account",
-      accountKinds: null,
-      status: null,
-      owner: null,
-    },
+    { name: "unrestricted defaults", props: {}, kinds: "user,group,service_account", personal: null, status: null, owner: null },
     {
       name: "optional eligibility",
-      props: { serviceAccountKinds: ["standalone", "agent"], serviceAccountStatus: "active" },
+      props: { personalAccountAccess: "owner", serviceAccountStatus: "active" },
       kinds: "user,group,service_account",
-      accountKinds: "standalone,agent",
+      personal: "owner",
       status: "active",
       owner: null,
     },
@@ -485,20 +531,39 @@ describe("PermissionEditor service accounts", () => {
       name: "only accounts of the organization",
       props: { serviceAccountOwner: "organization" },
       kinds: "user,group,service_account",
-      accountKinds: null,
+      personal: null,
       status: null,
       owner: "organization",
+    },
+    {
+      name: "accounts of the organization and shared agents",
+      props: { serviceAccountOwner: "organization", allowSharedAgents: true },
+      kinds: "user,group,service_account",
+      personal: null,
+      status: null,
+      owner: "organization",
+      agents: "true",
+    },
+    {
+      name: "no shared agents",
+      props: { allowSharedAgents: false },
+      kinds: "user,group,service_account",
+      personal: null,
+      status: null,
+      owner: null,
+      agents: "false",
     },
     {
       name: "excluded machines omit eligibility",
       props: {
         allowServiceAccounts: false,
-        serviceAccountKinds: ["agent"],
+        personalAccountAccess: "owner",
         serviceAccountStatus: "active",
         serviceAccountOwner: "organization",
+        allowSharedAgents: true,
       },
       kinds: "user,group",
-      accountKinds: null,
+      personal: null,
       status: null,
       owner: null,
     },
@@ -506,14 +571,16 @@ describe("PermissionEditor service accounts", () => {
     name: string;
     props: {
       allowServiceAccounts?: boolean;
-      serviceAccountKinds?: ServiceAccountKind[];
+      personalAccountAccess?: "owner";
       serviceAccountStatus?: ServiceAccountStatus;
       serviceAccountOwner?: "organization";
+      allowSharedAgents?: boolean;
     };
     kinds: string;
-    accountKinds: string | null;
+    personal: string | null;
     status: string | null;
     owner: string | null;
+    agents?: string;
   }[]) {
     test(`PrincipalPicker: ${scenario.name}`, async () => {
       const dom = createDomTestHarness();
@@ -546,9 +613,10 @@ describe("PermissionEditor service accounts", () => {
         input.dispatchEvent(new Event("input", { bubbles: true }));
         await waitFor(() => requests.length > 0, "principal directory request");
         expect(requests[0]!.searchParams.get("kinds")).toBe(scenario.kinds);
-        expect(requests[0]!.searchParams.get("service_account_kinds")).toBe(scenario.accountKinds);
+        expect(requests[0]!.searchParams.get("personal_account_access")).toBe(scenario.personal);
         expect(requests[0]!.searchParams.get("service_account_status")).toBe(scenario.status);
         expect(requests[0]!.searchParams.get("service_account_owner")).toBe(scenario.owner);
+        expect(requests[0]!.searchParams.get("shared_agents")).toBe(scenario.agents ?? null);
       } finally {
         dispose();
         globalThis.fetch = originalFetch;
@@ -557,11 +625,11 @@ describe("PermissionEditor service accounts", () => {
     });
   }
 
-  test("a kind this bundle does not know shows a key without a label", async () => {
+  test("an owner this bundle does not know shows a key without a label", async () => {
     const dom = createDomTestHarness();
     installPopoverApi(dom);
     const originalFetch = globalThis.fetch;
-    // Core may add a kind before an independently deployed app updates its bundle.
+    // Core may add a word before an independently deployed app updates its bundle.
     globalThis.fetch = Object.assign(
       async () =>
         Response.json({
@@ -571,7 +639,7 @@ describe("PermissionEditor service accounts", () => {
               serviceAccount: {
                 id: "found-later",
                 name: "Found later",
-                kind: "added_later",
+                serviceAccountOwner: "added_later",
                 appId: null,
                 resourceType: null,
                 resourceId: null,
@@ -653,7 +721,7 @@ describe("PermissionEditor last manager", () => {
       // A resource-bound key never stands in for the last person who can manage.
       {
         ...grant("key", { type: "service_account", serviceAccountId: "key" }, "admin", "Import key"),
-        serviceAccountKind: "resource_bound",
+        serviceAccountOwner: "object",
       },
       // The server's English audience name gives way to the localized label.
       grant("all", { type: "authenticated" }, "read", "All users (incl. guests)"),
@@ -681,8 +749,7 @@ describe("PermissionEditor last manager", () => {
     const levelsOf = (name: string) => Array.from(rowOf(name).querySelectorAll<HTMLButtonElement>("[role=menuitemradio]"));
     try {
       expect(rowOf("Alle angemeldeten Personen")).toBeDefined();
-      // The account behind the key shows the key, never the robot of a service account.
-      expect(rowOf("Import key").querySelector('[data-shape="square"] .ti-key')).not.toBeNull();
+      expect(rowOf("Import key").querySelector('img[data-shape="square"]')).not.toBeNull();
       expect(dom.root.textContent).not.toContain("All users (incl. guests)");
 
       expect(removeButton("Quentin Dorn").disabled).toBe(true);
@@ -1037,36 +1104,44 @@ describe("PermissionEditor group coverage", () => {
     }
   });
 
-  for (const kind of ["standalone", "agent"] as const) {
-    test(`group coverage names a ${kind} member and its kind`, async () => {
-      const dom = createDomTestHarness();
-      installPopoverApi(dom);
-      dom.document.documentElement.lang = "en";
-      const view = await renderGroup(dom, (url) =>
-        url.searchParams.has("group_ids")
-          ? Response.json({
-              ...directoryGroup,
-              items: [{ kind: "group", group: { ...directoryGroup.items[0]!.group, provider: "local" } }],
-            })
-          : Response.json({
-              items: [{ kind: "service_account", serviceAccount: { id: "machine-member", name: "Research helper", kind } }],
-              pagination: { page: 1, per_page: 20, total: 1, total_pages: 1, has_next: false },
-            }),
-      );
-      try {
-        await waitFor(() => view.panel().querySelectorAll("li").length === 1, "machine member");
-        view.toggle().click();
-        expect(view.panel().textContent).toContain("Research helper");
-        expect(view.panel().textContent).toContain("Service account");
-        expect(view.panel().textContent).toContain("1 account receives access");
-        expect(view.panel().textContent).not.toContain("machine-member");
-        expect(view.panel().querySelector(".ti-robot")).not.toBeNull();
-      } finally {
-        view.done();
-        dom.cleanup();
-      }
-    });
-  }
+  test("group coverage names a service account of the organization and says what it is", async () => {
+    const dom = createDomTestHarness();
+    installPopoverApi(dom);
+    dom.document.documentElement.lang = "en";
+    const view = await renderGroup(dom, (url) =>
+      url.searchParams.has("group_ids")
+        ? Response.json({
+            ...directoryGroup,
+            items: [{ kind: "group", group: { ...directoryGroup.items[0]!.group, provider: "local" } }],
+          })
+        : Response.json({
+            items: [
+              {
+                kind: "service_account",
+                serviceAccount: {
+                  id: "machine-member",
+                  name: "Research helper",
+                  serviceAccountOwner: "organization",
+                  serviceAccountAccess: "own",
+                },
+              },
+            ],
+            pagination: { page: 1, per_page: 20, total: 1, total_pages: 1, has_next: false },
+          }),
+    );
+    try {
+      await waitFor(() => view.panel().querySelectorAll("li").length === 1, "machine member");
+      view.toggle().click();
+      expect(view.panel().textContent).toContain("Research helper");
+      expect(view.panel().textContent).toContain("Service account");
+      expect(view.panel().textContent).toContain("1 account receives access");
+      expect(view.panel().textContent).not.toContain("machine-member");
+      expect(view.panel().querySelector(".ti-robot")).not.toBeNull();
+    } finally {
+      view.done();
+      dom.cleanup();
+    }
+  });
 
   test("shows no member data when the directory withholds it", async () => {
     const dom = createDomTestHarness();
@@ -1869,7 +1944,7 @@ describe("PermissionEditor principal names", () => {
         {
           id: id(5),
           principal: { type: "service_account", serviceAccountId: id(6) },
-          serviceAccountKind: "agent",
+          serviceAccountOwner: "organization",
           permission: "admin",
           createdAt: "2026-10-20T12:00:00.000Z",
         },
@@ -1987,8 +2062,14 @@ describe("Dienstkonto shares use normal grant callbacks", () => {
     test.skip("runs with browser export conditions", () => {});
     return;
   }
-  for (const expanded of [false, true]) {
-    test(`${expanded ? "expanded" : "compact"}: grant view and switch edit/view without offering manage`, async () => {
+  // An account of a person is found here only if it has rights of its own; the word alone decides about Manage.
+  for (const [serviceAccountOwner, expanded] of [
+    ["code", false],
+    ["code", true],
+    ["person", false],
+    ["person", true],
+  ] as const) {
+    test(`${serviceAccountOwner}, ${expanded ? "expanded" : "compact"}: grant view and switch edit/view without offering manage`, async () => {
       const dom = createDomTestHarness();
       installPopoverApi(dom);
       dom.document.documentElement.lang = "de";
@@ -2005,7 +2086,8 @@ describe("Dienstkonto shares use normal grant callbacks", () => {
                 serviceAccount: {
                   id: "code-account",
                   name: "Dienstkonto",
-                  kind: "code",
+                  serviceAccountOwner,
+                  serviceAccountAccess: "own",
                   status: "active",
                   appId: null,
                   resourceType: null,

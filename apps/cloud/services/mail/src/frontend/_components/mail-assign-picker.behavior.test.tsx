@@ -25,7 +25,6 @@ test.skipIf(isServer)(
             permission: "write",
             description: "Mail Agent",
             type: "service_account",
-            serviceAccountKind: "agent",
           },
           {
             id: "service-01",
@@ -35,7 +34,6 @@ test.skipIf(isServer)(
             permission: "write",
             description: "Mail Service",
             type: "service_account",
-            serviceAccountKind: "standalone",
           },
         ].filter(
           (user) =>

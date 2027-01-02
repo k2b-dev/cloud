@@ -133,13 +133,13 @@ export const migrateAssigneePrincipals = async ({
   await createIndexes(db, relation, [{ name: `idx_${table}_service_account`, definition: "(service_account_id)" }]);
 };
 
-/** Whom a claim works for: `u`, also when `acting`, a program with all their rights, took it, or `sa`, an account for itself. */
+/** Whom a claim works for: `u`, also when `acting`, a program with all their rights, took it, or `sa`, an active account for itself. */
 const claimHolderJoins = () => sql`
   LEFT JOIN auth.service_accounts acting ON tw.claim->'actor'->>'kind' = 'service_account' AND acting.id::text = tw.claim->'actor'->>'id'
   LEFT JOIN auth.users u ON u.id::text = CASE
     WHEN tw.claim->'actor'->>'kind' = 'user' THEN tw.claim->'actor'->>'id'
     WHEN acting.account_access = 'owner' THEN acting.owned_by_user_id::text END
-  LEFT JOIN auth.service_accounts sa ON sa.id = acting.id AND acting.account_access <> 'owner'
+  LEFT JOIN auth.service_accounts sa ON sa.id = acting.id AND acting.account_access <> 'owner' AND acting.status = 'active'
 `;
 
 /**
@@ -164,7 +164,8 @@ const keepDeletedAccounts = async (table: "comments" | "item_reactions"): Promis
  * rights, or the service account itself. Runs on every start. A start without such claims only reads. Each repair holds
  * the item row lock that claims and assignee changes hold, and reads the claim again under it, so a replica starting while
  * another releases or unassigns the holder cannot assign them back. Completed tasks and claims of deleted people and
- * accounts get no assignee. Nobody is notified.
+ * accounts, and of accounts that are not active, get no assignee. It runs after the takeover of the API keys from before,
+ * because their accounts are not active until then. Nobody is notified.
  */
 export const backfillClaimAssignees = async (db = sql): Promise<number> => {
   const candidates = await db<{ item_id: string }[]>`
@@ -754,8 +755,6 @@ export const migrate = async (): Promise<void> => {
   await migrateAssigneePrincipals({ table: "item_assignees" });
   console.log("  ✓ spaces.item_assignees table");
   await completeItemsInDoneStatus();
-  await backfillClaimAssignees();
-
   await sql`
     CREATE TABLE IF NOT EXISTS spaces.item_tags (
       item_id UUID NOT NULL CONSTRAINT item_labels_item_id_fkey REFERENCES spaces.items(id) ON DELETE CASCADE,

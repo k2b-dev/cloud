@@ -3,9 +3,12 @@ import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import type { AccessSubject } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import type { RequestActor } from "../server/middleware/auth";
+import { defaultAgentId, prepareAgents } from "./agents/agents.test-fixture";
+import { addChat } from "./agents/chat-access.test-fixture";
 import {
   type AiToolApprovalChangeContext,
   forgetAiToolApproval,
+  hasRememberedAiToolApproval,
   listAiToolApprovalPreferences,
   rememberAiToolApproval,
   revokeAiToolApprovalPreference,
@@ -96,7 +99,7 @@ const fixture = async () => {
         )
       )
     `;
-    await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+    await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
     await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
   };
   return { userId, actor, context, tool, events, preference, cleanup, accessSubject };
@@ -105,6 +108,32 @@ const fixture = async () => {
 suite("remembered approval audit integration", () => {
   beforeAll(async () => {
     await migrateCloudAi();
+  });
+
+  test("a remembered approval counts where one person writes, and not in the chat of a team agent", async () => {
+    const agents = prepareAgents();
+    const anna = await agents.addPerson("Anna Example");
+    const grants = [{ principal: { type: "user" as const, userId: anna }, level: "read" as const }];
+    const chats = {
+      own: await addChat({ agentId: (await agents.addPersonal(anna)).id }),
+      private: await addChat({ agentId: (await agents.addPrivateChats({ grants })).id, privateTo: anna }),
+      team: await addChat({ agentId: (await agents.addTeam({ grants })).id }),
+    };
+    const tool = { toolName: "demo.create", approvalScope: "items:write" };
+    try {
+      for (const reach of ["chat", "always"] as const) {
+        const found: Record<string, boolean> = {};
+        for (const [kind, conversationId] of Object.entries(chats)) {
+          const remembered = { ...tool, conversationId: reach === "chat" ? conversationId : null };
+          await rememberAiToolApproval({ actorUserId: anna }, remembered);
+          found[kind] = await hasRememberedAiToolApproval({ actorUserId: anna }, { ...tool, conversationId });
+          await forgetAiToolApproval({ actorUserId: anna }, remembered);
+        }
+        expect({ reach, found }).toEqual({ reach, found: { own: true, private: true, team: false } });
+      }
+    } finally {
+      await agents.cleanUp();
+    }
   });
 
   test("remember and revoke record exactly one event each with only approval metadata", async () => {
@@ -143,8 +172,8 @@ suite("remembered approval audit integration", () => {
         let conversationId: string | undefined;
         if (reach === "chat") {
           const [chat] = await sql<{ id: string }[]>`
-          INSERT INTO ai.conversations (short_id, title, created_by_user_id)
-          VALUES (${createAiShortId()}, 'Approval reach', ${f.userId}::uuid) RETURNING id
+          INSERT INTO ai.conversations (short_id, title, agent_id)
+          VALUES (${createAiShortId()}, 'Approval reach', ${await defaultAgentId(f.userId)}::uuid) RETURNING id
         `;
           conversationId = chat!.id;
         }
@@ -182,8 +211,8 @@ suite("remembered approval audit integration", () => {
     const f = await fixture();
     try {
       const [chat] = await sql<{ id: string }[]>`
-        INSERT INTO ai.conversations (short_id, title, created_by_user_id)
-        VALUES (${createAiShortId()}, 'Private chat text never enters audit', ${f.userId}::uuid) RETURNING id
+        INSERT INTO ai.conversations (short_id, title, agent_id)
+        VALUES (${createAiShortId()}, 'Private chat text never enters audit', ${await defaultAgentId(f.userId)}::uuid) RETURNING id
       `;
       const actor: RequestActor = {
         kind: "service_account",

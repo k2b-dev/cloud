@@ -1,4 +1,3 @@
-import { isAgentServiceAccountKind } from "@k2b/cloud/contracts/service-account-kinds";
 import { mutation, query } from "@k2b/stdlib/solid";
 import {
   Button,
@@ -90,6 +89,8 @@ function MailSearchConditionEditor(props: {
   const replace = (next: Exclude<MailSearchExpression, { type: "not" }>) =>
     props.onReplace(props.path, applyMailSearchNegation(next, state().negated));
 
+  /** The search stores only the ID. Who was chosen in this dialog has a name; from a stored search it is not known. */
+  const [assigneeNames, setAssigneeNames] = createSignal<ReadonlyMap<string, string>>(new Map());
   const fetchAssignableUsers = async (query: string, signal: AbortSignal) => {
     const response = await apiClient.mailboxes[":mailboxId"]["assignable-users"].$get(
       {
@@ -100,17 +101,14 @@ function MailSearchConditionEditor(props: {
     );
     if (!response.ok) throw new Error(await readApiError(response, messages().couldNotLoadMailboxUsers));
     const users = await response.json();
+    setAssigneeNames((known) => new Map([...known, ...users.map((user) => [user.id, user.displayName] as const)]));
     return [
       { id: UNASSIGNED_VALUE, label: messages().unassigned, icon: "ti ti-user-off" },
       ...users.map((user) => ({
         id: user.id,
         label: user.displayName,
         description: user.description,
-        icon: isAgentServiceAccountKind(user.serviceAccountKind)
-          ? "ti ti-robot"
-          : user.type === "service_account"
-            ? "ti ti-key"
-            : "ti ti-user",
+        icon: user.type === "service_account" ? "ti ti-robot" : "ti ti-user",
       })),
     ];
   };
@@ -186,6 +184,7 @@ function MailSearchConditionEditor(props: {
                   expression={props.expression}
                   replace={replace}
                   fetchAssignableUsers={fetchAssignableUsers}
+                  assigneeName={(id) => assigneeNames().get(id)}
                   fetchFolders={fetchFolders}
                   fetchLocalTags={fetchLocalTags}
                 />
@@ -277,6 +276,7 @@ function SearchConditionValue(props: {
     query: string,
     signal: AbortSignal,
   ) => Promise<Array<{ id: string; label: string; description?: string; icon?: string }>>;
+  assigneeName: (id: string) => string | undefined;
   fetchFolders: (query: string, signal: AbortSignal) => Promise<Array<{ id: string; label: string; description?: string; icon?: string }>>;
   fetchLocalTags: (
     query: string,
@@ -401,7 +401,11 @@ function SearchConditionValue(props: {
         <MailSettingsSelect
           label={messages().assignee}
           value={() => assigneeTerm().userId ?? UNASSIGNED_VALUE}
-          selectedLabel={() => (assigneeTerm().userId ? messages().assignedToSpecificPerson : messages().unassigned)}
+          selectedLabel={() => {
+            const chosen = assigneeTerm().userId;
+            if (!chosen) return messages().unassigned;
+            return props.assigneeName(chosen) ?? messages().assignedToSpecificPerson;
+          }}
           onValueChange={(value) => props.replace({ ...assigneeTerm(), userId: value === UNASSIGNED_VALUE ? null : value })}
           fetchData={props.fetchAssignableUsers}
         />

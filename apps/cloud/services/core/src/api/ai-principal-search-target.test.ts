@@ -2,6 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { aiSkills } from "@k2b/cloud/ai";
 import type { LocalUser } from "@k2b/cloud/contracts";
 import type { RequestAuthority } from "@k2b/cloud/server";
+import { ownAccountOfAdmin } from "../../../../../../scripts/fixtures/app-status";
 import { managesAiPrincipalSearchTarget } from "./ai-principal-search-target";
 
 const user: LocalUser = {
@@ -89,4 +90,10 @@ test("other apps use A2's reader; a mismatched AI subject gets no lookup", async
     }),
   ).toBe(false);
   expect(read).not.toHaveBeenCalled();
+});
+
+test("an account with rights of its own gets no lookup, also when its owner manages the target or is an administrator", async () => {
+  const reads = [spyOn(aiSkills, "getByShortId").mockResolvedValue(skill), spyOn(aiSkills.admin, "getByShortId")];
+  expect(await managesAiPrincipalSearchTarget(target, ownAccountOfAdmin())).toBe(false);
+  for (const read of reads) expect(read).not.toHaveBeenCalled();
 });

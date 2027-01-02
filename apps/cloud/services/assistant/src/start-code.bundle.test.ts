@@ -24,6 +24,7 @@ const onDemand = [
   "src/frontend/v2/AssistantAppsV2.port.tsx",
   "src/frontend/v2/AssistantCodeProjectV2.port.tsx",
   "src/frontend/v2/AssistantPrefsV2.port.tsx",
+  "src/frontend/v2/assistant-ai-gateway.port.tsx",
   "packages/cloud/src/ssr/code-page/v2/CodeProject.tsx",
 ];
 

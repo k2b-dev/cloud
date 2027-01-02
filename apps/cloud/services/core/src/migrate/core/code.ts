@@ -178,7 +178,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await tx`ALTER TABLE code.calls ADD COLUMN IF NOT EXISTS refusal_kind TEXT`.simple();
     await tx`ALTER TABLE code.calls DROP CONSTRAINT IF EXISTS calls_refusal_kind_check`.simple();
     await tx`ALTER TABLE code.calls ADD CONSTRAINT calls_refusal_kind_check
-      CHECK (refusal_kind IN ('target_refused','policy','approval','app_not_allowed','bridge'))`.simple();
+      CHECK (refusal_kind IN ('target_refused','chat_of_shared_agent','policy','approval','app_not_allowed','bridge'))`.simple();
     // These are observations, not steps: no replay keys or resume positions.
     await tx`CREATE OR REPLACE FUNCTION code.guard_call() RETURNS TRIGGER AS $$
     DECLARE run code.runs;

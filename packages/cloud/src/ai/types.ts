@@ -203,9 +203,6 @@ export type AiConversation = {
   /** Public ID of the latest turn, which `runStatus` and `runError` describe; null before the first turn. */
   runTurnId?: string | null;
   unreadCompletion: boolean;
-  createdByUserId: string | null;
-  /** Null for person-owned and ownerless conversations. */
-  createdByServiceAccountId?: string | null;
   /** Application that explicitly launched this chat through `launchAssistant`; null for direct Assistant chats. */
   launchedByAppId?: string | null;
   /** Immutable tool ceiling for this conversation; null means unrestricted discovery. */
@@ -260,8 +257,9 @@ export type AiEnrichmentStatus = {
   keywords: string[];
 };
 
+/** One run as the administration of AI sees it. A private chat gives neither its title nor the text of an error. */
 export type AiEnrichmentOverviewRun = AiEnrichmentRun & {
-  conversationTitle: string;
+  conversationTitle: string | null;
 };
 
 export type AiEnrichmentOverview = {
@@ -438,7 +436,10 @@ export type AiStoredMessage = {
     /** Why the turn failed, on the last message of its loop. The chat words it in the reader's language. */
     turnError?: AiTurnError;
   } | null;
-  /** Private owner feedback for this rendered assistant response. Never enters model context. */
+  /**
+   * The rating of this answer. Its reasons and its comment belong to the person for whom the answer ran, and everybody else who
+   * reads the chat gets them empty. Never enters model context.
+   */
   feedback?: AiMessageFeedback | null;
   createdAt: string;
 };
@@ -839,14 +840,50 @@ export type AiTurnSweepResult = {
   aborted: AiTurnFinalizedAction[];
 };
 
-/** A conversation owner uses the same typed principal as ordinary resource access. */
-export type AiConversationOwner = AccessSubject;
-/** Existing callers can keep ownerUserId; a new caller supplies exactly one typed owner. */
-export type AiConversationOwnerInput = { owner: AiConversationOwner; ownerUserId?: never } | { owner?: never; ownerUserId: string };
+/** A person without a request, for work that starts later or that continues after the request has ended. */
+export type AiStoredPerson = { storedPersonId: string };
 
+/**
+ * Who asks for a chat: the authority of the request at hand, or a stored person. The one rule for chats
+ * (`agents/chat-access.ts`) decides what they may do there.
+ *
+ * With a request, always pass its authority. Only the authority says whether the person acts themselves or a program acts for
+ * them, and a service account asks only this way. A stored person gets what a program of this person gets.
+ */
+export type AiChatAsker = RequestAuthority | AiStoredPerson;
+
+/** Who asks is never left out: without an asker nothing may mean "every chat". */
+export type AiChatAskerInput = { asker: AiChatAsker };
+
+/** A chat by its internal ID or by the short one that people see. */
+export type AiChatReference = { conversationId: string; shortId?: never } | { conversationId?: never; shortId: string };
+
+/**
+ * The chat, or why there is none for the asker. `not_found` is the answer for a chat of somebody else and for one that does not
+ * exist. `only_in_person`: it is their own private chat, which a program of theirs may only read.
+ */
+export type AiUsableConversation = { ok: true; conversation: AiConversation } | { ok: false; reason: "not_found" | "only_in_person" };
+
+/**
+ * The chats and what is in them.
+ *
+ * A function with an `asker` asks the one rule for chats itself. The comment beside it names the level that it needs: `read`,
+ * `use` or `manage`. The caller never passes a level. For somebody below it the chat does not exist.
+ *
+ * All other functions ask nothing. Give them only the ID of a chat that one of the functions with an `asker` has returned for
+ * the same asker: `getConversation()` before something is read, `getConversationToUse()` before something is written, answered,
+ * started or stopped.
+ */
 export type AiConversationService = {
+  /**
+   * A new thread of an agent that the asker may use. An agent with private chats has one chat for each person: it is created
+   * here or found. A service account has no chats. Refusals are `AiConversationCreationError`. Only Core can create an agent
+   * for somebody who has none yet, so only Core calls this.
+   */
   createConversation(
-    input: AiConversationOwnerInput & {
+    input: AiChatAskerInput & {
+      /** The public ID of the agent. Without it, the chat belongs to the default agent of the person for whom the request runs. */
+      agentShortId?: string;
       /** Stable identity for one logical creation; replay never creates a replacement. */
       requestId?: string;
       /** An explicit user-owned title, preserved by first-message naming and enrichment. */
@@ -861,18 +898,23 @@ export type AiConversationService = {
       launchedByAppId?: string;
     },
   ): Promise<AiConversation>;
-  /** Read only: opening a place never creates a chat. */
-  findPlaceConversation(input: AiConversationOwnerInput & { ref: CloudResourceRef }): Promise<AiConversation | null>;
-  /** Called only for the first sent message. Concurrent calls reuse the active chat. */
+  /** `read`. Opening a place never creates a chat. */
+  findPlaceConversation(input: AiChatAskerInput & { ref: CloudResourceRef }): Promise<AiConversation | null>;
+  /**
+   * A thread of the default agent of the person for whom the request runs. Called only for the first sent message; concurrent
+   * calls reuse the active chat.
+   */
   createPlaceConversation(
-    input: AiConversationOwnerInput & {
+    input: AiChatAskerInput & {
       requestId?: string;
       place: AiConversationPlace;
     },
   ): Promise<AiConversation>;
-  archivePlaceConversation(input: AiConversationOwnerInput & { conversationId: string; ref: CloudResourceRef }): Promise<boolean>;
+  /** `use` */
+  archivePlaceConversation(input: AiChatAskerInput & { conversationId: string; ref: CloudResourceRef }): Promise<boolean>;
+  /** `use` at the source. The copy is a thread of the same agent. A private chat cannot be copied. */
   forkConversation(
-    input: AiConversationOwnerInput & {
+    input: AiChatAskerInput & {
       sourceConversationId: string;
       throughSeq: number;
       title?: string;
@@ -880,8 +922,9 @@ export type AiConversationService = {
       draftOf?: RequestAuthority;
     },
   ): Promise<AiConversation>;
+  /** `read`, and only the threads of the person's default agent, as in every list here. */
   listConversations(
-    input: AiConversationOwnerInput & {
+    input: AiChatAskerInput & {
       search?: string;
       place?: AiConversationPlaceFilter;
       refs?: CloudResourceRef[];
@@ -891,12 +934,11 @@ export type AiConversationService = {
       limit?: number;
     },
   ): Promise<AiConversation[]>;
-  /** The open chats of the sidebar, pinned first, then the newest; at most `limit`, `AI_SIDEBAR_CONVERSATIONS_MAX` when not set. */
-  listSidebarConversations(
-    input: AiConversationOwnerInput & { place?: AiConversationPlaceFilter; limit?: number },
-  ): Promise<AiConversation[]>;
+  /** `read`. The open chats of the sidebar, pinned first, then the newest; at most `limit`, `AI_SIDEBAR_CONVERSATIONS_MAX` when not set. */
+  listSidebarConversations(input: AiChatAskerInput & { place?: AiConversationPlaceFilter; limit?: number }): Promise<AiConversation[]>;
+  /** `read` */
   listConversationsPage(
-    input: AiConversationOwnerInput & {
+    input: AiChatAskerInput & {
       place?: AiConversationPlaceFilter;
       search?: string;
       archived?: boolean;
@@ -906,11 +948,19 @@ export type AiConversationService = {
       perPage: number;
     },
   ): Promise<AiConversationPage>;
-  getConversationCounts(input: AiConversationOwnerInput & {}): Promise<AiConversationCounts>;
-  getConversation(input: Partial<AiConversationOwnerInput> & { conversationId: string }): Promise<AiConversation | null>;
-  getConversationByShortId(
-    input: Partial<AiConversationOwnerInput> & { shortId: string; archived?: boolean },
-  ): Promise<AiConversation | null>;
+  /** `read`. The numbers of exactly the chats that the lists show. */
+  getConversationCounts(input: AiChatAskerInput): Promise<AiConversationCounts>;
+  /** `read` */
+  getConversation(input: AiChatAskerInput & { conversationId: string }): Promise<AiConversation | null>;
+  /** `read` */
+  getConversationByShortId(input: AiChatAskerInput & { shortId: string; archived?: boolean }): Promise<AiConversation | null>;
+  /** `use`. Ask this before something is written, answered, started or stopped in the chat. */
+  getConversationToUse(input: AiChatAskerInput & AiChatReference & { archived?: boolean }): Promise<AiUsableConversation>;
+  /**
+   * Nobody asks here, so it returns every chat. Only for work of Cloud itself on a chat that it already holds, such as the
+   * queue and a running turn. Never pass an ID that came with a request.
+   */
+  getConversationUnchecked(input: { conversationId: string }): Promise<AiConversation | null>;
   getLoadedTools(input: { conversationId: string }): Promise<string[]>;
   loadTools(input: {
     conversationId: string;
@@ -929,9 +979,11 @@ export type AiConversationService = {
     before?: string;
     limit?: number;
   }): Promise<{ resources: AiConversationResourceRef[]; nextCursor?: string }>;
-  listRecentSentResourceRefs(input: AiConversationOwnerInput & {}): Promise<AiRecentSentResourceRef[]>;
+  /** `read` */
+  listRecentSentResourceRefs(input: AiChatAskerInput): Promise<AiRecentSentResourceRef[]>;
+  /** `read` */
   listUserConversationResources(
-    input: AiConversationOwnerInput & {
+    input: AiChatAskerInput & {
       place?: AiConversationPlaceFilter;
       search?: string;
       before?: string;
@@ -954,28 +1006,30 @@ export type AiConversationService = {
     /** Only resources a tool call read; leaves out resources indexed without a call. */
     observed?: boolean;
   }): Promise<{ sources: AiConversationSource[]; nextCursor?: string; total: number }>;
+  /** `use` */
   updateConversationMetadata(
-    input: Partial<AiConversationOwnerInput> & {
+    input: AiChatAskerInput & {
       conversationId: string;
       title: string;
       description?: string;
       pinned?: boolean;
     },
   ): Promise<AiConversation | null>;
-  setConversationPinned(
-    input: Partial<AiConversationOwnerInput> & { conversationId: string; pinned: boolean },
-  ): Promise<AiConversation | null>;
+  /** `use` */
+  setConversationPinned(input: AiChatAskerInput & { conversationId: string; pinned: boolean }): Promise<AiConversation | null>;
+  /** `use` */
   setConversationDone(
-    input: AiConversationOwnerInput & {
+    input: AiChatAskerInput & {
       conversationId: string;
       done: boolean | null;
     },
   ): Promise<{ ok: true; conversation: AiConversation } | { ok: false; reason: "not_found" | "active_turn" }>;
-  archiveConversation(
-    input: Partial<AiConversationOwnerInput> & { conversationId: string },
-  ): Promise<false | { discardedQueuedMessages: number }>;
-  restoreConversation(input: Partial<AiConversationOwnerInput> & { conversationId: string }): Promise<AiConversation | null>;
-  markConversationViewed(input: Partial<AiConversationOwnerInput> & { conversationId: string }): Promise<boolean>;
+  /** `use`. Archiving only puts a chat away; its messages and files stay. A main chat cannot be put away (`AiMainChatKept`). */
+  archiveConversation(input: AiChatAskerInput & { conversationId: string }): Promise<false | { discardedQueuedMessages: number }>;
+  /** `use` */
+  restoreConversation(input: AiChatAskerInput & { conversationId: string }): Promise<AiConversation | null>;
+  /** `use`: a program that only reads a private chat does not mark it as seen for its person. */
+  markConversationViewed(input: AiChatAskerInput & { conversationId: string }): Promise<boolean>;
   /**
    * Conversations whose content changed since the last enrichment (no active
    * turn, has messages, failure backoff elapsed). Oldest first. With
@@ -1067,17 +1121,32 @@ export type AiConversationService = {
     includeCompacted?: boolean;
     limit?: number;
   }): Promise<AiStoredMessage[]>;
+  /**
+   * Rates an answer, or takes the rating back with `null`. An answer has one rating, which counts as the one of the person for
+   * whom the answer ran. So nobody else may change it, also where several people use the chat.
+   */
   setMessageFeedback(input: {
     conversationId: string;
     messageShortId: string;
-    feedback: Omit<AiMessageFeedback, "updatedAt">;
-  }): Promise<AiMessageFeedback | null>;
-  clearMessageFeedback(input: { conversationId: string; messageShortId: string }): Promise<boolean>;
-  /** Create a queued compaction turn. Chat turns must use submitChatTurn. */
-  createCompactionTurn(input: { conversationId: string; modelId: string; runConfig: AiCompactionTurnRunConfig }): Promise<AiTurn>;
+    /** Who rates. */
+    userId: string | null;
+    feedback: Omit<AiMessageFeedback, "updatedAt"> | null;
+  }): Promise<{ ok: true; feedback: AiMessageFeedback | null } | { ok: false; reason: "not_found" | "forbidden" }>;
+  /**
+   * Create a queued compaction turn. Chat turns must use submitChatTurn. Needs `use`, asked while the chat is locked, and throws
+   * `AiChatGone` when the asker may not use it any more.
+   */
+  createCompactionTurn(
+    input: AiChatAskerInput & { conversationId: string; modelId: string; runConfig: AiCompactionTurnRunConfig },
+  ): Promise<AiTurn>;
   /** Persist the user message and create its turn in one transaction. */
   submitChatTurn(
     input: {
+      /**
+       * `use`, asked while the chat is locked: who sends. Throws `AiChatGone` when they may not use the chat any more. Without
+       * it the chat is not asked about here, so the caller has to; a choice and a form are then refused.
+       */
+      asker?: AiChatAsker;
       choice?: import("./choices").AiChoiceSubmission;
       form?: import("./forms").AiFormSubmission;
       queuedMessageId?: string;
@@ -1184,7 +1253,8 @@ export type AiConversationService = {
   savePendingTurnAction(input: AiPendingTurnActionRecord): Promise<boolean>;
   listPendingTurnActions(input: { conversationId: string; turnId: string }): Promise<AiPendingTurnAction[]>;
   getPendingTurnAction(input: { conversationId: string; turnId: string; callId: string }): Promise<AiPendingTurnActionRecord | null>;
-  findPendingTurnActionByApproval(input: { approvalId: string; ownerUserId: string }): Promise<AiPendingTurnActionRecord | null>;
+  /** `use`, and the asker is the person whom the approval asks. */
+  findPendingTurnActionByApproval(input: AiChatAskerInput & { approvalId: string }): Promise<AiPendingTurnActionRecord | null>;
   listPendingActionRecords(input: { conversationId: string; turnId: string }): Promise<AiPendingTurnActionRecord[]>;
   /** The reviews Cloud stored with a turn's tool calls, keyed by call ID; the newest message wins. */
   listTurnToolReviews(input: { conversationId: string; turnId: string }): Promise<Map<string, AiStoredActionReview>>;

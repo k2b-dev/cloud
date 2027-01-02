@@ -29,7 +29,7 @@ const canSignInSql = (policy: AccountCategoryPolicy) => {
       .filter((profile) => policy[accountCategory({ provider, profile })].enabled)
       .map((profile) => sql`(person.provider = ${provider} AND person.profile = ${profile})`),
   );
-  return sql`(person.status = 'active' AND (person.account_expires IS NULL OR person.account_expires > now())
+  return sql`(person.status = 'active' AND (person.account_expires IS NULL OR person.account_expires > statement_timestamp())
     AND NOT ${reservedEmergencyIdentitySql("person")} AND (${admitted.reduce((all, one) => sql`${all} OR ${one}`, sql`FALSE`)}))`;
 };
 
@@ -100,7 +100,7 @@ export const addAgentManager = (
     const [entry] = await tx<{ id: string }[]>`SELECT held.id FROM ai.agent_access link JOIN auth.access held ON held.id = link.access_id
       WHERE link.agent_id = ${agent.id}::uuid AND held.user_id = ${params.userId}::uuid`;
     if (entry) orRefuse(await updateAccess({ id: entry.id, permission: "admin" }, tx));
-    else await addAgentGrant(tx, agent.id, { principal: { type: "user", userId: params.userId }, permission: "admin" }, null);
+    else orRefuse(await addAgentGrant(tx, agent.id, { principal: { type: "user", userId: params.userId }, permission: "admin" }, null));
 
     await audit.record(
       {

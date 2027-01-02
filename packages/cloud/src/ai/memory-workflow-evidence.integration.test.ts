@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
-import { type AiMemoryOwner, memoryOwnerForStoring } from "./agents/chat-memory-owner";
+import { defaultAgentId, memoryOwnerOf } from "./agents/agents.test-fixture";
+import type { AiMemoryOwner } from "./agents/chat-memory-owner";
 import { createPersonalAgent, makeDefaultAgent } from "./agents/personal-agents";
 import {
   listAiPendingWorkflowPatterns,
@@ -18,13 +19,13 @@ const insertOwner = async (suffix: string): Promise<AiMemoryOwner> => {
     VALUES (${`workflow-evidence-${suffix}`}, 'local', 'user', 'Workflow Evidence', ${`workflow-${suffix}@example.test`}, 'Workflow', 'Evidence')
     RETURNING id
   `;
-  return memoryOwnerForStoring({ agentId: null, userId: row!.id });
+  return memoryOwnerOf(row!.id);
 };
 
 const insertCompletedTurn = async ({ userId }: AiMemoryOwner): Promise<{ conversationId: string; turnId: string }> => {
   const [conversation] = await sql<{ id: string }[]>`
-    INSERT INTO ai.conversations (short_id, created_by_user_id, title)
-    VALUES (${createAiShortId()}, ${userId}::uuid, 'Workflow evidence')
+    INSERT INTO ai.conversations (short_id, agent_id, title)
+    VALUES (${createAiShortId()}, ${await defaultAgentId(userId)}::uuid, 'Workflow evidence')
     RETURNING id
   `;
   const [turn] = await sql<{ id: string }[]>`
@@ -82,7 +83,7 @@ databaseSuite()("AI workflow evidence (integration)", () => {
     }
   });
 
-  test("a receipt that comes again changes the title for its own agent, and nothing for another agent", async () => {
+  test("a receipt that comes again changes the title, and its chat keeps its agent when the person chooses another default", async () => {
     const owner = await insertOwner(crypto.randomUUID());
     try {
       const turn = await insertCompletedTurn(owner);
@@ -101,9 +102,9 @@ databaseSuite()("AI workflow evidence (integration)", () => {
       if (!second.ok) throw new Error(second.error.message);
       expect(await makeDefaultAgent({ userId: owner.userId, shortId: second.data.shortId })).toMatchObject({ ok: true });
       await record("Late");
-      expect(await stored()).toEqual([[owner.agentId, "Invoices"]]);
+      expect(await stored()).toEqual([[owner.agentId, "Late"]]);
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${owner.userId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${owner.userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${owner.userId}::uuid`;
     }
   });
@@ -135,7 +136,7 @@ databaseSuite()("AI workflow evidence (integration)", () => {
       expect(await listAiTurnWorkflowEvidence(owner, turns[0]!.turnId)).toEqual([]);
       expect((await listAiPendingWorkflowPatterns(20)).some((item) => item.userId === userId)).toBe(false);
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
@@ -145,9 +146,11 @@ databaseSuite()("AI workflow evidence (integration)", () => {
     const { userId } = owner;
     try {
       const turn = await insertCompletedTurn(owner);
-      expect(await aiConversations.archiveConversation({ conversationId: turn.conversationId, ownerUserId: userId })).toEqual({
-        discardedQueuedMessages: 0,
-      });
+      expect(await aiConversations.archiveConversation({ conversationId: turn.conversationId, asker: { storedPersonId: userId } })).toEqual(
+        {
+          discardedQueuedMessages: 0,
+        },
+      );
       const receipt = {
         ...turn,
         capabilityId: "mail.conversation.search",
@@ -161,7 +164,7 @@ databaseSuite()("AI workflow evidence (integration)", () => {
       await sql`DELETE FROM ai.conversations WHERE id = ${turn.conversationId}::uuid`;
       await expect(recordAiMemoryWorkflowEvidence(receipt)).resolves.toBeUndefined();
     } finally {
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE agent_id IN (SELECT id FROM ai.agents WHERE owner_user_id = ${userId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });

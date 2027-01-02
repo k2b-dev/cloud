@@ -65,8 +65,8 @@ export type AdminSpaceDetail = {
   openItems: number;
   changes: number;
   lastChangeAt: string | null;
-  /** Who has access and how, up to the first 50; `accessTotal` says how many there are in all. */
-  access: { principal: AdminSpacePrincipal; permission: string }[];
+  /** Who has access and how, up to the first 50; `accessTotal` says how many there are in all. One with `atRest` gives nothing now. */
+  access: { principal: AdminSpacePrincipal; permission: string; atRest?: true }[];
   accessTotal: number;
   /** Who changed it in the last 30 days, most changes first. */
   writers: (AdminSpacePrincipal & { changes: number; lastAt: string })[];
@@ -363,7 +363,12 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
                     <Row
                       avatar={entry.principal.kind === "user" ? face(entry.principal) : undefined}
                       icon={entry.principal.kind === "user" ? undefined : entry.principal.kind === "service_account" ? "robot" : "users"}
-                      lines={[face(entry.principal).name, [kindWord(entry.principal.kind), permissionWord(entry.permission)].join(" · ")]}
+                      lines={[
+                        face(entry.principal).name,
+                        [kindWord(entry.principal.kind), entry.atRest ? t().permissionPaused : permissionWord(entry.permission)].join(
+                          " · ",
+                        ),
+                      ]}
                     />
                   )}
                 </For>

@@ -23,7 +23,7 @@ export const loadSpaceSettingsContext = async (params: {
   const { permission } = access;
   const detail = await authorizedSpace.detail(access.proof);
   if (!detail) return fail(err.notFound("Space"));
-  const publicDetail = await spacesPublicResources.projectSpaceDetail(detail);
+  const publicDetail = await spacesPublicResources.projectSpaceDetail(detail, params.request.authority);
 
   const admin = await params.request.permissions.require(spaceRule, access.spaceId, "admin");
   if (!admin.ok) {
@@ -32,7 +32,6 @@ export const loadSpaceSettingsContext = async (params: {
       settings: params.settings,
       permission,
       accessEntries: [],
-      apiKeys: [],
       wormholes: [],
       wormholeDestinations: [],
       githubTokenConfigured: false,
@@ -42,13 +41,14 @@ export const loadSpaceSettingsContext = async (params: {
 
   const actor = params.request;
   const spaceId = authorizedId(admin.data, spaceRule, "admin");
-  const [entries, apiKeys, wormholes, githubTokenConfigured, deletion, destinations] = await Promise.all([
+  const [entries, wormholes, githubTokenConfigured, deletion, destinations] = await Promise.all([
     authorizedSpace.grants(admin.data, {
       canManageTarget: true,
       cloudAdmin: params.user.roles?.includes("admin"),
       locale: params.locale,
+      // They stand under "Service accounts".
+      withoutOwnAccounts: true,
     }),
-    authorizedSpace.keys(admin.data),
     spacesService.wormhole.listConfigured({ sourceSpaceId: spaceId, actor }),
     spacesService.space.githubToken.has({ id: spaceId }),
     spacesService.space.deletionScope({ id: spaceId }),
@@ -68,7 +68,6 @@ export const loadSpaceSettingsContext = async (params: {
     settings: params.settings,
     permission,
     accessEntries: entries.items,
-    apiKeys,
     wormholes: await spacesPublicResources.projectWormholes(wormholes.data),
     ...(destinations === undefined ? {} : { wormholeDestinations: destinations }),
     githubTokenConfigured,

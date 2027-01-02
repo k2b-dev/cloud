@@ -612,7 +612,7 @@ suiteFor(
     for (const { id } of strangers) expect(together.map((entry) => entry.id)).not.toContain(id);
     // The page of the administrator reads the same keys by the person.
     const overview = await serviceAccountCredentials.listOverview({
-      filter: { userId: user.id, serviceAccountKind: "user_delegated", credentialStatus: "active" },
+      filter: { userId: user.id, owner: "person", credentialStatus: "active" },
     });
     expect(overview.total).toBe(5);
     for (const key of [old, laptop, server, models])
@@ -635,7 +635,7 @@ suiteFor(
     expect(await names()).toEqual(["Server"]);
   });
 
-  test("the directory never shows a personal key, except to an administrator who asks for this kind", async () => {
+  test("the directory never shows a personal key, except to an administrator who asks for these accounts", async () => {
     const [mia, jonas, admin] = [await person(), await person(), await person(true)];
     const shared = valueOf(await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: mia.id }));
     const { browserSignIn } = await ofPerson(mia);
@@ -659,7 +659,7 @@ suiteFor(
       expect(response.status).toBe(200);
       return PageSchema.parse(await response.json());
     };
-    const byKind = "kinds=service_account&service_account_kinds=user_delegated";
+    const asked = "kinds=service_account&personal_account_access=owner";
     const everything = [
       "per_page=100",
       "kinds=service_account&per_page=100",
@@ -667,14 +667,13 @@ suiteFor(
     ];
     const onlyKeys = [
       `service_account_ids=${ids}`,
-      `${byKind}&service_account_ids=${ids}`,
-      byKind,
-      `${byKind}&service_account_status=disabled`,
-      `${byKind}&search=backup`,
+      `${asked}&service_account_ids=${ids}`,
+      `${asked}&service_account_ids=${ids}&service_account_status=disabled`,
+      `${asked}&search=monthly`,
     ];
     // The person does not find their own keys either: they stand on the page for API keys.
     for (const viewer of [mia, jonas]) {
-      for (const query of [...everything, ...onlyKeys]) {
+      for (const query of [...everything, ...onlyKeys, asked, `${asked}&search=backup`]) {
         const found = JSON.stringify(await search(viewer, query));
         for (const secret of [...ids, shared.name, backup.name, monthly.name]) expect(found, query).not.toContain(secret);
       }
@@ -687,14 +686,14 @@ suiteFor(
     const accountIds = async (user: User, query: string) =>
       (await search(user, query)).items.flatMap((item) => (item.kind === "service_account" ? [item.serviceAccount.id] : []));
     expect(await accountIds(jonas, "kinds=service_account&search=backup")).toEqual([agent.serviceAccountId]);
-    expect((await accountIds(admin, `${byKind}&service_account_ids=${ids}`)).toSorted()).toEqual(ids.toSorted());
-    expect(await accountIds(admin, `${byKind}&search=monthly`)).toEqual([monthly.serviceAccountId]);
+    expect((await accountIds(admin, `${asked}&service_account_ids=${ids}`)).toSorted()).toEqual(ids.toSorted());
+    expect(await accountIds(admin, `${asked}&search=monthly`)).toEqual([monthly.serviceAccountId]);
 
     // The shared function leaves them out for every caller that does not ask, and only the role of an administrator can ask.
     const direct = await entities.list({
       visibility: { type: "directory" },
       ownAccountsOf: null,
-      serviceAccountKinds: ["user_delegated"],
+      personalAccountAccess: "owner",
       serviceAccountIds: ids,
     });
     expect(direct).toMatchObject({ items: [], total: 0 });
@@ -703,7 +702,7 @@ suiteFor(
       [admin, 3],
     ] as const) {
       const actor = { userId: user.id, uid: user.uid, roles: user.roles, provider: user.provider };
-      const page = await accountsAppService.entity.list({ actor, serviceAccountKinds: ["user_delegated"], serviceAccountIds: ids });
+      const page = await accountsAppService.entity.list({ actor, personalAccountAccess: "owner", serviceAccountIds: ids });
       expect(page.total).toBe(total);
     }
   });

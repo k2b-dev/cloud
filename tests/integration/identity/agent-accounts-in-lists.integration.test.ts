@@ -149,7 +149,7 @@ suiteFor(
       expect(agentsIn(found.body)).toEqual([]);
       for (const query of [
         "kinds=service_account&per_page=100",
-        "service_account_kinds=user_delegated,standalone,agent,code&per_page=100",
+        "personal_account_access=owner&per_page=100",
         `service_account_ids=${Object.values(accounts).join(",")}`,
       ]) {
         const answer = await ask(userId, directory, `/entities?${query}`);

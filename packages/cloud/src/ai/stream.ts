@@ -12,6 +12,7 @@ import { latestAiNextMessage } from "./next-message-store";
 import { type AiPageReader, aiEventForPage } from "./page-view-level";
 import {
   type AiStreamEvent,
+  type AiTurnBlock,
   type AiTurnSnapshot,
   type AiWireEvent,
   isNewerWireEvent,
@@ -30,6 +31,7 @@ import {
 import { publicAiToolBlock, publicAiToolEvent } from "./public-tool-input";
 import { capabilityResultView } from "./result-view";
 import { aiConversations } from "./store";
+import { isLocalStep, isLocalStepOfOthers } from "./turn-writer";
 import type { AiConversation, AiConversationDraft } from "./types";
 
 const log = logger("ai:stream");
@@ -209,6 +211,20 @@ const turnSnapshotFromActive = (active: NonNullable<Awaited<ReturnType<typeof ai
   waitingSince: active.waitingSince,
 });
 
+const waitsForLocalClient = (block: AiTurnBlock): block is Extract<AiTurnBlock, { kind: "tool" }> =>
+  block.kind === "tool" && block.status === "awaiting_client" && isLocalStep(block.name);
+
+/** The blocks as this reader gets them: a step on the computer of somebody else never waits for the client of the reader. */
+const blocksForReader = async (blocks: AiTurnBlock[], turn: { conversationId: string; turnId: string }, reader: AiOriginViewer) => {
+  if (!blocks.some(waitsForLocalClient)) return blocks;
+  const config = await aiConversations.getTurnRunConfig(turn);
+  return blocks.map((block) =>
+    waitsForLocalClient(block) && isLocalStepOfOthers(block.name, reader.userId, config?.actor)
+      ? { ...block, status: "running" as const }
+      : block,
+  );
+};
+
 /** Initial history window; older messages load on demand while scrolling up. */
 export const AI_STREAM_INITIAL_MESSAGE_LIMIT = 100;
 
@@ -272,6 +288,7 @@ const loadStreamSnapshot = async (
         snapshot.blocks.push({ id: steerAppliedBlockId(steer.id), kind: "steer_applied", steerId: steer.id });
       }
     }
+    snapshot.blocks = await blocksForReader(snapshot.blocks, { conversationId: conversation.id, turnId: active!.turn.id }, originViewer);
   }
   return {
     state: {
@@ -357,7 +374,7 @@ const loadStreamSnapshotWith = async (
     if (holdsEvent(active && { turnId: active.turn.id, attempt: active.turn.attempt, seq: active.liveSeq }, event)) break;
     await pause(AI_LIVE_SNAPSHOT_INTERVAL_MS, signal);
   }
-  const current = await aiConversations.getConversation({ conversationId: conversation.id });
+  const current = await aiConversations.getConversationUnchecked({ conversationId: conversation.id });
   if (!current) return null;
   const snapshot = await loadStreamSnapshot(current, viewerUserId, originViewer);
   if (!signal.aborted && !holdsEvent(positionOf(snapshot), event)) {
@@ -487,7 +504,14 @@ export async function* streamAiConversationEvents(input: {
       if (message) yield { ...event, conversationId: input.conversation.shortId, turnId: publicTurnId, message };
       continue;
     }
-    yield publicAiToolEvent({ ...publicAiWireEvent(event), conversationId: input.conversation.shortId, turnId: publicTurnId });
+    const shown = publicAiToolEvent({ ...publicAiWireEvent(event), conversationId: input.conversation.shortId, turnId: publicTurnId });
+    const turn = { conversationId: input.conversation.id, turnId: event.turnId };
+    if (shown.type === "block_set") {
+      const [block = shown.block] = await blocksForReader([shown.block], turn, input.originViewer);
+      yield { ...shown, block };
+    } else if (shown.type === "turn_started" && shown.blocks) {
+      yield { ...shown, blocks: await blocksForReader(shown.blocks, turn, input.originViewer) };
+    } else yield shown;
   }
 }
 
@@ -517,6 +541,8 @@ export const createAiConversationStreamResponse = (input: {
   const liveAbort = new AbortController();
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let closed = false;
+  /** Something was written for the reader, whether they have taken it yet or not. */
+  let queued = false;
   let stopAccess = () => {};
   let stopExpiry = () => {};
 
@@ -542,13 +568,14 @@ export const createAiConversationStreamResponse = (input: {
           }
           try {
             controller.enqueue(chunk);
+            queued = true;
             return true;
           } catch {
             close();
             return false;
           }
         };
-        const close = () => {
+        const close = (lost = false) => {
           if (closed) return;
           closed = true;
           if (heartbeat) clearInterval(heartbeat);
@@ -559,11 +586,16 @@ export const createAiConversationStreamResponse = (input: {
           input.signal?.removeEventListener("abort", abortLive);
           abortLive();
           try {
-            controller.close();
+            // A stream that closes still hands out what its reader has not taken yet, a stream that fails throws it away. While
+            // nothing was written there is nothing to throw away, and a failure would look like a Core that does not answer.
+            if (lost && queued) controller.error(new Error("This reader may no longer follow the conversation"));
+            else controller.close();
           } catch {
             // The client may already have cancelled the stream.
           }
         };
+        /** The reader may no longer read, or nobody can tell: nothing that was written for them goes out anymore. */
+        const loseAccess = () => close(true);
 
         let pendingAccess: Promise<boolean> = Promise.resolve(true);
         if (input.revalidate) {
@@ -574,11 +606,11 @@ export const createAiConversationStreamResponse = (input: {
               pendingAccess = revalidate();
               return pendingAccess;
             },
-            subscribe: (changed) => input.subscribeAccess?.(changed, close) ?? (() => {}),
-            denied: close,
+            subscribe: (changed) => input.subscribeAccess?.(changed, loseAccess) ?? (() => {}),
+            denied: loseAccess,
           });
         }
-        if (input.expiresAt !== undefined) stopExpiry = watchCredentialExpiry(input.expiresAt, close);
+        if (input.expiresAt !== undefined) stopExpiry = watchCredentialExpiry(input.expiresAt, loseAccess);
         if (closed) {
           stopAccess();
           stopExpiry();

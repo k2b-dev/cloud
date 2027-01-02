@@ -37,6 +37,10 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 2,
     why: "lists the grants of the accounts of a board, and finds the row to change",
   },
+  "apps/cloud/services/contacts/src/service/service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of an address book, and finds the rows to change",
+  },
   "apps/cloud/services/core/src/migrate/core/access-basis.ts": { count: 1, why: "the database's own rule for the basis" },
   "apps/cloud/services/core/src/migrate/core/code-activation.ts": { count: 1, why: "moves stored grants of Code accounts" },
   "apps/cloud/services/core/src/migrate/core/service-account-objects.ts": {
@@ -48,10 +52,27 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     why: "filters the list of grants by Code, and finds the row to change",
   },
   "apps/cloud/services/grids/src/v2/access.ts": { count: 1, why: "finds the row at rest that a new grant wakes" },
+  "apps/cloud/services/grids/src/v2/service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of a base, and finds the rows to change",
+  },
   "apps/cloud/services/mail/src/service/access.ts": { count: 1, why: "finds the row to change" },
+  "apps/cloud/services/mail/src/service/service-accounts.ts": { count: 1, why: "lists the grants of the accounts of a mailbox" },
+  "apps/cloud/services/notebooks/src/service/service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of a notebook, and finds the rows to change",
+  },
+  "apps/cloud/services/pulse/src/service/service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of a base, and finds the rows to change",
+  },
   "apps/cloud/services/spaces/src/service/items.ts": {
     count: 1,
     why: "names the source of a grant that the shared condition already let through",
+  },
+  "apps/cloud/services/spaces/src/service/service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of a Space, and finds the rows to change",
   },
   "apps/cloud/services/venue/src/service/service-accounts.ts": {
     count: 2,

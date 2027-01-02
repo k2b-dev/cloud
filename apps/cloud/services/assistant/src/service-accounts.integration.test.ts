@@ -71,7 +71,7 @@ suiteFor(
     await migrateChatCode();
     anna = await addPerson("Anna");
     ben = await addPerson("Ben");
-    const created = await aiConversations.createConversation({ ownerUserId: anna.id, title: TITLE });
+    const created = await asCore(() => aiConversations.createConversation({ asker: { storedPersonId: anna.id }, title: TITLE }));
     chat = { id: created.id, shortId: created.shortId };
     const suffix = crypto.randomUUID().slice(0, 8);
     const owner = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "Laptop", delegatedUserId: anna.id })));

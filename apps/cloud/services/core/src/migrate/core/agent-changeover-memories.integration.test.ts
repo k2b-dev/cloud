@@ -12,7 +12,8 @@ import {
 } from "@k2b/cloud/ai";
 import { prepareAgents } from "../../../../../../../scripts/fixtures/agents";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
-import { migrate } from "./agent-changeover";
+import { toOldChats } from "../../../test/old-chats.test-fixture";
+import { AGENT_CHANGEOVER_STEPS, migrate } from "./agent-changeover";
 import { defaultAgentsStep } from "./agent-changeover-default-agents";
 import { memoriesStep } from "./agent-changeover-memories";
 
@@ -56,6 +57,7 @@ databaseSuite()("the conversion gives what was learned to an agent", () => {
     await sql`DELETE FROM ai.conversations`;
     await agents.cleanUp();
     await sql`DELETE FROM ai.agent_changeover`;
+    await toOldChats();
   });
   afterAll(() => database?.drop());
 
@@ -93,10 +95,10 @@ databaseSuite()("the conversion gives what was learned to an agent", () => {
     sql`INSERT INTO ai.memory_workflow_evidence (user_id, turn_id, conversation_id, capability_id, resource_type, resource_id, reviewed_at)
       VALUES (${person}::uuid, ${await addTurn(chat)}::uuid, ${chat}::uuid, 'mail.conversation.search', 'mail.mailbox', 'Box1',
         ${reviewed ? "2026-01-01T00:00:00Z" : null}::timestamptz)`;
-  const convert = async () => {
+  const convert = async (steps = [defaultAgentsStep, memoriesStep]) => {
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
-      await migrate(sql, [defaultAgentsStep, memoriesStep]);
+      await migrate(sql, steps);
       return log.mock.calls.map(([line]) => String(line));
     } finally {
       log.mockRestore();
@@ -194,7 +196,8 @@ databaseSuite()("the conversion gives what was learned to an agent", () => {
     });
     const bookings = () => sql`SELECT run_id, tokens FROM ai.memory_learning_bookings WHERE user_id = ${anna}::uuid`.values();
     expect(await bookings()).toEqual([[run, 700]]);
-    await convert();
+    // All steps, because Cloud learns only from a chat that has its agent.
+    await convert([...AGENT_CHANGEOVER_STEPS]);
     let asked = 0;
     await learnAiMemoriesFromPrivateChats({
       deps: {

@@ -86,6 +86,7 @@ export async function loadCodeVersionReadModel(
           {
             chatSchemaAvailable: row.chat_schema_available,
             usesBoundChat: codeUsesBoundChat(manifest.permissions),
+            shownTo: context.authority,
           },
         )
       : { missing: false, target: null };
