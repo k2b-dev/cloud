@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
-import type { AuthContext } from "@k2b/cloud/server";
+import * as server from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../../../../../tests/fixtures/rail-snapshot";
@@ -76,6 +76,7 @@ const pagesFor = (permission: "none" | "read" | "write") => {
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
   spies.push(spyOn(notebooksService.notebook, "get").mockResolvedValue(notebook));
   spies.push(spyOn(notebooksService.notebook.permission, "get").mockResolvedValue(permission));
+  spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue([permission, permission]));
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.pageTemplate, "list").mockResolvedValue({ ok: true, data: [] }));
@@ -91,7 +92,7 @@ const pagesFor = (permission: "none" | "read" | "write") => {
       : null,
   );
   spies.push(read);
-  const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
+  const app = new Hono<server.AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
     c.set("accessSubject", { type: "user", userId: user.id });
@@ -112,7 +113,7 @@ test("people who may edit read the list and a note in the trash", async () => {
   const html = await list.text();
   expect(html).toContain("Deleted by Ada Renz");
   expect(html).toContain("1 subnote");
-  const [current] = await selectHtml(html, '.notebook-sidebar [aria-current="page"]');
+  const [current] = await selectHtml(html, '.notebook-sidebar-frame [aria-current="page"]');
   expect(current?.attributes.href).toBe("/app/notebooks/book01/trash");
   expect(current?.text).toContain("2");
 

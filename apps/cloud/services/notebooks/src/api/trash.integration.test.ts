@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type CapabilityExecutionContext, UserSchema } from "@k2b/cloud/contracts";
+import * as server from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { generateSpecs } from "hono-openapi";
 import { databaseSuite, testInfra } from "../../../../../../scripts/fixtures/test-infra";
@@ -13,7 +14,10 @@ import { migrate } from "../migrate";
 import { testPermissions, withAuthority } from "../permissions.test-fixture";
 import { notebooksService } from "../service";
 import { exportNotebookZip } from "../service/export";
-import notebooksApi from ".";
+
+// The sweep asks every route several times, more often than a person may within a minute.
+spyOn(server, "rateLimit").mockReturnValue(async (_c, next) => next());
+const { default: notebooksApi } = await import(".");
 
 const suite = databaseSuite();
 setDefaultTimeout(60_000);
@@ -147,10 +151,15 @@ suite("the trash of a notebook", () => {
     await sql`UPDATE notebooks.notebooks SET homepage_note_id = ${bird.id}::uuid WHERE id = ${notebook.id}::uuid`;
 
     // The words of the two notes; their IDs too, except where the text of a live note names one in a link.
-    const names = (text: string) => {
-      const rest = text.replaceAll(/note:\/\/[0-9A-Za-z]{6}|\/notes\/[0-9A-Za-z]{6}/g, "").toLowerCase();
-      return [bird, child].some((note) => rest.includes(note.id) || rest.includes(note.shortId.toLowerCase())) || rest.includes("zebra");
+    const place = (text: string) => {
+      const rest = text.replaceAll(/note:\/\/[0-9A-Za-z]{6}|\/notes\/[0-9A-Za-z]{6}/g, "");
+      const at = Math.max(
+        ...[bird.id, bird.shortId, child.id, child.shortId].map((id) => rest.indexOf(id)),
+        rest.toLowerCase().indexOf("zebra"),
+      );
+      return at < 0 ? null : rest.slice(Math.max(0, at - 80), at + 40);
     };
+    const names = (text: string) => place(text) !== null;
 
     const href = encodeURIComponent(`/app/notebooks/${notebook.shortId}/notes/${bird.shortId}`);
     /** What a route needs in its query to answer. A new route that answers 400 in this test needs a line here. */
@@ -176,7 +185,9 @@ suite("the trash of a notebook", () => {
       .flatMap(([path]) => (queries[path] ?? [""]).map((query) => ({ path, query })));
     expect(gets.length).toBeGreaterThan(35);
 
+    const places = new Map<string, string>();
     const readRoutes = async () => {
+      places.clear();
       const shown: string[] = [];
       const unanswered: string[] = [];
       // Once about the deleted note, and once about the notes that stay and name it.
@@ -196,7 +207,13 @@ suite("the trash of a notebook", () => {
           if (response.status === 400 && !/Id\}$|Id\}\//.test(path.replace("{noteId}", "")))
             unanswered.push(`${label} needs its query in this test: ${await response.clone().text()}`);
           if (response.status >= 500 && response.status !== 503) unanswered.push(`${label} failed: ${await response.clone().text()}`);
-          if (names(Buffer.from(await response.arrayBuffer()).toString("latin1"))) shown.push(label);
+          // An answer that there is nothing here repeats what was asked for, and so does an empty level of the tree.
+          if (response.status === 404) continue;
+          const body = Buffer.from(await response.arrayBuffer()).toString("latin1");
+          const found = place(body.replace(`"parentId":"${bird.shortId}","total":0`, ""));
+          if (found === null) continue;
+          shown.push(label);
+          places.set(label, found);
         }
       expect(unanswered).toEqual([]);
       return shown.sort();
@@ -294,7 +311,8 @@ suite("the trash of a notebook", () => {
     });
 
     expect((await as.writer(`/${notebook.shortId}/notes/${bird.shortId}`, { method: "DELETE" })).status).toBe(200);
-    expect(await readRoutes()).toEqual([]);
+    await readRoutes();
+    expect(Object.fromEntries(places)).toEqual({});
     expect(await readCapabilities()).toEqual([]);
     expect(await readServices()).toEqual({
       readable: 0,

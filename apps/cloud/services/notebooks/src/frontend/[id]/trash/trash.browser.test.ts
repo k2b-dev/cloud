@@ -23,7 +23,7 @@ const buildHarness = async (): Promise<string> => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "trash.browser-harness.tsx")],
     target: "browser",
-    format: "iife",
+    format: "esm",
     conditions: ["browser"],
     plugins: [
       {
@@ -109,7 +109,7 @@ const open = async (view: View, options: { address?: string; sample?: string; ru
           `<!doctype html><html lang="de" class="light" data-sample="${sample}" data-rule="${options.rule ?? "write"}"><head><meta charset="utf-8">` +
           `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
           `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-          `<body class="k2b-ui"><main class="k2-ui" data-k2-host-navigation id="root"></main><script src="/harness.js"></script></body></html>`,
+          `<body class="k2b-ui"><main class="k2-ui" data-k2-host-navigation id="root"></main><script type="module" src="/harness.js"></script></body></html>`,
       });
     }
     const notes = () => trash.reduce((sum, entry) => sum + 1 + entry.subnotes, 0);
@@ -157,7 +157,13 @@ const open = async (view: View, options: { address?: string; sample?: string; ru
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
   await tab.goto(`${origin}${options.address ?? PATH}`);
-  await tab.locator('#root [data-k2-part="Pane"]').first().waitFor();
+  await tab
+    .locator("#root .notebook-sidebar-frame, #root .k2-pane")
+    .first()
+    .waitFor({ state: "attached" })
+    .catch((reason) => {
+      throw new AggregateError([reason, ...errors], `The trash did not render: ${errors.join("; ")}`);
+    });
   await tab.evaluate(() => document.fonts.ready);
   await settled(tab);
   return { context, tab, errors, calls, pages, refuse: (value: boolean) => (refuse = value) };
