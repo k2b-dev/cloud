@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.25.1
+
+### Patch Changes
+
+- Updated dependencies [47791c0]
+- Updated dependencies [da328c6]
+- Updated dependencies [7839beb]
+- Updated dependencies [d4380fa]
+- Updated dependencies [435209a]
+- Updated dependencies [435209a]
+- Updated dependencies [d838be1]
+  - @k2b/ui@0.86.0
+
 ## 0.25.0
 
 ### Minor Changes
