@@ -143,6 +143,18 @@ export const toReleaseSchema = async () => {
         (policy IS NULL AND owner_app_id='runner' AND workload_type='code.version') OR
         (policy IS NOT NULL AND policy->>'version' IS NOT DISTINCT FROM '1')
       )`.simple();
+  // Which accounts of a person may use their AI models, and which of them made a call.
+  await sql`DROP TABLE ai.gateway_access, ai.gateways;
+    ALTER TABLE ai.inference_calls DROP COLUMN asking_account_id`.simple();
+  // Each provider, model and variant counted its changes by itself.
+  await sql`DROP TRIGGER ai_catalog_next_revision ON ai.providers;
+    DROP TRIGGER ai_catalog_next_revision ON ai.models;
+    DROP TRIGGER ai_catalog_next_revision ON ai.model_variants;
+    DROP FUNCTION ai.next_catalog_revision();
+    ALTER TABLE ai.providers ALTER COLUMN revision SET DEFAULT 1;
+    ALTER TABLE ai.models ALTER COLUMN revision SET DEFAULT 1;
+    ALTER TABLE ai.model_variants ALTER COLUMN revision SET DEFAULT 1;
+    DROP SEQUENCE ai.catalog_revision`.simple();
   // The rules for the accounts of objects and for the accounts that an app looks after.
   await sql`DROP TRIGGER service_account_credential_unmanaged ON auth.service_account_credentials;
     DROP FUNCTION auth.refuse_account_of_ended_object(), auth.refuse_key_of_managed_account(),

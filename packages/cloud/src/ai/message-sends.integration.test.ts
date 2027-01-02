@@ -10,6 +10,7 @@ import { createTestSession } from "../services/session/session.test-fixture";
 import * as platformSettings from "../services/settings";
 import { prepareAgents } from "./agents/agents.test-fixture";
 import { inBrowser } from "./agents/chat-access.test-fixture";
+import type { AiFileStat } from "./files-store";
 import { AiMessageDraftError } from "./message-drafts";
 import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import { drainQueuedMessages } from "./message-queue";
@@ -46,6 +47,8 @@ type Answer = {
     queued?: true;
     conversation?: { draft: AiConversationDraft };
     missingFiles?: string[];
+    draft: AiConversationDraft;
+    file: AiFileStat;
   };
 };
 
@@ -417,7 +420,7 @@ suiteFor(
     });
     const before = await everything();
     expect(before.messages).toHaveLength(2);
-    expect(before.files).toMatchObject([{ message_id: first.body.id, path: "/receipt.txt", size: 6 }]);
+    expect(before.files).toMatchObject([{ message_id: first.body.id, path: "/receipt.txt", size: "6" }]);
     for (const query of ["for=edit&draftRevision=1", "for=edit"])
       expect(await anna("DELETE", `/queue/${first.body.id}?${query}`)).toMatchObject({ status: 409, body: { code: "client_outdated" } });
     expect(await everything()).toEqual(before);

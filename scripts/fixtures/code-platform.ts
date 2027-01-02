@@ -17,7 +17,6 @@ export {
   editQueuedMessage,
   enqueueChatMessage,
   listQueuedMessages,
-  migrateAiMessageQueue,
   reconcileQueuedInterruptions,
   requestQueuedMessageSendNow,
   updateQueuedMessage,

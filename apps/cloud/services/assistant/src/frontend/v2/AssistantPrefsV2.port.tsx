@@ -25,6 +25,7 @@ import { createEffect, createMemo, createResource, createSignal, For, Match, on,
 import { assistantApi } from "../../api/client";
 import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
 import type { AiSkillImport } from "../assistant-skill-files";
+import { assistantMessages } from "../messages";
 import { openLearningActivity } from "../rare-dialogs";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
 import {
