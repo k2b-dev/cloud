@@ -402,9 +402,12 @@ for (const width of [1440, 390, 320])
       expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       // The page tries again by itself after a while. From here its timers stand still, so it starts no try of its own,
       // and a try that is under way ends while the server still refuses it. Only the press can bring the words there.
-      // an hour after the page's clock began, which this test never reaches by itself
+      // The time to stop at is an hour after the page's clock began, which the test never reaches by itself.
       await tab.clock.pauseAt(Date.parse(NOW) + 3_600_000);
-      await tab.waitForFunction(() => (window as unknown as { sockets: WebSocket[] }).sockets.every((one) => one.readyState === 3));
+      await tab.waitForFunction(() => {
+        const { sockets } = window as unknown as { sockets: WebSocket[] };
+        return sockets.length > 0 && sockets.every((one) => one.readyState === WebSocket.CLOSED);
+      });
       expect(site.text()).not.toContain("More.");
       site.connect(true);
       await status.getByRole("button", { name: "Reconnect" }).click();
