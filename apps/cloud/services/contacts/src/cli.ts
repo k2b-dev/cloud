@@ -812,7 +812,10 @@ function contactsCommands(locale?: string) {
         },
       }),
       command("books delete", {
-        summary: t({ en: "Delete a contact book with all its contacts", de: "Ein Kontaktbuch mit allen Kontakten löschen" }),
+        summary: t({
+          en: "Delete a contact book with all its contacts and service accounts",
+          de: "Ein Kontaktbuch mit allen Kontakten und Dienstkonten löschen",
+        }),
         args: bookArg,
         flags: yesFlag("Delete without asking", "Ohne Nachfrage löschen"),
         async run({ ctx, args, flags }) {
@@ -821,8 +824,8 @@ function contactsCommands(locale?: string) {
           await confirm(
             flags.yes,
             say(
-              `Delete the book "${book.name}" (${book.id}) and all its contacts?`,
-              `Das Buch „${book.name}“ (${book.id}) mit allen Kontakten löschen?`,
+              `Delete the book "${book.name}" (${book.id}) and all its contacts? Its service accounts are deleted with their API keys, if it has any.`,
+              `Das Buch „${book.name}“ (${book.id}) mit allen Kontakten löschen? Auch seine Dienstkonten werden mit ihren API-Schlüsseln gelöscht, falls es welche gibt.`,
             ),
           );
           await ctx.readJson<unknown>(await ctx.fetch(bookApi(book.id), { method: "DELETE" }));

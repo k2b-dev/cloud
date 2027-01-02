@@ -116,6 +116,7 @@ LEFT JOIN auth.service_account_credentials key ON key.service_account_id = accou
 LEFT JOIN (
   SELECT NULL::text AS app, NULL::text AS id WHERE false
   UNION ALL SELECT 'contacts', book.id::text FROM contacts.books book
+  UNION ALL SELECT 'contacts', book.short_id FROM contacts.books book
   UNION ALL SELECT 'grids', base.id::text FROM grids.bases base WHERE base.deleted_at IS NULL
   UNION ALL SELECT 'mail', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
   UNION ALL SELECT 'notebooks', notebook.id::text FROM notebooks.notebooks notebook

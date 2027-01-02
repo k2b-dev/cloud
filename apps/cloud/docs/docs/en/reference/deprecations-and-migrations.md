@@ -10,6 +10,97 @@ updated: 2026-12-31
 
 # Deprecations and migrations
 
+## Service accounts of an address book
+
+**Breaking:** The API keys of an address book in Contacts are service accounts now, each with at
+most one key. The settings of a book show them under **Service accounts**. The routes under
+`/api/contacts/books/<id>/api-keys` are gone. They answer `410` with the code `API_KEYS_MOVED`
+and a message that names the commands to use. A sign-in that may only read can get `403` for
+`POST` and `DELETE` instead.
+
+| Before | Now |
+| --- | --- |
+| `GET /api/contacts/books/<id>/api-keys` | `GET /api/contacts/_cloud/service-accounts/book/<id>` or `cld service-accounts ls contacts.book <id>` |
+| `POST /api/contacts/books/<id>/api-keys` | `POST /api/contacts/_cloud/service-accounts/book/<id>` or `cld service-accounts add contacts.book <id> --name <name> --level <level> --expires never` |
+| `DELETE /api/contacts/books/<id>/api-keys/<key-id>` | `DELETE /api/contacts/_cloud/service-accounts/book/<id>/<account-id>/key/<key-id>` ends only the key. `cld service-accounts rm contacts.book <id> <account-id> --yes` deletes the whole account |
+
+The page about the service accounts of an object describes
+[the routes](/en/docs/identity/resource-api-keys#the-routes).
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version. If you choose a
+profile with `--profile`, add it to both commands. The commands need the ID of the book from
+`cld contacts ls --json`, not its name.
+
+Only a person who manages the book can use them. Sign in as this person with the `admin`
+scope, which a plain `cld login` does not ask for:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+A service account gets `403`, also with **Manage**. A
+[personal API key](/en/docs/identity/resource-api-keys#the-routes) of the person can list the
+accounts, change their name and level, and create one with `--no-key`. It cannot create,
+replace or delete a key, and it cannot delete an account.
+
+If a script uses the routes or reads the output of `cld`, change these things:
+
+- **`level` takes the place of `permission`,** in the request and in the list. The old content
+  `{name, permission, expiresAt}` gets `400`. `{name, level}` creates an account without a key.
+  For a key, add `"key": {"expiresAt": null}`, or a date as its end.
+- **A new key stands in `key.token`.** The old route had it in `token`. In a script,
+  `add … --out <file>` is better: it writes the key to a new file that only you can read, and
+  shows it nowhere else.
+- **The list comes in pages.** The old route returned up to 500 keys at once. Now the command
+  returns 50 accounts and the route 20. `--per-page` and `per_page` raise this to at most 100. As
+  long as `pagination.has_next` is `true`, the script has to ask for the next page, with `--page`
+  or `page`.
+
+What else changes:
+
+- **The key of `cld service-accounts add` ends after 90 days** if you leave out `--expires`.
+  Before, a key without an end never ended. With `--expires never` this stays so, and a date
+  such as `--expires 2027-06-30` sets another end. `replace-key` without `--expires` keeps the
+  end of the old key, also if it never ends. After a key that has ended, and for the first key
+  of an account, it is 90 days too.
+- **`cld service-accounts rm … --yes` deletes the whole account,** with its key and all its
+  access. To end only the key and keep the account, use the route in the last row of the table.
+  `cld service-accounts ls contacts.book <id> --json` shows both IDs for it: in each entry of
+  `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`, and without
+  access to the book, `level` is `null`.
+- **The valid keys from before work on.** Contacts
+  [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
+  when it starts. A key keeps the lower of its two levels, the one of its access and the one of
+  its scopes, and its account gets the name of the key.
+- **A key can have a new account.** If an OAuth client uses the old account, the client keeps it
+  with its ID, and every valid key gets a new account. Without a client, one valid key keeps it,
+  usually the one that was used last, and the others get new accounts. To find the account of a
+  key, search the same list for the entry with the ID of the key in `key.id`, and read its `id`.
+- **Stored access can end.** After the takeover, an account has access only at its own object,
+  and it can still enter its own application. Every other grant is removed. If a program needs
+  such access, share the other book with its account.
+- **Public books.** A converted key never allows more than its application allowed before. One
+  thing is new: an old key that still works can also read what is public. A key that could write
+  only through a public share can only read afterwards. It needs a grant of its own.
+- **A service account sees the books that are shared with it,** whoever it belongs to, as far as
+  the scopes of its sign-in allow. Before, the service account of a book saw no other book, and
+  an account of a person with rights of its own could not list any. One account is an exception:
+  [the account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+  gets nothing through a share with it and uses only what is public.
+- **The directory answers service accounts too.** `GET /api/contacts/directory` and its counts
+  show what the access of the account covers, without favorites. Before, they answered `403`.
+- **Creating a book, favorites, and writing notes** still need a person, or an API key that acts
+  for one.
+- **A repeated Action counts once for the person.** The browser and every API key that acts for
+  the person share their idempotency keys in the Actions `contact.create` and `note.create`. If
+  two of them used the same key before the update, a repeated request gets `409` with
+  `IDEMPOTENCY_CONFLICT` and creates nothing. The ordinary routes know no such keys.
+- **`GET /api/contacts/books/<id>/settings-context`** has no `apiKeys` any more, and its
+  `accessEntries` leave out the service accounts of the book itself. `GET
+  /api/contacts/books/<id>/access` lists them.
+- **Deleting a book** also deletes its service accounts, everywhere they have access.
+
 ## Service accounts of a venue
 
 **Breaking:** The API keys of a venue are service accounts now, one for each key. The settings

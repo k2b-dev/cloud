@@ -103,6 +103,12 @@ suiteFor(
     const spellings = [hall!.id.toUpperCase(), hall!.short_id];
     for (const object of spellings) await account("venue", "venue", object);
     await account("spaces", "space", objects.spaces!.living.toUpperCase());
+    // The same holds for Contacts.
+    const [members] = await sql<{ id: string; short_id: string }[]>`
+      INSERT INTO contacts.books (name, short_id) VALUES ('Members', 'mEmb27') RETURNING id::text, short_id`;
+    for (const object of [members!.id.toUpperCase(), members!.short_id]) await account("contacts", "contact_book", object);
+    const otherLetters = { application: "contacts", type: "contact_book", object: members!.short_id.toUpperCase() };
+    expected.push({ ...otherLetters, account_id: await account("contacts", "contact_book", otherLetters.object) });
     for (const object of [crypto.randomUUID().toUpperCase(), hall!.short_id.toUpperCase()])
       expected.push({ application: "venue", type: "venue", object, account_id: await account("venue", "venue", object) });
     // The metrics are no object that can be deleted, and of an application from elsewhere the query knows nothing.

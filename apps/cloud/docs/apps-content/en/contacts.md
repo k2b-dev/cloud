@@ -5,7 +5,7 @@ section: Work
 order: 105
 description: Keep people and organizations in address books and choose who can see or change their details.
 tags: [contacts, address-books, tags, notes]
-updated: 2026-12-22
+updated: 2026-12-31
 ---
 
 # Contacts
@@ -46,7 +46,7 @@ to review its permissions. Choose **Save** to apply changes.
 ## Related developer documentation
 
 See [resource authorization](/en/docs/identity/authorization),
-[resource API keys](/en/docs/identity/resource-api-keys), and
+[service accounts of an object](/en/docs/identity/resource-api-keys), and
 [Contacts automation capabilities](/en/docs/reference/contacts-automation).
 
 ## Deployment requirements

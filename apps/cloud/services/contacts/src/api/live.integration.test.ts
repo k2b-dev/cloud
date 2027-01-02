@@ -88,14 +88,14 @@ suite("Contacts live channels", () => {
     expect(await firstAnswer(admin.headers, "book", { book: shared.shortId })).toEqual({ t: "revoked", id: "s", code: "not_found" });
     expect(await firstAnswer(stranger.headers, "all", {})).toMatchObject({ t: "ready" });
 
-    // A book API key reads its own book and nothing else, like on the REST API.
+    // The account of a book reads what its entry opens and nothing else, like on the REST API.
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-      VALUES ('Live key', 'resource_bound', 'contacts', 'contact_book', ${shared.id}) RETURNING id`;
+      VALUES ('Live key', 'resource_bound', 'contacts', 'book', ${shared.shortId}) RETURNING id`;
     accounts.push(account!.id);
     const [access] = await sql<
       { id: string }[]
     >`INSERT INTO auth.access (service_account_id, permission) VALUES (${account!.id}::uuid, 'read') RETURNING id`;
-    await sql`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${shared.id}::uuid, ${access!.id}::uuid), (${other.id}::uuid, ${access!.id}::uuid)`;
+    await sql`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${shared.id}::uuid, ${access!.id}::uuid)`;
     const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account!.id, name: "live", scopes: ["read"] });
     if (!key.ok) throw new Error(key.error.message);
     const bearer = { authorization: `Bearer ${key.data.token}`, "x-forwarded-for": uniqueCallerAddress() };

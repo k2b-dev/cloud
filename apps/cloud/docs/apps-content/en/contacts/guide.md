@@ -5,7 +5,7 @@ section: Work
 order: 106
 description: Add and find contacts, share a book, and use addresses, notes, and discussions.
 tags: [contacts, address-books, guide, search, maps]
-updated: 2026-12-13
+updated: 2026-12-31
 ---
 
 # Organize an address book in Contacts
@@ -45,6 +45,50 @@ Choose a person or group, select a level, and save.
 Before choosing **Move to another book**, check who can read the destination.
 Moving requires **Edit** in both books. The contact loses its tags and links to
 parents and members. Moving it back does not restore them.
+
+## Connect a program to a book
+
+A phone system, a website form, or a backup gets a service account with an API key of its
+own. As the book's manager, open **Service accounts** in its settings and create one.
+Choose the lowest level that works:
+
+| Level | What the program can do |
+| --- | --- |
+| **View** | Read the contacts, tags, and notes of the book, and export single or selected contacts as vCard |
+| **Edit** | Also add, change, and delete contacts and tags, and move contacts to another book where the program has **Edit** too |
+| **Manage** | Also import contacts, export the whole book, change access, and rename or delete the book |
+
+Cloud shows the key once, so store it at once. Such an account has no favorites and writes no
+notes. Both need a person, or an API key that acts for one. Deleting the book deletes its
+service accounts, and their keys stop working.
+
+You can also share a book with a service account of your own. Open
+**Service accounts** (`/me/service-accounts`) and take one marked **Only where you add it**. An
+account marked **Everything you may do** is not limited by a share, and Cloud refuses to add it.
+
+The search under **Access** does not find your own accounts yet, so use the
+[command line](/en/docs/operations/cli-administration). Sign in with the `admin` scope, and
+share the book with the account by its name or ID:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+cld account service-accounts list
+cld contacts access grant Workshop --service-account "Wall screen" --permission read
+```
+
+Only you can add your account. Everybody else who manages the book sees it in the list with
+your name, and can lower or remove its entry.
+
+This share gives the account at most `write`. It rests on the one entry through which you
+managed the book when it was shared: your own, otherwise that of a group, otherwise the one for
+all signed-in people. If you no longer manage the book through this entry, for example because
+its level is lower now or you left the group, the share says **Paused** under **Access** and
+gives the account nothing. The account can then still read the book if its access has the entry
+**Public**.
+
+A paused share counts again when you manage the book through the same entry again. If you manage
+it through another one, share it with your account once more. If somebody removes the entry on
+which the share rests, the share goes with it.
 
 ## Discuss an address book or contact
 
