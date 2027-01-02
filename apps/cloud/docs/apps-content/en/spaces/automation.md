@@ -344,10 +344,11 @@ person with rights of its own, and Code only read, and need Edit of their own to
 change something.
 
 Only you can add your own service account to a Space, and you need Manage there.
-Everybody else who manages the Space gets the same answer as for an account that does
-not exist: `403` with the code `ACCOUNT_NOT_AVAILABLE`. They see the account in the
-access list with your name, and can lower or remove its entry. An account that acts
-with all your rights needs no share.
+While the account has no entry that counts, everybody else who manages the Space gets
+the same answer as for an account that does not exist: `403` with the code
+`ACCOUNT_NOT_AVAILABLE`. If it has one, adding it again answers `409` for everybody.
+Others who manage the Space see the account in the access list with your name, and can
+lower or remove its entry. An account that acts with all your rights needs no share.
 
 A share with a service account of a person with rights of its own rests on the entry
 through which this person manages the Space. While that entry does not give Manage,
