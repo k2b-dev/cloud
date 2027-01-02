@@ -7,6 +7,7 @@ import {
   createAccount,
   createDelegate,
   createGroup,
+  createOwnAccount,
   createPerson,
   createStorageOf,
   deletePerson,
@@ -182,7 +183,7 @@ suite("Who may do what with a storage", () => {
     }
   });
 
-  test("a key keeps its own limit, and a key bound to one resource is refused", async () => {
+  test("a key keeps its own limit, and the key of one resource or of a person's own account is refused", async () => {
     const person = await createPerson();
     const { id } = await createStorageOf(person);
     const reader = await createDelegate(person, ["read"]);
@@ -209,8 +210,9 @@ suite("Who may do what with a storage", () => {
     expect((await send(writer, "POST", `/admin/storages/${abandoned}/manager`, manager)).status).toBe(403);
     expect((await send(await createDelegate(admin), "POST", `/admin/storages/${abandoned}/manager`, manager)).status).toBe(200);
 
-    const bound = await createAccount(["read"], id);
-    expect((await send(bound, "GET", "/storages")).status).toBe(403);
-    expect((await send(bound, "GET", `/storages/${id}`)).status).toBe(403);
+    for (const caller of [await createAccount(["read"], id), await createOwnAccount(person)]) {
+      for (const path of ["/storages", "/storages/personal", `/storages/${id}`]) expect((await send(caller, "GET", path)).status).toBe(403);
+      expect((await send(caller, "POST", "/storages", { name: "No" })).status).toBe(403);
+    }
   });
 });

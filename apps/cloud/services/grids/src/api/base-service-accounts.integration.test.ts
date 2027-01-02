@@ -435,12 +435,11 @@ describe("The service accounts of a base", () => {
 
   /** An account of this person: with rights of its own, or with all rights of the person and an API key for `cld`. */
   const ownOf = async (by: Person, name: string) => must(await asCore(() => serviceAccounts.createOwnOfPerson({ name, userId: by.id }))).id;
+  const keyOf = async (serviceAccountId: string) =>
+    must(await asCore(() => serviceAccountCredentials.createApiToken({ serviceAccountId, name: "Key", scopes: null }))).token;
   const personalKeyOf = async (by: Person) => {
     const { id } = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "cld", delegatedUserId: by.id })));
-    const { token } = must(
-      await asCore(() => serviceAccountCredentials.createApiToken({ serviceAccountId: id, name: "Key", scopes: null })),
-    );
-    return { id, token };
+    return { id, token: await keyOf(id) };
   };
   const entryOf = async (by: Person, base: string, id: string) =>
     (await accessOf(by, base)).find(({ principal }) => principal.userId === id || principal.serviceAccountId === id);
@@ -547,6 +546,7 @@ describe("The service accounts of a base", () => {
       const [anna, ben] = [await signedIn("Anna"), await signedIn("Ben")];
       const [base, own] = [await filledBase(anna), await filledBase(anna)];
       const account = await create(anna, own, "Scale", "read");
+      const annas = { headers: { authorization: `Bearer ${await keyOf(await ownOf(anna, "Night script"))}` } as Headers };
       await read(await share(anna, base, { type: "public" }, "read"));
       const answers = async (by: { headers: Headers }) => [
         (await send(by.headers, "POST", `/bases/${base}/sql`, { sql: "SELECT 42" })).status,
@@ -554,7 +554,8 @@ describe("The service accounts of a base", () => {
         (await send(by.headers, "GET", `/bases/${base}/sql/runs`)).status,
         (await send(by.headers, "GET", `/bases/${base}/sql/saved`)).status,
       ];
-      expect([await answers(ben), await answers(account)]).toEqual([
+      expect([await answers(ben), await answers(account), await answers(annas)]).toEqual([
+        [200, 200, 404, 404],
         [200, 200, 404, 404],
         [200, 200, 404, 404],
       ]);

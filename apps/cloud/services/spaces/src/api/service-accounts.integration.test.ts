@@ -62,6 +62,11 @@ suiteFor(
     if (!created.ok) throw new Error(created.error.message);
     return created.data.id;
   };
+  const signInOf = async (serviceAccountId: string) => {
+    const key = await asCore(() => serviceAccountCredentials.createApiToken({ serviceAccountId, name: "Key", scopes: null }));
+    if (!key.ok) throw new Error(key.error.message);
+    return withKey(key.data.token);
+  };
   /** Reading the Space, changing a task, and reading who has access. */
   const reaches = async (api: Ask, space: Space, task: Task) => [
     (await api(`/${space.shortId}`)).status,
@@ -137,6 +142,17 @@ suiteFor(
     expect(settings.accessEntries.map(({ displayName }) => displayName)).toContain("Wall screen");
   });
 
+  test("an account with rights of its own creates no Space", async () => {
+    const own = await signInOf(await ownOf(anna, "Planner"));
+    const ofSpace = await createAccount(anna, await addSpace(anna, "Home"), "Backup", "admin");
+    const name = `Made ${crypto.randomUUID()}`;
+    const made = () => sql`SELECT id FROM spaces.spaces WHERE name = ${name}`;
+    for (const api of [own, ofSpace.api]) expect((await api("/", "POST", { name })).status).toBe(403);
+    expect(await made()).toHaveLength(0);
+    await json(await anna.api("/", "POST", { name }));
+    expect(await made()).toHaveLength(1);
+  });
+
   test("the addresses of the former API keys answer with the commands that took their place", async () => {
     const space = await addSpace(anna, "Moved");
     const key = await createAccount(anna, space, "Old script", "read");
@@ -162,9 +178,7 @@ suiteFor(
     const annas = (await json<{ id: string }>(await share(bea, space, person(anna), "admin"))).id;
     const annaGets = async (permission: Level) => json(await bea.api(`/${space.shortId}/access/${annas}`, "PATCH", { permission }));
     const own = await ownOf(anna, "Anna's script");
-    const made = await asCore(() => serviceAccountCredentials.createApiToken({ serviceAccountId: own, name: "Key", scopes: null }));
-    if (!made.ok) throw new Error(made.error.message);
-    const api = withKey(made.data.token);
+    const api = await signInOf(own);
     expect((await share(bea, space, account(own), "write")).status).toBe(403);
     await json(await share(anna, space, account(own), "write"));
 

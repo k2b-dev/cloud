@@ -467,7 +467,7 @@ describe("Service accounts in Spaces", () => {
     240_000,
   );
 
-  accountTest("an own account and an account of a Space create no Space, and name none through the end of a wormhole", async () => {
+  accountTest("an account of a Space learns the name of no other Space through the end of a wormhole", async () => {
     const open = await fixture("Source");
     const key = await sorts["the Space"](open);
     await share(open, accountPrincipal(key), "admin");

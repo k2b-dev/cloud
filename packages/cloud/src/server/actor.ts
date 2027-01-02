@@ -13,6 +13,7 @@
  */
 
 import type { Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type { AuthContext } from "./middleware/auth";
 
 type RequestActor = AuthContext["Variables"]["actor"];
@@ -50,14 +51,12 @@ export const actorWorkload = (actor: RequestActor | undefined): { type: string; 
 export const getUserBackedActor = <T extends AuthContext>(c: Context<T>): ActingUser | null =>
   userFromActor(c.get("actor") as RequestActor | undefined);
 
-/**
- * The acting user, or throw.
- *
- * Only for routes already gated to a user-backed role — the throw is a
- * programming-error guard, not an access check.
- */
+/** What every route for people answers an account that has no person behind it, with status `403`. */
+export const PERSON_REQUIRED = { message: "Self-service endpoints require a user-backed actor", code: "FORBIDDEN" } as const;
+
+/** The acting user. An account without one gets {@link PERSON_REQUIRED}, as from `auth.requireUser()`. */
 export const expectUserBackedActor = <T extends AuthContext>(c: Context<T>): ActingUser => {
   const user = getUserBackedActor(c);
-  if (!user) throw new Error("Expected user-backed actor after role middleware");
+  if (!user) throw new HTTPException(403, { res: Response.json(PERSON_REQUIRED, { status: 403 }) });
   return user;
 };
