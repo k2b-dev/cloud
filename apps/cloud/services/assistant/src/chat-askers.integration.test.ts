@@ -21,11 +21,13 @@ const { default: page } = await import("./frontend/page");
 const { chatPage } = await import("./pwa/page");
 const { default: api } = await import("./api");
 const { assistantCapabilities } = await import("./capabilities");
+const { agentHost } = await import("./chat-code/agent-host");
 const { chatCodeToolRoutes } = await import("./chat-code/code-tool-routes");
 const { chatFiles } = await import("./chat-code/file-transfer");
 const { hostFetch } = await import("./chat-code/host-fetch");
 const { encodePdfRequest } = await import("./chat-code/pdf-contracts");
 const { chatPdf } = await import("./chat-code/pdf-service");
+const runnerHost = await import("./chat-code/runner-code-host");
 const { loadAssistantChatContextSnapshot } = await import("./chat-context");
 
 const CHATS = ["own", "personal", "team", "private", "account", "foreign"] as const;
@@ -52,6 +54,9 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   const bytes = new TextEncoder().encode("Example");
   const view = { path: "/views/rows-12345678.view.json", view: "table", title: "Rows", rows: 1, columns: 1, footer: false } as const;
   const spies: { mockRestore(): void }[] = [];
+  /** What the Runner was told to do since the last call began. */
+  const executed: unknown[] = [];
+  const coreOrigin = process.env.CLOUD_CORE_INTERNAL_ORIGIN;
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   let shell: ReturnType<typeof prepareAssistantPage>;
   let routes: Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>;
@@ -81,6 +86,8 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   };
 
   beforeAll(async () => {
+    // The host of Code names it to the Runner. Nothing here calls it.
+    process.env.CLOUD_CORE_INTERNAL_ORIGIN = "http://core.test";
     database = await useMigratedDatabase("assistant_chat_askers");
     [anna, ben] = [await agents.addPerson("Anna Example"), await agents.addPerson("Ben Example")];
     const use = { principal: { type: "user" as const, userId: anna }, level: "read" as const };
@@ -119,6 +126,12 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
       spyOn(ai, "selectAssistantAiModel").mockResolvedValue({ id: "example" }),
       spyOn(ai, "executeAiTask").mockResolvedValue({ output: "Example", usage: null }),
       spyOn(ai.aiToolAudit, "noteToolStarted").mockResolvedValue(true),
+      spyOn(runnerHost, "createRunnerCodeHost").mockImplementation(() => ({
+        has: () => false,
+        execute: async (call) => ({ failed: true, error: `Execution ${executed.push(call)}` }),
+        health: async () => {},
+        close: async () => {},
+      })),
       spyOn(chatPdf, "execute").mockResolvedValue({ pdf: bytes, contentType: "application/pdf" }),
       spyOn(services, "requestPublicHttps").mockImplementation(async () => ({ status: 200, headers: {}, body: bytes })),
       spyOn(capabilityClient, "getCapabilityCatalogApp").mockResolvedValue({
@@ -170,6 +183,8 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
   afterAll(async () => {
     for (const spy of spies.splice(0)) spy.mockRestore();
     shell?.restore();
+    if (coreOrigin === undefined) delete process.env.CLOUD_CORE_INTERNAL_ORIGIN;
+    else process.env.CLOUD_CORE_INTERNAL_ORIGIN = coreOrigin;
     await sql.close();
     await database?.drop();
   }, 60_000);
@@ -308,11 +323,27 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
     (name: "code_run" | "code_inspect" | "code_stop" | "code_export", args: Record<string, unknown>): Row["ask"] =>
     (authority, chat) =>
       inTurn(chat, async (turnId) => {
-        if (chat !== missing)
-          await sql`INSERT INTO assistant.code_agent_calls (turn_id, call_id, user_id, conversation_id, host_id, input, status, result)
-            VALUES (${turnId}::uuid, 'call', ${personOf(authority)}::uuid, ${chat.id}::uuid, gen_random_uuid(),
-              ${JSON.stringify(ai.parseCodeToolInput(name, args))}::text::jsonb, 'done', '{}'::jsonb)`;
-        return tool(authority, name, chat, { turnId, callId: "call", name, args });
+        executed.length = 0;
+        const call = { turnId, callId: "call", name, args };
+        const first = await tool(authority, name, chat, call);
+        if (!first.open) {
+          expect(executed).toEqual([]);
+          return first;
+        }
+        try {
+          expect(first.data).toMatchObject({ status: "running" });
+          const again = async () =>
+            z.looseObject({ status: z.string(), result: z.unknown() }).parse((await tool(authority, name, chat, call)).data);
+          let answer = await again();
+          while (answer.status === "running") answer = await again();
+          expect(answer).toMatchObject({ status: "done", result: { error: "Execution 1" } });
+          expect(await again()).toEqual(answer);
+          expect(executed).toEqual([{ ...call, conversationId: chat.id }]);
+          return { open: true };
+        } finally {
+          // The next one who asks starts without the host of this one.
+          await agentHost.close();
+        }
       });
   /** What Code that runs in a chat reaches there. */
   const fromHost =
