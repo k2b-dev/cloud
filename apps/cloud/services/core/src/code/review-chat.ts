@@ -127,10 +127,14 @@ export async function deliverCodeReviewChatFacts(effects: readonly ReviewChatEff
     const allowed = await currentChatManagers(rows, AbortSignal.timeout(25_000), tx, external);
     // Cloud writes the fact and not the person, so the person who submitted the version only has to read the chat.
     const readsChat = storedPersonChatAccessSql(sql`work.user_id`, { atLeast: "read", alias: "chat" });
-    const chats = await tx<{ id: string; readable: string[] }[]>`SELECT chat.id,ARRAY(SELECT work.version_id::text
-        FROM code.review_chat_work work WHERE work.version_id=ANY(${sql.array(ids, "uuid")}) AND work.conversation_id=chat.id AND ${readsChat}) AS readable
-      FROM ai.conversations chat
-      WHERE chat.id=ANY(${sql.array([...new Set(rows.map((row) => row.conversation_id))], "uuid")}) ORDER BY chat.id FOR UPDATE`;
+    const chats = await tx<
+      { id: string; versionId: string; readable: boolean }[]
+    >`SELECT chat.id,work.version_id AS "versionId",${readsChat} AS readable
+      FROM code.review_chat_work work JOIN ai.conversations chat ON chat.id=work.conversation_id
+      WHERE work.version_id=ANY(${sql.array(
+        rows.map((row) => row.version_id),
+        "uuid",
+      )}) ORDER BY chat.id FOR UPDATE OF chat`;
     const busy = await tx<{ conversation_id: string }[]>`SELECT DISTINCT conversation_id FROM ai.turns
       WHERE conversation_id=ANY(${sql.array(
         chats.map((chat) => chat.id),
@@ -143,7 +147,7 @@ export async function deliverCodeReviewChatFacts(effects: readonly ReviewChatEff
       SELECT version_id,decision_message_id,activation_message_id,decision_suppressed FROM code.review_chat_work WHERE version_id=ANY(${sql.array(ids, "uuid")})`;
     const suppressed: { versionId: string; reason: "access_lost" | "conversation_gone" }[] = [];
     const deliver = rows.filter((row) => {
-      const chat = chats.find((chat) => chat.id === row.conversation_id);
+      const chat = chats.find((chat) => chat.versionId === row.version_id);
       if (!chat) {
         suppressed.push({ versionId: row.version_id, reason: "conversation_gone" });
         return false;
@@ -156,7 +160,7 @@ export async function deliverCodeReviewChatFacts(effects: readonly ReviewChatEff
         suppressed.push({ versionId: row.version_id, reason: "access_lost" });
         return false;
       }
-      if (!chat.readable.includes(row.version_id)) {
+      if (!chat.readable) {
         suppressed.push({ versionId: row.version_id, reason: "conversation_gone" });
         return false;
       }
