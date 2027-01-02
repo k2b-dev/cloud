@@ -146,8 +146,10 @@
 .k2b-ui .k2b-ste-table th[style*="right"] > .k2b-ste-cell { padding-right: var(--k2b-ste-pad-side); }
 /* Without the right to write, the cell itself shows where the person is. */
 .k2b-ui .k2b-ste-table[data-readonly="1"] :is(th, td):focus-within::after { content: ""; position: absolute; inset: -1px; border: 2px solid var(--k2b-focus-ring); pointer-events: none; }
-/* The first column stays; scrolled content fades flat beneath it (no shadow) and never shows in the grip gutter. */
-.k2b-ui .k2b-ste-table tr > :is(th,td):first-child { position: sticky; left: 0; z-index: 2; }
+/* The first column stays; scrolled content fades flat beneath it (no shadow) and never shows in the grip gutter. It lies
+   above the other columns only then: the frame of the second one covers the line between the two. */
+.k2b-ui .k2b-ste-table tr > :is(th,td):first-child { position: sticky; left: 0; }
+.k2b-ui .k2b-ste-table[data-scrolled] tr > :is(th,td):first-child { z-index: 2; }
 .k2b-ui .k2b-ste-table[data-scrolled] tr > td:first-child:not([data-extra]) { background-color: var(--k2b-surface); }
 .k2b-ui .k2b-ste-table[data-scrolled] tr > :first-child { box-shadow: calc(-1 * var(--k2b-ste-left)) 0 0 var(--k2b-surface); }
 .k2b-ui .k2b-ste-table[data-scrolled] tr:first-child > :first-child { box-shadow: calc(-1 * var(--k2b-ste-left)) 0 0 var(--k2b-surface), 0 calc(-1 * var(--k2b-ste-gutter-top)) 0 var(--k2b-surface), calc(-1 * var(--k2b-ste-left)) calc(-1 * var(--k2b-ste-gutter-top)) 0 var(--k2b-surface); }
