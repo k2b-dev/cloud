@@ -153,7 +153,8 @@ const readMandates = async <T>(read: () => Promise<T[]>): Promise<T[]> => {
 /**
  * Who acts under a mandate that an application stored with a link for `subject`, or `null` if this revision does not count any
  * more: it has to be active, confirmed and before its end. The subject of a mandate never changes. An application with a
- * database role of its own may not read which person a mandate belongs to, so the link has to name the subject.
+ * database role of its own may not read which person a mandate belongs to, so the link has to name the subject. This does
+ * not check whether the mandate belongs to that person: take the subject only from what the application stored or signed.
  */
 export const currentMandateAuthority = async ({
   subject,

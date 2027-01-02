@@ -159,7 +159,7 @@ suiteFor(
       },
     };
   };
-  const code = async (expiresAt: string | null = null): Promise<Caller> => {
+  const code = async (): Promise<Caller> => {
     const { storage, at: where } = await organization();
     const { id } = await insertCodeAccount(`demo.item:${crypto.randomUUID()}`);
     const stopSharing = await share(storage, { type: "service_account", serviceAccountId: id });
@@ -172,7 +172,6 @@ suiteFor(
         workloadType: "code.version",
         workloadId: crypto.randomUUID(),
         policy: null,
-        expiresAt,
       }),
     );
     const mandate = must(
@@ -369,11 +368,16 @@ suiteFor(
     expect(await goOn()).toEqual({ ...refused, ...(who === "a person" && what === "the access" ? { editor: 404 } : {}) });
   });
 
-  test("a mandate with an end carries it until then", async () => {
-    const goOn = await begin(await code(endsAt(45)));
+  test.each(["Code", "a person"] as const)("a mandate of %s with an end carries it until then", async (who) => {
+    const caller = who === "Code" ? await code() : await workOfPerson();
+    // The database decides about this end by its own clock, so the end moves and not the clock of Cloud.
+    const endIn = (seconds: number) =>
+      sql`UPDATE auth.mandates SET expires_at = clock_timestamp() + ${seconds} * interval '1 second' WHERE id = ${caller.claims.mandate_id!}::uuid`;
+    await endIn(3600);
+    const goOn = await begin(caller);
     at(31);
     expect(await goOn()).toEqual(goesOn);
-    at(46);
+    await endIn(0);
     expect(await goOn()).toEqual(refused);
   });
 
