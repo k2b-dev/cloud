@@ -57,7 +57,13 @@ export const NOTE_BLOCKS = {
     editor: ({ tables }) => tables.extension,
     page: ({ editable, locale, notebookId, tables }) => [
       tables.cells,
-      staticTables({ editable, locale, drawn: tables.drawn, cellHtml: taggedCells(notebookId, () => locale, tables).cellHtml }),
+      staticTables({
+        editable,
+        formulas: true,
+        locale,
+        drawn: tables.drawn,
+        cellHtml: taggedCells(notebookId, () => locale, tables).cellHtml,
+      }),
     ],
   },
   image: {

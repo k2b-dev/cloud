@@ -187,6 +187,22 @@ export type RenameFormulas = (table: Table, column: number, edit: { title: strin
  */
 export type FormulaChange = Change & { loses?: true };
 export type MoveFormulas = (table: Table, step: TableStep) => FormulaChange[];
+/** The corners of some cells. Rows count from the header, which is 0. */
+export type FormulaArea = { r0: number; r1: number; c0: number; c1: number };
+/** An address or a name in a formula, finished or not, and the cells of the table that it means. */
+export type FormulaReference = { from: number; to: number; area: FormulaArea };
+/** The references of a formula in this row that lead to cells of its table, in the order of the text. */
+export type ReadFormula = (text: string, table: Table, row: number) => FormulaReference[];
+/**
+ * The address that a person adds by pointing at cells, in place of the text between `from` and `to`; null where no address
+ * can stand. `columns` means whole columns. `start` is where they began and `end` where they are now.
+ */
+export type PointFormula = (
+  text: string,
+  place: { from: number; to: number },
+  table: Table,
+  target: { start: { r: number; c: number }; end: { r: number; c: number }; columns: boolean; row: number },
+) => string | null;
 
 /**
  * Edits inside cells together with a change of rows or columns, both in the coordinates of the source. The structure is

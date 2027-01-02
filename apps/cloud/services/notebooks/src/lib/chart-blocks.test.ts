@@ -246,7 +246,7 @@ format: euro`),
   test("the shared evaluated table and rendered formula agree", () => {
     const data = { headers: ["Revenue", "Cost"], rows: [["1200", "=Revenue / 2"]] };
     expect(evaluatePrettyTable(data)[0]?.cells[1]?.result).toEqual({ kind: "ok", value: 600 });
-    expect(renderPrettyTableHtml(data, { locale: "en" })).toContain('class="ti ti-math-function"></i>600');
+    expect(renderPrettyTableHtml(data, { locale: "en" })).toMatch(/md-formula-ok[^>]*>600</);
   });
 });
 

@@ -69,6 +69,10 @@
 }
 
 /* ── the row and the bar ── */
+/* A message of the editor stands above the bar: 20 px to the edge, the bar's 44 px, and 12 px between the two. */
+.k2b-ui .nb-note .k2b-ste-notice {
+  bottom: calc(76px + var(--k2b-ste-keyboard, 0px));
+}
 /* the editor's row as heavy as app.css's rule for `.notebooks-editor-toolbar` */
 :is(.nb-note .notebooks-editor-toolbar.nb-pillrow, .nb-book .nb-pillrow) {
   display: contents;

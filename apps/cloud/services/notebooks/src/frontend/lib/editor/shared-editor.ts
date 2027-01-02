@@ -125,7 +125,7 @@ export const tableCellSearch: Extension = ViewPlugin.fromClass(
     keydown = (event: KeyboardEvent) => {
       if (event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f")
         return;
-      if (!(event.target instanceof HTMLElement) || !event.target.closest(".k2b-ste-table")) return;
+      if (!(event.target instanceof HTMLElement) || !event.target.closest(".k2b-ste-table, .k2b-ste-line")) return;
       if (openSearchPanel(this.view)) {
         event.preventDefault();
         event.stopPropagation();

@@ -196,6 +196,8 @@ describe("Mail composer recovery", () => {
         else await page.waitForURL(/Draft1/);
         await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("button.mail-composer-signature")?.disabled);
         await page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]').click();
+        // A mail does not calculate.
+        expect(await page.locator(".k2b-ste-line").count()).toBe(0);
         await page.keyboard.type("Ink");
         await page.locator(".cm-line", { hasText: "After" }).click();
         await page.keyboard.press("End");

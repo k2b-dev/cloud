@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
-import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { headState, noteHeadHtml } from "../head/note-head";
 import { noteHeadOf } from "../head/note-head.fixture";
 import { atRest, READ_NOTE, readRowPlaces, watchReadRow } from "../head/read-row.fixture";
@@ -294,7 +294,8 @@ for (const fixture of [
 
 /**
  * Where and how each of the words, every tag, every sign of a list and every table row of the parity note is drawn. The
- * height starts at the title: the row of the note's symbol above it belongs to the note's page, not to the editor.
+ * height starts at the title: the row of the note's symbol above it belongs to the note's page, not to the editor. The
+ * line above a table is there only for who writes, so its height does not count either.
  */
 const drawn = (page: Page) =>
   page.evaluate((words) => {
@@ -313,7 +314,14 @@ const drawn = (page: Page) =>
       return null;
     };
     const title = find(words[0]!)!.box.y;
-    const place = (box: { x: number; y: number }) => ({ left: round(box.x), top: round(box.y - title) });
+    const lines = [...root.querySelectorAll(".k2b-ste-block")].map((block) => ({
+      y: block.getBoundingClientRect().y,
+      height: block.querySelector(".k2b-ste-table")!.getBoundingClientRect().y - block.getBoundingClientRect().y,
+    }));
+    const place = ({ x, y }: { x: number; y: number }) => {
+      const above = lines.filter((line) => line.y < y).reduce((sum, line) => sum + line.height, 0);
+      return { left: round(x), top: round(y - title - above) };
+    };
     const px = (value: string) => `${round(Number.parseFloat(value))}px`;
     const type = (style: CSSStyleDeclaration) => [style.color, px(style.fontSize), style.fontWeight].join(" ");
     /** The line a mark draws through or under the words; what stands in a box of its own takes none from around it. */
@@ -411,6 +419,7 @@ for (const [width, theme] of [
       await write.locator(".k2b-ste-table").waitFor();
       await settle(write);
       await settle(book);
+      expect([await write.locator(".k2b-ste-line").count(), await book.locator(".k2b-ste-line").count()]).toEqual([1, 0]);
       const [edit, read] = [await drawn(write), await drawn(book)];
       expect(Object.keys(read)).toEqual(Object.keys(edit));
       expect(
@@ -571,6 +580,48 @@ for (const width of [1440, 390])
       await page.close();
     }
   }, 30_000);
+
+for (const width of [1440, 390]) {
+  test(`at ${width} px nothing shows above and beside the line while it stands at the top of a long table`, async () => {
+    const rows = Array.from({ length: 60 }, (_, index) => `| Guest ${index + 1} | ${index + 1} |`);
+    serverState.given = ["# Guests", "", "Everybody who comes.", "", "| Name | Table |", "| --- | --- |", ...rows, "", "End"].join("\n");
+    const page = await browser.newPage({ viewport: { width, height: 800 }, isMobile: width === 390, hasTouch: width === 390 });
+    const errors = collectErrors(page);
+    try {
+      await page.goto(`${server.url}?given&page&head`);
+      await page.locator('.cm-content[contenteditable="true"]').waitFor();
+      await page.locator('.k2b-ste-cell[data-r="2"][data-c="0"]').click();
+      const line = page.locator(".k2b-ste-line[data-active]");
+      await settled(page);
+      // In its own place it covers nothing.
+      expect(await line.getAttribute("data-away")).toBeNull();
+      for (const [key, steps] of [
+        ["ArrowDown", 40],
+        ["ArrowUp", 25],
+      ] as const) {
+        for (let step = 0; step < steps; step++) await page.keyboard.press(key);
+        await settled(page);
+        const shown = await line.evaluate((line) => {
+          const port = line.closest<HTMLElement>(".k2b-scroll-area")!.getBoundingClientRect();
+          const grid = line.parentElement!.querySelector(".k2b-ste-table")!.getBoundingClientRect();
+          const { bottom } = line.getBoundingClientRect();
+          const found: string[] = [];
+          for (let y = port.top + 1; y < bottom - 1; y += 2)
+            for (const x of [grid.left + 1, grid.left + 24, (grid.left + grid.right) / 2, grid.right - 2]) {
+              const there = document.elementFromPoint(x, y);
+              if (!there?.closest(".k2b-ste-line")) found.push(`${Math.round(x)}, ${Math.round(y)}: ${there?.className}`);
+            }
+          return { found, away: line.hasAttribute("data-away") };
+        });
+        expect(shown).toEqual({ found: [], away: true });
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      serverState.given = "";
+      await page.close();
+    }
+  }, 60_000);
+}
 
 test("a note longer than the preview keeps the editor's gutter and lines: source, 1280px", async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

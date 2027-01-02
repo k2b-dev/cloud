@@ -97,6 +97,8 @@ render(
           placeholder: "Nachricht schreiben …",
           maxLength: scenario === "error" ? source.length : 2097152,
           status: "Gespeichert",
+          // A host that calculates has the line above its tables.
+          host: new URLSearchParams(location.search).has("line") ? { formulas: { move: () => [], rename: () => [] } } : undefined,
           dictation: scenario === "dictation" ? { source: dictationSource } : undefined,
           onReady: (controller) => {
             window.sharedComponentHarness = controller;

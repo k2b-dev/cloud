@@ -1574,11 +1574,6 @@ body.k2b-ui {
   color: var(--ink);
   cursor: help;
 }
-.n-editor .md-formula-ok > .ti {
-  margin-right: 0.25rem;
-  font-size: 0.75rem;
-  opacity: 0.7;
-}
 .n-editor .md-formula-error {
   color: var(--k2b-danger-text);
   background: var(--k2b-danger-surface);
