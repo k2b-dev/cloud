@@ -530,8 +530,9 @@ covers:
   idempotency key, see [What each account can use](/en/docs/identity/files-machine-storage#what-each-account-can-use)
 - comments in Mail, the lock on a draft, sent messages that count as their own, and the
   events that concern them. Drafts and scheduled emails belong to everybody who may edit
-  the mailbox, but an account with rights of its own cannot save a draft that a person has
-  taken over (`409`, `DRAFT_ADOPTED`)
+  the mailbox. An account with rights of its own can save a draft that a person began in the
+  browser. It gets `409` (`DRAFT_ADOPTED`) for one that a program with all rights of a person
+  began, and for one that a service account began and a person took over
 - attachments that an Action in Mail has not uploaded completely yet. To go on, send the request
   again with the same idempotency key. Over the HTTP API of a draft, everybody who may edit the
   draft can go on with an upload by its ID

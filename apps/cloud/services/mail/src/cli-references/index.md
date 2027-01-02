@@ -293,8 +293,10 @@ access.
 
 Drafts and scheduled sends belong to everybody who may edit the mailbox. A draft
 lease and Undo belong to a person, also in every program with all rights of this
-person. A service account with rights of its own has its own, and it cannot save a
-draft that a person has taken over (`409`, `DRAFT_ADOPTED`).
+person. A service account with rights of its own has its own. It can save a draft
+that a person began in the browser, but gets `409` (`DRAFT_ADOPTED`) for one that a
+program with all rights of a person began, and for one that a service account began
+and a person took over.
 
 A service account that a person owns and that has rights of its own can get `read`
 or `write` while this person manages the whole mailbox through a grant. Otherwise
