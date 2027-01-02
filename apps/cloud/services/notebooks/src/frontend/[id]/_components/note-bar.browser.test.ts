@@ -167,7 +167,7 @@ for (const [width, locale] of [
   [900, "de"],
   [390, "de"],
 ] as const)
-  test(`${width}, ${locale}: the bar keeps its width wherever the caret stands`, async () => {
+  test(`${width}, ${locale}: the bar keeps its width and its tools their place wherever the caret stands`, async () => {
     const { tab, errors, close } = await open(width, { ...note, locale });
     try {
       const seen: { at: string; style: string; bar: number[] }[] = [];
@@ -193,7 +193,15 @@ for (const [width, locale] of [
         const bar = (await tab.locator(".nb-pill").boundingBox())!;
         // behind the name of the button, which only a screen reader says
         const style = (await tab.locator(".nb-pill .k2-btn-label[data-reserve]").first().innerText()).split("\n").at(-1)!;
-        seen.push({ at, style, bar: [Math.round(bar.x), Math.round(bar.width)] });
+        // every button, by its place: none moves when another line has other tools
+        const tools = await tab
+          .locator(".nb-pill button, .nb-pill a")
+          .evaluateAll((items) =>
+            items
+              .filter((item) => item.checkVisibility({ visibilityProperty: true }))
+              .map((item) => Math.round(item.getBoundingClientRect().left)),
+          );
+        seen.push({ at, style, bar: [Math.round(bar.x), Math.round(bar.width), ...tools] });
       }
       expect(new Set(seen.map(({ bar }) => bar.join())).size, JSON.stringify(seen)).toBe(1);
       const names = new Set(seen.map(({ style }) => style));

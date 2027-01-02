@@ -3698,14 +3698,14 @@ const app = new Hono<AuthContext>()
     },
   )
 
-  // The text of a note before a time, for "changed since yesterday" in its details
+  // The text of a note before a time, for "changed since yesterday" in its contents
   .get(
     "/:id/notes/:noteId/version-before",
     describeRoute({
       tags: ["Notebooks"],
       summary: "Get the text before a time",
       description:
-        "The newest saved version of the note from before `before`, with its Markdown, or `version: null` when the note has none that old. The details compare it with the current text, heading by heading.",
+        "The newest saved version of the note from before `before`, with its Markdown, or `version: null` when the note has none that old. The contents of the note compare it with the current text, heading by heading.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(
