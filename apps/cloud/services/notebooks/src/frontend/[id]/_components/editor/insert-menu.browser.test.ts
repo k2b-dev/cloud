@@ -1,6 +1,6 @@
 /** The menu after "/" and the plus in the bar: one list, in a long note, by keys, pointer and finger. */
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { type Browser, type BrowserContextOptions, devices, type Page } from "playwright";
+import { type Browser, type BrowserContextOptions, devices, type Locator, type Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
 
@@ -144,6 +144,60 @@ test("the languages of a code block are a second step that keys and the pointer 
     expect(await text(page)).toBe("Intro\n\n");
   } finally {
     await done();
+  }
+}, 60_000);
+
+test("back from the languages after a search there, all entries stand with the code block chosen", async () => {
+  for (const locale of ["en", "de"]) {
+    const { page, done } = await open("Intro", { locale });
+    try {
+      await newLine(page, "Intro");
+      await page.keyboard.press("/");
+      const all = await menu(page).locator(".cm-completionLabel").allTextContents();
+      await page.keyboard.press("Backspace");
+      for (const letters of ["py", "ru", "js", "xyz"])
+        for (const back of ["Escape", "ArrowLeft", "button"]) {
+          await page.keyboard.type("/code");
+          await page.keyboard.press("Enter");
+          await page.keyboard.type(letters);
+          if (back === "button") await menu(page).getByRole("button").click();
+          else await page.keyboard.press(back);
+          expect(await menu(page).locator(".cm-completionLabel").allTextContents()).toEqual(all);
+          expect(await chosen(page).textContent()).toBe(locale === "en" ? "Code block" : "Codeblock");
+          expect(await text(page)).toBe("Intro\n\n/");
+          await page.keyboard.press("Backspace");
+        }
+    } finally {
+      await done();
+    }
+  }
+}, 90_000);
+
+test("a language chosen from the plus leaves the caret in the note and a phone's keyboard open", async () => {
+  for (const device of [undefined, { ...phone, viewport: { width: 390, height: 844 } }]) {
+    const { page, done } = await open("Intro", device && { device });
+    try {
+      await newLine(page, "Intro");
+      await page.evaluate(() => {
+        document.querySelector(".cm-content")!.addEventListener("blur", () => document.documentElement.setAttribute("data-left", ""));
+      });
+      const press = async (target: Locator) => (device ? target.tap() : target.click());
+      await press(page.getByRole("button", { name: "Insert", exact: true }));
+      await press(page.getByRole("menuitem", { name: /^Code block/ }));
+      const python = page.getByRole("menuitem", { name: /^Python/ });
+      await python.waitFor();
+      await settled(page);
+      const box = (await python.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+      await press(python);
+      await python.waitFor({ state: "hidden" });
+      await page.keyboard.type("print(1)");
+      expect(await text(page)).toBe("Intro\n\n```python\nprint(1)\n```\n");
+      expect(await page.evaluate(() => document.documentElement.hasAttribute("data-left"))).toBe(false);
+    } finally {
+      await done();
+    }
   }
 }, 60_000);
 

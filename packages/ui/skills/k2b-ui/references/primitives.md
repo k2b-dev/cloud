@@ -3030,9 +3030,9 @@ spacing and level-three section headings.
   or an entry takes no focus, so the caret stays in the text and a phone's
   keyboard stays open; it opens beside its button also on the phone (no
   sheet). Only the pointer's way holds the focus: keys open and walk it as
-  any menu's, also keys used after the pointer opened it. It holds flat
-  menus and choices; a submenu or a panel takes the focus (a warning while
-  building). An entry: `label`, `icon` or `color` (a data
+  any menu's, also keys used after the pointer opened it. It holds
+  entries, choices, and submenus, which open by a press; a panel takes the
+  focus (a warning while building). An entry: `label`, `icon` or `color` (a data
   colour as a dot before the words, such as an area; it goes through the
   colour guard and adds nothing to the name), `onClick` (a
   Promise keeps the menu open and the entry busy), `href`, `danger`,
