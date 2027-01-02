@@ -177,7 +177,7 @@ for (const screen of [tablet, small, phone])
     for (const [changes, more] of [
       [0, undefined],
       [12, undefined],
-      [12, "Exportieren"],
+      [12, ["Exportieren"]],
     ] as const)
       await open(screen, { show: true, more }, async (page) => {
         await count(page, changes);
@@ -205,6 +205,10 @@ for (const screen of [tablet, small, phone])
       });
   }, 30_000);
 
+/** A text size of 200 %, as a browser's own setting for text applies it. */
+const large =
+  ".k2-dialog { --k2-t-row: 400 26px/40px var(--k2-font) !important; --k2-t-meta: 400 24px/32px var(--k2-font) !important; --k2-unsaved-font: 400 26px/40px var(--k2-font) !important; }";
+
 test("the numbers, the words and both buttons fit the smallest dialog, in German and English, and enlarged text is not cut", async () => {
   for (const locale of ["de", "en"] as const)
     for (const show of [false, true])
@@ -219,13 +223,14 @@ test("the numbers, the words and both buttons fit the smallest dialog, in German
         }
         await shoot(page, `320-${locale}${show ? "-show" : ""}-1000`);
       });
-  // a text size of 200 %, as a browser's own setting for text applies it
-  const large =
-    ".k2-dialog { --k2-t-row: 400 26px/40px var(--k2-font) !important; --k2-t-meta: 400 24px/32px var(--k2-font) !important; --k2-unsaved-font: 400 26px/40px var(--k2-font) !important; }";
-  for (const screen of [mouse, phone])
+  for (const [screen, wide] of [
+    [mouse, false],
+    [mouse, true],
+    [phone, false],
+  ] as const)
     await open(
       screen,
-      { rows: 30 },
+      { rows: 30, wide },
       async (page) => {
         const first = await look(page);
         expect(first.cut).toEqual([]);
@@ -234,7 +239,9 @@ test("the numbers, the words and both buttons fit the smallest dialog, in German
         expect(now.cut).toEqual([]);
         // the line may need a second one; the content gives the room and stays
         expect(still(now)).toEqual(still(first));
-        await shoot(page, `${screen.width}-large-12`);
+        // in a wide dialog it needs none
+        if (wide) expect(now.line).toBe(first.line);
+        await shoot(page, `${screen.width}${wide ? "-wide" : ""}-large-12`);
         await count(page, 0);
         expect(await look(page)).toEqual(first);
       },
@@ -453,7 +460,7 @@ for (const screen of [mouse, tablet, phone, { width: 320, height: 700, touch: tr
   test(`${named(screen)}: with another button in the foot the line stays inside the dialog, also after a failed save`, async () => {
     for (const show of [false, true])
       for (const reason of [answer, long])
-        await open(screen, { rows: 6, more: "Exportieren", show }, async (page) => {
+        await open(screen, { rows: 6, more: ["Exportieren"], show }, async (page) => {
           const first = await look(page);
           if (screen.width > 320) expect(first.line).toBe(high(screen));
           for (const changes of [1, 1000, 12]) {
@@ -601,6 +608,89 @@ for (const screen of [mouse, tablet, phone])
             expect(await look(page)).toEqual(first);
           });
   }, 90_000);
+
+// Where the foot holds more than the line, the line is one of its rows. Every row is as high while nothing is open as
+// with changes, so whatever stands together there, and wherever it wraps, the foot, its buttons and the content stay.
+// One dialog gets them all one after the other, so each but the first comes while the person's field has the focus.
+const feet: Setup[] = [words, undefined, sentence].flatMap((status) =>
+  [undefined, "Aus einer Liste"].flatMap((aside) =>
+    [
+      ["Exportieren"],
+      [],
+      ["Ausgewählte als Tabelle exportieren"],
+      ["Exportieren", "Kopie"],
+      ["Alle Personen auswählen", "Ausgewählte als Tabelle exportieren"],
+    ].map((more) => ({ status, aside, more, idle: undefined })),
+  ),
+);
+// words of the application in place of its button
+feet.push({ status: words, aside: undefined, more: ["Ausgewählte als Tabelle exportieren"], idle: "Alles gespeichert" });
+const desk: Screen = { ...mouse, touch: true };
+const narrow: Screen = { width: 390, height: 844 };
+for (const [screen, wide] of [
+  [mouse, false],
+  [mouse, true],
+  [desk, false],
+  [desk, true],
+  [narrow, false],
+  [phone, false],
+] as const)
+  test(`${named(screen)}${wide ? ", wide" : ""}: whatever stands in the foot, it is the same with nothing open, with changes, while it saves and after`, async () => {
+    await open(screen, { ...feet[0], rows: 6, wide }, async (page) => {
+      for (const foot of feet) {
+        await page.evaluate((next) => {
+          window.__k2Line!.takes(0);
+          window.__k2Line!.setup(next);
+        }, foot);
+        await settled(page);
+        const content = () => page.locator(".k2-dialog-body").evaluate((body) => [body.clientHeight, body.scrollHeight]);
+        const first = { ...(await look(page)), content: await content() };
+        /** The state's name stands in both, so a failure says which foot and state it is. */
+        const same = async (state: string, line: number) => {
+          const now = await look(page);
+          const own = foot.idle ? 0 : 1;
+          const seen = (at: Look, mine: number) => ({
+            state,
+            foot,
+            box: at.foot,
+            still: still(at),
+            start: at.start,
+            // the buttons that are not the line's, and the height and the end of the line's last one
+            others: at.buttons.slice(mine),
+            last: foot.idle ? undefined : { ...at.buttons[0]!, left: 0 },
+            cut: at.cut,
+          });
+          expect({ ...seen(now, line || own), content: await content() }).toEqual({
+            ...seen({ ...first, cut: [] }, own),
+            content: first.content,
+          });
+        };
+        await same("nothing open", 0);
+        await count(page, 1);
+        await same("1 change", 2);
+        await count(page, 1000);
+        await same("1,000 changes", 2);
+        await page.evaluate(() => window.__k2Line!.setup({ show: true }));
+        await settled(page);
+        await same("1,000 changes as a button", 3);
+        await page.evaluate(() => {
+          window.__k2Line!.setup({ show: false });
+          window.__k2Line!.takes(null);
+        });
+        await page.getByRole("button", { name: "Speichern" }).click();
+        await page.waitForFunction(() => document.querySelector(".k2-unsaved .k2-btn[aria-busy='true']") !== null);
+        await same("saving", 2);
+        await page.evaluate(() => window.__k2Line!.takes(0));
+        await page.locator(".k2-unsaved").waitFor({ state: "detached" });
+        await settled(page);
+        await same("saved", 0);
+        await count(page, 1);
+        await page.getByRole("button", { name: "Verwerfen" }).click();
+        await settled(page);
+        await same("discarded", 0);
+      }
+    });
+  }, 120_000);
 
 test("between the smallest phone and the widest every number keeps the line in one row, also as a button", async () => {
   for (const width of [320, 340, 360, 375, 400, 430])

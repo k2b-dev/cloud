@@ -22129,7 +22129,8 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   min-width: 0;
-  min-height: 36px;
+  /* every row in it has its own height, the same in every state */
+  min-height: 0;
 }
 /* Another button of the application in the foot stands beside the line while 252 px stay for the line, else on a row of
    its own. The number, both buttons and the way to what changes fit into these 252 px, and they are the same in every
@@ -22169,8 +22170,14 @@
   gap: 4px 8px;
   font: var(--k2-unsaved-font);
 }
+/* What stands there while nothing is open is a row as high as the one with "Discard" and "Save", also where the line is
+   only one of the foot's rows: its buttons have the same room above and below, and words alone fill it. */
 .k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-idle {
   column-gap: 4px;
+  min-height: 36px;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] .k2-unsaved-idle > .k2-btn {
+  margin-block: calc((36px - var(--k2-unsaved-button)) / 2);
 }
 .k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end > .k2-unsaved {
   container: k2-unsaved-line / inline-size;

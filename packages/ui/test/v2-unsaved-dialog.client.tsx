@@ -1,4 +1,5 @@
 import { createSignal, For, Show } from "solid-js";
+import { createStore } from "solid-js/store";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import { Button, Dialog, Field, Input, List, Pane, Row, Text, UnsavedBar, Workspace } from "../src/v2";
@@ -11,8 +12,8 @@ export type Setup = {
   locale?: "de" | "en";
   /** How many people the list shows; the last field stands under them. */
   rows?: number;
-  /** What stands in the line while nothing is open: the button "Schließen" unless `false`. */
-  idle?: boolean;
+  /** What stands in the line while nothing is open: the button "Schließen", nothing (`false`) or these words. */
+  idle?: false | string;
   /** The number and its words open the list of changes. */
   show?: boolean;
   /** The bar stands in the pane of a page, with the same options. */
@@ -23,8 +24,8 @@ export type Setup = {
   status?: string;
   /** The way to another task at the start of the foot. */
   aside?: string;
-  /** Another button of the application beside the line. */
-  more?: string;
+  /** Other buttons of the application beside the line. */
+  more?: readonly string[];
   wide?: boolean;
   touch?: boolean;
 };
@@ -39,12 +40,14 @@ declare global {
       count: (value: number) => void;
       /** What the next saves answer: a reason refuses them, `null` stores. */
       refuse: (reason: string | null) => void;
-      /** How long a save takes. */
-      takes: (ms: number) => void;
+      /** How long a save takes; with `null` it runs until the next call. */
+      takes: (ms: number | null) => void;
       /** The application saves by itself and reports why that failed. */
       report: (reason: string | undefined) => void;
       /** How many people the list shows: rows that come or go by themselves. */
       rows: (value: number) => void;
+      /** Another foot in the same page: what it does not name stays. */
+      setup: (next: Setup) => void;
     };
   }
 }
@@ -53,7 +56,7 @@ const people = ["Jonas Reuter", "Ida Winter", "Mats Lindqvist", "Femke de Boer",
 
 const root = document.getElementById("root");
 if (!root) throw new Error("unsaved dialog: #root is missing");
-const setup = window.__k2Setup ?? {};
+const [setup, change] = createStore<Setup>(window.__k2Setup ?? {});
 const hits: string[] = [];
 window.__k2Hits = hits;
 
@@ -66,7 +69,13 @@ const App = () => {
   const [open, setOpen] = createSignal(true);
   const [saving, setSaving] = createSignal(false);
   let refused: string | null = null;
-  let ms = 50;
+  let ms: number | null = 50;
+  const held: Array<() => void> = [];
+  const step = () =>
+    new Promise<void>((done) => {
+      if (ms === null) held.push(done);
+      else setTimeout(done, ms);
+    });
   const changes = {
     count: () => count() + (note() ? 1 : 0),
     discard: () => {
@@ -79,12 +88,12 @@ const App = () => {
       hits.push("save");
       setSaving(true);
       try {
-        await new Promise((done) => setTimeout(done, ms));
+        await step();
         if (refused !== null) throw new Error(refused);
         // one after the other, before the save answers
         setCount(0);
         setNote("");
-        await new Promise((done) => setTimeout(done, ms));
+        await step();
       } finally {
         setSaving(false);
       }
@@ -98,9 +107,11 @@ const App = () => {
     },
     takes: (value) => {
       ms = value;
+      for (const done of held.splice(0)) done();
     },
     report: setReason,
     rows: setRows,
+    setup: change,
   };
   const close = () => {
     hits.push("close");
@@ -109,7 +120,13 @@ const App = () => {
   const Line = () => (
     <UnsavedBar
       changes={changes}
-      idle={setup.idle === false || setup.own ? undefined : <Button onClick={close}>{en ? "Close" : "Schließen"}</Button>}
+      idle={
+        setup.idle === false || setup.own ? undefined : setup.idle ? (
+          <Text>{setup.idle}</Text>
+        ) : (
+          <Button onClick={close}>{en ? "Close" : "Schließen"}</Button>
+        )
+      }
       onShow={setup.show ? () => hits.push("show") : undefined}
     />
   );
@@ -154,9 +171,7 @@ const App = () => {
             footStart={setup.aside ? <Button variant="text">{setup.aside}</Button> : undefined}
             foot={
               <>
-                <Show when={setup.more}>
-                  <Button onClick={() => hits.push("more")}>{setup.more}</Button>
-                </Show>
+                <For each={setup.more}>{(label) => <Button onClick={() => hits.push("more")}>{label}</Button>}</For>
                 <Foot />
               </>
             }

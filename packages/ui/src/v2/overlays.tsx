@@ -213,7 +213,8 @@ const DialogRoot = (incoming: DialogProps) => {
       | { dialog: number; foot: number; body: number; words: string | null; idle: boolean; docked: boolean; high: boolean }
       | undefined;
     let kept = false;
-    // the box the reason of a failed save got: the next reason leaves it as it is
+    // the box a dialog got for a line that is grown, such as for the reason of a failed save or a status that came: what
+    // the line says next leaves it as it is, also once the field it grew for is no longer in use, as with a press on "Save"
     let stood: { top: number; dialog: number } | undefined;
     const release = () => {
       kept = false;
@@ -255,7 +256,7 @@ const DialogRoot = (incoming: DialogProps) => {
       const view = window.innerHeight;
       // the head and the foot (grown); a centred dialog stood with as much air above as below it
       const frame = at.dialog - at.body + grown;
-      const from = (line && reason() && stood) || { top: anchor ?? (view - at.dialog) / 2, dialog: at.dialog };
+      const from = (line && stood) || { top: anchor ?? (view - at.dialog) / 2, dialog: at.dialog };
       const top = line ? Math.max(32, Math.min(from.top, view - 32 - from.dialog)) : from.top;
       // the content's room while the dialog keeps its top: a sheet and a line keep the height, a dialog grows down to its air
       const room = (sheet || line ? from.dialog : view - 32 - top) - frame;
