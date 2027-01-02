@@ -142,9 +142,26 @@ test("the dark theme is for the screen only", () => {
 type SelectorNode = selectorParser.Node;
 
 // Chromium groups the descendants affected by :has() across the sheet. A rule for a record header alone can
-// make a change to one subject line invalidate every avatar in a virtual list. Check the selectors, not a timer.
-test("a :has() on an ancestor never targets every row lead, avatar or icon", () => {
-  const targets = new Set(["k2-row-lead", "k2-av", "k2-icon"]);
+// make a change to one subject line invalidate every avatar in a virtual list, and a rule for the lines of a row that is
+// chosen made every scroll step style both lines of each row in view again (#7936). Check the selectors, not a timer. Let
+// the part ask for what it holds itself, or the ancestor say it in a custom property that the part reads.
+test("a :has() on an ancestor never targets a part that every row has", () => {
+  const targets = new Set([
+    "k2-virtual-item",
+    "k2-row-open",
+    "k2-row-lead",
+    "k2-row-l1",
+    "k2-row-title",
+    "k2-row-meta",
+    "k2-row-l2",
+    "k2-row-l3",
+    "k2-row-time",
+    "k2-row-end",
+    "k2-row-marks",
+    "k2-row-states",
+    "k2-av",
+    "k2-icon",
+  ]);
   const subjectStart = (nodes: readonly SelectorNode[]) => nodes.findLastIndex((node) => node.type === "combinator") + 1;
   const inSubject = (node: SelectorNode): boolean => {
     if (node.type === "class") return targets.has(node.value);
