@@ -77,6 +77,8 @@ jobs:
         with:
           name: ui-dist
           path: packages/ui/dist
+      - name: Stop when this machine is far too slow
+        run: bun --no-env-file scripts/runner-speed.ts
       - run: bun run test --browser --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ inputs.workspaces }}" --max-minutes 20
       - if: always()
         timeout-minutes: 1

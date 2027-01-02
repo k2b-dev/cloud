@@ -5,8 +5,8 @@
 set -euo pipefail
 title="Nightly is red"
 
-# A job that hits its time limit counts as cancelled, and gateway-load skips away from main, and webkit
-# only behind a red webkit-plan, which is listed.
+# A job that hits its time limit counts as cancelled. Only two jobs may skip: gateway-load away from main, and webkit
+# behind a webkit-plan that is red itself.
 red=$(jq -r 'to_entries[] | select(.value.result | IN("success", "skipped") | not) | "- `\(.key)`: \(.value.result)"' <<< "$NEEDS")
 echo "${red:-Every job passed.}"
 

@@ -366,6 +366,9 @@ jobs:
           set -euo pipefail
           sudo mkdir /mnt/test-tmp
           sudo mount -t tmpfs -o size=2g,mode=1777 tmpfs /mnt/test-tmp
+      # contributing/testing-ci.md, "When a job may be started again": no test may run on a machine that is far too slow.
+      - name: Stop when this machine is far too slow
+        run: bun --no-env-file scripts/runner-speed.ts
       - run: bun run test --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
         env:
           # Unit tests of encrypted settings and grants derive keys from the application secret.
@@ -611,6 +614,8 @@ jobs:
           echo "Stalwart JMAP session did not return 200 within 90 s (last HTTP status: $status)" >&2
           docker logs --tail 200 ci-stalwart || true
           exit 1
+      - name: Stop when this machine is far too slow
+        run: bun --no-env-file scripts/runner-speed.ts
       - run: bun run test --integration --exclude grids --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
       - name: Print Gotenberg container state on failure
         if: failure()
@@ -737,6 +742,8 @@ jobs:
       # Certification runs every Grids test file, including the table layout test that launches Chromium.
       - name: Install the Playwright browser used by the Grids browser tests
         run: ./apps/cloud/services/grids/node_modules/.bin/playwright install chromium
+      - name: Stop when this machine is far too slow
+        run: bun --no-env-file scripts/runner-speed.ts
       - run: bun run --cwd apps/cloud/services/grids test:all --shard ${{ matrix.shard }}/3
         env:
           GRIDS_VERIFY_REPORTS_DIR: ${{ runner.temp }}/grids-certification

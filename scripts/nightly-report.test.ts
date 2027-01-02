@@ -10,7 +10,7 @@ const { jobs } = z
     jobs: z.record(
       z.string(),
       z.object({
-        needs: z.array(z.string()).optional(),
+        needs: z.union([z.string().transform((id) => [id]), z.array(z.string())]).optional(),
         if: z.string().optional(),
         permissions: z.record(z.string(), z.string()).optional(),
         steps: z.array(z.object({ run: z.string().optional(), uses: z.string().optional() })).default([]),
@@ -28,9 +28,9 @@ type RedJob = { id: number; name: string; conclusion: string | null; log?: strin
 
 /**
  * Runs the report script with a `gh` that records what it was asked to change, and a `curl` that prints the log of a job
- * only to the token of the run. The `issue list` of `gh` `issue list` answers like GitHub:
- * the workflow token's issues only by their author, nothing for `--app github-actions` (#6813), and an error for any
- * other lookup, or for every lookup when `open` is "error". It does not list the jobs when `redJobs` is "error".
+ * only to the token of the run. The `issue list` of `gh` answers like GitHub: the workflow token's issues only by their
+ * author, nothing for `--app github-actions` (#6813), and an error for any other lookup, or for every lookup when `open`
+ * is "error". It does not list the jobs when `redJobs` is "error".
  */
 const report = async (
   results: Record<string, string>,
