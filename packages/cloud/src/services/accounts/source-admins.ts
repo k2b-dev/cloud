@@ -16,7 +16,7 @@ export const applyConfirmedSourceAdmins = async (
     admin_observed_at=GREATEST(u.admin_observed_at,clock_timestamp())
     FROM (SELECT id,(is_admin OR id=ANY(${tx.array(confirmed.granted, "uuid")}))
       AND NOT id=ANY(${tx.array(confirmed.revoked, "uuid")} ) AS admin
-      FROM auth.users WHERE source=${source} FOR UPDATE) d WHERE u.id=d.id`;
+      FROM auth.users WHERE source=${source} FOR NO KEY UPDATE) d WHERE u.id=d.id`;
 };
 
 /** Caller owns a READ COMMITTED transaction. No directory calls belong inside it. */
@@ -32,7 +32,7 @@ export const applySourceAdmins = async (tx: SQL, source: string, reports: Source
         SELECT * FROM jsonb_to_recordset(${JSON.stringify(reports)}::text::jsonb) AS r(id uuid,admin boolean,"observedAt" timestamptz)
       ), previous AS (
         SELECT u.id,u.admin_claim,r.admin,r."observedAt" FROM auth.users u JOIN reports r ON r.id=u.id
-        WHERE u.source=${source} AND u.admin_observed_at<r."observedAt" FOR UPDATE OF u
+        WHERE u.source=${source} AND u.admin_observed_at<r."observedAt" FOR NO KEY UPDATE OF u
       )
       UPDATE auth.users u SET admin_claim=p.admin,admin_observed_at=p."observedAt"
       FROM previous p WHERE u.id=p.id RETURNING u.id,p.admin_claim IS DISTINCT FROM u.admin_claim AS claim_changed`;
