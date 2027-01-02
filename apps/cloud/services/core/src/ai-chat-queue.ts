@@ -9,6 +9,7 @@ import {
   selectAssistantAiModel,
 } from "@k2b/cloud/ai";
 import { AiQueuedChatStartError, type ValidateQueuedChatStart } from "@k2b/cloud/ai/runtime";
+import { isAppSessionActor, requestCaller } from "@k2b/cloud/server";
 import { accounts, coreSettings, isAccountAllowed } from "@k2b/cloud/services";
 import { isAccountExpired } from "@k2b/cloud/services/account-model";
 import { checkWakeupChatBudget } from "./ai-chat-budget";
@@ -22,6 +23,16 @@ export const validateQueuedChatStart: ValidateQueuedChatStart = async (input, db
   const owner = config.send?.accountId;
   const origin = config.writerOrigin;
   const trigger = config.turnTrigger;
+  // The stored message names who acts. Its sign-in is over, so nothing else is read here.
+  const account =
+    owner && config.actor
+      ? requestCaller({
+          actor: config.actor,
+          accessSubject: { type: "user", userId: owner },
+          credentialKind: "invocation",
+          scopes: [],
+        }).account
+      : null;
   if (
     !owner ||
     !origin ||
@@ -29,10 +40,10 @@ export const validateQueuedChatStart: ValidateQueuedChatStart = async (input, db
     trigger.kind !== origin.kind ||
     trigger.id !== origin.id ||
     config.mandate ||
-    config.actor?.kind !== "user" ||
-    config.actor.user.id !== owner ||
-    config.actor.sessionKind === "app" ||
-    config.actor.delegation
+    account?.kind !== "person" ||
+    account.id !== owner ||
+    isAppSessionActor(config.actor) ||
+    config.actor?.delegation
   )
     throw new AiQueuedChatStartError("source_restricted");
   const [chat] = await db<{ project_id: string | null }[]>`SELECT project_id FROM ai.conversations WHERE id=${input.conversationId}::uuid

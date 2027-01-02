@@ -8,6 +8,7 @@ import { aiModelFixture, beginAiCall, finishAiCall } from "../../../../../../scr
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { admitCodeChatTurn } from "../ai-chat-budget";
+import { accountsOf } from "../callers.test-fixture";
 import { automationBudget, readCodeAiDay } from "./ai-budget";
 import { installCodeChatBudget } from "./chat-turn-budget";
 import { CODE_SETTINGS, codeSettings } from "./settings";
@@ -225,6 +226,13 @@ suiteFor(
         runConfig: { ...runConfig, codeOrigin: { ...runConfig.codeOrigin, runId: "5a000000-0000-4000-8000-000000000099" } },
       }),
     ).rejects.toThrow("authority");
+    for (const [who, { actor }] of accountsOf(user)) {
+      const [answer] = await Promise.allSettled([admitCodeChatTurn({ ...input, runConfig: { ...runConfig, actor } })]);
+      expect([who, answer]).toMatchObject([
+        who,
+        { status: "rejected", reason: { code: "not_allowed", message: "Code chat authority is no longer available." } },
+      ]);
+    }
     await sql`UPDATE code.codes SET state='paused' WHERE id=${codeId}`;
     await expect(admitCodeChatTurn(input)).rejects.toThrow("authority");
     await sql`UPDATE code.codes SET state='active' WHERE id=${codeId}`;
