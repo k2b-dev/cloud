@@ -302,6 +302,13 @@ write in one cell is one undo step.
 If somebody removes the cell you are writing in, your text appears in a separate
 field so you can copy it.
 
+When you insert, move or delete a row or a column, the table changes at once. You
+can write in the new cells and go on with the next change straight away. Other
+people see the change a moment later. If the change did not work, the table goes
+back to how it was, and a message says why and offers **Try again**. What you wrote
+in a new row or column then appears in a separate field. Without a connection, you
+can write in cells, but rows and columns stay as they are.
+
 ### Calculate in a table
 
 Start a table cell with `=` to calculate, for example `=SUM(Price)` for the

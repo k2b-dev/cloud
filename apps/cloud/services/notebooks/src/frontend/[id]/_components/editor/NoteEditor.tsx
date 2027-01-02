@@ -31,7 +31,7 @@ import {
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { announce, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
-import { TextEditor, tablesIn } from "@k2b/ui/text-editor";
+import { TextEditor, tableHost, tablesIn } from "@k2b/ui/text-editor";
 import { gridLine } from "@k2b/ui/text-editor/model";
 import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
@@ -870,10 +870,13 @@ function EditorInstance(
   };
   // Words begun in a field while another note loads belong to this note, like an edit.
   createEffect(on(holdsUnsent, (unsent) => unsent && props.keepEditing(), { defer: true }));
+  /** What a person did in a table after an action that the server still works on. Only the editor has it. */
+  const [tableWaits, setTableWaits] = createSignal(false);
   /** Edits not yet confirmed by the server, including those typed before the live document arrived. */
   const hasUnsentChanges = () =>
     (tabOnly() && !collabActive() && currentText() !== baseText) ||
     (device().pending && !device().saved) ||
+    tableWaits() ||
     (provider?.hasUnsentChanges() ?? false);
   /**
    * Leaving waits only while this editor's own edits are on their way, or a change pressed in the early view is still to
@@ -1151,13 +1154,18 @@ function EditorInstance(
       if (tabOnly() && view) (direction === "undo" ? undo : redo)(view);
       return;
     }
-    if (!provider) return;
-    void provider[direction]().catch(() => tableControls()?.notify(t().tableActionFailed));
+    return provider?.[direction]().catch(() => tableControls()?.notify(t().tableActionFailed));
+  };
+  /** A table action that the server did not confirm yet is taken back in the editor, which knows its result already. */
+  const pressHistory = (direction: "undo" | "redo") => {
+    const view = editorView();
+    if (view) view.state.facet(tableHost)?.[direction]();
+    else runHistory(direction);
   };
   const canHistory = (direction: "canUndo" | "canRedo") => {
     structureRevision();
     if (syncEnded.ended()) return false;
-    if (collabActive()) return !!provider?.[direction]();
+    if (collabActive()) return tableWaits() || !!provider?.[direction]();
     const view = editorView();
     return tabOnly() && !!view && (direction === "canUndo" ? undoDepth(view.state) : redoDepth(view.state)) > 0;
   };
@@ -1167,6 +1175,8 @@ function EditorInstance(
   const tableStructure = createNotebookTableStructure({
     ytext,
     provider: {
+      isLive: () => provider?.isLive() ?? false,
+      isAnswering: () => provider?.isAnswering() ?? false,
       canStructure: () => provider?.canStructure() ?? false,
       restoreRevision: () => provider?.restoreRevision() ?? null,
       beginAction: (actionId) => {
@@ -1976,6 +1986,11 @@ function EditorInstance(
               settling,
               formulas: tablePresentation.formulas,
               onCellSelection: publishCellSelection,
+              onWaiting: (waits) => {
+                setTableWaits(waits);
+                followUnsent();
+                notifySent();
+              },
             }}
             // Clipboard image files upload through the surface's paste handler; only images without a file need the hint.
             onDroppedImages={(count, files) => files.length >= count}
@@ -2086,9 +2101,9 @@ function EditorInstance(
                 notebookId={props.notebookId}
                 noteId={props.noteId}
                 format={format()}
-                onUndo={() => runHistory("undo")}
+                onUndo={() => pressHistory("undo")}
                 canUndo={canHistory("canUndo")}
-                onRedo={() => runHistory("redo")}
+                onRedo={() => pressHistory("redo")}
                 canRedo={canHistory("canRedo")}
                 table={tableControls()}
                 onTablePickerReady={(open) => {

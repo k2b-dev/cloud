@@ -107,16 +107,17 @@ moves the selection by itself in two cases, and only if the person has not
 pressed or typed anything since:
 
 - after an undo or redo, to the cell that it changed;
-- after an action of the menu or a paste that adds a column, to its result.
+- after an action of the menu or a paste that adds a column, to its result;
+- after a refused action that had added the selected row or column, to the cell
+  beside it.
 
 What a person types while such a paste is on its way to the server waits, and
 then goes into the cell where they typed it. If they typed it over a pasted cell,
 the paste stays and `onRecovery` receives the text.
 
 A person who had only selected the cell and types nothing gets no message.
-Letters that wait for the person's own move of a row or a column go into the
-cell when the move is done. They come back in the same way if the cell holds
-something else by then, or if the editor became read-only.
+Letters that wait for the person's own action go into the cell when the action is
+done. They come back in the same way if the editor became read-only.
 
 The cell menu inserts, moves or deletes rows and columns, changes alignment,
 toggles the header, copies the table or its Markdown, and deletes the table.
@@ -226,10 +227,17 @@ A collaborative host supplies these members in `host`:
 - `undo`, `redo` and `boundary` use the binding's history. Structural changes
   call `boundary` before and after the action. Without `undo`, the component
   keeps its own CodeMirror history.
-- `structure.available()` reports whether server actions are available.
+- `structure.available()` reports whether server actions are available. It stays
+  `true` while earlier letters or actions wait for their answer.
+- Optional `structure.ready()` reports whether the server has confirmed
+  everything from before, so that the next action can go out. Without it, the
+  editor asks `available()`.
+- Optional `structure.answering()` returns `true` only while the update of the
+  person's own action reaches the binding. Without it, the editor recognizes the
+  action by its result.
 - `structure.perform(action, target)` captures stable document anchors
   synchronously from the target's current offsets, then sends the action to
-  the server. Targets include table, row and header-cell offsets. Never send
+  the server. The editor calls it for one action after the other. Targets include table, row and header-cell offsets. Never send
   bare numeric offsets to a collaborative server: they may target another
   cell after concurrent changes. The server must reject deleted anchors.
   After confirmation, return a `TableFocusTarget` callback to restore the
@@ -255,12 +263,34 @@ normal prose focus behavior. Binding `view.state.selection` alone is not
 enough for a provider that checks `view.hasFocus`.
 
 Only typing and appending a row run locally with a collaborative host.
-Other structure actions call `perform`. A rejected promise leaves a visible
-message asking the person to inspect the table before retrying. A host that
-has the server's own reason resolves the promise and shows that reason with
-`controls.notify(message)` instead. The host
-applies accepted edits through the collaboration binding. An absent
-`structure` host means a standalone local editor.
+Other structure actions call `perform`. The editor does not wait for the answer:
+it plans the same edits as the server and shows the table as it will be. The
+document itself changes only when the accepted edit arrives through the
+collaboration binding, so other people see nothing of the picture. Their own
+changes appear in it.
+
+- The person goes on at once, also in the new row or column. What they type and
+  further actions wait in order, and each one builds on the one before.
+- `undo` and `redo` take back one action or one cell at a time, also before the
+  answer. The editor calls `host.undo` when the turn of that step comes.
+- If `perform` rejects, the table returns to what the document says. A message
+  names the action, gives the reason from the error, and offers **Try again**.
+  Everything that was built on a new row or column goes with it, and
+  `onRecovery` receives the text from there.
+- If the host cannot know whether the server did the action, it rejects with a
+  `TableActionRefusal` whose `uncertain` is `true`. Then the message asks the
+  person to look at the table, and there is no **Try again**, because that could
+  do the action twice.
+- Without a connection, the editor refuses an action after three seconds. Letters
+  that somebody types without a connection stay on the device, but a picture of
+  an action would be lost with the page.
+- If an answer takes longer than ten seconds or the connection breaks, letters
+  whose cell exists in the document go into it without waiting any longer.
+
+`host.onWaiting(waiting)` tells the host that something waits which is not in the
+document yet. Count it as unsaved until `onWaiting(false)`. An engine without the
+component passes `onRefused(actions, reason, retry)` to show the message itself.
+An absent `structure` host means a standalone local editor.
 
 `host.renderCell(element, raw, table, row, column)` lets the application show
 its own cell preview, such as a formula result. It runs outside active editing and refreshes when the table changes;

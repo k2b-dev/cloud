@@ -1,4 +1,6 @@
 import { i18n } from "@k2b/stdlib";
+import type { MenuAction } from "./markdown-table";
+
 export const textEditorMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -72,6 +74,28 @@ export const textEditorMessages = i18n.define({
       recoveredInput: "Preserved input — copy it before continuing",
       cellRemoved: "The table changed, and parts of what you typed may still be in it. Select the cell again to continue.",
       structureFailed: "The table changed or the action could not be confirmed. Check the table before trying again.",
+      /** What did not happen; the reason stands behind it. */
+      refused: (action: MenuAction) =>
+        ({
+          completeColumns: "The missing columns were not added.",
+          rowAbove: "The row was not inserted.",
+          rowBelow: "The row was not inserted.",
+          colLeft: "The column was not inserted.",
+          colRight: "The column was not inserted.",
+          deleteRow: "The row was not deleted.",
+          deleteCol: "The column was not deleted.",
+          moveRowUp: "The row was not moved.",
+          moveRowDown: "The row was not moved.",
+          moveColLeft: "The column was not moved.",
+          moveColRight: "The column was not moved.",
+          toggleHeader: "The header row was not changed.",
+          deleteTable: "The table was not deleted.",
+          alignLeft: "The column was not aligned.",
+          alignCenter: "The column was not aligned.",
+          alignRight: "The column was not aligned.",
+        })[action],
+      actionUncertain: "Nobody can tell yet whether this table change arrived. Check the table before you do it again.",
+      tryAgain: "Try again",
       pasteTooLarge: "This table is too large to paste. Paste a smaller selection.",
       textTooLarge: "This text is too long. Copy your changes and shorten the text before continuing.",
       checkTable: "Check table",
@@ -177,6 +201,27 @@ export const textEditorMessages = i18n.define({
       cellRemoved: "Die Tabelle hat sich geändert, und Teile der Eingabe können noch darin stehen. Die Zelle erneut auswählen.",
       structureFailed:
         "Die Tabelle hat sich geändert oder die Aktion konnte nicht bestätigt werden. Vor einem neuen Versuch die Tabelle prüfen.",
+      refused: (action: MenuAction) =>
+        ({
+          completeColumns: "Die fehlenden Spalten wurden nicht ergänzt.",
+          rowAbove: "Die Zeile wurde nicht eingefügt.",
+          rowBelow: "Die Zeile wurde nicht eingefügt.",
+          colLeft: "Die Spalte wurde nicht eingefügt.",
+          colRight: "Die Spalte wurde nicht eingefügt.",
+          deleteRow: "Die Zeile wurde nicht gelöscht.",
+          deleteCol: "Die Spalte wurde nicht gelöscht.",
+          moveRowUp: "Die Zeile wurde nicht verschoben.",
+          moveRowDown: "Die Zeile wurde nicht verschoben.",
+          moveColLeft: "Die Spalte wurde nicht verschoben.",
+          moveColRight: "Die Spalte wurde nicht verschoben.",
+          toggleHeader: "Die Kopfzeile wurde nicht geändert.",
+          deleteTable: "Die Tabelle wurde nicht gelöscht.",
+          alignLeft: "Die Spalte wurde nicht ausgerichtet.",
+          alignCenter: "Die Spalte wurde nicht ausgerichtet.",
+          alignRight: "Die Spalte wurde nicht ausgerichtet.",
+        })[action],
+      actionUncertain: "Ob diese Tabellenänderung angekommen ist, steht noch nicht fest. Vor einem neuen Versuch die Tabelle prüfen.",
+      tryAgain: "Erneut versuchen",
       pasteTooLarge: "Diese Tabelle ist zu groß zum Einfügen. Eine kleinere Auswahl einfügen.",
       textTooLarge: "Dieser Text ist zu lang. Vor dem Fortfahren die Änderungen kopieren und den Text kürzen.",
       checkTable: "Tabelle prüfen",

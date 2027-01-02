@@ -289,8 +289,12 @@ update based on the current head remain safe to accept.
 
 In the browser, a table action that crosses the editor's own unconfirmed input
 waits until the server confirmed that input. Every update after it waits as well.
-The cell then moves with all of its letters in one change. While a person types
-without a pause, the editor shows such an action only when they pause.
+The cell then moves with all of its letters in one change. The editor shows the
+action at once and keeps what the person types meanwhile until the answer, see
+[Connect collaboration](/en/ui/text-editor#connect-collaboration). `isLive()` of the
+provider reports whether the connection takes an action at all, `canStructure()`
+whether it can go out now, and `isAnswering()` whether the update that arrives is
+the answer to this person's own action.
 
 `recoveryRequired` publishes nothing. Preserve the unconfirmed bytes and readable
 local text, stop automatic resubmission, and offer recovery before reopening.

@@ -381,8 +381,8 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
     });
   };
   let moving = false;
-  /** The server's answer to an own undo or redo changes the text just now. */
-  let answering = false;
+  /** What the server's answer that changes the text just now belongs to, if it is an own one. */
+  let answering: "action" | "history" | null = null;
   let inverse: ((request: SharedTextInverseRequest) => Promise<void>) | undefined;
   let pending: { id: string; resolve(): void; reject(reason: unknown): void; direction?: "undo" | "redo"; frame?: Frame } | null = null;
   const added = ({ stackItem }: { stackItem: NativeFrame }) => {
@@ -553,12 +553,12 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
     }
     history.stopCapturing();
     receiving = actionId !== undefined;
-    answering = !!action?.direction;
+    answering = action ? (action.direction ? "history" : "action") : null;
     try {
       Y.applyUpdate(doc, update, remote);
     } finally {
       receiving = false;
-      answering = false;
+      answering = null;
     }
     history.stopCapturing();
     if (!action) return;
@@ -589,7 +589,9 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
     isRemoteOrigin: (value: unknown) => value === remote,
     hasPending: () => pending !== null,
     /** True only while an own undo or redo changes the text, also one that the server wrote. False while it is on its way. */
-    isUndoing: () => moving || answering,
+    isUndoing: () => moving || answering === "history",
+    /** True only while the answer to an own table action that is no undo or redo changes the text. */
+    isAnswering: () => answering === "action",
     canUndo: () => !pending && undo.length > 0,
     canRedo: () => !pending && redo.length > 0,
     nextStructural: (direction: "undo" | "redo") => next(direction === "undo" ? undo : redo)?.kind === "structure",

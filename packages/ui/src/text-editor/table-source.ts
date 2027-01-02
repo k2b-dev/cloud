@@ -8,17 +8,25 @@ import type { SourceTools } from "./table";
 import { focusTableTarget } from "./table-changes";
 import { type Change, gridLine, rowCount } from "./table-lines";
 import { applyChanges, completeColumns } from "./table-ops";
+import { afterPicture } from "./table-picture";
 
 /** A local source draft for one table. Invalid drafts never replace shared text.
  * Collaborative structure changes require the host's confirmed anchored action. */
 export const openTableSource = (view: EditorView, wrap: HTMLElement, tools: SourceTools) => {
   const { cellAtPos, cellChanges, choices, choose, Compartment, currentTable, dispatchChanges, displayCell } = tools;
   const { EditorState, EditorView, findTables, finish, history, historyKeymap, keymap } = tools;
-  const { scanTables, shapeOf, sources, tableHost, tableIssues } = tools;
+  const { findWrap, scanTables, shapeOf, sources, tableHost, tableIssues, tablesIn } = tools;
   if (view.state.readOnly || sources.has(wrap)) return;
   finish(view);
   const table = currentTable(view, wrap);
   if (!table) return;
+  // The Markdown of a picture is not in the note yet.
+  const index = tablesIn(view.state).indexOf(table);
+  const later = () => {
+    const wrap = findWrap(view, index);
+    if (wrap) openTableSource(view, wrap, tools);
+  };
+  if (afterPicture(view, later)) return;
   const host = view.state.facet(tableHost);
   const en = textEditorMessages.resolve(["en"]).t;
   const labels = host?.sourceLabels?.() ?? {
@@ -181,7 +189,7 @@ export const openTableSource = (view: EditorView, wrap: HTMLElement, tools: Sour
     if (structural) {
       const structure = host?.structure;
       if (!structure?.replaceSource) return fail(labels.structural);
-      if (!structure.available()) {
+      if (!(structure.ready ?? structure.available)()) {
         host?.onError("structureUnavailable");
         return;
       }

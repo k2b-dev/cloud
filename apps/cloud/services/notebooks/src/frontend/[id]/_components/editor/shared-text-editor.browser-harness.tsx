@@ -24,7 +24,7 @@ import {
 } from "@k2b/editor/markdown";
 import { encoding } from "@k2b/stdlib";
 import { AppWorkspace, Button, installAppWorkspaceController, LocaleProvider, NoticeCard, ScrollArea } from "@k2b/ui";
-import { type MenuAction, TextEditor, type TextEditorControls, tablesIn } from "@k2b/ui/text-editor";
+import { type MenuAction, runMenuAction, TextEditor, type TextEditorControls, tableHost, tablesIn } from "@k2b/ui/text-editor";
 import * as T from "@k2b/ui/text-editor/model";
 import { createSignal, onMount, Show } from "solid-js";
 import { render } from "solid-js/web";
@@ -98,6 +98,8 @@ const actions = createSharedTextActionHistory(doc, undoManager, bump);
 let online = true;
 let mode: ServerMode = "apply";
 let posts = 0;
+/** What the person did in a table waits for the answer to an earlier action. */
+let tableWaits = false;
 const uploads: string[] = [];
 /** What the server has already and this editor does not know yet: `update` alone comes from the second person. */
 type Arrival = { update?: Uint8Array; receipt?: () => void; entry?: number };
@@ -106,6 +108,8 @@ let held: Arrival[] | undefined;
 let holdsText = false;
 /** How long everything takes on its way, in each direction. */
 let latency = 0;
+/** How long the response to a table action takes on its way back. The live stream brings the change itself. */
+let responds = 0;
 /**
  * Changes of this editor that the server did not confirm yet. Each one says how many entries of the server's log the text
  * held when the oldest of them was typed, as the provider does it.
@@ -213,7 +217,7 @@ const post = async (request: NoteTableActionRequest) => {
   posts++;
   await new Promise((resolve) => setTimeout(resolve, 20 + latency));
   const answer = await plan(request, true);
-  if (latency) await new Promise((resolve) => setTimeout(resolve, latency));
+  if (responds) await new Promise((resolve) => setTimeout(resolve, responds));
   return answer;
 };
 /** The server does one thing after the other: it plans an action on the text that is still there when it writes it. */
@@ -286,6 +290,8 @@ const act = async (request: NoteTableActionRequest, mine: boolean) => {
 const peerStructure = createNotebookTableStructure({
   ytext: peer.getText("codemirror"),
   provider: {
+    isLive: () => true,
+    isAnswering: () => false,
     canStructure: () => true,
     restoreRevision: () => "1",
     beginAction: () => ({ applied: Promise.resolve(), cancel() {} }),
@@ -323,6 +329,8 @@ function Harness() {
   const structure = createNotebookTableStructure({
     ytext,
     provider: {
+      isLive: () => online,
+      isAnswering: () => actions.isAnswering(),
       canStructure: () => online && !unconfirmed.length && !actions.hasPending(),
       restoreRevision: () => "1",
       beginAction: (id) => actions.begin(id),
@@ -482,10 +490,10 @@ function Harness() {
       mounts: () => editorMounts,
       uploads: () => [...uploads],
       undo: async () => {
-        await actions.undo();
+        await view()!.state.facet(tableHost)?.undo();
       },
       redo: async () => {
-        await actions.redo();
+        await view()!.state.facet(tableHost)?.redo();
       },
       peerType(after, insert) {
         const text = peer.getText("codemirror");
@@ -597,11 +605,17 @@ function Harness() {
         if (together) land({ update: Y.mergeUpdates(updates), entry: Math.max(...arriving.map(({ entry }) => entry ?? 0)) });
         for (const arrival of arriving) if (!together || arrival.receipt) land(arrival);
       },
-      delay(ms) {
+      delay(ms, response = ms) {
         latency = ms;
+        responds = response;
+      },
+      act(action) {
+        const wrap =
+          document.activeElement?.closest<HTMLElement>(".k2b-ste-table") ?? document.querySelector<HTMLElement>(".k2b-ste-table")!;
+        runMenuAction(view()!, wrap, action);
       },
       taken: () => taken,
-      sent: () => !unconfirmed.length && !actions.hasPending(),
+      sent: () => !tableWaits && !unconfirmed.length && !actions.hasPending(),
       peerText: () => peer.getText("codemirror").toString(),
       peerCursor(inside, color = "#0a7f5a") {
         peerAwareness.setLocalStateField("user", { userId: "u2", name: "Paul", color });
@@ -682,8 +696,8 @@ function Harness() {
               undo: async () => {
                 await actions.undo();
               },
-              redo: () => {
-                void actions.redo();
+              redo: async () => {
+                await actions.redo();
               },
               boundary: () => undoManager.stopCapturing(),
               isUndoing: () => actions.isUndoing(),
@@ -692,6 +706,9 @@ function Harness() {
               structure,
               renderCell: taggedCells("Book01", () => locale, presentation).renderCell,
               formulas: presentation.formulas,
+              onWaiting: (waits) => {
+                tableWaits = waits;
+              },
             }}
             onDroppedImages={(count, files) => files.length >= count}
             onReady={(controller, next) => {
@@ -708,12 +725,8 @@ function Harness() {
           notebookId="Book01"
           noteId="Note01"
           format={format()}
-          onUndo={() => {
-            void actions.undo();
-          }}
-          onRedo={() => {
-            void actions.redo();
-          }}
+          onUndo={() => void view()?.state.facet(tableHost)?.undo()}
+          onRedo={() => void view()?.state.facet(tableHost)?.redo()}
           onTablePickerReady={(open) => {
             openTablePicker = open;
           }}
@@ -766,8 +779,13 @@ export type NoteHarness = {
    * the second person writes. `once`, at the end: all of the second person's changes arrive as a single one.
    */
   hold: (on: boolean, options?: { text?: boolean; once?: boolean }) => void;
-  /** From now on everything takes this long to the server, and as long back. */
-  delay: (ms: number) => void;
+  /**
+   * From now on everything takes this long to the server, and as long back. `response`: how long the response to a table
+   * action takes, when it comes before or after the change on the live stream.
+   */
+  delay: (ms: number, response?: number) => void;
+  /** The entry of the table menu for the chosen cell. */
+  act: (action: MenuAction) => void;
   /** Every sign that a table action took out of the note, as the server had it then. */
   taken: () => string;
   /** Whether the server confirmed everything that this person did. */

@@ -31,6 +31,9 @@ export const cellAt = (table: Table, pos: number): { row: number; column: number
   for (let row = 0; row < rowCount(table); row++) {
     const line = gridLine(table, row);
     if (!line || pos < line.from || pos > line.to) continue;
+    // While the grid shows a move that the server has not confirmed, the cells stand in another order than in the text.
+    const inside = line.cells.findIndex(({ from, to }) => pos >= from && pos <= to);
+    if (inside >= 0) return { row, column: inside, from: line.cells[inside]!.from, to: line.cells[inside]!.to };
     const before = line.pipes.filter((pipe) => pipe < pos).length;
     const column = Math.max(0, Math.min(line.cells.length - 1, line.leadingPipe ? before - 1 : before));
     const cell = line.cells[column];

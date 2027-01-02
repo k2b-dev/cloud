@@ -612,7 +612,7 @@ describe("Notebook on the shared text editor", () => {
       await page.getByText("Table change not confirmed yet").waitFor();
       await cell(page, 1, 1).click();
       await toolbarButton(page, "Edit table").click();
-      expect(await page.getByRole("menuitem", { name: "Insert column left", exact: true }).getAttribute("aria-disabled")).toBe("true");
+      expect(await page.getByRole("menuitem", { name: "Insert column left", exact: true }).getAttribute("aria-disabled")).not.toBe("true");
       await page.keyboard.press("Escape");
       await page.getByRole("button", { name: "Stop waiting" }).click();
       await page.getByText("Table change not confirmed yet").waitFor({ state: "detached" });

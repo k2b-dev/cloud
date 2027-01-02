@@ -9,9 +9,11 @@ import type { InlineFormat } from "./format";
 import type { MenuAction } from "./markdown-table";
 import { inspectClipboard } from "./paste-text";
 import type { Spot, TableTarget, TableTools } from "./table";
-import { CELLS, type Change, escapeCell, firstRow, gridLine, hasHeader, insertRow, rowCount, type Table } from "./table-lines";
+import { CELLS, type Change, escapeCell, firstRow, gridLine, insertRow, rowCount, width } from "./table-lines";
 import { keepWaiting, sendCells } from "./table-moves";
 import * as T from "./table-ops";
+import { afterPicture, fillCells, followSpot, showAction } from "./table-picture";
+import { cellAfter, planAction } from "./table-plan";
 
 /** No ordinal fallback: only a freshly resolved table/row/column can receive focus. */
 export const focusTableTarget = (view: EditorView, { choose, findWrap, tablesIn }: TableTools, target: TableTarget | null) => {
@@ -69,8 +71,13 @@ const goAfter = (
   { here, end }: Asked,
   run: () => Promise<(() => TableTarget | null) | void>,
   follow = true,
+  action?: MenuAction,
 ) => {
-  const failed = () => view.state.facet(tools.tableHost)?.onError("structureFailed");
+  const failed = (error: unknown) => {
+    const host = view.state.facet(tools.tableHost);
+    if (action && host?.onRefused) host.onRefused([action], error instanceof Error ? error.message : undefined, undefined);
+    else host?.onError("structureFailed");
+  };
   // Invocation is synchronous so a host can capture CRDT anchors before any await.
   try {
     void run()
@@ -79,59 +86,55 @@ const goAfter = (
       })
       .catch(failed)
       .finally(end);
-  } catch {
+  } catch (error) {
     end();
-    failed();
+    failed(error);
   }
 };
 
 type ChangeOptions = {
   /** `false` when the gesture already moved the caret out of the table: the result must not pull it back. */
   follow?: boolean;
-  /** The person asked for it a moment ago. */
-  asked?: Asked;
 };
 
-/** How long an action waits for the server to have what was typed just before it. */
+/** How long an action without a picture waits for the server to have what was typed just before it. */
 const SENT_WITHIN_MS = 3_000;
+const LOOK_MS = 50;
 
-/** The server plans an action only in a text it knows, so an action right after typing waits for that. */
-const whenSent = (
-  view: EditorView,
-  tools: TableTools,
-  index: number,
-  r: number,
-  c: number,
-  action: MenuAction,
-  options: ChangeOptions & { asked: Asked },
-) => {
+/** The table goes, or only its Markdown is shown. The server does it, and the result comes with its answer. */
+const askServer = (view: EditorView, tools: TableTools, index: number, { r, c }: Spot, action: MenuAction, follow: boolean) => {
   const { tableHost, tablesIn } = tools;
-  const { asked } = options;
+  const asked = ask(view, tools, () => {});
   const read = () => {
     const table = tablesIn(view.state)[index];
-    return table && { from: table.from, source: view.state.sliceDoc(table.from, table.to) };
+    return table && view.state.sliceDoc(table.from, table.to);
   };
-  const before = read()?.source;
+  const before = read();
   const until = Date.now() + SENT_WITHIN_MS;
   const focused = view.dom.ownerDocument.activeElement;
+  // The server plans an action only in a text it knows, so an action right after typing waits for that.
   const check = () => {
     const host = view.state.facet(tableHost);
+    const t = tablesIn(view.state)[index];
     if (!host?.structure || !view.dom.isConnected) return asked.end();
-    const table = read();
+    const { available, perform, ready = available } = host.structure;
+    const row = t && gridLine(t, r);
+    const column = t?.lines[0]?.cells[Math.min(c, t.columns - 1)];
     // Another change came first: the row and column may be others now, and the person can press the keys again.
-    if (!table || table.source !== before) {
+    if (!t || !row || !column || read() !== before) {
       asked.end();
       return host.onError("structureFailed");
     }
-    const follow = options.follow !== false && view.dom.ownerDocument.activeElement === focused;
-    if (host.structure.available()) changeTable(view, tools, table.from, r, c, action, { follow, asked });
-    else if (Date.now() < until) setTimeout(check, 50);
-    else {
-      asked.end();
-      host.onError("structureUnavailable");
+    if (ready()) {
+      const target = { tableFrom: t.from, rowFrom: row.from, columnFrom: column.from, row: r, column: c };
+      const stays = follow && view.dom.ownerDocument.activeElement === focused;
+      return goAfter(view, tools, asked, () => perform(action, target), stays, action);
     }
+    if (Date.now() < until) return void setTimeout(check, LOOK_MS);
+    asked.end();
+    host.onError("structureUnavailable");
   };
-  setTimeout(check, 50);
+  check();
 };
 
 /** Structural actions also work in source mode, without a mounted table widget. */
@@ -143,80 +146,50 @@ export const changeTable = (
   c: number,
   action: MenuAction,
   options: ChangeOptions,
-) => {
-  const { choices, choose, dispatchChanges, findTables, findWrap, finish, tableHost, tablesIn } = tools;
+): void => {
+  const { choices, choose, dispatchChanges, findTables, findWrap, finish, tableHost, tablesIn, waits } = tools;
   // The formulas take over a changed title first, so the action moves formulas that name their columns.
-  const wrote = !options.asked && finish(view);
+  finish(view);
   const tables = tablesIn(view.state);
   const index = tables.findIndex((table) => table.from === tableFrom);
   const t = tables[index];
-  if (!t || view.state.readOnly || !T.actionAllowed(t, r, c, action)) return options.asked?.end();
+  if (!t || view.state.readOnly || !T.actionAllowed(t, r, c, action)) return;
   const host = view.state.facet(tableHost);
+  const follow = options.follow !== false;
   if (host?.structure) {
-    const asked = options.asked ?? ask(view, tools, action.startsWith("move") ? keepWaiting(view, tools) : () => {});
-    if (wrote && !host.structure.available()) return whenSent(view, tools, index, r, c, action, { ...options, asked });
-    if (!host.structure.available()) {
-      asked.end();
-      host.onError("structureUnavailable");
-      return;
+    if (!host.structure.available()) return host.onError("structureUnavailable");
+    const picture = waits.get(view)?.picture;
+    if (waits.has(view) && !picture) {
+      // The server writes the whole table anew for a paste. The action comes after that.
+      const choice = choices.get(view);
+      const again = () => {
+        if (waits.has(view)) return void setTimeout(again, LOOK_MS);
+        const table = tablesIn(view.state)[index];
+        if (table && choice && choices.get(view) === choice) changeTable(view, tools, table.from, choice.a.r, choice.a.c, action, options);
+        else host.onError("structureFailed");
+      };
+      return again();
     }
-    const row = gridLine(t, r);
-    const column = t.lines[0]?.cells[Math.min(c, t.columns - 1)];
-    if (!row || !column) {
-      asked.end();
-      host.onError("structureFailed");
-      return;
-    }
-    const { structure } = host;
-    const target = { tableFrom: t.from, rowFrom: row.from, columnFrom: column.from, row: r, column: c };
-    return goAfter(view, tools, asked, () => structure.perform(action, target), options.follow);
+    if (action !== "deleteTable" && findWrap(view, index)) return showAction(view, tools, index, { r, c }, action, follow);
+    if (!picture) return askServer(view, tools, index, { r, c }, action, follow);
+    const now = followSpot(view, tools, index, { r, c });
+    return void afterPicture(view, () => {
+      const spot = now();
+      if (spot) askServer(view, tools, spot.table, spot, action, follow);
+      else host.onError("structureFailed");
+    });
   }
-  const ops: Record<MenuAction, (source: string, t: Table) => Change[]> = {
-    completeColumns: (_, t) => T.completeColumns(t),
-    rowAbove: (_, t) => insertRow(t, Math.max(0, r - 1)),
-    rowBelow: (_, t) => insertRow(t, r),
-    colLeft: (_, t) => T.insertColumn(t, c),
-    colRight: (_, t) => T.insertColumn(t, c + 1),
-    deleteRow: (_, t) => T.deleteRow(t, r),
-    deleteCol: (_, t) => T.deleteColumn(t, c),
-    moveRowUp: (source, t) => T.moveRow(source, t, r, r - 1),
-    moveRowDown: (source, t) => T.moveRow(source, t, r, r + 1),
-    moveColLeft: (source, t) => T.moveWholeColumn(source, t, c, c - 1),
-    moveColRight: (source, t) => T.moveWholeColumn(source, t, c, c + 1),
-    toggleHeader: (source, t) => T.toggleHeader(source, t),
-    deleteTable: (_, t) => T.deleteTable(t),
-    alignLeft: (_, t) => T.setAlign(t, c, "left"),
-    alignCenter: (_, t) => T.setAlign(t, c, "center"),
-    alignRight: (_, t) => T.setAlign(t, c, "right"),
-  };
-  const next = {
-    moveRowUp: [r - 1, c],
-    moveRowDown: [r + 1, c],
-    moveColLeft: [r, c - 1],
-    moveColRight: [r, c + 1],
-    toggleHeader: [hasHeader(t) ? r + 1 : Math.max(0, r - 1), c],
-    rowAbove: [r === 0 ? 1 : r, c],
-    rowBelow: [r + 1, c],
-    colLeft: [r, c],
-    colRight: [r, c + 1],
-    deleteRow: [Math.max(1, r - 1), c],
-    deleteCol: [r, Math.max(0, c - 1)],
-  } as Record<string, [number, number]>;
-  // One step, together with the formulas that name these rows or columns.
-  const step = T.stepOf(t, action, r, c);
-  const formulas = (step && host?.formulas?.move(t, step)) ?? [];
-  const { cells, structure } = T.planCells(findTables, view.state.doc.toString(), t, formulas, ops[action]);
-  if (!dispatchChanges(view, [...cells, ...structure], "whole") || options.follow === false) return;
+  const changes = planAction(findTables, view.state.doc.toString(), t, action, r, c, host?.formulas?.move);
+  if (!dispatchChanges(view, changes, "whole") || !follow) return;
   if (action === "deleteTable") {
     choices.delete(view);
     view.focus();
     view.dispatch({ selection: { anchor: Math.min(t.from, view.state.doc.length) } });
     return;
   }
-  const target = next[action] ?? [r, c];
   const wrap = findWrap(view, index);
   // A modal sheet makes the grid inert. The choice still follows, and the focus returns when the sheet closes.
-  if (wrap) choose(view, wrap, { r: target[0]!, c: target[1]! });
+  if (wrap) choose(view, wrap, cellAfter(t, action, r, c));
 };
 
 /** Another number of rows or columns: what is new comes from a table of that shape, and everything else stays where it is. */
@@ -300,7 +273,7 @@ const MAX_PASTE_CELLS = 2000;
 
 /** `raw`: the cells hold source, as the table's own copy does, not the text a person reads. */
 const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: Spot, grid: string[][], raw = false) => {
-  const { ChangeSet, choose, currentTable, findTables, setCellText, tableHost, Text } = tools;
+  const { ChangeSet, choose, currentTable, findTables, findWrap, recover, setCellText, tableHost, tablesIn, Text, waits } = tools;
   const host = view.state.facet(tableHost);
   const cellCount = grid.reduce((n, row) => n + row.length, 0);
   if (view.state.readOnly) return;
@@ -311,6 +284,28 @@ const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: S
   }
   const initial = currentTable(view, wrap);
   if (!initial) return;
+  const wide = at.c + Math.max(...grid.map((row) => row.length));
+  if (waits.get(view)?.picture) {
+    const to = { r: at.r + grid.length - 1, c: wide - 1 };
+    if (to.r < rowCount(initial) && to.c < width(initial))
+      return fillCells(
+        view,
+        tools,
+        (r, c) => {
+          const value = grid[r]?.[c];
+          return value === undefined ? undefined : raw ? value : escapeCell(value);
+        },
+        to,
+      );
+    // More rows or columns than the table has are written in one step, once the note has the actions from before.
+    const now = followSpot(view, tools, tablesIn(view.state).indexOf(initial), at);
+    return void afterPicture(view, () => {
+      const spot = now();
+      const wrap = spot && findWrap(view, spot.table);
+      if (wrap) pasteGrid(view, tools, wrap, spot, grid, raw);
+      else recover(view, grid.map((row) => row.join("\t")).join("\n"), "cellRemoved");
+    });
+  }
   // One transaction gives paste a single undo step and avoids a partial paste.
   const before = view.state.sliceDoc(initial.from, initial.to);
   let text = before;
@@ -325,17 +320,16 @@ const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: S
     composed = composed.compose(set);
     t = findTables(text)[0]!;
   };
-  const columns = at.c + Math.max(...grid.map((row) => row.length));
-  const wider = columns > initial.columns;
-  while (t.columns < columns) apply(T.insertColumn(t, t.columns));
+  const wider = wide > initial.columns;
+  while (t.columns < wide) apply(T.insertColumn(t, t.columns));
   const missing = at.r + grid.length - rowCount(t);
   if (missing > 0) apply(insertRow(t, rowCount(t) - 1).map((change) => ({ ...change, insert: change.insert.repeat(missing) })));
   if (grid.some((row, i) => gridLine(t, at.r + i)!.cells.length < at.c + row.length)) apply(T.completeColumns(t));
   apply(grid.flatMap((row, i) => row.flatMap((value, j) => setCellText(t, at.r + i, at.c + j, raw ? value : escapeCell(value)))));
   if (wider && host?.structure) {
     // Only the host adds columns to a table that others write in.
-    const { available, replaceSource } = host.structure;
-    if (!replaceSource || !available()) return host.onError("structureUnavailable");
+    const { available, ready = available, replaceSource } = host.structure;
+    if (!replaceSource || !ready()) return host.onError("structureUnavailable");
     const [header] = initial.lines;
     const target = { tableFrom: initial.from, rowFrom: header!.from, columnFrom: header!.cells[0]!.from, row: 0, column: 0 };
     // It writes the whole table anew, so letters wait until then, and every cell is found again in that text.
@@ -347,7 +341,7 @@ const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: S
     changes.push({ from: initial.from + from, to: initial.from + to, insert: insert.toString() }),
   );
   sendCells(view, tools, initial, changes);
-  choose(view, wrap, at, { r: at.r + grid.length - 1, c: columns - 1 });
+  choose(view, wrap, at, { r: at.r + grid.length - 1, c: wide - 1 });
 };
 
 /** The cells that a table copied. Any page can write this type, so everything else counts as no cells. */
@@ -423,7 +417,19 @@ export const formatCells = (
   name: InlineFormat,
   before: { text: string; caret: [number, number] },
 ): void => {
-  const { areaOf, cellAtPos, cellDisplayMap, cellOf, ChangeSet, choices, dispatchChanges, EditorSelection, EditorState, fieldOf } = tools;
+  const {
+    areaOf,
+    cellAtPos,
+    cellDisplayMap,
+    cellOf,
+    ChangeSet,
+    choices,
+    chosenWrap,
+    dispatchChanges,
+    EditorSelection,
+    EditorState,
+    fieldOf,
+  } = tools;
   const { findTables, formatLabels, formatMarker, inlineFormat, open, queueSelection, selectionOffsets, setCellText, show, sources } =
     tools;
   const { sync, tableHost, tableOf, textOf, titleOf, write } = tools;
@@ -435,6 +441,13 @@ export const formatCells = (
   const choice = choices.get(view);
   const table = tableOf(view);
   if (!choice || !table || view.state.readOnly) return;
+  // The note may not have this cell yet.
+  const later = () => {
+    const wrap = choices.get(view) === choice && chosenWrap(view);
+    if (wrap) formatCells(view, tools, wrap, name, before);
+    else view.state.facet(tableHost)?.onError("structureFailed");
+  };
+  if (afterPicture(view, later)) return;
   const { edit } = choice;
   const field = fieldOf(wrap);
   // Half a word is not in the note yet.
