@@ -3,7 +3,7 @@ import { highlight } from "@k2b/stdlib";
 import { personColor } from "@k2b/ui";
 import type { NotebookActivityActor } from "../../../../lib/activity-actions";
 import type { TaskProgress } from "../../../../lib/note-insights";
-import { type NoteProperty, type NotePropertyValue, propertyValues } from "../../../../lib/note-properties";
+import { KIND_ICONS, type NoteProperty, type NotePropertyValue, propertyValues } from "../../../../lib/note-properties";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
 import { propertyMessages } from "../../../../lib/property-messages";
 import { tagTone } from "../../../../lib/tag-tone";

@@ -7,7 +7,6 @@ import { z } from "zod";
 import { PROPERTY_KINDS, PROPERTY_LIMIT, PROPERTY_NAME_MAX } from "../lib/note-properties";
 import type { NotebookMinimum } from "../permissions";
 import { type Notebook, notebooksService } from "../service";
-import type { NotebookActivityIdentity } from "../service/activity";
 import { notebookApiMessages } from "./messages";
 import { notebookV as v } from "./validator";
 
@@ -33,7 +32,7 @@ const UsageQuerySchema = z.object({
   kind: KindSchema.optional().describe("Count the values that do not fit this kind; without it, the present kind"),
 });
 
-export const activityActor = (c: Context<AuthContext>): NotebookActivityIdentity => {
+export const activityActor = (c: Context<AuthContext>): { kind: "user" | "service_account"; id: string } => {
   const actor = c.get("actor");
   return actor.kind === "user" ? { kind: "user", id: actor.user.id } : { kind: "service_account", id: actor.serviceAccount.id };
 };

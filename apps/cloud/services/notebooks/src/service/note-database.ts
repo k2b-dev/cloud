@@ -7,7 +7,6 @@ import { DATABASE_ROWS_MAX, type DatabasePage, type DatabaseRow } from "../lib/d
 import { NOTE_EDIT_CHANGED, type NoteEditOperation, noteContentHash } from "../lib/note-edit";
 import { deriveNoteTitle } from "../lib/note-title";
 import type { NotebookPermissions } from "../permissions";
-import type { NotebookActivityIdentity } from "./activity";
 import { notebookServiceMessages } from "./messages";
 import { listUnchecked } from "./note-property-definitions";
 import { scopeCondition } from "./note-query";
@@ -92,7 +91,7 @@ export const read = async (params: Asking & { noteShortId: string; offset?: numb
   return ok(await readUnchecked(notebookId, { notes: { below: note.data.id }, offset: params.offset, limit: params.limit }));
 };
 
-type Writing = Asking & { actor: NotebookActivityIdentity };
+type Writing = Asking & { actor: { kind: "user" | "service_account"; id: string } };
 
 /** A note directly below the one that holds the database. `hash` is that of its text, for `takeBack`. */
 export const createRow = async (

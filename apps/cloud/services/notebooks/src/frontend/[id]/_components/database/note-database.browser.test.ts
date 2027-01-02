@@ -99,7 +99,7 @@ const chosen = (tab: Page) =>
     return at && [at.parentElement!.dataset.note, at.dataset.k];
   });
 const editing = (tab: Page) => field(tab).evaluate((element) => element.hasAttribute("data-open"));
-const stored = (id: string) => {
+const stored = (id: string): Record<string, unknown> | undefined => {
   const found = site.rows().find((other) => other.id === id);
   return found && { title: found.title, ...Object.fromEntries(found.values.map(({ key, value }) => [key, value])) };
 };
@@ -524,15 +524,15 @@ for (const width of [1440, 390])
       expect(times.type).toBeLessThan(16);
 
       // Far down: the rows come, the edited one is the one that was pressed.
-      await press(tab, "r00003", "price");
+      await press(tab, "r00003", "status");
       await tab.keyboard.press("ControlOrMeta+ArrowDown");
       await until(async () => (await chosen(tab))?.[0] === "r00999", "The last row");
-      await tab.keyboard.type("5");
+      await tab.keyboard.type("late");
       await tab.keyboard.press("Enter");
-      await until(() => stored("r00999")?.price === 5);
-      await until(async () => (await cell(tab, "r00999", "price").innerText()) === "€5.00", "The value");
+      await until(() => stored("r00999")?.status === "late");
+      await until(async () => (await cell(tab, "r00999", "status").innerText()) === "late", "The value");
       await settled(tab);
-      const box = (await cell(tab, "r00999", "price").boundingBox())!;
+      const box = (await cell(tab, "r00999", "status").boundingBox())!;
       expect(box.y).toBeGreaterThan(0);
       expect(box.y + box.height).toBeLessThan(width < 600 ? 844 : 900);
 

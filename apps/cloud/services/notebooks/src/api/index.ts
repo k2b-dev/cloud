@@ -93,6 +93,7 @@ import { loadEditableNoteRouteData } from "../service/route-state";
 import { resolveNotebookNoteIds } from "../service/tree-levels";
 import { annotationResourceRoutes, annotationRoutes } from "./annotations";
 import { CalloutLookSchema, calloutRoutes } from "./callouts";
+import { databaseRoutes } from "./database";
 import { notebookApiMessages } from "./messages";
 import { NotePropertySchema, propertyRoutes } from "./properties";
 import {

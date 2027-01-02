@@ -37,6 +37,7 @@ const words = (locale: string) => databaseMessages.resolve([locale]).t;
 export const databaseHeight = (total: number, writable: boolean) =>
   FRAME_HEIGHT + Math.max(1, total) * DATABASE_ROW_HEIGHT + (writable ? NEW_HEIGHT : 0);
 
+const numeric = ({ kind }: NoteProperty) => kind === "number" || kind === "euro" || kind === "percent";
 export const columnWidth = ({ kind }: NoteProperty) => (kind === "checkbox" ? 110 : 140);
 
 /** The value of one cell, or nothing where the note has none. */
@@ -58,8 +59,7 @@ export const symbolHtml = (stored: string | null): string => {
 const cellHtml = (row: DatabaseRow, column: NoteProperty, { locale, writable }: RowOptions): string => {
   const value = cellValue(row, column, locale);
   const t = words(locale);
-  const numeric = column.kind === "number" || column.kind === "euro" || column.kind === "percent";
-  const start = `<td role="gridcell" data-k="${escape(column.key)}"${numeric ? ' data-num=""' : ""}`;
+  const start = `<td role="gridcell" data-k="${escape(column.key)}"${numeric(column) ? ' data-num=""' : ""}`;
   if (column.kind === "checkbox" && !value?.unfit) {
     const on = value?.value === true;
     return `${start}><div>${
@@ -86,15 +86,15 @@ export const rowHtml = (row: DatabaseRow, options: RowOptions): string => {
 
 export const headHtml = ({ columns, locale, writable }: Pick<DatabaseFrame, "columns" | "locale" | "writable">): string => {
   const t = words(locale);
-  const cell = (key: string, sign: string, name: string) => {
+  const cell = (key: string, sign: string, name: string, number = false) => {
     const inside = `${icon(sign)}<span>${escape(name)}</span>`;
-    return `<th scope="col" role="columnheader" data-k="${escape(key)}">${
+    return `<th scope="col" role="columnheader" data-k="${escape(key)}"${number ? ' data-num=""' : ""}>${
       writable && key !== TITLE_COLUMN
         ? `<button type="button" class="nb-db-head" aria-haspopup="dialog">${inside}</button>`
         : `<div class="nb-db-head">${inside}</div>`
     }</th>`;
   };
-  return `<tr role="row">${cell(TITLE_COLUMN, "file-text", t.title)}${columns.map((column) => cell(column.key, KIND_ICONS[column.kind], column.name)).join("")}</tr>`;
+  return `<tr role="row">${cell(TITLE_COLUMN, "file-text", t.title)}${columns.map((column) => cell(column.key, KIND_ICONS[column.kind], column.name, numeric(column))).join("")}</tr>`;
 };
 
 export const colsHtml = (columns: readonly NoteProperty[]): string =>

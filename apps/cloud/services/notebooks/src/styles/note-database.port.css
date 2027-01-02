@@ -1,7 +1,9 @@
 /* The database in a note, after the approved mockup: a quiet line that says what it is, a table as wide as the note with
    lines of one pixel, a title column that stays while the rest scrolls sideways, and a row at the end that adds a note.
    The markup is `lib/database-html.ts`, for the server's first picture and for the editor, so nothing here may depend
-   on who drew it. The rows have one height (`DATABASE_ROW_HEIGHT`): those out of view are only room. */
+   on who drew it. The rows have one height (`DATABASE_ROW_HEIGHT`): those out of view are only room. Every rule names
+   `.nb-db`, because the sheet of the primitives comes later and styles single classes, and no rule lists elements in
+   `:is()`, which the build writes for old browsers with the weight of a class. */
 .nb-db {
   --nb-db-first: 260px;
   --nb-db-tint: var(--k2-n50);
@@ -11,7 +13,12 @@
   white-space: normal;
   overflow-wrap: normal;
 }
-.nb-db :is(button, p, span, a, th, td, textarea) {
+.nb-db button,
+.nb-db p,
+.nb-db span,
+.nb-db a,
+.nb-db th,
+.nb-db td {
   font-family: inherit;
 }
 .nb-db button {
@@ -25,7 +32,7 @@
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
 }
-.nb-db-bar {
+.nb-db .nb-db-bar {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -36,23 +43,23 @@
   font-size: 13px;
   line-height: 20px;
 }
-.nb-db-what {
+.nb-db .nb-db-what {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
   margin: 0;
 }
-.nb-db-what i {
+.nb-db .nb-db-what i {
   flex: none;
   font-size: 15px;
 }
-.nb-db-what span {
+.nb-db .nb-db-what span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.nb-db-help {
+.nb-db .nb-db-help {
   display: grid;
   flex: none;
   width: 24px;
@@ -62,10 +69,10 @@
   border-radius: 4px;
   font-size: 15px;
 }
-.nb-db-bar .nb-db-new {
+.nb-db .nb-db-bar .nb-db-new {
   flex: none;
   height: 30px;
-  margin-left: 8px;
+  margin-left: auto;
   padding: 0 11px;
   border-radius: 5px;
   background: color-mix(in srgb, var(--k2-blue) 15%, var(--k2-surface));
@@ -73,21 +80,21 @@
   font-size: 13.5px;
   font-weight: 500;
 }
-.nb-db-bar .nb-db-new:hover {
+.nb-db .nb-db-bar .nb-db-new:hover {
   background: color-mix(in srgb, var(--k2-blue) 21%, var(--k2-surface));
 }
-.nb-db-new[aria-busy="true"],
-.nb-db-add[aria-busy="true"] {
+.nb-db .nb-db-new[aria-busy="true"],
+.nb-db .nb-db-add[aria-busy="true"] {
   cursor: progress;
 }
-.nb-db-scroll {
+.nb-db .nb-db-scroll {
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--k2-n300) transparent;
 }
-.nb-db-grid {
+.nb-db .nb-db-grid {
   position: relative;
   display: grid;
   grid-template-columns: minmax(calc(var(--nb-db-first) + var(--nb-db-rest)), 1fr);
@@ -107,7 +114,8 @@
 .nb-db col.nb-db-first {
   width: var(--nb-db-first);
 }
-.nb-db :is(th, td) {
+.nb-db th,
+.nb-db td {
   position: relative;
   box-sizing: border-box;
   height: 37px;
@@ -126,7 +134,7 @@
   border-top-width: 1px;
   background: var(--nb-db-tint);
 }
-.nb-db-head {
+.nb-db .nb-db-head {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -140,12 +148,15 @@
   line-height: 20px;
   text-align: left;
 }
-.nb-db-head i {
+.nb-db th[data-num] .nb-db-head {
+  justify-content: flex-end;
+}
+.nb-db .nb-db-head i {
   flex: none;
   color: var(--k2-subtle);
   font-size: 15px;
 }
-.nb-db-head span {
+.nb-db .nb-db-head span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -153,13 +164,15 @@
   background: var(--k2-n100);
 }
 /* The title stays at the left edge while the other columns scroll. */
-.nb-db :is(th, td):first-child:not([colspan]) {
+.nb-db th:first-child,
+.nb-db td:first-child:not([colspan]) {
   position: sticky;
   left: 0;
   z-index: 3;
   border-left-width: 1px;
 }
-.nb-db :is(th, td):first-child:not([colspan])::after {
+.nb-db th:first-child::after,
+.nb-db td:first-child:not([colspan])::after {
   content: "";
   position: absolute;
   top: 0;
@@ -170,7 +183,8 @@
   opacity: 0;
   pointer-events: none;
 }
-.nb-db-scroll[data-scrolled] :is(th, td):first-child:not([colspan])::after {
+.nb-db .nb-db-scroll[data-scrolled] th:first-child::after,
+.nb-db .nb-db-scroll[data-scrolled] td:first-child:not([colspan])::after {
   opacity: 1;
 }
 .nb-db td {
@@ -205,7 +219,7 @@
 .nb-db tbody tr:hover > td[data-k] {
   background: color-mix(in srgb, var(--k2-n100) 45%, var(--k2-surface));
 }
-.nb-db-sign {
+.nb-db .nb-db-sign {
   flex: none;
   width: 20px;
   margin-right: 6px;
@@ -229,13 +243,13 @@
 .nb-db a.nb-db-link[data-untitled] {
   color: var(--k2-subtle);
 }
-.nb-db-lock {
+.nb-db .nb-db-lock {
   flex: none;
   margin-left: 6px;
   color: var(--k2-subtle);
   font-size: 14px;
 }
-.nb-db-dots {
+.nb-db .nb-db-dots {
   position: absolute;
   top: 6px;
   right: 5px;
@@ -257,7 +271,7 @@
 .nb-db[data-writable] td[data-k="$title"] > div {
   padding-right: 24px;
 }
-.nb-db-box {
+.nb-db .nb-db-box {
   display: grid;
   box-sizing: border-box;
   width: 16px;
@@ -272,7 +286,7 @@
 .nb-db[data-writable] .nb-db-box {
   cursor: pointer;
 }
-.nb-db-box[data-on] {
+.nb-db .nb-db-box[data-on] {
   border-color: var(--k2-blue);
   background: var(--k2-blue);
   color: #fff;
@@ -297,7 +311,7 @@
   color: var(--k2-subtle);
   text-align: center;
 }
-.nb-db-plus {
+.nb-db .nb-db-plus {
   display: grid;
   width: 37px;
   height: 38px;
@@ -315,7 +329,7 @@
   background: var(--k2-n100);
   color: var(--k2-text);
 }
-.nb-db-add {
+.nb-db .nb-db-add {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -334,7 +348,7 @@
 }
 /* The field lies over the chosen cell. It is there before anything is typed, so the first letter, a pasted value and
    dictated words all reach it. */
-.nb-db-field {
+.nb-db .nb-db-field {
   position: absolute;
   z-index: 2;
   box-sizing: border-box;
@@ -353,24 +367,24 @@
   opacity: 0;
   pointer-events: none;
 }
-.nb-db-field[data-title] {
+.nb-db .nb-db-field[data-title] {
   z-index: 4;
   padding-left: 35px;
   font-weight: 500;
 }
-.nb-db-field[data-open] {
+.nb-db .nb-db-field[data-open] {
   opacity: 1;
   pointer-events: auto;
   box-shadow: var(--k2-float);
 }
 /* A phone zooms into the page when a field has smaller letters than this. */
 @media (any-pointer: coarse), (hover: none) {
-  .nb-db-field {
+  .nb-db .nb-db-field {
     padding-block: 5px;
     font-size: 16px;
     line-height: 24px;
   }
-  .nb-db-dots {
+  .nb-db .nb-db-dots {
     opacity: 1;
   }
 }
@@ -401,7 +415,7 @@
   .nb-db {
     --nb-db-first: 196px;
   }
-  .nb-db-dots {
+  .nb-db .nb-db-dots {
     opacity: 1;
   }
 }

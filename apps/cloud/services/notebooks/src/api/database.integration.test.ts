@@ -68,7 +68,7 @@ const machine = async (scopes: string[], boundTo?: string) => {
 };
 
 const newNote = async (contentMd: string, parentId: string | null = null, notebookId = notebook.id) => {
-  const created = await notebooksService.note.create({ data: { notebookId, contentMd, parentId }, creatorId: null });
+  const created = await notebooksService.note.create({ data: { notebookId, contentMd, parentId: parentId ?? undefined }, creatorId: null });
   if (!created.ok) throw new Error(created.error);
   return created.data;
 };
@@ -304,8 +304,8 @@ suite("the database of a note", () => {
     expect((await change(writer.call, orders, { shortId: written.row.id }, { property: "status", written: "open" })).status).toBe(200);
     expect((await take(written)).status).toBe(409);
     const holding = await make();
-    const [{ id }] = await sql<{ id: string }[]>`SELECT id FROM notebooks.notes WHERE short_id = ${holding.row.id}`;
-    await newNote("# Child\n", id);
+    const [parent] = await sql<{ id: string }[]>`SELECT id FROM notebooks.notes WHERE short_id = ${holding.row.id}`;
+    await newNote("# Child\n", parent!.id);
     expect((await take(holding)).status).toBe(409);
     // A note that was no new row is not deleted this way either, whatever hash is sent.
     expect((await take({ row: { ...first.row, id: boat.shortId }, hash: first.hash })).status).toBe(409);

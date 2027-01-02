@@ -1570,6 +1570,11 @@
   top: 0;
   width: min(18rem, 100cqi - var(--notebook-inset) - var(--notebook-measure) - 24px - 44px);
   height: 100%;
+  /* Without cards a wide table goes on below this column, and takes its presses. */
+  pointer-events: none;
+}
+.notebook-comments > * {
+  pointer-events: auto;
 }
 .notebook-comments__head {
   position: absolute;

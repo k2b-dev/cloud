@@ -4,7 +4,8 @@ import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { fictionalMap } from "../../../../lib/map.test-fixture";
 import type { NoteBlockKind } from "../../../lib/editor/note-blocks";
 
-export const directives: Record<BlockPreviewRange["type"], string> = {
+/** Without the database: it draws rows that the server answers with, and has its own test (`note-database.browser.test.ts`). */
+export const directives: Record<Exclude<BlockPreviewRange["type"], "database">, string> = {
   toc: ":::toc\nmin-depth: 2\nmax-depth: 3\n:::",
   query: ":::query\nsource: notes\nscope: notebook\nlimit: 5\n:::",
   chart: ":::chart\ntype: bar\ntitle: Sales\ncolumns: [Month, Revenue]\nrows:\n  - [Jan, 1200]\n  - [Feb, 1400]\nx: Month\ny: Revenue\n:::",
