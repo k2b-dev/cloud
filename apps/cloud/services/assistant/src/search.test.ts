@@ -99,7 +99,7 @@ test("inaccessible scopes, non-user subjects and a missing request cannot fall b
   expect(
     (await searchAssistant(input, { ...context, accessSubject: { type: "service_account", serviceAccountId: "service" } }, store)).ok,
   ).toBe(false);
-  expect((await searchAssistant(input, { ...context, authority: null }, store)).ok).toBe(false);
+  expect((await searchAssistant(input, { ...context, authority: undefined }, store)).ok).toBe(false);
   expect(calls).toEqual([]);
 });
 

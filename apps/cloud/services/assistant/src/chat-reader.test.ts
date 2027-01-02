@@ -164,7 +164,7 @@ test("another person's chat, an unknown chat, a service account, and a call with
   }
   const agent = { ...owner, accessSubject: { type: "service_account" as const, serviceAccountId: "agent" } };
   // The person alone is not enough: their request says whether they act themselves.
-  for (const context of [agent, { ...owner, authority: null }]) {
+  for (const context of [agent, { ...owner, authority: undefined }]) {
     const refused = await readAssistantChat({ id: chat.shortId }, context, store, "UTC");
     expect(refused).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
   }
