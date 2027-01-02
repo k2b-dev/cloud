@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { TRASH_DAYS } from "../lib/trash";
 
 /**
  * The notes of every notebook without those in the trash. Every reader of notes starts here: write
@@ -7,6 +8,12 @@ import { sql } from "@k2b/cloud";
  * that read the table itself, and why.
  */
 export const liveNotes = () => sql`(SELECT * FROM notebooks.notes WHERE trashed_at IS NULL)`;
+
+/** The database's clock decides, so two servers agree on what has expired. Tests pass a fixed time. */
+export const clock = (now?: Date) => (now ? sql`${now}::timestamptz` : sql`now()`);
+export const expiry = (now?: Date) => sql`(${clock(now)} - ${TRASH_DAYS} * interval '1 day')`;
+/** A note (alias `n`) in the trash and not expired: an expired note is gone for people, also before the next purge. */
+export const inTrash = (now?: Date) => sql`n.trashed_at > ${expiry(now)}`;
 
 const usedByNotes = (trashed: boolean) => {
   const state = trashed ? sql`user_note.trashed_at IS NOT NULL` : sql`user_note.trashed_at IS NULL`;

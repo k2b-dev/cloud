@@ -108,7 +108,7 @@ const open = async (view: View, address: string, options: { sample?: string; per
       });
     }
     const usage = url.pathname.match(/^\/api\/notebooks\/Lager1\/attachments\/(\w+)\/usage$/);
-    if (usage) return route.fulfill({ json: { count: usage[1] === "Att001" ? 2 : 0 } });
+    if (usage) return route.fulfill({ json: usage[1] === "Att001" ? { count: 2, trashed: 1 } : { count: 0, trashed: 0 } });
     const one = url.pathname.match(/^\/api\/notebooks\/Lager1\/attachments\/(\w+)$/);
     if (one && route.request().method() === "DELETE") {
       deleted.push(one[1]!);
@@ -192,7 +192,7 @@ describe("the attachments page on v2", () => {
       await tab.getByRole("button", { name: "Aktionen für Lageplan_Halle_2.pdf" }).click();
       await tab.getByRole("menuitem", { name: "Anhang löschen" }).click();
       const question = tab.getByRole("alertdialog");
-      await question.getByText(/2 Notizen/).waitFor();
+      await question.getByText(/wird in 2 Notizen, davon 1 im Papierkorb, verwendet/).waitFor();
       await question.getByRole("button", { name: "Löschen" }).click();
       await tab.waitForFunction(() => document.querySelectorAll(".nb-file").length === 13);
       expect(deleted).toEqual(["Att001"]);

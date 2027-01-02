@@ -613,7 +613,13 @@ const AttachmentSchema = z.object({
   createdAt: z.string(),
 });
 
-const AttachmentUsageSchema = z.object({ count: z.number().int() });
+const AttachmentUsageSchema = z.object({
+  count: z.number().int().describe("Notes that use the attachment, in their text or as their cover, including those in the trash"),
+  trashed: z
+    .number()
+    .int()
+    .describe("How many of them are in the trash. Always 0 without write permission, and then count leaves them out"),
+});
 
 const NotebookSnapshotConfigSchema = z.object({
   enabled: z.boolean(),
@@ -4218,7 +4224,7 @@ const appWithAttachments = app
     "/:id/attachments/:attId/usage",
     describeRoute({
       tags: ["Notebooks"],
-      summary: "Count notes referencing an attachment",
+      summary: "Count notes that use an attachment",
       ...requiresAuth,
       responses: {
         200: jsonResponse(AttachmentUsageSchema, "Usage count"),
@@ -4228,13 +4234,13 @@ const appWithAttachments = app
     async (c) => {
       let notebookId = c.req.param("id")!;
       const attachmentShortId = c.req.param("attId")!;
-      const { notebook, error } = await checkNotebookAccess(c, notebookId);
+      const { notebook, permission, error } = await checkNotebookAccess(c, notebookId);
       if (error) return error;
       notebookId = notebook!.id;
-      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId });
-      if (!att || att.notebookId !== notebookId) return respond(c, ok({ count: 0 }));
-      const count = await notebooksService.attachment.usageCount({ notebookId, attachmentId: att.id });
-      return respond(c, ok({ count }));
+      const trash = hasPermission(permission, "write");
+      const att = await notebooksService.attachment.getByShortId({ shortId: attachmentShortId, trash });
+      if (!att || att.notebookId !== notebookId) return respond(c, ok({ count: 0, trashed: 0 }));
+      return respond(c, ok(await notebooksService.attachment.usageCount({ notebookId, attachmentId: att.id, trash })));
     },
   )
 

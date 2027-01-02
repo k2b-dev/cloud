@@ -401,7 +401,7 @@ cld notebooks create "Team handbook" --template <template-id>
 cld notebooks export Docs --out ./docs.zip
 ```
 
-`attach` uploads a file to the note's notebook and prints a ready-to-paste Markdown link; paste it with `edit` or into a mirror file. Attachments belong to the notebook, so `attach Docs: ./file.pdf` works without a note. `attachments delete` shows how many notes link the file before it asks. A version restore needs an existing empty target note, so the current note is never overwritten. The ZIP export is portable notebook data; keep it secure.
+`attach` uploads a file to the note's notebook and prints a ready-to-paste Markdown link; paste it with `edit` or into a mirror file. Attachments belong to the notebook, so `attach Docs: ./file.pdf` works without a note. `attachments delete` says how many notes use the file before it asks, and how many of them are in the trash. A note in the trash loses the file too and comes back without it. With `--json`, `linkedNotes` counts all of them and `linkedNotesInTrash` those in the trash. A version restore needs an existing empty target note, so the current note is never overwritten. The ZIP export is portable notebook data; keep it secure.
 
 ## Access, API keys, and snapshots
 

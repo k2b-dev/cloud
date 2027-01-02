@@ -55,6 +55,7 @@ import {
   writeManifest,
 } from "./cli-mirror";
 import type { Annotation, AnnotationProjection } from "./lib/annotation-contracts";
+import { type AttachmentUsage, attachmentUsageText } from "./lib/attachment-usage";
 import { NOTE_DELETE_PERMISSIONS } from "./lib/note-delete-permission";
 import {
   applyNoteEdits,
@@ -2580,20 +2581,19 @@ function notebooksCommands(locale?: string) {
         async run({ ctx, args, flags }) {
           requireConfirmable(flags.yes);
           const notebook = await resolveNotebookRef(ctx, args.notebook);
-          const usage = await ctx.readJson<{ count: number }>(
+          const usage = await ctx.readJson<AttachmentUsage>(
             await ctx.fetch(api(notebook.id, `/attachments/${encodeURIComponent(args.attachment)}/usage`)),
           );
+          const uses = t(attachmentUsageText(usage));
           await confirm(
             flags.yes,
-            t({
-              en: `Delete attachment ${args.attachment}? ${usage.count} notes link to it.`,
-              de: `Anhang ${args.attachment} löschen? ${usage.count} Notizen verlinken ihn.`,
-            }),
+            t({ en: `Delete attachment ${args.attachment}? ${uses}`, de: `Anhang ${args.attachment} löschen? ${uses}` }),
           );
           const payload = await ctx.readJson<MessageResponse>(
             await ctx.fetch(api(notebook.id, `/attachments/${encodeURIComponent(args.attachment)}`), { method: "DELETE" }),
           );
-          if (!printStructured(ctx, { ...payload, linkedNotes: usage.count })) ctx.print(payload.message);
+          if (!printStructured(ctx, { ...payload, linkedNotes: usage.count, linkedNotesInTrash: usage.trashed }))
+            ctx.print(payload.message);
         },
       }),
       command("favorites list", {

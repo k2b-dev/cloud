@@ -7,7 +7,7 @@ import { NOTE_DELETE_ADMIN_ONLY } from "../lib/note-delete-permission";
 import { isHandOrdered } from "../lib/note-order";
 import { NOTE_TRASHED_WITH_PARENT, type RestoredNote, TRASH_DAYS, type TrashEntry, type TrashedNote, type TrashPage } from "../lib/trash";
 import type { NotebookActivityIdentity } from "./activity";
-import { liveNotes } from "./live-notes";
+import { clock, expiry, inTrash, liveNotes } from "./live-notes";
 import { appendPosition, currentNotePolicy, lockTree, type NotePolicyRequest, noteDocuments, placeInLevel, readLevel } from "./notes";
 import { invalidated, noteDeleted, workspaceTransaction } from "./workspace-events";
 
@@ -19,12 +19,7 @@ import { invalidated, noteDeleted, workspaceTransaction } from "./workspace-even
 
 const log = logger("notebooks:trash");
 
-/** The database's clock decides, so two servers agree on what has expired. Tests pass a fixed time. */
 type Clock = { now?: Date };
-const clock = (now?: Date) => (now ? sql`${now}::timestamptz` : sql`now()`);
-const expiry = (now?: Date) => sql`(${clock(now)} - ${TRASH_DAYS} * interval '1 day')`;
-/** In the trash and not expired: an expired note is gone for people, also before the next purge. */
-const inTrash = (now?: Date) => sql`n.trashed_at > ${expiry(now)}`;
 
 const adminOnly = () =>
   fail({ code: NOTE_DELETE_ADMIN_ONLY, message: "Deleting notes is reserved for admins in this notebook.", status: 403 as const });

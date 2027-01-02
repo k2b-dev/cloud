@@ -74,6 +74,7 @@ test("only the named places read the table of notes without leaving out the tras
     expected({
       "service/live-notes.ts": [3, "the one place that leaves out the trash"],
       "service/trash.ts": [15, "the trash itself"],
+      "service/attachments.ts": [1, "counts the notes that lose a file when it is deleted, for writers also those in the trash"],
       "service/notes.ts": [
         23,
         "writes, and the text, versions and log position of one note, so words typed before a deletion are still stored",
@@ -102,7 +103,7 @@ test("only the named places read what is filled from notes", async () => {
       "service/annotation-count.ts": [1, "belongs to one note that was read before"],
       "service/annotations.ts": [44, "every route first finds the note through liveNotes()"],
       "service/attachments.ts": [
-        19,
+        20,
         "joins liveNotes() or asks for liveAttachment(); the rest writes, or reads a file that was found that way",
       ],
       "service/comments.ts": [6, "joins liveNotes() or belongs to one note that was read before"],

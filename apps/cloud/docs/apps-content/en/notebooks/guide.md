@@ -74,7 +74,9 @@ Editors and managers can open **Attachments** and filter by images, PDFs,
 or spreadsheets. Search by file name or by the title of a note that uses
 the file. Select a file to preview it. The link underneath opens the most
 recently changed matching note. Use the file menu to download, save, copy
-as Markdown, or delete an attachment.
+as Markdown, or delete an attachment. Deleting asks first and names how many
+notes use the file and how many of them are in the trash. A note in the trash
+loses the file too, so it comes back without it.
 
 Switching between the two lists keeps your place in the unfiltered sidebar.
 If you searched in the sidebar, the switch clears that search. If loading

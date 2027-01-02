@@ -279,8 +279,8 @@ export const notebookWorkspaceMessages = i18n.define({
       attachmentUsageFailed: "Failed to check attachment usage",
       deleteAttachment: "Delete attachment",
       deleteAttachmentConfirm: ({ filename }: { filename: string }) => `Delete “${filename}”?`,
-      deleteReferencedAttachmentConfirm: ({ filename, count }: { filename: string; count: number }) =>
-        `“${filename}” is referenced in ${count} ${i18n.plural(count, "en", { one: "note", other: "notes" })}. Delete anyway? Existing references will become broken links.`,
+      deleteReferencedAttachmentConfirm: ({ filename, count, trashed }: { filename: string; count: number; trashed: number }) =>
+        `“${filename}” is referenced in ${count} ${i18n.plural(count, "en", { one: "note", other: "notes" })}${trashed === 0 ? "" : trashed === count ? " in the trash" : `, ${trashed} of them in the trash`}. Delete anyway? Existing references will become broken links.`,
       delete: "Delete",
       deleteAttachmentFailed: "Failed to delete attachment",
       deleteAttachmentFailedBecause: ({ reason }: { reason: string }) => `Attachment not deleted: ${reason}`,
@@ -889,8 +889,8 @@ export const notebookWorkspaceMessages = i18n.define({
       attachmentUsageFailed: "Die Verwendung des Anhangs konnte nicht geprüft werden",
       deleteAttachment: "Anhang löschen",
       deleteAttachmentConfirm: ({ filename }) => `„${filename}“ löschen?`,
-      deleteReferencedAttachmentConfirm: ({ filename, count }) =>
-        `„${filename}“ wird in ${count} ${i18n.plural(count, "de", { one: "Notiz", other: "Notizen" })} verwendet. Trotzdem löschen? Bestehende Verweise funktionieren anschließend nicht mehr.`,
+      deleteReferencedAttachmentConfirm: ({ filename, count, trashed }) =>
+        `„${filename}“ wird in ${count} ${i18n.plural(count, "de", { one: "Notiz", other: "Notizen" })}${trashed === 0 ? "" : trashed === count ? " im Papierkorb" : `, davon ${trashed} im Papierkorb,`} verwendet. Trotzdem löschen? Bestehende Verweise funktionieren anschließend nicht mehr.`,
       delete: "Löschen",
       deleteAttachmentFailed: "Der Anhang konnte nicht gelöscht werden",
       deleteAttachmentFailedBecause: ({ reason }: { reason: string }) => `Anhang nicht gelöscht: ${reason}`,

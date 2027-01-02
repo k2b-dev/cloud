@@ -484,6 +484,47 @@ suite("the trash of a notebook", () => {
     expect(await sql`SELECT 1 FROM notebooks.notes WHERE id IN (${plan.id}::uuid, ${below.id}::uuid)`).toHaveLength(0);
   });
 
+  test("before a file is deleted, the notes in the trash that use it are counted, for people who may see them", async () => {
+    const upload = (filename: string, mimeType: string) =>
+      notebooksService.attachment.upload({
+        notebookId: notebook.id,
+        filename,
+        mimeType,
+        content: new TextEncoder().encode(filename),
+        userId: users.writer,
+      });
+    const file = await upload("rings.txt", "text/plain");
+    const cover = await upload("nest.webp", "application/octet-stream");
+    const note = await createNote(`# Rings\n\n[rings.txt](attach://${file.shortId})\n`);
+    await sql`UPDATE notebooks.notes SET cover_kind = 'image', cover_value = ${cover.shortId} WHERE id = ${note.id}::uuid`;
+    await notebooksService.noteRefs.reindexNotebook({ notebookId: notebook.id });
+    const usage = async (call: Call) => {
+      const answers: unknown[] = [];
+      for (const { shortId } of [file, cover]) answers.push(await (await call(`/${notebook.shortId}/attachments/${shortId}/usage`)).json());
+      return answers;
+    };
+    const both = (count: number, trashed: number) => [
+      { count, trashed },
+      { count, trashed },
+    ];
+    expect(await usage(as.writer)).toEqual(both(1, 0));
+    expect(await usage(as.reader)).toEqual(both(1, 0));
+
+    expect((await as.writer(`/${notebook.shortId}/notes/${note.shortId}`, { method: "DELETE" })).status).toBe(200);
+    expect(await usage(as.writer)).toEqual(both(1, 1));
+    expect(await usage(as.reader)).toEqual(both(0, 0));
+
+    const second = await createNote(`# Rings again\n\n[rings.txt](attach://${file.shortId})\n`);
+    await notebooksService.noteRefs.reindexNotebook({ notebookId: notebook.id });
+    expect((await usage(as.writer))[0]).toEqual({ count: 2, trashed: 1 });
+    expect((await usage(as.reader))[0]).toEqual({ count: 1, trashed: 0 });
+    await sql`DELETE FROM notebooks.notes WHERE id = ${second.id}::uuid`;
+
+    // Nobody can restore it any more, also before the next cleanup.
+    await sql`UPDATE notebooks.notes SET trashed_at = now() - interval '31 days' WHERE id = ${note.id}::uuid`;
+    expect(await usage(as.writer)).toEqual(both(0, 0));
+  });
+
   test("an open link to a note and its files stops working in the trash and works again after restoring", async () => {
     const access = await grant("read", null);
     try {
