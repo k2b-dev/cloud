@@ -1102,7 +1102,8 @@ personal API keys included. API keys at a resource
 cannot create bases. In Venue it lists the venues it was granted, reads their
 dashboards, and with an `admin` grant changes them.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
-person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, personal
+person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, reading and
+renewing the address of a Space's calendar, personal
 views such as favorites, writing, editing, and deleting in the page discussion of a note in Notebooks,
 writing contact notes, and
 signing up for or cancelling Venue shifts. Managing access in Spaces, Notebooks, and Contacts follows the admin grant
