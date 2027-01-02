@@ -1952,7 +1952,7 @@ suite("local client actions and preview", () => {
         });
         const request = await approvals.get(requested.id);
         // The chat's current title: the first turn may have named the chat since it was created.
-        const current = await aiConversations.getConversation({ conversationId: chat.id });
+        const current = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
         const response = await aiRoutes.request(`/conversations/${chat.shortId}/pending-actions/${turn.shortId}`, {
           headers: { Authorization: `Bearer ${await createTestSession(userId)}`, "Accept-Language": "en" },
         });
@@ -2048,7 +2048,7 @@ suite("local client actions and preview", () => {
         resolvedEvent: null,
       });
       const request = await approvals.get(requested.id);
-      const current = await aiConversations.getConversation({ conversationId: chat.id });
+      const current = await aiConversations.getConversationUnchecked({ conversationId: chat.id });
       const response = await aiRoutes.request(`/conversations/${chat.shortId}/pending-actions/${turn.shortId}`, {
         headers: { Authorization: `Bearer ${await createTestSession(userId)}`, "Accept-Language": "en" },
       });

@@ -37,16 +37,16 @@ databaseSuite()("working plan and execution budget in disposable Postgres", () =
       summary: { role: "assistant", content: [{ type: "text", text: "A short handoff" }], stopReason: "stop" },
     });
     const fork = await aiConversations.forkConversation({ sourceConversationId: chat.id, ownerUserId: userId, throughSeq: checkpoint.seq });
-    expect((await aiConversations.getConversation({ conversationId: fork.id }))?.todoPlan?.todos).toEqual(plan.todos);
+    expect((await aiConversations.getConversationUnchecked({ conversationId: fork.id }))?.todoPlan?.todos).toEqual(plan.todos);
     expect(JSON.stringify(await aiConversations.listContextMessages({ conversationId: fork.id }))).toContain("Check the data");
     expect(await aiConversations.getConversation({ conversationId: chat.id, ownerUserId: crypto.randomUUID() })).toBeNull();
     await store.append({ role: "tool_result", callId: "bad", name: "todo_write", result: { todos: [] }, isError: true });
-    expect((await aiConversations.getConversation({ conversationId: chat.id }))?.todoPlan?.todos).toEqual(plan.todos);
+    expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.todoPlan?.todos).toEqual(plan.todos);
     await store.append({ role: "tool_result", callId: "clear", name: "todo_write", result: { todos: [] } });
-    expect((await aiConversations.getConversation({ conversationId: chat.id }))?.todoPlan?.todos).toEqual([]);
+    expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.todoPlan?.todos).toEqual([]);
     const last = (await aiConversations.listMessages({ conversationId: chat.id })).at(-1)!;
     await aiConversations.truncateMessagesFrom({ conversationId: chat.id, fromSeq: last.seq });
-    expect((await aiConversations.getConversation({ conversationId: chat.id }))?.todoPlan?.todos).toEqual(plan.todos);
+    expect((await aiConversations.getConversationUnchecked({ conversationId: chat.id }))?.todoPlan?.todos).toEqual(plan.todos);
   });
   test("zero budget has no deadline, lease reclaim keeps the original budget", async () => {
     for (const budget of [0, 30 * 60_000]) {

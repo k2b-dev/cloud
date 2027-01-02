@@ -96,7 +96,7 @@ const harness = () => {
   let consent = true;
   const place = {
     getConsent: async () => ({ allowed: consent, revision: 1 }),
-    store: { getConversation: async () => conversation },
+    store: { getConversation: async () => conversation, getConversationUnchecked: async () => conversation },
     getUser: async () => (active ? person : null),
     providerOptions: { dependencies: { getCapability: async () => app, dispatch } },
   };

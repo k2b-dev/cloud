@@ -218,7 +218,7 @@ suiteFor(
   const chatOf = async (way: Way) => {
     const authority = authorities.get(way)!;
     const id = await addChat(authority.accessSubject.type === "service_account" ? { accountId } : { userId: anna });
-    return (await aiConversations.getConversation({ conversationId: id }))!;
+    return (await aiConversations.getConversationUnchecked({ conversationId: id }))!;
   };
   const stored = async (conversationId: string) => [
     ...(await sql`SELECT user_id, revision::int, content, updated_at FROM ai.message_drafts WHERE conversation_id = ${conversationId}::uuid`),
@@ -543,7 +543,7 @@ suiteFor(
     const seen = JSON.stringify([
       await aiFileStore.list({ conversationId: chat.id }),
       await loadAiConversationFileOverview(chat.id, { files: 100, groups: 100, looseWorkingFiles: 100 }),
-      await aiConversations.getConversation({ conversationId: chat.id }),
+      await aiConversations.getConversationUnchecked({ conversationId: chat.id }),
       await aiConversations.listMessages({ conversationId: chat.id }),
       await aiConversations.createSessionStore({ conversationId: chat.id }).load(),
     ]);
@@ -632,7 +632,8 @@ suiteFor(
     const team = await agents.addTeam({
       grants: [anna, ben].map((userId) => ({ principal: { type: "user", userId }, level: "read" })),
     });
-    const chatWith = async (agentId: string) => (await aiConversations.getConversation({ conversationId: await addChat({ agentId }) }))!;
+    const chatWith = async (agentId: string) =>
+      (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ agentId }) }))!;
     const closed = await chatWith((await agents.addTeam()).id);
     expect((await ask("browser", "GET", `/conversations/${closed.shortId}/draft`)).status).toBe(404);
     const chat = await chatWith(team.id);
@@ -653,7 +654,7 @@ suiteFor(
 
   test("a chat that a person may not open answers like one that does not exist, on every route of a chat", async () => {
     const ben = await agents.addPerson("Ben Example");
-    const foreign = (await aiConversations.getConversation({ conversationId: await addChat({ userId: ben }) }))!;
+    const foreign = (await aiConversations.getConversationUnchecked({ conversationId: await addChat({ userId: ben }) }))!;
     await addMessage(foreign.id, "Which table fits?");
     await writeDraft(foreign.id, ben, SECRET);
     const [message] = await aiConversations.listMessages({ conversationId: foreign.id });
