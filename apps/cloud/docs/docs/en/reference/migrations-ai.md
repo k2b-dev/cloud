@@ -263,13 +263,13 @@ application says who asks, and no longer who owns the chat.
 | `conversationTitle` in the feedback of `aiUsage` and in `recentRuns` of `getEnrichmentOverview` | It can be `null`. The administration of AI gets no title and no error text from a private chat. |
 | `message.origin` in the result of `core.ai.chat.read`, which was always there | It can be missing, so check it before you use it. It is missing when the message came from a chat that the reader may not read, or that no longer exists. |
 
-Nobody can open more chats than before. Two things are different for a person:
+Nobody can open more chats than before. Two rules hold for a person:
 
-- A waiting message fails when it is its turn and its person lost the chat, or their account is
-  locked or expired. Its text and its files stay, and the person sees that it was not sent. It
-  starts only when they send it again, never by itself. The queue names the reason as
-  `chat_unavailable` for a lost chat and as `sender_blocked` for the account. A message that
-  Code or another chat sent fails with `source_restricted` instead of `sender_blocked`.
+- A waiting message starts only while its person may use the chat. Otherwise it fails, and its
+  text and files stay. The person sees that it was not sent and can send it again later. It never
+  starts again by itself. The queue names the reason as `chat_unavailable` for a lost chat and as
+  `sender_blocked` for a locked or expired account. A message that Code or another chat sent fails
+  with `source_restricted` instead of `sender_blocked`.
 - If somebody loses a chat in the moment in which they send, they get the answer for a chat that
   does not exist. The message, the draft, and its files stay as they were.
 
