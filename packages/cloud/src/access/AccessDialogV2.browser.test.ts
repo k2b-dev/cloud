@@ -837,7 +837,7 @@ describe("own service accounts in the access dialog", () => {
     const { context, tab, dialog, errors } = await open(views[0]!, "?own=3");
     try {
       const field = dialog.getByRole("searchbox");
-      const foot = () => tab.locator('[data-k2-part="Dialog"] [data-slot="foot"]').boundingBox();
+      const foot = async () => (await tab.locator('[data-k2-part="Dialog"] [data-slot="foot"]').boundingBox())!.y;
       // without the focus the dialog looks as it did
       await row(dialog, "Jonas Weber").waitFor();
       expect(await offer(dialog).count()).toBe(0);
@@ -848,7 +848,8 @@ describe("own service accounts in the access dialog", () => {
       expect(await choices(dialog)).toEqual(["Gießplan", "Mähroboter", "Wetterdienst", "New service account"]);
       expect(await row(dialog, "Jonas Weber").count()).toBe(0);
       await settled(tab);
-      expect(await foot()).toEqual(before);
+      // an engine may round a height to a part of a pixel
+      expect(Math.abs((await foot()) - before)).toBeLessThan(1);
       // Manage beside the field: the row says before the choice that the account gets Edit
       await dialog.getByRole("button", { name: /^as View/ }).click();
       await tab.getByRole("menuitemradio", { name: /^Manage/ }).click();
@@ -961,7 +962,7 @@ describe("own service accounts in the access dialog", () => {
     try {
       await failing.dialog.getByRole("searchbox").click();
       await failing.dialog.getByText("Your service accounts could not be loaded.").waitFor();
-      await failing.dialog.getByRole("button", { name: "Try again" }).click();
+      await failing.dialog.getByRole("button", { name: "Retry" }).click();
       await offer(failing.dialog).getByText("Gießplan").waitFor();
     } finally {
       await failing.context.close();
@@ -1160,7 +1161,7 @@ describe("a new service account from the access dialog", () => {
       await tab.getByRole("button", { name: "Change robot" }).click();
       await tab.getByRole("button", { name: "Random" }).waitFor();
       await settled(tab);
-      await clean(tab);
+      expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       await tab.getByRole("button", { name: "Cancel", exact: true }).click();
       await name(tab).fill("Lagerwaage");
       await tab.getByRole("checkbox", { name: /Create an API key/ }).click();

@@ -119,7 +119,15 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
       (phone() ? button : form()?.firstFocus?.())?.focus();
     });
   };
-  const content = children(() => <AccessContent {...props} state={state} onField={(element) => (field = element)} onForm={showForm} />);
+  // The list is made inside the dialog, which gives its headings their level, and once, so that it waits behind the form.
+  const ListOrForm = () => {
+    const list = children(() => <AccessContent {...props} state={state} onField={(element) => (field = element)} onForm={showForm} />);
+    return (
+      <Show when={form()} fallback={list()}>
+        {(shown) => shown().children}
+      </Show>
+    );
+  };
 
   // ── Foot ──────────────────────────────────────────────────────────────
   const foot = (): JSX.Element => (
@@ -164,9 +172,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
       footStart={form()?.footStart}
       foot={form() ? form()!.foot : foot()}
     >
-      <Show when={form()} fallback={content()}>
-        {(shown) => shown().children}
-      </Show>
+      <ListOrForm />
     </Dialog>
   );
 }
@@ -382,6 +388,11 @@ function AccessContent(
     setChoosing(true);
     void ownChoice.read();
   };
+  /** The pressed button goes with the failure. The focus returns to the field first, because without it the choice would end. */
+  const retryOwn = () => {
+    field?.focus();
+    void ownChoice.read();
+  };
   const closeChoice = () => {
     if (!choosing()) return;
     holdHeight();
@@ -503,7 +514,7 @@ function AccessContent(
   };
   const ownSection = () => (
     <Section title={t().ownAccounts}>
-      <Show when={!ownChoice.failed()} fallback={<Failed text={t().ownAccountsFailed} onRetry={() => void ownChoice.read()} />}>
+      <Show when={!ownChoice.failed()} fallback={<Failed text={t().ownAccountsFailed} onRetry={retryOwn} />}>
         <Show when={ownChoice.found()} fallback={<Loading rows={3} />}>
           <Show when={offered().length > 0} fallback={<Empty quiet text={t().noOwnAccounts} />}>
             <List label={t().ownAccounts}>
@@ -990,7 +1001,7 @@ function AccessContent(
         />
       </Show>
 
-      <For each={state.createdLeftOut()}>{(sentence) => <Notice>{sentence}</Notice>}</For>
+      <For each={state.createdLeftOut()}>{(sentence) => <Notice tone="note">{sentence}</Notice>}</For>
       <Show when={choosing()}>{ownSection()}</Show>
       {/* The results stand above the list while the field holds a search; the list stays below them. */}
       <Show when={searchMode()}>

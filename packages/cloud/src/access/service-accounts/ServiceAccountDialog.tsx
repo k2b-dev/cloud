@@ -849,7 +849,13 @@ export const createServiceAccountForm = (props: ServiceAccountFormProps): Servic
             <Button disabled={picture().busy()} onClick={() => void picture().leave()}>
               {picture().words().cancel}
             </Button>
-            <Button variant="primary" busy={picture().saving()} disabled={!picture().canSave()} onClick={() => void picture().save()}>
+            {/* While it saves, the button is busy and not disabled: it keeps the focus, which goes back to the pencil from here. */}
+            <Button
+              variant="primary"
+              busy={picture().saving()}
+              disabled={!picture().saving() && !picture().canSave()}
+              onClick={() => void picture().save()}
+            >
               {picture().words().save}
             </Button>
           </>
@@ -905,10 +911,12 @@ export const createServiceAccountForm = (props: ServiceAccountFormProps): Servic
       <Switch>
         <Match when={picking()}>
           {(picture) => (
-            <>
-              {picture().content()}
-              {picture().historyButtons()}
-            </>
+            <Canvas label={picture().words().title}>
+              <div class="cloud-account-picture">
+                {picture().content()}
+                {picture().historyButtons()}
+              </div>
+            </Canvas>
           )}
         </Match>
         <Match when={deleted() && step() === "form"}>{deletedForm()}</Match>

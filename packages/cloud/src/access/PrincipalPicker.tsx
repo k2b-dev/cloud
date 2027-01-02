@@ -46,6 +46,8 @@ export default function PrincipalPicker(props: {
   /** Optional directory filters for the resource's accepted credential kinds. */
   serviceAccountKinds?: ServiceAccountKind[];
   serviceAccountStatus?: ServiceAccountStatus;
+  /** Finds only service accounts of the organization, also those without a kind. */
+  serviceAccountOwner?: "organization";
   /** Offers only the service accounts this returns `true` for, such as active accounts the resource can accept. */
   serviceAccountFilter?: (account: PrincipalPickerServiceAccount) => boolean;
   disabled?: boolean;

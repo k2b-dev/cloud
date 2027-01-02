@@ -172,7 +172,9 @@ export async function searchPrincipals(
           description:
             account.kind === "resource_bound"
               ? [account.appId, account.resourceType, account.resourceId].filter(Boolean).join(" · ")
-              : (kind.label ?? t.organizationServiceAccount),
+              : account.kind === null
+                ? t.organizationServiceAccount
+                : kind.label,
           icon: `ti ${kind.icon}`,
           serviceAccountKind: account.kind ?? undefined,
         });

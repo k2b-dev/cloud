@@ -1,4 +1,4 @@
-import { Choice, Field, Picture, Row } from "@k2b/ui/v2";
+import { Row } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import { coreClient } from "../../clients/core";
 import type { ServiceAccountAccess } from "../../contracts/shared";
@@ -13,25 +13,6 @@ const isAccess = (value: string | null): value is ServiceAccountAccess => value 
 /** Any id: the preview shows an account that does not exist yet. */
 const PREVIEW_ID = "00000000-0000-4000-8000-000000000000";
 
-const APPS = [
-  { icon: "mail", color: "var(--k2-data-cyan)" },
-  { icon: "note", color: "var(--k2-data-amber)" },
-  { icon: "layout-kanban", color: "var(--k2-data-emerald)" },
-  { icon: "folders", color: "var(--k2-data-blue)" },
-] as const;
-/** Four applications, and the robot at each one that the account opens. */
-const AccessPicture = (props: { opens: (icon: string) => boolean }) => (
-  <Picture.Row>
-    {APPS.map(({ icon, color }) => (
-      <Picture.Sign
-        icon={icon}
-        color={props.opens(icon) ? color : undefined}
-        corner={props.opens(icon) ? <Picture.Seal icon="robot" /> : undefined}
-      />
-    ))}
-  </Picture.Row>
-);
-
 /** The accounts of the signed-in person. What one may do is decided once, when it is created. */
 export const personHome = (props: {
   person: AccountPerson;
@@ -39,6 +20,8 @@ export const personHome = (props: {
   readonly locale: string;
   timeZone: string;
   now: () => Date;
+  /** What a new account may do. A form without that choice brings its own line, and loads no part of the choice. */
+  AccessField: AccountHome["AccessField"];
   /** The emergency account gets no accounts and no keys. */
   makesKeys: boolean;
   /** False when the browser cannot keep the draft. Then the person is still here. */
@@ -73,44 +56,7 @@ export const personHome = (props: {
       deletePhoto: async () => (await accepted(routes[":id"].avatar.$delete(at(id)))).json(),
     }),
 
-    AccessField: (field) => (
-      <Show
-        when={field.account}
-        fallback={
-          <Field label={props.t.access}>
-            <Choice
-              cards
-              name="service-account-access"
-              label={props.t.access}
-              value={field.value ?? undefined}
-              disabled={field.disabled}
-              onChange={field.onChange}
-              options={[
-                {
-                  value: "own",
-                  label: props.t.onlyWhereIAdd,
-                  meta: props.t.onlyWhereIAddMeta,
-                  picture: <AccessPicture opens={(icon) => icon === "note"} />,
-                },
-                {
-                  value: "owner",
-                  label: props.t.allThatIMay,
-                  meta: props.t.allThatIMayMeta,
-                  picture: <AccessPicture opens={() => true} />,
-                },
-              ]}
-            />
-          </Field>
-        }
-      >
-        {(known) => (
-          <Row
-            icon={known().access === "owner" ? "user-shield" : "user-plus"}
-            lines={[known().access === "owner" ? props.t.allThatYouMay : props.t.onlyWhereYouAdd, props.t.accessStays]}
-          />
-        )}
-      </Show>
-    ),
+    AccessField: props.AccessField,
     // Drawn by the parts of a real history, so it looks there as it does here.
     Preview: (shown) => {
       const actor = () => ({

@@ -679,8 +679,7 @@ describe("PermissionEditor last manager", () => {
     const levelsOf = (name: string) => Array.from(rowOf(name).querySelectorAll<HTMLButtonElement>("[role=menuitemradio]"));
     try {
       expect(rowOf("Alle angemeldeten Personen")).toBeDefined();
-      // The account behind the key shows the key, never the robot of a service account.
-      expect(rowOf("Import key").querySelector('[data-shape="square"] .ti-key')).not.toBeNull();
+      expect(rowOf("Import key").querySelector('img[data-shape="square"]')).not.toBeNull();
       expect(dom.root.textContent).not.toContain("All users (incl. guests)");
 
       expect(removeButton("Quentin Dorn").disabled).toBe(true);

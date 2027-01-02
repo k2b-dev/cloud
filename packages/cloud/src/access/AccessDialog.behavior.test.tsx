@@ -808,7 +808,8 @@ describe("AccessDialog", () => {
           await waitFor(() => ui.directory.length > 0, "the directory search");
           await Bun.sleep(30);
           expect(ui.lookups).toEqual([]);
-          expect(ui.directory[0]!.searchParams.get("service_account_kinds")).toBe("agent,standalone");
+          expect(ui.directory[0]!.searchParams.get("service_account_owner")).toBe("organization");
+          expect(ui.directory[0]!.searchParams.has("service_account_kinds")).toBe(false);
           expect(ui.options().length).toBe(0);
           for (const prefix of ["code-7k2q", "code-7k2q9m4xwtx", "CODE-7k2q9m4xwt"]) {
             const input = ui.dom.root.querySelector<HTMLInputElement>("input[role=combobox]")!;

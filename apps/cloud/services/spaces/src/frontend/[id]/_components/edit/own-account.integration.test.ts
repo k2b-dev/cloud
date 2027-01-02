@@ -30,7 +30,7 @@ const core = createCoreApiRouter({
 const app = new Hono<AuthContext>().route("/api/spaces", spacesApi).route("/api", core.api);
 const screen = createScreenBrowser(resolve(import.meta.dir, "settings.browser-harness.tsx"));
 
-const RowSchema = z.array(z.object({ id: z.string() })).nonempty();
+const RowSchema = z.tuple([z.object({ id: z.string() })]);
 const addPerson = async (name: string, spaceId: string) => {
   const [{ id }] = RowSchema.parse(
     await sql`INSERT INTO auth.users (uid, provider, profile, display_name)
@@ -87,7 +87,7 @@ suiteFor(
       await tab.getByText("Ben Example").waitFor();
       await tab.getByRole("button", { name: /^as View/ }).click();
       await tab.getByRole("menuitemradio", { name: /^Edit/ }).click();
-      await tab.getByRole("searchbox", { name: /Person, group or service account/ }).click();
+      await tab.getByRole("searchbox", { name: "Add a person, group, service account or handle" }).click();
       await tab.getByRole("button", { name: "New service account" }).click();
       await tab.getByRole("textbox", { name: "Name", exact: true }).fill("Harbour scale");
       await tab.getByRole("button", { name: "Create", exact: true }).click();

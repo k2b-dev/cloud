@@ -40,6 +40,7 @@ export const createNewOwnAccount = (props: NewOwnAccountProps): ServiceAccountFo
     },
     timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
     now: () => new Date(),
+    AccessField: () => <Row icon="user-plus" lines={[t().onlyWhereYouAdd, t().accessStays]} />,
     makesKeys: true,
     signInAgain: () => false,
   });
@@ -51,7 +52,6 @@ export const createNewOwnAccount = (props: NewOwnAccountProps): ServiceAccountFo
     get locale() {
       return locale();
     },
-    AccessField: () => <Row icon="user-plus" lines={[t().onlyWhereYouAdd, t().accessStays]} />,
     Ready: () => <Row icon="device-floppy" lines={[t().nowSave, t().nowSaveMeta({ level: props.level() })]} />,
     signInAgain: {
       question: () => ({ title: t().signInTitle, description: t().signInTabText, confirm: t().signIn, cancel: t().cancel }),
@@ -77,29 +77,24 @@ export function NewOwnAccountDetail(props: NewOwnAccountProps) {
   const phone = usePhone();
   // The detail takes the focus itself. On a phone it keeps it, because the keyboard would cover the form.
   onMount(() => queueMicrotask(() => !phone() && form.firstFocus?.()?.focus()));
-  // The settings dialog leaves Escape to its detail. A question or a list above the form takes the key for itself, and may
-  // be gone before the key arrives here, so what covers the form is read first.
-  let covered = false;
-  const arrives = () => {
-    covered = document.querySelector("[role='alertdialog'], [role='listbox'], [role='menu']") !== null;
-  };
+  // The settings dialog leaves Escape to its detail, but marks the key as used when it reaches the document. So the form
+  // reads it one step before. A question or a list above the form takes the key for itself.
+  const covered = () =>
+    [...document.querySelectorAll("[role='alertdialog'], [role='listbox'], [role='menu']")].some((layer) => layer.checkVisibility());
   const escape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || covered || form.busy) return;
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || covered() || form.busy) return;
     event.preventDefault();
     form.onOpenChange(false);
   };
-  document.addEventListener("keydown", arrives, true);
-  document.addEventListener("keydown", escape);
-  onCleanup(() => {
-    document.removeEventListener("keydown", arrives, true);
-    document.removeEventListener("keydown", escape);
-  });
+  const page = document.documentElement;
+  page.addEventListener("keydown", escape);
+  onCleanup(() => page.removeEventListener("keydown", escape));
   return (
     <div data-service-account-form>
       <Section title={form.title} summary={form.meta}>
         {form.children}
         <Show when={form.status}>{(status) => status()}</Show>
-        <div data-slot="foot">
+        <div class="cloud-account-detail-foot" data-slot="foot">
           <Inline wrap>{form.foot}</Inline>
         </div>
       </Section>

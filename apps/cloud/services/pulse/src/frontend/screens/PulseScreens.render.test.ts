@@ -219,7 +219,7 @@ describe("Pulse pages on the server", () => {
     const [jana, , mira] = fixtureAccess;
     const page = members([
       ...fixtureAccess,
-      // a second, weaker grant of the same person, a denial, and an API key of the base are no rows of their own
+      // a second, weaker grant of the same person and a denial are no rows of their own; an account of another object is one
       { ...mira!, id: "00000000-0000-4000-8000-0000000000c1", permission: "read" },
       {
         ...jana!,
@@ -232,21 +232,21 @@ describe("Pulse pages on the server", () => {
         ...jana!,
         id: "00000000-0000-4000-8000-0000000000c3",
         principal: { type: "service_account", serviceAccountId: "00000000-0000-4000-9000-0000000000c3" },
-        displayName: "Alter Schlüssel",
+        displayName: "Waage im Lager",
         serviceAccountKind: "resource_bound",
       },
     ]);
-    expect(page.text).toMatch(/Personen und Gruppen 8 /);
+    expect(page.text).toMatch(/Personen und Gruppen 9 /);
     for (const row of [
       "Jana Petersen Person Verwalten",
       "Mira Aydın Person Bearbeiten",
       "Werkstatt-Team Gruppe Ansehen",
-      "Messwerte-Agent Agent Bearbeiten",
+      "Messwerte-Agent Dienstkonto Bearbeiten",
       "Alle angemeldeten Personen Ansehen",
+      "Waage im Lager Dienstkonto Verwalten",
     ])
       expect(page.text).toContain(row);
     expect(page.text).not.toContain("Kai Ohne");
-    expect(page.text).not.toContain("Alter Schlüssel");
     const failed = members(null);
     expect(failed.text).toContain("Der Zugriff konnte nicht geladen werden");
     expect(failed.text).not.toMatch(/Personen und Gruppen \d/);
