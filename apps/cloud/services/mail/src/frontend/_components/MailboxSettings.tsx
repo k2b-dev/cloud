@@ -291,18 +291,19 @@ export default function MailboxSettings(
     if (!response.ok) throw new Error(await readApiError(response, messages().failedLoadMailboxSettings));
     return response.json();
   };
-  // "Access" and "Service accounts" show the same entries, and a visited tab stays open behind the other one.
+  // "Access", "Service accounts" and the overview show the same entries, and a visited tab stays open behind the others.
+  // `readAccess` is the one way to read them again for all three: "Service accounts" calls it each time it reads its accounts.
   const [accessRead, setAccessRead] = createSignal<"ready" | "reading" | "failed">("ready");
   let accessReads = 0;
   const showAccess = (accessEntries: AccessEntry[]) => {
     props.onContextChange((context) => (context.admin ? { ...context, admin: { ...context.admin, accessEntries } } : context));
     setAccessRead("ready");
   };
-  const readAccessAgain = async () => {
+  /** Not `refresh`: that joins a request on its way, which may have left before the change. The overview says itself when it fails. */
+  const overviewOutdated = () => void overview?.invalidate().catch(() => undefined);
+  const readAccess = async () => {
     const mine = ++accessReads;
-    setAccessRead("reading");
-    // The overview lists the same entries and reads them for itself.
-    void overview?.refresh();
+    overviewOutdated();
     try {
       const accessEntries = await loadAccessEntries(accessDialog.signal);
       if (mine === accessReads && !accessDialog.signal.aborted) showAccess(accessEntries);
@@ -310,7 +311,13 @@ export default function MailboxSettings(
       if (mine === accessReads && !accessDialog.signal.aborted) setAccessRead("failed");
     }
   };
-  const [accessSaved, setAccessSaved] = createSignal(1);
+  /** After a change from here: what was read before it says nothing any more. */
+  const readAccessAgain = () => {
+    setAccessRead("reading");
+    return readAccess();
+  };
+  /** Each count is a new section "Service accounts", which reads its accounts again. */
+  const [accountsOutdated, setAccountsOutdated] = createSignal(1);
   /**
    * "Access" takes new entries only while nothing is open there. What was read meanwhile is handed over again each time
    * the open changes differ, so discarding shows what is stored now. Nothing is handed over until the entries are read.
@@ -337,12 +344,14 @@ export default function MailboxSettings(
           if (!signal.aborted) {
             accessReads++;
             showAccess(entries);
+            overviewOutdated();
+            setAccountsOutdated((count) => count + 1);
           }
           return entries;
         }}
         initialEntries={storedAccess()}
         afterSave={async () => {
-          setAccessSaved((count) => count + 1);
+          setAccountsOutdated((count) => count + 1);
           await readAccessAgain();
         }}
         allowAuthenticated={false}
@@ -392,12 +401,13 @@ export default function MailboxSettings(
     return entry?.scope === "assigned" ? messages().accessAssignedOnly : messages().accessWholeMailbox;
   };
   const serviceAccounts = () => (
-    <Show when={accessSaved()} keyed>
+    <Show when={accountsOutdated()} keyed>
       {(_count) => (
         <ServiceAccounts
           type="mail.mailbox"
           id={mailboxId}
           accessNote={serviceAccountNote}
+          onRead={readAccess}
           onChange={() => {
             void readAccessAgain();
             props.onWorkspaceChange();
@@ -657,9 +667,7 @@ export default function MailboxSettings(
                 icon: "link",
                 label: messages().sharedLinks,
                 heading: messages().publicLinksHeading,
-                content: () => (
-                  <MailAttachmentLinksSettings mailboxId={mailboxId} dateConfig={dates()} onRevoke={() => void overview?.refresh()} />
-                ),
+                content: () => <MailAttachmentLinksSettings mailboxId={mailboxId} dateConfig={dates()} onRevoke={overviewOutdated} />,
               },
             ]
           : []),

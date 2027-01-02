@@ -211,7 +211,7 @@ A mailbox manager can share these access levels:
 
 For every change of the mailbox, even an internal note, a program also needs a
 sign-in that may write. Showing others that you are reading a conversation is no
-such change. A program with your personal API key can do that also when the key
+such change. A program with your personal API key can do that even with a key that
 may only read, but a program that signed in through OAuth needs a sign-in that may
 write. Showing that you are writing needs **Edit** and a sign-in that may write.
 

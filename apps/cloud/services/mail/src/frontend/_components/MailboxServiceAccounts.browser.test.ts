@@ -127,6 +127,8 @@ class Mailbox {
   accessFails = false;
   /** Stores the next change of the access and fails every reading after it. */
   accessFailsAfterChange = false;
+  /** Holds the answers of the overview back. Each one says what was stored when it was asked for. */
+  overviewHeld: Promise<void> | undefined;
   requests: string[] = [];
   constructor(readonly permission: Level = "admin") {}
 
@@ -191,14 +193,17 @@ class Mailbox {
         });
       return json(context);
     }
-    if (pathname.endsWith("/details"))
-      return json({
+    if (pathname.endsWith("/details")) {
+      const details = structuredClone({
         access: this.permission === "admin" ? this.entries : this.entries.slice(0, 1),
         hiddenAccessCount: 0,
         account: { email: "info@example.test", server: "imap.example.test" },
         lastSyncAt: now,
         permission: this.permission,
       });
+      await this.overviewHeld;
+      return json(details);
+    }
     if (pathname.endsWith("/access")) return this.accessFails ? json({ message: "Unavailable" }, 503) : json(this.entries);
     const changed = this.entries.find((known) => pathname.endsWith(`/access/${encodeURIComponent(known.id)}`));
     if (changed && method === "PATCH") {
@@ -584,6 +589,80 @@ describe("the service accounts of a mailbox", () => {
       await levelButton(page, FORM, /^Manage/).waitFor();
       await levelButton(page, importer, /^Edit/).waitFor();
       expect(mailbox.requests.filter((request) => request.startsWith("PATCH") && request.includes("/access/"))).toEqual([]);
+    });
+  });
+
+  test("a limit that somebody else sets or ends shows with the account, also for the Code", async () => {
+    const mailbox = new Mailbox();
+    await withSettings(mailbox, {}, async (page) => {
+      await openTab(page, words.en.accounts);
+      await line(page, REPORT, "Assigned conversations only");
+      await line(page, CODE, "Whole mailbox");
+      for (const entry of mailbox.entries) {
+        if (entry.displayName === REPORT) Reflect.deleteProperty(entry, "scope");
+        if (entry.displayName === CODE) Object.assign(entry, { scope: "assigned" });
+      }
+      const account = page.getByRole("dialog", { name: "Service account", exact: true });
+      await settings(page).getByRole("button", { name: REPORT }).first().click();
+      await account.getByText("Whole mailbox", { exact: true }).waitFor();
+      expect(await visibleCount(account.getByText("Assigned conversations only"))).toBe(0);
+      await page.keyboard.press("Escape");
+      await account.waitFor({ state: "detached" });
+      await line(page, REPORT, "Whole mailbox");
+      await settings(page).getByRole("button", { name: CODE }).first().click();
+      await account.getByText("Assigned conversations only").waitFor();
+    });
+  });
+
+  test("after a save that stopped, the accounts and the overview show the change of somebody else too", async () => {
+    const mailbox = new Mailbox();
+    await withSettings(mailbox, {}, async (page) => {
+      await openTab(page, words.en.accounts);
+      await line(page, FORM, "Can edit");
+      await openTab(page, "Mailbox");
+      await line(page, FORM, "Edit");
+
+      await openTab(page, words.en.access);
+      await setLevel(page, "Night import", /^View(?! assigned)/);
+      for (const entry of mailbox.entries) if (entry.displayName === FORM) entry.permission = "admin";
+      await settings(page).getByRole("button", { name: "Save", exact: true }).click();
+      await settings(page).getByRole("alert").waitFor();
+      await settings(page).getByRole("button", { name: "Discard", exact: true }).click();
+      await levelButton(page, FORM, /^Manage/).waitFor();
+
+      await openTab(page, words.en.accounts);
+      await line(page, FORM, "Can manage");
+      await openTab(page, "Mailbox");
+      await line(page, FORM, "Manage");
+    });
+  });
+
+  test("the overview ends with the second of two quick changes", async () => {
+    const mailbox = new Mailbox();
+    await withSettings(mailbox, {}, async (page) => {
+      await openTab(page, "Mailbox");
+      await line(page, FORM, "Edit");
+      await openTab(page, words.en.accounts);
+      await line(page, FORM, "Can edit");
+      const asked = () => mailbox.requests.filter((request) => request.endsWith("/details")).length;
+      await settled(page);
+      const before = asked();
+      const held = Promise.withResolvers<void>();
+      mailbox.overviewHeld = held.promise;
+      for (const [level, text] of [
+        ["View", "Can view"],
+        ["Manage", "Can manage"],
+      ] as const) {
+        const account = await choose(page, FORM, level);
+        await account.getByRole("button", { name: "Save", exact: true }).click();
+        await line(page, FORM, text);
+      }
+      // The overview still waits for the answer that it asked for before the second change.
+      expect(asked()).toBe(before + 1);
+      mailbox.overviewHeld = undefined;
+      held.resolve();
+      await openTab(page, "Mailbox");
+      await line(page, FORM, "Manage");
     });
   });
 });
