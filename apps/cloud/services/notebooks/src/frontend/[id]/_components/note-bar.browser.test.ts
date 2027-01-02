@@ -192,7 +192,13 @@ for (const [width, locale] of [
         await settled(tab);
         const bar = (await tab.locator(".nb-pill").boundingBox())!;
         // behind the name of the button, which only a screen reader says
-        const style = (await tab.locator(".nb-pill .k2-btn-label[data-reserve]").first().innerText()).split("\n").at(-1)!;
+        const label = tab.locator(".nb-pill .k2-btn-label[data-reserve]").first();
+        const style = (await label.innerText()).split("\n").at(-1)!;
+        // the word stands whole; a phone cuts only the longest, the name of a list
+        const cut = await label.evaluate((element) =>
+          [...element.querySelectorAll("span:not([aria-hidden], .k2-hidden-text)")].some((word) => word.scrollWidth > word.clientWidth),
+        );
+        if (width > 600 || !/Liste$/.test(style)) expect(cut, `${at}: "${style}" is cut`).toBe(false);
         // every button, by its place: none moves when another line has other tools
         const tools = await tab
           .locator(".nb-pill button, .nb-pill a")

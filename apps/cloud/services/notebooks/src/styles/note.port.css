@@ -201,11 +201,12 @@
   padding: 0 9px 0 13px;
   font-weight: 500;
 }
-/* The text style stands on its own width, whatever it says now, so the caret moves none of the tools. */
+/* The text style stands on its own width, whatever it says now, so the caret moves none of the tools: room for its
+   longest word ("Nummerierte Liste"), and in a narrow note for "Normaler Text" and the headings. */
 .nb-note :is(.nb-room-style, .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve])) {
   box-sizing: border-box;
   flex: none;
-  width: 138px;
+  width: 168px;
 }
 .nb-note .nb-pill-group .k2-btn-label[data-reserve] {
   flex: 1;
@@ -271,19 +272,29 @@
   .nb-note .nb-pill-group button:has(.ti-code) {
     display: none;
   }
-}
-@container notebook-surface (max-width: 420px) {
   .nb-note :is(.nb-room-style, .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve])) {
-    width: 122px;
+    width: 138px;
     padding-inline: 8px;
   }
+}
+@container notebook-surface (max-width: 420px) {
   .nb-note .nb-pill.nb-with-dictation .nb-pill-group button:has(.ti-list-check) {
     display: none;
+  }
+}
+@container notebook-surface (max-width: 385px) {
+  .nb-note .nb-with-dictation .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve]) {
+    width: 110px;
   }
 }
 @container notebook-surface (max-width: 365px) {
   .nb-note .nb-pill-group button:has(.ti-list-check) {
     display: none;
+  }
+}
+@container notebook-surface (max-width: 345px) {
+  .nb-note :is(.nb-room-style, .nb-pill-group .k2-btn:has(> .k2-btn-label[data-reserve])) {
+    width: 110px;
   }
 }
 

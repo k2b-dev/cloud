@@ -725,7 +725,7 @@ test("a fine-pointer desktop keeps the focused toolbar in flow when the visual v
 }, 30_000);
 
 const textAction = async (page: Page, label: string) => {
-  await page.getByRole("button", { name: "Text style: Numbered list", exact: true }).click();
+  await page.getByRole("button", { name: /^Text style: / }).click();
   await page.getByRole("menuitem", { name: new RegExp("^" + label) }).click();
 };
 test("phone indentation preserves focus and availability follows the selected line", async () => {

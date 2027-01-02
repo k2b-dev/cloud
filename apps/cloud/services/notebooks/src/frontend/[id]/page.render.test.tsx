@@ -1096,7 +1096,8 @@ test.each(["write", "readonly"] as const)("%s: the note's bar holds Bearbeiten, 
   // the writing half is drawn by the server too, never an empty stretch before the editor loads; Read has none
   const room = await select(html, ".nb-pill .nb-pill-tools-room .nb-room-tool");
   expect(room).toHaveLength(mode === "write" ? 10 : 0);
-  if (mode === "write") expect((await select(html, ".nb-pill .nb-room-style"))[0]?.text.trim()).toBe("Normaler Text");
+  // the style button already has the word of the note's first line, as the live one will
+  if (mode === "write") expect((await select(html, ".nb-pill .nb-room-style"))[0]?.text.trim()).toBe("Überschrift 1");
 });
 
 test("a reader's bar has no Bearbeiten and no writing tools; the way into Book says Buch", async () => {

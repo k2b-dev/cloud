@@ -128,9 +128,14 @@ const ROOM_TOOLS: { icon: string; wideOnly?: boolean }[] = [
  * The bar as the server draws it, and without the editor the only one: the page half, and in Bearbeiten the room the
  * editor's tools take once it has loaded (the editor then draws the whole bar), so the bar keeps its width and place.
  */
-export default function NotePillRow(props: NotePageProps) {
+export default function NotePillRow(props: NotePageProps & { text: string | null }) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
+  /** The style of the note's first line, where the editor's caret stands at first, so the word stays too. */
+  const firstStyle = () =>
+    [t().normalText, t().heading1, t().heading2, t().heading3, t().heading4, t().heading5, t().heading6][
+      /^(#{1,6})(?:\s|$)/.exec(props.text ?? "")?.[1]?.length ?? 0
+    ];
   return (
     <div class="notebooks-editor-toolbar nb-pillrow">
       <div
@@ -143,7 +148,7 @@ export default function NotePillRow(props: NotePageProps) {
               shows its whole self at once, as the mockup does; the editor's live tools take their place once it loads. */}
           <span class="nb-pill-tools-room" aria-hidden="true">
             <span class="nb-room-style">
-              {t().normalText}
+              {firstStyle()}
               <i class="ti ti-chevron-down" />
             </span>
             <For each={ROOM_TOOLS}>

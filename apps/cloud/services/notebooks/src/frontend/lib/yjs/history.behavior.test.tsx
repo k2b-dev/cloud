@@ -106,11 +106,11 @@ describe("Yjs undo boundaries", () => {
         const typed = clientA.text();
         if (label === "Table") await asUndoStep(clientA.view, () => insertTable(clientA.view, { rows: 1, cols: 1 }, "en"));
         else if (label === "Heading 2" || label === "Info" || label === "Indent") {
-          const triggerName = label === "Info" ? "Insert" : "Text style: ";
+          const triggerName = label === "Info" ? /^Insert$/ : /^Text style: /;
           const trigger = Array.from(toolbarHost.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
-            (button.getAttribute("aria-label") ?? button.textContent?.replace(/\s+/g, " ").trim())?.startsWith(triggerName),
+            triggerName.test(button.getAttribute("aria-label") ?? button.textContent?.replace(/\s+/g, " ").trim() ?? ""),
           );
-          if (!trigger) throw new Error("Missing " + triggerName);
+          if (!trigger) throw new Error(`Missing ${triggerName}`);
           trigger.click();
           // the menu's popup comes in once its deferred work ran
           await clientA.dom.settlePopupTimers();
