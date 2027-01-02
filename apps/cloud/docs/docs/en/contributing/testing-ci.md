@@ -58,7 +58,6 @@ does not go through the merge queue.
 | Run | Unit, WebKit, and integration tests | Grids certification, `mail-bm25`, `runner-attacks` |
 | --- | --- | --- |
 | Pull request | The packages and applications with a changed file, the [suites kept for them](#suites-kept-for-a-shared-package), and the suites under `tests/` and `scripts/` | When Grids, Mail, or Runner itself changed |
-| Pull request that changes only the [text editor](#the-text-editor-of-the-ui-package) of `packages/ui` | The tests that lead to the editor, in every package, and the suites under `tests/` and `scripts/` | None |
 | Pull request that [needs everything](#when-a-pull-request-runs-everything) | All | All three |
 | Draft pull request | None | None |
 | Merge queue of `main` | All unit and integration tests, no WebKit | Only when their application or a shared input changed |
@@ -153,30 +152,6 @@ The pull request still runs everything when
 - a section is added or removed, a value is no number, or a line stands there
   twice;
 - the file is new or removed, or one of its two versions cannot be read.
-
-#### The text editor of the UI package
-
-The text editor is the one part of `packages/ui` that CI tests without the rest. The
-part is `src/text-editor/`, `src/styles/text-editor.css`, and `test/text-editor-*`.
-A change to these files alone runs every suite with a test that leads to the editor,
-in `packages/ui` and in the packages that use it, such as Notebooks, Mail, and Spaces.
-Any other changed file in `packages/ui` runs the whole package as well.
-
-A new test needs no entry in a list. CI follows its imports, and the TypeScript files
-that it names by path or by name, such as the page that it opens, through any number
-of files. The test counts when one of them names the editor: the import
-`@k2b/ui/text-editor`, a path of the part, or a class that starts with `k2b-ste` or
-`k2b-text-editor`. Type imports and comments do not count.
-
-CI reads the source and does not run it, so it does not find a file whose name the
-test puts together from parts. The test `scripts/affected-workspaces.test.ts` fails
-when a browser test outside `packages/ui` looks for the text of the editor in the page
-and is not selected.
-
-Inside `packages/ui`, only tests use the editor. The same test fails when another
-file starts to use it, or when the editor uses a file outside `packages/ui` by its
-path. The message names the file and says what to do. The size limits of the package
-and of the applications run with every change to the editor.
 
 #### When the merge queue rejects your pull request
 

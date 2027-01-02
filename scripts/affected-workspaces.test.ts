@@ -15,21 +15,7 @@ import {
   testShardCounts,
 } from "./affected-workspaces";
 import { criticalGlobs } from "./review-lock";
-import {
-  discoverTestSuites,
-  integrationImport,
-  keptSuites,
-  leadsTo,
-  listTestFiles,
-  namedPaths,
-  parseArgs,
-  planShards,
-  selectSuites,
-  shardTargetMinutes,
-  suiteTestFiles,
-  type TestSuite,
-  textEditor,
-} from "./run-tests";
+import { discoverTestSuites, keptSuites, parseArgs, planShards, selectSuites, shardTargetMinutes, type TestSuite } from "./run-tests";
 import committedWeights from "./test-weights.json";
 import { workspacePackages, workspaceRoot } from "./workspace";
 
@@ -53,12 +39,6 @@ const [docsSelection, weatherSelection, emptySelection] = await Promise.all([
 ]);
 const selectedSuites = (kind: keyof typeof discovered, workspaces: string[]) =>
   selectSuites(discovered[kind], { integration: kind === "integration", workspaces }, workspaceRoot);
-// What a change to the text editor alone runs. It reads the sources of every test, so it stays outside the deadline too.
-const editorSuites = {
-  unit: selectedSuites("unit", [textEditor.dir]),
-  webkit: selectedSuites("webkit", [textEditor.dir]),
-  integration: selectedSuites("integration", [textEditor.dir]),
-};
 
 test("a change selects the workspaces that own the changed files and nothing that depends on them", () => {
   // Nearly every other workspace uses these two.
@@ -194,193 +174,6 @@ test("each kept suite exists, belongs to another workspace, and runs with the wo
       expect(without).not.toContain(name);
     }
   }
-});
-
-test("a change to the text editor alone selects its own tests and those that show it, not the rest of @k2b/ui", () => {
-  const files = [
-    "packages/ui/src/text-editor/table.ts",
-    "packages/ui/src/styles/text-editor.css",
-    "packages/ui/test/text-editor-x.fixture.ts",
-  ];
-  expect(select(...files)).toEqual([textEditor.dir]);
-  // Every other file selects the package, also one that the editor uses, one beside it and the entry of the editor.
-  for (const file of [
-    "packages/ui/src/text-editor.ts",
-    "packages/ui/src/actions/Button.tsx",
-    "packages/ui/src/styles/entry.css",
-    "packages/ui/src/styles/text-editor.css.ts",
-    "packages/ui/test/table-field.ts",
-    "packages/ui/test/deep/text-editor-x.ts",
-    "packages/ui/package.json",
-  ]) {
-    expect({ file, selected: select(file) }).toEqual({ file, selected: ["packages/ui"] });
-    expect(select(files[0]!, file)).toEqual(["packages/ui", textEditor.dir]);
-  }
-  const names = (kind: keyof typeof discovered) => editorSuites[kind].map((suite) => suite.name);
-  expect(names("unit")).toContain("@k2b/editor");
-  expect(names("unit")).toContain("@k2b/notes-site");
-  expect(names("unit")).toContain("@k2b/cloud rest");
-  expect(names("unit")).toContain("@k2b/cloud-app-mail components");
-  expect(names("webkit")).toContain("@k2b/cloud-app-notebooks src/frontend/[id]/_components/editor/table-moves.browser.test.ts");
-  expect(names("integration")).toContain("@k2b/cloud-app-notebooks src/service/table-actions.integration.test.ts");
-  // These tests type into the editor and reach it only through other files: a fixture, an island, `@k2b/editor`.
-  for (const name of ["@k2b/cloud-app-mail code-v2", "@k2b/cloud-app-mail phone-reply", "@k2b/cloud-app-notebooks graph-comments"])
-    expect(names("unit")).toContain(name);
-  for (const name of [
-    "@k2b/cloud-app-mail src/frontend/mail-v2-compose.browser.test.ts",
-    "@k2b/cloud-app-notebooks src/frontend/[id]/_components/comments/comments.browser.test.ts",
-    "@k2b/cloud-app-notebooks src/frontend/lib/editor/reading-column.browser.test.ts",
-    "@k2b/cloud-app-spaces src/frontend/[id]/_components/workspace/space-screen.browser.test.ts",
-    "@k2b/editor src/BubbleMenu.browser.test.ts",
-  ])
-    expect(names("webkit")).toContain(name);
-  // Applications without an editor stay out.
-  for (const kind of ["unit", "webkit", "integration"] as const)
-    expect(names(kind).filter((name) => /^@k2b\/(?:stdlib|cloud-app-(?:weather|venue|accounts))/.test(name))).toEqual([]);
-  // Its shards fit the target, and the runner gets the same suites from the name of the part.
-  expect(shardsFor("webkit", editorSuites.webkit).length).toBeLessThan(fullCounts.webkit / 2);
-  expect(parseArgs(["--workspaces", textEditor.dir]).workspaces).toEqual([textEditor.dir]);
-});
-
-test("the border of the text editor holds: what uses it is selected with it, and what it uses selects its tests", async () => {
-  const ui = join(workspaceRoot, "packages/ui");
-  const chosen = [...editorSuites.unit, ...editorSuites.webkit].filter(({ cwd }) => cwd === ui);
-  // The entry of the editor and the stylesheet that collects all others. A change to them selects the whole package.
-  const doors = ["packages/ui/src/text-editor.ts", "packages/ui/src/styles/entry.css"];
-  const tests = new Set((await listTestFiles(ui)).map((file) => `packages/ui/${file}`));
-  const namedByTests = new Set(
-    [...tests].flatMap((file) => namedPaths(join(workspaceRoot, file)).map((path) => path.replace(/\.tsx?$/, ""))),
-  );
-  const problems: string[] = [];
-  let own = 0;
-  for (const path of new Bun.Glob("{src,test,scripts,fixture}/**/*.{ts,tsx,css}").scanSync({ cwd: ui, onlyFiles: true })) {
-    const file = `packages/ui/${path}`;
-    const named = namedPaths(join(ui, path)).map((name) => relative(workspaceRoot, name));
-    if (textEditor.files.match(file)) {
-      own += 1;
-      for (const name of named.filter((name) => !name.startsWith("packages/ui/")))
-        problems.push(`${file} uses ${name}. A change there does not run the tests of the editor: import the package by its name instead.`);
-      continue;
-    }
-    const uses =
-      textEditor.mention.test(readFileSync(join(ui, path), "utf8")) ||
-      named.some((name) => ["", ".ts", ".tsx"].some((end) => textEditor.files.match(name + end) || `${name}${end}` === doors[0]));
-    // A test is selected by what it names, and with it a page or helper that it names itself.
-    if (
-      !uses ||
-      doors.includes(file) ||
-      tests.has(file) ||
-      (/^(?:test|fixture)\//.test(path) && namedByTests.has(join(ui, path.replace(/\.tsx?$/, ""))))
-    )
-      continue;
-    problems.push(
-      `${file} uses the text editor, but a change to the editor does not run its tests. Use the editor only in tests, or take the part \`textEditor\` out of scripts/run-tests.ts, so that the editor selects all of packages/ui again.`,
-    );
-  }
-  expect(own).toBeGreaterThan(30);
-  expect(problems).toEqual([]);
-  // Each test of the editor runs, one with a browser in both engines.
-  const run = (suites: TestSuite[]) => new Set(suites.flatMap(suiteTestFiles).map((file) => relative(workspaceRoot, file)));
-  const editorTests = [...tests].filter((file) => textEditor.files.match(file));
-  expect(editorTests.length).toBeGreaterThan(10);
-  const browserTests = editorTests.filter((file) => file.includes(".browser.test."));
-  const [runInUnit, runInWebkit] = [run(editorSuites.unit), run(editorSuites.webkit)];
-  expect(editorTests.filter((file) => !runInUnit.has(file))).toEqual([]);
-  expect(browserTests.filter((file) => !runInWebkit.has(file))).toEqual([]);
-  // These hold them, the size limits of the package (`rest`) and the rules for its stylesheets and sources. One more here
-  // means that another test of @k2b/ui shows the editor: add it if that is meant.
-  expect(
-    chosen
-      .map(({ name }) => name.slice("@k2b/ui ".length))
-      .filter((name) => !name.startsWith("src/text-editor/"))
-      .sort(),
-  ).toEqual(["behavior", "internal", "rest", "src/v2/unsaved-bar-room.browser.test.ts", "styles-inputs-chat", "v2-unsaved-room"]);
-});
-
-test("a change to the text editor runs every browser test that looks for its text in the page", async () => {
-  // This reads the page and not the imports, so it also finds a test that `leadsTo` cannot follow to the editor.
-  const text = /\[contenteditable|\.cm-(?:content|editor)|\.isContentEditable/;
-  const runs = new Set(editorSuites.webkit.flatMap(suiteTestFiles));
-  const found: string[] = [];
-  // `packages/ui` has other editable elements; the test of the border holds that its tests name the editor.
-  for (const dir of dirs.filter((dir) => dir !== "packages/ui"))
-    for (const file of await listTestFiles(join(workspaceRoot, dir)))
-      if (file.includes(".browser.test.") && text.test(readFileSync(join(workspaceRoot, dir, file), "utf8"))) found.push(join(dir, file));
-  expect(found.length).toBeGreaterThan(40);
-  const missing = found.filter((file) => !runs.has(join(workspaceRoot, file)));
-  expect(
-    missing.map(
-      (file) => `${file} types into the text editor, but a change to the editor does not run it. Name its page with a whole path.`,
-    ),
-  ).toEqual([]);
-});
-
-test("the way from a test to the text editor goes through every kind of name, and not through types and comments", async () => {
-  const root = mkdtempSync(join(tmpdir(), "cloud-leads-to-"));
-  const files: Record<string, string> = {
-    "package.json": JSON.stringify({ workspaces: { packages: ["packages/*"] } }),
-    "packages/app/package.json": JSON.stringify({
-      name: "@x/app",
-      imports: { "#own": { browser: "./src/a.ts", default: "./src/none.ts" } },
-    }),
-    "packages/lib/package.json": JSON.stringify({ name: "@x/lib", exports: { ".": "./src/none.ts", "./parts/*": "./src/*.ts" } }),
-    "packages/lib/src/deep.ts": 'export * from "./deeper";',
-    "packages/lib/src/deeper/index.tsx": 'export { Editor } from "the-editor";',
-    "packages/lib/src/none.ts": "export const none = 1;",
-    "packages/app/src/a.ts": 'export const load = () => import("@x/lib/parts/deep");',
-    "packages/app/src/none.ts": "export const none = 1;",
-    // Two files that name each other.
-    "packages/app/src/round.ts": 'import "./trip";',
-    "packages/app/src/trip.ts": 'import "./round";\nimport "./a";',
-  };
-  const tests: [string, string, boolean][] = [
-    ["direct", 'import "the-editor";', true],
-    ["relative", 'import { load } from "../src/a";', true],
-    ["alias", 'await import("@/a");', true],
-    ["package", 'import { Editor } from "@x/lib/parts/deep";', true],
-    ["own", 'import "#own";', true],
-    ["round", 'import "../src/round";', true],
-    ["beside", 'build(resolve(import.meta.dir, "alias.ts"));', true],
-    ["from-the-root", 'build(join(packageRoot, "src/a.ts"));', true],
-    ["none", 'import { none } from "@x/lib";\nimport "../src/none";', false],
-    ["types", 'import type {\n  Editor,\n} from "../src/a";\nexport type { Other } from "the-editor";', false],
-    ["comment", '// The page is in "../src/a".\n/**\n * See "the-editor".\n */', false],
-    ["missing", 'import "../src/gone";', false],
-  ];
-  try {
-    for (const [name, text] of tests) files[`packages/app/test/${name}.ts`] = text;
-    for (const [path, text] of Object.entries(files)) {
-      await mkdir(dirname(join(root, path)), { recursive: true });
-      writeFileSync(join(root, path), text);
-    }
-    const leads = leadsTo(root, /the-editor/);
-    // Twice, because the second answer comes from what the first one found out.
-    for (const _ of [1, 2])
-      expect(tests.map(([name]) => [name, leads(join(root, `packages/app/test/${name}.ts`))])).toEqual(
-        tests.map(([name, , answer]) => [name, answer]),
-      );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("the runner knows which files each unit suite runs, so the text editor misses none", async () => {
-  for (const dir of dirs) {
-    const cwd = join(workspaceRoot, dir);
-    const known = new Set(unit.filter((suite) => suite.cwd === cwd).flatMap(suiteTestFiles));
-    const missing = (await listTestFiles(cwd)).filter(
-      (file) => !known.has(join(cwd, file)) && !integrationImport.test(readFileSync(join(cwd, file), "utf8")),
-    );
-    expect({ dir, missing }).toEqual({ dir, missing: [] });
-  }
-  const suite = (command: string[]): TestSuite => ({ name: "x", cwd: join(workspaceRoot, "packages/ui"), command });
-  const files = (command: string[]) => suiteTestFiles(suite(command)).map((file) => relative(join(workspaceRoot, "packages/ui"), file));
-  expect(files(["bun", "test", "--preload", "a.ts", "src/x.test.ts"])).toEqual(["src/x.test.ts"]);
-  expect(
-    files(["bun", "test", "--path-ignore-patterns=src/**", "--path-ignore-patterns=scripts/**", "./test/browser.browser.test.ts"]),
-  ).toEqual(["test/browser.browser.test.ts"]);
-  // A command that starts its tests in another way may run any of them.
-  expect(files(["bun", "scripts/own-runner.ts"]).length).toBe((await listTestFiles(join(workspaceRoot, "packages/ui"))).length);
 });
 
 /** What a pull request selects that changes the planned times from `before` to `after`, beside these other files. */
@@ -811,11 +604,10 @@ test("the queue of a line runs what its entry changes, as the pull request does,
   const line = { event: "merge_group", queue: "refs/heads/line/next" };
   const main = { event: "merge_group", queue: "refs/heads/main" };
   const notebooks = ["apps/cloud/services/notebooks/src/x.ts"];
-  const [pull, queued, ofMain, editor, cloud, criticalPath, unreadable] = await Promise.all([
+  const [pull, queued, ofMain, cloud, criticalPath, unreadable] = await Promise.all([
     changesOutputs(notebooks),
     changesOutputs(notebooks, line),
     changesOutputs(notebooks, main),
-    changesOutputs(["packages/ui/src/text-editor/table.ts"]),
     changesOutputs(["packages/cloud/src/styles/global.css"], line),
     changesOutputs(["apps/cloud/services/mail/src/schema.sql"], line),
     changesOutputs(notebooks, { ...line, mainFactory: null }),
@@ -830,10 +622,6 @@ test("the queue of a line runs what its entry changes, as the pull request does,
     expect(outputs.workspaces).toBe("all");
     expect(JSON.parse(outputs.webkitshards!)).toHaveLength(fullCounts.webkit);
   }
-  // The text editor alone still builds the package, its packed consumers and every application, which hold the size limits.
-  expect(editor.workspaces).toBe(textEditor.dir);
-  expect(on(editor, flags)).toEqual(["ui", "packed", "webkit"]);
-  expect(editor.bundles?.split(" ").length).toBeGreaterThan(15);
 }, 60_000);
 
 test("the changes job adds the critical paths of main, and runs every test when it cannot read them", async () => {

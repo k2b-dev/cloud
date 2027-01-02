@@ -9,8 +9,7 @@
  *   bun run test --exclude grids    everything except suites matching "grids"
  *   bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
  *                                   only these workspace directories, the suites that `keptSuites` names for them, and the
- *                                   workspace root suites; `all` selects every suite. `packages/ui/src/text-editor` stands
- *                                   for the text editor alone: every suite with a test that leads to it (`textEditor`)
+ *                                   workspace root suites; `all` selects every suite
  *   bun run test --shard 2/4        slice balanced by measured suite time in scripts/test-weights.json
  *   bun run test --list             print the selected suite names without running or connecting
  *   bun run test --max-minutes 20   fail the run when it takes longer than 20 minutes, even when every suite passed
@@ -44,7 +43,7 @@
  */
 import { dlopen, FFIType } from "bun:ffi";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { slowTestMs } from "../packages/ui/test/browser-budget";
 import { describeDatabaseActivity } from "./fixtures/database-activity";
 import { closeMigratedDatabaseTemplate, integrationSchemaHash, retainMigratedDatabaseTemplate } from "./fixtures/test-database-template";
@@ -77,7 +76,7 @@ export type Options = {
   list?: boolean;
   filters?: string[];
   exclude?: string;
-  /** What to test, from scripts/affected-workspaces.ts: workspace directories with their `keptSuites`, and `textEditor.dir`. */
+  /** Workspace directories to test, from scripts/affected-workspaces.ts; their `keptSuites` and the root suites run too. */
   workspaces?: string[];
   shard?: { index: number; total: number };
   maxMinutes?: number;
@@ -110,19 +109,6 @@ export const keptSuites: Record<string, readonly string[]> = {
     "@k2b/cloud-app-core admin-code",
   ],
   "apps/cloud/services/core": ["@k2b/cloud-app-assistant src/chat-code/service.integration.test.ts"],
-};
-
-/**
- * The text editor of `@k2b/ui`: the one part of a package that is selected without the rest of it (#7842). With it run the
- * suites of every workspace that have a test which leads to the editor (`leadsTo`), so a new test counts without a list.
- * scripts/affected-workspaces.test.ts holds the border between the part and the rest of the package.
- */
-export const textEditor = {
-  /** Its name among the selected workspaces. */
-  dir: "packages/ui/src/text-editor",
-  files: new Bun.Glob("packages/ui/{src/text-editor/**,src/styles/text-editor.css,test/text-editor-*}"),
-  /** An import or a path of these files, or a class that only the editor draws. */
-  mention: /@k2b\/ui\/text-editor|\btext-editor(?:\/\w|\.css)|\bk2b-(?:ste|text-editor)\b/,
 };
 
 const ignoredTestPaths = ["node_modules/", "dist/", "build/", "_ssr/"];
@@ -464,119 +450,6 @@ const unmatchedFilterMessage = async (
   return [`No test ran: --filter matched no ${kind} test.`, ...lines].join("\n");
 };
 
-/** The code of a source: without lines of comment, which name files too, and without type imports, which load nothing. */
-const codeOf = (file: string): string =>
-  readFileSync(file, "utf8")
-    .replace(/^\s*(?:\/\/|\/?\*).*$/gm, "")
-    .replace(/\b(?:import|export) type [^;"'`]*?from\s*["'][^"']+["']/g, "");
-
-/** What a source names with a quoted relative path: an import, or a file that a test bundles or reads. */
-export const namedPaths = (file: string): string[] =>
-  [...readFileSync(file, "utf8").matchAll(/(["'`])(\.\.?\/[^"'`\n]+)\1/g)].map((match) => resolve(dirname(file), match[2]!));
-
-type EntryPoints = string | null | { [key: string]: EntryPoints };
-type Manifest = { name?: string; exports?: EntryPoints; imports?: EntryPoints };
-
-/**
- * Whether a source of this repository leads to one that `mention` matches, through any number of files. It reads the text
- * alone, because CI selects the tests before it installs anything. It follows each quoted relative path, the alias `@/`, a
- * workspace by its package name, and the name of a TypeScript file beside the source or from the root of its workspace, as a
- * test names the page that it bundles. It does not follow a built file, nor a script of this folder, which knows every test.
- */
-export const leadsTo = (root: string, mention: RegExp): ((file: string) => boolean) => {
-  const workspaces = workspacePackages(root).map((dir) => ({
-    dir: join(root, dir),
-    manifest: JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as Manifest,
-  }));
-  const source = (path: string): string[] =>
-    [path, `${path}.ts`, `${path}.tsx`, `${path}/index.ts`, `${path}/index.tsx`]
-      .filter((file) => /\.tsx?$/.test(file) && !file.includes("/dist/") && !file.startsWith(join(root, "scripts/")) && existsSync(file))
-      .slice(0, 1);
-  /** Every file that an entry of `exports` or `imports` gives under some condition, `*` filled in. */
-  const entry = (points: EntryPoints | undefined, key: string): string[] => {
-    const table = typeof points === "string" ? { ".": points } : (points ?? {});
-    const files = (value: EntryPoints): string[] => (typeof value === "string" ? [value] : Object.values(value ?? {}).flatMap(files));
-    return Object.entries(table).flatMap(([name, value]) => {
-      const [start = "", end] = name.split("*");
-      if (end === undefined) return name === key ? files(value) : [];
-      if (!key.startsWith(start) || !key.endsWith(end) || key.length < start.length + end.length) return [];
-      return files(value).map((file) => file.replaceAll("*", key.slice(start.length, key.length - end.length)));
-    });
-  };
-  const named = (file: string, code: string): string[] => {
-    const own = workspaces.find(({ dir }) => file.startsWith(`${dir}/`));
-    return [...code.matchAll(/(["'`])([^"'`\s]+)\1/g)].flatMap(([, , name = ""]) => {
-      if (/^\.\.?\//.test(name)) return source(resolve(dirname(file), name));
-      if (name.startsWith("@/")) return own ? source(join(own.dir, "src", name.slice(2))) : [];
-      if (name.startsWith("#")) return own ? entry(own.manifest.imports, name).flatMap((path) => source(join(own.dir, path))) : [];
-      const target = workspaces.find(({ manifest }) => manifest.name && `${name}/`.startsWith(`${manifest.name}/`));
-      if (target)
-        return entry(target.manifest.exports, `.${name.slice(target.manifest.name!.length)}`).flatMap((path) =>
-          source(join(target.dir, path)),
-        );
-      return /\.tsx?$/.test(name) ? [...source(resolve(dirname(file), name)), ...(own ? source(join(own.dir, name)) : [])] : [];
-    });
-  };
-  const known = new Map<string, boolean>();
-  return (start) => {
-    const from = new Map<string, string | undefined>([[start, undefined]]);
-    for (const file of from.keys()) {
-      const answer = known.get(file);
-      if (answer === false) continue;
-      const code = answer ? "" : codeOf(file);
-      if (answer || mention.test(code)) {
-        for (let step: string | undefined = file; step; step = from.get(step)) known.set(step, true);
-        return true;
-      }
-      for (const next of named(file, code)) if (!from.has(next)) from.set(next, file);
-    }
-    for (const file of from.keys()) known.set(file, false);
-    return false;
-  };
-};
-
-/** The test files that a suite runs: those that its command names, or what `bun test` finds in the script of the package. */
-export const suiteTestFiles = ({ cwd, command }: TestSuite): string[] => {
-  const given = command.filter((word) => testFiles.match(word) && !word.startsWith("-"));
-  if (given.length > 0) return given.map((file) => resolve(cwd, file));
-  const script = command[1] === "run" ? readPackageJson(join(cwd, "package.json")).scripts?.[command[2]!] : command.join(" ");
-  const files = [...testFiles.scanSync({ cwd, onlyFiles: true })].filter(
-    (path) => !ignoredTestPaths.some((prefix) => path.startsWith(prefix)),
-  );
-  const starts = (script ?? "").split("&&").flatMap((part) => {
-    const words = [...part.replaceAll("--path-ignore-patterns=", "--path-ignore-patterns ").matchAll(/'([^']*)'|(\S+)/g)].map(
-      (match) => match[1] ?? match[2]!,
-    );
-    const at = words.indexOf("test");
-    return words[0] === "bun" && at > 0 && words.slice(1, at).every((word) => word.startsWith("-")) ? [{ words, at }] : [];
-  });
-  // A script that starts its tests in another way may run any of them.
-  if (starts.length === 0) return files.map((file) => join(cwd, file));
-  return starts.flatMap(({ words, at }) => {
-    const base = resolve(cwd, words.find((word) => word.startsWith("--cwd="))?.slice("--cwd=".length) ?? ".");
-    const ignored: Bun.Glob[] = [];
-    const named: string[] = [];
-    for (let index = at + 1; index < words.length; index += 1) {
-      const word = words[index]!;
-      if (word === "--path-ignore-patterns") ignored.push(new Bun.Glob(words[++index]!));
-      else if (word === "--preload") index += 1;
-      else if (!word.startsWith("-")) named.push(word);
-    }
-    return files
-      .map((file) => join(cwd, file))
-      .filter((file) => {
-        // Bun leaves out a folder that matches an ignore pattern, with everything in it.
-        const names = relative(base, file).split("/");
-        const ways = names.map((_, index) => names.slice(0, index + 1).join("/"));
-        if (ways.some((way) => ignored.some((glob) => glob.match(way)))) return false;
-        // A word with "./" is a file or a folder, every other one a part of the path.
-        return (
-          named.length === 0 || named.some((word) => (word.startsWith("./") ? ways.includes(join(word)) : ways.at(-1)!.includes(word)))
-        );
-      });
-  });
-};
-
 export const selectSuites = (
   suites: TestSuite[],
   options: Options,
@@ -595,12 +468,9 @@ export const selectSuites = (
   const workspaces = options.workspaces;
   if (workspaces) {
     const kept = workspaces.flatMap((dir) => keptSuites[dir] ?? []);
-    const showsEditor = workspaces.includes(textEditor.dir) ? leadsTo(workspaceRoot, textEditor.mention) : undefined;
     selected = selected.filter((suite) => {
       const dir = relative(workspaceRoot, suite.cwd);
-      if (dir === "tests" || dir === "scripts" || workspaces.includes(dir) || kept.includes(suite.name)) return true;
-      if (!showsEditor) return false;
-      return suiteTestFiles(suite).some((file) => textEditor.files.match(relative(workspaceRoot, file)) || showsEditor(file));
+      return dir === "tests" || dir === "scripts" || workspaces.includes(dir) || kept.includes(suite.name);
     });
   }
   if (options.shard) {

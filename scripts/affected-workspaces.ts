@@ -16,9 +16,6 @@
  * the full set as every other event does, is there to find what a change breaks in the workspaces that use it. In WebKit
  * the nightly run finds it: ci.yml starts no WebKit job in the queue of main.
  *
- * The text editor of `packages/ui` is the one part of a workspace with a selection of its own (`textEditor` in
- * scripts/run-tests.ts): a change to its files alone runs the suites that lead to it, and not the rest of `packages/ui`.
- *
  * They run the full set too when they change
  * - a file outside every workspace: root configuration, the lockfile, `scripts/`, `tests/`, `patches/`, `.github/`, …;
  *   in `scripts/test-weights.json`, each changed line counts for the workspace that it names instead (`retimedWorkspaces`);
@@ -33,15 +30,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { criticalGlobs, isCritical } from "./review-lock";
-import {
-  discoverTestSuites,
-  shardTargetMinutes,
-  suiteWeight,
-  type TestSuite,
-  type TestWeights,
-  textEditor,
-  unmeasuredRank,
-} from "./run-tests";
+import { discoverTestSuites, shardTargetMinutes, suiteWeight, type TestSuite, type TestWeights, unmeasuredRank } from "./run-tests";
 import { recommendShardCount } from "./test-weights";
 import committedWeights from "./test-weights.json";
 import { workspacePackages, workspaceRoot } from "./workspace";
@@ -175,7 +164,7 @@ export const changedWorkspaces = (
     }
     const dir = longestFirst.find((candidate) => file.startsWith(`${candidate}/`));
     if (!dir || isCritical(file, critical) || testRunnerFiles.match(file)) return "all";
-    touched.add(textEditor.files.match(file) ? textEditor.dir : dir);
+    touched.add(dir);
   }
   return [...touched].sort();
 };
