@@ -52,17 +52,17 @@ const store: Pick<AiConversationService, "listConversations" | "getConversationB
   },
   getConversationByShortId: async (request) => {
     calls.push(request);
-    return request.shortId === chat.shortId && request.ownerUserId === chat.createdByUserId ? chat : null;
+    return request.shortId === chat.shortId && request.asker === context.authority ? chat : null;
   },
   searchConversationMessages: async (request) => {
     calls.push(request);
     return { messages: [message, { ...message, shortId: "Msg002", seq: 43 }] };
   },
 };
-test("app-wide search delegates content matching to the owner-scoped service and returns public chat links", async () => {
+test("app-wide search asks for the chats with the request and returns public chat links", async () => {
   calls.length = 0;
   const result = await searchAssistant(input, context, store);
-  expect(calls).toEqual([{ ownerUserId: "owner", search: "launch", limit: 1 }]);
+  expect(calls).toEqual([{ asker: context.authority, search: "launch", limit: 1 }]);
   expect(result.ok).toBe(true);
   if (!result.ok) return;
   expect(UniversalSearchDataSchema.safeParse(result.data.data).success).toBe(true);
@@ -73,7 +73,7 @@ test("scoped search authorizes the chat before querying messages and bounds view
   calls.length = 0;
   const result = await searchAssistant({ ...input, scope: { type: "assistant.chat", id: "Chat01" } }, context, store);
   expect(calls).toEqual([
-    { shortId: "Chat01", ownerUserId: "owner" },
+    { shortId: "Chat01", asker: context.authority },
     { conversationId: "internal-chat", query: "launch", limit: 1 },
   ]);
   expect(result.ok).toBe(true);
@@ -86,24 +86,20 @@ test("scoped search authorizes the chat before querying messages and bounds view
     links: [{ rel: "open", href: "/app/assistant?conversation=Chat01&message=42" }],
   });
 });
-test("inaccessible scopes and non-user subjects cannot fall back to unscoped search", async () => {
+test("inaccessible scopes, non-user subjects and a missing request cannot fall back to unscoped search", async () => {
+  const other = testIdentity("other");
   calls.length = 0;
-  expect(
-    (
-      await searchAssistant(
-        { ...input, scope: { type: "assistant.chat", id: "Chat01" } },
-        { ...context, accessSubject: { type: "user", userId: "other" } },
-        store,
-      )
-    ).ok,
-  ).toBe(false);
-  expect(calls).toEqual([{ shortId: "Chat01", ownerUserId: "other" }]);
+  expect((await searchAssistant({ ...input, scope: { type: "assistant.chat", id: "Chat01" } }, { ...context, ...other }, store)).ok).toBe(
+    false,
+  );
+  expect(calls).toEqual([{ shortId: "Chat01", asker: other.authority }]);
   calls.length = 0;
   expect((await searchAssistant({ ...input, scope: { type: "notebooks.notebook", id: "Chat01" } }, context, store)).ok).toBe(false);
   expect(calls).toEqual([]);
   expect(
     (await searchAssistant(input, { ...context, accessSubject: { type: "service_account", serviceAccountId: "service" } }, store)).ok,
   ).toBe(false);
+  expect((await searchAssistant(input, { ...context, authority: null }, store)).ok).toBe(false);
   expect(calls).toEqual([]);
 });
 
@@ -128,7 +124,7 @@ test("place search groups ordinary chat refs and uses the current person's place
     },
     true,
   );
-  expect(calls).toEqual([{ ownerUserId: "owner", search: "launch", place: "any", limit: 1 }]);
+  expect(calls).toEqual([{ asker: context.authority, search: "launch", place: "any", limit: 1 }]);
   expect(result).toMatchObject({
     ok: true,
     data: { data: [{ ref: { type: "assistant.chat", id: "Chat01" }, group: "An Orten", context: "Marta" }] },

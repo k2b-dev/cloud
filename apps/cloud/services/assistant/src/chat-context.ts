@@ -1,13 +1,11 @@
 import { sql } from "@k2b/cloud";
 import {
-  type AiConversation,
   type AiConversationSkillUse,
   type AiConversationSource,
   type AiConversationSourceKind,
   type AiConversationWorkingGroup,
   type AiFileStat,
   type AiRecording,
-  type AiResourceContext,
   type AiWakeup,
   AiWakeupError,
   aiConversations,
@@ -22,8 +20,10 @@ import {
 } from "@k2b/cloud/ai";
 import { readRecordings } from "@k2b/cloud/ai/server";
 import type { CloudResourceRef } from "@k2b/cloud/contracts/resource-reference";
+import type { RequestAuthority } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { i18n } from "@k2b/stdlib";
+import { type ChatOfRequest, chatOfRequest, chatToRead } from "./asked-chat";
 import { workspaceMessages } from "./chat-code/workspace-messages";
 import { aiWakeupWhen } from "./wakeup-when";
 
@@ -204,13 +204,12 @@ const readableSources = (sources: readonly AiConversationSource[]) =>
  * `null` when the chat does not exist for the viewer.
  */
 export const loadAssistantChatSources = async (
-  identity: AiResourceContext,
+  asker: RequestAuthority,
   chatId: string,
   query: { q?: string; cursor?: string; limit?: number; kinds?: AiConversationSourceKind[]; observed?: boolean },
 ): Promise<{ sources: AiConversationSource[]; nextCursor?: string; total: number } | null> => {
-  if (identity.accessSubject.type !== "user") throw new Error("A user-backed identity is required.");
-  const userId = identity.accessSubject.userId;
-  const conversation = await aiConversations.getConversationByShortId({ shortId: chatId, ownerUserId: userId });
+  if (asker.accessSubject.type !== "user") throw new Error("A user-backed identity is required.");
+  const conversation = await chatToRead(chatId, asker);
   if (!conversation) return null;
   const page = await aiConversations.listConversationSources({
     conversationId: conversation.id,
@@ -245,24 +244,20 @@ const resultSources = async (conversationId: string) => {
 };
 
 export const loadAssistantChatContextSnapshot = async (
-  identity: AiResourceContext,
+  asker: RequestAuthority,
   chatId: string,
   options: {
     timeZone: string;
     locale?: string;
-    /** The chat, when the caller already read it with `ownerUserId` of this identity's user (the page's first view). */
-    conversation?: AiConversation;
+    /** The chat, when the same request has just read it for the first view of the page. */
+    conversation?: ChatOfRequest;
     /** The request of the viewer, in whose name Core gives their recordings. */
     caller: Parameters<typeof readRecordings>[1];
   },
 ): Promise<AssistantChatContextSnapshot | null> => {
-  if (identity.accessSubject.type !== "user") throw new Error("A user-backed identity is required.");
-  const userId = identity.accessSubject.userId;
-  // A handed chat counts only when it is this person's own; anything else is read with the owner check.
-  const conversation =
-    options.conversation?.shortId === chatId && options.conversation.createdByUserId === userId
-      ? options.conversation
-      : await aiConversations.getConversationByShortId({ shortId: chatId, ownerUserId: userId });
+  if (asker.accessSubject.type !== "user") throw new Error("A user-backed identity is required.");
+  const userId = asker.accessSubject.userId;
+  const conversation = await chatOfRequest(chatId, asker, options.conversation);
   if (!conversation) return null;
   const now = new Date().toISOString();
   const [delivered, sourcePage, overview, recordings, skills, memories, wakeups] = await Promise.all([
@@ -282,7 +277,7 @@ export const loadAssistantChatContextSnapshot = async (
     aiSkills.listConversationUses(conversation.id),
     aiMemories.listFromConversation(conversation.id),
     // Only a chat whose owner may manage alarms here lists them; any refusal leaves the box and the field without.
-    loadChatWakeups(chatId, () => aiWakeups.list(chatId, identity, options.locale ?? "en")),
+    loadChatWakeups(chatId, () => aiWakeups.list(chatId, asker, options.locale ?? "en")),
   ]);
   // An upload stays the person's file, also when the assistant hands it over with present.
   const uploads = new Set(overview.files.flatMap((file) => (file.origin === "user" ? [file.path] : [])));
@@ -368,7 +363,8 @@ export const loadAssistantChatContextSnapshot = async (
         }
       : {}),
     skills,
-    memories: memories.map((memory) => ({ id: memory.shortId, content: memory.content })),
+    // What an agent knows about somebody is for them alone, whoever else reads the chat.
+    memories: memories.filter((memory) => memory.userId === userId).map((memory) => ({ id: memory.shortId, content: memory.content })),
     runCount: count?.count ?? 0,
     runs,
   };

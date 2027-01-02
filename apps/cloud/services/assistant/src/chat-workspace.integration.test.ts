@@ -2,12 +2,13 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { aiConversations } from "@k2b/cloud/ai";
 import * as aiServer from "@k2b/cloud/ai/server";
+import { ok } from "@k2b/stdlib";
 import { createPanesLayout } from "@k2b/ui";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { migrateChatCode } from "./chat-code/migrate";
 import { testIdentity } from "./chat-code/test-identity";
 import { loadAssistantChatContextSnapshot } from "./chat-context";
-import type { ChatWorkspaceState } from "./chat-workspace";
+import type { ChatWorkspaceState, SaveChatWorkspaceInput } from "./chat-workspace";
 import { loadAssistantChatWorkspace, saveAssistantChatWorkspace } from "./chat-workspace-service";
 
 databaseSuite()("personal chat workspace persistence", () => {
@@ -33,66 +34,73 @@ databaseSuite()("personal chat workspace persistence", () => {
     await database?.drop();
   });
   const chat = () => aiConversations.createConversation({ ownerUserId: owner.user.id, title: "Workspace test" });
+  const save = (who: typeof owner, id: string, input: SaveChatWorkspaceInput) => saveAssistantChatWorkspace(who.authority, id, input, "en");
+  const gone = { ok: false, error: { code: "NOT_FOUND", message: "Conversation not found" } };
   const caller = { cookie: "session=viewer", transport: async () => Response.json({ recordings: [] }) };
 
   test("load, create, update, conflict, and closing every tab", async () => {
     const conversation = await chat();
     const id = conversation.shortId;
-    expect(await loadAssistantChatWorkspace(owner, id)).toEqual({ state: empty, revision: 0 });
-    expect(await saveAssistantChatWorkspace(owner, id, { state, revision: 0 })).toEqual({ conflict: false, revision: 1 });
-    expect(await loadAssistantChatWorkspace(owner, id)).toEqual({ state, revision: 1 });
+    expect(await loadAssistantChatWorkspace(owner.authority, id)).toEqual({ state: empty, revision: 0 });
+    expect(await save(owner, id, { state, revision: 0 })).toEqual(ok({ conflict: false, revision: 1 }));
+    expect(await loadAssistantChatWorkspace(owner.authority, id)).toEqual({ state, revision: 1 });
     const next = { ...state, tabs: [{ ...state.tabs[0]!, title: "Renamed" }] };
-    expect(await saveAssistantChatWorkspace(owner, id, { state: next, revision: 1 })).toEqual({ conflict: false, revision: 2 });
-    expect(await saveAssistantChatWorkspace(owner, id, { state, revision: 1 })).toEqual({ conflict: true, state: next, revision: 2 });
-    expect(await saveAssistantChatWorkspace(owner, id, { state: empty, revision: 1 })).toEqual({
-      conflict: true,
-      state: next,
-      revision: 2,
-    });
+    expect(await save(owner, id, { state: next, revision: 1 })).toEqual(ok({ conflict: false, revision: 2 }));
+    expect(await save(owner, id, { state, revision: 1 })).toEqual(ok({ conflict: true, state: next, revision: 2 }));
+    expect(await save(owner, id, { state: empty, revision: 1 })).toEqual(ok({ conflict: true, state: next, revision: 2 }));
     // Closing every tab keeps the row and its revision: an older device cannot bring the closed tabs back.
-    expect(await saveAssistantChatWorkspace(owner, id, { state: empty, revision: 2 })).toEqual({ conflict: false, revision: 3 });
-    expect(await loadAssistantChatWorkspace(owner, id)).toEqual({ state: empty, revision: 3 });
-    expect(await saveAssistantChatWorkspace(owner, id, { state, revision: 2 })).toEqual({ conflict: true, state: empty, revision: 3 });
-    expect(await saveAssistantChatWorkspace(owner, id, { state, revision: 3 })).toEqual({ conflict: false, revision: 4 });
+    expect(await save(owner, id, { state: empty, revision: 2 })).toEqual(ok({ conflict: false, revision: 3 }));
+    expect(await loadAssistantChatWorkspace(owner.authority, id)).toEqual({ state: empty, revision: 3 });
+    expect(await save(owner, id, { state, revision: 2 })).toEqual(ok({ conflict: true, state: empty, revision: 3 }));
+    expect(await save(owner, id, { state, revision: 3 })).toEqual(ok({ conflict: false, revision: 4 }));
   });
 
   test("two devices writing the same revision cannot overwrite each other", async () => {
     const conversation = await chat();
     const id = conversation.shortId;
-    expect(await saveAssistantChatWorkspace(owner, id, { state, revision: 0 })).toEqual({ conflict: false, revision: 1 });
+    expect(await save(owner, id, { state, revision: 0 })).toEqual(ok({ conflict: false, revision: 1 }));
     const attempts = ["First device", "Second device"].map((title) => ({ ...state, tabs: [{ ...state.tabs[0]!, title }] }));
-    const results = await Promise.all(attempts.map((attempt) => saveAssistantChatWorkspace(owner, id, { state: attempt, revision: 1 })));
-    expect(results.filter((result) => result?.conflict === false)).toHaveLength(1);
-    const current = await loadAssistantChatWorkspace(owner, id);
+    const results = await Promise.all(attempts.map((attempt) => save(owner, id, { state: attempt, revision: 1 })));
+    expect(results.filter((result) => result.ok && !result.data.conflict)).toHaveLength(1);
+    const current = await loadAssistantChatWorkspace(owner.authority, id);
     if (!current) throw new Error("Missing workspace after concurrent saves");
     expect(current.revision).toBe(2);
-    expect(results.find((result) => result?.conflict)).toEqual({ conflict: true, ...current });
+    expect(results.find((result) => result.ok && result.data.conflict)).toEqual(ok({ conflict: true, ...current }));
   });
 
   test("another person's chat is unreadable and unwritable, including when it has no workspace", async () => {
     const conversation = await chat();
-    expect(await loadAssistantChatWorkspace(other, conversation.shortId)).toBeNull();
-    await saveAssistantChatWorkspace(owner, conversation.shortId, { state, revision: 0 });
-    expect(await loadAssistantChatWorkspace(other, conversation.shortId)).toBeNull();
-    expect(await saveAssistantChatWorkspace(other, conversation.shortId, { state: empty, revision: 1 })).toBeNull();
-    expect(await saveAssistantChatWorkspace(other, conversation.shortId, { state, revision: 1 })).toBeNull();
-    expect(await loadAssistantChatWorkspace(owner, conversation.shortId)).toEqual({ state, revision: 1 });
-    expect(await loadAssistantChatWorkspace(owner, "Gone01")).toBeNull();
-    expect(await saveAssistantChatWorkspace(owner, "Gone01", { state, revision: 0 })).toBeNull();
+    expect(await loadAssistantChatWorkspace(other.authority, conversation.shortId)).toBeNull();
+    await save(owner, conversation.shortId, { state, revision: 0 });
+    expect(await loadAssistantChatWorkspace(other.authority, conversation.shortId)).toBeNull();
+    expect(await save(other, conversation.shortId, { state: empty, revision: 1 })).toMatchObject(gone);
+    expect(await save(other, conversation.shortId, { state, revision: 1 })).toMatchObject(gone);
+    expect(await loadAssistantChatWorkspace(owner.authority, conversation.shortId)).toEqual({ state, revision: 1 });
+    expect(await loadAssistantChatWorkspace(owner.authority, "Gone01")).toBeNull();
+    expect(await save(owner, "Gone01", { state, revision: 0 })).toMatchObject(gone);
   });
 
-  test("a chat handed in by the page counts only for its owner; anyone else gets the owner check", async () => {
+  test("a chat handed in by the page counts only for the request that read it", async () => {
     const conversation = await chat();
-    await saveAssistantChatWorkspace(owner, conversation.shortId, { state, revision: 0 });
-    // The page hands the chat it already read, so its owner needs no second read.
-    expect(await loadAssistantChatWorkspace(owner, conversation.shortId, conversation)).toEqual({ state, revision: 1 });
-    // The same chat handed for another person is not taken: the lookup with the owner check finds nothing.
-    expect(await loadAssistantChatWorkspace(other, conversation.shortId, conversation)).toBeNull();
-  });
-
-  test("the chat's context takes a handed chat only for its owner; anyone else gets the owner check", async () => {
-    const conversation = await chat();
-    expect(await loadAssistantChatContextSnapshot(other, conversation.shortId, { timeZone: "UTC", conversation, caller })).toBeNull();
+    await save(owner, conversation.shortId, { state, revision: 0 });
+    const read = spyOn(aiConversations, "getConversationByShortId");
+    try {
+      const handed = { chat: conversation, readBy: owner.authority };
+      expect(await loadAssistantChatWorkspace(owner.authority, conversation.shortId, handed)).toEqual({ state, revision: 1 });
+      // The page hands the chat it has just read, so nobody reads it again.
+      expect(read).not.toHaveBeenCalled();
+      // Another person, and another request of the same one, ask for the chat themselves.
+      expect(await loadAssistantChatWorkspace(other.authority, conversation.shortId, handed)).toBeNull();
+      expect(
+        await loadAssistantChatContextSnapshot(other.authority, conversation.shortId, { timeZone: "UTC", conversation: handed, caller }),
+      ).toBeNull();
+      expect(await loadAssistantChatWorkspace({ ...owner.authority }, conversation.shortId, handed)).toEqual({ state, revision: 1 });
+      expect(read).toHaveBeenCalledTimes(3);
+      // A chat under another address is not the handed one.
+      expect(await loadAssistantChatWorkspace(owner.authority, "Gone01", handed)).toBeNull();
+    } finally {
+      read.mockRestore();
+    }
   });
 
   test("context uses delivered resource titles without discovery or readers and excludes retired code_open results", async () => {
@@ -122,15 +130,10 @@ databaseSuite()("personal chat workspace persistence", () => {
       const options = {
         timeZone: "UTC",
         locale: "en",
-        conversation,
+        conversation: { chat: conversation, readBy: owner.authority },
         caller,
-        // The old snapshot used request authority to discover and call providers.
-        // Snapshot loading must not ask for it, even when a caller still supplies it.
-        get authority() {
-          throw new Error("No provider authority during SSR");
-        },
       };
-      const snapshot = await loadAssistantChatContextSnapshot(owner, conversation.shortId, options);
+      const snapshot = await loadAssistantChatContextSnapshot(owner.authority, conversation.shortId, options);
       expect(snapshot?.results).toHaveLength(1);
       expect(snapshot?.results[0]).toMatchObject({ kind: "resource", title: "Delivered provider title", resource: ref });
       expect(JSON.stringify(snapshot?.results)).not.toContain("Retired Studio app");
@@ -152,9 +155,9 @@ databaseSuite()("personal chat workspace persistence", () => {
     const asked: (string | null)[][] = [];
     const answers = [Response.json({ recordings: [recording] }), new Response(null, { status: 403 }), new Response(null, { status: 500 })];
     const load = () =>
-      loadAssistantChatContextSnapshot(owner, conversation.shortId, {
+      loadAssistantChatContextSnapshot(owner.authority, conversation.shortId, {
         timeZone: "UTC",
-        conversation,
+        conversation: { chat: conversation, readBy: owner.authority },
         caller: {
           cookie: "session=viewer",
           transport: async (request) => {
@@ -171,16 +174,16 @@ databaseSuite()("personal chat workspace persistence", () => {
   });
 
   test("non-user access subjects are rejected", async () => {
-    const identity = { ...owner, accessSubject: { type: "service_account" as const, serviceAccountId: other.user.id } };
-    await expect(loadAssistantChatWorkspace(identity, "Chat01")).rejects.toThrow("user-backed identity");
-    await expect(saveAssistantChatWorkspace(identity, "Chat01", { state, revision: 0 })).rejects.toThrow("user-backed identity");
+    const account = { ...owner.authority, accessSubject: { type: "service_account" as const, serviceAccountId: other.user.id } };
+    await expect(loadAssistantChatWorkspace(account, "Chat01")).rejects.toThrow("user-backed identity");
+    await expect(saveAssistantChatWorkspace(account, "Chat01", { state, revision: 0 }, "en")).rejects.toThrow("user-backed identity");
   });
 
   test("deleting a conversation cascades its workspace", async () => {
     const conversation = await chat();
-    await saveAssistantChatWorkspace(owner, conversation.shortId, { state, revision: 0 });
+    await save(owner, conversation.shortId, { state, revision: 0 });
     await sql`DELETE FROM ai.conversations WHERE id=${conversation.id}::uuid`;
     expect(await sql`SELECT 1 FROM assistant.chat_workspaces WHERE conversation_id=${conversation.id}::uuid`).toHaveLength(0);
-    expect(await loadAssistantChatWorkspace(owner, conversation.shortId)).toBeNull();
+    expect(await loadAssistantChatWorkspace(owner.authority, conversation.shortId)).toBeNull();
   });
 });

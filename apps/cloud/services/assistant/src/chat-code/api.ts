@@ -14,6 +14,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { onlyInPersonText } from "../asked-chat";
 import { runCodeAi } from "./ai-service";
 import { RuntimeCapabilityRequest, runtimeCapabilities } from "./capability-runtime";
 import { ChatReference, requireToolChat } from "./chat-access";
@@ -21,7 +22,7 @@ import { ClientCall, ClientCallResult, clientCalls } from "./client-calls";
 import { LIMITS } from "./contracts";
 import { HttpPrepare, HttpScope, SecretSave } from "./http-contracts";
 import { HttpError, httpService } from "./http-service";
-import { ArtifactError } from "./identity";
+import { ArtifactError, asker } from "./identity";
 import { artifactMessages } from "./messages";
 import { decodePdfRequest } from "./pdf-contracts";
 import { chatPdf } from "./pdf-service";
@@ -94,12 +95,12 @@ export const createChatCodeServiceRoutes = (caller: (c: Context<AuthContext>) =>
             ? 404
             : error.code === "CONFLICT"
               ? 409
-              : error.code === "ACCESS_DENIED"
+              : error.code === "ACCESS_DENIED" || error.code === "ONLY_IN_PERSON"
                 ? 403
                 : error.code === "TOO_MANY_REQUESTS"
                   ? 429
                   : 400,
-          t[error.code],
+          error.code === "ONLY_IN_PERSON" ? onlyInPersonText(getLocale(c)) : t[error.code],
         );
       console.error("Assistant chat code request failed", c.req.path.endsWith("/runtime/secrets") ? undefined : error);
       return reply("REQUEST_FAILED", 500, t.REQUEST_FAILED);
@@ -116,8 +117,8 @@ export const createChatCodeServiceRoutes = (caller: (c: Context<AuthContext>) =>
         .parse(await c.req.json());
       const viewer = identity(c);
       if (viewer.actor.kind !== "user") throw new ArtifactError("ACCESS_DENIED");
-      const chat = await requireToolChat(input.conversationId, viewer, "code_run");
-      return c.json(await createAiConversationView({ ...input, conversationId: chat.id, ownerUserId: viewer.actor.user.id }));
+      const chat = await requireToolChat(input.conversationId, viewer, "code_run", "use");
+      return c.json(await createAiConversationView({ ...input, conversationId: chat.id, asker: asker(viewer) }));
     })
     .post("/runtime/ai", async (c) => {
       const input = z.strictObject({ scope: HttpScope, request: AiTaskRequestSchema }).parse(await c.req.json());

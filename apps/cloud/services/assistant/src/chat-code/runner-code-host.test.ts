@@ -554,17 +554,16 @@ test("completed disposable runner results are reclaimed when the host reaches it
   }
 }, 60_000);
 
-test("signed chat code_run route resolves chat authority and executes through the runner fixture", async () => {
+test("signed chat code_run route asks for the chat with the request and executes through the runner fixture", async () => {
   const { Hono } = await import("hono");
   const { chatCodeToolRoutes } = await import("./code-tool-routes");
   const { agentHost } = await import("./agent-host");
   const identity = testIdentity("33333333-3333-4333-8333-333333333333");
   const f = fixture();
-  const conversation = spyOn(codeExecution.aiConversations, "getConversation").mockResolvedValue({
-    id: "11111111-1111-4111-8111-111111111111",
-    createdByUserId: identity.user.id,
-    archivedAt: null,
-  } as Awaited<ReturnType<typeof codeExecution.aiConversations.getConversation>>);
+  let gone = false;
+  const conversation = answerForChats((person, id) =>
+    gone || person !== identity.user.id ? null : ({ id, archivedAt: null } as codeExecution.AiConversation),
+  );
   const invocation = chatCodeToolRoutes.routes.filter((route) => route.path === "/code_run")[1];
   if (!invocation) throw new Error("Missing signed invocation middleware");
   // Replace only credential verification. Keep the registered tool handler, chat ownership and Runner execution real.
@@ -584,6 +583,7 @@ test("signed chat code_run route resolves chat authority and executes through th
   });
   const router = new Hono<import("@k2b/cloud/server").AuthContext>()
     .use("*", async (c, next) => {
+      c.set("credentialKind", "session");
       c.set("actor", identity.actor);
       c.set("accessSubject", identity.accessSubject);
       await next();
@@ -611,7 +611,7 @@ test("signed chat code_run route resolves chat authority and executes through th
       data: { status: "done", result: { runId: "signed-run", status: "ready", output: '{"rows":[{"name":"Ada","amount":12.5}]}' } },
     });
     expect(f.calls).toHaveLength(1);
-    conversation.mockResolvedValue(null);
+    gone = true;
     const denied = await router.request("/tools/code_run", {
       method: "POST",
       headers: { "content-type": "application/json" },
