@@ -12,8 +12,6 @@ const restrictions: Record<string, string> = {
     "Code policy rules apply to groups, and the effective table resolves a person's personal Code; service accounts own no personal Code.",
   "apps/cloud/services/chat/src/frontend/v2/NewChatDialogV2.tsx":
     "A channel's audience is who may find it: groups and everyone signed in. An account of a service gets a grant of its own.",
-  "apps/cloud/services/chat/src/frontend/MemberPicker.tsx":
-    "Chat's existing participant model is user-backed; its membership migration owns this restriction.",
 };
 
 export const checkSource = (file: string, source: string): Finding[] => {

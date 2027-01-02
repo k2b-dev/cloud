@@ -38,7 +38,8 @@ export type PrincipalPickerV2Props = PrincipalSearchOptions & {
  * viewer may see it (`searchPrincipals`, the same as the v1 `PrincipalPicker`): typing waits 200 ms and a newer
  * search aborts the one before; each match shows its face (a person's avatar, a group's or a Code account's mark) and
  * its kind. A principal already on the list (`existing`) stays in the results with `takenReason`, dimmed, or is left
- * out without one. Service accounts are offered by default (`allowServiceAccounts`); restricting them needs a
+ * out without one. With `ownAccounts`, the viewer's own service accounts stand there before anything is typed. Service
+ * accounts are offered by default (`allowServiceAccounts`); restricting them needs a
  * documented reason (`principal-picker-kinds`).
  */
 export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
@@ -58,7 +59,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   const itemOf = (entry: PrincipalSearchEntry, unavailable?: string): LookupItem => ({
     value: principalKey(entry.principal),
     label: entry.label,
-    meta: entry.description ?? entry.badge,
+    meta: entry.own ? `${entry.description} · ${t().cannotManage}` : (entry.description ?? entry.badge),
     face: principalFace(entry.principal, entry.label, entry),
     ...(unavailable ? { unavailable } : {}),
   });

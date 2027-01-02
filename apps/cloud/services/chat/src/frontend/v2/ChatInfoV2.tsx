@@ -21,13 +21,15 @@ import {
   Section,
   Select,
   Text,
+  useLocale,
 } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { createSignal, createUniqueId, For, type JSX, Show } from "solid-js";
 import type { z } from "zod";
 import type { MemberSchema, PermissionSchema, SharedItem } from "../../service/contracts";
 import { type ChatInfoPanelProps, createMemberList } from "../ChatInfoPanel";
 import { type ChatNotificationSettingsProps, createNotificationChoice, NOTIFICATION_SETTINGS_HREF } from "../ChatNotificationSettings";
 import { type ChatSharedSectionProps, createSharedList, SHARED_KINDS, sharedRowView } from "../ChatSharedSection";
+import { levelsOf, memberAccountLine } from "../member-accounts";
 
 type Member = z.infer<typeof MemberSchema>;
 type Permission = z.infer<typeof PermissionSchema>;
@@ -321,6 +323,7 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
     onClick: () => props.onAddPeople?.(),
   };
   const t = members.t;
+  const locale = useLocale();
   const permissionLabel = (permission: Permission) =>
     permission === "read" ? t().permissionRead : permission === "write" ? t().permissionWrite : t().permissionManage;
   const markers = (member: Member) =>
@@ -333,25 +336,24 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
         : member.groupSize > GROUP_COUNT_LIMIT
           ? t().largeGroup
           : t().groupPeople({ count: member.groupSize }),
-      member.serviceAccountKind
-        ? member.serviceAccountKind === "agent" || member.serviceAccountKind === "standalone"
-          ? t().agentAccount
-          : member.serviceAccountKind === "resource_bound"
-            ? t().resourceAccount
-            : member.serviceAccountKind === "code"
-              ? t().codeAccount
-              : t().delegatedAccount
-        : null,
+      memberAccountLine(member, t(), locale()) || null,
       // A code account acts with the authority of the code that runs it, as v1 says under its name.
-      member.serviceAccountKind === "code" ? t().codeAuthority : null,
-      permissionLabel(member.permission),
+      member.serviceAccountOwner === "code" ? t().codeAuthority : null,
+      // a paused account can do nothing now
+      member.atRest ? null : permissionLabel(member.permission),
     ].filter((marker) => marker !== null);
+  /** The button goes once the account has access again, so the focus moves on to the menu of the same row. */
+  const addAgain = async (member: Member, button: HTMLElement) => {
+    const row = button.closest('[data-k2-part="Row"]');
+    await members.addAgain(member);
+    if (document.activeElement === document.body || document.activeElement === button)
+      row?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+  };
   const memberMenu = (member: Member): readonly MenuEntry[] => {
     if (!members.manager()) return [];
     const own = member.principal.type === "user" && member.principal.userId === props.viewerId;
     const locked = member.principal.type !== "group" && !member.deactivated && members.managers() === 1 && isManagerEntry(member);
-    // Groups always write; only a direct person's level changes.
-    const levels: Permission[] = member.principal.type === "group" ? [] : ["read", "write", "admin"];
+    const levels = levelsOf(member);
     return [
       ...(levels.length
         ? [
@@ -362,14 +364,12 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
                 const level = levels.find((entry) => entry === value);
                 if (level) void members.changePermission(member, level);
               },
-              items: levels
-                .filter((level) => member.serviceAccountKind !== "code" || level !== "admin")
-                .map((level) => ({
-                  label: permissionLabel(level),
-                  value: level,
-                  disabled: members.changing() || (locked && level !== "admin"),
-                  meta: locked && level !== "admin" ? t().lastManager : undefined,
-                })),
+              items: levels.map((level) => ({
+                label: permissionLabel(level),
+                value: level,
+                disabled: members.changing() || (locked && level !== "admin"),
+                meta: locked && level !== "admin" ? t().lastManager : undefined,
+              })),
             } satisfies MenuEntry,
           ]
         : []),
@@ -454,30 +454,46 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
           </Show>
           <List label={t().membersTitle}>
             <For each={members.rows}>
-              {(member) => (
-                <Row
-                  // A group shows its sign; a person or an account its picture (initials while it loads or has none).
-                  icon={member.principal.type === "group" ? "users-group" : undefined}
-                  avatar={
-                    member.principal.type === "group"
-                      ? undefined
-                      : {
-                          name: member.displayName,
-                          image: cloudAvatarImage({
-                            kind: member.principal.type === "service_account" ? "service_account" : "user",
-                            userId: member.principal.type === "user" ? member.principal.userId : undefined,
-                            avatarHash: member.avatarHash,
-                          }),
-                        }
-                  }
-                  lines={[member.displayName, markers(member).join(" · ")]}
-                  end={
-                    <Show when={memberMenu(member).length > 0}>
-                      <Menu label={t().permissionFor({ name: member.displayName })} items={memberMenu(member)} />
-                    </Show>
-                  }
-                />
-              )}
+              {(member) => {
+                const titleId = createUniqueId();
+                return (
+                  <Row
+                    // A group shows its sign; a person or an account its picture (initials while it loads or has none).
+                    icon={member.principal.type === "group" ? "users-group" : undefined}
+                    avatar={
+                      member.principal.type === "group"
+                        ? undefined
+                        : {
+                            name: member.displayName,
+                            image: cloudAvatarImage({
+                              kind: member.principal.type === "service_account" ? "service_account" : "user",
+                              userId: member.principal.type === "user" ? member.principal.userId : undefined,
+                              avatarHash: member.avatarHash,
+                            }),
+                          }
+                    }
+                    titleId={titleId}
+                    lines={[member.displayName, markers(member).join(" · ")]}
+                    end={
+                      <>
+                        <Show when={members.mayAddAgain(member)}>
+                          <Button
+                            variant="text"
+                            about={titleId}
+                            disabled={members.changing()}
+                            onClick={(event) => void addAgain(member, event.currentTarget)}
+                          >
+                            {t().addAgain}
+                          </Button>
+                        </Show>
+                        <Show when={memberMenu(member).length > 0}>
+                          <Menu label={t().permissionFor({ name: member.displayName })} items={memberMenu(member)} />
+                        </Show>
+                      </>
+                    }
+                  />
+                );
+              }}
             </For>
           </List>
           <Show when={members.moreFailed()}>

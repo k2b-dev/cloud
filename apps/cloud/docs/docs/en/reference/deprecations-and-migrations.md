@@ -801,6 +801,20 @@ row whose old and new columns contradict each other. It also refuses an active a
 at an object [that has ended](/en/docs/identity/resource-api-keys#end-the-accounts-with-the-object). See
 [API surface](/en/docs/reference/api-surface) for the new fields of `ServiceAccount`.
 
+## The member list of a chat says whose account it is
+
+**Breaking:** `GET /api/chat/conversations/<id>/members` no longer has `serviceAccountKind`. If you
+call this route yourself, read these fields of a service account instead:
+
+| Field | What it says |
+| --- | --- |
+| `serviceAccountOwner` | `organization`, `person`, `object`, or `code` |
+| `serviceAccountOwnerName` | The name of the person who owns the account. Only whoever manages the chat gets it |
+| `yours` | `true` if the account belongs to the person who reads the list |
+
+The kinds `agent` and `standalone` are both `organization` now, `resource_bound` is `object`,
+and `user_delegated` is `person`.
+
 ## Cloud's deployment files are in one folder
 
 The files for an installation, for development and for tests moved out of the

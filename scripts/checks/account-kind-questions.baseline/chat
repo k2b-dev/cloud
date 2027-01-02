@@ -2,17 +2,8 @@
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
 apps/cloud/services/chat/src/api/index.ts | 1
-apps/cloud/services/chat/src/frontend/ChatInfoPanel.tsx | 7
-apps/cloud/services/chat/src/frontend/LeaveChatDialog.tsx | 2
-apps/cloud/services/chat/src/frontend/MemberPicker.tsx | 7
-apps/cloud/services/chat/src/frontend/create-intent.ts | 1
 apps/cloud/services/chat/src/frontend/page.tsx | 1
 apps/cloud/services/chat/src/frontend/pwa.page.tsx | 1
-apps/cloud/services/chat/src/frontend/v2/ChatCreateDialogsV2.tsx | 2
-apps/cloud/services/chat/src/frontend/v2/ChatInfoV2.tsx | 7
-apps/cloud/services/chat/src/frontend/v2/NewChatDialogV2.tsx | 1
-apps/cloud/services/chat/src/frontend/v2/picked-members.ts | 4
 apps/cloud/services/chat/src/service/access.ts | 2
-apps/cloud/services/chat/src/service/conversations.ts | 3
 apps/cloud/services/chat/src/service/read-state.ts | 1
 apps/cloud/services/chat/src/service/resource-access.ts | 1
