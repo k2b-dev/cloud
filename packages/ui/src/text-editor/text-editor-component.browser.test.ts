@@ -298,7 +298,7 @@ for (const [name, options] of Object.entries(profiles))
         await context.close();
       }
     });
-    test("the add-column control stays beyond the last column of a wide table", async () => {
+    test("the add-column control stays at the right edge of a wide table, beyond its last column", async () => {
       const context = await browser.newContext(options);
       try {
         const page = await context.newPage();
@@ -317,13 +317,14 @@ for (const [name, options] of Object.entries(profiles))
         const add = wrapper.locator(".k2b-ste-addColumn");
         if (name === "phone") expect(await add.isVisible()).toBe(false);
         else {
-          const gap = await wrapper.evaluate((element) => {
-            const table = element.querySelector("table")!.getBoundingClientRect();
-            const add = element.querySelector(".k2b-ste-addColumn")!.getBoundingClientRect();
-            return add.left - table.right;
+          const gaps = await wrapper.evaluate((element) => {
+            const box = (part: Element) => part.getBoundingClientRect();
+            const add = element.querySelector(".k2b-ste-addColumn")!;
+            const edge = box(element).right - box(add).right;
+            element.scrollLeft = element.scrollWidth;
+            return [edge, box(element).right - box(add).right, box(add).left - box(element.querySelector("table")!).right];
           });
-          expect(gap).toBeGreaterThanOrEqual(0);
-          expect(gap).toBeLessThanOrEqual(4.5);
+          expect(Math.max(...gaps.map(Math.abs))).toBeLessThan(1);
         }
       } finally {
         await context.close();
@@ -345,7 +346,7 @@ for (const [name, options] of Object.entries(profiles))
         });
       return { context, page, errors, cell, openMenu, focused };
     };
-    test("no cell or header has a menu button; grips sit outside the grid without moving it", async () => {
+    test("no cell or header has a menu button; grips lie on the lines of the grid without moving it", async () => {
       const { context, page, errors, cell } = await polish();
       try {
         const table = page.locator(".k2b-ste-table");
@@ -369,32 +370,33 @@ for (const [name, options] of Object.entries(profiles))
           const grid = box(".k2b-ste-table table");
           const row = box('tr[data-r="3"] .k2b-ste-rowMenu');
           const column = box('.k2b-ste-columnMenu[data-c="1"]');
+          const pills = [box('tr[data-r="3"] .k2b-ste-rowMenu > i'), box('.k2b-ste-columnMenu[data-c="1"] > i')];
+          const [own, head] = [box('.k2b-ste-cell[data-r="3"][data-c="0"]'), box('.k2b-ste-cell[data-r="0"][data-c="1"]')];
           const visible = (selector: string) => getComputedStyle(document.querySelector(selector)!).visibility === "visible";
           return {
-            rowRight: row.right,
-            columnBottom: column.bottom,
+            // The middle of a pill is the middle of the line of 1 px, and of its row or its column.
+            offLine: [(pills[0]!.left + pills[0]!.right) / 2 - grid.left - 0.5, (pills[1]!.top + pills[1]!.bottom) / 2 - grid.top - 0.5],
+            offMiddle: [
+              (pills[0]!.top + pills[0]!.bottom - own.top - own.bottom) / 2,
+              (pills[1]!.left + pills[1]!.right - head.left - head.right) / 2,
+            ],
+            covered: row.right - own.left,
             gridLeft: grid.left,
-            gridTop: grid.top,
             rowSize: [row.width, row.height],
             columnSize: [column.width, column.height],
             visible: visible('tr[data-r="3"] .k2b-ste-rowMenu') && visible('.k2b-ste-columnMenu[data-c="1"]'),
             paragraph: document.querySelector(".cm-line")!.getBoundingClientRect().left,
-            text: (() => {
-              const cell = document.querySelector('.k2b-ste-cell[data-r="3"][data-c="0"]')!;
-              const range = document.createRange();
-              range.selectNodeContents(cell);
-              return range.getBoundingClientRect().left;
-            })(),
           };
         });
         expect(geometry.visible).toBe(true);
-        expect(geometry.rowRight).toBeLessThanOrEqual(geometry.gridLeft + 0.5);
-        expect(geometry.columnBottom).toBeLessThanOrEqual(geometry.gridTop + 0.5);
-        // With room beside the text, cell text starts where the paragraphs do and the grip gutter lies left of both.
-        if (name === "desktop") expect(Math.abs(geometry.text - geometry.paragraph)).toBeLessThan(1.5);
+        expect(Math.max(...[...geometry.offLine, ...geometry.offMiddle].map(Math.abs))).toBeLessThanOrEqual(1);
+        // No grip covers the text of a cell, which begins 10 px inside it.
+        expect(geometry.covered).toBeLessThan(10);
+        // The left line stands on the edge of the paragraphs, and the grips left of it.
+        expect(Math.abs(geometry.gridLeft - geometry.paragraph)).toBeLessThan(0.6);
         if (name === "phone") {
-          expect(geometry.rowSize).toEqual([30, 44]);
-          expect(geometry.columnSize).toEqual([44, 30]);
+          expect(geometry.rowSize).toEqual([26, 44]);
+          expect(geometry.columnSize).toEqual([46, 24]);
           // A taller target than its row: the hidden grip of the next row never takes the tap.
           const hit = await page.evaluate(() => {
             const grip = document.querySelector('tr[data-r="3"] .k2b-ste-rowMenu')!.getBoundingClientRect();

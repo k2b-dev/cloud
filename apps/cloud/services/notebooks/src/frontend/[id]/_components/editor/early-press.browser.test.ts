@@ -518,7 +518,8 @@ for (const moment of ["the early view", "an editor whose document is still openi
       await page.waitForFunction(() => document.querySelector(".k2b-ste-table:hover") !== null);
       const column = view.locator(".k2b-ste-addColumn");
       expect(await column.isDisabled()).toBe(true);
-      expect(await column.evaluate((button) => getComputedStyle(button).opacity)).toBe("0");
+      // Its strip still covers the columns that go on behind it, but it shows no sign.
+      expect(await column.evaluate((button) => getComputedStyle(button).color)).toBe("rgba(0, 0, 0, 0)");
     } finally {
       letWrite();
       await page.close();

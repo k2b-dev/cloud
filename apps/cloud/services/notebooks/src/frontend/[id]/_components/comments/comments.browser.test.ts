@@ -163,6 +163,32 @@ describe("inline comments", () => {
     }
   }, 120_000);
 
+  test("a table is as wide as the note, with and without comments, and the card beside it waits behind a face", async () => {
+    const seen = async (scenario: string) => {
+      const page = await open(`s=${scenario}`);
+      const found = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const text = box(".cm-content");
+        const table = box(".k2b-ste-table table");
+        return {
+          left: Math.round(table.left - text.left),
+          pastText: Math.round(table.right - text.right),
+          margin: Math.round(box(".notebook-document-surface").right - box(".k2b-ste-addColumn").right),
+          cards: document.querySelectorAll('.notebook-comments > [data-place="beside"]').length,
+          faces: document.querySelectorAll(".notebook-comments-face").length,
+        };
+      });
+      await close(page);
+      return found;
+    };
+    const alone = await seen("tableAlone");
+    expect(alone.pastText).toBeGreaterThan(100);
+    // the page's margin of 48 px, and the plus in front of it
+    expect(alone).toEqual({ left: 0, pastText: alone.pastText, margin: 48, cards: 0, faces: 0 });
+    // the comment right above the table has a face, the one below it a card
+    expect(await seen("table")).toEqual({ ...alone, cards: 1, faces: 1 });
+  });
+
   test("opening a comment, its passage and the composer never move the text", async () => {
     const page = await open("s=base");
     try {
