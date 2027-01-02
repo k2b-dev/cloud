@@ -1,7 +1,8 @@
 /**
  * Which tests a CI run needs, and how many shards they fill.
  *
- *   bun scripts/affected-workspaces.ts --event pull_request --compare <merge base> <head>
+ *   bun scripts/affected-workspaces.ts --event pull_request --queue "" --compare <merge base> <head>
+ *   bun scripts/affected-workspaces.ts --event merge_group --queue refs/heads/line/<name> --compare <base of the group> <head>
  *   bun scripts/affected-workspaces.ts --all                                                the full set
  *
  * It prints GitHub step outputs: `workspaces` (`all`, or the selected workspace
@@ -9,26 +10,37 @@
  * `integrationshards` (JSON arrays of shard numbers for the CI matrices), and
  * `browsertests` and `integrationtests` (whether the selection holds such tests).
  *
- * Only a `pull_request` event selects partially: the workspaces with a changed file, the few suites of
- * others that `keptSuites` in scripts/run-tests.ts names for them, and the root suites under `tests/` and
- * `scripts/`, which run in every selection. No dependency selects anything: the merge queue, which runs
+ * Only a pull request and the merge queue of a line (`line/<name>`) select partially: the workspaces with a changed file,
+ * the few suites of others that `keptSuites` in scripts/run-tests.ts names for them, and the root suites under `tests/` and
+ * `scripts/`, which run in every selection. No dependency selects anything: the merge queue of `main`, which runs
  * the full set as every other event does, is there to find what a change breaks in the workspaces that use it.
  *
- * A pull request runs the full set too when it changes
+ * The text editor of `packages/ui` is the one part of a workspace with a selection of its own (`textEditor` in
+ * scripts/run-tests.ts): a change to its files alone runs the suites that show it, and not the rest of `packages/ui`.
+ *
+ * They run the full set too when they change
  * - a file outside every workspace: root configuration, the lockfile, `scripts/`, `tests/`, `patches/`, `.github/`, …;
  *   in `scripts/test-weights.json`, each changed line counts for the workspace that it names instead (`retimedWorkspaces`);
  * - a critical path, which `factory.json` on main or in this checkout names; the checkout of a pull request to a line
  *   holds the list of the line, so both lists count, as in scripts/review-lock.ts;
  * - a file of `packages/ui` that runs the tests of every workspace (`testRunnerFiles`);
  * - no file at all, or when the selection fails, for example on a `factory.json` that cannot be read.
- * The label `full-tests` never gets here: the `changes` job then calls `--all`.
+ * The label `full-tests` and a pull request from a line to main never get here: the `changes` job then calls `--all`.
  *
  * A release entry (`.changeset/<name>.md`) is text for the next changelog, so it selects nothing.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { criticalGlobs, isCritical } from "./review-lock";
-import { discoverTestSuites, shardTargetMinutes, suiteWeight, type TestSuite, type TestWeights, unmeasuredRank } from "./run-tests";
+import {
+  discoverTestSuites,
+  shardTargetMinutes,
+  suiteWeight,
+  type TestSuite,
+  type TestWeights,
+  textEditor,
+  unmeasuredRank,
+} from "./run-tests";
 import { recommendShardCount } from "./test-weights";
 import committedWeights from "./test-weights.json";
 import { workspacePackages, workspaceRoot } from "./workspace";
@@ -133,6 +145,13 @@ const retimedWorkspaces = ({ before, after }: ComparedWeights, dirs: string[], r
 };
 
 /**
+ * Whether this event tests only what changed: a pull request, and the merge queue of a line. `queue` is the branch that the
+ * queue lands on, which GitHub names in the event (`merge_group.base_ref`). The step of `gate` in ci.yml has the same rule.
+ */
+export const selectsPartially = (event: string, queue = ""): boolean =>
+  event === "pull_request" || (event === "merge_group" && queue.startsWith("refs/heads/line/"));
+
+/**
  * The workspaces that own these changed files, or `all` when a file asks for the full set. `retimed` is what a change of
  * `scripts/test-weights.json` selects beside other files.
  */
@@ -155,13 +174,13 @@ export const changedWorkspaces = (
     }
     const dir = longestFirst.find((candidate) => file.startsWith(`${candidate}/`));
     if (!dir || isCritical(file, critical) || testRunnerFiles.match(file)) return "all";
-    touched.add(dir);
+    touched.add(textEditor.files.match(file) ? textEditor.dir : dir);
   }
   return [...touched].sort();
 };
 
 /**
- * The selection for a CI event: only a pull request selects partially; the merge queue and every other event run the full
+ * The selection for a CI event: only a pull request and the queue of a line select partially; every other event runs the full
  * set. `mainFactory` is the content of `factory.json` on main. Without `weights`, a change of them selects the full set.
  */
 export const selectionFor = (
@@ -170,8 +189,9 @@ export const selectionFor = (
   mainFactory: string,
   root = workspaceRoot,
   weights?: ComparedWeights,
+  queue?: string,
 ): string[] | "all" => {
-  if (event !== "pull_request") return "all";
+  if (!selectsPartially(event, queue)) return "all";
   const dirs = workspacePackages(root);
   if (dirs.length === 0) throw new Error("No workspace packages found");
   const critical = [
@@ -206,9 +226,10 @@ export const selectTests = async (
   mainFactory: string,
   root = workspaceRoot,
   weights?: ComparedWeights,
+  queue?: string,
 ) => {
   try {
-    const workspaces = selectionFor(event, changed, mainFactory, root, weights);
+    const workspaces = selectionFor(event, changed, mainFactory, root, weights, queue);
     if (workspaces === "all") return fullSelection(await testShardCounts("all", root));
     const [unit, webkit, integration] = await Promise.all([
       discoverTestSuites(root, { integration: false, workspaces }),
@@ -241,10 +262,10 @@ const mainFactoryJson = () => {
 };
 
 /**
- * What a pull request changes between its merge base and its head: the files, and the weights when they are one of them. The
+ * What a pull request or a queue entry changes between its base and its head: the files, and the weights when they are one of them. The
  * list and the contents come from this one pair of commits. Without a file the answer is the full set.
  */
-const pullRequestChange = (base: string, head: string): { changed: string[]; weights?: ComparedWeights } => {
+const changeBetween = (base: string, head: string): { changed: string[]; weights?: ComparedWeights } => {
   const git = (...args: string[]) => {
     const { exitCode, stdout } = Bun.spawnSync(["git", "-c", "core.quotePath=false", ...args], { stderr: "inherit" });
     return exitCode === 0 ? stdout.toString() : undefined;
@@ -267,16 +288,23 @@ const pullRequestChange = (base: string, head: string): { changed: string[]; wei
 
 if (import.meta.main) {
   const args = Bun.argv.slice(2);
-  const [option, event = "", compare, base = "", head = ""] = args;
+  const [option, event = "", queueOption, queue = "", compare, base = "", head = ""] = args;
   const all = args.length === 1 && option === "--all";
-  if (!all && !(args.length === 5 && option === "--event" && compare === "--compare")) {
+  if (!all && !(args.length === 7 && option === "--event" && queueOption === "--queue" && compare === "--compare")) {
     console.log(
-      "usage: bun scripts/affected-workspaces.ts --event <github.event_name> --compare <merge base> <head>\n       bun scripts/affected-workspaces.ts --all",
+      "usage: bun scripts/affected-workspaces.ts --event <github.event_name> --queue <merge_group.base_ref or ''> --compare <base> <head>\n       bun scripts/affected-workspaces.ts --all",
     );
     process.exit(args.includes("--help") ? 0 : 2);
   }
-  const partial = event === "pull_request";
-  const { changed, weights } = partial ? pullRequestChange(base, head) : { changed: [] };
-  const selection = await selectTests(all ? "workflow_dispatch" : event, changed, partial ? mainFactoryJson() : "", workspaceRoot, weights);
+  const partial = selectsPartially(event, queue);
+  const { changed, weights } = partial ? changeBetween(base, head) : { changed: [] };
+  const selection = await selectTests(
+    all ? "workflow_dispatch" : event,
+    changed,
+    partial ? mainFactoryJson() : "",
+    workspaceRoot,
+    weights,
+    queue,
+  );
   for (const [key, value] of Object.entries(selection)) console.log(`${key}=${Array.isArray(value) ? JSON.stringify(value) : value}`);
 }

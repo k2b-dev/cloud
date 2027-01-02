@@ -4,7 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { workspaceRoot } from "../workspace";
-import { gateStep, lockCommands, lockCondition, rule, stopCommand, stopCondition, stopJobId, stoppedJobs, workflowSchema } from "./ci-gate";
+import {
+  gateStep,
+  lineQueueCondition,
+  lockCommands,
+  lockCondition,
+  rule,
+  stopCommand,
+  stopCondition,
+  stopJobId,
+  stoppedJobs,
+  workflowSchema,
+} from "./ci-gate";
 
 // The gate step runs jq, as it does on the runner; name the missing tool instead of failing every case.
 if (!Bun.which("jq")) throw new Error("scripts/checks/ci-gate.test.ts needs jq on PATH to run the gate step from ci.yml");
@@ -34,12 +45,15 @@ const outputsFor = (needed: string[]): Record<string, string> => ({
     needed.flatMap((id) => (deciding[id] ?? []).map((output) => [output, output === "bundles" ? "core mail" : "true"])),
   ),
 });
+/** The branch that the merge queue of a line lands on, as GitHub names it in the event. */
+const line = "refs/heads/line/next";
 const draftFailure = { code: 1, stderr: "Draft: light checks only - the full gate runs after ready for review" };
 
 /** Runs the gate step of ci.yml with this RESULTS value, like the runner does. */
-const runGate = async (results: string, isDraft = false, event = "pull_request") => {
+const runGate = async (results: string, isDraft = false, event = "pull_request", queue?: string) => {
+  const lineQueue = String(evaluateCondition(step?.env?.LINE_QUEUE?.slice(3, -2) ?? "false", event, undefined, true, queue));
   const child = Bun.spawn(["bash", "-c", step?.run ?? "exit 2"], {
-    env: { PATH: process.env.PATH, ...step?.env, RESULTS: results, IS_DRAFT: String(isDraft), EVENT: event },
+    env: { PATH: process.env.PATH, ...step?.env, RESULTS: results, IS_DRAFT: String(isDraft), EVENT: event, LINE_QUEUE: lineQueue },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -56,6 +70,7 @@ const gate = (
   isDraft = false,
   event = "pull_request",
   outputs: Record<string, string> = outputsFor([]),
+  queue?: string,
 ) =>
   runGate(
     JSON.stringify(
@@ -63,17 +78,19 @@ const gate = (
     ),
     isDraft,
     event,
+    queue,
   );
 
-// These workflow expressions use the same comparisons and boolean operators as JavaScript.
-const evaluateCondition = (expression: string, eventName: string, draft?: boolean, changed = true): boolean =>
-  new Function("github", "needs", `return (${expression})`)(
-    { event_name: eventName, event: { pull_request: draft === undefined ? undefined : { draft } } },
+// These workflow expressions use the same comparisons and boolean operators as JavaScript. A missing property is empty there.
+const evaluateCondition = (expression: string, eventName: string, draft?: boolean, changed = true, queue = ""): boolean =>
+  new Function("github", "needs", "startsWith", `return (${expression})`)(
+    { event_name: eventName, event: { pull_request: draft === undefined ? undefined : { draft }, merge_group: { base_ref: queue } } },
     {
       changes: {
         outputs: outputsFor(changed ? pathFiltered : []),
       },
     },
+    (text: string, start: string) => text.startsWith(start),
   ) === true;
 
 test("ready_for_review runs CI and PR concurrency never cancels merge groups", () => {
@@ -146,12 +163,17 @@ test("the gate passes when every job succeeded or a path-filtered job was skippe
   expect(await gate(Object.fromEntries(pathFiltered.map((id) => [id, "skipped"])))).toEqual({ code: 0, stderr: "" });
 });
 
-test("only pull requests may skip integration; merge groups and manual runs require it", async () => {
+test("only pull requests and the queue of a line may skip integration; the queue of main and manual runs require it", async () => {
   expect(step?.env?.MAY_SKIP).not.toContain("integration");
   expect(step?.env?.PR_MAY_SKIP).toBe("integration=integrationtests");
   expect(await gate({ integration: "skipped" })).toEqual({ code: 0, stderr: "" });
+  const condition = String(workflow.jobs.integration?.if);
+  for (const needed of [true, false]) expect(evaluateCondition(condition, "merge_group", undefined, needed, line)).toBe(needed);
+  expect(await gate({ integration: "skipped" }, false, "merge_group", outputsFor([]), line)).toEqual({ code: 0, stderr: "" });
+  expect((await gate({ integration: "skipped" }, false, "merge_group", outputsFor(["integration"]), line)).code).toBe(1);
+  expect(evaluateCondition(condition, "merge_group", undefined, false, "refs/heads/main")).toBeTrue();
   for (const event of ["merge_group", "workflow_dispatch"]) {
-    expect(evaluateCondition(String(workflow.jobs.integration?.if), event, undefined, false)).toBeTrue();
+    expect(evaluateCondition(condition, event, undefined, false)).toBeTrue();
     expect(await gate({ integration: "skipped" }, false, event)).toEqual({
       code: 1,
       stderr: "Jobs that did not pass: integration (skipped)",
@@ -186,12 +208,25 @@ test("a skipped job fails the gate when any output of changes asked for it, in a
   });
 });
 
-test("only a pull request may pass with a part of the tests", async () => {
+test("only a pull request and the merge queue of a line may pass with a part of the tests", async () => {
   for (const workspaces of ["apps/cloud/services/mail", ""]) {
     const outputs = { ...outputsFor([]), workspaces };
     expect(await gate({}, false, "pull_request", outputs)).toEqual({ code: 0, stderr: "" });
-    for (const event of ["merge_group", "workflow_dispatch"])
-      expect(await gate({}, false, event, outputs)).toEqual({ code: 1, stderr: "This run tested only a part of the repository" });
+    expect(await gate({}, false, "merge_group", outputs, line)).toEqual({ code: 0, stderr: "" });
+    for (const [event, queue] of [
+      ["merge_group", "refs/heads/main"],
+      ["merge_group", "refs/heads/feature/line/x"],
+      ["merge_group", ""],
+      ["workflow_dispatch", ""],
+      // A run started by hand on a line is no queue.
+      ["workflow_dispatch", line],
+    ] as const)
+      expect({ event, queue, ...(await gate({}, false, event, outputs, queue)) }).toEqual({
+        event,
+        queue,
+        code: 1,
+        stderr: "This run tested only a part of the repository",
+      });
   }
 });
 
@@ -298,16 +333,35 @@ test("the rule rejects widening skip allowances or dropping draft guards", async
       ],
       ["MAY_SKIP: webkit", "MAY_SKIP: integration=integrationtests webkit", "integration may skip only through PR_MAY_SKIP"],
       [
-        'if [[ "$EVENT" == pull_request ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi',
+        'if [[ "$EVENT" == pull_request || "$LINE_QUEUE" == true ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi',
         'MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"',
-        "the gate must apply PR_MAY_SKIP only for a pull_request event",
+        "the gate must apply PR_MAY_SKIP only for a pull_request event and the merge queue of a line",
+      ],
+      // A name that a pull request writes, and the queue of main.
+      ...[
+        `github.event_name == 'merge_group' && contains(github.event.merge_group.head_commit.message, 'line/')`,
+        "github.event_name == 'merge_group'",
+      ].map((condition) => [
+        `LINE_QUEUE: \${{ ${lineQueueCondition} }}`,
+        `LINE_QUEUE: \${{ ${condition} }}`,
+        "the gate step must set LINE_QUEUE by the event and the branch that the merge queue lands on, and by nothing else",
+      ]),
+      [
+        '[[ "$EVENT" != pull_request && "$LINE_QUEUE" != true ]]',
+        '[[ "$EVENT" == workflow_dispatch ]]',
+        "the gate must fail outside pull_request events and the merge queue of a line when the tests were selected partially",
+      ],
+      [
+        "!startsWith(github.event.merge_group.base_ref, 'refs/heads/line/')) || needs",
+        "github.event_name != 'merge_group') || needs",
+        "integration must run outside pull_request events and the merge queue of a line, regardless of the selection",
       ],
       ["MAY_SKIP: webkit", "MAY_SKIP: unit webkit", "MAY_SKIP lists unit, which it must not"],
       ["docs=docs,ui,cloud", "docs=docs", "the gate must decide a skip of docs by the outputs its `if:` reads: docs=docs,ui,cloud"],
       [
         '.changes.outputs.workspaces == "all"',
         "true",
-        "the gate must fail outside pull_request events when the tests were selected partially",
+        "the gate must fail outside pull_request events and the merge queue of a line when the tests were selected partially",
       ],
       [
         "needs.changes.outputs.webkit == 'true')",
@@ -422,7 +476,8 @@ test("reports a gate that misses a job, allows a skip that is not a path filter,
       "the gate must decide a skip of docs by the outputs its `if:` reads: docs=docs",
       "the gate must decide a skip of ui by the outputs its `if:` reads: ui=ui",
       "the gate must decide a skip of site by the outputs its `if:` reads: site=site",
-      "the gate must fail outside pull_request events when the tests were selected partially",
+      "the gate must fail outside pull_request events and the merge queue of a line when the tests were selected partially",
+      "the gate step must set LINE_QUEUE by the event and the branch that the merge queue lands on, and by nothing else",
       "site needs ui, which may be skipped; a cascading skip would hide in the gate",
       `changes must run \`${lockCommands.changes}\` with GH_TOKEN and \`if: ${lockCondition}\`, and fail with it`,
       `gate must run \`${lockCommands.gate}\` with GH_TOKEN and \`if: ${lockCondition}\`, and fail with it`,

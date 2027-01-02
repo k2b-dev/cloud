@@ -15,7 +15,20 @@ import {
   testShardCounts,
 } from "./affected-workspaces";
 import { criticalGlobs } from "./review-lock";
-import { discoverTestSuites, keptSuites, parseArgs, planShards, selectSuites, shardTargetMinutes, type TestSuite } from "./run-tests";
+import {
+  discoverTestSuites,
+  integrationImport,
+  keptSuites,
+  listTestFiles,
+  namedPaths,
+  parseArgs,
+  planShards,
+  selectSuites,
+  shardTargetMinutes,
+  suiteTestFiles,
+  type TestSuite,
+  textEditor,
+} from "./run-tests";
 import committedWeights from "./test-weights.json";
 import { workspacePackages, workspaceRoot } from "./workspace";
 
@@ -174,6 +187,116 @@ test("each kept suite exists, belongs to another workspace, and runs with the wo
       expect(without).not.toContain(name);
     }
   }
+});
+
+test("a change to the text editor alone selects its own tests and those that show it, not the rest of @k2b/ui", () => {
+  const files = [
+    "packages/ui/src/text-editor/table.ts",
+    "packages/ui/src/styles/text-editor.css",
+    "packages/ui/test/text-editor-x.fixture.ts",
+  ];
+  expect(select(...files)).toEqual([textEditor.dir]);
+  // Every other file selects the package, also one that the editor uses, one beside it and the entry of the editor.
+  for (const file of [
+    "packages/ui/src/text-editor.ts",
+    "packages/ui/src/actions/Button.tsx",
+    "packages/ui/src/styles/entry.css",
+    "packages/ui/src/styles/text-editor.css.ts",
+    "packages/ui/test/table-field.ts",
+    "packages/ui/test/deep/text-editor-x.ts",
+    "packages/ui/package.json",
+  ]) {
+    expect({ file, selected: select(file) }).toEqual({ file, selected: ["packages/ui"] });
+    expect(select(files[0]!, file)).toEqual(["packages/ui", textEditor.dir]);
+  }
+  const names = (kind: keyof typeof discovered) => selectedSuites(kind, [textEditor.dir]).map((suite) => suite.name);
+  expect(names("unit")).toContain("@k2b/editor");
+  expect(names("unit")).toContain("@k2b/notes-site");
+  expect(names("unit")).toContain("@k2b/cloud rest");
+  expect(names("unit")).toContain("@k2b/cloud-app-mail components");
+  expect(names("webkit")).toContain("@k2b/cloud-app-notebooks src/frontend/[id]/_components/editor/table-moves.browser.test.ts");
+  expect(names("integration")).toContain("@k2b/cloud-app-notebooks src/service/table-actions.integration.test.ts");
+  // Applications without an editor stay out.
+  for (const kind of ["unit", "webkit", "integration"] as const)
+    expect(names(kind).filter((name) => /^@k2b\/(?:stdlib|cloud-app-(?:weather|venue|accounts))/.test(name))).toEqual([]);
+  // Its shards fit the target, and the runner gets the same suites from the name of the part.
+  expect(shardsFor("webkit", selectedSuites("webkit", [textEditor.dir])).length).toBeLessThan(fullCounts.webkit / 2);
+  expect(parseArgs(["--workspaces", textEditor.dir]).workspaces).toEqual([textEditor.dir]);
+});
+
+test("the border of the text editor holds: what uses it is selected with it, and what it uses selects its tests", async () => {
+  const ui = join(workspaceRoot, "packages/ui");
+  const chosen = [...selectedSuites("unit", [textEditor.dir]), ...selectedSuites("webkit", [textEditor.dir])].filter(
+    ({ cwd }) => cwd === ui,
+  );
+  // The entry of the editor and the stylesheet that collects all others. A change to them selects the whole package.
+  const doors = ["packages/ui/src/text-editor.ts", "packages/ui/src/styles/entry.css"];
+  const tests = new Set((await listTestFiles(ui)).map((file) => `packages/ui/${file}`));
+  const namedByTests = new Set(
+    [...tests].flatMap((file) => namedPaths(join(workspaceRoot, file)).map((path) => path.replace(/\.tsx?$/, ""))),
+  );
+  const problems: string[] = [];
+  let own = 0;
+  for (const path of new Bun.Glob("{src,test,scripts,fixture}/**/*.{ts,tsx,css}").scanSync({ cwd: ui, onlyFiles: true })) {
+    const file = `packages/ui/${path}`;
+    const named = namedPaths(join(ui, path)).map((name) => relative(workspaceRoot, name));
+    if (textEditor.files.match(file)) {
+      own += 1;
+      for (const name of named.filter((name) => !name.startsWith("packages/ui/")))
+        problems.push(`${file} uses ${name}. A change there does not run the tests of the editor: import the package by its name instead.`);
+      continue;
+    }
+    const uses =
+      textEditor.mention.test(readFileSync(join(ui, path), "utf8")) ||
+      named.some((name) => ["", ".ts", ".tsx"].some((end) => textEditor.files.match(name + end) || `${name}${end}` === doors[0]));
+    // A test is selected by what it names, and with it a page or helper that it names itself.
+    if (
+      !uses ||
+      doors.includes(file) ||
+      tests.has(file) ||
+      (/^(?:test|fixture)\//.test(path) && namedByTests.has(join(ui, path.replace(/\.tsx?$/, ""))))
+    )
+      continue;
+    problems.push(
+      `${file} uses the text editor, but a change to the editor does not run its tests. Use the editor only in tests, or take the part \`textEditor\` out of scripts/run-tests.ts, so that the editor selects all of packages/ui again.`,
+    );
+  }
+  expect(own).toBeGreaterThan(30);
+  expect(problems).toEqual([]);
+  // Each test of the editor runs, one with a browser in both engines.
+  const run = (suites: TestSuite[]) => new Set(suites.flatMap(suiteTestFiles).map((file) => relative(workspaceRoot, file)));
+  const editorTests = [...tests].filter((file) => textEditor.files.match(file));
+  expect(editorTests.length).toBeGreaterThan(10);
+  const browserTests = editorTests.filter((file) => file.includes(".browser.test."));
+  expect(editorTests.filter((file) => !run(selectedSuites("unit", [textEditor.dir])).has(file))).toEqual([]);
+  expect(browserTests.filter((file) => !run(selectedSuites("webkit", [textEditor.dir])).has(file))).toEqual([]);
+  // These hold them, the size limits of the package (`rest`) and the rules for its stylesheets and sources. One more here
+  // means that another test of @k2b/ui shows the editor: add it if that is meant.
+  expect(
+    chosen
+      .map(({ name }) => name.slice("@k2b/ui ".length))
+      .filter((name) => !name.startsWith("src/text-editor/"))
+      .sort(),
+  ).toEqual(["behavior", "internal", "rest", "src/v2/unsaved-bar-room.browser.test.ts", "styles-inputs-chat", "v2-unsaved-room"]);
+});
+
+test("the runner knows which files each unit suite runs, so the text editor misses none", async () => {
+  for (const dir of dirs) {
+    const cwd = join(workspaceRoot, dir);
+    const known = new Set(unit.filter((suite) => suite.cwd === cwd).flatMap(suiteTestFiles));
+    const missing = (await listTestFiles(cwd)).filter(
+      (file) => !known.has(join(cwd, file)) && !integrationImport.test(readFileSync(join(cwd, file), "utf8")),
+    );
+    expect({ dir, missing }).toEqual({ dir, missing: [] });
+  }
+  const suite = (command: string[]): TestSuite => ({ name: "x", cwd: join(workspaceRoot, "packages/ui"), command });
+  const files = (command: string[]) => suiteTestFiles(suite(command)).map((file) => relative(join(workspaceRoot, "packages/ui"), file));
+  expect(files(["bun", "test", "--preload", "a.ts", "src/x.test.ts"])).toEqual(["src/x.test.ts"]);
+  expect(
+    files(["bun", "test", "--path-ignore-patterns=src/**", "--path-ignore-patterns=scripts/**", "./test/browser.browser.test.ts"]),
+  ).toEqual(["test/browser.browser.test.ts"]);
+  // A command that starts its tests in another way may run any of them.
+  expect(files(["bun", "scripts/own-runner.ts"]).length).toBe((await listTestFiles(join(workspaceRoot, "packages/ui"))).length);
 });
 
 /** What a pull request selects that changes the planned times from `before` to `after`, beside these other files. */
@@ -385,6 +508,12 @@ test("a queue entry with a merge commit is compared with the state right before 
     const queued = (branch: string, base: string) => changed(branch, git("rev-parse", base), "merge_group", "HEAD", ["--depth", "2"]);
     expect(queued("queue-1", "line/next")).toEqual(["main-1", "main-2"]);
     expect(queued("queue-2", "queue-1")).toEqual(["feature-1", "feature-2", "feature-3"]);
+    // That short history still shows that the base is part of the head, which the selection asks for a line.
+    for (const [branch, base] of [
+      ["queue-1", "line/next"],
+      ["queue-2", "queue-1"],
+    ] as const)
+      run(join(root, `${branch}-merge_group`), ["git", "merge-base", "--is-ancestor", git("rev-parse", base), "HEAD"]);
     // The base that GitHub names is also the first parent, which check-changeset.ts gets as HEAD^1.
     expect(git("rev-parse", "queue-2^1")).toBe(git("rev-parse", "queue-1"));
     // The pull request itself is compared with where it began, whatever the line got since.
@@ -395,14 +524,22 @@ test("a queue entry with a merge commit is compared with the state right before 
   }
 });
 
-test("only a pull request selects partially; every other event runs the full set (#4672 review 3)", () => {
+test("only a pull request and the queue of a line select partially; every other event runs the full set (#4672 review 3)", () => {
   const changed = ["apps/cloud/services/mail/src/x.ts"];
   expect(selectionFor("pull_request", changed, factory)).toEqual(["apps/cloud/services/mail"]);
   for (const event of ["merge_group", "workflow_dispatch", "push", "schedule", "pull_request_target", ""])
     expect({ event, selection: selectionFor(event, changed, factory) }).toEqual({ event, selection: "all" });
-  // The changes job passes the event and has no other way to a partial selection.
+  // The merge queue of a line selects as a pull request does. GitHub names the branch of the queue in the event.
+  const queued = (event: string, queue: string) => selectionFor(event, changed, factory, workspaceRoot, undefined, queue);
+  expect(queued("merge_group", "refs/heads/line/next")).toEqual(["apps/cloud/services/mail"]);
+  for (const queue of ["refs/heads/main", "refs/heads/line", "refs/heads/feature/line/x", "line/next", ""])
+    expect({ queue, selection: queued("merge_group", queue) }).toEqual({ queue, selection: "all" });
+  for (const event of ["workflow_dispatch", "push", "schedule"])
+    expect({ event, selection: queued(event, "refs/heads/line/next") }).toEqual({ event, selection: "all" });
+  // The changes job passes the event and the branch of the queue, and has no other way to a partial selection.
   expect(changesStep).toContain("EVENT: ${{ github.event_name }}");
-  expect(changesStep).toContain('bun scripts/affected-workspaces.ts --event "$EVENT" --compare "$BASE" "$TARGET"');
+  expect(changesStep).toContain("QUEUE: ${{ github.event.merge_group.base_ref }}");
+  expect(changesStep).toContain('bun scripts/affected-workspaces.ts --event "$EVENT" --queue "$QUEUE" --compare "$BASE" "$TARGET"');
   expect(changesStep.match(/bun scripts\/affected-workspaces\.ts(?! --all)/g)?.length).toBe(1);
 });
 
@@ -452,7 +589,8 @@ const changesOutputs = async (
     event = "pull_request",
     fullTests = false,
     mainFactory = factory,
-  }: { event?: string; fullTests?: boolean; mainFactory?: string | null } = {},
+    queue = "",
+  }: { event?: string; fullTests?: boolean; mainFactory?: string | null; queue?: string } = {},
 ): Promise<Record<string, string>> => {
   const repo = mkdtempSync(join(tmpdir(), "cloud-affected-step-"));
   try {
@@ -517,6 +655,7 @@ const changesOutputs = async (
     const output = join(repo, "output");
     await run(["bash", "-c", script], {
       EVENT: event,
+      QUEUE: queue,
       FULL_TESTS: String(fullTests),
       BASE: await run(["git", "rev-parse", "HEAD^"]),
       TARGET: "HEAD",
@@ -582,6 +721,35 @@ test("a critical path runs every test, the label and a name that Git quotes run 
   // The label and a quoted name also start every build and check.
   const everything = flags.filter((flag) => flag !== "release");
   for (const outputs of [labeled, quoted]) expect(on(outputs, everything)).toEqual(everything);
+}, 60_000);
+
+test("the queue of a line runs what its entry changes, as the pull request does, and everything when it cannot tell", async () => {
+  const line = { event: "merge_group", queue: "refs/heads/line/next" };
+  const main = { event: "merge_group", queue: "refs/heads/main" };
+  const notebooks = ["apps/cloud/services/notebooks/src/x.ts"];
+  const [pull, queued, ofMain, editor, cloud, criticalPath, unreadable] = await Promise.all([
+    changesOutputs(notebooks),
+    changesOutputs(notebooks, line),
+    changesOutputs(notebooks, main),
+    changesOutputs(["packages/ui/src/text-editor/table.ts"]),
+    changesOutputs(["packages/cloud/src/styles/global.css"], line),
+    changesOutputs(["apps/cloud/services/mail/src/schema.sql"], line),
+    changesOutputs(notebooks, { ...line, mainFactory: null }),
+  ]);
+  expect(queued).toEqual(pull);
+  expect(queued.workspaces).toBe("apps/cloud/services/notebooks");
+  // Both browsers: Chromium in the unit tests, WebKit in its own job.
+  expect(queued.webkit).toBe("true");
+  // Grids, Mail and Runner are tested with their own changes, not with every shared path as in the queue of main.
+  expect(on(cloud, testFlags)).toEqual([]);
+  for (const outputs of [ofMain, criticalPath, unreadable]) {
+    expect(outputs.workspaces).toBe("all");
+    expect(JSON.parse(outputs.webkitshards!)).toHaveLength(fullCounts.webkit);
+  }
+  // The text editor alone still builds the package, its packed consumers and every application, which hold the size limits.
+  expect(editor.workspaces).toBe(textEditor.dir);
+  expect(on(editor, flags)).toEqual(["ui", "packed", "webkit"]);
+  expect(editor.bundles?.split(" ").length).toBeGreaterThan(15);
 }, 60_000);
 
 test("the changes job adds the critical paths of main, and runs every test when it cannot read them", async () => {
@@ -667,7 +835,7 @@ test("the command lists and compares one pair of commits, and runs the full set 
     await git("mv", "packages/luma/src/old.ts", "packages/stdlib/src/new.ts");
     const renamed = await commit({});
 
-    const command = ["bun", join(workspaceRoot, "scripts/affected-workspaces.ts"), "--event", "pull_request"];
+    const command = ["bun", join(workspaceRoot, "scripts/affected-workspaces.ts"), "--event", "pull_request", "--queue", ""];
     const selected = async (from: string, to: string) => {
       const { code, stdout, stderr } = await run(...command, "--compare", from, to);
       return { code, workspaces: /^workspaces=(.*)$/m.exec(stdout)?.[1], warned: stderr.includes("::warning") };
@@ -700,8 +868,11 @@ test("the command lists and compares one pair of commits, and runs the full set 
   }
 }, 60_000);
 
-test("the label counts with the event of the pull request, and setting it starts no run", () => {
-  expect(changesStep).toContain("FULL_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'full-tests') }}");
+test("the label and a pull request from a line to main run everything, and setting the label starts no run", () => {
+  // So does a pull request from a line to main, whose queue ran only a part of the tests.
+  expect(changesStep).toContain(
+    "FULL_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'full-tests') || (github.base_ref == 'main' && startsWith(github.head_ref, 'line/')) }}",
+  );
   // A run for a label would cancel the one that is running, and its skipped gate would count as passed.
   expect(ci).toContain("    types: [opened, synchronize, reopened, ready_for_review]\n");
 });

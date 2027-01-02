@@ -36,10 +36,13 @@ type Job = Workflow["jobs"][string];
 const draftCondition = "github.event_name == 'pull_request' && github.event.pull_request.draft == true";
 const fullCiCondition = "github.event_name != 'pull_request' || github.event.pull_request.draft != true";
 const fullCiPrefix = `(${fullCiCondition}) && (`;
-const prIntegrationFilter = "github.event_name != 'pull_request' || needs.changes.outputs.integrationtests == 'true'";
-const wholeRunCheck = `if [[ "$EVENT" != pull_request ]]; then
+/** The merge queue of a line, by the branch that GitHub names in the event: no pull request can write it. */
+const lineQueue = "startsWith(github.event.merge_group.base_ref, 'refs/heads/line/')";
+export const lineQueueCondition = `github.event_name == 'merge_group' && ${lineQueue}`;
+const prIntegrationFilter = `(github.event_name != 'pull_request' && !${lineQueue}) || needs.changes.outputs.integrationtests == 'true'`;
+const wholeRunCheck = `if [[ "$EVENT" != pull_request && "$LINE_QUEUE" != true ]]; then
   jq -e '.changes.result != "success" or .changes.outputs.workspaces == "all"' <<<"$RESULTS" >/dev/null ||`;
-const prSkipStatement = 'if [[ "$EVENT" == pull_request ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi';
+const prSkipStatement = 'if [[ "$EVENT" == pull_request || "$LINE_QUEUE" == true ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi';
 const lightJobs = ["changes", "setup", "check"];
 const pathFilter =
   /^(?:needs\.changes\.outputs\.[a-z]+ == 'true'(?: \|\| needs\.changes\.outputs\.[a-z]+ == 'true')*|needs\.changes\.outputs\.bundles != '')$/;
@@ -108,7 +111,7 @@ export const gateStep = (workflow: Workflow) => workflow.jobs.gate?.steps.find((
  * accept a skip only where the job's own path filter caused it. Draft gates
  * always fail so a light result cannot authorize a PR after it becomes ready. The gate
  * compares each skip with the outputs of `changes`, to find a job that was skipped although
- * it was needed, and outside a pull request it demands the full test selection. A skip that
+ * it was needed. It demands the full test selection, except in a pull request and in the merge queue of a line. A skip that
  * cascades from a failed or abandoned upstream job is then always visible as
  * that upstream job's result. The stop jobs are not gate inputs; see
  * `stoppedJobs`.
@@ -138,10 +141,10 @@ export const rule: Rule = {
             ...(alwaysMaySkip.includes("integration") ? ["integration may skip only through PR_MAY_SKIP"] : []),
             ...(step.env.EVENT === "${{ github.event_name }}" && step.run?.includes(prSkipStatement)
               ? []
-              : ["the gate must apply PR_MAY_SKIP only for a pull_request event"]),
+              : ["the gate must apply PR_MAY_SKIP only for a pull_request event and the merge queue of a line"]),
             ...(workflow.jobs.integration.if === `${fullCiPrefix}${prIntegrationFilter})`
               ? []
-              : ["integration must run outside pull_request events, regardless of the selection"]),
+              : ["integration must run outside pull_request events and the merge queue of a line, regardless of the selection"]),
           ]
         : []),
       ...(gate.if === "always()" ? [] : ["jobs.gate must run with `if: always()`"]),
@@ -173,7 +176,10 @@ export const rule: Rule = {
         .map(([id, job]) => `the gate must decide a skip of ${id} by the outputs its \`if:\` reads: ${id}=${readOutputs(job)}`),
       ...(step.run?.replace(/\n +/g, "\n  ").includes(wholeRunCheck)
         ? []
-        : ["the gate must fail outside pull_request events when the tests were selected partially"]),
+        : ["the gate must fail outside pull_request events and the merge queue of a line when the tests were selected partially"]),
+      ...(step.env.LINE_QUEUE === "${{ " + lineQueueCondition + " }}"
+        ? []
+        : ["the gate step must set LINE_QUEUE by the event and the branch that the merge queue lands on, and by nothing else"]),
       ...jobs
         .filter(([id]) => maySkip.includes(id))
         .flatMap(([id, job]) =>
