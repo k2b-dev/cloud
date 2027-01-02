@@ -2,5 +2,6 @@
 export { pasteText, replayPaste } from "./paste-text";
 export { afterRelease, bringIntoView, changeTable, formatCells, offsetAt, pasteCells, reshapeTable } from "./table-changes";
 export { copyShown, copyTable } from "./table-copy";
-export { followCell, followLetters, isTorn, leaveCell, moveEdit } from "./table-moves";
+export { followCell, isTorn, leaveCell, moveEdit } from "./table-moves";
+export { followLetters } from "./table-picture";
 export { openTableSource } from "./table-source";

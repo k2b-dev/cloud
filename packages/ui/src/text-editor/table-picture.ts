@@ -7,7 +7,7 @@ import type { Text } from "@codemirror/state";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import type { MenuAction, TableActionRefusal, TableTools, Waiting } from "./table";
 import { type Change, gridLine, type Line, rowCount, type Table, width } from "./table-lines";
-import { followCell, hunkOf, keepLast, sendCells } from "./table-moves";
+import { followCell, followNote, hunkOf, keepLast, sendCells } from "./table-moves";
 import { actionAllowed, applyChanges, stepOf, writeCell } from "./table-ops";
 import { cellAfter, planAction } from "./table-plan";
 
@@ -69,7 +69,7 @@ const noteTables =
     return real.has(state.doc) ? real.get(state.doc)!.tables : (scans.get(state.doc)?.tables ?? tables);
   };
 /** For everything that follows the note itself: no picture, and no choice, because that one stands in the picture. */
-export const withoutPicture = (view: EditorView, tools: TableTools): TableTools => {
+const withoutPicture = (view: EditorView, tools: TableTools): TableTools => {
   if (!activeQueue(view)) return tools;
   return { ...tools, tablesIn: noteTables(tools), choices: new WeakMap() };
 };
@@ -316,7 +316,7 @@ const adopt = (found: (Id | undefined)[], wanted: Id[]) => {
 };
 
 /** After every change of the note: each row and column keeps its number, and a step that the server confirmed is done. */
-export const followPicture = (update: ViewUpdate, tools: TableTools) => {
+const followPicture = (update: ViewUpdate, tools: TableTools) => {
   const { view, changes, startState, state } = update;
   const queue = queues.get(view);
   if (!update.docChanged || !queue || !(queue.active || queue.refused)) return;
@@ -405,6 +405,11 @@ export const followPicture = (update: ViewUpdate, tools: TableTools) => {
   }
   if (choice && chosen) choice.table = chosen.index;
   if (queue.active && !queue.bare) redraw(view, tools, queue);
+};
+/** Before the choice follows a change of the note, the letters on their way and the picture do. */
+export const followLetters = (update: ViewUpdate, tools: TableTools) => {
+  followNote(update, withoutPicture(update.view, tools));
+  followPicture(update, tools);
 };
 
 /** How long an action waits for a connection before the person hears that it did not happen. */

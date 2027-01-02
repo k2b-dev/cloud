@@ -7,7 +7,6 @@ import type { EditorView, ViewUpdate } from "@codemirror/view";
 import type { Choice, Edit, Place, Spot, TableTools, Waiting } from "./table";
 import { type Change, gridLine, rowCount, type Table, width } from "./table-lines";
 import { writeCell } from "./table-ops";
-import { followPicture, withoutPicture } from "./table-picture";
 
 /**
  * The one gate for text that was held back and is written later: letters on their way while a cell moved, letters that
@@ -874,11 +873,7 @@ const keepKeys = (view: EditorView, { choices, choose, findWrap, tableHost, tabl
   );
 
 /** Before the choice follows a change: the letters on their way do, also those of a cell that the person left just now. */
-export const followLetters = (update: ViewUpdate, all: TableTools) => {
-  followNote(update, withoutPicture(update.view, all));
-  followPicture(update, all);
-};
-const followNote = (update: ViewUpdate, tools: TableTools) => {
+export const followNote = (update: ViewUpdate, tools: TableTools) => {
   const { cellDisplayMap, ChangeSet, choices, recover, tableHost, tablesIn, waits, writing } = tools;
   const { changes, startState, state, view } = update;
   const choice = choices.get(view);
