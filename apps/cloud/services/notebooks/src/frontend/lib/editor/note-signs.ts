@@ -245,12 +245,9 @@ type Signs = {
   hidden: DecorationSet;
   lines: DecorationSet;
   literal: readonly MarkdownSpan[] | undefined;
-  /** The beginning of the line that an input method writes in front of; its signs are shown until the word is written. */
-  composed: number | null;
 };
-const composeAt = StateEffect.define<number | null>();
 
-const draw = (state: EditorState, span: MarkdownSpan, literal: () => readonly MarkdownSpan[], composed: number | null) => {
+const draw = (state: EditorState, span: MarkdownSpan, literal: () => readonly MarkdownSpan[]) => {
   const { doc } = state;
   const tree = syntaxTree(state);
   const title = titleOf(doc);
@@ -275,7 +272,6 @@ const draw = (state: EditorState, span: MarkdownSpan, literal: () => readonly Ma
       lines.push(lineDecoration(heading, attributes).range(line.from));
       if (gap && gap.from <= span.to) lines.push(lineDecoration(`nb-heading-gap nb-heading-gap-${size(row.level)}`).range(gap.from));
     }
-    if (line.from === composed) continue;
     for (const run of row.runs) hidden.push(signDecoration(run.from === line.from ? 0 : run.quotes).range(run.from, run.to));
   }
   return { hidden, lines };
@@ -295,25 +291,18 @@ const around = (doc: Text, { from, to }: MarkdownSpan): MarkdownSpan => {
 const drawAll = (state: EditorState): Signs => {
   let literal: readonly MarkdownSpan[] | undefined;
   const read = () => (literal ??= literalSpans(state.doc));
-  const { hidden, lines } = draw(state, { from: 0, to: state.doc.length }, read, null);
-  return { hidden: Decoration.set(hidden, true), lines: Decoration.set(lines, true), literal, composed: null };
+  const { hidden, lines } = draw(state, { from: 0, to: state.doc.length }, read);
+  return { hidden: Decoration.set(hidden, true), lines: Decoration.set(lines, true), literal };
 };
 
 const redraw = (value: Signs, tr: Transaction): Signs => {
   const { state } = tr;
   const spans: MarkdownSpan[] = changedMarkdownBlocks(tr).map((span) => around(state.doc, span));
   tr.changes.iterChangedRanges((_fromA, _toA, from, to) => spans.push(around(state.doc, { from, to })));
-  let composed = value.composed === null ? null : tr.changes.mapPos(value.composed, -1);
-  for (const effect of tr.effects)
-    if (effect.is(composeAt)) {
-      const at = effect.value ?? composed;
-      if (at !== null) spans.push(around(state.doc, { from: at, to: at }));
-      composed = effect.value;
-    }
   const changed = mergeMarkdownSpans(spans);
   let literal = value.literal?.map(({ from, to }) => ({ from: tr.changes.mapPos(from, -1), to: tr.changes.mapPos(to, 1) }));
   const read = () => (literal ??= [...literalSpans(state.doc)]);
-  const drawn = changed.map((span) => draw(state, { from: span.from, to: span.to - 1 }, read, composed));
+  const drawn = changed.map((span) => draw(state, { from: span.from, to: span.to - 1 }, read));
   const update = (set: DecorationSet, add: Range<Decoration>[]) => {
     const mapped = set.map(tr.changes);
     if (!changed.length) return mapped;
@@ -335,14 +324,13 @@ const redraw = (value: Signs, tr: Transaction): Signs => {
       drawn.flatMap(({ lines }) => lines),
     ),
     literal,
-    composed,
   };
 };
 
 const signField = StateField.define<Signs>({
   create: drawAll,
   update(value, tr) {
-    if (!treeOrDocChanged(tr) && !tr.effects.some((effect) => effect.is(composeAt))) return value;
+    if (!treeOrDocChanged(tr)) return value;
     // A `:::` that comes or goes decides about everything below it.
     const all = tr.docChanged && exclusionsChanged(tr) && (!!value.literal?.length || docText(tr.newDoc).includes(":::"));
     return all ? drawAll(tr.state) : redraw(value, tr);
@@ -457,24 +445,40 @@ const endsAtSigns = ({ doc, readOnly, selection }: EditorState, hidden: Decorati
   const { from, to } = selection.main;
   return !readOnly && selection.ranges.length === 1 && doc.lineAt(from).to < to && wordsAt(hidden, to) > to;
 };
+const composeAbove = StateEffect.define<number | null>();
+/** The end of the line that an input method has for itself while it writes in front of hidden signs. */
+const composeAboveField = StateField.define<number | null>({
+  create: () => null,
+  update(at, tr) {
+    for (const effect of tr.effects) if (effect.is(composeAbove)) return effect.value;
+    return at === null ? null : tr.changes.mapPos(at, 1);
+  },
+});
 /**
  * A letter in place of whole lines above a quote. The browser would join the lines itself and lose what is drawn for the
  * signs, and CodeMirror puts that right only when no more than 50 ms have passed. An input method writes into the page on
- * its own, so the lines go and the signs show before it begins.
+ * its own, so the lines go before it begins, and its word has a line of its own until it is written.
  */
 const typeOverLines = EditorView.domEventHandlers({
   compositionstart(_event, view) {
     const { state } = view;
     if (!endsAtSigns(state, state.field(signField).hidden)) return false;
     const { from, to } = state.selection.main;
-    view.dispatch({ changes: { from, to }, selection: { anchor: from }, effects: composeAt.of(from), userEvent: "input.type.compose" });
+    view.dispatch({
+      changes: { from, to, insert: state.lineBreak },
+      selection: { anchor: from },
+      effects: composeAbove.of(from),
+      userEvent: "input.type.compose",
+    });
     return false;
   },
   compositionend(_event, view) {
     // CodeMirror reads the last word of the input method first.
     setTimeout(() => {
-      if (view.dom.isConnected && !view.composing && view.state.field(signField).composed !== null)
-        view.dispatch({ effects: composeAt.of(null), selection: view.state.selection });
+      const end = view.dom.isConnected && !view.composing ? view.state.field(composeAboveField) : null;
+      if (end === null) return;
+      const changes = view.state.sliceDoc(end, end + 1) === "\n" ? { from: end, to: end + 1 } : [];
+      view.dispatch({ changes, effects: composeAbove.of(null), userEvent: "input.type.compose" });
     });
     return false;
   },
@@ -534,6 +538,7 @@ const stepKeys = (["left", "right"] as const).flatMap((key) => {
 export const noteSigns = (): Extension => [
   signField,
   typedSignField,
+  composeAboveField,
   caretBehindSigns,
   goOnWithSign,
   typeOverLines,

@@ -479,13 +479,21 @@ for (const width of [1440, 390])
         };
         const quote = (words: string) => Math.round(top(words).left - row("Text").getBoundingClientRect().left);
         const boxes = [...document.querySelectorAll<HTMLElement>(".custom-list-task-marker")].map((box) => box.getBoundingClientRect());
+        // The row also has the box in it.
+        const words = (words: string) => {
+          const text = document.createTreeWalker(row(words), NodeFilter.SHOW_TEXT);
+          while (text.nextNode() && text.currentNode.nodeValue !== words);
+          const range = new Range();
+          range.selectNodeContents(text.currentNode);
+          return range.getBoundingClientRect();
+        };
         return {
           large: heading("Large"),
           middle: heading("Middle"),
           small: heading("Small"),
           quote: [quote("A quote"), quote("inside")],
           boxes: boxes.map((box) => [box.width, box.height]),
-          beside: [top("Open").left - boxes[0]!.right, top("Done").left - boxes[1]!.right].map(Math.round),
+          beside: [words("Open").left - boxes[0]!.right, words("Done").left - boxes[1]!.right].map(Math.round),
           step: Math.round((boxes[1]!.top - boxes[0]!.top) * 10) / 10,
           done: getComputedStyle(row("Done")).textDecorationLine,
           quiet: getComputedStyle(row("Done")).color !== getComputedStyle(row("Open")).color,
