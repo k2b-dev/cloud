@@ -1828,12 +1828,12 @@ suiteFor(
       const first = filed.filter((arrival) => filed.find(({ mail }) => mail === arrival.mail) === arrival);
       const contentsOf = (copies: typeof arrivals) =>
         new Set(copies.filter(({ place, isNew }) => isNew && isNormal(place)).map(({ content }) => content)).size;
-      // Mail that it imported before counts as received earlier. An import that comes later takes no event away.
-      const wasImported = (arrival: (typeof arrivals)[number]): boolean =>
-        arrivals
-          .slice(0, arrivals.indexOf(arrival))
-          .some(({ place, content, isNew }) => !isNew && content === arrival.content && (isNormal(place) || place === "All"));
-      const least = contentsOf(first.filter((arrival) => !wasImported(arrival)));
+      // A copy takes the event away only if Mail imported it before the message was anywhere in the mailbox.
+      const wasImportedFirst = ({ content }: (typeof arrivals)[number]): boolean => {
+        const copy = arrivals.find((arrival) => arrival.content === content)!;
+        return !copy.isNew && (isNormal(copy.place) || copy.place === "All");
+      };
+      const least = contentsOf(first.filter((arrival) => !wasImportedFirst(arrival)));
       // Without a Message-ID, Mail does not recognize every message that somebody moves out of Junk or Trash.
       const most = contentsOf(kind === "recognized" || kind === "same Message-ID" ? first : filed);
       const isRight = events.length >= least && events.length <= (most === 0 ? 0 : most + inDoubt.size);
