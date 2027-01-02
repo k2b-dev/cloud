@@ -296,3 +296,10 @@ export const takesAccess = (change: DraftChange): boolean => ["lower", "remove"]
 
 /** Whether a refusal of this change keeps the ones back that take access away. An own account goes after them. */
 export const holdsBack = (change: DraftChange): boolean => ["grant", "widen"].includes(saveStep(change));
+
+/**
+ * Whether a change waits because `open` was not saved. Nobody loses access while new access is missing. And an own account
+ * gets no access while a change is open that takes access away, because its grant can rest on exactly that entry.
+ */
+export const waitsFor = (change: DraftChange, open: DraftChange): boolean =>
+  takesAccess(change) ? holdsBack(open) : saveStep(change) === "grant-own" && takesAccess(open);

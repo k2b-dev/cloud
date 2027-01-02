@@ -759,8 +759,10 @@ can lower or remove that entry.
 
 A refused change does not stop the others of its kind. But once any other new grant or
 renewal, a raised level, or the removal of a denial is refused, the save lowers and removes
-nothing more: in a handover, the old manager stays until the new one has Manage. Changes
-already saved stay saved. The dialog keeps exactly the open ones, says why they are open, and **Try again** sends them in the same order. Closing with open changes asks
+nothing more: in a handover, the old manager stays until the new one has Manage. And as long as a
+change that takes access away is open, a person's own service account waits too. Changes
+already saved stay saved. The dialog keeps exactly the open ones, says why they are open,
+and **Try again** sends them in the same order. Closing with open changes asks
 before discarding them, and so does leaving the page from the v2 dialog, also while the
 form of a new service account is open.
 

@@ -202,11 +202,48 @@ describe("nobody loses access while new access is refused", () => {
       const added = ui.state.rows().find((row) => row.display.displayName === "Dora")!;
       ui.state.edit((draft) => removeRow(draft, added));
       expect(ui.state.refusal(ui.row(anna))).toBeUndefined();
-      expect(ui.state.refused()).toBe(1);
+      expect(ui.state.refused()).toBe(0);
     } finally {
       ui.dispose();
     }
   });
+
+  // Anna's own account would rest on the entry that she removes in the same save, and go with it on the next one.
+  for (const refused of ["grant", "removal"] as const)
+    test(`an own account waits while a removal is open, because the ${refused} was refused, and goes last on Try again`, async () => {
+      let refuses = true;
+      const calls: string[] = [];
+      const ui = setup([anna, carla], calls, {
+        grantAccess: async (principal, permission) => {
+          const own = principal.type === "service_account";
+          if (refuses && refused === "grant" && !own) throw refusal;
+          calls.push(own ? "grant own" : "grant");
+          return { id: own ? "own" : "saved", principal, permission, createdAt: "2026-12-05T00:00:00.000Z" };
+        },
+        revokeAccess: async (id) => {
+          if (refuses && refused === "removal") throw refusal;
+          calls.push(`revoke ${id}`);
+        },
+      });
+      try {
+        ui.state.edit((draft) => addPrincipal(draft, dora, { displayName: "Dora" }, { permission: "admin" }));
+        ui.state.addOwn({ id: account(7), name: "Import" });
+        ui.state.edit((draft) => removeRow(draft, ui.row(anna)));
+        await ui.state.save();
+        expect(calls).toEqual(refused === "grant" ? [] : ["grant"]);
+        const own = ui.state.rows().find((row) => row.display.displayName === "Import")!;
+        expect(ui.state.refusal(own)).toBe(
+          "Still open: your own service account gets access only once the changes that take access away are saved.",
+        );
+
+        refuses = false;
+        await ui.state.save();
+        expect(calls).toEqual(["grant", `revoke ${anna.id}`, "grant own"]);
+        expect(ui.closed).toEqual([true]);
+      } finally {
+        ui.dispose();
+      }
+    });
 
   test("a refused grant of an own account holds nothing back, because it goes last", async () => {
     const calls: string[] = [];

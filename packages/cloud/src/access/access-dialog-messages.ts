@@ -40,6 +40,7 @@ export const accessDialogMessages = i18n.define({
       addAgain: "Add again",
       notSaved: "This change was not saved.",
       heldBack: "Still open: access is taken away only once the refused new access is saved.",
+      ownHeldBack: "Still open: your own service account gets access only once the changes that take access away are saved.",
       markRenewed: "Added again",
       renewed: ({ level }: { level: string }) => ` counts again with ${level}`,
       ownAccounts: "Your service accounts",
@@ -195,6 +196,8 @@ export const accessDialogMessages = i18n.define({
       addAgain: "Erneut hinzufügen",
       notSaved: "Diese Änderung wurde nicht gespeichert.",
       heldBack: "Noch offen: Zugriff wird erst entzogen, wenn der abgelehnte neue Zugriff gespeichert ist.",
+      ownHeldBack:
+        "Noch offen: Dein eigenes Dienstkonto bekommt erst Zugriff, wenn alle Änderungen gespeichert sind, die Zugriff entziehen.",
       markRenewed: "Erneut hinzugefügt",
       renewed: ({ level }) => ` gilt wieder mit ${level}`,
       ownAccounts: "Deine Dienstkonten",
