@@ -681,7 +681,10 @@ sends nothing to the database for five seconds, but not a slow query, so keep th
 - **The OAuth clients** of an old account keep it with its ID and its grant at the object. Without
   a client, the key that was used last keeps it. If no key was used, or several at the same time,
   the newest of them keeps it, and of equally new ones the one with the lowest ID. Every other key
-  gets a new account at the object. The account of a key has the name of the key.
+  gets a new account at the object. The account of a key has the name of the key. If your
+  application [shows who has access](/en/docs/identity/authorization#show-who-has-access), every
+  account stands there on its own, also for people who cannot see the keys. Somebody with `admin`
+  can change the name of the account afterwards.
 - **The access of a key** is the lower of the old grant and the old scopes. The key
   then has no scopes, so people see and change its access at the object. A key whose
   scopes gave nothing keeps an account without a grant.

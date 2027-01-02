@@ -5,7 +5,7 @@ section: Work
 order: 106
 description: Add and find contacts, share a book, and use addresses, notes, and discussions.
 tags: [contacts, address-books, guide, search, maps]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Organize an address book in Contacts
@@ -58,7 +58,9 @@ Choose the lowest level that works:
 | **Edit** | Also add, change, and delete contacts and tags, and move contacts to another book where the program has **Edit** too |
 | **Manage** | Also import contacts, export the whole book, change access, and rename or delete the book |
 
-Cloud shows the key once, so store it at once. Such an account has no favorites and writes no
+Cloud shows the key once, so store it at once. Everyone with access of their own to the book
+sees which service accounts have access to it, with name and level. Only people with **Manage**
+see their keys. Such an account has no favorites and writes no
 notes. Both need a person, or an API key that acts for one. Deleting the book deletes its
 service accounts, and their keys stop working.
 

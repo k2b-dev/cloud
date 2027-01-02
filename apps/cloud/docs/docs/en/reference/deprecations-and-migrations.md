@@ -5,7 +5,7 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Deprecations and migrations
@@ -324,6 +324,11 @@ What else changes:
   its ID. Without a client, the key that was used last usually keeps it. A script that stored the
   ID of the account finds the right one by the ID of the key, in the same list. See
   [What happens to each account](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
+- **More people see the name of a key.** Everyone with access of their own to the notebook sees
+  which service accounts have access to it, with name and level. Before, all keys stood there as
+  one entry, "<notebook> API keys". If the name of a key says too much, change the name of its
+  account after the update:
+  `cld service-accounts set notebooks.notebook <notebook-id> <account-id> --name "<new name>"`.
 - **An old account keeps its grant at its own notebook** and its entry to Notebooks. The update
   removes every other stored grant. If its program needs another notebook, share that one with the
   account again.

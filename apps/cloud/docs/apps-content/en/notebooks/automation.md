@@ -5,7 +5,7 @@ section: Work
 order: 122
 description: Use the CLI and capabilities to edit notes safely, react to discussions, and configure integrations.
 tags: [notebooks, automation, cli, capabilities, code]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Automate Notebooks
@@ -94,6 +94,8 @@ one. Choose the lowest level that works:
 | **Manage** | Also change access and notebook defaults, and delete the notebook. It cannot manage service accounts |
 
 Cloud shows the key once, so store it at once. The list also shows the Code of the notebook.
+Everyone with access of their own to the notebook sees which service accounts have access to
+it, with name and level. Only people with **Manage** see their keys.
 Deleting the notebook deletes its service accounts, and their keys stop working. A new
 notebook from a template starts without service accounts.
 
