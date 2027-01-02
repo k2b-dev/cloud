@@ -73,9 +73,12 @@ export const askerOf = (authority: RequestAuthority | null): RequestAsker | null
   return same ? { subject, actingAccountId: account.id, inPerson: isInPerson(authority) } : null;
 };
 
-/** Whether the account of a person is neither locked nor expired now. `userId` is an SQL expression. */
+/**
+ * Whether the account of a person is neither locked nor expired now. `userId` is an SQL expression. It takes the time of the
+ * statement: `now()` is the start of the transaction, which can have waited for a lock since then.
+ */
 export const personCounts = (userId: SQLQuery) => sql`(NOT ${accountLockedSql(userId)} AND NOT EXISTS (
-  SELECT 1 FROM auth.users expired WHERE expired.id = ${userId} AND expired.account_expires <= now()))`;
+  SELECT 1 FROM auth.users expired WHERE expired.id = ${userId} AND expired.account_expires <= statement_timestamp()))`;
 
 /**
  * The accounts behind the request still count now. A sign-in checks this too, but a stream, a queue or a transaction can
