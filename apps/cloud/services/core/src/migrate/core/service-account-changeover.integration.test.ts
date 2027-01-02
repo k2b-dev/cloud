@@ -787,6 +787,7 @@ databaseSuite()("the changeover to one account for each API key", () => {
       principal: { type: "service_account", serviceAccountId: account },
       permission: "write",
       resourceAccess: { own: [basis!.id], inherited: null },
+      requestedBy: { type: "user", userId: user("ada") },
     });
     if (!granted.ok) throw new Error(granted.error.message);
     // An entry that names each of them, and the name that is kept of a deleted one.

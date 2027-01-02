@@ -207,8 +207,8 @@ If you call the routes yourself:
   them, say `service_account` instead of `agent`, also in the filter `kind`.
 - **`GET /api/admin/identity/directory-shares/<recipient>`** has `serviceAccountOwner` with
   `person`, `object`, or `organization` instead of `serviceAccountKind`.
-- **`GET /api/accounts/entities`** also takes `service_account_owner=organization`. The
-  filter `service_account_kinds` stays.
+- **`GET /api/accounts/entities`** also takes `service_account_owner` with `organization` or
+  `me`. The filter `service_account_kinds` stays.
 
 A script that reads `cld … --json` gets the same fields as from these routes. The list of keys
 has `credentials` and `pagination`, also with an account. `cld admin agents keys list` had

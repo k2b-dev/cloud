@@ -112,7 +112,7 @@ export const createAdminAiSkillsRoutes = (authenticate: MiddlewareHandler<AuthCo
     .post("/:skillId/access", v("json", SkillAccessSchema), async (c) => {
       const skill = await aiSkills.admin.getByShortId(c.req.param("skillId")!);
       if (!skill) return notFound(c, "Skill");
-      const access = await aiSkills.admin.grantAccess(skill.id, c.req.valid("json"), getLocale(c));
+      const access = await aiSkills.admin.grantAccess(skill.id, c.req.valid("json"), getLocale(c), c.get("accessSubject"));
       return access ? respond(c, ok({ access }), 201) : notFound(c, "Skill");
     })
     .patch("/:skillId/access/:accessId", v("json", SkillAccessUpdateSchema), async (c) => {

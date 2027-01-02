@@ -270,6 +270,36 @@ suite("What service accounts reach in Notebooks", () => {
     }
   });
 
+  test("only Anna adds her account; for Bea, who manages the notebook too, it does not exist", async () => {
+    const { home } = books;
+    const book = await world.addNotebook(bea, `Together ${word}`);
+    const added = await bea.api(`/${book.shortId}/access`, "POST", { principal: { type: "user", userId: anna.id }, permission: "admin" });
+    expect(added.status).toBe(200);
+    const account = await world.addAccount("own", { person: anna, notebook: home });
+    const allRights = await world.addAccount("owner", { person: anna, notebook: home });
+    const refused = async (by: Person, id: string, permission: Level) => {
+      const answer = await world.share(by, book, id, permission);
+      return { status: answer.status, body: await answer.json() };
+    };
+    const unknown = await refused(bea, crypto.randomUUID(), "read");
+    expect(unknown).toMatchObject({ status: 403, body: { code: "ACCOUNT_NOT_AVAILABLE" } });
+    for (const id of [account.id, allRights.id])
+      for (const permission of ["read", "write", "admin"] as const) expect(await refused(bea, id, permission)).toEqual(unknown);
+    expect(await refused(anna, allRights.id, "read")).toMatchObject({ status: 403, body: { code: "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON" } });
+
+    expect((await world.share(anna, book, account.id, "read")).status).toBe(200);
+    const entries = (await (await bea.api(`/${book.shortId}/access`)).json()) as {
+      id: string;
+      principal: { serviceAccountId?: string };
+      serviceAccountOwnerName?: string;
+    }[];
+    const entry = entries.find(({ principal }) => principal.serviceAccountId === account.id);
+    expect(entry?.serviceAccountOwnerName).toBe("Anna");
+    // Bea can still take the entry away.
+    expect((await bea.api(`/${book.shortId}/access/${entry?.id}`, "DELETE")).status).toBe(200);
+    expect(await refused(bea, account.id, "read")).toEqual(unknown);
+  });
+
   test("the account of a notebook reads a second notebook that was shared with it, and no third", async () => {
     const { home, away } = books;
     const account = await world.addAccount("of a notebook", { person: anna, notebook: home });
@@ -308,8 +338,9 @@ suite("What service accounts reach in Notebooks", () => {
     const annaGets = async (permission: Level) =>
       expect((await bea.api(`/${book.shortId}/access/${annas}`, "PATCH", { permission })).status).toBe(200);
     const account = await world.addAccount("own", { person: anna, notebook: home });
-    // It gets access through Anna, so nobody can share the notebook with it before she manages the notebook herself.
-    expect((await world.share(bea, book, account.id, "write")).ok).toBe(false);
+    // It gets access through Anna, so she cannot add it before she manages the notebook herself.
+    const early = await world.share(anna, book, account.id, "write");
+    expect({ status: early.status, body: await early.json() }).toMatchObject({ status: 403 });
     await annaGets("admin");
     expect((await world.share(anna, book, account.id, "write")).status).toBe(200);
     const program = await world.signIn(account, anna);
@@ -334,6 +365,8 @@ suite("What service accounts reach in Notebooks", () => {
 
     // When Anna manages the notebook in another way, she shares it again, and the same entry goes on.
     await annaGets("write");
+    const byBea = await world.share(bea, book, account.id, "write");
+    expect({ status: byBea.status, body: await byBea.json() }).toMatchObject({ status: 403, body: { code: "ACCOUNT_NOT_AVAILABLE" } });
     const throughGroup = await entryOf({ principal: { type: "group", groupId: await world.addGroup(anna) }, permission: "admin" });
     expect(await state()).toEqual(stopped);
     expect((await world.share(anna, book, account.id, "write")).status).toBe(200);
@@ -357,7 +390,11 @@ suite("What service accounts reach in Notebooks", () => {
     );
     let entry: string | undefined;
     try {
-      expect((await world.share(anna, books.home, account.id, "write")).status).toBe(403);
+      const refused = await world.share(anna, books.home, account.id, "write");
+      expect({ status: refused.status, body: await refused.json() }).toMatchObject({
+        status: 403,
+        body: { code: "ACCOUNT_ONLY_SIGNS_APP_IN" },
+      });
       // Written past the route: also an entry in the database gives it nothing.
       const [row] = await sql<{ id: string }[]>`
         INSERT INTO auth.access (service_account_id, permission) VALUES (${account.id}::uuid, 'write') RETURNING id`;

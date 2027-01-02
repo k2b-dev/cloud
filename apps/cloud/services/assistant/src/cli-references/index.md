@@ -47,7 +47,7 @@ Both `cld assistant projects access` and `cld assistant skills access` provide:
 | `list <resource>` | Show direct grants, names, account kinds, and access IDs |
 | `grant <resource> --service-account <name-or-uuid> --permission read` | Add a direct grant |
 | `set <resource> --service-account <name-or-uuid> --permission write` | Create or update a direct grant |
-| `set <resource> --access-id <grant-id> --permission read` | Update one grant |
+| `set <resource> --access-id <grant-id> --permission read` | Change the level of one grant |
 | `revoke <resource> --access-id <grant-id> --yes` | Remove one grant |
 | `revoke <resource> --service-account <name-or-uuid> --yes` | Remove a recipient's direct grant |
 | `search-principals <query> [--kind user,group,service_account]` | Search the directory for recipients |
@@ -58,6 +58,14 @@ recipients accept UUIDs, exact names, and, for users, uid or email. Service
 accounts accept UUIDs or exact names. Ambiguous names fail before a write.
 Name lookup and principal search require directory access. A userless actor
 uses recipient UUIDs; the CLI does not grant it directory access.
+
+A Skill can be shared with a person's own service account, and only this person
+can add it. `(paused)` in `list` (`atRest: true` in JSON) means that its grant
+gives nothing now, because the person no longer manages the Skill through the
+same entry. If they manage it another way, `grant` or `set` by this person makes
+the grant count again, also `set --access-id`. `set --access-id` by anybody else
+changes only the level, and the grant stays paused. A Project takes no service
+account of a person.
 
 Service accounts of the organization can manage Projects within their grants
 and the credential's `read`, `write`, or `admin` scopes. Creating a Project requires

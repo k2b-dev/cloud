@@ -68,13 +68,15 @@ export const venue = async (name: string, values: { public?: boolean; manager?: 
 };
 export type TestVenue = Awaited<ReturnType<typeof venue>>;
 
-/** Links an entry as the dialog "Access" does. An account of a person with rights of its own rests on their entry. */
+/** Links an entry as the dialog "Access" does. An account of a person with rights of its own is added by them, and rests on their entry. */
 export const share = async (at: TestVenue, principal: Principal, permission: PermissionLevel) => {
+  const added = principal.type === "service_account" ? await serviceAccounts.get({ id: principal.serviceAccountId }) : null;
   const created = await createAccess({
     principal,
     permission,
     object: { type: "venue.venue", id: at.shortId },
     resourceAccess: { own: sql`SELECT access_id FROM venue.venue_access WHERE venue_id = ${at.id}::uuid`, inherited: null },
+    requestedBy: added?.owner?.kind === "person" ? { type: "user", userId: added.owner.userId } : null,
   });
   if (!created.ok) throw new Error(created.error.message);
   await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${at.id}::uuid, ${created.data.id}::uuid)`;
