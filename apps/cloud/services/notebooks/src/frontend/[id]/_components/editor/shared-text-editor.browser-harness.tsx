@@ -21,6 +21,7 @@ import {
   markdownEditorFocused,
   notebookSourceFormulasExtension,
   refreshMarkdownDecorationsEffect,
+  tabIndentExtension,
 } from "@k2b/editor/markdown";
 import { encoding } from "@k2b/stdlib";
 import { AppWorkspace, Button, installAppWorkspaceController, LocaleProvider, NoticeCard, ScrollArea } from "@k2b/ui";
@@ -306,7 +307,7 @@ function Harness() {
   );
   extensions.use(() => formattingKeymap({ notebookId: "Book01" }));
   // As for a person who lets Tab indent (tab-key-preference.ts).
-  extensions.use(() => (params.has("tab") ? editor.tabIndentExtension() : []));
+  extensions.use(() => (params.has("tab") ? tabIndentExtension() : []));
   extensions.use(editor.markdownExtension());
   extensions.use(editor.searchTheme());
   extensions.use(() =>
