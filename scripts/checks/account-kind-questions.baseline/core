@@ -24,4 +24,3 @@ apps/cloud/services/core/src/pages/admin/ai/BudgetsScreen.tsx | 1
 apps/cloud/services/core/src/pages/admin/apps/page.tsx | 1
 apps/cloud/services/core/src/pages/admin/groups/page.tsx | 1
 apps/cloud/services/core/src/pages/admin/people/page.tsx | 1
-apps/cloud/services/core/src/pages/me/account-search.ts | 1
