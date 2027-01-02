@@ -62,9 +62,9 @@
   .mail-rp.thread .mail-sender-notice span:has(> [data-note-hint]) {display:none}
   .mail-rp.thread[data-chat] .mail-sender-notice > [data-tone="warn"] {padding-block:4px;min-height:0;font-size:12px}
 }
-.mail-rp.thread .mail-entries { padding:0 var(--mail-edge) var(--mail-edge); }
+.mail-rp.thread .mail-entries { padding:0 var(--mail-edge) 16px; }
 .mail-rp.thread .reply { margin:0;padding:16px var(--mail-edge); }
-.mail-rp.thread:not([data-chat]) .reply:has(.open:not([hidden])) {padding-block:var(--mail-edge)}
+.mail-rp.thread:not([data-chat]) .reply:has(.open:not([hidden])) {padding-block:16px}
 .mail-start {gap:6px;flex-wrap:wrap}
 .mail-rp.thread .mail-start > button {gap:8px;min-height:40px}
 .mail-rp.thread .mail-start > button:first-child {height:42px;font-size:14px;padding-inline:18px}

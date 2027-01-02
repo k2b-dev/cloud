@@ -2450,7 +2450,7 @@ describe("Mail on the v2", () => {
             under: style.borderBottomWidth,
           };
         }, composer);
-        const inset = 16 + 12; // reader edge and composer padding
+        const inset = (phone ? 16 : 20) + 12; // the head's edge and composer padding
         expect(band).toEqual({ left: inset, width: -2 * inset, radius: "0px", side: "0px", under: "0px" });
 
         // the whole writing room takes a click: the empty room under the text and the band's edge focus the text with

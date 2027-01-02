@@ -73,7 +73,8 @@ for (const width of [1440, 390]) {
           summary.top - start.bottom,
         ];
       });
-      expect(gaps).toEqual([16, 12, 12]);
+      // the reply starts on the edge of the head above
+      expect(gaps).toEqual([width < 1024 ? 16 : 20, 12, 12]);
       await actions.getByRole("button", { name: "Antworten", exact: true }).press("Enter");
       const dialog = page.getByRole("alertdialog", { name: "Absender fehlt" });
       await dialog.waitFor();
