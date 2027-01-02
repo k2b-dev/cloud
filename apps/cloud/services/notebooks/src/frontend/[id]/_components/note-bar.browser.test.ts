@@ -77,6 +77,8 @@ const open = async (width: number, page: NotePage = note, options: { held?: bool
     });
   }
   await tab.goto(site.serve(page), { waitUntil: options.held ? "commit" : "load" });
+  // The script stands last, so the HTML before it, with the bar, is all there.
+  if (options.held) await tab.locator('script[src="/harness.js"]').waitFor({ state: "attached" });
   const shown = page.as !== undefined || page.lockedAt !== undefined;
   const ready = async () => {
     await tab.locator(`.cm-content${shown ? "" : '[contenteditable="true"]'} .nb-head`).waitFor();
