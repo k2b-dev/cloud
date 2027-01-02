@@ -759,7 +759,7 @@ const app = new Hono<AuthContext>().get(
     const sessionToken = await auth.session.resolveToken(c);
     const locale = getLocale(c);
     const expected = c.req.queries("expectedUserId");
-    // A public notebook opens without a sign-in, too.
+    // The socket itself also takes somebody without a sign-in, who has no caller.
     const account = c.get("actor") ? auth.getCaller(c).account : null;
     const personId = account?.kind === "person" ? account.id : undefined;
     const proof = c.get("credentialProof");

@@ -50,8 +50,11 @@ suiteFor(
       const user = { ...context.actor.user, roles: context.actor.user.roles.filter((role) => role !== "admin") };
       return { ...context, actor: { kind: "user", user, sessionKind: "app" } };
     };
-    const limited = signIn(["read", "write"]);
-    const manager = signIn(["admin"]);
+    // The key of a person's own account never has scopes, and Code acts with "read" and "write", however much it is allowed.
+    const only = { own: null, code: ["read", "write"] };
+    const sorted = (scopes: readonly string[]) => signIn(sort === "own" || sort === "code" ? only[sort] : scopes);
+    const limited = sorted(["read", "write"]);
+    const manager = sorted(["admin"]);
 
     const connections = async (context: MailRequestContext) => {
       const result = await listProviderConnections(context, mailbox.id);
@@ -67,10 +70,12 @@ suiteFor(
     const view = await createSavedConversationView({
       context: limited,
       mailboxId: mailbox.id,
-      input: { scope: "private", name: "Open", filter: { expression: { type: "all" }, sort: "newest" } },
+      input: { scope: "mailbox", name: "Open", filter: { expression: { type: "all" }, sort: "newest" } },
     });
+    // The view and its entry in the activity name the same one.
     const [saved] = view.ok
       ? await sql<{ kind: string; id: string }[]>`SELECT actor_kind AS kind, actor_id AS id FROM mail.activity_events
+          JOIN mail.saved_conversation_views saved ON saved.id = target_id AND (saved.created_by_kind, saved.created_by_id) = (actor_kind, actor_id)
           WHERE target_type = 'saved_conversation_view' AND target_id = ${view.data.id}::uuid`
       : [];
     const kept = await exportKeptConversations(manager, [conversation]);
@@ -102,18 +107,19 @@ suiteFor(
     exportedBy: "FORBIDDEN",
   };
   const editor = { ...program, connections: ["sign-in too small", "FORBIDDEN"] };
+  const without = (answer: string) => ({ ...program, connections: [answer, answer] });
   const expected: Record<(typeof CALLERS)[number], typeof person | (Omit<typeof program, "savedBy"> & { savedBy: string | string[] })> = {
     person,
     phone: { ...person, allRules: "FORBIDDEN", repairsAccess: "FORBIDDEN", exportedBy: "FORBIDDEN" },
     // With the rights of the person, but still not the person.
     owner: { ...program, repairsAccess: "ok", exportedBy: "Anna Example via its account" },
     // Nothing of the person, although this person administers Cloud.
-    own: editor,
+    own: without("FORBIDDEN"),
     object: program,
     "other object": editor,
     organization: program,
     agent: program,
-    code: editor,
+    code: without("sign-in too small"),
     app: { ...editor, savedBy: "FORBIDDEN" },
   };
 
