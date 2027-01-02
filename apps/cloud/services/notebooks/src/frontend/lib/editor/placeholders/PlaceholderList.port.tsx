@@ -1,7 +1,7 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
 import { Button, Input } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import {
   PLACEHOLDER_MAX_DAYS,
   PLACEHOLDER_NAMES,
@@ -23,6 +23,7 @@ export function PlaceholderList(props: {
   const t = createMemo(() => placeholderMessages.resolve([locale()]).t);
   const now = browserContext(locale(), props.author);
   const [days, setDays] = createSignal(String(props.current?.days || PROPOSED_DAYS));
+  const hint = createUniqueId();
   const [invalid, setInvalid] = createSignal(false);
   const number = () => {
     const typed = days().trim().replace("−", "-");
@@ -62,7 +63,7 @@ export function PlaceholderList(props: {
               label={`${t().dateAnd} ${t().days}`}
               value={days()}
               invalid={invalid()}
-              describedBy="nb-placeholder-days-hint"
+              describedBy={hint}
               align="end"
               onInput={(value) => {
                 setDays(value);
@@ -77,7 +78,7 @@ export function PlaceholderList(props: {
           </span>
           <span aria-hidden="true">{t().days}</span>
           <Button onClick={pickDays}>{props.current ? t().change : t().insert}</Button>
-          <p id="nb-placeholder-days-hint" class={invalid() ? "nb-placeholder-invalid" : "nb-sr"} role={invalid() ? "alert" : undefined}>
+          <p id={hint} class={invalid() ? "nb-placeholder-invalid" : "nb-sr"} role={invalid() ? "alert" : undefined}>
             {invalid() ? t().daysInvalid({ max: PLACEHOLDER_MAX_DAYS }) : t().daysHint}
           </p>
         </li>
