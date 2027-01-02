@@ -12,6 +12,7 @@ import type { PageTemplateSummary } from "../lib/page-templates";
 import { migrate } from "../migrate";
 import { testPermissions, withAuthority } from "../permissions.test-fixture";
 import { notebooksService } from "../service";
+import { loadNoteHead } from "../service/note-head";
 
 spyOn(server, "rateLimit").mockReturnValue(async (_c, next) => next());
 const { default: notebooksApi } = await import(".");
@@ -164,6 +165,11 @@ suite("templates that are notes", () => {
     const template = await notebook.saveAsTemplate(trip.shortId);
     expect(template).toMatchObject({ name: "Trip", isNote: true, builtIn: false, target: { id: trips.shortId, title: "Trips" } });
     expect(await notebook.files()).toHaveLength(4);
+    // No list of the notebook shows the template's files, but its own page names them.
+    expect(await notebooksService.attachment.list({ notebookId: notebook.id })).toHaveLength(2);
+    const own = (await notebooksService.note.getWithContentByShortId({ shortId: template.id, template: true }))!;
+    const reader = { requestId: "templates", notebookShortId: notebook.shortId, canWrite: true, userId: users.writer, bypassAccess: false };
+    expect((await loadNoteHead({ ...reader, note: own })).attachments.map((file) => file.filename)).toEqual(["map.png"]);
 
     const made = await notebook.use(template.id);
     expect(made).toMatchObject({ title: "Trip", parentId: trips.shortId, icon: "emoji:🏕️", cover: { kind: "image" } });

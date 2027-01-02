@@ -358,6 +358,52 @@ suite("the trash of a notebook", () => {
     expect({ routes: await readRoutes(), capabilities: await readCapabilities(), services: await readServices() }).toEqual(before);
   });
 
+  test("a notebook whose home page is in the trash can be changed, and has its home page again after restoring", async () => {
+    const path = `/${notebook.shortId}`;
+    const home = await createNote("# Welcome\n");
+    const change = async (body: Record<string, unknown>) => {
+      const response = await as.admin(path, { method: "PATCH", body });
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    };
+    expect(await change({ homepageNoteId: home.shortId })).toMatchObject({ status: 200, body: { homepageNoteId: home.shortId } });
+    expect((await as.writer(`${path}/notes/${home.shortId}`, { method: "DELETE" })).status).toBe(200);
+
+    // No change that leaves the home page alone asks for it.
+    for (const body of [{ name: "Renamed" }, { noteDeletePermission: "admin" }, { description: "New words", icon: "ti ti-book" }])
+      expect(await change(body)).toMatchObject({ status: 200, body: { ...body, homepageNoteId: null } });
+    // A note in the trash cannot be chosen.
+    expect((await change({ homepageNoteId: home.shortId })).status).toBe(404);
+    expect(await (await as.admin(path)).json()).toMatchObject({ name: "Renamed", noteDeletePermission: "admin", homepageNoteId: null });
+
+    expect((await as.admin(`${path}/trash/${home.shortId}/restore`, { method: "POST" })).status).toBe(200);
+    expect(await (await as.admin(path)).json()).toMatchObject({ name: "Renamed", homepageNoteId: home.shortId });
+
+    // Somebody who picks another home page, or none, meanwhile keeps that choice.
+    expect((await as.admin(`${path}/notes/${home.shortId}`, { method: "DELETE" })).status).toBe(200);
+    expect((await change({ homepageNoteId: null, noteDeletePermission: "write" })).status).toBe(200);
+    expect((await as.admin(`${path}/trash/${home.shortId}/restore`, { method: "POST" })).status).toBe(200);
+    expect(await (await as.admin(path)).json()).toMatchObject({ homepageNoteId: null });
+  });
+
+  test("the notes table counts without the deleted note and the notes below it, and with them after restoring", async () => {
+    const path = `/${notebook.shortId}`;
+    const station = await createNote("# Aviary\n\naviary\n");
+    const finch = await createNote("# Finch\n\naviary\n", station.id);
+    const eggs = await createNote("# Eggs\n\naviary\n", finch.id);
+    const read = async (query = "") => {
+      const response = await as.reader(`${path}/note-list?page=1&sort=title&direction=asc&q=aviary${query}`);
+      const { items, ...rest } = (await response.json()) as { items: Array<{ id: string }>; total?: number };
+      return { ids: items.map((item) => item.id), ...rest };
+    };
+    const all = { ids: [station.shortId, eggs.shortId, finch.shortId], page: 1, hasMore: false };
+    expect(await read()).toEqual(all);
+    expect(await read("&total=yes")).toEqual({ ...all, total: 3 });
+    expect((await as.writer(`${path}/notes/${finch.shortId}`, { method: "DELETE" })).status).toBe(200);
+    expect(await read("&total=yes")).toEqual({ ...all, ids: [station.shortId], total: 1 });
+    expect((await as.writer(`${path}/trash/${finch.shortId}/restore`, { method: "POST" })).status).toBe(200);
+    expect(await read("&total=yes")).toEqual({ ...all, total: 3 });
+  });
+
   test("who may delete a note may restore it and delete it for good, and nobody else gains anything", async () => {
     const path = `/${notebook.shortId}`;
     const plan = await createNote("# Plan\n\nSecret plan.\n");
@@ -486,11 +532,16 @@ suite("the trash of a notebook", () => {
       expect(await open(as.reader)).toEqual([404, 404, 404]);
       // Who may read the note in the trash also sees its pictures.
       expect(await open(as.writer)).toEqual([404, 200, 200]);
+      // A text that names the file finds it only when it is itself in the trash.
+      const named = { shortIds: [file.shortId], notebookId: notebook.id };
+      expect(await notebooksService.attachment.listByShortIds(named)).toEqual([]);
+      expect(await notebooksService.attachment.listByShortIds({ ...named, trash: true })).toHaveLength(1);
 
       // A file that another note shows as well stays.
       const second = await createNote(contentMd);
       await notebooksService.noteRefs.reindexNotebook({ notebookId: notebook.id });
       expect(await open(as.outsider)).toEqual([404, 200, 200]);
+      expect(await notebooksService.attachment.listByShortIds(named)).toHaveLength(1);
       await sql`DELETE FROM notebooks.notes WHERE id = ${second.id}::uuid`;
 
       expect((await as.writer(`/${notebook.shortId}/trash/${note.shortId}/restore`, { method: "POST" })).status).toBe(200);

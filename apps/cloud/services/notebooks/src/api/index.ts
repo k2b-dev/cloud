@@ -369,6 +369,7 @@ const NoteListQuerySchema = z.object({
   q: z.string().max(NOTES_SEARCH_MAX).optional(),
   sort: z.enum(["updated", "created", "title", "attachments", "editor"]),
   direction: z.enum(["asc", "desc"]),
+  total: z.literal("yes").optional().describe("Also count all notes that match"),
 });
 const NoteListItemSchema = SidebarNoteSchema.omit({ position: true }).extend({
   favorite: z.boolean(),
@@ -1307,6 +1308,7 @@ const renderNotePdfResponse = async (c: Context<AuthContext>, input: z.infer<typ
         markdown: input.markdown,
         publicOrigin: publicCloudOrigin(await settings.get<string>("app.url")),
         title: note.title.trim() || filename.slice(0, -".pdf".length),
+        template: note.isTemplate,
         templateId: input.templateId,
         customCss: input.customCss,
         notebookId,
@@ -1840,7 +1842,12 @@ const app = new Hono<AuthContext>()
       ...requiresAuth,
       responses: {
         200: jsonResponse(
-          z.object({ page: z.number().int().positive(), items: z.array(NoteListItemSchema), hasMore: z.boolean() }),
+          z.object({
+            page: z.number().int().positive(),
+            items: z.array(NoteListItemSchema),
+            hasMore: z.boolean(),
+            total: z.number().int().nonnegative().optional().describe("All notes that match, only when the request asks for it"),
+          }),
           "Notes table rows",
         ),
         400: jsonResponse(ErrorResponseSchema, "Invalid query"),
@@ -1854,9 +1861,9 @@ const app = new Hono<AuthContext>()
       if (!actor.ok) return respond(c, actor);
       const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
-      const { page, favorite, q, tag, sort, direction } = c.req.valid("query");
+      const { page, favorite, q, tag, sort, direction, total } = c.req.valid("query");
       const notebookId = notebook!.id;
-      const result = await notebooksService.pages.next({
+      const params = {
         notebookId,
         userId: actor.data.id,
         offset: (page - 1) * NOTES_PER_PAGE,
@@ -1866,11 +1873,18 @@ const app = new Hono<AuthContext>()
         tag: tag ?? null,
         sort,
         direction,
-      });
+      };
+      const counted = total ? await notebooksService.pages.list(params) : null;
+      const result = counted
+        ? { items: counted.items, hasMore: page * NOTES_PER_PAGE < counted.total }
+        : await notebooksService.pages.next(params);
       const items = result.items.map(({ shortId, ...row }) => ({ id: shortId, ...row, favorite: favorite === "yes" }));
       if (favorite === undefined) await markFavorites(notebookId, actor.data.id, items);
       c.header("Cache-Control", "private, no-store");
-      return respond(c, ok({ page, items, hasMore: page < NOTES_PAGE_MAX && result.hasMore }));
+      return respond(
+        c,
+        ok({ page, items, hasMore: page < NOTES_PAGE_MAX && result.hasMore, ...(counted ? { total: counted.total } : {}) }),
+      );
     },
   )
   // The notes of a sidebar filter, newest first

@@ -99,7 +99,7 @@ export const loadNoteHead = async (params: {
   };
   const { links: linkedIds, files: fileIds, tasks } = params.book?.parts ?? partsOf(drawnInEditor(note.contentMd));
   const [files, backlinks, outgoing, noteAuthors, latest, versions, before] = await Promise.all([
-    fileIds.length > 0 ? attachment.listByShortIds({ shortIds: fileIds, notebookId: note.notebookId }) : [],
+    fileIds.length > 0 ? attachment.listByShortIds({ shortIds: fileIds, notebookId: note.notebookId, trash: note.isTemplate }) : [],
     notes.backlinks.list({ noteId: note.id, ...reader, limit: NOTE_LINKS_PAGE }),
     notes.outgoingLinks.list({ noteId: note.id, shortIds: linkedIds.slice(0, LINKED_NOTES_MAX), ...reader, limit: LINKED_NOTES_MAX }),
     activity.noteAuthors({ noteId: note.id }).catch(failed("authors")),

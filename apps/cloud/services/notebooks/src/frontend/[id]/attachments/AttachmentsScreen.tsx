@@ -1,7 +1,7 @@
 import { saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import { dates, fileIcons } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
-import { mutation } from "@k2b/stdlib/solid";
+import { mutation, query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -31,8 +31,10 @@ import { attachmentMarkdown, buildAttachmentContentUrl, confirmAndDownload, form
 import { usePageSwap } from "../../lib/page-swap";
 import { buildNoteUrl } from "../../params";
 import type { Attachment } from "../_components/editor/attachments-client";
+import { LISTING_HEADER, type ListingResponse } from "../_components/sidebar/listing-context";
 import type { useNotebookSidebar } from "../_components/sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "../_components/sidebar/types";
+import { changesNoteSet, WORKSPACE_EVENT, type WorkspaceEventDetail } from "../_components/sidebar/workspace-events";
 import { notebookWorkspaceMessages } from "../messages";
 import { ATTACHMENTS_PER_PAGE, withoutAttachment } from "./attachment-figures";
 import { attachmentsPageMessages } from "./messages";
@@ -51,6 +53,9 @@ export type AttachmentsScreenProps = {
   graphBack: string;
   now: string;
 };
+
+/** What a deletion or a restore changes in the list. */
+type FoundAttachments = Pick<AttachmentsScreenProps, "attachments" | "total" | "figures">;
 
 /** The data colour of a kind of file on its mark, the same in every list; text, code and other files stay neutral. */
 const KIND_COLORS: Partial<Record<ReturnType<typeof fileIcons.getFileCategory>, string>> = {
@@ -91,14 +96,43 @@ export default function AttachmentsScreen(
   const locale = useLocale();
   const t = createMemo(() => notebookWorkspaceMessages.resolve([locale()]).t);
   const words = createMemo(() => attachmentsPageMessages.resolve([locale()]).t);
-  // the head's figures follow a delete here, so the count, the bytes and the uploads never wait for a reload
-  const [figures, setFigures] = createSignal(props.figures);
   const toast = useToast();
   const sidebar = props.sidebar;
   const notebookId = () => props.ctx.notebook.id;
-  const [items, setItems] = createSignal(props.attachments);
-  // what the address found, less what was deleted here since
-  const total = () => props.total - (props.attachments.length - items().length);
+  // A file goes to the trash and comes back with the notes that show it, so the page reads its list again then.
+  const list = queries.create<string, FoundAttachments>({
+    source: () => props.graphBack,
+    initial: { source: props.graphBack, data: props },
+    load: async (address, { abortSignal }) => {
+      const response = await fetch(address, { headers: { [LISTING_HEADER]: "1" }, signal: abortSignal, cache: "no-store" });
+      if (!response.ok) throw new Error(t().attachmentsNotLoaded);
+      const { listing }: ListingResponse = await response.json();
+      if (listing.kind !== "attachments") throw new Error(t().attachmentsNotLoaded);
+      // the last file of the last page took that page with it
+      if (listing.page !== props.page) void showChanges(listing.graphBack);
+      // an unchanged file keeps its tile, with its picture and an open menu
+      const shown = new Map(read().attachments.map((entry) => [JSON.stringify(entry), entry]));
+      return { ...listing, attachments: listing.attachments.map((entry) => shown.get(JSON.stringify(entry)) ?? entry) };
+    },
+    subscribe: ({ invalidate }) => {
+      const onEvent = (raw: Event) => {
+        const { event, cover } = (raw as CustomEvent<WorkspaceEventDetail>).detail;
+        if (event.notebookId === notebookId() && changesNoteSet(event)) cover(invalidate());
+      };
+      window.addEventListener(WORKSPACE_EVENT, onEvent);
+      return () => window.removeEventListener(WORKSPACE_EVENT, onEvent);
+    },
+  });
+  const [deleted, setDeleted] = createSignal<ReadonlySet<string>>(new Set());
+  const read = (): FoundAttachments => list.data() ?? props;
+  // what the address found, less what was deleted here since; the head's figures follow, so nothing waits for a reload
+  const items = createMemo(() => read().attachments.filter((entry) => !deleted().has(entry.id)));
+  const total = () => read().total - (read().attachments.length - items().length);
+  const figures = createMemo(() =>
+    read()
+      .attachments.filter((entry) => deleted().has(entry.id))
+      .reduce((rest, entry) => withoutAttachment(rest, entry, props.now, props.ctx.dateConfig.timeZone ?? "UTC"), read().figures),
+  );
   const pages = () => Math.max(1, Math.ceil(total() / ATTACHMENTS_PER_PAGE));
   const { showChanges } = usePageSwap();
   const href = (search: string, page = 1, type: AttachmentFilter | "all" = props.fileType ?? "all") => {
@@ -152,8 +186,7 @@ export default function AttachmentsScreen(
       return attachment;
     },
     onSuccess: (attachment) => {
-      setItems((current) => current.filter((entry) => entry.id !== attachment.id));
-      setFigures((current) => withoutAttachment(current, attachment, props.now, props.ctx.dateConfig.timeZone ?? "UTC"));
+      setDeleted((ids) => new Set([...ids, attachment.id]));
       // the last file of the last page takes that page with it
       if (props.page > pages()) void showChanges(href(props.search, pages()));
       // the sidebar's attachments badge reads the notebook's count again
@@ -244,8 +277,8 @@ export default function AttachmentsScreen(
       <Show
         when={items().length > 0}
         fallback={
-          props.onRetry ? (
-            <Failed text={t().attachmentsNotLoaded} onRetry={props.onRetry} />
+          props.onRetry || list.error() ? (
+            <Failed text={t().attachmentsNotLoaded} onRetry={props.onRetry ?? (() => void list.refresh())} />
           ) : props.search || props.fileType ? (
             <Empty
               illustration={<Illustration name={props.search ? "search" : "filter"} />}
@@ -266,6 +299,9 @@ export default function AttachmentsScreen(
       >
         {/* k2b-ui gap: media Tiles cannot offer a second, independent link to a note and a file menu. */}
         <Canvas label={t().attachments}>
+          <Show when={list.error()}>
+            <Failed text={t().attachmentsNotLoaded} onRetry={() => void list.refresh()} />
+          </Show>
           <ul class="nb-files">
             <For each={items()}>
               {(attachment) => (

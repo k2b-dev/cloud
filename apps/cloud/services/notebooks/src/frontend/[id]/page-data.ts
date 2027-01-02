@@ -181,6 +181,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
           text,
           waitMs: EARLY_BLOCKS_WAIT_MS,
           linkMode: readonlyMode ? "readonly" : "write",
+          trash: selectedRow.isTemplate,
           bypassAccess: hasRole(user, "admin"),
           geoCaller: { cookie: cookieHeader, authorization: c.req.header("Authorization"), locale, signal: c.req.raw.signal },
         })

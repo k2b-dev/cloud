@@ -195,45 +195,83 @@ postgresTest("a note is deleted for good 30 days after it was deleted, not earli
   expect(await get({ id: live.id })).not.toBeNull();
 });
 
-postgresTest("deleting for good goes in small steps, survives a stop, and two servers never delete a note twice", async () => {
+postgresTest("deleting for good goes one deletion at a time, survives a stop, and two servers never delete a note twice", async () => {
   const notebookId = await newNotebook();
-  const root = await note(notebookId, "Root");
-  // 140 notes in a chain of three levels below one deleted note, more than two steps hold.
-  await sql`INSERT INTO notebooks.notes (id, short_id, notebook_id, title, parent_id, position)
-    SELECT gen_random_uuid(), ${`${testShortId().slice(0, 3)}`} || lpad(i::text, 3, '0'), ${notebookId}::uuid, 'Below ' || i, ${root.id}::uuid, 0
-    FROM generate_series(1, 139) i`;
-  await put(root, at("2026-03-01T12:00:00Z"));
-  const now = at("2026-04-02T00:00:00Z");
-  const remaining = async () => (await stored(notebookId)).length;
-  expect(await remaining()).toBe(140);
+  const roots: Note[] = [];
+  for (const [day, title] of ["First", "Second", "Third"].entries()) {
+    const root = await note(notebookId, title);
+    const middle = await note(notebookId, `${title} below`, root.id);
+    await note(notebookId, `${title} at the bottom`, middle.id);
+    await put(root, at(`2026-03-0${day + 1}T12:00:00Z`));
+    roots.push(root);
+  }
+  const now = at("2026-04-05T00:00:00Z");
 
   const stop = new AbortController();
-  const steps: number[] = [];
+  const steps: string[][] = [];
   await expect(
     trash.purgeExpired({
       now,
       signal: stop.signal,
       onStep: async () => {
-        steps.push(await remaining());
+        steps.push(await stored(notebookId));
         stop.abort();
       },
     }),
   ).rejects.toThrow();
-  // One step is done, the rest is whole: no note below is left without its deletion.
-  expect(steps).toEqual([90]);
-  expect(await sql`SELECT 1 FROM notebooks.notes WHERE id = ${root.id}::uuid AND trashed_at IS NOT NULL`).toHaveLength(1);
+  // One step took one whole deletion, and the others are whole too.
+  expect(steps).toEqual([["Second", "Second at the bottom", "Second below", "Third", "Third at the bottom", "Third below"]]);
 
   const deleted = spyOn(workspaceEvents, "noteDeleted");
   try {
     const counts = await Promise.all([trash.purgeExpired({ now }), trash.purgeExpired({ now })]);
-    // What one server had to leave to the other comes with the next run.
-    const rest = await trash.purgeExpired({ now });
-    expect(counts[0] + counts[1] + rest).toBe(90);
-    expect(deleted.mock.calls.filter(([event]) => event.noteId === root.id)).toHaveLength(1);
+    expect(counts[0] + counts[1]).toBe(6);
+    for (const root of roots.slice(1)) expect(deleted.mock.calls.filter(([event]) => event.noteId === root.id)).toHaveLength(1);
   } finally {
     deleted.mockRestore();
   }
-  expect(await remaining()).toBe(0);
+  expect(await stored(notebookId)).toEqual([]);
+});
+
+postgresTest("a note restored in the moment it expires comes back with every note below it, or not at all", async () => {
+  const notebookId = await newNotebook();
+  const trashedAt = at("2026-03-01T12:00:00Z");
+  const expiresAt = at("2026-03-31T12:00:00Z");
+  const justBefore = new Date(expiresAt.getTime() - 1);
+  const names = ["Bottom", "Middle", "Root", "Side"];
+  const restoreAt = (target: Note) => trash.restore({ shortId: target.shortId, notebookId, permissions, locale: "en", now: justBefore });
+  const branch = async () => {
+    const root = await note(notebookId, "Root");
+    const middle = await note(notebookId, "Middle", root.id);
+    await note(notebookId, "Bottom", middle.id);
+    await note(notebookId, "Side", root.id);
+    await put(root, trashedAt);
+    return root;
+  };
+
+  // Between two steps of the cleanup: the deletion it began is gone as a whole.
+  const between = await branch();
+  const answers: Awaited<ReturnType<typeof restoreAt>>[] = [];
+  await trash.purgeExpired({
+    now: expiresAt,
+    onStep: async () => {
+      answers.push(await restoreAt(between));
+    },
+  });
+  expect(answers).toMatchObject([{ ok: false, error: { status: 404 } }]);
+  expect(await stored(notebookId)).toEqual([]);
+
+  // Both at once, each of them first in turn: whoever gets the lock decides about all four notes.
+  for (let round = 0; round < 40; round++) {
+    const root = await branch();
+    const purge = () => trash.purgeExpired({ now: expiresAt });
+    const first = round % 2 === 0 ? purge() : null;
+    const [restored] = await Promise.all([restoreAt(root), first ?? purge()]);
+    if (restored.ok) expect(restored.data.notes).toBe(4);
+    else expect(restored.error.status).toBe(404);
+    expect(await stored(notebookId)).toEqual(restored.ok ? names : []);
+    await sql`DELETE FROM notebooks.notes WHERE notebook_id = ${notebookId}::uuid`;
+  }
 });
 
 postgresTest("deleting for good leaves the notebook's files and takes only its own notes along", async () => {

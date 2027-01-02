@@ -8,7 +8,7 @@ import { NOTE_SOFT_NAVIGATED_EVENT, NOTE_TITLE_CHANGED_EVENT } from "../detail/e
 import { createSidebarList } from "./sidebar-list";
 import { createSidebarTree } from "./sidebar-tree";
 import type { Notebook, NotebookContext, TagSummary } from "./types";
-import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "./workspace-events";
+import { changesNoteSet, WORKSPACE_EVENT, type WorkspaceEventDetail } from "./workspace-events";
 
 type WorkspaceState = {
   notebook: Notebook;
@@ -84,13 +84,14 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
   /** A title typed in the editor shows in the sidebar before the next save reaches every reader. */
   const titleOf = (note: { id: string; title: string }) => optimisticTitles().get(note.id) ?? note.title;
 
-  const refreshViews = async () => {
-    await Promise.all([tree.refresh(), list.refresh()]);
+  /** `members`: notes may have left the notebook or come back, also some that the event does not name. */
+  const refreshViews = async (members: boolean) => {
+    await Promise.all([tree.refresh(), list.refresh(members)]);
   };
   const refreshWorkspace = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([workspace.refresh(), refreshViews()]);
+      await Promise.all([workspace.refresh(), refreshViews(true)]);
       setRefreshError(null);
     } catch (error) {
       setRefreshError(error);
@@ -113,7 +114,7 @@ export function useNotebookWorkspaceState(ctx: NotebookContext, sort: () => Side
         return;
       }
       if (detail.event.type === "note.deleted") list.forget(detail.event.noteId);
-      const views = refreshViews().then(
+      const views = refreshViews(changesNoteSet(detail.event)).then(
         () => setRefreshError(null),
         (error: unknown) => {
           setRefreshError(error);

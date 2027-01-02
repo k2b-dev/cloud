@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { authorizedId } from "@k2b/cloud/server";
-import { logger, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { logger, toPgTextArray } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import { NOTE_DELETE_ADMIN_ONLY } from "../lib/note-delete-permission";
@@ -257,28 +257,29 @@ export const restore = ({ locale, ...request }: TrashRequest & { locale: string 
     return { id: root.short_id, title: root.title, notes: restored.length, movedToTop };
   });
 
-/** Notes outside the trash never go with a note in it, also when an older server of an update put one below it. */
-const detachLiveNotes = (tx: TransactionSQL, ids: string[]) =>
-  tx`UPDATE notebooks.notes SET parent_id = NULL WHERE trashed_at IS NULL AND parent_id = ANY(${toPgUuidArray(ids)}::uuid[])`;
+/**
+ * Delete one deletion for good: the deleted note and everything that went with it, or nothing. Call under the tree lock
+ * of its notebook, which restoring takes too. `due` narrows it to what has expired.
+ */
+const deleteWhole = async (tx: TransactionSQL, notebookId: string, rootId: string, due = sql`TRUE`): Promise<number> => {
+  // Notes outside the trash never go along, also when an older server of an update put one below a note in it.
+  await tx`UPDATE notebooks.notes SET parent_id = NULL WHERE trashed_at IS NULL
+    AND parent_id IN (SELECT n.id FROM notebooks.notes n WHERE n.trash_root_id = ${rootId}::uuid AND ${due})`;
+  const rows = await tx<{ id: string; short_id: string }[]>`
+    DELETE FROM notebooks.notes n WHERE n.trash_root_id = ${rootId}::uuid AND ${due} RETURNING n.id, n.short_id`;
+  const root = rows.find((row) => row.id === rootId);
+  if (root) await noteDeleted({ notebookId, noteId: root.id, shortId: root.short_id }, tx);
+  return rows.length;
+};
 
 /** Delete a note in the trash and the notes below it for good. */
 export const deleteForGood = (request: TrashRequest): Promise<Result<{ notes: number }>> =>
-  changeDeletion(request, async (tx, root, notebookId) => {
-    const rows = await tx<{ id: string }[]>`SELECT id FROM notebooks.notes WHERE trash_root_id = ${root.id}::uuid`;
-    await detachLiveNotes(
-      tx,
-      rows.map((row) => row.id),
-    );
-    await tx`DELETE FROM notebooks.notes WHERE trash_root_id = ${root.id}::uuid`;
-    await noteDeleted({ notebookId, noteId: root.id, shortId: root.short_id }, tx);
-    return { notes: rows.length };
-  });
-
-const PURGE_STEP = 50;
+  changeDeletion(request, async (tx, root, notebookId) => ({ notes: await deleteWhole(tx, notebookId, root.id) }));
 
 /**
- * Delete for good what has been in the trash for 30 days: a few notes per transaction, the lowest first, so a stop in
- * between loses nothing and the next run goes on from there. Two servers skip the notes the other one holds.
+ * Delete for good what has been in the trash for 30 days: one deletion per transaction, so a stop in between loses
+ * nothing and the next run goes on from there. Somebody may restore the note at this very moment, or another server may
+ * clean up too: whoever gets the lock first decides about the whole deletion, and the other one finds it settled.
  */
 export const purgeExpired = async ({
   now,
@@ -288,24 +289,14 @@ export const purgeExpired = async ({
   let deleted = 0;
   for (;;) {
     signal?.throwIfAborted();
-    const step = await workspaceTransaction(async (tx) => {
-      const rows = await tx<{ id: string; short_id: string; notebook_id: string; is_root: boolean }[]>`
-        SELECT n.id, n.short_id, n.notebook_id, n.trash_root_id = n.id AS is_root
-        FROM notebooks.notes n
-        WHERE n.trashed_at <= ${expiry(now)}
-          AND NOT EXISTS (SELECT 1 FROM notebooks.notes child WHERE child.parent_id = n.id AND child.trashed_at IS NOT NULL)
-        ORDER BY n.trashed_at, n.id LIMIT ${PURGE_STEP}
-        FOR UPDATE OF n SKIP LOCKED`;
-      if (rows.length === 0) return 0;
-      const ids = rows.map((row) => row.id);
-      await detachLiveNotes(tx, ids);
-      await tx`DELETE FROM notebooks.notes WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])`;
-      for (const row of rows)
-        if (row.is_root) await noteDeleted({ notebookId: row.notebook_id, noteId: row.id, shortId: row.short_id }, tx);
-      return rows.length;
+    const due = sql`n.trashed_at <= ${expiry(now)}`;
+    const [next] = await sql<{ notebook_id: string; trash_root_id: string }[]>`
+      SELECT n.notebook_id, n.trash_root_id FROM notebooks.notes n WHERE ${due} ORDER BY n.trashed_at, n.id LIMIT 1`;
+    if (!next) break;
+    deleted += await workspaceTransaction(async (tx) => {
+      await lockTree(tx, next.notebook_id);
+      return deleteWhole(tx, next.notebook_id, next.trash_root_id, due);
     });
-    if (step === 0) break;
-    deleted += step;
     await onStep?.();
   }
   if (deleted > 0) log.info("Deleted expired notes from the trash", { notes: deleted });

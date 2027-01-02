@@ -588,6 +588,46 @@ describe("notebook sidebar", () => {
       view.cleanup();
     }
   });
+  test("the notes below a deleted note leave Recent with it, and all return to their places when it is restored", async () => {
+    const recent = [listed(zeta), listed(projects), listed(nested), listed(alpha)];
+    const ids = ["Zeta01", "Proj01", "Nest01", "Alpha1"];
+    lists = { recents: recent };
+    levels = {};
+    const view = await mount(
+      ctx("Home01", { sidebarFilter: { view: "recents" }, sidebarList: { total: 4, offset: 0, items: recent } }),
+      "/app/notebooks/Book01?view=recents",
+    );
+    const announce = async (event: Record<string, unknown>) => {
+      const covered: Promise<void>[] = [];
+      window.dispatchEvent(
+        new CustomEvent("notebooks.workspace.event", {
+          detail: {
+            cursor: null,
+            event: { v: 1, notebookId: "Book01", ...event },
+            cover: (coverage: Promise<void>) => covered.push(coverage),
+          },
+        }),
+      );
+      await Promise.allSettled(covered);
+      await settle();
+      return view.rows(null).map((row) => row.id);
+    };
+    try {
+      // An edit elsewhere pushes a note out of the server's answer: its row stays.
+      lists = { recents: recent.slice(0, 3) };
+      expect(await announce({ type: "note.updated", note: { id: "Zeta01" } })).toEqual(ids);
+
+      // Only the deleted note is named, the one below it is not.
+      lists = { recents: [listed(zeta), listed(alpha)] };
+      expect(await announce({ type: "note.deleted", noteId: "Proj01" })).toEqual(["Zeta01", "Alpha1"]);
+
+      lists = { recents: [listed(nested), listed(projects), listed(zeta), listed(alpha)] };
+      expect(await announce({ type: "workspace.invalidated", reason: "bulk", scopes: ["tree", "tags", "references"] })).toEqual(ids);
+    } finally {
+      view.cleanup();
+    }
+  });
+
   test("a live change reads the window around the open note again at its size, so no rows appear", async () => {
     const all = Array.from({ length: 5000 }, (_, index) => note(`N${String(index).padStart(5, "0")}`, `Note ${index}`));
     const whole = sidebarTreeState(all).levels[0]!;

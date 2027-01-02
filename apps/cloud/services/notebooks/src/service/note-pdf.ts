@@ -174,6 +174,8 @@ export const renderNotePdf = async (
     boundNotebookId: string | null;
     bypassAccess?: boolean;
     title: string;
+    /** The note is a template, whose files no list shows. */
+    template?: boolean;
   },
   options: {
     signal?: AbortSignal;
@@ -192,7 +194,8 @@ export const renderNotePdf = async (
   const preparation = new AbortController();
   const timer = setTimeout(() => preparation.abort(), phaseMs);
   const signal = options.signal ? AbortSignal.any([options.signal, preparation.signal]) : preparation.signal;
-  const list = options.imageDependencies?.list ?? attachments.listByShortIds;
+  const find = options.imageDependencies?.list ?? attachments.listByShortIds;
+  const list = (shortIds: string[]) => find({ shortIds, notebookId: params.notebookId, trash: params.template });
   // Started work finishes before the route releases its conversion slot; the signal only stops the next step.
   const closed = () => {
     if (options.signal?.aborted) throw new GotenbergRenderError("timeout", "Note PDF preparation aborted.");
@@ -202,10 +205,7 @@ export const renderNotePdf = async (
     const requestedAttachmentIds = new Set(attachments.extractIds(params.markdown));
     const [queryResults, attachmentMetadata] = await Promise.all([
       resolveBookQueries({ ...params, signal }),
-      list({
-        shortIds: [...requestedAttachmentIds],
-        notebookId: params.notebookId,
-      }),
+      list([...requestedAttachmentIds]),
     ]);
     closed();
     const references = await resolveBookReferences(params, attachmentMetadata);
@@ -244,9 +244,9 @@ export const renderNotePdf = async (
       {
         ...options.imageDependencies,
         // The raw-text scan misses escaped forms such as `attach\://…` that Markdown still parses; load only those.
-        list: async ({ shortIds, notebookId }) => {
+        list: async ({ shortIds }) => {
           const unrequested = shortIds.filter((id) => !requestedAttachmentIds.has(id));
-          return unrequested.length ? [...attachmentMetadata, ...(await list({ shortIds: unrequested, notebookId }))] : attachmentMetadata;
+          return unrequested.length ? [...attachmentMetadata, ...(await list(unrequested))] : attachmentMetadata;
         },
       },
     );
