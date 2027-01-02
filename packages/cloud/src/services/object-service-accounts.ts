@@ -49,7 +49,7 @@ export type ObjectServiceAccount = {
 
 /** The same answer for an object that does not exist, has ended, or is hidden from the caller. */
 export const objectNotFound = () => err.notFound("Object");
-export const accountNotFound = () => err.notFound("Service account");
+const accountNotFound = () => err.notFound("Service account");
 const mustManage = () => err.forbidden("Only a person who manages this object can use its service accounts.");
 const managedElsewhere = (): ServiceError => ({
   code: "SERVICE_ACCOUNT_MANAGED",

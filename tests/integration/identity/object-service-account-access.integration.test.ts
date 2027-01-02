@@ -627,20 +627,31 @@ suiteFor(
       });
     });
 
+    const requests = [["GET"], ["PUT", "read"], ["PUT", "write"], ["PUT", "admin"], ["DELETE"]] as const;
+    /** The whole answers, and what the application heard meanwhile. */
+    const wholeAnswers = async (bedId: string, accountId: string) => {
+      const seen: { request: string; status: number; text: string; asked: typeof asked }[] = [];
+      for (const [method, level] of requests) {
+        asked = [];
+        const answer = await ask(session, method, bedId, accountId, level);
+        seen.push({ request: `${method} ${level ?? ""}`, status: answer.status, text: await answer.text(), asked });
+      }
+      return seen;
+    };
+    /** Everything that the audit log keeps about these requests, except when they came and the ID of the account. */
+    const entriesOf = async (accountId: string) =>
+      (
+        await sql<{ entry: unknown }[]>`SELECT to_jsonb(event) - ARRAY['id', 'created_at', 'request_id', 'target_id'] AS entry
+          FROM audit.events event WHERE target_id = ${accountId} AND action LIKE 'service_account.access.%' ORDER BY id`
+      ).map((row) => row.entry);
+    const lockOut: Record<string, (userId: string) => Promise<unknown>> = {
+      locked: (userId) => sql`UPDATE auth.users SET status = 'locked' WHERE id = ${userId}::uuid`,
+      expired: (userId) => sql`UPDATE auth.users SET account_expires = '2020-01-01T00:00:00Z' WHERE id = ${userId}::uuid`,
+    };
+
     test("no answer tells an account of another person from one that has ended or an unknown id", async () => {
       const bedId = await bed();
-      const requests = [["GET"], ["PUT", "read"], ["PUT", "write"], ["PUT", "admin"], ["DELETE"]] as const;
-      /** The whole answers, and what the application heard meanwhile. */
-      const wholeAnswers = async (accountId: string) => {
-        const seen: { request: string; status: number; text: string; asked: typeof asked }[] = [];
-        for (const [method, level] of requests) {
-          asked = [];
-          const answer = await ask(session, method, bedId, accountId, level);
-          seen.push({ request: `${method} ${level ?? ""}`, status: answer.status, text: await answer.text(), asked });
-        }
-        return seen;
-      };
-      const expected = await wholeAnswers(crypto.randomUUID());
+      const expected = await wholeAnswers(bedId, crypto.randomUUID());
       // The application is asked only for the level that somebody wants to take away.
       expect(expected.map((answer) => answer.asked)).toEqual([[], [], [], [], ["read"]]);
 
@@ -648,15 +659,79 @@ suiteFor(
       expect(alike).toHaveLength(7);
       for (const [name, { account }] of alike) {
         const accountId = await account(bedId);
-        expect({ name, answers: await wholeAnswers(accountId) }).toEqual({ name, answers: expected });
+        expect({ name, answers: await wholeAnswers(bedId, accountId) }).toEqual({ name, answers: expected });
         await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${accountId}::uuid`;
-        expect({ name, disabled: await wholeAnswers(accountId) }).toEqual({ name, disabled: expected });
+        expect({ name, disabled: await wholeAnswers(bedId, accountId) }).toEqual({ name, disabled: expected });
         // Somebody changes or deletes the account at this moment.
         await sql.begin(async (tx) => {
           await tx`SELECT 1 FROM auth.service_accounts WHERE id = ${accountId}::uuid FOR UPDATE`;
-          expect({ name, held: await wholeAnswers(accountId) }).toEqual({ name, held: expected });
+          expect({ name, held: await wholeAnswers(bedId, accountId) }).toEqual({ name, held: expected });
         });
       }
+    });
+
+    test("neither do they, nor the audit log, when the person of the account is locked or expired", async () => {
+      const bedId = await bed();
+      const unknown = crypto.randomUUID();
+      const expected = { answers: await wholeAnswers(bedId, unknown), entries: await entriesOf(unknown) };
+      // Each request that wanted to change something and was refused.
+      expect(expected.entries).toHaveLength(4);
+      for (const state of ["active", ...Object.keys(lockOut)])
+        for (const make of [
+          (userId: string) => accountOfPerson(userId, "all of the person"),
+          (userId: string) => accountOfPerson(userId, "its own"),
+          async (userId: string) => (await personalAgent(userId)).accountId,
+        ]) {
+          const owner = await person();
+          const accountId = await make(owner);
+          await lockOut[state]?.(owner);
+          const seen = { answers: await wholeAnswers(bedId, accountId), entries: await entriesOf(accountId) };
+          expect({ state, ...seen }).toEqual({ state, ...expected });
+        }
+    });
+
+    test.each(Object.keys(lockOut))("access of an account whose person is %s can only be taken away", async (state) => {
+      const [bedId, owner] = [await bed(), await person()];
+      await share(bedId, { type: "user", userId: owner }, "admin");
+      const accountId = await accountOfPerson(owner, "its own");
+      expect((await addOwnAccount(bedId, accountId, owner)).ok).toBe(true);
+      await lockOut[state]!(owner);
+      expect(await look(bedId, accountId)).toBe(NOT_AVAILABLE);
+      for (const level of LEVELS) expect(await give(bedId, accountId, level)).toBe(NOT_AVAILABLE);
+      expect(await grantsOf(accountId)).toEqual(["read"]);
+      expect(await take(bedId, accountId)).toBeNull();
+      expect(await grantsOf(accountId)).toEqual([]);
+      expect(await historyOf(accountId)).toHaveLength(1);
+    });
+
+    test("access from before, of the personal key of another person, can only be taken away", async () => {
+      const bedId = await bed();
+      const accountId = await accountOfPerson(await person(), "all of the person");
+      // Nobody can give it any more, but an entry from an older version of Cloud can be there.
+      const [entry] = await sql<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
+        VALUES (${accountId}::uuid, 'write') RETURNING id`;
+      await sql`INSERT INTO greenhouse_bed_access (app_id, bed_id, access_id) VALUES (${example.id}, ${bedId}, ${entry!.id}::uuid)`;
+      expect(await look(bedId, accountId)).toBe(NOT_AVAILABLE);
+      expect(await give(bedId, accountId, "read")).toBe(NOT_AVAILABLE);
+      expect(await grantsOf(accountId)).toEqual(["write"]);
+      expect(await take(bedId, accountId)).toBeNull();
+      expect(await grantsOf(accountId)).toEqual([]);
+    });
+
+    test("while somebody changes the account of another person, its access stays, and can be taken away right after", async () => {
+      const [bedId, owner] = [await bed(), await person()];
+      await share(bedId, { type: "user", userId: owner }, "admin");
+      const accountId = await accountOfPerson(owner, "its own");
+      expect((await addOwnAccount(bedId, accountId, owner)).ok).toBe(true);
+      await sql.begin(async (tx) => {
+        await tx`SELECT 1 FROM auth.service_accounts WHERE id = ${accountId}::uuid FOR UPDATE`;
+        // The manager sees this access in the dialogs, so this answer says nothing new: try again.
+        expect(await take(bedId, accountId)).toMatch(/^409/);
+      });
+      expect(await grantsOf(accountId)).toEqual(["read"]);
+      expect(await historyOf(accountId)).toEqual([]);
+      expect(await take(bedId, accountId)).toBeNull();
+      expect(await grantsOf(accountId)).toEqual([]);
     });
 
     test("an account of a person with rights of its own that has access already can be changed and removed", async () => {
