@@ -49,7 +49,12 @@ test("a grant may say whose account it is, as the picker hands it over", () => {
     revision: 0,
     rules: [{ scope: "*", hours: 24, anchor: "2026-09-16T00:00:00Z", grants: [{ principal, limit: 1, ...display }] }],
   });
-  for (const display of [{}, { serviceAccountKind: "agent" }, { serviceAccountKind: "agent", serviceAccountOwner: "organization" }])
+  for (const display of [
+    {},
+    { serviceAccountOwner: "organization" },
+    { serviceAccountKind: "agent" },
+    { serviceAccountKind: "agent", serviceAccountOwner: "organization" },
+  ])
     expect(AiQuotaConfigSchema.safeParse(grant(display)).success).toBe(true);
   expect(AiQuotaConfigSchema.safeParse(grant({ serviceAccountOwner: "app" })).success).toBe(false);
 });

@@ -553,7 +553,7 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
                   ...current,
                   grants: [
                     ...current.grants,
-                    { principal, displayName: display.displayName, serviceAccountKind: display.serviceAccountKind, limit: 10 },
+                    { principal, displayName: display.displayName, serviceAccountOwner: display.serviceAccountOwner, limit: 10 },
                   ],
                 }));
               }}

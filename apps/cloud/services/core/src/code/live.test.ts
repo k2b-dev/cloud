@@ -3,6 +3,7 @@ import { UserSchema } from "@k2b/cloud/contracts";
 import type { LiveViewer } from "@k2b/cloud/events";
 import * as server from "@k2b/cloud/server";
 import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
+import { accountsOf, callersOf } from "../callers.test-fixture";
 import { type CodeContext, CodeOwnerUnavailableError, codeLiveReaders, type readCodeOwner } from "./access";
 import { type Code, CodeSchema } from "./contracts";
 
@@ -170,6 +171,43 @@ test("a personal API key without a limit reads its Code; an empty list of scopes
   expect(await codeLiveReaders(code, [unlimited])).toEqual(new Set([unlimited.id]));
   expect(await codeLiveReaders(code, [account])).toEqual(new Set());
   expect(await codeLiveReaders(code, [oauth])).toEqual(new Set());
+});
+
+test("the application of the owner learns how a viewer signed in, and hears of no account with rights of its own", async () => {
+  const { actor } = viewer(owner);
+  if (actor.kind !== "user") throw new Error("Expected user fixture");
+  const { browser, phone, "program with all rights": program } = callersOf(actor.user);
+  if (program.actor.kind !== "service_account") throw new Error("A program acts as an account");
+  const read = ["read"];
+  const limited = { ...program.actor, scopes: read, unscoped: undefined };
+  const asViewer = (id: string, { actor, accessSubject, scopes }: server.RequestAuthority): LiveViewer => ({
+    id,
+    actor,
+    accessSubject,
+    scopes,
+  });
+  const signIns: [LiveViewer, string][] = [
+    [asViewer("browser", browser), "session"],
+    [asViewer("phone", phone), "session"],
+    [asViewer("oauth:scopes=read", { ...browser, scopes: read }), "oauth"],
+    [asViewer("key:unscoped", program), "api_key"],
+    [asViewer("key:scopes=read", { ...program, actor: limited, scopes: read }), "api_key"],
+    [asViewer("client:scopes=read", { ...program, actor: { ...limited, oauthClientId: "client" }, scopes: read }), "oauth"],
+  ];
+  const ownRights = accountsOf(actor.user).filter(([, { accessSubject }]) => accessSubject.type === "service_account");
+  spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue(signIns.map(() => "none")));
+  const asked: CodeContext["authority"][] = [];
+  const resource: Code = { ...code, owner: { kind: "resource", ref: { type: "example.place", id: "one" } } };
+  const admitted = await codeLiveReaders(
+    resource,
+    [...signIns.map(([who]) => who), ...ownRights.map(([who, authority]) => asViewer(who, authority))],
+    async (_owner, { authority }) => {
+      asked.push(authority);
+      return { title: "Place", admin: true };
+    },
+  );
+  expect(admitted).toEqual(new Set(signIns.map(([who]) => who.id)));
+  expect(asked.map(({ credentialKind }) => credentialKind as string)).toEqual(signIns.map(([, kind]) => kind));
 });
 
 test("the private details channel admits editors only, including owner administrators; read shares and Cloud admin alone see no details", async () => {
