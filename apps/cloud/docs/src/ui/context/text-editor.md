@@ -151,7 +151,7 @@ the whole cell. Text in a cell wraps at 420 pixels, on phones at 208.
 Every table is as wide as its place, and its columns share that width by their
 content. The widths are held while a person writes. A key that ends the writing,
 such as Enter, lets the columns adapt; a press with the pointer does not, so the
-cell below the pointer stays there. In a table with more than 300 cells no key
+cell below the pointer stays there. In a table with more than 100 cells no key
 does either, so that every key stays quick; its columns adapt when the table is
 drawn anew. A wider table scrolls sideways under its
 fixed first column; while it is scrolled, content fades flat beneath that column

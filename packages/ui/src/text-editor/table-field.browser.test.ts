@@ -411,7 +411,7 @@ test.each([
 });
 
 test("in a long table no key moves the columns, because that would measure every cell", async () => {
-  const rows = Array.from({ length: 40 }, (_, r) => Array.from({ length: 8 }, (_, c) => `${r}.${c}`));
+  const rows = Array.from({ length: 13 }, (_, r) => Array.from({ length: 8 }, (_, c) => `${r}.${c}`));
   const page = await open(table(rows));
   await cell(page, 1, 1).click();
   await settled(page);

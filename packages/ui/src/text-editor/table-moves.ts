@@ -630,7 +630,7 @@ export const leaveCell = (view: EditorView, edit: Edit, at: Place) => {
   if (event?.type !== "keydown" || !(event.target instanceof Element)) return;
   const table = event.target.closest(".k2b-ste-table")?.querySelector("table");
   // That measures every cell. A key has to be quick in a long table as well, so its columns wait until it is drawn anew.
-  if (table && table.rows.length * table.rows[0]!.cells.length <= 300) freeWidths(table);
+  if (table && table.rows.length * table.rows[0]!.cells.length <= 100) freeWidths(table);
 };
 /** Writes text that comes into cells in one piece, such as a paste. It is on its way as well. */
 export const sendCells = (view: EditorView, tools: TableTools, table: Table, changes: Change[]): boolean => {
