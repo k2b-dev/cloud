@@ -249,7 +249,7 @@ called Gustav. So far, it only [keeps what it learns](#what-an-agent-learns).
 | `agent_access` | Who has "Use" (`read`) or "Manage" (`admin`) at a shared agent |
 | `agent_rules` | For an action or query that somebody has set: `auto`, `ask` or `never` |
 | `agent_places` | A reminder of where somebody added a shared agent. It gives no access |
-| `agent_jobs` | A job: everything that belongs to one request to an agent, with its state and its one result |
+| `agent_jobs` | A job: everything that belongs to one request to an agent, with its state, the time of its last change of state, and its one result |
 | `agent_changeover` | One row that says when the conversion of old data ran |
 
 The database refuses a state that an agent must never have, also when somebody writes
