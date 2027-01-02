@@ -234,12 +234,15 @@ describe("a person who loses the agent while the chat is open", () => {
   test("the page learns it from a change of their agents before the stream ends, and forgets what was open in the chat", async () => {
     const tab = encodeURIComponent(JSON.stringify(["context", FIXTURE_OPEN_ID, "files"]));
     const address = `/app/assistant?conversation=${FIXTURE_OPEN_ID}&workspace=${tab}`;
-    const { context, page, errors } = await open(wide, address, { results: true });
+    // As from the server: an open chat always comes with the tabs that were saved for it.
+    const { context, page, errors } = await open(wide, address, { results: true, tabs: true });
     const core = await refuseFromNowOn(page, { stream: false });
+    const besideTheChat = page.locator(".artifact-pane");
     try {
       await attach(page);
       await core.uploading();
       await mark(page);
+      await besideTheChat.first().waitFor();
       expect(new URL(page.url()).searchParams.has("workspace")).toBe(true);
 
       core.lose();
@@ -248,6 +251,7 @@ describe("a person who loses the agent while the chat is open", () => {
       // A file without any words is named too, although its upload arrived after the chat was lost.
       await page.getByText("Angehängt: Anfahrt.txt").waitFor();
       expect(new URL(page.url()).searchParams.has("workspace")).toBe(false);
+      expect(await besideTheChat.count()).toBe(0);
       await settled(page);
       await shoot(page, "1440-chat-lost-file-only");
 
