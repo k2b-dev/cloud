@@ -353,6 +353,24 @@ const accessSubjectForActor = (actor: RequestActor | undefined): AccessSubject |
   return { type: "service_account", serviceAccountId: actor.serviceAccount.id };
 };
 
+/**
+ * The chat of a run, as long as its person still has it. Asked each time an answer begins or goes on, and before each further
+ * step of the model: since the person was asked, the message can have waited, a card can have been open for hours, Core can
+ * have started again, and an answer can take half an hour.
+ *
+ * To read is enough here: whether the person may write was asked with their request, and without one nobody has more in a
+ * private chat. A program writes for its person, so the same counts for it. A run that names no person is work of Cloud itself.
+ */
+const chatOfRun = async (conversationId: string, config: AiTurnRunConfig) => {
+  const subject = (config.kind === "chat" ? config.accessSubject : undefined) ?? accessSubjectForActor(config.actor);
+  const conversation =
+    subject?.type === "user"
+      ? await aiConversations.getConversation({ conversationId, asker: { storedPersonId: subject.userId } })
+      : await aiConversations.getConversationUnchecked({ conversationId });
+  if (!conversation) throw new AiTurnFailure("not_allowed", "The person of this turn has no such chat.");
+  return conversation;
+};
+
 const resourceContextForActor = (actor: RequestActor | undefined): AiResourceContext | null => {
   const accessSubject = accessSubjectForActor(actor);
   return actor && accessSubject ? { actor, accessSubject } : null;
@@ -1066,25 +1084,27 @@ export class AiTurnExecutor {
     let sourceToolNames: string[] = [];
     try {
       assertInteractiveChatTurn(config);
-      const conversation = await aiConversations.getConversationUnchecked({ conversationId });
-      // A message can have waited long before its answer starts, so its person and their key may have changed since.
+      // A message can have waited long before its answer starts, so its person and their key may have changed since. Asked
+      // before the chat: whoever is locked has lost every chat too, and this reason is the more exact one.
       const sender = aiActorUser(config.actor);
       config =
         config.actor && sender && claim.turn.attempt === 1 && !skipResolvedActions
           ? { ...config, actor: await currentAiSender(config.actor, sender.id) }
           : { ...config, actor: withStoredLimit(config.actor) };
-      const nextMaterial = await materializeChatConfig(config, abortController.signal, turnId);
+      const [nextMaterial, conversation] = await Promise.all([
+        materializeChatConfig(config, abortController.signal, turnId),
+        chatOfRun(conversationId, config),
+      ]);
       material = nextMaterial;
       if ((config.toolSource?.kind === "default" || config.codeReview) && this.config.tools?.length) {
         material.tools = [...new Map([...material.tools, ...this.config.tools].map((tool) => [tool.def.name, tool])).values()];
       }
       material.tools = material.tools.filter((tool) => aiCodeReviewToolAllowed(config, tool.def.name));
-      if (!conversation) throw new Error("Conversation is no longer available.");
       allowedTools = conversation.allowedTools ?? null;
       const allowed = allowedTools === null ? null : new Set(allowedTools);
       sourceToolNames = material.tools.map((tool) => tool.def.name);
       if (allowed) material.tools = material.tools.filter((tool) => allowed.has(tool.def.name));
-      chatId ||= conversation?.shortId ?? "";
+      chatId ||= conversation.shortId;
       validated = await (this.config.validateTurn ?? validateAiTurnRequest)({
         input: config.input,
         hasImageAttachments: config.files?.attached.some((file) => isAiImageMediaType(file.mediaType)),
@@ -1141,10 +1161,6 @@ export class AiTurnExecutor {
         material.actor?.kind === "user"
           ? await resolveAiCapabilityActor({ conversationId, persistedActor: material.actor, store: aiConversations })
           : null;
-      // A program writes for its person, so the same counts for its answer.
-      const person = authority ? undefined : aiActorUser(material.actor);
-      if (person && !(await aiConversations.getConversation({ conversationId, asker: { storedPersonId: person.id } })))
-        throw new Error("The person of this program may no longer open this conversation.");
       if (toolActor) toolAuthority = authority;
     } catch (error) {
       signal.removeEventListener("abort", onSignal);
@@ -1916,8 +1932,10 @@ export class AiTurnExecutor {
         },
         noteSteering: turnPolicy.noteSteering,
       }),
+      // The loop asks for them before every step of the model, once the calls of the step before are done.
       tools: async () => {
         try {
+          await chatOfRun(conversationId, config);
           const current = authoringBudget.tools(await turnPolicy.tools()).filter((tool) => aiCodeReviewToolAllowed(config, tool.def.name));
           return current.map(
             (tool): Tool =>
@@ -2719,6 +2737,7 @@ export class AiTurnExecutor {
 
     let validated: ValidatedTurn;
     try {
+      await chatOfRun(conversationId, config);
       validated = await (this.config.validateTurn ?? validateAiTurnRequest)({
         input: "",
         modelPolicy: config.modelPolicy,
