@@ -1478,7 +1478,7 @@ cut mid-word: give their column room, wrap or drop a lesser column.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
 out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 `app`: the app's ink at 4.5:1, for what belongs to the app), `href`
-(underlined words that lead somewhere; blue is only for the main action),
+(words that lead somewhere; blue is only for the main action),
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept), `icon` (a quiet symbol 6 px
 before the words, held to them on a wrapping line, such as the kind of a
@@ -1486,12 +1486,15 @@ table in a list of names), `wideOnly` (words the phone leaves out, such as
 a count beside a head's actions; never the only place of what a person
 needs).
 Every value that refers to a person, place, document or other destination
-uses `Text href`: it renders an `a`, keeps the surrounding ink and draws
-an underline with a 3 px offset. Do not add a blue tone. A leading `Mark`
-suppresses the underline until hover/focus: keep a value link to words
-when it must stay underlined. No `Text href` inside a linked `Row` or
+uses `Text href`: it renders an `a` and keeps the surrounding ink. Its place
+decides whether the line under it shows at rest: not when the link stands
+alone, always in a sentence ([content links](look.md#content-links)). A
+`Text` around the link, such as one for its weight, changes nothing. Any other
+element beside the link counts as words, even an empty one. Do not
+add a blue tone, a line or a rule that hides one. A link that leads with its
+`Mark` counts as alone everywhere. No `Text href` inside a linked `Row` or
 `Cells.Cell`; each thing is linked once per screen. Overview numbers use
-a quiet “›” only for a target elsewhere ([content links](look.md#content-links)).
+a quiet “›” only for a target elsewhere.
 A state word, `Chip` or count with a state tone is not a reference: keep
 its dot and word in their tone, without `Text href`; the tile/head links.
 A standalone `Text href` in a column, its `Inline` row or a `Facts` value
