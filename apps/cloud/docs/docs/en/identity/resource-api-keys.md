@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Resource API keys
@@ -204,8 +204,12 @@ Every route can answer `409` if someone else changes the same object at that mom
 The person can try again. Deletions of accounts do not get in each other's way. If two
 people delete the same account, the second one gets `404`.
 
+A change to an account of an object first checks that the account belongs to this object.
+
 An account keeps working after the person who created it is gone. Each change
-writes one entry to the audit log, with the person who made it.
+writes one entry to the audit log, with the person who made it. If Cloud refuses a change
+to an account, for example because the account does not belong to this object, the entry
+has the reason and names the account only by its ID.
 
 To find these routes from the type alone, ask Core with
 `GET /api/resources/types/<app>.<type>/service-accounts`. The answer has the `path` before

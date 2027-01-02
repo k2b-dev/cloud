@@ -694,33 +694,42 @@ export const createServiceAccountWithKey = (params: NewServiceAccountWithKey): P
  */
 export const replaceApiKey = async (params: {
   credentialId: string;
+  /** For the audit log: the account that the request names. Every refusal then has an entry, with this ID and without a name. */
+  serviceAccountId?: string;
   owner: ServiceAccountKeyOwner;
   expiresAt?: string | null;
   requestId?: string | null;
 }): Promise<Result<NewApiKey>> => {
-  const { credentialId, owner } = params;
+  const { credentialId, serviceAccountId, owner } = params;
   const known = await getOverview({ id: credentialId });
-  if (!known || !isAccountOfOwner(known.serviceAccount, owner)) return fail(err.notFound("API key"));
+  const found = known && isAccountOfOwner(known.serviceAccount, owner) ? known : null;
+  if (!found && !serviceAccountId) return fail(err.notFound("API key"));
   const replaced = await inAuditedTransaction(
     {
       action: "service_account_credential.replace",
       actor: keyActor(owner),
-      target: { type: "service_account_credential", id: null, label: known.name },
-      metadata: { kind: "api_token", replacedCredentialId: credentialId },
+      target: { type: "service_account_credential", id: null, label: serviceAccountId ? null : (found?.name ?? null) },
+      metadata: {
+        kind: "api_token",
+        replacedCredentialId: credentialId,
+        ...(serviceAccountId ? { serviceAccountId } : {}),
+        ...ownerMetadata(owner),
+      },
       requestId: params.requestId,
     },
     async (db) => {
-      await authorizeKeyOwner(db, owner, known.serviceAccountId);
-      await lockAccountKeys(db, known.serviceAccountId);
+      if (!found) return refuse(err.notFound("API key"));
+      await authorizeKeyOwner(db, owner, found.serviceAccountId);
+      await lockAccountKeys(db, found.serviceAccountId);
       const [account] = await db<{ status: string }[]>`
-        SELECT status FROM auth.service_accounts WHERE id = ${known.serviceAccountId}::uuid
+        SELECT status FROM auth.service_accounts WHERE id = ${found.serviceAccountId}::uuid
       `;
       if (!account) return refuse(err.notFound("API key"));
       if (account.status !== "active") return refuse(accountNotActive);
       const [old] = await db<DbCredentialRow[]>`
         UPDATE auth.service_account_credentials
         SET status = 'revoked', revoked_at = now(), revoked_by = ${keyActor(owner).id}::uuid
-        WHERE id = ${credentialId}::uuid AND service_account_id = ${known.serviceAccountId}::uuid
+        WHERE id = ${credentialId}::uuid AND service_account_id = ${found.serviceAccountId}::uuid
           AND status = 'active' AND kind = 'api_token'
         RETURNING id, service_account_id, name, kind, status, token_prefix, scopes, expires_at,
           last_used_at, created_by, created_at, revoked_at, revoked_by
@@ -728,7 +737,7 @@ export const replaceApiKey = async (params: {
       if (!old) return refuse(err.conflict("This API key was already replaced or revoked"));
       const created = orRefuse(
         await insertApiToken(db, {
-          serviceAccountId: known.serviceAccountId,
+          serviceAccountId: found.serviceAccountId,
           name: old.name,
           expiresAt: params.expiresAt === undefined ? (old.expires_at?.toISOString() ?? null) : params.expiresAt,
           createdBy: keyActor(owner).id,
