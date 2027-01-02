@@ -301,26 +301,34 @@ databaseSuite()("the conversion makes every chat a thread of an agent", () => {
     ).toHaveLength(0);
   });
 
-  test("a request that created a chat before counts for the agent, and one that led to nothing any more is forgotten", async () => {
+  test("a request that created a chat before is still known, also when the chat is gone, and one of a service account is not", async () => {
     const [anna, ben] = [await agents.addPerson("Anna"), await agents.addPerson("Ben")];
-    const chat = await addOldChat({ person: anna });
-    const deleted = await addOldChat({ person: anna });
-    const add = (person: string, hash: string, id: string | null) => sql`INSERT INTO ai.conversation_creations
-      (owner_user_id, request_id, input_hash, conversation_id) VALUES (${person}::uuid, gen_random_uuid(), ${hash}, ${id}::uuid)`;
-    await add(anna, "open", chat);
-    await add(anna, "deleted", deleted);
-    await add(ben, "only this", null);
-    await sql`DELETE FROM ai.conversations WHERE id = ${deleted}::uuid`;
+    const program = await serviceAccounts.createStandalone({ name: "Example program" });
+    if (!program.ok) throw new Error(program.error.message);
+    const [chat, deleted, only] = [
+      await addOldChat({ person: anna }),
+      await addOldChat({ person: anna }),
+      await addOldChat({ person: ben }),
+    ];
+    const add = (owner: { person?: string; account?: string }, hash: string, id: string | null) => sql`INSERT INTO ai.conversation_creations
+      (owner_user_id, owner_service_account_id, request_id, input_hash, conversation_id)
+      VALUES (${owner.person ?? null}::uuid, ${owner.account ?? null}::uuid, gen_random_uuid(), ${hash}, ${id}::uuid)`;
+    await add({ person: anna }, "open", chat);
+    await add({ person: anna }, "deleted", deleted);
+    await add({ person: ben }, "the only one, deleted", only);
+    await add({ account: program.data.id }, "of a service account", null);
+    await sql`DELETE FROM ai.conversations WHERE id IN (${deleted}::uuid, ${only}::uuid)`;
     const [line] = await convert();
     // Ben has no chat and no other old data, so the number of agents is the one that the operator saw before.
     expect(line).toBe("  ✓ agents: default agents, created 1");
     expect(
-      await sql`SELECT creation.input_hash, creation.conversation_id::text, agent.owner_user_id::text FROM ai.conversation_creations creation
-        JOIN ai.agents agent ON agent.id = creation.agent_id ORDER BY 1`.values(),
+      await sql`SELECT input_hash, conversation_id::text, owner_user_id::text FROM ai.conversation_creations ORDER BY 1`.values(),
     ).toEqual([
       ["deleted", null, anna],
       ["open", chat, anna],
+      ["the only one, deleted", null, ben],
     ]);
+    await serviceAccounts.delete({ id: program.data.id });
   });
 
   test("it stops with a number when a chat would reach somebody else or get lost", async () => {

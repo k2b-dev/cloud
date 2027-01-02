@@ -136,7 +136,6 @@ export const toReleaseSchema = async () => {
     DROP FUNCTION ai.check_agent_job_step(), ai.refuse_unknown_agent_job_giver(), ai.refuse_agent_job_delete(),
       ai.refuse_agent_job_in_foreign_chat(), ai.refuse_chat_agent_change(), ai.refuse_chat_unlike_agent();
     DROP INDEX ai.idx_ai_conversation_creations_chat;
-    ALTER TABLE ai.conversation_creations DROP COLUMN agent_id;
     ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to, DROP COLUMN is_main;
     DROP TRIGGER agent_access_level ON auth.access;
     DROP TRIGGER agent_manager_leaves ON auth.access;

@@ -56,10 +56,8 @@ export const chatsStep: AgentChangeoverStep = {
     const removed = await tx`DELETE FROM ai.conversations WHERE agent_id IS NULL AND created_by_user_id IS NULL`;
     const threads = await tx`UPDATE ai.conversations chat SET agent_id = agent.id FROM ai.agents agent
       WHERE chat.agent_id IS NULL AND agent.owner_user_id = chat.created_by_user_id AND agent.is_default`;
-    // Who has no agent has no chat either. Such a row, and one of a service account, only remembers a request from before.
-    await tx`UPDATE ai.conversation_creations creation SET agent_id = agent.id FROM ai.agents agent
-      WHERE creation.agent_id IS NULL AND agent.owner_user_id = creation.owner_user_id AND agent.is_default`;
-    await tx`DELETE FROM ai.conversation_creations WHERE agent_id IS NULL`;
+    // The requests of people stay, so that one that arrives once more starts no second chat.
+    await tx`DELETE FROM ai.conversation_creations WHERE owner_user_id IS NULL`;
 
     // PostgreSQL changes no table while one of its constraints still waits for the end of the transaction.
     await tx`SET CONSTRAINTS ALL IMMEDIATE`.simple();
