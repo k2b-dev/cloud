@@ -96,7 +96,6 @@ for (const width of [1440, 390])
       expect(await strip(page).locator("b").textContent()).toBe("Template");
       expect(await strip(page).locator(".nb-template-place").innerText()).toContain("Meetings");
       const before = await strip(page).boundingBox();
-      const title = await top(page, ".cm-line");
       await shoot(page, "template");
       const port = page.locator(".notebook-document-surface .k2b-scroll-area");
       await port.evaluate((element) => element.scrollTo({ top: 600 }));
@@ -106,6 +105,7 @@ for (const width of [1440, 390])
       await port.evaluate((element) => element.scrollTo({ top: 0 }));
       await settled(page);
       // Its lists lie over the page: nothing moves when one opens.
+      const title = await top(page, ".cm-line");
       await strip(page).getByRole("button", { name: "Placeholders" }).click();
       await panel(page).waitFor();
       await shoot(page, "placeholders");
@@ -143,6 +143,13 @@ test("nothing moves when the editor takes over from the first view", async () =>
         }),
       );
     const early = await places(".notebook-note-preview");
+    // A label in a cell stands in the middle of its row, like the words beside it.
+    const middle = (words: string) =>
+      page.locator(".notebook-note-preview .md-table-cell", { hasText: words }).evaluate((cell) => {
+        const { top, height } = (cell.querySelector(".nb-placeholder") ?? cell).getBoundingClientRect();
+        return top + height / 2;
+      });
+    expect(Math.abs((await middle("Invite")) - (await middle("Date − 7 days")))).toBeLessThan(1);
     expect(early.map(([name]) => name)).toEqual(["Date", "Author", "Time", "Date − 7 days", "Date + 14 days", "Week"]);
     release();
     await page.locator('.cm-content[contenteditable="true"]').waitFor();
