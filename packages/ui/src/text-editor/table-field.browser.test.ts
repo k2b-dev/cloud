@@ -339,24 +339,26 @@ test.each([
   }
 });
 
-/** How many pixels of the frame are drawn across each side of the chosen cells, in CSS pixels. */
+/** The chosen cells, or the cell where a reader is. */
+const framed = `.k2b-ste-table:not([data-readonly="1"]) [aria-selected], .k2b-ste-table[data-readonly="1"] :is(th, td):focus-within`;
+/** How many pixels of the frame are drawn across each side of these cells, in CSS pixels. */
 const drawnFrame = async (page: Page) => {
-  const clip = await page.evaluate(() => {
-    const chosen = [...document.querySelectorAll("[aria-selected]")].map((cell) => cell.getBoundingClientRect());
+  const clip = await page.evaluate((framed) => {
+    const chosen = [...document.querySelectorAll(framed)].map((cell) => cell.getBoundingClientRect());
     const [x, y] = [Math.min(...chosen.map((box) => box.left)), Math.min(...chosen.map((box) => box.top))].map((at) => Math.floor(at) - 8);
     const [right, bottom] = [Math.max(...chosen.map((box) => box.right)), Math.max(...chosen.map((box) => box.bottom))];
     return { x: x!, y: y!, width: Math.ceil(right + 8 - x!), height: Math.ceil(bottom + 8 - y!) };
-  });
+  }, framed);
   const picture = (await page.screenshot({ clip })).toString("base64");
   return page.evaluate(
-    async ({ picture, clip }) => {
+    async ({ picture, clip, framed }) => {
       const image = new Image();
       image.src = `data:image/png;base64,${picture}`;
       await image.decode();
       const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
       canvas.drawImage(image, 0, 0);
       const scale = devicePixelRatio;
-      const chosen = [...document.querySelectorAll("[aria-selected]")].map((cell) => cell.getBoundingClientRect());
+      const chosen = [...document.querySelectorAll(framed)].map((cell) => cell.getBoundingClientRect());
       const [left, top] = [Math.min(...chosen.map((box) => box.left)), Math.min(...chosen.map((box) => box.top))];
       const [right, bottom] = [Math.max(...chosen.map((box) => box.right)), Math.max(...chosen.map((box) => box.bottom))];
       // The focus ring of this page is #2563eb. The places lie beside the pills in the middle of a side.
@@ -376,7 +378,7 @@ const drawnFrame = async (page: Page) => {
         bottom: count(left + 8, bottom, "y"),
       };
     },
-    { picture, clip },
+    { picture, clip, framed },
   );
 };
 const whole = { left: 2, right: 2, top: 2, bottom: 2 };
@@ -407,6 +409,22 @@ test.each([
     expect([step, "range", await drawnFrame(page)]).toEqual([step, "range", whole]);
     await cell(page, 3, c).click();
     await cell(page, 1, c).click();
+  }
+});
+
+test.each([
+  [1440, desktop],
+  [390, phone],
+])("at %i px the frame is 2 px wide on all sides in the head too, and for a reader", async (_width, options) => {
+  const page = await open(small, { ...options, deviceScaleFactor: 2 });
+  for (const who of ["writer", "reader"]) {
+    if (who === "reader") await page.evaluate(() => window.sharedEditorHarness.readOnly(true));
+    for (const r of [0, 1])
+      for (const c of [0, 1, 2]) {
+        await cell(page, r, c).click();
+        await settled(page);
+        expect([who, r, c, await drawnFrame(page)]).toEqual([who, r, c, whole]);
+      }
   }
 });
 
