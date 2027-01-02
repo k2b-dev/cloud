@@ -13,4 +13,6 @@ All these requests use the models that you can use at that moment, and count tow
 
 A service account of the organization opens the API with its usual key, and finds there the models that are shared with it. Keys from before that were only for AI models stay ended.
 
+Gustav's settings ask before you lose an open change when you go Back or open something in the sidebar. This also goes for a Skill and for your personal settings.
+
 For application authors: in an editor from `@k2b/cloud/access/v2` with `ownAccounts="only"` and one level, each row has a button that removes the account, and the text of `entryDetail` stands in place of the owner. `accountLastUsed` gives the words about the last use.

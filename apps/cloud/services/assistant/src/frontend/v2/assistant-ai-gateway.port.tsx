@@ -4,7 +4,8 @@ import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Empty, Facts, Failed, Illustration, type Settings } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createMemo, createSignal, onMount, Show, untrack } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { AssistantApiError, assistantApi } from "../../api/client";
 import { useAssistantText } from "../ui-copy";
 import { Section } from "./assistant-prefs-tabs.port";
@@ -32,15 +33,18 @@ export function AiGatewayTab(props: {
   /** The accounts as the server read them for this page, once; without them the tab reads them. */
   takeAccounts: () => AiGatewayAccount[] | undefined;
   timeZone: string;
+  /** When the server rendered the page: the first picture counts "today" from there, in the browser too. */
+  renderedAt: string;
   settings: Settings;
 }) {
   const text = useAssistantText();
   const locale = useLocale();
   // Somebody can switch the gateway off while the page is open. Each read of the accounts asks for that too.
   const [address, setAddress] = createSignal<AiGatewayAddress | null>(props.address);
-  const check = mutation.create<AiGatewayAddress | null, void>({ mutation: loadAiGatewayAddress, onSuccess: setAddress });
+  const [now, setNow] = createSignal<Date | undefined>(new Date(props.renderedAt));
+  onMount(() => setNow(undefined));
 
-  const lastUsed = new Map<string, string | null>();
+  const lastUsed = new Map<string, string | null | undefined>();
   const known = (accounts: AiGatewayAccount[]) => {
     for (const account of accounts) lastUsed.set(account.id, account.lastUsedAt);
     return accounts;
@@ -54,42 +58,58 @@ export function AiGatewayTab(props: {
     }
   };
   const rendered = props.takeAccounts();
-  // Made once, so open changes are still there when the gateway is back.
-  const Accounts = createAccessEditor(
-    {
-      ownAccounts: "only",
-      allowedLevels: [{ level: "read", label: text("Access") }],
-      allowAuthenticated: false,
-      resourceName: text("your AI models"),
-      initialEntries: rendered && known(rendered),
-      loadEntries: async (signal) => {
-        const [current, accounts] = await orSay(
-          Promise.all([loadAiGatewayAddress(), assistantApi.listGatewayAccess(signal)]),
-          text("The AI gateway could not be read."),
-        );
-        if (!signal.aborted) setAddress(current);
-        // Save reads the accounts first, so nothing is saved into a gateway that is off.
-        if (!current) throw new Error(text("The AI gateway is switched off."));
-        return known(accounts);
-      },
-      entryDetail: (entry) => {
-        const when = lastUsed.get(entry.id);
-        return when === undefined ? undefined : accountLastUsed(when, { locale: locale(), timeZone: props.timeZone });
-      },
-      grantAccess: async (principal) => {
-        if (principal.type !== "service_account") throw new Error(text("The service account could not be added."));
-        const added = await orSay(
-          assistantApi.grantGatewayAccess(principal.serviceAccountId),
-          text("The service account could not be added."),
-        );
-        return known([added])[0]!;
-      },
-      // There is one level, so nobody can change it.
-      updateAccess: async () => {},
-      revokeAccess: (accessId) => orSay(assistantApi.revokeGatewayAccess(accessId), text("The service account could not be removed.")),
+  let read = rendered !== undefined;
+  const [attempt, readAgain] = createSignal(0);
+  const check = mutation.create<AiGatewayAddress | null, void>({
+    mutation: loadAiGatewayAddress,
+    onSuccess: (current) => {
+      setAddress(current);
+      // An editor that never got its list has no open changes. It starts again with the gateway.
+      if (current && !read) readAgain((count) => count + 1);
     },
-    props.settings,
-  );
+  });
+  const accountsEditor = () =>
+    createAccessEditor(
+      {
+        ownAccounts: "only",
+        allowedLevels: [{ level: "read", label: text("Access") }],
+        allowAuthenticated: false,
+        resourceName: text("your AI models"),
+        initialEntries: rendered && known(rendered),
+        loadEntries: async (signal) => {
+          const [current, accounts] = await orSay(
+            Promise.all([loadAiGatewayAddress(), assistantApi.listGatewayAccess(signal)]),
+            text("The AI gateway could not be read."),
+          );
+          if (!signal.aborted) setAddress(current);
+          // Save reads the accounts first, so nothing is saved into a gateway that is off.
+          if (!current) throw new Error(text("The AI gateway is switched off."));
+          read = true;
+          return known(accounts);
+        },
+        entryDetail: (entry) => {
+          const when = lastUsed.get(entry.id);
+          return when === undefined ? undefined : accountLastUsed(when, { locale: locale(), timeZone: props.timeZone, now: now() });
+        },
+        grantAccess: async (principal) => {
+          if (principal.type !== "service_account") throw new Error(text("The service account could not be added."));
+          const added = await orSay(
+            assistantApi.grantGatewayAccess(principal.serviceAccountId),
+            text("The service account could not be added."),
+          );
+          return known([added])[0]!;
+        },
+        // There is one level, so nobody can change it.
+        updateAccess: async () => {},
+        revokeAccess: (accessId) => orSay(assistantApi.revokeGatewayAccess(accessId), text("The service account could not be removed.")),
+      },
+      props.settings,
+    );
+  // Made once, so open changes are still there when the gateway is back.
+  const Accounts = createMemo(() => {
+    attempt();
+    return untrack(accountsEditor);
+  });
   const models = (current: AiGatewayAddress) => [
     ...current.classes
       .filter((entry) => entry.unavailable?.code !== "access_revoked")
@@ -142,7 +162,7 @@ export function AiGatewayTab(props: {
               note={text("A key that may do everything you may do can use the address too.")}
               wide
             >
-              <Accounts />
+              <Dynamic component={Accounts()} />
             </Section>
           </>
         )}

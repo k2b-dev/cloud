@@ -1,12 +1,13 @@
 import type { AiAnswerStyle } from "@k2b/cloud/ai";
 import { aiModelClassLabel } from "@k2b/cloud/ai/ui";
 import type { AiModelRequest } from "@k2b/cloud/shared";
-import { Link } from "@k2b/ssr/nav";
+import { Link, protectUnsavedInput } from "@k2b/ssr/nav";
 import { toast, useLocale } from "@k2b/ui";
 import {
   Button,
   Canvas,
   Check,
+  confirm,
   createDraft,
   createSettings,
   Empty,
@@ -21,9 +22,14 @@ import {
   useToast,
   VirtualList,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createResource, createSignal, For, Match, on, Show, Switch, untrack } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, Match, on, onCleanup, Show, Switch, untrack } from "solid-js";
 import { assistantApi } from "../../api/client";
-import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
+import {
+  type AssistantPrefsTab,
+  assistantPrefsHref,
+  assistantPrefsSkillFromHref,
+  assistantPrefsTabFromHref,
+} from "../assistant-navigation";
 import type { AiSkillImport } from "../assistant-skill-files";
 import { openLearningActivity } from "../rare-dialogs";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
@@ -77,6 +83,10 @@ export default function AssistantPrefsV2(props: {
   initial?: AssistantPrefsSeed | null;
   /** The person's time zone, so the server and the first render name the same day. */
   timeZone: string;
+  /** When the server rendered the page, for the same reason. */
+  renderedAt: string;
+  /** Gets the question to ask before the page opens something else in this place; `undefined` when the settings go. */
+  guardLeave?: (mayLeave: ((href: string) => Promise<boolean>) | undefined) => void;
 }) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
@@ -273,6 +283,42 @@ export default function AssistantPrefsV2(props: {
     imported = request.imported;
     props.onSkill?.(request.skillId ?? "new");
   };
+  /** What an address of this page would lose: the personal form lives across tabs, an open Skill or the AI gateway does not. */
+  const lostAt = (href: string) => {
+    const tab = assistantPrefsTabFromHref(href);
+    if (!tab) return settings.changes().length;
+    if (tab === props.tab && assistantPrefsSkillFromHref(href) === (props.skill ?? null)) return 0;
+    return settings.changes().length - personalChanges().length;
+  };
+  // A dialog, because "All chats" can lie over this page, and because a save can be running with the bar busy.
+  let asking = false;
+  const mayLeave = async (href: string) => {
+    if (lostAt(href) === 0) return true;
+    if (asking) return false;
+    asking = true;
+    try {
+      return await confirm({
+        title: text("Discard changes?"),
+        description: text("Unsaved changes will be lost."),
+        confirm: text("Discard"),
+        danger: true,
+      });
+    } finally {
+      asking = false;
+    }
+  };
+  props.guardLeave?.(mayLeave);
+  onCleanup(() => props.guardLeave?.(undefined));
+  // Back and Forward between addresses of this page. The bar asks when the whole page goes.
+  let within: string | undefined;
+  protectUnsavedInput({
+    dirty: settings.dirty,
+    leaves: ({ href }) => {
+      within = lostAt(href) > 0 ? href : undefined;
+      return within !== undefined;
+    },
+    confirm: ({ href }) => href !== within || mayLeave(href),
+  });
   const choose = async (tab: AssistantPrefsTab) => {
     // The Skills tab is also the way back from a Skill's editor to the list.
     if (tab === props.tab && !(tab === "skills" && props.skill)) return;
@@ -560,7 +606,13 @@ export default function AssistantPrefsV2(props: {
                     </Match>
                     <Match when={props.tab === "api-access" && loaded().access}>
                       {(address) => (
-                        <AiGatewayTab address={address()} takeAccounts={takeGatewaySeed} timeZone={props.timeZone} settings={settings} />
+                        <AiGatewayTab
+                          address={address()}
+                          takeAccounts={takeGatewaySeed}
+                          timeZone={props.timeZone}
+                          renderedAt={props.renderedAt}
+                          settings={settings}
+                        />
                       )}
                     </Match>
                   </Switch>

@@ -611,6 +611,8 @@ const germanText: Record<string, string> = {
   "A key that may do everything you may do can use the address too.":
     "Ein Schlüssel, der alles darf, was du darfst, kann die Adresse auch nutzen.",
   "your AI models": "deine KI-Modelle",
+  "Discard changes?": "Änderungen verwerfen?",
+  "Unsaved changes will be lost.": "Ungespeicherte Änderungen gehen verloren.",
   "The AI gateway is switched off.": "Das KI-Gateway ist ausgeschaltet.",
   "Check again": "Erneut prüfen",
   "The AI gateway could not be read.": "Das KI-Gateway konnte nicht gelesen werden.",

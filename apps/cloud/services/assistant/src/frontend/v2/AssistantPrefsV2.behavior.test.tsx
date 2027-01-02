@@ -114,6 +114,7 @@ const mount = (start: {
             ...(start.gatewayAccounts ? { gatewayAccounts: start.gatewayAccounts } : {}),
           }}
           timeZone="Europe/Berlin"
+          renderedAt={new Date(0).toISOString()}
         />
       </LocaleProvider>
     ),

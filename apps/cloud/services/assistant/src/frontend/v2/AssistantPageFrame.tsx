@@ -1,7 +1,7 @@
 import { swapPage } from "@k2b/ssr/nav";
 import { Show } from "solid-js";
 import { pageViewLoads } from "#assistant-views";
-import { assistantProjectHref } from "../assistant-navigation";
+import { assistantPrefsHref, assistantProjectHref } from "../assistant-navigation";
 import type { AssistantWorkspaceParts } from "../assistant-workspace";
 import { lazyAction } from "../lazy-action";
 import { useAssistantText } from "../ui-copy";
@@ -68,7 +68,9 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
           archiveConversation: deeds.archive,
           archiveBlocker: w.archiveBlocker,
           openAllChats: (view = "all") => w.setAllChats(view),
-          openPreferences: () => w.openPrefs("personalization"),
+          openPreferences: async () => {
+            if (await w.mayLeavePrefs(assistantPrefsHref(w.basePath, "personalization"))) w.openPrefs("personalization");
+          },
           onConversationUpdated: w.updateConversation,
         }}
         openContext={w.openChatContext}
@@ -118,6 +120,8 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
                         onSkill={w.openSkill}
                         initial={w.prefsSeed()}
                         timeZone={w.props.timeZone}
+                        renderedAt={w.props.renderedAt}
+                        guardLeave={w.guardPrefs}
                       />
                     )
                   : w.projectView()

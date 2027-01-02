@@ -313,6 +313,71 @@ describe("the AI gateway in Gustav's settings", () => {
       await again().click();
       await row(website).getByText("Never used").waitFor();
       expect(gateway.writes).toEqual(["add Website-Formular"]);
+
+      // off while the list was read for the first time: the check brings the list too
+      gateway.on = false;
+      await page.reload();
+      await check.waitFor();
+      gateway.on = true;
+      await check.click();
+      await row(website).getByText("Never used").waitFor();
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Back and the sidebar ask before they lose an open change, also while it is being saved", async () => {
+    const gateway = gatewayOf({ added: [[dictation, null]] });
+    const { page, context, errors, access, row, save } = await openGateway(wide, gateway);
+    try {
+      const settingsTab = (name: string) => page.getByRole("navigation", { name: "Gustav settings" }).getByRole("link", { name });
+      await settingsTab("Personalization").click();
+      await access.waitFor({ state: "detached" });
+      await settingsTab("AI gateway").click();
+      const remove = row(dictation).getByRole("button", { name: "Remove Diktier-App" });
+      await remove.click();
+
+      const question = page.getByRole("alertdialog");
+      const stay = async () => {
+        await question.getByText("Unsaved changes will be lost.").waitFor();
+        await question.getByRole("button", { name: "Cancel" }).click();
+        await question.waitFor({ state: "detached" });
+        await row(dictation).getByText("Will be removed").waitFor();
+        expect(new URL(page.url()).searchParams.get("prefs")).toBe("api-access");
+      };
+      const back = () => page.evaluate(() => window.history.back());
+      const waiting = page.getByRole("link", { name: "Waiting for you" });
+      await back();
+      await stay();
+      await waiting.click();
+      await stay();
+
+      const slow = Promise.withResolvers<Response>();
+      gateway.next.status = () => slow.promise;
+      await save().click();
+      await page.getByRole("button", { name: "Remove access", exact: true }).click();
+      await until(() => gateway.next.status === undefined);
+      await back();
+      await stay();
+      expect(gateway.writes).toEqual([]);
+      slow.resolve(Response.json({ status: "ok", classes: [], options: [], openaiApi: { enabled: true }, selection: null }));
+      await row(dictation).waitFor({ state: "detached" });
+      expect(gateway.writes).toEqual(["remove Diktier-App"]);
+
+      // without an open change nothing asks; with one, "Discard" leaves and changes nothing
+      await access.getByRole("searchbox").click();
+      await access.getByRole("button", { name: website.name }).click();
+      await waiting.click();
+      await question.getByRole("button", { name: "Discard" }).click();
+      await access.waitFor({ state: "detached" });
+      expect(new URL(page.url()).searchParams.get("approvals")).toBe("1");
+      await back();
+      await access.getByText("No service account yet.").waitFor();
+      await back();
+      await access.waitFor({ state: "detached" });
+      expect(await question.count()).toBe(0);
+      expect(gateway.writes).toEqual(["remove Diktier-App"]);
+      expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
