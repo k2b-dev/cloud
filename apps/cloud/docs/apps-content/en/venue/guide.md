@@ -113,14 +113,18 @@ their keys stop working.
 
 You can also share a venue with a service account of your own. The search under **Edit
 access** does not find these accounts yet, so use the
-[command line](/en/docs/operations/cli-administration). Sign in with the `admin` scope, copy the
-ID of the account from the list, and share the venue with it:
+[command line](/en/docs/operations/cli-administration). Sign in with the `admin` scope, and share
+the venue with the account by its name or ID:
 
 ```bash
 cld login <profile> --scope 'openid profile email offline_access read write admin'
 cld account service-accounts list
-cld venue access grant "Cafe Counter" --service-account <account-id> --permission read
+cld venue access grant "Cafe Counter" --service-account "Wall screen" --permission read
 ```
+
+Only you can add your account. Other admins see it in the list with your name, and can lower or
+remove its entry. An account that acts with all your rights needs no share, because it reaches
+what you reach.
 
 This share gives the account at most `write`. It rests on the entry that makes you an admin: your own,
 that of a group, or the one for all signed-in people. If that entry no longer does, the entry of the

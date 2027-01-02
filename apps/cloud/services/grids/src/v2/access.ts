@@ -207,6 +207,7 @@ type AccessRow = {
   service_account_handle: string | null;
   service_account_status: string | null;
   of_base: boolean | null;
+  service_account_owner_name: string | null;
   at_rest: boolean;
 };
 
@@ -222,10 +223,12 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
       u.avatar_hash AS user_avatar_hash, g.name AS group_name, account.name AS service_account_name,
       account.title AS service_account_title, account.handle AS service_account_handle,
       account.status AS service_account_status,
-      account.owned_by_type = 'grids.base' AND account.owned_by_id = ba.base_id::text AS of_base, ${accessAtRest()} AS at_rest
+      account.owned_by_type = 'grids.base' AND account.owned_by_id = ba.base_id::text AS of_base,
+      COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name, ${accessAtRest()} AS at_rest
     FROM grids.base_access ba
     JOIN auth.access a ON a.id = ba.access_id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
+    LEFT JOIN auth.users owner ON owner.id = account.owned_by_user_id
     LEFT JOIN auth.users u ON u.id = a.user_id
     LEFT JOIN auth.groups g ON g.id = a.group_id
     WHERE ba.base_id = ${baseId}::uuid
@@ -263,6 +266,7 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
             ? row.group_name || undefined
             : row.service_account_name || undefined,
         ...(row.user_id ? { avatarHash: row.user_avatar_hash } : {}),
+        ...(row.service_account_owner_name ? { serviceAccountOwnerName: row.service_account_owner_name } : {}),
       };
       return row.service_account_kind === "code"
         ? {
@@ -308,11 +312,10 @@ const refusalMessages = i18n.define({
       entry: "Somebody has removed this access already. Reload the list.",
       user: "This person does not exist any more.",
       group: "This group does not exist any more.",
-      service_account: "This service account does not exist any more, or it is disabled.",
       ACCOUNT_ONLY_SIGNS_APP_IN:
         "An app only signs in with this service account, so nothing can be shared with it. The app gives the work that needs access an account of its own.",
       ACCOUNT_OWNER_DOES_NOT_MANAGE:
-        "This service account belongs to a person who does not manage this base through a share. Give that person Manage first. Administering Cloud does not count.",
+        "You do not manage this base through a share with you or your group. Add yourself with Manage first, then your service account.",
       ACCOUNT_MANAGES_ONLY_ITS_OBJECT: "This service account belongs to something else, so it can edit this base at most.",
       ACCOUNT_NOT_AVAILABLE:
         "This service account cannot be added here. It may be disabled, or it belongs to a person, and only that person can add it.",
@@ -324,11 +327,10 @@ const refusalMessages = i18n.define({
       entry: "Jemand hat diesen Zugriff schon entfernt. Lade die Liste neu.",
       user: "Diese Person gibt es nicht mehr.",
       group: "Diese Gruppe gibt es nicht mehr.",
-      service_account: "Dieses Dienstkonto gibt es nicht mehr, oder es ist deaktiviert.",
       ACCOUNT_ONLY_SIGNS_APP_IN:
         "Mit diesem Dienstkonto meldet sich nur eine App an, deshalb lässt sich nichts mit ihm teilen. Für Arbeit, die Zugriff braucht, legt die App ein eigenes Konto an.",
       ACCOUNT_OWNER_DOES_NOT_MANAGE:
-        "Dieses Dienstkonto gehört einer Person, die diese Base nicht über eine Freigabe verwaltet. Gib zuerst dieser Person „Verwalten“. Cloud zu administrieren zählt nicht.",
+        "Du verwaltest diese Base nicht über eine Freigabe für dich oder deine Gruppe. Füge zuerst dich mit „Verwalten“ hinzu, dann dein Dienstkonto.",
       ACCOUNT_MANAGES_ONLY_ITS_OBJECT: "Dieses Dienstkonto gehört zu etwas anderem und kann diese Base deshalb höchstens bearbeiten.",
       ACCOUNT_NOT_AVAILABLE:
         "Dieses Dienstkonto lässt sich hier nicht hinzufügen. Vielleicht ist es deaktiviert, oder es gehört einer Person. Dann kann nur sie es hinzufügen.",
@@ -348,7 +350,7 @@ export const baseMissing = (locale?: string) => refused(err.notFound("Base"), "b
 
 /**
  * Grant access on a base. Needs Manage; the new entry is linked in the same transaction or not at all. An account of a
- * person with rights of its own has one entry at a base: a second grant wakes the one at rest.
+ * person with rights of its own has one entry at a base: a second grant by that person wakes the one at rest.
  */
 export const grantBaseAccess = async ({
   baseId: requestedId,
@@ -370,7 +372,7 @@ export const grantBaseAccess = async ({
     const admitted = await requireBase(requestedId, caller, "admin", tx);
     if (!admitted?.id) return fail(err.forbidden("Access denied"));
     const baseId = admitted.id;
-    const resourceAccess = resourceAccessOf(baseId);
+    const ownAccount = { resourceAccess: resourceAccessOf(baseId), requestedBy: caller.accessSubject };
     // Only the entry of an account of a person with rights of its own rests on another one.
     const [known] =
       principal.type === "service_account"
@@ -379,11 +381,11 @@ export const grantBaseAccess = async ({
         : [];
     let accessId = known?.id;
     if (accessId) {
-      const renewed = await renewAccess({ id: accessId, permission, resourceAccess }, tx);
-      if (!renewed.ok) return refused(renewed.error, "service_account", caller.locale);
+      const renewed = await renewAccess({ id: accessId, permission, ...ownAccount }, tx);
+      if (!renewed.ok) return refused(renewed.error, "entry", caller.locale);
       await gridsLive.publish(tx, { key: gridsLiveKey.base(baseId), access: true });
     } else {
-      const created = await createAccess({ principal, permission, resourceAccess, object: baseRef(baseId) }, tx);
+      const created = await createAccess({ principal, permission, ...ownAccount, object: baseRef(baseId) }, tx);
       if (!created.ok) return refused(created.error, principal.type, caller.locale);
       accessId = created.data.id;
       await tx`INSERT INTO grids.base_access (base_id, access_id) VALUES (${baseId}::uuid, ${accessId}::uuid)`;

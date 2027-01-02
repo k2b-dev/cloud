@@ -57,13 +57,16 @@ bookings, use a [Code page](/en/docs/platform/code-files-and-pages).
 | **Edit** (`write`) | Also create, change, finalize, and reverse records, and manage personal views |
 | **Manage** (`admin`) | Also configure tables and fields, manage access, and delete the base |
 
-Only managers change access. Grant another manager before removing the last
-one. Base-owned Code gets no access automatically; see
+Everyone with access of their own can read this list. If a service account
+belongs to a person, the list shows that person's name. Only managers change
+access. Grant another manager before removing the last one. Base-owned Code gets
+no access automatically; see
 [Code account access](/en/apps/grids/automation#automate-a-base-with-code).
 
 The list marks an entry as **Paused** while it gives no access. A service account of a
 person is paused, for example, while that person's own entry no longer allows
-**Manage**, even if they still manage the base through a group.
+**Manage**, even if they still manage the base through a group. Only the person who
+owns such an account can add it.
 
 ## Give a program access to a base
 

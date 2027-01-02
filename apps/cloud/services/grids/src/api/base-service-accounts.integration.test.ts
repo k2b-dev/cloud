@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { resolve } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { sql } from "@k2b/cloud";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
-import { serviceAccounts } from "@k2b/cloud/services";
+import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { accounts } from "@k2b/cloud/services/accounts";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -21,6 +23,7 @@ import {
   testInfra,
   useMigratedDatabase,
 } from "../../../../../../scripts/fixtures/test-infra";
+import { installFirstPartyModules } from "../../../../cli/test/fixtures/first-party";
 import { gridsCapabilities } from "../capabilities";
 import { app } from "../config";
 import { applySchema } from "../engine/schema-change";
@@ -39,7 +42,14 @@ const accountTest = testFor("s3", "database", "valkey", "rsql", "nats");
 type Headers = Record<string, string>;
 type Level = "read" | "write" | "admin";
 type Principal = Record<string, string>;
-type Entry = { id: string; permission: Level; ofBase?: true; atRest?: true; principal: { serviceAccountId?: string; userId?: string } };
+type Entry = {
+  id: string;
+  permission: Level;
+  ofBase?: true;
+  atRest?: true;
+  serviceAccountOwnerName?: string;
+  principal: { serviceAccountId?: string; userId?: string };
+};
 const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
   if (!result.ok) throw new Error(result.error.message);
   return result.data;
@@ -370,7 +380,7 @@ describe("The service accounts of a base", () => {
     "a refused share says why in the language of the reader and changes nothing",
     async () => {
       const [anna, ben] = [await signedIn("Anna"), await signedIn("Ben")];
-      const [base, other] = [await newBase(anna), await newBase(anna)];
+      const [base, other, open] = [await newBase(anna), await newBase(anna), await newBase(anna)];
       const foreign = await create(anna, other, "Backup", "admin");
       const own = must(await asCore(() => serviceAccounts.createOwnOfPerson({ name: "Script", userId: ben.id })));
       const gone = must(await serviceAccounts.createStandalone({ name: "Old import" }));
@@ -384,10 +394,10 @@ describe("The service accounts of a base", () => {
         }),
       );
       const before = await accessOf(anna, base);
-      const told = async (serviceAccountId: string, permission: Level) => {
+      const told = async (serviceAccountId: string, permission: Level, by = anna, at = base) => {
         const says: string[] = [];
         for (const language of ["en", "de"]) {
-          const response = await send({ ...anna.headers, "accept-language": language }, "POST", `/bases/${base}/access`, {
+          const response = await send({ ...by.headers, "accept-language": language }, "POST", `/bases/${at}/access`, {
             principal: { type: "service_account", serviceAccountId },
             permission,
           });
@@ -403,13 +413,127 @@ describe("The service accounts of a base", () => {
         expect.stringMatching(/^403 An app only signs in with this service account/),
         expect.stringMatching(/^403 Mit diesem Dienstkonto meldet sich nur eine App an/),
       ]);
-      const [english, german] = await told(own.id, "read");
-      expect(english).toStartWith("403 This service account");
-      expect(german).toStartWith("403 Dieses Dienstkonto");
-      for (const answer of await told(gone.id, "read")) expect(answer).toMatch(/^40[34] (This service account|Dieses Dienstkonto) /);
+      // The account of another person, a disabled one and one that does not exist get the same answer.
+      const unknown = await told(crypto.randomUUID(), "read");
+      expect(unknown).toEqual([
+        expect.stringMatching(/^403 This service account cannot be added here\./),
+        expect.stringMatching(/^403 Dieses Dienstkonto lässt sich hier nicht hinzufügen\./),
+      ]);
+      expect([await told(own.id, "read"), await told(gone.id, "read")]).toEqual([unknown, unknown]);
       expect(await accessOf(anna, base)).toEqual(before);
+      // Ben manages this base only because it is shared publicly, so his own account has nothing to rest on.
+      await read(await share(anna, open, { type: "public" }, "admin"));
+      expect(await told(own.id, "read", ben, open)).toEqual([
+        expect.stringMatching(/^403 You do not manage this base through a share with you or your group\./),
+        expect.stringMatching(/^403 Du verwaltest diese Base nicht über eine Freigabe für dich oder deine Gruppe\./),
+      ]);
+      expect((await accessOf(anna, open)).some(({ principal }) => principal.serviceAccountId === own.id)).toBe(false);
     },
     60_000,
+  );
+
+  /** An account of this person: with rights of its own, or with all rights of the person and an API key for `cld`. */
+  const ownOf = async (by: Person, name: string) => must(await asCore(() => serviceAccounts.createOwnOfPerson({ name, userId: by.id }))).id;
+  const personalKeyOf = async (by: Person) => {
+    const { id } = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "cld", delegatedUserId: by.id })));
+    const { token } = must(
+      await asCore(() => serviceAccountCredentials.createApiToken({ serviceAccountId: id, name: "Key", scopes: null })),
+    );
+    return { id, token };
+  };
+  const entryOf = async (by: Person, base: string, id: string) =>
+    (await accessOf(by, base)).find(({ principal }) => principal.userId === id || principal.serviceAccountId === id);
+  const setLevel = async (by: Person, base: string, entry: Entry | undefined, permission: Level) =>
+    read(await send(by.headers, "PATCH", `/bases/${base}/access/${entry?.id}`, { permission }));
+
+  accountTest(
+    "only the person who owns an account adds it, and for somebody else who manages the base it does not exist, also while it is paused",
+    async () => {
+      const [anna, ben] = [await signedIn("Anna"), await signedIn("Ben")];
+      const base = await newBase(anna);
+      await read(await share(anna, base, { type: "user", userId: ben.id }, "admin"));
+      const account = await ownOf(anna, "Night script");
+      const { id: allRights } = await personalKeyOf(anna);
+      const add = async (by: Person, serviceAccountId: string, permission: Level = "read") => {
+        const response = await share(by, base, { type: "service_account", serviceAccountId }, permission);
+        return { status: response.status, body: (await response.json()) as unknown };
+      };
+
+      const unknown = await add(ben, crypto.randomUUID());
+      expect(unknown).toMatchObject({ status: 403, body: { code: "ACCOUNT_NOT_AVAILABLE" } });
+      for (const id of [account, allRights])
+        for (const permission of ["read", "write", "admin"] as const) expect(await add(ben, id, permission)).toEqual(unknown);
+      expect(await entryOf(ben, base, account)).toBeUndefined();
+      expect(await add(anna, allRights)).toMatchObject({ status: 403, body: { code: "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON" } });
+
+      expect(await add(anna, account)).toMatchObject({ status: 200, body: { permission: "read", serviceAccountOwnerName: "Anna" } });
+      const added = await entryOf(ben, base, account);
+      expect(added).toMatchObject({ permission: "read", serviceAccountOwnerName: "Anna" });
+
+      // While Anna does not manage the base, the entry is paused, and Ben cannot make it count again.
+      await setLevel(ben, base, await entryOf(ben, base, anna.id), "write");
+      expect(await add(ben, account)).toEqual(unknown);
+      expect(await entryOf(ben, base, account)).toMatchObject({ id: added?.id, atRest: true });
+      await setLevel(ben, base, await entryOf(ben, base, anna.id), "admin");
+      expect(await entryOf(ben, base, account)).not.toHaveProperty("atRest");
+
+      // Ben can still remove the entry. Then he cannot add it back.
+      await read(await send(ben.headers, "DELETE", `/bases/${base}/access/${added?.id}`));
+      expect(await add(ben, account)).toEqual(unknown);
+      expect(await entryOf(ben, base, account)).toBeUndefined();
+    },
+    60_000,
+  );
+
+  accountTest(
+    "in cld a person adds their own account, and somebody else reads the same refusal as for an unknown ID",
+    async () => {
+      const [anna, ben] = [await signedIn("Anna"), await signedIn("Ben")];
+      const base = await newBase(anna);
+      await read(await share(anna, base, { type: "user", userId: ben.id }, "admin"));
+      const account = await ownOf(anna, "Backup script");
+      const home = await mkdtemp(join(tmpdir(), "cld-grids-own-"));
+      const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: router.fetch });
+      try {
+        await installFirstPartyModules(home, ["grids"]);
+        const entry = resolve(import.meta.dir, "../../../../cli/src/index.ts");
+        const cldOf = async (by: Person) => {
+          const { token } = await personalKeyOf(by);
+          return async (...args: string[]) => {
+            const child = Bun.spawn({
+              cmd: [process.execPath, "run", entry, "--server", server.url.origin, "--token", token, "grids", "access", ...args],
+              cwd: home,
+              env: { ...process.env, CLD_LOCALE: "en", HOME: home, XDG_CONFIG_HOME: home },
+              stdin: "ignore",
+              stdout: "pipe",
+              stderr: "pipe",
+            });
+            const [code, out, err] = await Promise.all([
+              child.exited,
+              new Response(child.stdout).text(),
+              new Response(child.stderr).text(),
+            ]);
+            return { code, out, err };
+          };
+        };
+        const [asAnna, asBen] = [await cldOf(anna), await cldOf(ben)];
+        const grant = (by: typeof asAnna, id: string) => by("grant", base, "--service-account", id, "--permission", "write");
+
+        const [foreign, unknown] = [await grant(asBen, account), await grant(asBen, crypto.randomUUID())];
+        expect(foreign).toEqual(unknown);
+        expect(foreign.code).not.toBe(0);
+        expect(foreign.err).toContain("Only the person who owns an account can add it");
+        expect(await entryOf(ben, base, account)).toBeUndefined();
+
+        expect(await grant(asAnna, account)).toMatchObject({ code: 0, err: "" });
+        expect(await entryOf(ben, base, account)).toMatchObject({ permission: "write" });
+        expect((await asBen("list", base)).out).toMatch(/OWNER[\s\S]*Backup script +service account +Anna +write /);
+      } finally {
+        await server.stop(true);
+        await rm(home, { recursive: true, force: true });
+      }
+    },
+    120_000,
   );
 
   accountTest(

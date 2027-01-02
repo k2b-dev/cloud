@@ -293,8 +293,8 @@ access.
 
 A service account that a person owns and that has rights of its own can get `read`
 or `write` while this person manages the whole mailbox through a grant. Otherwise
-its entry has `atRest: true` in the JSON list and gives nothing. Granting again
-renews it. The account with which an app itself signs in gets nothing through a
+its entry has `atRest: true` in the JSON list and gives nothing. Only this person
+can add the account. When they grant again, the entry is renewed. The account with which an app itself signs in gets nothing through a
 grant.
 
 Assigned access cannot change assignees, create new conversations or edit-as-new
@@ -321,7 +321,7 @@ cld --json mail access set <mailbox-id> --access-id <access-id> --permission adm
 cld mail access revoke <mailbox-id> --access-id <access-id> --yes
 ```
 
-Use exactly one of `--user`, `--group`, `--service-account`, or `--access-id` where supported. `access grant` renews a direct grant at rest and refuses one that counts with `409`; change that one with `access set`, the agent-friendly idempotent command. `access set` also renews a grant at rest, except with `--access-id`: then the grant stays at rest. Effective access can also come from group membership or authenticated-user access, so revoking one direct entry does not necessarily remove every effective permission.
+Use exactly one of `--user`, `--group`, `--service-account`, or `--access-id` where supported. `access grant` renews a direct grant at rest of your own service account and refuses one that counts with `409`; change that one with `access set`, the agent-friendly idempotent command. `access set` also renews such a grant at rest. With `--access-id`, everybody else only changes its level, and it stays at rest. Effective access can also come from group membership or authenticated-user access, so revoking one direct entry does not necessarily remove every effective permission.
 
 ## Connect a provider and identity
 

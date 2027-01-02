@@ -48,9 +48,11 @@ const QuerySchema = z
     service_account_ids: z.string().optional(),
     service_account_kinds: z.string().optional(),
     service_account_owner: z
-      .literal("organization")
+      .enum(["organization", "me"])
       .optional()
-      .describe("Only service accounts that the organization owns; only these can be in groups."),
+      .describe(
+        "`organization`: only service accounts that the organization owns; only these can be in groups. `me`: only the caller's own service accounts that have just the access they were given.",
+      ),
     sign_in_accounts_of_apps: z
       .literal("true")
       .optional()
