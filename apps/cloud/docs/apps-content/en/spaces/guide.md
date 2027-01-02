@@ -148,7 +148,8 @@ If a service account that holds a task is disabled or deleted, the task is free.
 You can take it if you may edit it and it is open and not blocked. The activity of
 the task says why it is free. If somebody enables the account again, it holds the
 task again, unless the task was taken, completed, made an event or moved to another
-Space before, or the account was taken off it.
+Space before, or the account was taken off it. A task of a person whose account was
+deleted is free too.
 
 **Take over** makes you the current worker and replaces the previous worker's
 assignment. Completing or transferring another worker's claimed task asks for
