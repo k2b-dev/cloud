@@ -47,7 +47,7 @@ test("reject invalid quota values, duplicate scopes and public grants", () => {
     expect(AiQuotaConfigSchema.safeParse({ ...config, rules }).success).toBe(false);
 });
 test("a grant that says whose account it is, or its kind, is accepted without the word", () => {
-  const principal = { type: "service_account", serviceAccountId: "11111111-1111-4111-8111-111111111111" };
+  const principal = { type: "service_account" as const, serviceAccountId: "11111111-1111-4111-8111-111111111111" };
   const grant = (display: object) => ({
     enabled: false,
     revision: 0,

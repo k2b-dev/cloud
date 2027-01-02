@@ -770,6 +770,7 @@ function AccessContent(
                       variant="ghost"
                       icon="x"
                       label={t().remove({ name: state.nameOf(row()) })}
+                      danger={false /* it goes only with Save, and "Undo" stands here until then */}
                       disabled={!editable()}
                       onClick={() => removeAndFocus(row())}
                     />
