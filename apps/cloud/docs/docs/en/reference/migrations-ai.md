@@ -158,23 +158,19 @@ person. Only Core uses them, so an application with a database role of its own n
 The step `message drafts` of [the conversion](#the-conversion-of-old-data) reads
 `draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` and writes one
 draft for each stored text, with its version and its time. It also takes an empty text that has a
-version, and chats in the archive. It gives nobody a draft from a chat of a service account or
-from a chat whose person is gone, and only counts them:
+version, and chats in the archive. The text in a chat whose person is gone goes away with the
+chat, and the step only counts it:
 
 ```text
-✓ agents: message drafts, drafts 214, of them empty 180, of service accounts, not converted 3, without a person, not converted 1, unreadable, now empty 0
+✓ agents: message drafts, drafts 214, of them empty 180, without a person, not converted 1, unreadable, now empty 0
 ```
 
 The log contains numbers and no text. If the conversion stops in the middle, no draft is stored,
 all old data stays as it was, and the next start does all of it again.
 
-The three old columns stay in the database until a later release removes them. The new Core does
-not write them. [The update](/en/docs/operations/deployment-upgrades#update) stops every older Core
-first. If one still runs, or starts by mistake, two triggers on `ai.conversations` carry what it
-saves over to the draft of the person. They replace only the text that the older Core saved
-before, in its place, and take it out when the older Core sends it.
-Everything that the person wrote in the new release stays. If the person changed the text of the
-older Core there, the changed text also stays after the older Core has sent its own.
+The step `chats` then checks that every text has its draft, and drops the three old columns. A text
+that Core could not read, because an old error stored it in a wrong form, is lost with them. The
+number after `unreadable, now empty` counts these texts.
 
 If you [go back to the release before](/en/docs/operations/deployment-upgrades#go-back), people see
 the texts from the time of the backup. Everything that they wrote since then is lost, drafts too.
@@ -406,6 +402,7 @@ log names the step.
 | `default agents` | Gives a default agent called Gustav to every person who has no agent and has old data |
 | `message drafts` | Makes the text in the input of each chat the draft of the person to whom the chat belongs. See [The draft belongs to a chat and a person](#the-draft-belongs-to-a-chat-and-a-person) |
 | `memories` | Gives every memory with its earlier versions, every learning run and every observation without an agent to the default agent of its person |
+| `chats` | Makes every chat a thread of the default agent of its person. See [Chats belong to an agent](#chats-belong-to-an-agent) |
 
 Old data is a chat, also an archived one, a wake-up, something that Gustav has learned, a
 learning run, or Code that the person owns. People who are locked or have expired get an
@@ -421,6 +418,37 @@ JOIN auth.users person ON person.id = agent.owner_user_id
 JOIN auth.service_accounts account ON account.id = agent.account_id
 ORDER BY person.uid, agent.name;
 ```
+
+### Chats belong to an agent
+
+**Breaking:** A chat names its agent and no longer the person who started it. Core makes every chat a
+thread of the default agent of its person. It writes only the agent, so the title, the messages, the
+files, the place, every time and the archive stay as they are. The main chat of each agent is new and
+empty. [Chats become threads of Gustav](/en/docs/operations/deployment-upgrades#chats-become-threads-of-gustav)
+tells an operator what to do before the update.
+
+| What goes away | What to do |
+| --- | --- |
+| `created_by_user_id` of `ai.conversations` | In `@k2b/cloud/ai`, [say who asks](#say-who-asks-for-a-chat). A query of your own finds the person of a thread in `owner_user_id` of the agent: `ai.conversations.agent_id` refers to `ai.agents.id` |
+| `created_by_service_account_id` of `ai.conversations`, and `owner_service_account_id` of `ai.conversation_creations` | Nothing: a service account has no chats any more |
+| `draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` | See [The draft belongs to a chat and a person](#the-draft-belongs-to-a-chat-and-a-person) |
+| The chats of a person or a service account that was removed | They are deleted with everything in them. The operator reads before the update how many there are |
+| What Core remembers of requests by people who have no chat and no other old data | If a program repeats such a request from before the update, it gets a new, empty chat instead of an error |
+
+The step stops, and everything stays as it was, if one of these is true:
+
+- There is a chat of a service account.
+- A text in the input has no draft.
+- A chat would belong to another person than before, or would be missing.
+
+The log names the number and no chat:
+
+```text
+✓ agents: chats, threads 2310, removed with their person 12
+```
+
+All files and recordings of a chat stand in the database. So they end in the same transaction as their
+chat, and a conversion that fails has deleted none of them.
 
 ## What an agent learns
 

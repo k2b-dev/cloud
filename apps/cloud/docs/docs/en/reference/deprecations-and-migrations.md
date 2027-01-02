@@ -362,15 +362,14 @@ See [Storage connection tests require bucket listing](/en/docs/reference/migrati
 
 See [Code page tabs: Versions and Secrets move into Files and Rights](/en/docs/reference/migrations-ai#code-page-tabs-versions-and-secrets-move-into-files-and-rights).
 
-## Assistant storage distinguishes person and account owners
+## Chats belong to an agent
 
-The platform-owned conversation store retains the existing person columns
-and adds separate service-account FKs and replay keys. Existing person owners,
-ownerless history and creation receipts keep their identities. This storage
-change alone does not enable agent-owned HTTP chats or change confirmations.
-
-Keep the added columns and keys on a rollback. Do not translate an account
-owner into a person's UUID or drop account-owned history. See
+**Breaking:** Every chat of a person becomes a thread of their Gustav at the first start of the new Core.
+`ai.conversations` no longer says which person or service account started a chat. Service accounts have no
+chats any more, and the chats of people who were removed are deleted.
+[AI and Code migrations](/en/docs/reference/migrations-ai#chats-belong-to-an-agent) lists what to change,
+and [Chats become threads of Gustav](/en/docs/operations/deployment-upgrades#chats-become-threads-of-gustav)
+what to do before the update. See also
 [Who may use a chat](/en/docs/ai/chat-runtime-and-streaming#who-may-use-a-chat).
 
 ## Mail interface pilot removed

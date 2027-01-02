@@ -12,6 +12,7 @@ import {
 } from "@k2b/cloud/ai";
 import { prepareAgents } from "../../../../../../../scripts/fixtures/agents";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { toOldChats } from "../../../test/old-chats.test-fixture";
 import { migrate } from "./agent-changeover";
 import { defaultAgentsStep } from "./agent-changeover-default-agents";
 import { memoriesStep } from "./agent-changeover-memories";
@@ -51,6 +52,7 @@ databaseSuite()("the conversion gives what was learned to an agent", () => {
   const agents = prepareAgents();
   beforeAll(async () => {
     database = await useMigratedDatabase("agent_changeover_memories");
+    await toOldChats();
   });
   beforeEach(async () => {
     await sql`DELETE FROM ai.conversations`;

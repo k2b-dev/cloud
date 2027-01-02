@@ -4,6 +4,7 @@ import { createPersonalAgent, ensureDefaultAgent, makeDefaultAgent } from "@k2b/
 import { serviceAccounts } from "@k2b/cloud/services";
 import { prepareAgents } from "../../../../../../../scripts/fixtures/agents";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { toOldChats } from "../../../test/old-chats.test-fixture";
 import { migrate } from "./agent-changeover";
 import { defaultAgentsStep } from "./agent-changeover-default-agents";
 
@@ -12,6 +13,7 @@ databaseSuite()("the conversion gives people their agent", () => {
   const agents = prepareAgents();
   beforeAll(async () => {
     database = await useMigratedDatabase("agent_changeover_default");
+    await toOldChats();
     // What was learned before had no agent.
     for (const table of ["memories", "memory_learning_runs", "memory_workflow_evidence"])
       await sql.unsafe(`ALTER TABLE ai.${table} DROP CONSTRAINT ai_${table}_agent_check`).simple();
