@@ -294,7 +294,7 @@ suiteFor(
       },
       {
         page: "the question before signing out",
-        ask: (headers) => send(headers, "GET", "/oauth/logout"),
+        ask: async (headers) => send(headers, "GET", "/oauth/logout"),
         expected: {
           "Anna in the browser": `200 for ${ANNA}`,
           "the phone of Anna": `200 for ${ANNA}`,

@@ -1108,13 +1108,20 @@ describe("chat dialogs and info", () => {
       expect(dom.root.textContent).toContain(t.personAccount);
       expect(dom.root.textContent).not.toContain("Kai Example");
     });
-    test(`the summary says that a paused account gets access again beside a new person in ${locale}`, async () => {
-      await mount(locale, () =>
-        createComponent(modules!.AddPeopleSummary, { preview: { joining: 1, memberCount: 3, throughGroups: 0 }, renewed: ["Stock"] }),
-      );
-      expect(dom.root.textContent).toContain(t.joining({ count: 1 }));
-      expect(dom.root.textContent).toContain(t.pausedCountsAgain({ names: ["Stock"] }));
-    });
+    const pausedSentences =
+      locale === "en"
+        ? { Stock: "Stock is paused and gets access again.", "Stock,Report": "Stock and Report are paused and get access again." }
+        : { Stock: "Stock ruht und bekommt wieder Zugriff.", "Stock,Report": "Stock und Report ruhen und bekommen wieder Zugriff." };
+    for (const [list, sentence] of Object.entries(pausedSentences)) {
+      const names = list.split(",");
+      test(`the summary names the paused ${names.join(" and ")} beside a new person in ${locale}`, async () => {
+        await mount(locale, () =>
+          createComponent(modules!.AddPeopleSummary, { preview: { joining: 1, memberCount: 3, throughGroups: 0 }, renewed: names }),
+        );
+        expect(dom.root.textContent).toContain(t.joining({ count: 1 }));
+        expect(dom.root.textContent).toContain(sentence);
+      });
+    }
     for (const managers of [1, 2]) {
       test(`leaving with ${managers} managers ${managers === 1 ? "requires a successor" : "needs no successor"} in ${locale}`, async () => {
         const members = mock<ChatDialogStore["members"]>(async () => ({ items: [nora], self, managers, nextCursor: null }));

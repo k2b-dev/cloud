@@ -95,7 +95,7 @@ for (const width of sizes) {
       const dialog = await openDialog();
       const options = page.getByRole("option");
       await openSearch(page, dialog);
-      await settled(page);
+      await page.getByText("Nothing found", { exact: true }).first().waitFor();
       expect(await options.count()).toBe(0);
       await closeSearch(page);
 
@@ -260,7 +260,7 @@ test("the member list follows the level that the viewer has now", async () => {
     });
     expect(lowered.status).toBe(200);
     await info.getByText("The members could not be loaded.").waitFor();
-    expect(await row.innerText()).not.toContain(nora.name);
+    await row.getByText(nora.name).waitFor({ state: "detached" });
     failing = false;
     await info.getByRole("button", { name: "Retry", exact: true }).click();
     await info.getByText("The members could not be loaded.").waitFor({ state: "hidden" });
