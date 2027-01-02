@@ -1,0 +1,139 @@
+diff --git a/dist/src/index.d.ts b/dist/src/index.d.ts
+index a4a7f2f..43a497c 100644
+--- a/dist/src/index.d.ts
++++ b/dist/src/index.d.ts
+@@ -2,8 +2,6 @@ export function yCollab(ytext: Y.Text, awareness: any, { undoManager }?: {
+     undoManager: Y.UndoManager | false;
+ }): cmState.Extension;
+ import { YRange } from "./y-range.js";
+-import { yRemoteSelections } from "./y-remote-selections.js";
+-import { yRemoteSelectionsTheme } from "./y-remote-selections.js";
+ import { ySync } from "./y-sync.js";
+ import { ySyncFacet } from "./y-sync.js";
+ import { YSyncConfig } from "./y-sync.js";
+@@ -11,4 +9,4 @@ import { ySyncAnnotation } from "./y-sync.js";
+ import { yUndoManagerKeymap } from "./y-undomanager.js";
+ import * as Y from "yjs";
+ import * as cmState from "@codemirror/state";
+-export { YRange, yRemoteSelections, yRemoteSelectionsTheme, ySync, ySyncFacet, YSyncConfig, ySyncAnnotation, yUndoManagerKeymap };
++export { YRange, ySync, ySyncFacet, YSyncConfig, ySyncAnnotation, yUndoManagerKeymap };
+diff --git a/src/index.js b/src/index.js
+index e9776be..ddf8e53 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -4,10 +4,46 @@ import * as cmState from '@codemirror/state' // eslint-disable-line
+ 
+ import { YRange } from './y-range.js'
+ import { ySync, ySyncFacet, YSyncConfig, ySyncAnnotation } from './y-sync.js'
+-import { yRemoteSelections, yRemoteSelectionsTheme } from './y-remote-selections.js'
+ import { yUndoManager, yUndoManagerFacet, YUndoManagerConfig, undo, redo, yUndoManagerKeymap } from './y-undomanager.js'
+ 
+-export { YRange, yRemoteSelections, yRemoteSelectionsTheme, ySync, ySyncFacet, YSyncConfig, ySyncAnnotation, yUndoManagerKeymap }
++export { YRange, ySync, ySyncFacet, YSyncConfig, ySyncAnnotation, yUndoManagerKeymap }
++
++let remoteSelections
++/** Nothing that a person types needs the cursors of other people, so these load after the editor. */
++const lateRemoteSelections = () => {
++  const slot = new cmState.Compartment()
++  return [slot.of([]), cmView.ViewPlugin.define(view => {
++    const { awareness } = view.state.facet(ySyncFacet)
++    let gone = false
++    const load = () => {
++      awareness.off('update', load)
++      import('./y-remote-selections.js').then(loaded => {
++        if (gone) return
++        // One by one: a bundler keeps everything of a namespace that is taken apart.
++        remoteSelections ??= loaded.remoteSelections(
++          { EditorView: cmView.EditorView, WidgetType: cmView.WidgetType, Decoration: cmView.Decoration, ViewPlugin: cmView.ViewPlugin },
++          { Annotation: cmState.Annotation, RangeSet: cmState.RangeSet },
++          {
++            createRelativePositionFromJSON: Y.createRelativePositionFromJSON,
++            compareRelativePositions: Y.compareRelativePositions,
++            createRelativePositionFromTypeIndex: Y.createRelativePositionFromTypeIndex,
++            createAbsolutePositionFromRelativePosition: Y.createAbsolutePositionFromRelativePosition
++          },
++          ySyncFacet
++        )
++        view.dispatch({ effects: slot.reconfigure(remoteSelections) })
++        // A plugin draws with the first update after the one that adds it.
++        view.dispatch({})
++      }, () => {
++        // Without a connection: the next sign of anybody, also our own every few seconds, tries again.
++        if (!gone) awareness.on('update', load)
++      })
++    }
++    // The first picture of the text comes first.
++    requestAnimationFrame(() => setTimeout(load))
++    return { destroy () { gone = true; awareness.off('update', load) } }
++  })]
++}
+ 
+ /**
+  * @param {Y.Text} ytext
+@@ -23,10 +59,7 @@ export const yCollab = (ytext, awareness, { undoManager = new Y.UndoManager(ytex
+     ySync
+   ]
+   if (awareness) {
+-    plugins.push(
+-      yRemoteSelectionsTheme,
+-      yRemoteSelections
+-    )
++    plugins.push(lateRemoteSelections())
+   }
+   if (undoManager !== false) {
+     // By default, only track changes that are produced by the sync plugin (local edits)
+diff --git a/src/y-remote-selections.js b/src/y-remote-selections.js
+index d838a96..b112a35 100644
+--- a/src/y-remote-selections.js
++++ b/src/y-remote-selections.js
+@@ -1,14 +1,21 @@
+-import * as cmView from '@codemirror/view'
+-
+-import * as cmState from '@codemirror/state'
+-import * as dom from 'lib0/dom'
+-import * as pair from 'lib0/pair'
+-import * as math from 'lib0/math'
+-
+-import * as Y from 'yjs'
+-import { ySyncFacet } from './y-sync.js'
++/**
++ * The cursors of other people. `yCollab` loads this file after the editor, so it imports nothing: what it shares with the
++ * first part comes as arguments, and a bundler can leave that part in one piece.
++ */
++export const remoteSelections = (cmView, cmState, Y, ySyncFacet) => {
++const math = Math
++const pair = { create: (left, right) => [left, right] }
++const dom = {
++  text: text => document.createTextNode(text),
++  element: (name, attrs, children = []) => {
++    const element = document.createElement(name)
++    attrs.forEach(([key, value]) => element.setAttribute(key, value))
++    element.append(...children)
++    return element
++  }
++}
+ 
+-export const yRemoteSelectionsTheme = cmView.EditorView.baseTheme({
++const yRemoteSelectionsTheme = cmView.EditorView.baseTheme({
+   '.cm-ySelection': {
+   },
+   '.cm-yLineSelection': {
+@@ -118,7 +125,7 @@ class YRemoteCaretWidget extends cmView.WidgetType {
+   }
+ }
+ 
+-export class YRemoteSelectionsPluginValue {
++class YRemoteSelectionsPluginValue {
+   /**
+    * @param {cmView.EditorView} view
+    */
+@@ -251,6 +258,8 @@ export class YRemoteSelectionsPluginValue {
+   }
+ }
+ 
+-export const yRemoteSelections = cmView.ViewPlugin.fromClass(YRemoteSelectionsPluginValue, {
++const yRemoteSelections = cmView.ViewPlugin.fromClass(YRemoteSelectionsPluginValue, {
+   decorations: v => v.decorations
+ })
++return [yRemoteSelectionsTheme, yRemoteSelections]
++}

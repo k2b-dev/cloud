@@ -271,13 +271,26 @@ Pass the application's existing UTF-16 text limit as `maxLength`. Admission
 checks the final merged document before publication, including concurrent
 updates which each fit alone. Notebooks supplies its 2,097,152-unit limit.
 
-A pending deletion whose original target was recreated by a structural move
-or by a later structural Undo requires recovery. Admission resolves the inverse's
-exact retained source receipt; missing source provenance also requires recovery.
-An old-base full-state update containing those same deleted
-identities is ambiguous and also requires recovery; do not move its base cursor
-forward to bypass this check. Already-confirmed deletion retries and a full-state
+A move of a table row or column writes the characters of its cells anew in the
+new place. Input that was on its way at that moment still names the old ones.
+Admission reads from the retained receipts which character became which, and
+leads the input to the place where its cell stands now: typed letters, deletions,
+an undo, and a row that was added in the old column order. Each server can do this,
+also after a restart, because nothing is kept in memory. The log then holds two
+updates: first the input together with its new place, and then the exact
+bytes of the sender, which change nothing and confirm the input to its editor.
+
+Input requires recovery when its cell was deleted, when its receipt is missing,
+when the log cannot hold the input together with its new place, or when it is an
+old-base full-state update that already contains the move. In the last case, a
+deletion can be the one of the move itself. Do not advance its base cursor to
+bypass this check. Already-confirmed deletion retries and a full-state
 update based on the current head remain safe to accept.
+
+In the browser, a table action that crosses the editor's own unconfirmed input
+waits until the server confirmed that input. Every update after it waits as well.
+The cell then moves with all of its letters in one change. While a person types
+without a pause, the editor shows such an action only when they pause.
 
 `recoveryRequired` publishes nothing. Preserve the unconfirmed bytes and readable
 local text, stop automatic resubmission, and offer recovery before reopening.

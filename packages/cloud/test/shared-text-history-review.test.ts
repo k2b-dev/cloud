@@ -177,7 +177,7 @@ test("native restoration refuses a column whose semantic contents were moved by 
 });
 
 for (const hidden of [false, true])
-  test(`moved columns fence delayed actions, native Redo and unconfirmed input, hidden=${hidden}`, async () => {
+  test(`moved columns fence delayed actions and take unconfirmed input along, hidden=${hidden}`, async () => {
     const f = createStructuralFixture(hidden ? "|   |   |\n| --- | --- |\n| x | y |" : "| A | B |\n| --- | --- |\n| x | y |");
     try {
       const table = T.findTables(f.own.text.toString())[0]!;
@@ -195,12 +195,9 @@ for (const hidden of [false, true])
       // The structural action clears Redo by design. Exercise an independent
       // editor's already-created restoration frame in the separate case below.
       expect(() => planTableAction(f.own.text, intent, 2_097_152)).toThrow();
-      const count = f.events.length;
-      expect((await f.accept(f.peer, late, base)).status).toBe("recoveryRequired");
-      expect(f.events).toHaveLength(count);
-      expect(f.peer.recovery.at(-1)?.update).toEqual(late);
+      expect((await f.accept(f.peer, late, base)).status).toBe("accepted");
       const moved = T.findTables((await f.canonical()).text!)[0]!;
-      expect(T.gridLine(moved, 1)!.cells.map((cell) => cell.text)).toEqual(["y", "x"]);
+      expect(T.gridLine(moved, 1)!.cells.map((cell) => cell.text)).toEqual(["y", "latex"]);
     } finally {
       f.destroy();
     }
@@ -307,7 +304,7 @@ test("server-classified ordinary cell input preserves concurrent target-safe mer
 });
 
 for (const delivered of [false, true])
-  test(`unconfirmed deletion-only delta across a moved column stays recoverable, delivered=${delivered}`, async () => {
+  test(`unconfirmed deletion-only delta across a moved column reaches the cell in its new place, delivered=${delivered}`, async () => {
     const f = createStructuralFixture("| A | B |\n| --- | --- |\n| x | y |");
     try {
       const base = f.peer.cursor,
@@ -316,16 +313,10 @@ for (const delivered of [false, true])
       const delayed = Y.encodeStateAsUpdate(f.peer.doc, vector);
       expect(Y.decodeUpdate(delayed).structs).toHaveLength(0);
       await f.action(f.own, "moveColRight", 0, delivered);
-      const before = (await f.canonical()).text,
-        count = f.events.length;
-      expect((await f.accept(f.peer, delayed, base)).status).toBe("recoveryRequired");
-      expect(f.events).toHaveLength(count);
-      expect((await f.canonical()).text).toBe(before);
-      expect(f.peer.recovery.at(-1)?.update).toEqual(delayed);
-      expect(f.peer.recovery.at(-1)?.baseCursor).toBe(base);
-      const table = T.findTables(before!)[0]!;
+      expect((await f.accept(f.peer, delayed, base)).status).toBe("accepted");
+      const table = T.findTables((await f.canonical()).text!)[0]!;
       expect(table.lines[0]!.cells.map((cell) => cell.text)).toEqual(["B", "A"]);
-      expect(T.gridLine(table, 1)!.cells.map((cell) => cell.text)).toEqual(["y", "x"]);
+      expect(T.gridLine(table, 1)!.cells.map((cell) => cell.text)).toEqual(["y", ""]);
     } finally {
       f.destroy();
     }

@@ -138,12 +138,6 @@
 .cp-facts dd[data-tone="run"] {
   color: var(--k2-blue-ink);
 }
-.cp-facts dd a {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: currentColor;
-  text-underline-offset: 2px;
-}
 /* A waiting version beside the running one (mockup `.badge.warn`). */
 .cp-badge {
   display: inline-flex;
