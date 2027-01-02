@@ -1,6 +1,6 @@
 /* The sizes of a note's text, from the approved mockup. This is their one place: the editor, its first view, Book, a
-   public page, a version, the print copy (app.css, book.port.css, note.port.css) and the PDF (service/note-pdf.ts) all
-   read them from here. Sizes follow the text around them (`em`, 16 px on a screen); room is in `rem`. */
+   public page, a version, the print copies (all in note-text.css) and the PDF (service/note-pdf.ts) read them from here.
+   Sizes follow the text around them (`em`, 16 px on a screen); room is in `rem`. */
 :root {
   /* headings in the text: 25/32, 19/26 and 16.5/25 px; the levels below the third look like the third */
   --nb-h1-size: 1.5625em;
@@ -35,7 +35,10 @@
   --nb-task-gap: 0.625rem;
   --nb-task-pad: 0.2rem;
 }
-.dark {
-  --nb-quote-line: #4a4d55;
-  --nb-quote-ink: #c3c6cc;
+/* paper is white, also when the page is dark */
+@media screen {
+  .dark {
+    --nb-quote-line: #4a4d55;
+    --nb-quote-ink: #c3c6cc;
+  }
 }

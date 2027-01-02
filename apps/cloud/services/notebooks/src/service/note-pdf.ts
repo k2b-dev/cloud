@@ -47,6 +47,7 @@ h2 { margin: var(--nb-h2-above) 0 var(--nb-h2-below); padding: 0; border: 0; fon
 h3, h4, h5, h6 { margin: var(--nb-h3-above) 0 var(--nb-h3-below); font-size: var(--nb-h3-size); font-weight: 600; line-height: var(--nb-h3-line); letter-spacing: var(--nb-h3-track); }
 blockquote { margin-left: 0; margin-right: 0; padding: var(--nb-quote-pad) 0 var(--nb-quote-pad) var(--nb-quote-inset); border-left: var(--nb-quote-bar) solid var(--nb-quote-line); background: none; color: var(--nb-quote-ink); }
 :is(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6):where(blockquote > :last-child) { margin-bottom: 0; }
+ul:where(:has(> .notebook-book-task)) { padding-left: calc(var(--nb-task-box) + var(--nb-task-gap)); }
 li:where(.notebook-book-task) { position: relative; padding: var(--nb-task-pad) 0; list-style: none; }
 li:where(ol > .notebook-book-task) { list-style: inherit; padding-left: calc(var(--nb-task-box) + var(--nb-task-gap)); }
 input:where(.notebook-book-task [type="checkbox"]) { position: absolute; top: calc((1lh - var(--nb-task-box)) / 2 + var(--nb-task-pad)); left: calc(-1 * (var(--nb-task-box) + var(--nb-task-gap))); width: var(--nb-task-box); height: var(--nb-task-box); margin: 0; font: inherit; }
