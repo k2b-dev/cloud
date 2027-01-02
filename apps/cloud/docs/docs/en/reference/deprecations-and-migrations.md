@@ -117,8 +117,8 @@ If your tests build a `ServiceAccount` themselves, give it `owner`, `access`, an
 these three. A token that still names the kind stays valid.
 
 Nobody gets more or less access. Cloud still reads what an older version stored, such as a message
-that waits. Build your application with the same major version of `@k2b/cloud` as Core: one that was
-built with an older version refuses the new answer about the account of a Code.
+that waits. Build your application again with this release of `@k2b/cloud`: one that was built with
+an older release refuses the new answer about the account of a Code.
 
 ## Service accounts of a Pulse base and its sources
 

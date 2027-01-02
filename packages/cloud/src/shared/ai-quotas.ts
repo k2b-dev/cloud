@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { quotaGrant } from "../_internal/quota-grant";
 import { PrincipalSchema } from "../contracts/shared";
 import { AiPriceSchema } from "./ai-costs";
 
@@ -10,14 +11,6 @@ export const AiBackgroundBudgetSchema = z
   })
   .strict()
   .refine((value) => value.warnAt === null || value.warnAt < value.stopAt, "Warning must be below the stop amount.");
-
-type QuotaGrant = { principal: z.output<typeof PrincipalSchema>; displayName?: string; limit: z.output<typeof AiPriceSchema> | null };
-/** A limit with only the fields that stay. One from an older version also names the kind or the owner of its account. */
-export const quotaGrant = ({ principal, displayName, limit }: QuotaGrant): QuotaGrant => ({
-  principal,
-  ...(displayName === undefined ? {} : { displayName }),
-  limit,
-});
 
 export const AiQuotaRuleSchema = z
   .object({

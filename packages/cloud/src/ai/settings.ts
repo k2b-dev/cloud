@@ -1,4 +1,5 @@
 import type { SQL } from "bun";
+import { quotaGrant } from "../_internal/quota-grant";
 import { sql } from "../runtime/clients";
 import { coreSettings } from "../services";
 import {
@@ -8,7 +9,7 @@ import {
   providerRequiresCredential,
   providerSupportsCredential,
 } from "../shared/ai-models";
-import { type AiQuotaConfig, quotaGrant } from "../shared/ai-quotas";
+import type { AiQuotaConfig } from "../shared/ai-quotas";
 import { providerSupportsRequestHeaders } from "../shared/ai-request-options";
 import { readAiConfigOnce } from "./config-reads";
 import { getAiCredential, listAiCredentialProviderIds } from "./credentials";
