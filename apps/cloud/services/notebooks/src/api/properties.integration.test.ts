@@ -9,6 +9,7 @@ import "../../../../../../scripts/fixtures/authorization-preload";
 import type { NoteProperty } from "../lib/note-properties";
 import { migrate } from "../migrate";
 import { notebooksService } from "../service";
+import { listUnchecked } from "../service/note-property-definitions";
 import { workspaceOutbox } from "../service/workspace-events";
 import notebooksApi from ".";
 
@@ -247,10 +248,83 @@ suite("the properties of a notebook", () => {
     expect((await remove(writer.call, "status")).status).toBe(200);
     expect((await remove(writer.call, "status")).status).toBe(404);
     // Somebody creates the property again: it gets the same key, so the value that stayed in the locked note shows again.
-    expect((await remove(writer.call, "status-2")).status).toBe(200);
-    expect(await (await create(writer.call, "Status")).json()).toMatchObject({ key: "status" });
+    expect(await (await create(writer.call, "state")).json()).toMatchObject({ key: "status", name: "state" });
     expect(await rows()).toEqual(before);
     expect(await textOf(note)).toBe("# Soup\n\nStir.\n");
+  });
+
+  test("a deleted property comes back with its last name, with its values and the kind that is chosen now", async () => {
+    await clear();
+    const names = async () => (await list(reader.call)).map(({ key, name, kind }) => `${key}: ${name}, ${kind}`);
+    await create(writer.call, "Place");
+    await create(writer.call, "Due", "date");
+    const notes = [await newNote(`${block("place: Harbour")}# Soup\n`), await newNote(`${block("place: 7")}# Stew\n`)];
+    const before = await Promise.all(notes.map(textOf));
+    await change(writer.call, "place", { name: "Location" });
+    expect((await remove(writer.call, "place")).status).toBe(200);
+    expect(await names()).toEqual(["due: Due, date"]);
+
+    // The first name is another property now, and never gets the values of the one that had it before.
+    expect(await (await create(second.call, "Place")).json()).toEqual({ key: "place-2", name: "Place", kind: "text" });
+    expect(await usage(writer.call, "place-2")).toEqual({ notes: 0, unfit: 0 });
+    expect(await (await create(second.call, "location", "number")).json()).toEqual({ key: "place", name: "location", kind: "number" });
+    expect(await names()).toEqual(["due: Due, date", "place-2: Place, text", "place: location, number"]);
+    expect(await usage(writer.call, "place")).toEqual({ notes: 2, unfit: 1 });
+    expect(await Promise.all(notes.map(textOf))).toEqual(before);
+
+    // A name that two deleted ones had last brings back the one that was deleted last.
+    await remove(writer.call, "place");
+    await change(writer.call, "place-2", { name: "Location" });
+    await remove(writer.call, "place-2");
+    expect(await (await create(writer.call, "Location")).json()).toMatchObject({ key: "place-2" });
+  });
+
+  test("nothing that reads the properties knows a deleted one", async () => {
+    await clear();
+    await create(writer.call, "Secret plan");
+    await create(writer.call, "Status");
+    const note = await newNote(`${block("secret-plan: blue", "status: open")}# Soup\n\nStir.\n`);
+    await remove(writer.call, "secret-plan");
+    const only: NoteProperty = { key: "status", name: "Status", kind: "text" };
+    expect(await list(writer.call)).toEqual([only]);
+    expect(await listUnchecked(notebook.id)).toEqual([only]);
+    expect((await writer.call(`${path("secret-plan")}/usage`)).status).toBe(404);
+    expect((await change(writer.call, "secret-plan", { name: "Plan" })).status).toBe(404);
+    expect((await remove(writer.call, "secret-plan")).status).toBe(404);
+    for (const ref of ["secret-plan", "Secret plan"]) expect((await set(writer.call, note, ref, "red")).status).toBe(404);
+    // Fifty others still fit: a deleted one takes no place.
+    await sql`INSERT INTO notebooks.note_properties (notebook_id, key, name, kind, position)
+      SELECT ${notebook.id}::uuid, 'p' || place, 'Property ' || place, 'text', place FROM generate_series(1, 48) AS place`;
+    expect((await create(writer.call, "Due", "date")).status).toBe(200);
+  });
+
+  test("two people at once: one deletes while the other renames, sets a value or creates the same name", async () => {
+    for (let round = 0; round < 8; round++) {
+      await clear();
+      await create(writer.call, "Status");
+      const note = await newNote(`${block("status: open")}# Soup\n`);
+      const changes = [
+        () => remove(writer.call, "status"),
+        () => create(second.call, "Status", "text"),
+        () => change(second.call, "status", { name: "State" }),
+        () => set(second.call, note, "status", "closed"),
+        () => create(second.call, "State", "text"),
+      ];
+      const answers = await Promise.all([...changes.slice(round % 5), ...changes.slice(0, round % 5)].map((run) => run()));
+      for (const { status } of answers) expect([200, 404, 409]).toContain(status);
+      const found = await list(reader.call);
+      const names = found.map(({ name }) => name.toLowerCase());
+      expect(new Set(names).size).toBe(names.length);
+      // The value is in the note, as it was or as it was set, and its name leads to it again.
+      const written = await textOf(note);
+      expect([block("status: open"), block("status: closed")]).toContain(written.slice(0, written.indexOf("# Soup")));
+      if (!found.some(({ key }) => key === "status")) {
+        const [row] = await sql<{ name: string }[]>`
+          SELECT name FROM notebooks.note_properties WHERE notebook_id = ${notebook.id}::uuid AND key = 'status'`;
+        if (!names.includes(row!.name.toLowerCase()))
+          expect(await (await create(writer.call, row!.name)).json()).toMatchObject({ key: "status" });
+      }
+    }
   });
 
   test("people who create the same name at the same moment get one property", async () => {
@@ -321,6 +395,10 @@ suite("the properties of a notebook", () => {
     expect(await usage(writer.call, "amount", "number")).toEqual({ notes: 4, unfit: 2 });
     expect(await usage(writer.call, "amount", "date")).toEqual({ notes: 4, unfit: 3 });
     expect((await writer.call(`${path("missing")}/usage`)).status).toBe(404);
+    // An editor counts its open note itself, with the value that is not saved yet.
+    const { shortId } = await newNote(`${block("amount: later")}# Open\n`);
+    expect(await (await writer.call(`${path("amount")}/usage?kind=number&without=${shortId}`)).json()).toEqual({ notes: 4, unfit: 2 });
+    expect(await usage(writer.call, "amount", "number")).toEqual({ notes: 5, unfit: 3 });
   });
 
   test("each change is in the activity and tells open pages to read the properties again", async () => {
@@ -378,6 +456,27 @@ suite("the properties of a notebook", () => {
     expect(await list(writer.call, other.shortId)).toHaveLength(4);
   });
 
+  test("a note copied into another notebook brings a deleted property of the same name back, with its key and the new kind", async () => {
+    await clear();
+    await create(writer.call, "Due", "date");
+    await create(writer.call, "Place", "text", other.shortId);
+    await writer.call(path("place", other.shortId), { method: "PATCH", body: { name: "due" } });
+    const old = await newNote(`${block("place: soon")}# Old\n`, other.id);
+    await writer.call(path("place", other.shortId), { method: "DELETE" });
+    // "place" belongs to no property here and to a deleted one there, which must not get this value.
+    const note = await newNote(`${block("place: Harbour", "due: 2027-01-15")}# Soup\n`);
+    const copied = await writer.call(`/${notebook.shortId}/notes/${note.shortId}/copy`, {
+      method: "POST",
+      body: { targetNotebookId: other.shortId },
+    });
+    expect(copied.status).toBe(200);
+    expect(await list(writer.call, other.shortId)).toEqual([{ key: "place", name: "Due", kind: "date" }]);
+    const rows = await sql<{ content_md: string }[]>`
+      SELECT content_md FROM notebooks.notes WHERE notebook_id = ${other.id}::uuid AND id <> ${old.id}::uuid`;
+    expect(rows.map(({ content_md }) => content_md)).toEqual([`${block("place-2: Harbour", "place: 2027-01-15")}# Soup\n`]);
+    expect(await textOf(old)).toBe(`${block("place: soon")}# Old\n`);
+  });
+
   test("the values are found by the search, and its excerpt shows the text of the note", async () => {
     await clear();
     await newNote(`${block("status: zweiundvierzig")}# Soup\n\nStir the pot.\n`);
@@ -410,6 +509,11 @@ suite("the properties of a notebook", () => {
       ];
       for (const [values, constraint] of refused)
         await expect(insert(...values), values.join()).rejects.toThrow(new RegExp(`"${constraint}"`));
+      // A deleted one leaves its name to others, but not its key.
+      await insert("state", "State");
+      await sql`UPDATE notebooks.note_properties SET deleted_at = now() WHERE notebook_id = ${garden.id}::uuid AND key = 'state'`;
+      await insert("state-2", "State");
+      await expect(insert("state", "Third")).rejects.toThrow(/"note_properties_pkey"/);
       const rows = () => sql`SELECT * FROM notebooks.note_properties WHERE notebook_id = ${garden.id}::uuid`;
       const before = await rows();
       await migrate();

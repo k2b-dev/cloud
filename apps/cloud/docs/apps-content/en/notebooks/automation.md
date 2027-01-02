@@ -237,11 +237,15 @@ due: 2027-01-15
 - `GET /api/notebooks/{id}/properties` lists the properties with `key`, `name`
   and `kind`, in their order. It needs Read.
 - `POST /api/notebooks/{id}/properties` creates one from `name` and `kind`. The
-  answer holds its `key`. It needs Edit, like all requests below.
+  answer holds its `key`. If a deleted property had this name, it comes back
+  with its old key, so its values show again. It needs Edit, like all requests
+  below.
 - `GET /api/notebooks/{id}/properties/{key}/usage` counts the notes with a
-  value. Add `?kind=` to count the values that would not fit another kind.
+  value. Add `?kind=` to count the values that would not fit another kind, and
+  `without=` with the ID of a note to leave that note out.
 - `PATCH /api/notebooks/{id}/properties/{key}` changes `name`, `kind`, or both.
 - `DELETE /api/notebooks/{id}/properties/{key}` deletes the property.
+  The values stay in the notes.
 
 None of these requests writes to a note. To set a value, use a `set-property`
 operation in `PATCH /api/notebooks/{id}/notes/{noteId}/content`, or in the

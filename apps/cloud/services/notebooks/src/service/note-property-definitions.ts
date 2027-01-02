@@ -36,11 +36,22 @@ import { invalidated, workspaceTransaction } from "./workspace-events";
 
 const messages = (locale?: string) => notebookServiceMessages.resolve(locale ? [locale] : []).t;
 
+/** Everybody who asks for the properties of a notebook asks here: a deleted one is not among them (`deleted` below). */
 const select = (notebookId: string, tx: TransactionSQL | typeof sql = sql) => tx<NoteProperty[]>`
   SELECT key, name, kind FROM notebooks.note_properties
-  WHERE notebook_id = ${notebookId}::uuid
+  WHERE notebook_id = ${notebookId}::uuid AND deleted_at IS NULL
   ORDER BY position, key
   LIMIT ${PROPERTY_LIMIT}
+`;
+
+/**
+ * What was deleted, the last one first. Its row keeps the key under which notes still hold values, so that they come back
+ * with its last name and no other property ever gets them.
+ */
+const deleted = (notebookId: string, tx: TransactionSQL) => tx<Pick<NoteProperty, "key" | "name">[]>`
+  SELECT key, name FROM notebooks.note_properties
+  WHERE notebook_id = ${notebookId}::uuid AND deleted_at IS NOT NULL
+  ORDER BY deleted_at DESC, key
 `;
 
 type Reading = { notebookId: string; permissions: NotebookPermissions; locale?: string };
@@ -66,9 +77,12 @@ export type PropertyUsage = {
 
 /**
  * In how many notes a property has a value. Whoever reads a notebook reads all of its notes, so the number tells nothing
- * about a note that the person may not see; only who can change the property needs it.
+ * about a note that the person may not see; only who can change the property needs it. The numbers are those of the saved
+ * notes, and an open note is saved a moment after it changed: an editor counts its own note itself and leaves it out here.
  */
-export const usage = async (params: Reading & { key: string; kind?: ValueKind }): Promise<Result<PropertyUsage>> => {
+export const usage = async (
+  params: Reading & { key: string; kind?: ValueKind /** The short ID of a note that is not counted. */; without?: string },
+): Promise<Result<PropertyUsage>> => {
   const t = messages(params.locale);
   const { context, rule } = params.permissions;
   const allowed = await context.require(rule, params.notebookId, "write", err.forbidden(t.propertyForbidden));
@@ -80,6 +94,7 @@ export const usage = async (params: Reading & { key: string; kind?: ValueKind })
     SELECT data_properties->${PROPERTY_BLOCK_NAME}->${property.key} AS value, COUNT(*)::int AS count
     FROM notebooks.notes
     WHERE notebook_id = ${notebookId}::uuid AND jsonb_exists(data_properties->${PROPERTY_BLOCK_NAME}, ${property.key})
+      AND short_id IS DISTINCT FROM ${params.without ?? null}
     GROUP BY 1
   `;
   const kind = params.kind ?? property.kind;
@@ -130,22 +145,30 @@ const freeName = (given: string, others: readonly NoteProperty[], locale?: strin
   return others.some((other) => samePropertyName(other.name, name)) ? fail(err.conflict(t.propertyNameTaken({ name }))) : ok(name);
 };
 
+/**
+ * The one way to a new property, behind the others. A deleted one with this name comes back with its key and so with the
+ * values that the notes kept; its kind is the one that is chosen now. Every other name gets a key that nobody had.
+ */
 const insert = async (
   tx: TransactionSQL,
   notebookId: string,
   properties: readonly NoteProperty[],
   { name, kind }: { name: string; kind: ValueKind },
 ): Promise<NoteProperty> => {
-  const property = { key: propertyKey(name, new Set(properties.map(({ key }) => key))), name, kind };
+  const before = await deleted(notebookId, tx);
+  const back = before.find((other) => samePropertyName(other.name, name));
+  const property = { key: back?.key ?? propertyKey(name, new Set([...properties, ...before].map(({ key }) => key))), name, kind };
   await tx`
     INSERT INTO notebooks.note_properties (notebook_id, key, name, kind, position)
     SELECT ${notebookId}::uuid, ${property.key}, ${name}, ${kind}, COALESCE(MAX(position) + 1, 0)
     FROM notebooks.note_properties WHERE notebook_id = ${notebookId}::uuid
+    ON CONFLICT (notebook_id, key) DO UPDATE
+      SET name = EXCLUDED.name, kind = EXCLUDED.kind, position = EXCLUDED.position, deleted_at = NULL
   `;
   return property;
 };
 
-/** Adds a property behind the others. Notes that still hold a value under its key show it again. */
+/** Adds a property behind the others. Notes that still hold a value of a deleted one with this name show it again. */
 export const create = (params: Change & { name: string; kind: ValueKind }): Promise<Result<NoteProperty>> =>
   write({ ...params, action: "property.created" }, async (tx, notebookId, properties) => {
     const name = freeName(params.name, properties, params.locale);
@@ -173,12 +196,15 @@ export const change = (params: Change & { key: string; name?: string; kind?: Val
     return ok({ property, changed });
   });
 
-/** Takes a property away. The values stay in the notes. */
+/** Takes a property away. The values stay in the notes, and its row keeps their key for the day when its name comes back. */
 export const remove = (params: Change & { key: string }): Promise<Result<NoteProperty>> =>
   write({ ...params, action: "property.deleted" }, async (tx, notebookId, properties) => {
     const property = properties.find(({ key }) => key === params.key);
     if (!property) return fail(err.notFound(messages(params.locale).propertyNotFound));
-    await tx`DELETE FROM notebooks.note_properties WHERE notebook_id = ${notebookId}::uuid AND key = ${property.key}`;
+    await tx`
+      UPDATE notebooks.note_properties SET deleted_at = clock_timestamp()
+      WHERE notebook_id = ${notebookId}::uuid AND key = ${property.key}
+    `;
     return ok({ property, changed: true });
   });
 
@@ -225,6 +251,7 @@ export const adopt = async (
   await tx`SELECT id FROM notebooks.notebooks WHERE id = ${to}::uuid FOR NO KEY UPDATE`;
   const source = await select(from, tx);
   const target = [...(await select(to, tx))];
+  const gone = await deleted(to, tx);
   const created: NoteProperty[] = [];
   let text = noteBody(contentMd);
   for (const { key, value } of values) {
@@ -242,7 +269,7 @@ export const adopt = async (
       created.push(adopted);
     }
     // A value that belongs to no property keeps its own key, and never becomes the value of another one here.
-    const taken = new Set([...target.map((other) => other.key), ...readProperties(text).map((other) => other.key)]);
+    const taken = new Set([...[...target, ...gone].map((other) => other.key), ...readProperties(text).map((other) => other.key)]);
     text = applyTextChanges(text, changeProperty(text, adopted?.key ?? propertyKey(key, taken), writtenValue(value)));
   }
   for (const { key, name } of created) await record({ notebookId: to, actor, action: "property.created", metadata: { key, name } }, tx);

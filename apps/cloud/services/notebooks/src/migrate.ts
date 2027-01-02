@@ -574,7 +574,8 @@ export const migrate = async (): Promise<void> => {
   console.log("  ✓ notebooks.callout_looks table");
 
   // The properties of a notebook's notes (lib/note-properties.ts): what a key is called and which kind its values have.
-  // A note holds only keys and values, in its text, so nothing is filled in here. The lock is the same as above.
+  // A note holds only keys and values, in its text, so nothing is filled in here. A deleted property keeps its row, with
+  // the key of the values that stay in the notes. The lock is the same as above.
   await withTableLock(sql, "notebooks.notebooks", async (tx) => {
     await tx`
       CREATE TABLE IF NOT EXISTS notebooks.note_properties (
@@ -583,12 +584,13 @@ export const migrate = async (): Promise<void> => {
         name TEXT NOT NULL CONSTRAINT note_properties_name_length CHECK (char_length(name) BETWEEN 1 AND 60),
         kind TEXT NOT NULL CONSTRAINT note_properties_kind CHECK (kind IN ('text', 'number', 'euro', 'percent', 'date', 'checkbox')),
         position INTEGER NOT NULL,
+        deleted_at TIMESTAMPTZ,
         PRIMARY KEY (notebook_id, key)
       )
     `.simple();
   });
   await createIndexes(sql, "notebooks.note_properties", [
-    { name: "idx_note_properties_name", definition: "(notebook_id, lower(name))", unique: true },
+    { name: "idx_note_properties_name", definition: "(notebook_id, lower(name)) WHERE deleted_at IS NULL", unique: true },
   ]);
   console.log("  ✓ notebooks.note_properties table");
 

@@ -31,6 +31,7 @@ const ChangePropertySchema = z
   .refine(({ name, kind }) => name !== undefined || kind !== undefined, "Name at least one of name and kind");
 const UsageQuerySchema = z.object({
   kind: KindSchema.optional().describe("Count the values that do not fit this kind; without it, the present kind"),
+  without: z.string().optional().describe("Short ID of a note that is not counted, such as an open one whose newest text is not saved yet"),
 });
 
 const activityActor = (c: Context<AuthContext>): NotebookActivityIdentity => {
@@ -83,7 +84,7 @@ export const propertyRoutes = new Hono<AuthContext>()
       tags: ["Notebooks:Properties"],
       summary: "Create a property",
       description:
-        "Adds a property to the notebook. No note changes. A note that still holds a value under the new key, from a property that was deleted, shows it again. Needs write access.",
+        "Adds a property to the notebook. No note changes. If a deleted property had this name last, it comes back with its key and the kind given now, and the notes that still hold a value of it show it again. Needs write access.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(NotePropertySchema, "The new property with its key"),
@@ -115,7 +116,7 @@ export const propertyRoutes = new Hono<AuthContext>()
       if (!notebook.ok) return respond(c, notebook);
       return respond(
         c,
-        notebooksService.property.usage({ ...params(c, notebook.data), key: c.req.param("key")!, kind: c.req.valid("query").kind }),
+        notebooksService.property.usage({ ...params(c, notebook.data), ...c.req.valid("query"), key: c.req.param("key")! }),
       );
     },
   )
@@ -155,7 +156,7 @@ export const propertyRoutes = new Hono<AuthContext>()
       tags: ["Notebooks:Properties"],
       summary: "Delete a property",
       description:
-        "Takes the property away from every note of the notebook. The values stay in the text of the notes and show again when a property with the same key is created. Needs write access.",
+        "Takes the property away from every note of the notebook. The values stay in the text of the notes and show again when a property with this name is created. Needs write access.",
       ...requiresAuth,
       responses: { 200: jsonResponse(NotePropertySchema, "The deleted property"), ...refusals },
     }),
