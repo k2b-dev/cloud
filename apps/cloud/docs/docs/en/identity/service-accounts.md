@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Service accounts
@@ -490,10 +490,12 @@ in an application:
 - `createServiceAccountWithKey({ owner, name, expiresAt })` creates the account,
   its key and its first access in one transaction. The owner is an object or the
   organization. If one step fails, nothing remains.
-- `replaceApiKey({ credentialId, owner, expiresAt })` ends the key and returns a
+- `replaceApiKey({ credentialId, owner, expiresAt, serviceAccountId })` ends the key and returns a
   new one for the same account. The old key is refused from the next request on
   and its live connections end. The account keeps its access everywhere. Without
-  `expiresAt`, the new key ends when the old one would have ended.
+  `expiresAt`, the new key ends when the old one would have ended. `serviceAccountId` is
+  optional: the account that the request names. If Cloud refuses the replacement, the
+  entry in the audit log then names the account by this ID and without its name.
 
 Outside Core, both refuse an account of a person.
 

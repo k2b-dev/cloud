@@ -116,8 +116,10 @@ The source of this example is
 | `grants.write` | With `grants` | Gives the account this level, also when it already has another one |
 | `grants.remove` | With `grants` | Removes the grant of the account |
 
-All functions run in one transaction. Use only the `tx` they receive, and call no
-other application and no network there, because Cloud holds locks meanwhile.
+All functions of a change run in one transaction. Before Cloud changes an existing
+account, `authorize` and `grants.read` also run once in a transaction of their own. Use
+only the `tx` they receive, and call no other application and no network there, because
+Cloud holds locks meanwhile.
 Pass `object.ref` to `createAccess()` and `updateAccess()`, or they refuse
 [**Manage**](#manage-only-at-the-own-object).
 

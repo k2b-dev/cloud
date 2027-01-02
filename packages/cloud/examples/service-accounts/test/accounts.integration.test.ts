@@ -170,20 +170,23 @@ suiteFor(
     const { left } = await traces(id);
     const at = `/api/notice-boards/boards/${id}`;
     const asked: Promise<Response>[] = [];
-    let change: Promise<unknown> | undefined;
     const allWait = async (seconds: number) => {
-      const expected = asked.length + (change ? 1 : 0);
       const deadline = performance.now() + 10_000;
       for (;;) {
         const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval`;
-        if (row?.count === expected) return;
-        if (performance.now() > deadline) throw new Error(`${row?.count} of ${expected} changes wait for the board`);
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval
+          AND (${seconds}::float8 = 0 OR wait_event <> 'advisory')`;
+        if (row?.count === asked.length) return;
+        if (performance.now() > deadline) throw new Error(`${row?.count} of ${asked.length} requests wait for the board`);
         await Bun.sleep(10);
       }
     };
     const holder = await sql.reserve();
     try {
+      // The change of the account has asked its first question and stops here, before it holds the account.
+      await holder`SELECT pg_advisory_lock(hashtextextended('auth.service_accounts.change:' || lower(${account.id}), 0))`;
+      asked.push(send(manager.session, "PATCH", `${accountsAt(id)}/${account.id}`, { level: "write" }));
+      await allWait(0);
       await holder`BEGIN`;
       await holder`SELECT id FROM notice_boards.boards WHERE id = ${id}::uuid FOR UPDATE`;
       for (const [verb, to, sent] of [
@@ -193,21 +196,18 @@ suiteFor(
         asked.push(send(manager.session, verb, to, sent));
         await allWait(0);
       }
-      // Holds the account before it asks for the board, as the transaction of such a change does.
-      change = sql
-        .begin(async (tx) => {
-          await tx`SELECT 1 FROM auth.service_accounts WHERE id = ${account.id}::uuid FOR SHARE`;
-          await tx`SELECT id FROM notice_boards.boards WHERE id = ${id}::uuid FOR UPDATE`;
-        })
-        .catch((error: unknown) => error);
-      await allWait(0);
+      // It goes on, holds the account and waits for the board behind the other two.
+      await holder`SELECT pg_advisory_unlock_all()`;
       await allWait(1.2);
     } finally {
       await holder`ROLLBACK`;
+      await holder`SELECT pg_advisory_unlock_all()`;
       holder.release();
     }
     const answers = await Promise.all(asked);
-    await change;
+    const changed = answers[0]!;
+    expect([200, 404, 409]).toContain(changed.status);
+    if (changed.status === 200) expect(await changed.json()).toMatchObject({ id: account.id, level: "write" });
     const refused = answers.filter(({ status }) => status !== 200 && status !== 404);
     expect(refused.length).toBeGreaterThan(0);
     for (const answer of refused) {

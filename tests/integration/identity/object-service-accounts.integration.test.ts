@@ -862,6 +862,18 @@ suiteFor(
       });
     });
 
+    test("the key of a disabled account is not replaced, and the audit log says so", async () => {
+      const own = await createWithKey(`${SHELF_ROUTES}/${id}`);
+      const target = { account: own.account.id, key: own.key.id };
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${target.account}::uuid`;
+      const disabled = { status: 400, body: { code: "SERVICE_ACCOUNT_NOT_ACTIVE", message: "Service account is disabled" } };
+      const replace = changes["another key"]!;
+      expect(await answerOf(managerSession, replace, target, false)).toEqual({
+        answer: disabled,
+        logged: [entryOf(replace, target, manager, disabled)],
+      });
+    });
+
     test("of two new keys for one account one is refused, and the audit log has both", async () => {
       const { account } = await create(`${SHELF_ROUTES}/${id}`, "write", managerSession, null);
       const add = () => send(managerSession, "POST", `${SHELF_ROUTES}/${id}/${account.id}/key`, {});
