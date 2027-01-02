@@ -103,7 +103,7 @@ before the update brings the accounts and keys back.
 
 A program that still uses such a key stops working with the update.
 
-This query lists these accounts. It only reads and runs on Cloud 0.102.0. For each
+This query lists these accounts. It only reads. Run it before the update. For each
 application that never ran in your installation, remove every line that begins with `UNION ALL`
 and has its name:
 
@@ -148,6 +148,8 @@ To find the OAuth clients, compare `account_id` with `serviceAccountId` in
 [another account](#link-oauth-clients-of-objects-to-another-account) after the update, too.
 
 ### Find the scheduled mails that may not go out
+
+Skip this if Mail never ran in your installation.
 
 After the update, Mail refuses scheduled mails that somebody planned with an API key:
 
@@ -195,8 +197,8 @@ application. The takeover removes every other permission of the account:
 - in the lists of who may enter other applications.
 
 This holds for every account that is taken over, also for one that an OAuth client uses or
-that is disabled. The takeover does not ask first, so look up these accounts now. This query
-only reads and runs on Cloud 0.102.0. It lists every account of an object that has more than
+that is disabled. The takeover does not ask first, so look up these accounts before the
+update. This query only reads. It lists every account of an object that has more than
 one permission. An account of metrics tokens or of a source in Pulse is listed from the first
 one on, because it needs none at its object. The permission to enter its own application does
 not count:
@@ -236,8 +238,8 @@ its objects go on reading them, because that needs no permission of the account.
 The first start of the new Core can take several minutes, because it also changes the names of
 accounts in old entries of the audit log. How long it takes depends mostly on how many entries
 name a service account, and on how fast the disk of the database writes. This query counts all
-entries and those about an account, and shows the size of the database. It only reads and runs
-on Cloud 0.102.0:
+entries and those about an account, and shows the size of the database. It only reads. Run it
+before the update:
 
 ```sql
 SELECT count(*) AS entries,
@@ -262,9 +264,10 @@ end.
 ### Update
 
 1. Stop all applications of Cloud, also Core.
-2. Back up the database. This backup is the only way back, together with the old
-   versions of Core and of all applications. Never take a single application back to an
-   older version of Cloud, because it does not know that
+2. [Back up the database and every other store](/en/docs/operations/back-up-and-restore), all
+   from this moment. This backup is the only way back, together with the old versions of Core
+   and of all applications. Never take a single application back to an older version of Cloud,
+   because it does not know that
    [access can be at rest](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 3. Start the new Core alone, follow its log, and go through
    [Wait for the conversion](#wait-for-the-conversion):
@@ -697,7 +700,8 @@ started, because only its start removes the index.
 
 ### Go back
 
-Stop all applications, restore the backup and start the previous release. Everything
+Stop all applications, [restore the backup of every
+store](/en/docs/operations/back-up-and-restore) and start the previous release. Everything
 that happened since the backup is lost: new content, messages, accounts and keys. The
 previous release does not work with a converted database: signing in with a converted
 key fails with an error there.
