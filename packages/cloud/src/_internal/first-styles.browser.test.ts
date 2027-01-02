@@ -7,7 +7,7 @@ import { Hono } from "hono";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { createComponent, Dynamic } from "solid-js/web";
 import { cloudShellSheets } from "../../../../scripts/fixtures/cloud-shell-sheets";
-import { launchBrowser, pageErrors, settled, storedCookie, waitInPage } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled, storedCookie, waitInPage, waitInPageAsync } from "../../../ui/test/browser";
 import { iconFontFile, iconSheet } from "../../../ui/test/icon-font";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { catalogSheet } from "../../scripts/first-styles";
@@ -29,7 +29,7 @@ declare global {
     looks?: Set<string>;
     shifts: string[];
     /** What the script of the page found when it started. */
-    probe?: { color: string; small: number };
+    probe?: { color: string; small: number; data?: string };
   }
 }
 
@@ -63,8 +63,11 @@ const appStyles = `
   [data-probe~="two"] { text-decoration: underline }
   @keyframes probe-turn { to { rotate: 1turn } }
   @media print { .probe-card { display: none } }
-  .probe-only-script { color: rgb(11 22 33) }`;
+  .probe-only-script { color: rgb(11 22 33) }
+  .probe-title { display: none; height: 46px }
+  .probe-title:not(:has(~ .probe-workspace)) { display: block }`;
 
+const islandData = `ssr-props:{"text":"${"word ".repeat(300)}"}`;
 const markup = `
   <main class="probe-main p-4">
     <div class="k2b-ui-probe flex flex-col gap-2 md:grid md:grid-cols-2">
@@ -79,13 +82,21 @@ const markup = `
     <details><summary>More</summary><a href="/next" id="next">Next page</a></details>
     <table><thead><tr><th>Head</th></tr></thead><tbody><tr><td>Cell</td></tr></tbody></table>
   </main>
-  <solid-island data-id="probe"></solid-island>`;
-const documents = new Hono().get("/*", ...app.ssr(() => () => createComponent(Dynamic, { component: "div", innerHTML: markup })));
+  <solid-island data-id="probe"><!--${islandData}--></solid-island>`;
+/**
+ * The title goes when a workspace follows, as in Cloud's shell on a phone. WebKit draws an unfinished page only when it
+ * has enough to read.
+ */
+const inPieces = `<main><p class="probe-title">Title</p><p id="read">${"A line of text to read. ".repeat(40)}</p><input autofocus aria-label="Name"><hr>
+  <div class="probe-workspace">Workspace</div></main><solid-island data-id="probe"></solid-island>`;
+const show = (innerHTML: string) => () => createComponent(Dynamic, { component: "div", innerHTML });
+const documents = new Hono().get("/app/first-probe/pieces", ...app.ssr(() => show(inPieces))).get("/*", ...app.ssr(() => show(markup)));
 
 const SCRIPT = `
   const late = Object.assign(document.createElement("div"), { className: "probe-only-script" });
   document.body.append(late);
-  window.probe = { color: getComputedStyle(late).color, small: document.querySelectorAll("[data-cloud-first-styles]").length };
+  window.probe = { color: getComputedStyle(late).color, small: document.querySelectorAll("[data-cloud-first-styles]").length,
+    data: document.querySelector("solid-island")?.firstChild?.data };
   late.remove();`;
 
 let sheets: Record<string, string>;
@@ -93,6 +104,8 @@ let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 /** Answers a request for a complete sheet in place of the server: later, or not at all. */
 let hold: ((path: string) => Promise<Response | undefined>) | undefined;
+/** What the second half of the page in pieces waits for. */
+let rest = Promise.resolve();
 const release = spyOn(watcher, "registeredCoreRelease").mockReturnValue(RELEASE);
 const url = spyOn(watcher, "registeredCoreUrl");
 
@@ -117,6 +130,7 @@ beforeAll(async () => {
   const coreAnswered = Promise.withResolvers<void>();
   server = Bun.serve({
     port: 0,
+    idleTimeout: 60,
     async fetch(request) {
       const { pathname } = new URL(request.url);
       if (pathname === FIRST_STYLES_PATH) {
@@ -138,6 +152,21 @@ beforeAll(async () => {
           (pathname === "/public/fonts.css" ? undefined : await hold?.(pathname)) ??
           new Response(css, { headers: { "Content-Type": "text/css", "Cache-Control": "public, max-age=31536000, immutable" } })
         );
+      if (pathname.endsWith("/pieces")) {
+        const answer = await documents.fetch(request);
+        const [start, end] = (await answer.text()).split("<hr>");
+        const waits = rest;
+        const encoder = new TextEncoder();
+        const body = new ReadableStream({
+          async start(controller) {
+            controller.enqueue(encoder.encode(start));
+            await waits;
+            controller.enqueue(encoder.encode(end));
+            controller.close();
+          },
+        });
+        return new Response(body, { headers: { "Content-Type": answer.headers.get("Content-Type")! } });
+      }
       if (pathname.startsWith("/app/")) return documents.fetch(request);
       return new Response("", { status: 404 });
     },
@@ -269,7 +298,7 @@ for (const width of [390, 1440])
         await settled(page);
         expect(await changed(page)).toEqual([]);
         // The scripts started with every complete sheet, also with a rule that no class of the page needed.
-        expect(await page.evaluate(() => window.probe)).toEqual({ color: "rgb(11, 22, 33)", small: 0 });
+        expect(await page.evaluate(() => window.probe)).toEqual({ color: "rgb(11, 22, 33)", small: 0, data: islandData });
         const looks = await page.evaluate(() => [...window.looks!].map((look) => JSON.parse(look)));
         expect(looks).toEqual([{ ...looks[0], icon: true }]);
         expect(await page.evaluate(() => window.shifts)).toEqual([]);
@@ -292,6 +321,47 @@ test("the next visit is the page with its complete styles first, and the first o
       "/public/first-probe/app.css",
       "/public/global.css",
     ]);
+  }));
+
+/** Remembers every look of the start of the page that a person could see. */
+const watchPieces = (page: Page) =>
+  page.addInitScript(() => {
+    window.looks = new Set();
+    const draw = () => {
+      const text = document.querySelector("#read");
+      if (text && getComputedStyle(text).visibility === "visible") window.looks!.add(`${text.getBoundingClientRect().y}`);
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+  });
+const shown = (page: Page) => waitInPage(page, "the page is shown", () => window.looks!.size > 0);
+
+test("a page that arrives in pieces appears once, when nothing in it moves any more", () =>
+  withPage({}, async (page, address) => {
+    const gate = Promise.withResolvers<void>();
+    rest = gate.promise;
+    await watchPieces(page);
+    await page.goto(`${address}/pieces`, { waitUntil: "commit" });
+    await waitInPageAsync(page, "the start of the page arrived", async () => document.querySelector("#read") !== null);
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector("#read")!).visibility)).toBe("hidden");
+    gate.resolve();
+    await shown(page);
+    expect(await page.evaluate(() => document.activeElement?.localName)).toBe("input");
+    await started(page);
+    await settled(page);
+    expect(await page.evaluate(() => window.looks!.size)).toBe(1);
+  }));
+
+test("a page whose rest takes too long shows its start", () =>
+  withPage({}, async (page, address) => {
+    const gate = Promise.withResolvers<void>();
+    rest = gate.promise;
+    await watchPieces(page);
+    await page.goto(`${address}/pieces`, { waitUntil: "commit" });
+    await shown(page);
+    expect(await page.evaluate(() => [document.readyState, performance.now() >= 3000])).toEqual(["loading", true]);
+    gate.resolve();
+    await started(page);
   }));
 
 test("a complete sheet that fails is asked for again, and the page keeps its styles and waits with its scripts", () =>
@@ -324,7 +394,7 @@ test("a browser that cannot unpack the small styles waits for the complete ones"
     });
     await page.goto(address);
     await started(page);
-    expect(await page.evaluate(() => window.probe)).toEqual({ color: "rgb(11, 22, 33)", small: 0 });
+    expect(await page.evaluate(() => window.probe)).toEqual({ color: "rgb(11, 22, 33)", small: 0, data: islandData });
   }));
 
 test("without JavaScript a page has its complete styles", () =>

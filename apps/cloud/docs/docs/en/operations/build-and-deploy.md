@@ -311,9 +311,12 @@ chunks come from the same build.
 
 A browser that opens a page for the first time does not wait for the complete
 stylesheets. The server takes the finished page, picks the rules of
-`tabler-icons.css`, the application's `app.css`, and `global.css` that can match
-something in it, and sends them inside the page. The person can read the page
-and use its links and forms at once. After that the browser loads the complete
+`tabler-icons.css`, the application's `app.css`, and `global.css` that can
+match something in it, and sends them inside the page. The page appears once,
+when its visible part has arrived, so nothing in it moves. The data of the
+islands comes after that part. On a very slow connection, the page shows after
+three seconds what is there. The person can read the page and use its links and
+forms before any script runs. After that the browser loads the complete
 stylesheets, and then the scripts. Once all stylesheets are there, they replace
 the small styles in one step, and only then the scripts start.
 

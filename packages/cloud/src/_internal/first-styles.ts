@@ -188,8 +188,15 @@ export const rulesForPage = (sheets: readonly PreparedSheet[], classes: Readonly
 
 // The functions below run in the browser. They travel as text, so each uses only its arguments and the browser.
 
-/** Puts the small styles where its own script stands. If that fails, the browser waits for the complete ones, as without this. */
-const unpack = (packed: string, size: number, complete: string, unzip: typeof inflate) => {
+/**
+ * Puts the small styles where its own script stands, and shows nothing until `reveal`. If that fails, the browser waits
+ * for the complete ones, as without this.
+ *
+ * A browser shows the start of a page while the rest still arrives. Then a rule that looks at a later part, such as a
+ * title row that goes when a workspace follows, would move what the person already reads. The complete sheets used to
+ * take longer than the page, so nobody saw it. After `limit` milliseconds the page shows what is there all the same.
+ */
+const unpack = (packed: string, size: number, complete: string, limit: number, unzip: typeof inflate) => {
   try {
     const style = document.createElement("style");
     style.setAttribute("data-cloud-first-styles", "");
@@ -199,10 +206,29 @@ const unpack = (packed: string, size: number, complete: string, unzip: typeof in
         size,
       ),
     );
-    document.currentScript!.replaceWith(style);
+    const hold = document.createElement("style");
+    hold.setAttribute("data-cloud-hold", "");
+    hold.textContent = "body{visibility:hidden}";
+    document.currentScript!.replaceWith(style, hold);
+    setTimeout(() => {
+      if (!hold.isConnected || !document.body) return hold.remove();
+      // WebKit draws an unfinished page once it has laid out enough text, and counts no text that was hidden then.
+      hold.textContent = "body{display:none}";
+      document.body.getBoundingClientRect();
+      hold.remove();
+    }, limit - performance.now());
   } catch {
     document.write(complete);
   }
+};
+
+/** Stands behind the last visible part of the page. A field cannot take the focus while the page is hidden. */
+const reveal = () => {
+  document.currentScript!.remove();
+  const hold = document.querySelector("style[data-cloud-hold]");
+  if (!hold) return;
+  hold.remove();
+  if (document.activeElement === document.body) document.querySelector<HTMLElement>("[autofocus]")?.focus();
 };
 
 /**
@@ -212,7 +238,17 @@ const unpack = (packed: string, size: number, complete: string, unzip: typeof in
  * start. A sheet that fails is asked for again, for as long as it takes: until then the page stays as it is, readable,
  * with working links and forms.
  */
-const complete = (addresses: string[], cookie: string) => {
+const complete = (addresses: string[], cookie: string, mark: string) => {
+  document.currentScript!.remove();
+  // The data of the islands goes back to its place, so the page is the same as on every later visit.
+  const comments = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT);
+  while (comments.nextNode()) {
+    const comment = comments.currentNode as Comment;
+    const data = comment.data.startsWith(mark) && document.getElementById(comment.data);
+    if (!data) continue;
+    comment.data = data.textContent!;
+    data.remove();
+  }
   const small = document.querySelector("style[data-cloud-first-styles]");
   const starter = document.querySelector<HTMLScriptElement>('script[type="text/plain"][data-ssr-assets]')!;
   const start = () => {
@@ -313,24 +349,44 @@ const complete = (addresses: string[], cookie: string) => {
   })();
 };
 
+/** How long a page may stay hidden while it arrives. Without this change, a phone waited longer for the complete styles. */
+const LONGEST_HOLD_MS = 3000;
+
 const LOADER = '<script type="module" data-ssr-assets=';
+/** The data of an island, when it is long enough to be worth its way. It holds no `<` or `>`, so nothing in it can end a script. */
+const ISLAND_DATA = /<!--(ssr-props:[^<>]{1000,})-->/g;
 /** Text that stays inside an inline script whatever it says. */
 const literal = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
 
+/** Makes the document of a page from what stands in its head for the styles, its content, and its scripts. */
+export type PageOf = (styles: string, content: string, scripts: string) => string;
+
 /**
- * The parts of a page for a first visit, or `undefined` when the page gets its complete styles first. `html` is the whole
- * page without its stylesheets; `complete` are the addresses of the sheets that `sheets` describe, in the same order.
+ * The document of a page for a first visit, or `undefined` when the page gets its complete styles first. `fonts` is the
+ * link that stays before the small styles; `addresses` are those of the sheets that `sheets` describe, in the same order.
  */
-export const firstVisitParts = (input: {
-  html: string;
+export const firstVisitPage = (input: {
+  page: PageOf;
+  content: string;
   scripts: string;
+  fonts: string;
   sheets: readonly PreparedSheet[];
   addresses: readonly string[];
   release: string;
-}): { styles: string; scripts: string } | undefined => {
+}): string | undefined => {
   if (!input.scripts.includes(LOADER)) return undefined;
-  // The data of the islands stands in comments without `<` and `>` and can be most of a page. Nothing of it is drawn.
-  const html = input.html.replace(/<!--[^<>]*-->/g, "");
+  // The data of the islands is often longer than all that a person sees, and only the scripts need it. It follows after
+  // the visible part. Nobody can write a comment that takes the place of this data, because its name is new each time.
+  const mark = `cloud-data-${crypto.randomUUID()}-`;
+  let data = "";
+  let count = 0;
+  const content = input.content.replace(ISLAND_DATA, (_, props: string) => {
+    const id = `${mark}${count++}`;
+    data += `<script type="text/plain" id="${id}">${props}</script>`;
+    return `<!--${id}-->`;
+  });
+  // Nothing of the shorter data, which stands in comments without `<` and `>`, is drawn either.
+  const html = input.page("", content, input.scripts).replace(/<!--[^<>]*-->/g, "");
   const classes = pageClasses(html);
   if (!classes) return undefined;
   const css = rulesForPage(input.sheets, classes, html);
@@ -338,8 +394,11 @@ export const firstVisitParts = (input: {
   const packed = deflateRawSync(css).toString("base64");
   const links = stylesheetLinks(input.addresses.map((href) => ({ href })));
   const cookie = `${STYLES_COOKIE}=${encodeURIComponent(input.release)}; Path=/; Max-Age=31536000; SameSite=Lax`;
-  return {
-    styles: `<script>(${unpack})(${literal(packed)},${Buffer.byteLength(css)},${literal(links)},${inflate})</script><noscript>${links}</noscript>`,
-    scripts: `${input.scripts.replace(LOADER, LOADER.replace("module", "text/plain"))}<script>(${complete})(${literal(input.addresses)},${literal(cookie)})</script>`,
-  };
+  const loader = input.scripts.replace(LOADER, LOADER.replace("module", "text/plain"));
+  return input.page(
+    `${input.fonts}
+    <script>(${unpack})(${literal(packed)},${Buffer.byteLength(css)},${literal(links)},${LONGEST_HOLD_MS},${inflate})</script><noscript>${links}</noscript>`,
+    `${content}<script>(${reveal})()</script>`,
+    `${data}${loader}<script>(${complete})(${literal(input.addresses)},${literal(cookie)},${literal(mark)})</script>`,
+  );
 };

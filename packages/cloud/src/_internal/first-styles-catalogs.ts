@@ -7,7 +7,8 @@ import {
   FIRST_STYLES_FILE,
   FIRST_STYLES_PATH,
   type FirstStylesCatalog,
-  firstVisitParts,
+  firstVisitPage,
+  type PageOf,
   type PreparedSheet,
   prepareSheet,
   STYLES_COOKIE,
@@ -81,14 +82,16 @@ export const loadSharedFirstStyles = (version: (release: string | undefined) => 
 export const firstVisitOf = (c: Context): { held: string | undefined } | undefined =>
   c.req.method === "GET" && c.req.header("Sec-Fetch-Dest") === "document" ? { held: getCookie(c, STYLES_COOKIE) } : undefined;
 
-/** The small styles and the scripts of a first visit, or `undefined` for a page that gets its complete styles first. */
-export const firstStyles = (input: {
+/** The document of a page for a first visit, or `undefined` when the page gets its complete styles first. */
+export const firstVisitDocument = (input: {
   visit: { held: string | undefined } | undefined;
   release: string | undefined;
   /** The sheets of the page in their order, with and without the version in the address. */
   links: readonly { path: string; href: string }[];
-  /** The whole page without its stylesheets, asked for only when it is needed. */
-  html: () => string;
+  /** The link of the fonts, which stays before the small styles. */
+  fonts: string;
+  page: PageOf;
+  content: string;
   scripts: string;
 }) => {
   const { visit, release } = input;
@@ -96,9 +99,8 @@ export const firstStyles = (input: {
   const core = sharedFirstStyles(release);
   const sheets = input.links.map(({ path }) => core?.get(path) ?? own?.get(path));
   if (!core || !sheets.every((sheet) => sheet !== undefined)) return undefined;
-  return firstVisitParts({
-    html: input.html(),
-    scripts: input.scripts,
+  return firstVisitPage({
+    ...input,
     sheets,
     addresses: input.links.map(({ href }) => href),
     release,

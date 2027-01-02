@@ -658,14 +658,15 @@ Every Cloud page runs these inline scripts:
 
 | Script | Place | Purpose | Content |
 | --- | --- | --- | --- |
-| First styles | Head, first visit only | Unpacks the small styles of the page. | Changes per page and per release |
+| First styles | Head, first visit only | Unpacks the small styles of the page, and hides the page while it arrives. | Changes per page and per release |
 | Font fallback | Head | Uses the fallback fonts when the Onest font loads too late. | Same on every page of a release |
 | Theme bootstrap | Head | Sets light or dark before the first paint and writes the `color-scheme` cookie. | Same on every page of a release |
 | Keyboard platform | Head | Marks Apple keyboards, so shortcuts show ⌘. | Same on every page of a release |
 | Popup properties | Head | Registers the custom properties of popups and drawers before the first paint. | Same on every page of a release |
 | Typed input | Start of the body | Records the fields a person types into before the islands start. | Same on every page of a release |
+| Page shown | End of the body, first visit only | Shows the page once its visible part has arrived. | Same on every page of a release |
 | Island loader | End of the page, module script | Loads the code of the islands on the page. | Changes per page and per release |
-| Complete styles | End of the page, first visit only | Loads the complete stylesheets and then starts the island loader. | Changes per page and per release |
+| Complete styles | End of the page, first visit only | Puts the data of the islands in its place, loads the complete stylesheets, and then starts the island loader. | Changes per page and per release |
 
 See [Know what a first visit loads](/en/docs/operations/build-and-deploy#know-what-a-first-visit-loads).
 A hash list cannot allow the scripts that change per page. The island loader,

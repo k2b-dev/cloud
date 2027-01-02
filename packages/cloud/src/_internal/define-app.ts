@@ -134,7 +134,7 @@ import { compileCapabilities, invokeCompiledCapability, reviewCompiledCapability
 import { catalogIslandVariants } from "./catalog-variants";
 import { cliPluginRoutePrefixes, createCliPluginRoutes, validateAppCliModules } from "./cli-plugins";
 import { FIRST_STYLES_PATH } from "./first-styles";
-import { firstStyles, firstStylesFile, firstVisitOf, loadOwnFirstStyles, loadSharedFirstStyles } from "./first-styles-catalogs";
+import { firstStylesFile, firstVisitDocument, firstVisitOf, loadOwnFirstStyles, loadSharedFirstStyles } from "./first-styles-catalogs";
 import { FONT_FALLBACK_HEAD, fontPreloadLinks } from "./font-preloads";
 import { createHeartbeat, createRegistryMembership } from "./heartbeat";
 import { createHttpDrain } from "./http-drain";
@@ -684,7 +684,7 @@ export const defineApp = <
       // shared stylesheet follows the app's own: an app sheet compiles without
       // Cloud's theme, so its `grid-cols-1` would otherwise cancel the shared
       // `md:grid-cols-2` (define-app.css-order.browser.test.ts).
-      const page = (styles: string, scripts: string) => `<!DOCTYPE html>
+      const page = (styles: string, content: string, scripts: string) => `<!DOCTYPE html>
 <html lang="${normalizeLocale(lang)}" class="${resolved ?? "light"}"${fixed ? " data-theme-fixed" : ""}${head.html}>
   <head><meta charset="UTF-8"><meta name="viewport" content="${head.viewport}">
     <meta name="view-transition" content="same-origin">
@@ -699,23 +699,17 @@ export const defineApp = <
     <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>${appUi === "v2" ? `<script>${foldScript}</script>` : ""}${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}
   </head>
   <body class="k2b-ui${pageScopeClass(sheets)}${accentStyle ? " app-accent-scope" : ""}"${accentStyle ? ` style="${escapeHtml(accentStyle)}"` : ""}${appPrimary === "ai" ? ' data-k2b-primary="ai"' : ""} data-k2b-app-workspace-controller="global">
-    ${body}
+    ${content}
   </body>
   ${scripts}
   ${performanceRoute ? `<script type="module" src="${WEB_VITALS_ASSET_HREF}" data-cloud-web-vitals data-app-id="${escapeHtml(opts.id)}" data-route-template="${escapeHtml(performanceRoute)}"></script>` : ""}
 </html>`;
       const sheetInput = { appStylesheet, appVersion, sharedVersion, stylesheets: sheets };
       const { fonts, rest } = pageStylesheets(sheetInput);
-      const first = firstStyles({
-        visit,
-        release: sharedVersion,
-        links: rest,
-        html: () => page("", scripts),
-        scripts,
-      });
-      return first
-        ? page(`${stylesheetLinks([fonts])}\n    ${first.styles}`, first.scripts)
-        : page(pageStylesheetLinks(sheetInput), scripts);
+      return (
+        firstVisitDocument({ visit, release: sharedVersion, links: rest, fonts: stylesheetLinks([fonts]), page, content: body, scripts }) ??
+        page(pageStylesheetLinks(sheetInput), body, scripts)
+      );
     },
   });
 
