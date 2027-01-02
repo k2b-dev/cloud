@@ -72,8 +72,11 @@ later see until when its key works and when it was last used.
      add it to, and what is public.
    - **Everything I may do:** the account sees and changes the same as you,
      everywhere. Choose this only for a program you trust.
-3. Keep **Create an API key** checked and choose how long the key is valid. The dialog
-   starts with 90 days.
+3. Keep **Create an API key** checked and choose how long the key is valid: 15 minutes,
+   1 hour, 30 days, 90 days, 1 year, until a day, or no end. The dialog starts with 90 days.
+   A key until a day works through that day in your time zone. The time counts from the
+   moment you create the key, and for a key that ends within a day Cloud shows the time of
+   day.
 4. Choose **Create**. If you signed in more than ten minutes ago, Cloud asks you
    to sign in again. What you entered is still there afterwards, also when you
    cancel.

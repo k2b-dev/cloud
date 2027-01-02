@@ -5,6 +5,8 @@
 
 **Breaking:** Your own account has the page **Service accounts** in place of **API keys**. A service account is an account of its own for a program, such as a form or a backup. You give it a name and a robot, and decide whether it reaches only what you add it to, or everything you may do. You see until when its key works and when it was last used, and you can replace the key without losing the access of the account. Old links lead to the new page. **Connect a tool** now stands under **Sign-in and devices**.
 
+A first key lasts 90 days unless you choose 15 minutes, 1 hour, 30 days, 1 year, a day up to which it works, or no end. A new key in place of one that still works keeps its end unless you choose another. This holds on the page and in the section "Service accounts" of an object. For a key that ends within a day, Cloud shows the time of day.
+
 Before you create a key for an account that may do everything you may do, the dialog says so. If you have to sign in again first, what you entered is still there afterwards. The forms for a passkey and for your contact details also keep it when you cancel that question.
 
 Nobody can create a key only for AI models any more, and a new key for an account whose last key was one opens everything the account may do.

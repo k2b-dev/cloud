@@ -6,6 +6,8 @@ declare global {
   interface Window {
     /** What the demo's DateInput and pickers gave, in order. */
     __dates?: string[];
+    /** Disables the demo's DateInput, as a request does, without a press that would close its calendar. */
+    __lockDate?: () => void;
   }
 }
 
@@ -16,6 +18,8 @@ const record = (value: string) => {
 /** A date field in a form, a picker of a day and a picker of a day with its time, each showing what it holds. */
 export function Demo() {
   const [date, setDate] = createSignal("2026-12-15");
+  const [locked, setLocked] = createSignal(false);
+  window.__lockDate = () => setLocked(true);
   const [day, setDay] = createSignal("2026-11-24");
   const [moment, setMoment] = createSignal("2026-11-24T09:00");
   // a picker whose language changes while it is open: German (24 hours) and American English (AM/PM)
@@ -31,6 +35,7 @@ export function Demo() {
           <Field label="Lieferdatum" name="delivery">
             <DateInput
               weekday={location.search === "?weekday"}
+              disabled={locked()}
               value={date()}
               onInput={(value) => {
                 setDate(value);
