@@ -66,6 +66,4 @@ export const tagsIn = (text: string, tree?: Tree): Tag[] => inText(text, findTag
 export const shownHashWords = (text: string): (Tag & { starts: boolean })[] => inText(text, hashWords(text), () => parser.parse(text));
 
 /** The name of each tag of a note, once. */
-export const noteTags = (note: string | null | undefined): string[] => [
-  ...new Set(note ? tagsIn(note).map(({ name }) => name) : []),
-];
+export const noteTags = (note: string | null | undefined): string[] => [...new Set(note ? tagsIn(note).map(({ name }) => name) : [])];
