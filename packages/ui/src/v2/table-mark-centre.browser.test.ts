@@ -14,7 +14,7 @@ import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-table-mark-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
-const { Check, Table, Text } = await import("./index");
+const { Button, Check, Input, Select, Table, Text } = await import("./index");
 const css = shippedV2Css(readFileSync(resolve(import.meta.dir, "v2.css"), "utf8"));
 
 let browser: Browser;
@@ -199,3 +199,63 @@ for (const width of [1280, 390])
       await page.close();
     }
   });
+
+test("sized cells leave room for fields and wrapped buttons to show their focus rings", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 500 } });
+  try {
+    const markup = renderToString(() =>
+      createComponent(Table<Item>, {
+        rows,
+        columns: [
+          {
+            ...columns(false)[0]!,
+            width: { fixed: 180 },
+            cell: (item) =>
+              item.id === "a"
+                ? createComponent(Input, { label: "Name", value: item.name })
+                : createComponent(Button, { children: item.name }),
+          },
+          {
+            title: "Ort",
+            cell: (item) =>
+              item.id === "a"
+                ? createComponent(Select, { label: "Ort", options: [item.place], value: item.place })
+                : createComponent(Text, { children: createComponent(Button, { children: item.place }) }),
+          },
+        ],
+      }),
+    );
+    await page.setContent(`<!doctype html><style>${css}</style><body class="k2-ui">${markup}</body>`);
+    await settled(page);
+    for (const control of [
+      page.getByRole("textbox"),
+      page.getByRole("combobox"),
+      page.getByRole("button", { name: rows[1]!.name }),
+      page.getByRole("button", { name: rows[1]!.place }),
+    ]) {
+      const position = () =>
+        control.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const cell = element.closest("td")!.getBoundingClientRect();
+          return [box.left - cell.left, box.top - cell.top, box.width, box.height, cell.height];
+        });
+      const before = await position();
+      await control.focus();
+      await settled(page);
+      const ring = await control.evaluate((element) => {
+        const face = element.closest(".k2-input") ?? element;
+        const box = face.getBoundingClientRect();
+        const clip = face.closest(".k2-cell-line")!.getBoundingClientRect();
+        return { shadow: getComputedStyle(face).boxShadow, space: Math.min(box.left - clip.left, clip.right - box.right) };
+      });
+      expect(ring.shadow).toContain("3px");
+      expect(ring.space).toBeGreaterThanOrEqual(3);
+      expect(await position()).toEqual(before);
+      await control.blur();
+      await settled(page);
+      expect(await position()).toEqual(before);
+    }
+  } finally {
+    await page.close();
+  }
+});

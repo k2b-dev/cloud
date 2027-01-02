@@ -169,12 +169,15 @@ export function Prices(props: { articles: readonly Article[]; save: (id: string,
     { title: "Article", cell: (id) => byId().get(id)?.name },
     {
       title: "Price",
+      width: { fixed: 160 },
       cell: (id) => (isEditing(id) ? <PriceInput id={id} /> : <Button onClick={() => setEditing(id)}>{byId().get(id)?.price}</Button>),
     },
   ];
   return <Table label="Prices" rows={props.articles.map((article) => article.id)} rowKey={(id) => id} columns={columns} />;
 }
 ```
+
+Tab to a price and press Enter to edit it. The fixed-width cell leaves room for the full focus ring around the button and the input, even with a `span` around the input.
 
 Development builds warn once for each table and column when a render replaces the input a person is in.
 
