@@ -1,4 +1,3 @@
-import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import type { EarlyBlocks } from "../frontend/[id]/_components/editor/NoteEditor";
 import type { AnnotationProjection } from "../lib/annotation-contracts";
 import type { NoteCover, NoteLook } from "../lib/note-appearance";
@@ -8,7 +7,6 @@ import { hasOnlySidebarFilterQuery, parseSidebarFilter, withSidebarFilter } from
 import { notebooksService } from "./index";
 import { loadNoteHead, type NoteHeadData } from "./note-head";
 import type { Note } from "./notes";
-import { extractTags } from "./tags";
 
 /** What the note's first screen shows beside its text, so the next note stands complete at once. */
 export type NoteFirstView = {
@@ -34,8 +32,6 @@ export type SelectedNoteRouteState = {
     cover?: NoteCover | null;
   };
   readonlyMode: boolean;
-  namedBlocks: NamedBlockSummary[];
-  tags: string[];
   head: NoteHeadData;
 };
 
@@ -60,10 +56,8 @@ export type EditableNoteRouteData = {
     lockedAt: string | null;
     historyIncomplete: boolean;
     isLocked: boolean;
-    tags: string[];
-    namedBlocks: NamedBlockSummary[];
     head: NoteHeadData;
-    /** The note's symbol and cover, for the look above its title and the details head. */
+    /** The note's symbol and cover, for the look above its title. */
     look: NoteLook;
   };
   firstView: NoteFirstView;
@@ -109,8 +103,6 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
   return {
     note: await toSelectedNote(note),
     readonlyMode: !params.canWrite || !!note.lockedAt,
-    namedBlocks: extractNamedBlockSummaries(note.contentMd),
-    tags: extractTags(note.contentMd),
     head: await loadNoteHead({ ...params, note }),
   };
 };
@@ -200,8 +192,6 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
         lockedAt: state.note.lockedAt,
         historyIncomplete: state.note.historyIncomplete,
         isLocked: false,
-        tags: state.tags,
-        namedBlocks: state.namedBlocks,
         head: state.head,
         look: { icon: state.note.icon ?? null, cover: state.note.cover ?? null },
       },

@@ -633,6 +633,54 @@ test("a composed word at the very first key replaces the content once", async ()
   expect(await field(page)).toBe("1,1 chosen");
 });
 
+for (const [theirs, left, told] of [
+  ["", "| c | new |", []],
+  ["zz", "| c | zz |", ["recovery:new"]],
+] as const)
+  test(`a composed word in a cell that its row lacks stays when somebody else adds the cell ${theirs ? "with a text" : "empty"}`, async () => {
+    const short = "| A | B |\n| --- | --- |\n| c |";
+    const page = await open(short);
+    await cell(page, 1, 1).click();
+    await page.keyboard.press("F2");
+    const add = `((harness) => harness.remote(harness.text().length, ${JSON.stringify(theirs ? ` ${theirs} |` : "  |")}))(window.sharedEditorHarness)`;
+    if (browserName === "chromium") {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Input.imeSetComposition", { text: "n", selectionStart: 1, selectionEnd: 1 });
+      await page.evaluate(add);
+      await cdp.send("Input.imeSetComposition", { text: "ne", selectionStart: 2, selectionEnd: 2 });
+      await cdp.send("Input.insertText", { text: "new" });
+    } else
+      await page.evaluate((add) => {
+        const write = (text: string) => {
+          document.activeElement!.textContent = text;
+          document.activeElement!.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+        };
+        document.activeElement!.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        write("n");
+        (0, eval)(add);
+        write("new");
+        document.activeElement!.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "new" }));
+      }, add);
+    await page.waitForFunction((count) => window.sharedEditorHarness.errors().length >= count, told.length);
+    expect(await errors(page)).toEqual([...told]);
+    expect((await text(page)).replace(/ +/g, " ")).toBe(short.replace("| c |", left));
+    // The person is still in the cell, and sees what stands there now.
+    expect(await field(page)).toBe(`1,1 open ${theirs || "new"}`);
+  });
+
+test("who has opened a cell that its row lacks writes on in the text that somebody else puts there", async () => {
+  const short = "| A | B |\n| --- | --- |\n| c |";
+  const page = await open(short);
+  await cell(page, 1, 1).click();
+  await page.keyboard.press("F2");
+  await remote(page, (harness) => harness.remote(harness.text().length, " zz |"));
+  expect(await field(page)).toBe("1,1 open zz");
+  await page.keyboard.press("End");
+  await page.keyboard.type("new");
+  expect(await text(page)).toBe(short.replace("| c |", "| c | zznew |"));
+  expect(await errors(page)).toEqual([]);
+});
+
 test("text without a key replaces the content once: words of a phone, dictated or inserted by a program", async () => {
   const page = await open(small);
   await cell(page, 1, 0).click();

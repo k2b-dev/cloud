@@ -693,9 +693,17 @@ const commit = (view: EditorView) => {
   let place: (at: number) => number;
   if (from === null) {
     local = T.escapeCell(next);
-    const [change] = T.setCellText(table, choice.a.r, choice.a.c, local);
+    const change = T.addCell(table, choice.a.r, choice.a.c, local);
+    if (!change) {
+      // Somebody else wrote in the new cell while this word was composed. That stays, and the person gets the word back.
+      const cell = cellOf(table, choice.a);
+      if (cell) sync(view, edit, cell.from, cell.to);
+      recover(view, next);
+      show(view, wrap);
+      return refresh(view, wrap);
+    }
     changes = view.state.changes(change);
-    const start = change ? change.from + change.insert.length - 2 - local.length : 0;
+    const start = change.from + change.insert.length - 2 - local.length;
     place = (at) => start + at;
   } else {
     const [change] = T.cellChanges(base, next, from);
@@ -853,6 +861,9 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   // The person went on in the text, so a later caret in this cell is a new one.
   if (selected && !choice.held && !edit) return void choices.delete(view);
   if (update.docChanged) {
+    // Somebody else filled up a short row. Letters that wait go into its new cell, but never over what stands there.
+    const cell = edit?.from === null && at && cellOf(tablesIn(view.state)[at.table], at);
+    if (cell && !(choice.composing && cell.text)) sync(view, edit, cell.from, cell.to);
     if (!at) {
       lose(view, choice);
       return void (selected && toCaret(update));
@@ -1785,7 +1796,6 @@ const tableTools = {
   recover,
   renderCell,
   selectionOffsets,
-  setCellText: T.setCellText,
   show,
   sources,
   sync,

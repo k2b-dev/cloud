@@ -3,7 +3,7 @@ import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { NOTES_NOW, notesContext, sampleNotes } from "../notes/notes-list.fixture";
-import { PRESENCE_EVENT, RICH_MODE_CHANGED_EVENT, SYNC_STATE_REQUEST_EVENT } from "./detail/events";
+import { PRESENCE_EVENT, PRESENCE_STATUS_EVENT, RICH_MODE_CHANGED_EVENT, SYNC_STATE_REQUEST_EVENT } from "./detail/events";
 import type { NoteEditorProps } from "./editor/NoteEditor";
 import type { NoteView } from "./NoteWorkspace";
 import { WORKSPACE_EVENT } from "./sidebar/workspace-events";
@@ -26,12 +26,10 @@ const noteView = (
   text: string,
   {
     mode,
-    details = null,
     head = noteHeadOf(text, { noteId }),
     ...editor
-  }: { mode: "read" | "edit"; details?: NoteView["details"]; head?: NoteView["head"] } & Partial<NoteView["editor"]>,
+  }: { mode: "read" | "edit"; head?: NoteView["head"] } & Partial<NoteView["editor"]>,
 ): NoteView => ({
-  details,
   head,
   now: NOTES_NOW,
   images: [],
@@ -40,7 +38,7 @@ const noteView = (
   early: {
     parts: [
       `<div data-line="1" class="notebook-note-preview__line">${text}</div>`,
-      noteHeadHtml(headState(head), { now: NOTES_NOW, timeZone: "UTC", locale: "en" }),
+      noteHeadHtml(headState(head), { now: NOTES_NOW, timeZone: "UTC", locale: "en", notebookId: ctx.notebook.id }),
     ],
     lastNumber: "9",
   },
@@ -67,8 +65,6 @@ const noteView = (
       lockedAt: null,
       historyIncomplete: false,
       isLocked: false,
-      tags: [],
-      namedBlocks: [],
     },
     ...editor,
   },
@@ -215,6 +211,7 @@ domTest("the last change, the people here and the text's mode are current when t
   const lastEditedBy = person("Ada Renz");
   // The workspace socket and the editor told their state before the bar was drawn again; they tell it once more on request.
   const tell = () => {
+    window.dispatchEvent(new CustomEvent(PRESENCE_STATUS_EVENT, { detail: { status: "live" } }));
     window.dispatchEvent(new CustomEvent(RICH_MODE_CHANGED_EVENT, { detail: { isRich: false } }));
     window.dispatchEvent(
       new CustomEvent(PRESENCE_EVENT, {
@@ -233,21 +230,6 @@ domTest("the last change, the people here and the text's mode are current when t
         note: noteView(heads, ctx, text, {
           mode: "edit",
           head: heads.noteHeadOf(text, { noteId, noteAuthors: { createdBy: null, lastEditedBy }, updatedAt: NOTES_NOW }),
-          details: {
-            mode: "edit",
-            initiallyOpen: false,
-            tags: [],
-            namedBlocks: [],
-            notebookId: ctx.notebook.id,
-            noteId,
-            noteTitle: "Tour",
-            lockedAt: null,
-            historyIncomplete: false,
-            isLocked: false,
-            canWrite: true,
-            currentUserId: ctx.userId,
-            dateConfig: ctx.dateConfig,
-          },
         }),
       }),
     dom.root,
@@ -286,7 +268,7 @@ domTest("the last change, the people here and the text's mode are current when t
     expect(dom.root.querySelector(".notebook-document-surface")?.textContent).toStartWith("Ben Roth");
     // the bar the editor draws knows the people here and that the text stands in Markdown
     expect(dom.root.querySelectorAll(".nb-pill-page")).toHaveLength(1);
-    expect(dom.root.querySelector(".nb-pill-page .nb-faces")).not.toBeNull();
+    expect(dom.root.querySelector(".nb-pill-page .nb-people .nb-faces")).not.toBeNull();
     const menu = await openMenu(dom.root);
     expect(menu.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent).toContain("Markdown");
   } finally {

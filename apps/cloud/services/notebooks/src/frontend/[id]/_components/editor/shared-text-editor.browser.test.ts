@@ -460,7 +460,7 @@ describe("Notebook on the shared text editor", () => {
     try {
       await cell(page, 1, 0).click();
       await toolbarButton(page, "Edit table").waitFor();
-      const style = toolbarButton(page, "Text style: Text");
+      const style = toolbarButton(page, "Text style: Normal text");
       await style.focus();
       await settled(page);
       expect(await style.evaluate((button) => button === document.activeElement)).toBe(true);
@@ -478,9 +478,10 @@ describe("Notebook on the shared text editor", () => {
       await toolbarButton(page, "Bold").click();
       await waitForText(page, "| **Design** |");
       expect(await activeCell(page)).toBe("1,0");
-      for (const name of ["Bullet list", "Checklist"]) expect(await toolbarButton(page, name).getAttribute("aria-disabled")).toBe("true");
-      // The insert-table button turns into the shared table menu at the same place.
-      expect(await toolbarButton(page, "Insert table").count()).toBe(0);
+      expect(await toolbarButton(page, "Bullet list").getAttribute("aria-disabled")).toBe("true");
+      // A cell takes no checklist: the shared table menu stands in its place.
+      await toolbarButton(page, "Edit table").waitFor();
+      expect(await toolbarButton(page, "Checklist").count()).toBe(0);
       await toolbarButton(page, "Edit table").click();
       for (const item of [
         "Insert row above",
@@ -502,9 +503,9 @@ describe("Notebook on the shared text editor", () => {
       // Closing restores focus after the menu's history step, not within the key press.
       await waitForCellFocus(page, 1, 0);
       expect(await activeCell(page)).toBe("1,0");
-      // Outside the table the old insert path is back.
+      // Outside the table the checklist is back.
       await page.evaluate(() => window.noteHarness.placeCaret("After the table.", 0));
-      await toolbarButton(page, "Text style: Text").waitFor();
+      await toolbarButton(page, "Checklist").waitFor();
     } finally {
       await close();
     }
@@ -1841,7 +1842,7 @@ for (const [kind, markdown] of [
       }
     }, 30_000);
 
-test("slash suggestions recover after a miss and tags open from the details action", async () => {
+test("slash suggestions recover after a miss and tags open from the bar's Insert menu", async () => {
   const { page, close } = await open({ doc: "Messe #intern\n\nPlan" });
   try {
     await page.route("**/api/notebooks/Book01/tags*", (route) => route.fulfill({ json: [{ tag: "messe", count: 2 }] }));
