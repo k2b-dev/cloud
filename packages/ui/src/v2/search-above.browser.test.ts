@@ -86,7 +86,7 @@ const look = (page: Page) =>
       held: scroll.dataset.filters === "held",
       tiles: place(".k2-pending-tile"),
       bar,
-      search: place(".k2-fbar-search input")!.top,
+      search: (place(".k2-fbar-search input") ?? bar).top,
       /** The bar stands in view, at the top of the column or on its own place. */
       searchInView: bar.top >= 0 && bar.bottom > 20 && bar.top < view.height,
       heads,
@@ -732,7 +732,7 @@ for (const width of [1440, 390]) {
       await withPage({ address: "/orders", figures: true, noSearch }, width, async (page) => {
         await page.evaluate(() => {
           const seen: string[] = [];
-          Object.assign(window, { frames: seen });
+          Object.assign(window, { seenPlaces: seen });
           const frame = () => {
             const top = (selector: string) => {
               const part = [...document.querySelectorAll(selector)].find((each) => each.getClientRects().length > 0);
@@ -745,7 +745,7 @@ for (const width of [1440, 390]) {
           };
           requestAnimationFrame(frame);
         });
-        const frames = (): Promise<string[]> => page.evaluate(() => (Reflect.get(window, "frames") as string[]).splice(0));
+        const frames = (): Promise<string[]> => page.evaluate(() => (Reflect.get(window, "seenPlaces") as string[]).splice(0));
         await settled(page);
         const places = (lines: string[]) => [...new Set(lines.map((line) => line.split(",").slice(0, 2).join(",")))];
         const start = places(await frames());
@@ -753,7 +753,11 @@ for (const width of [1440, 390]) {
         for (const result of ["ready", "failed", "ready"] as const) {
           // the filter takes half of the orders, and the first one stays
           await press(page, /Filter/);
-          await (wide ? page.getByRole("menuitem", { name: "Status" }) : page.getByRole("button", { name: /Status/ }).last()).click();
+          // a menu, or the phone's sheet of all filters
+          await page
+            .getByRole("menuitem", { name: "Status" })
+            .or(page.locator(".k2-fsheet-row", { hasText: "Status" }))
+            .click();
           await settled(page);
           await page
             .getByRole("option", { name: "Open" })

@@ -140,16 +140,30 @@ export function SearchAbove(props: SearchAboveScene) {
     />
   );
   const bar = (): JSX.Element => (
-    <FilterBar
-      statements={props.noSearch ? undefined : "below"}
-      history={props.preset ? "manual" : "push"}
-      query={query}
-      state={state()}
-      base={base}
-      onChange={change}
-      search={props.noSearch ? undefined : word()}
-      results={`${rows().length} orders`}
-    />
+    <Show
+      when={props.noSearch}
+      fallback={
+        <FilterBar
+          statements="below"
+          history={props.preset ? "manual" : "push"}
+          query={query}
+          state={state()}
+          base={base}
+          onChange={change}
+          search={word()}
+          results={`${rows().length} orders`}
+        />
+      }
+    >
+      <FilterBar
+        history={props.preset ? "manual" : "push"}
+        query={query}
+        state={state()}
+        base={base}
+        onChange={change}
+        results={`${rows().length} orders`}
+      />
+    </Show>
   );
   const old = {
     get status() {
