@@ -74,11 +74,13 @@ export const principalMetadata = (
         delegatedUserId: person?.id ?? null,
       };
 };
+/** The program that calls, null for a person. */
+const programOf = ({ actor }: RequestAuthority) => (actor.kind === "service_account" ? actor : null);
 /**
  * The stored account behind a program, null for a person. `requestCaller` names neither its owner, nor who manages it, nor
  * its technical name.
  */
-const storedAccount = ({ actor }: RequestAuthority) => (actor.kind === "service_account" ? actor.serviceAccount : null);
+const storedAccount = (authority: RequestAuthority) => programOf(authority)?.serviceAccount ?? null;
 export const filesAuditActor = (actor: FilesActor) => {
   const { account, person } = requestCaller(actor.authority);
   return account.kind === "person" && person
@@ -574,7 +576,7 @@ export const linkCredential = (actor: FilesActor): Required<LinkCredential> => {
   const callEnd = ("credentialExpiresAt" in actor && actor.credentialExpiresAt) || null;
   return {
     // Nobody signed in for Code, whose link stores the limit of its account.
-    scopes: credential?.scopes ?? (actor.kind === "service_account" ? actor.scopes : []),
+    scopes: credential?.scopes ?? programOf(actor.authority)?.scopes ?? [],
     credentialId: credential?.kind === "api_key" ? credential.id : null,
     oauthClientId: credential?.kind === "oauth" ? credential.id : null,
     credentialExpiresAt: credential?.expiresAt ?? (credential?.kind === "api_key" ? null : callEnd),

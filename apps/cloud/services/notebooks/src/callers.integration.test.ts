@@ -10,6 +10,7 @@ import { removeNotebookAccess } from "./service/access";
 import { type Ask, accountWorld, type Notebook, type Person, type Program, type Sort } from "./service-accounts.test-fixture";
 import notebookSocket, { drainNotebookConnections } from "./ws";
 
+const BunWebSocket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
 const suite = suiteFor("database", "nats", "valkey");
 setDefaultTimeout(120_000);
 
@@ -108,7 +109,7 @@ suite("What Notebooks answers each sort of caller", () => {
     /** The first answer after the browser asks for the notebook. */
     const connect = (headers: Record<string, string>, query: string) =>
       new Promise<string>((resolve, reject) => {
-        const socket = new WebSocket(`ws://127.0.0.1:${server.port}/${query}`, { headers });
+        const socket = new BunWebSocket(`ws://127.0.0.1:${server.port}/${query}`, { headers });
         socket.onopen = () => socket.send(JSON.stringify({ type: "notes.workspace.subscribe", payload: { notebookId: open.shortId } }));
         socket.onmessage = ({ data }) => {
           const { type, payload } = JSON.parse(String(data)) as { type: string; payload: { code?: string } };
@@ -154,7 +155,7 @@ suite("What Notebooks answers each sort of caller", () => {
       const { id } = (await response.json()) as { id: string };
       return (await api(`/${book.shortId}/access/${id}`, "DELETE")).status;
     };
-    const nobodyElse = { own: 403, "of a notebook": 403, Code: "no key", "of the organization": 403, "of an app": 403 };
+    const nobodyElse = { own: 403, "of a notebook": 403, Code: "no key", "of the organization": 403, "of an app": 403 } as const;
     expect(await everyone(share, people, ofCarla)).toEqual({ browser: 200, phone: 403, owner: 200, ...nobodyElse });
     // A key that is no setting of Notebooks: whoever may change settings reads that, and nothing changes.
     const change = async (api: Ask) => (await api("/admin/settings/app.name", "PUT", { value: "Other" })).status;

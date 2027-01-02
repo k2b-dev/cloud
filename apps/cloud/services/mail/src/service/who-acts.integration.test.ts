@@ -123,7 +123,7 @@ suiteFor(
     app: { ...editor, savedBy: "FORBIDDEN" },
   };
 
-  test.each(CALLERS)("%s", async (sort) => {
+  test.each([...CALLERS])("%s", async (sort) => {
     expect(await answers(sort)).toEqual(expected[sort]);
   });
 });

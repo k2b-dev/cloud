@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from "bun:test";
 import { createComponent, createSignal, type JSX } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
-import { accessMessages } from "../../../../../../packages/cloud/src/access/messages";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { chatMessages } from "../messages";
 import { MemberSchema } from "../service/contracts";
@@ -11,6 +10,7 @@ const load = async () => {
   const dom = createDomTestHarness();
   try {
     const { LocaleProvider } = await import("@k2b/ui");
+    const { accessMessages } = await import("@k2b/cloud/access/ui");
     const { NewChatDialog } = await import("./NewChatDialog");
     const { AddPeopleDialog, AddPeopleSummary } = await import("./AddPeopleDialog");
     const { ChatDetailsDialog } = await import("./ChatDetailsDialog");
@@ -20,6 +20,7 @@ const load = async () => {
     const { ChatRequestError } = await import("./chat-store");
     return {
       ChatRequestError,
+      accessMessages,
       LocaleProvider,
       NewChatDialog,
       AddPeopleDialog,
@@ -1047,7 +1048,7 @@ describe("chat dialogs and info", () => {
           }),
         );
         // Nobody reads what they cannot do, and a paused member has no level.
-        const words = accessMessages.resolve([locale]).t;
+        const words = modules!.accessMessages.resolve([locale]).t;
         expect(dom.root.textContent).toContain(words.atRestMark);
         expect(dom.root.textContent?.includes(words.atRestUntilYou)).toBe(!guest);
         expect(dom.root.querySelector(`[aria-label="${t.permissionFor({ name: "Report" })}"]`)).toBeNull();
