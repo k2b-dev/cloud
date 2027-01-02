@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { migrateWorkflowAi } from "@k2b/cloud/ai/tasks";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { mandatePolicyAllows, parseMandatePolicy } from "@k2b/cloud/services/mandates";
 import { SQL } from "bun";
 import { suiteFor, useFreshDatabase } from "../../../../../../../scripts/fixtures/test-infra";
@@ -300,4 +301,22 @@ suiteFor(
 
     expect((await db`SELECT to_regclass('capabilities.executions') IS NOT NULL AS present`)[0]?.present).toBe(true);
   }, 120_000);
+
+  test("narrows and pauses the mandates of programs with all rights of their person", async () => {
+    const [person] = await db<{ id: string }[]>`INSERT INTO auth.users(uid, provider, profile, display_name)
+      VALUES ('owner', 'local', 'user', 'Example Person') RETURNING id`;
+    const account = await serviceAccounts.createUserDelegated({ name: "Personal", delegatedUserId: person!.id });
+    if (!account.ok) throw new Error(account.error.message);
+    const policy = { version: 1, apps: [retired, survivor], operations: ["search.query"], actions: "deny" };
+    for (const workload of ["first", "second"])
+      await db`INSERT INTO auth.mandates(subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy,
+        created_by_user_id)
+        VALUES ('service_account', ${account.data.id}::uuid, 'owner-workload', 'old.workload', ${workload},
+          ${JSON.stringify(policy)}::text::jsonb, ${person!.id}::uuid)`;
+    await db`DELETE FROM settings.migrations WHERE name = ${`remove-${retired}-app-v1`}`;
+    await migrate(db);
+    expect<unknown>(await db`SELECT policy, state FROM auth.mandates WHERE owner_app_id = 'owner-workload'`).toEqual(
+      ["first", "second"].map(() => ({ policy: { ...policy, apps: [survivor] }, state: "paused" })),
+    );
+  });
 });
