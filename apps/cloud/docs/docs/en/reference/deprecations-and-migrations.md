@@ -49,7 +49,7 @@ If your application uses `@k2b/cloud`:
 
 | Before | Now |
 | --- | --- |
-| `serviceAccountKind` of `AccessEntry`, `AccessMember`, `AiSkillAccess`, and `AiProjectAccess` | `serviceAccountOwner` and `serviceAccountAccess` |
+| `serviceAccountKind` of `AccessEntry`, `AccessMember`, and `AiSkillAccess` | `serviceAccountOwner` and `serviceAccountAccess` |
 | `serviceAccountKind` of the `display` of a picker, of `PendingAccessEntry.display`, and of the `display` that `grantAccess` of an editor gets | `serviceAccountOwner` and `serviceAccountAccess` |
 | `serviceAccountKind` of a grant in the limits for AI costs | Removed |
 | `kind` of a `PrincipalPickerServiceAccount`, which `serviceAccountFilter` gets | `serviceAccountOwner` and `serviceAccountAccess` |
