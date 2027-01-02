@@ -31,28 +31,17 @@ const { Canvas, Pane, Workspace } = await import("@k2b/ui/v2");
  */
 const ENOUGH_TEXT = `<p aria-hidden="true" style="position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);font-family:serif">${"The names of the other notes. ".repeat(12)}</p>`;
 
-/**
- * The place of a note on its real page: Cloud's app bar, the notebook's sidebar and, while they are open, the details
- * (NoteWorkspace.tsx, NoteDetails.tsx).
- */
-const notePageHtml = (surface: string, details: boolean) => {
+/** The place of a note on its real page: Cloud's app bar and the notebook's sidebar beside it (NoteWorkspace.tsx). */
+const notePageHtml = (surface: string) => {
   const mark = "the-note-stands-here";
   const page = renderToString(() =>
     createComponent(Workspace, {
       sidebar: "Notes",
-      detail: details ? 300 : undefined,
       get children() {
-        return createComponent(Pane.Split, {
+        return createComponent(Pane, {
+          label: "Note",
           get children() {
-            return [
-              createComponent(Pane, {
-                label: "Note",
-                get children() {
-                  return createComponent(Canvas, { label: "Text", height: "fill", children: mark });
-                },
-              }),
-              details && createComponent(Pane, { detail: true, phone: "sheet", label: "Details", width: { min: 300, default: 360 } }),
-            ];
+            return createComponent(Canvas, { label: "Text", height: "fill", children: mark });
           },
         });
       },
@@ -362,7 +351,12 @@ const headDataOf = (text: string, noteId = "note01") =>
     updatedAt: "2026-10-16T17:26:00.000Z",
   });
 const headOf = (text: string) =>
-  noteHeadHtml(headState(headDataOf(text)), { now: "2026-10-16T17:30:00.000Z", timeZone: "Europe/Berlin", locale: "en" });
+  noteHeadHtml(headState(headDataOf(text)), {
+    now: "2026-10-16T17:30:00.000Z",
+    timeZone: "Europe/Berlin",
+    locale: "en",
+    notebookId: "book01",
+  });
 /** What the server hands out next. Tests change it. */
 export const serverState = {
   /** The note of the page served last; its collaboration socket starts from that note's saved state, as Cloud's does. */
@@ -382,8 +376,6 @@ export const serverState = {
   routeStateHeld: null as Promise<void> | null,
   /** Another person changes the open note, whose editor has connected. */
   someoneEdits: (_change: (text: Y.Text) => void) => {},
-  /** Sends what stands behind the note in the page's HTML; with `late` the server holds it back until then. */
-  sendRest: () => {},
 };
 let origin = "";
 
@@ -517,7 +509,6 @@ export const startNoteServer = async () => {
       const wholePage = url.searchParams.has("page");
       const notePage = wholePage || url.searchParams.has("head");
       const headHtml = notePage ? headOf(note) : null;
-      const details = url.searchParams.has("details");
       // The server drew the note's blocks in time, or left them to the editor.
       const text = editorText(note, readOnly);
       const blocks = url.searchParams.has("late") ? null : blocksOf(text, readOnly ? "readonly" : "write");
@@ -546,6 +537,7 @@ export const startNoteServer = async () => {
         appUrl: url.origin,
         userId: "writer",
         displayName: "Writer",
+        dateConfig: { locale: "en", timeZone: "Europe/Berlin" },
         initialContent: note,
         initialRichMode: mode,
         readOnly,
@@ -561,9 +553,7 @@ export const startNoteServer = async () => {
           lockedAt: null,
           historyIncomplete,
           isLocked: false,
-          tags: [],
           head: headDataOf(note, noteId),
-          namedBlocks: [],
         },
       } satisfies ComponentProps<typeof NoteEditor>;
       if (url.pathname === "/api/notebooks/book01/route-state") {
@@ -636,28 +626,13 @@ export const startNoteServer = async () => {
       // The fonts come before the first frame, as on Cloud's own pages. WebKit paints nothing while they are missing and the
       // editor's code is held, so a person could not press anything.
       const pageFonts = parity ? `${fontPreloadLinks(preview).replaceAll("/public/fonts/", "/fonts/")}${fonts}` : "";
-      const surface = `<div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${wholePage ? " data-comments" : ""}${details ? " data-detail-open" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialize({ ...props, headHtml })}--></solid-client>${preview}</div>`;
+      const surface = `<div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${wholePage ? " data-comments" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialize({ ...props, headHtml })}--></solid-client>${preview}</div>`;
       if (wholePage) {
         const html = `<!doctype html><html lang="en"><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${v2}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;gap:8px;box-sizing:border-box;height:100dvh;padding:8px}#bar{width:48px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0}@media(max-width:600px){#layout{padding:0}#bar{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0">${ENOUGH_TEXT}<div id="layout" class="k2-ui"><nav id="bar"></nav><main id="main" style="container:k2b-app-area / inline-size">${notePageHtml(surface, details)}</main></div><script type="module" src="/editor.js"></script></body></html>`;
-        const headers = { "content-type": "text/html; charset=utf-8" };
-        if (!url.searchParams.has("late")) return new Response(html, { headers });
-        // the server would end a response that sends nothing for ten seconds
-        server.timeout(request, 0);
-        const end = html.indexOf(surface) + surface.length;
-        const encoder = new TextEncoder();
-        const parts = new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(encoder.encode(html.slice(0, end)));
-            serverState.sendRest = () => {
-              controller.enqueue(encoder.encode(html.slice(end)));
-              controller.close();
-            };
-          },
-        });
-        return new Response(parts, { headers });
+        </head><body class="k2b-ui" style="margin:0">${ENOUGH_TEXT}<div id="layout" class="k2-ui"><nav id="bar"></nav><main id="main" style="container:k2b-app-area / inline-size">${notePageHtml(surface)}</main></div><script type="module" src="/editor.js"></script></body></html>`;
+        return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
       }
       return new Response(
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>

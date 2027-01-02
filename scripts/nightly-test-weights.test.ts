@@ -7,7 +7,7 @@ import { z } from "zod";
 const { concurrency, jobs } = z
   .object({
     concurrency: z.object({ group: z.string(), "cancel-in-progress": z.boolean() }),
-    jobs: z.record(z.string(), z.object({ steps: z.array(z.object({ run: z.string().optional() })) })),
+    jobs: z.record(z.string(), z.object({ steps: z.array(z.object({ run: z.string().optional() })).default([]) })),
   })
   .parse(Bun.YAML.parse(readFileSync(new URL("../.github/workflows/nightly.yml", import.meta.url), "utf8")));
 
@@ -26,8 +26,14 @@ const queueRuns = [
   [14, "main"],
 ].map(([id, branch]) => ({ id, head_branch: `gh-readonly-queue/${branch}/pr-7-0123abc` }));
 
+/** The latest finished nightly runs of main. A red one measured its tests as well, a cancelled one only some. */
+const nightlyRuns = ["failure", "cancelled", "success", "timed_out", "success", "success"].map((conclusion, index) => ({
+  id: 31 + index,
+  conclusion,
+}));
+
 /**
- * Runs the job's script with a `bun` that reports `stale` and a `gh` that knows `queueRuns` and records what it was
+ * Runs the job's script with a `bun` that reports `stale` and a `gh` that knows both kinds of runs and records what it was
  * asked to change. Its `issue list` answers like GitHub: the workflow token's issues only by their author, nothing
  * for `--app github-actions` (#6813), an error for any other lookup, or for every lookup when `open` is "error".
  */
@@ -41,7 +47,10 @@ const check = async (stale: string, open: Issue[] | "error", ref = "refs/heads/m
     };
     fake(
       "gh",
-      `if [[ "$1" == api ]]; then jq "\${@: -1}" <<< "$RUNS"; exit; fi
+      `case "$1 $2" in
+  "api repos/example/repo/actions/workflows/ci.yml/runs?event=merge_group&status=success&per_page=100") jq "\${@: -1}" <<< "$QUEUE"; exit ;;
+  "api repos/example/repo/actions/workflows/nightly.yml/runs?branch=main&status=completed&per_page=20") jq "\${@: -1}" <<< "$NIGHTLY"; exit ;;
+esac
 if [[ "$2" != list ]]; then printf '%s\\n' "$*" >> "$CALLS"; exit; fi
 if [[ "$OPEN" == error ]]; then echo "HTTP 502" >&2; exit 1; fi
 case "\${*:3:\$#-3}" in
@@ -62,7 +71,8 @@ jq "$found" <<< "$OPEN" | jq -r "\${@: -1}"`,
         CALLS: calls,
         IMPORT: imported,
         STALE: stale,
-        RUNS: JSON.stringify({ workflow_runs: queueRuns }),
+        QUEUE: JSON.stringify({ workflow_runs: queueRuns }),
+        NIGHTLY: JSON.stringify({ workflow_runs: nightlyRuns }),
         OPEN: open === "error" ? open : JSON.stringify(open),
         GITHUB_REF: ref,
         GH_REPO: "example/repo",
@@ -74,7 +84,7 @@ jq "$found" <<< "$OPEN" | jq -r "\${@: -1}"`,
     });
     const [output, errors, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     expect({ errors, code }).toEqual(open === "error" ? { errors: "HTTP 502\n", code: 1 } : { errors: "", code: 0 });
-    expect(readFileSync(imported, "utf8")).toBe("scripts/test-weights.ts --check --run 11 12 13\n");
+    expect(readFileSync(imported, "utf8")).toBe("scripts/test-weights.ts --check --run 11 12 13 31 33 35\n");
     return { output, calls: readFileSync(calls, "utf8") };
   } finally {
     rmSync(directory, { recursive: true });
@@ -96,7 +106,7 @@ test("stale weights open one issue, which a later night adds to", async () => {
   const created = await check(finding, [other, byPerson]);
   expect(created.calls).toStartWith("issue create --title Test weights are stale --label new --label bug --body ");
   expect(created.calls).toContain(finding);
-  expect(created.calls).toContain("`bun scripts/test-weights.ts --run 11 12 13`");
+  expect(created.calls).toContain("`bun scripts/test-weights.ts --run 11 12 13 31 33 35`");
   expect(created.calls).toContain("[nightly run](https://ci.test/runs/7)");
 
   const added = await check(finding, opened);

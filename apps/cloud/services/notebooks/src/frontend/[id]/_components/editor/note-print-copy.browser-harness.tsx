@@ -46,8 +46,8 @@ function Fixture() {
             <article ref={article} class="notebook-book-content notebook-note-print" />
           </div>
         </AppWorkspace.Main>
-        <AppWorkspace.Detail id="details" open>
-          Note details
+        <AppWorkspace.Detail id="beside" open>
+          Beside the page
         </AppWorkspace.Detail>
       </AppWorkspace.Content>
     </AppWorkspace>

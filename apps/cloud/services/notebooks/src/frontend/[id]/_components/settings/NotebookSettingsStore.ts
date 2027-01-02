@@ -17,7 +17,6 @@ export type NotebookSettings = {
 
 type AllNotebookSettings = {
   lastNotebookId: string | null;
-  detailPanelOpen: boolean;
   /** Hides the desktop navigation in every notebook, for focused or private writing. */
   navigationHidden: boolean;
   /** Personal editor preference: Tab moves focus instead of indenting. */
@@ -35,7 +34,6 @@ const DEFAULT_SETTINGS: NotebookSettings = {
 
 const DEFAULT_ALL: AllNotebookSettings = {
   lastNotebookId: null,
-  detailPanelOpen: false,
   navigationHidden: false,
   tabMovesFocus: false,
   notebooks: {},
@@ -48,7 +46,6 @@ const writeCookie = (data: AllNotebookSettings) => {
   // mistake. A default is `undefined`, which JSON leaves out of the cookie.
   const compact: { [Key in keyof AllNotebookSettings]: AllNotebookSettings[Key] | undefined } = {
     lastNotebookId: data.lastNotebookId ?? undefined,
-    detailPanelOpen: data.detailPanelOpen || undefined,
     navigationHidden: data.navigationHidden || undefined,
     tabMovesFocus: data.tabMovesFocus || undefined,
     notebooks: Object.keys(data.notebooks).length > 0 ? data.notebooks : undefined,
@@ -97,7 +94,6 @@ const normalizeSettings = (value: unknown): AllNotebookSettings => {
 
   return {
     lastNotebookId: typeof parsed.lastNotebookId === "string" ? parsed.lastNotebookId : null,
-    detailPanelOpen: parsed.detailPanelOpen === true,
     navigationHidden: parsed.navigationHidden === true,
     tabMovesFocus: parsed.tabMovesFocus === true,
     notebooks,
@@ -167,14 +163,6 @@ export const setLastNotebookId = (id: string) => {
   });
 };
 
-/** Persists the global detail-panel preference for SSR-stable reloads. */
-export const setDetailPanelOpen = (open: boolean) => {
-  writeCookie({
-    ...readCookie(),
-    detailPanelOpen: open,
-  });
-};
-
 /** Reads and writes the global hidden-navigation preference; SSR reads it through `parseNavigationHidden`. */
 export const readNavigationHidden = (): boolean => readCookie().navigationHidden;
 
@@ -209,12 +197,6 @@ export const parseSettings = (cookieHeader: string | undefined, notebookId: stri
     treeSort: isTreeSort(notebook.treeSort) ? notebook.treeSort : DEFAULT_SETTINGS.treeSort,
   };
 };
-
-/**
- * Parses the global detail-panel open state from a raw cookie header for SSR.
- * Defaults to false — first-time users see the panel closed.
- */
-export const parseDetailPanelOpen = (cookieHeader: string | undefined): boolean => parseCookieHeader(cookieHeader).detailPanelOpen === true;
 
 /** Parses the hidden-navigation preference so the first paint never shows the note tree. */
 export const parseNavigationHidden = (cookieHeader: string | undefined): boolean => parseCookieHeader(cookieHeader).navigationHidden;

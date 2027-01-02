@@ -142,8 +142,7 @@ export const list = async (params: { notebookId: string }): Promise<Attachment[]
   return rows.map(mapRow);
 };
 
-/** Hydrate metadata for a specific set of ids — used by detail panel
- *  when only `attach://` ids referenced in the current note matter. */
+/** Hydrate metadata for a specific set of ids, when only `attach://` ids referenced in the current note matter. */
 export const listByIds = async (params: { ids: string[] }): Promise<Attachment[]> => {
   if (params.ids.length === 0) return [];
   const idArray = toPgUuidArray(params.ids);
@@ -255,7 +254,7 @@ export const searchPaginated = async (params: {
 };
 
 // =============================================================================
-// Markdown helpers (used by editor / detail panel / read-mode renderer)
+// Markdown helpers (used by editor / read-mode renderer)
 // =============================================================================
 
 const ATTACHMENT_REF_REGEX = /attach:\/\/([0-9a-zA-Z]{6})/g;
