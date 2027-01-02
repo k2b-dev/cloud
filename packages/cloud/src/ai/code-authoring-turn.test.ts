@@ -150,6 +150,7 @@ test("the executor ends a model that keeps changing failing fixtures, after two 
     startSeq: 0,
     leaseOwner: "worker",
     seedBlocks: [],
+    maySkipCards: true,
     allowRememberedApprovals: false,
   });
   pipeline.apply = async () => {};

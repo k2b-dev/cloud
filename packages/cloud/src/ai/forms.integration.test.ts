@@ -515,7 +515,7 @@ suite("what may run without a card, in each kind of chat", () => {
           actions: formApp.manifest.actions.map((action) => ({
             ...action,
             destructive: false,
-            ...("approval" in way ? { approval: way.approval, review: false } : { approval: "rememberable" as const }),
+            ...("approval" in way ? { approval: way.approval, review: undefined } : { approval: "rememberable" as const }),
           })),
         },
       };
@@ -609,7 +609,7 @@ suite("what may run without a card, in each kind of chat", () => {
     },
   );
 
-  test.each(KINDS)("a website that the person allowed in this chat, in %s", async (kind) => {
+  test.each([...KINDS])("a website that the person allowed in this chat, in %s", async (kind) => {
     const f = await prepare(kind, false);
     try {
       const { turn } = await say(f);

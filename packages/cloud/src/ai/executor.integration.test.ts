@@ -1997,6 +1997,7 @@ suite("AI executor integration", () => {
           startSeq: claim.liveSeq,
           leaseOwner: "approval-test",
           seedBlocks: [],
+          maySkipCards: true,
           allowRememberedApprovals,
         });
         const prepared: PreparedAiTools = {
@@ -2080,6 +2081,7 @@ suite("AI executor integration", () => {
           startSeq: claim.liveSeq,
           leaseOwner: "chart-test",
           seedBlocks: [],
+          maySkipCards: true,
           allowRememberedApprovals: aiTurnAllowsRememberedApprovals(runConfig),
         });
         const prepared: PreparedAiTools = {
@@ -2298,6 +2300,7 @@ suite("AI executor integration", () => {
         startSeq: claim.liveSeq,
         leaseOwner: "linked-approval-test",
         seedBlocks: [],
+        maySkipCards: true,
         allowRememberedApprovals: true,
       });
       const prepared: PreparedAiTools = {
@@ -2474,6 +2477,7 @@ suite("AI executor integration", () => {
           startSeq: claim.liveSeq,
           leaseOwner: "chat-approval-test",
           seedBlocks: [],
+          maySkipCards: true,
           allowRememberedApprovals: true,
         });
         const prepared: PreparedAiTools = {

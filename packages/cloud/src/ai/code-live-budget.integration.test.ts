@@ -79,6 +79,7 @@ suiteFor(
       startSeq: 0,
       leaseOwner: "budget",
       seedBlocks: [],
+      maySkipCards: true,
       allowRememberedApprovals: false,
     });
     pipeline.setStreamArgs(new Map([["code", ["code"]]]));
