@@ -39,9 +39,10 @@ suiteFor("database")("agent base actions enforce current policy, grants and revi
         serviceAccount: {
           id: agentId,
           name: "Willow agent",
-          kind: "agent",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,

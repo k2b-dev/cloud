@@ -38,9 +38,10 @@ const actor: RequestActor = {
   serviceAccount: {
     id: "77777777-7777-4777-8777-777777777777",
     name: "Contacts reader",
-    kind: "standalone",
+    owner: { kind: "organization" },
+    access: "own",
+    managedBy: null,
     status: "active",
-    delegatedUserId: null,
     appId: null,
     resourceType: null,
     resourceId: null,

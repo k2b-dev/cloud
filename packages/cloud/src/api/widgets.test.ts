@@ -50,9 +50,10 @@ const authenticateWorkload =
       serviceAccount: {
         id: serviceAccountId,
         name: "App workload",
-        kind: "resource_bound",
+        owner: { kind: "resource", ref: { type: "cloud.app", id: "assistant" } },
+        access: "own",
+        managedBy: { appId: "assistant", for: null },
         status: "active",
-        delegatedUserId: null,
         appId: "assistant",
         resourceType: "cloud.app",
         resourceId: "assistant",

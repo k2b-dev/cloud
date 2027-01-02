@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Hono } from "hono";
+import { factsOfSort } from "../../../../../scripts/fixtures/service-account-facts";
 import { person } from "../../_internal/define-app.test-fixture";
 import { appAccess } from "../../contracts/app-access";
 import { type AuthenticatedOAuthToken, oauthTokens } from "../../services/oauth-tokens";
@@ -11,10 +12,11 @@ import { type AuthContext, auth } from "./auth";
 
 const account: ServiceAccount = {
   id: "22222222-2222-4222-8222-222222222222",
-  kind: "standalone",
+  owner: { kind: "organization" },
+  access: "own",
+  managedBy: null,
   status: "active",
   name: "Fixture",
-  delegatedUserId: null,
   appId: null,
   resourceType: null,
   resourceId: null,
@@ -23,7 +25,7 @@ const account: ServiceAccount = {
 };
 const token = "cld_0123456789abcdef01234567_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const key = (scopes: string[] | null, delegated = false): AuthenticatedServiceAccountCredential => ({
-  serviceAccount: delegated ? { ...account, kind: "user_delegated", delegatedUserId: person.id } : account,
+  serviceAccount: delegated ? { ...account, ...factsOfSort("user_delegated", { userId: person.id }) } : account,
   delegatedUser: delegated ? person : null,
   credential: {
     id: "33333333-3333-4333-8333-333333333333",

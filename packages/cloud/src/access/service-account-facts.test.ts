@@ -11,7 +11,6 @@ test("only an account that uses the rights of its owner acts for a person", () =
   expect(actsForPersonId({ owner: anna, access: "own" })).toBeNull();
   expect(actsForPersonId({ owner: base, access: "own" })).toBeNull();
   expect(actsForPersonId({ owner: { kind: "organization" }, access: "own" })).toBeNull();
-  expect(actsForPersonId({ owner: undefined, access: undefined })).toBeNull();
 });
 
 test("a list reads the new word first, and an entry of an app from before keeps its look", () => {

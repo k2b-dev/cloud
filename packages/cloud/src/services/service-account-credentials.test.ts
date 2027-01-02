@@ -77,7 +77,7 @@ suite("serviceAccountCredentials", () => {
 
       const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
       expect(authenticated?.delegatedUser?.id).toBe(user.id);
-      expect(authenticated?.serviceAccount.kind).toBe("user_delegated");
+      expect(authenticated?.serviceAccount.access).toBe("owner");
 
       const app = new Hono<AuthContext>().use(auth.requireRole("authenticated")).get("/me", (c) =>
         c.json({
@@ -107,7 +107,7 @@ suite("serviceAccountCredentials", () => {
       expect(listed.map((key) => key.id)).toContain(created.data.credential.id);
 
       const overview = await serviceAccountCredentials.listOverview({
-        filter: { userId: user.id, serviceAccountKind: "user_delegated", credentialStatus: "active" },
+        filter: { userId: user.id, owner: "person", credentialStatus: "active" },
       });
       expect(overview.items.map((key) => key.id)).toContain(created.data.credential.id);
       expect(overview.items.find((key) => key.id === created.data.credential.id)?.owner).toMatchObject({
@@ -116,7 +116,7 @@ suite("serviceAccountCredentials", () => {
       });
       expect(await serviceAccountCredentials.getOverview({ id: created.data.credential.id })).toMatchObject({
         id: created.data.credential.id,
-        serviceAccount: { kind: "user_delegated", delegatedUserId: user.id },
+        serviceAccount: { owner: { kind: "person", userId: user.id }, access: "owner" },
         owner: { kind: "person", userId: user.id },
       });
       expect(await serviceAccountCredentials.getOverview({ id: "not-a-uuid" })).toBeNull();
@@ -338,7 +338,7 @@ suite("serviceAccountCredentials", () => {
       const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
       expect(authenticated?.delegatedUser).toBeNull();
       expect(authenticated?.serviceAccount).toMatchObject({
-        kind: "resource_bound",
+        owner: { kind: "resource", ref: { type: "notebooks.notebook", id: resourceId } },
         appId: "notebooks",
         resourceType: "notebook",
         resourceId,
@@ -358,7 +358,7 @@ suite("serviceAccountCredentials", () => {
           appId: "notebooks",
           resourceType: "notebook",
           resourceId,
-          serviceAccountKind: "resource_bound",
+          owner: "object",
           credentialStatus: "active",
         },
       });
@@ -369,9 +369,14 @@ suite("serviceAccountCredentials", () => {
       });
       expect(await serviceAccountCredentials.getOverview({ id: created.data.credential.id })).toMatchObject({
         id: created.data.credential.id,
-        serviceAccount: { id: serviceAccount.data.id, kind: "resource_bound" },
+        serviceAccount: { id: serviceAccount.data.id, owner: { kind: "resource", ref: { type: "notebooks.notebook", id: resourceId } } },
         owner: { kind: "resource", ref: { type: "notebooks.notebook", id: resourceId } },
       });
+
+      // A route answers with this account, so what only the database still stores about it stays out.
+      const answered = [...overview.items, await serviceAccountCredentials.getOverview({ id: created.data.credential.id })];
+      for (const key of answered)
+        expect(Object.keys(key!.serviceAccount).filter((name) => /^(?:kind|delegatedUserId)$/.test(name))).toEqual([]);
 
       const revoked = await serviceAccountCredentials.revoke({
         credentialId: created.data.credential.id,

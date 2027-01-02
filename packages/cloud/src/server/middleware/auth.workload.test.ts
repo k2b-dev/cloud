@@ -10,9 +10,10 @@ const token = "cld_0123456789abcdef01234567_0123456789abcdef0123456789abcdef0123
 const serviceAccount: ServiceAccount = {
   id: "11111111-1111-4111-8111-111111111111",
   name: "Assistant workload",
-  kind: "resource_bound",
+  owner: { kind: "resource", ref: { type: "cloud.app", id: "assistant" } },
+  access: "own",
+  managedBy: { appId: "assistant", for: null },
   status: "active",
-  delegatedUserId: null,
   appId: "assistant",
   resourceType: "cloud.app",
   resourceId: "assistant",

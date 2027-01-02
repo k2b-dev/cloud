@@ -129,8 +129,8 @@ suiteFor(
     accounts = {
       ofAnna: await ownAccount(people.anna, "Night script of Anna"),
       ofBen: await ownAccount(people.ben, "Night script of Ben"),
-      organization: valueOf(await serviceAccounts.createStandalone({ kind: "standalone", name: "Warehouse sync", createdBy: null })).id,
-      agent: valueOf(await serviceAccounts.createStandalone({ kind: "agent", name: "Release agent", createdBy: null })).id,
+      organization: valueOf(await serviceAccounts.createStandalone({ name: "Warehouse sync", createdBy: null })).id,
+      agent: valueOf(await serviceAccounts.createStandalone({ name: "Release agent", createdBy: null })).id,
       object: idOf(
         await sql`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
         VALUES ('Mailbox key', 'resource_bound', 'mail', 'mailbox', 'inbox') RETURNING id`,

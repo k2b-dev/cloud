@@ -68,9 +68,10 @@ const serviceAccountContext = {
       serviceAccount: {
         id: "33333333-3333-4333-8333-333333333333",
         name: "Weather resource account",
-        kind: "resource_bound",
+        owner: { kind: "resource", ref: { type: "weather.location", id: legacyLocationUuid } },
+        access: "own",
+        managedBy: null,
         status: "active",
-        delegatedUserId: null,
         appId: "weather",
         resourceType: "location",
         resourceId: legacyLocationUuid,

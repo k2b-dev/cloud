@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
+import { storedKindOf } from "../../_internal/stored-service-account";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { managerEligibility } from "../../_internal/app-access-manager-sql";
 import { canBecomeFirstManager, isManagerEntry } from "../../access/managers";
@@ -433,8 +434,7 @@ suite("access by the owner and the access of an account", () => {
     const principal = { type: "service_account" as const, serviceAccountId: accounts[sort] };
     const organization = sort === "standalone" || sort === "agent" || sort === "disabled";
     const entry = { principal, permission: "admin" as const };
-    if (!serviceAccount.owner || serviceAccount.managedBy === undefined) throw new Error("A stored account has its facts");
-    expect(isManagerEntry({ ...entry, serviceAccountKind: serviceAccount.kind })).toBe(organization);
+    expect(isManagerEntry({ ...entry, serviceAccountKind: storedKindOf(serviceAccount) })).toBe(organization);
     expect(isManagerEntry({ ...entry, serviceAccountFacts: { owner: serviceAccount.owner, managedBy: serviceAccount.managedBy } })).toBe(
       organization,
     );

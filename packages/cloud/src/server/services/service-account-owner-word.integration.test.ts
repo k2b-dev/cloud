@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { giveOldCodeAccountName, insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
@@ -91,9 +91,6 @@ databaseSuite()("whose account it is", () => {
   });
 });
 
-describe("without the facts", () => {
-  test("neither an owner nor a kind says nothing", () => {
-    expect(serviceAccountOwnerWord({})).toBeUndefined();
-    expect(ownerWordOf({})).toBeUndefined();
-  });
+test("an entry without an owner and without a kind says nothing", () => {
+  expect(ownerWordOf({})).toBeUndefined();
 });

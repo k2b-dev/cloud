@@ -576,9 +576,10 @@ databaseSuite()("count-service-accounts", () => {
           serviceAccount: {
             id: account(1),
             name: "Backup",
-            kind: "standalone",
+            owner: { kind: "organization" },
+            access: "own",
+            managedBy: null,
             status: "active",
-            delegatedUserId: null,
             appId: null,
             resourceType: null,
             resourceId: null,

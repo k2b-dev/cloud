@@ -164,9 +164,10 @@ describe("accounts entity routes", () => {
           serviceAccount: {
             id: "22222222-2222-4222-8222-222222222222",
             name: "Entity integration",
-            kind: "resource_bound",
+            owner: { kind: "resource", ref: { type: "accounts.entities", id: "directory" } },
+            access: "own",
+            managedBy: null,
             status: "active",
-            delegatedUserId: null,
             appId: "accounts",
             resourceType: "entities",
             resourceId: "directory",

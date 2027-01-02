@@ -2400,7 +2400,6 @@ suite("OAuth resource access tokens", () => {
     try {
       const agent = await serviceAccounts.createStandalone({
         name: `Release agent ${crypto.randomUUID()}`,
-        kind: "agent",
         createdBy: adminId,
       });
       expect(agent.ok).toBe(true);

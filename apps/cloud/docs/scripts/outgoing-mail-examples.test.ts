@@ -128,9 +128,7 @@ test("invoice content checks source, actual ref, scopes, resource binding and do
       serviceAccount: {
         id: "14180000-0000-4000-8000-000000000003",
         name: "invoice",
-        kind: "resource_bound",
         status: "active",
-        delegatedUserId: null,
         appId: "backoffice",
         resourceType: "invoice",
         resourceId: "other",

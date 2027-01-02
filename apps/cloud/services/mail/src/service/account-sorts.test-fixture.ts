@@ -62,8 +62,8 @@ export const accountSorts = (prefix: string) => {
     const id = await (async () => {
       if (sort === "code") return (await insertCodeAccount(`mail.mailbox:${mailbox.shortId}`)).id;
       if (sort === "owner") return unwrap(await serviceAccounts.createUserDelegated({ name, delegatedUserId: personId })).id;
-      if (sort === "organization") return unwrap(await serviceAccounts.createStandalone({ name, kind: "standalone" })).id;
-      if (sort === "agent") return unwrap(await serviceAccounts.createStandalone({ name, kind: "agent" })).id;
+      if (sort === "organization") return unwrap(await serviceAccounts.createStandalone({ name })).id;
+      if (sort === "agent") return unwrap(await serviceAccounts.createStandalone({ name })).id;
       if (sort === "own") {
         // Only Core offers a function for it, because the person confirms it there.
         const [row] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, owned_by_user_id, account_access)

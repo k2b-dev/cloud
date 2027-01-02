@@ -4,6 +4,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../_internal/process-identity";
+import type { StoredServiceAccount } from "../_internal/stored-service-account";
 import { createAccountsEntitiesRoutes } from "../api/accounts-entities";
 import { AI_INFERENCE_SCOPE, EntityListItemSchema, type User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
@@ -111,7 +112,7 @@ suiteFor(
     const admin = await person(true);
     const boxId = await box(admin);
     const personal = await ofPerson(admin);
-    const owners: [NewServiceAccountOwner, Partial<ServiceAccount>][] = [
+    const owners: [NewServiceAccountOwner, Partial<StoredServiceAccount>][] = [
       [personal, { owner: { kind: "person", userId: admin.id }, access: "owner" }],
       [
         { ...personal, access: "own" },
@@ -423,7 +424,7 @@ suiteFor(
 
     const others = [
       valueOf(await serviceAccounts.createUserDelegated({ name: "Personal", delegatedUserId: admin.id })),
-      valueOf(await serviceAccounts.createStandalone({ name: "Agent with scopes", kind: "agent" })),
+      valueOf(await serviceAccounts.createStandalone({ name: "Agent with scopes" })),
       valueOf(await serviceAccounts.createResourceBound({ name: "Box", appId: APP, resourceType: "box", resourceId: "scopes" })),
     ];
     for (const { id } of others) valueOf(await createApiToken({ serviceAccountId: id, name: "Limited", scopes: ["read"] }));

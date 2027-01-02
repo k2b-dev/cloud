@@ -6,6 +6,7 @@ import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { serviceAccounts } from "@k2b/cloud/services";
 import { SQL } from "bun";
+import { factsOfSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { connectTestNats, requireDatabaseUrl, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { withAuthority } from "../permissions.test-fixture";
@@ -50,12 +51,13 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
         serviceAccount: {
           id,
           name,
-          kind: "agent",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
           status: "active",
           appId: null,
           resourceType: null,
           resourceId: null,
-          delegatedUserId: null,
           createdBy: null,
           createdAt: "2026-10-26T12:00:00.000Z",
         },
@@ -73,7 +75,7 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
   const writer = identity("Review agent");
   const reader = identity("Reader agent");
   const other = identity("Other writer");
-  if (other.actor.kind === "service_account") other.actor.serviceAccount.kind = "standalone";
+  if (other.actor.kind === "service_account") Object.assign(other.actor.serviceAccount, factsOfSort("standalone"));
   const user = {
     id: crypto.randomUUID(),
     uid: `review-${crypto.randomUUID().slice(0, 8)}`,

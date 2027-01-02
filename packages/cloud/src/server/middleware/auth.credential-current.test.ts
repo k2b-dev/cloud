@@ -18,9 +18,10 @@ const bob = buildProjectedUser({ id: "0c4f9d1e-4f7e-4b8a-9d55-1f2a3b4c5d6e", uid
 const serviceAccount = (id: string): ServiceAccount => ({
   id,
   name: "Reporting",
-  kind: "standalone",
+  owner: { kind: "organization" },
+  access: "own",
+  managedBy: null,
   status: "active",
-  delegatedUserId: null,
   appId: null,
   resourceType: null,
   resourceId: null,
@@ -42,7 +43,7 @@ const oauthServiceAccount = (account: ServiceAccount): AuthenticatedOAuthToken =
 
 const apiToken = "cld_0123456789abcdef01234567_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const apiKey = (id: string, delegatedUser: User | null = ada): AuthenticatedServiceAccountCredential => ({
-  serviceAccount: { ...reporting, kind: "user_delegated", delegatedUserId: delegatedUser?.id ?? null },
+  serviceAccount: { ...reporting, owner: { kind: "person", userId: delegatedUser?.id ?? null }, access: "owner", managedBy: null },
   delegatedUser,
   credential: {
     id,

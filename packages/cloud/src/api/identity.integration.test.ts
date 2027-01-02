@@ -23,8 +23,9 @@ suiteFor(
 
   for (const kind of ["agent", "standalone"] as const)
     test(`a real ${kind} key reports its own account and stops working on disable`, async () => {
-      const account = await serviceAccounts.createStandalone({ name: `Self identity ${crypto.randomUUID()}`, kind });
+      const account = await serviceAccounts.createStandalone({ name: `Self identity ${crypto.randomUUID()}` });
       if (!account.ok) throw new Error("Fixture account failed");
+      await sql`UPDATE auth.service_accounts SET kind = ${kind} WHERE id = ${account.data.id}::uuid`;
       try {
         const key = await serviceAccountCredentials.createApiToken({
           serviceAccountId: account.data.id,

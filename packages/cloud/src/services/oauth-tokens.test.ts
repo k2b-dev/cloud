@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWK, SignJWT } from "jose";
+import { insertCodeAccount } from "../../../../scripts/fixtures/code-account";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import "../../../../scripts/fixtures/authorization-preload";
@@ -193,10 +194,51 @@ suite("OAuth access-token verifier", () => {
     expect(queries.join("\n")).not.toMatch(/(?:auth|oauth)\.signing_keys/);
     expect(service).toMatchObject({
       kind: "service_account",
-      serviceAccount: { id: serviceAccountId, status: "active", delegatedUserId: userId },
+      serviceAccount: { id: serviceAccountId, status: "active", owner: { kind: "person", userId } },
       delegatedUser: { id: userId, uid },
       scopes: ["read"],
     });
+  });
+
+  test("signs in every account that may have a client, whatever kind an older token names, and never Code or an account that a person gave rights of its own", async () => {
+    const made: string[] = [];
+    const insert = async (row: { kind: string | null; person?: string; resource?: string }) => {
+      const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts
+          (name, kind, owned_by_user_id, account_access, app_id, resource_type, resource_id)
+        VALUES (${`OAuth ${crypto.randomUUID()}`}, ${row.kind}, ${row.person ?? null}::uuid, 'own', ${row.resource ? "demo" : null},
+          ${row.resource ? "item" : null}, ${row.resource ?? null}) RETURNING id`;
+      made.push(account!.id);
+      return account!.id;
+    };
+    const signsIn = async (id: string, kind: string) =>
+      (await resolveOAuthTokenActor({
+        token_use: "access",
+        client_id: "cloud-cli",
+        service_account_id: id,
+        service_account_kind: kind,
+        scope: "read",
+      })) !== null;
+    try {
+      const code = (await insertCodeAccount(`demo.item:${crypto.randomUUID()}`)).id;
+      made.push(code);
+      const [organization, older, object, own] = [
+        await insert({ kind: "agent" }),
+        await insert({ kind: "standalone" }),
+        await insert({ kind: "resource_bound", resource: crypto.randomUUID() }),
+        await insert({ kind: null, person: userId }),
+      ];
+      const answers = async (kind: string) => ({
+        organization: await signsIn(organization, kind),
+        older: await signsIn(older, kind),
+        object: await signsIn(object, kind),
+        code: await signsIn(code, kind),
+        own: await signsIn(own, kind),
+      });
+      for (const kind of ["agent", "code"])
+        expect(await answers(kind)).toEqual({ organization: true, older: true, object: true, code: false, own: false });
+    } finally {
+      for (const id of made) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+    }
   });
 
   test("rejects disabled service accounts and expired delegated users in the joined read", async () => {

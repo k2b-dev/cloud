@@ -160,9 +160,10 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_API_TEST !== "1") {
     const account: ServiceAccount = {
       id: "55555555-5555-4555-8555-555555555555",
       name: "Table agent",
-      kind: "resource_bound",
+      owner: { kind: "resource", ref: { type: "notebooks.notebook", id: notebook.id } },
+      access: "own",
+      managedBy: null,
       status: "active",
-      delegatedUserId: null,
       appId: "notebooks",
       resourceType: "notebook",
       resourceId: notebook.id,

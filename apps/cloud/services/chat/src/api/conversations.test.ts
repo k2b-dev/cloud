@@ -4,6 +4,7 @@ import { ServiceAccountCredentialSchema, ServiceAccountSchema, UserSchema } from
 import * as cloudServer from "@k2b/cloud/server";
 import * as platform from "@k2b/cloud/services";
 import { stubConnections } from "../../../../../../scripts/fixtures/platform";
+import { factsOfSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
 import { app } from "../config";
 import * as entry from "../conversation-entry";
@@ -21,9 +22,10 @@ const userId = "11111111-1111-4111-8111-111111111111";
 const account = ServiceAccountSchema.parse({
   id: "22222222-2222-4222-8222-222222222222",
   name: "API account",
-  kind: "standalone",
+  owner: { kind: "organization" },
+  access: "own",
+  managedBy: null,
   status: "active",
-  delegatedUserId: null,
   appId: null,
   resourceType: null,
   resourceId: null,
@@ -70,7 +72,7 @@ const person = UserSchema.parse({
 const authenticate = (delegated = false) =>
   spyOn(platform.serviceAccountCredentials, "authenticateApiToken").mockResolvedValue({
     credential: { ...credential, scopes: ["openid", "read", "admin"] },
-    serviceAccount: delegated ? { ...account, kind: "user_delegated", delegatedUserId: userId } : account,
+    serviceAccount: delegated ? { ...account, ...factsOfSort("user_delegated", { userId: userId }) } : account,
     delegatedUser: delegated ? person : null,
   });
 const post = (path: string, body: unknown, locale = "en") =>
@@ -344,7 +346,15 @@ test("people admits only authenticated requests and lists nobody to an account o
   expect((await chatApi.request("/people")).status).toBe(401);
   spyOn(platform.serviceAccountCredentials, "authenticateApiToken").mockResolvedValue({
     credential,
-    serviceAccount: { ...account, kind: "resource_bound", appId: "chat", resourceType: "conversation", resourceId: "abcdef" },
+    serviceAccount: {
+      ...account,
+      owner: { kind: "resource", ref: { type: "chat.conversation", id: "abcdef" } },
+      access: "own",
+      managedBy: null,
+      appId: "chat",
+      resourceType: "conversation",
+      resourceId: "abcdef",
+    },
     delegatedUser: null,
   });
   const response = await chatApi.request("/people", { headers: { authorization: "Bearer test-key" } });
@@ -367,7 +377,7 @@ test("people forwards trimmed search and a re-encoded strict cursor to the servi
 
 test("account preferences require a credential that may read", async () => {
   for (const serviceAccount of [
-    { ...account, kind: "resource_bound" as const, appId: "chat", resourceType: "conversation", resourceId: "abcdef" },
+    { ...account, ...factsOfSort("resource_bound" as const), appId: "chat", resourceType: "conversation", resourceId: "abcdef" },
     account,
   ]) {
     spyOn(platform.serviceAccountCredentials, "authenticateApiToken").mockResolvedValue({

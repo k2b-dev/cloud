@@ -31,9 +31,10 @@ test("delegating a Cloud admin to a service account does not authorize store adm
         serviceAccount: {
           id: "11111111-1111-4111-8111-111111111111",
           name: "Delegated fixture",
-          kind: "agent",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
           status: "active",
-          delegatedUserId: identity.actor.user.id,
           appId: null,
           resourceType: null,
           resourceId: null,

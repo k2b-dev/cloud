@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { factsOfSort } from "../../../../scripts/fixtures/service-account-facts";
 import { createCloudAiReadProjectKnowledgeTool } from "./project-tool";
 import { aiProjects } from "./projects";
 import type { AiResourceContext } from "./projects-authorization";
@@ -16,9 +17,8 @@ for (const kind of ["standalone", "agent"] as const) {
         serviceAccount: {
           id: "machine",
           name: "Tool machine",
-          kind,
+          ...factsOfSort(kind),
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,

@@ -100,9 +100,10 @@ describe("interactive cancellation intent", () => {
     serviceAccount: {
       id: "44444444-4444-4444-8444-444444444444",
       name: "Automation",
-      kind: "standalone",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: null,
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,

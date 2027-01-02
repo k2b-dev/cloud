@@ -219,7 +219,7 @@ suiteFor(
     anna = await addPerson("Anna");
     own = valueOf(await serviceAccounts.createOwnOfPerson({ name: "Backup", userId: anna, createdBy: anna })).id;
     // The control: an account of the organization that has the same kind of access.
-    agent = valueOf(await serviceAccounts.createStandalone({ name: "Agent", kind: "agent" })).id;
+    agent = valueOf(await serviceAccounts.createStandalone({ name: "Agent" })).id;
   });
 
   test("it is the pinned version, in a process of its own", async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { ServiceAccount, ServiceAccountKind, User } from "@k2b/cloud/contracts";
+import type { ServiceAccount, User } from "@k2b/cloud/contracts";
+import { factsOfSort, type StoredSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import type { MailRequestContext } from "./auth";
 import {
   actingAccount,
@@ -17,7 +18,7 @@ const serviceContext = (credential: { credentialId?: string | null; credentialEx
     kind: "service_account",
     serviceAccount: {
       id: "9c537a43-930d-4557-aef4-00f45fb9a00f",
-      kind: "resource_bound",
+      ...factsOfSort("resource_bound", { object: { type: "mail.mailbox", id: "7d37d97c-fe73-49ab-954a-ce155e17610b" } }),
       status: "active",
       appId: "mail",
       resourceType: "mailbox",
@@ -112,14 +113,14 @@ describe("durable Mail credential snapshots", () => {
 });
 
 describe("Mail credential scope cap", () => {
-  const withAccount = (kind: ServiceAccountKind, scopes: string[]): MailRequestContext => {
+  const withAccount = (kind: StoredSort, scopes: string[]): MailRequestContext => {
     const context = serviceContext({ credentialId: null, credentialExpiresAt: null });
     if (context.actor.kind !== "service_account") throw new Error("Expected a service-account context");
-    return { ...context, actor: { ...context.actor, serviceAccount: { ...context.actor.serviceAccount, kind }, scopes } };
+    return { ...context, actor: { ...context.actor, serviceAccount: { ...context.actor.serviceAccount, ...factsOfSort(kind) }, scopes } };
   };
 
   test("caps inherited grants and every service account's own grants by its scopes", () => {
-    for (const kind of ["standalone", "agent", "resource_bound", "user_delegated"] satisfies ServiceAccountKind[]) {
+    for (const kind of ["standalone", "agent", "resource_bound", "user_delegated"] satisfies StoredSort[]) {
       expect(capByCredentialScopes(withAccount(kind, ["read"]), "write")).toBe("read");
       expect(capByCredentialScopes(withAccount(kind, ["read", "write"]), "write")).toBe("write");
       expect(capByCredentialScopes(withAccount(kind, ["admin"]), "write")).toBe("write");
@@ -150,7 +151,7 @@ describe("who calls Mail", () => {
   } as never as User;
   const phoneUser = { ...user, roles: [] } satisfies User;
 
-  type Facts = Pick<ServiceAccount, "kind" | "owner" | "access" | "managedBy">;
+  type Facts = Pick<ServiceAccount, "owner" | "access" | "managedBy">;
   const program = (facts: Facts, person: User | null = null): MailRequestContext => ({
     actor: {
       kind: "service_account",
@@ -169,21 +170,16 @@ describe("who calls Mail", () => {
       actor: { kind: "user", user: phoneUser, sessionKind: "app" },
       accessSubject: { type: "user", userId: PERSON },
     },
-    "a program with all rights of a person": program(
-      { kind: "user_delegated", owner: { kind: "person", userId: PERSON }, access: "owner", managedBy: null },
-      user,
-    ),
-    "a person's own account": program({ kind: null, owner: { kind: "person", userId: PERSON }, ...own }),
-    "an account of an object": program({ kind: "resource_bound", owner: mailbox, ...own }),
+    "a program with all rights of a person": program({ owner: { kind: "person", userId: PERSON }, access: "owner", managedBy: null }, user),
+    "a person's own account": program({ owner: { kind: "person", userId: PERSON }, ...own }),
+    "an account of an object": program({ owner: mailbox, ...own }),
     Code: program({
-      kind: "code",
       owner: mailbox,
       access: "own",
       managedBy: { appId: "core", for: { type: "core.code", id: "Code12" } },
     }),
-    "an account of the organization": program({ kind: "standalone", owner: { kind: "organization" }, ...own }),
+    "an account of the organization": program({ owner: { kind: "organization" }, ...own }),
     "the account with which an app signs in": program({
-      kind: "resource_bound",
       owner: { kind: "resource", ref: { type: "cloud.app", id: "demo" } },
       access: "own",
       managedBy: { appId: "demo", for: null },

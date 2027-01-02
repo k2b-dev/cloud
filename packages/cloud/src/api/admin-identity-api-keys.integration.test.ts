@@ -44,8 +44,9 @@ suite("machine API keys from the administrator route", () => {
       const suffix = crypto.randomUUID();
       const [admin] = await sql<{ id: string }[]>`
         INSERT INTO auth.users(uid,provider,profile,admin) VALUES (${`key-admin-${suffix}`},'local','user',true) RETURNING id`;
-      const account = await serviceAccounts.createStandalone({ name: `Key worker ${suffix}`, kind, createdBy: admin!.id });
+      const account = await serviceAccounts.createStandalone({ name: `Key worker ${suffix}`, createdBy: admin!.id });
       if (!account.ok) throw new Error("Fixture account failed");
+      await sql`UPDATE auth.service_accounts SET kind = ${kind} WHERE id = ${account.data.id}::uuid`;
       const actor = buildProjectedUser({
         id: admin!.id,
         uid: `key-admin-${suffix}`,
@@ -160,8 +161,8 @@ suite("machine API keys from the administrator route", () => {
       profile: "user",
       effective_admin: true,
     });
-    const first = await serviceAccounts.createStandalone({ name: `First ${suffix}`, kind: "agent", createdBy: admin!.id });
-    const second = await serviceAccounts.createStandalone({ name: `Second ${suffix}`, kind: "agent", createdBy: admin!.id });
+    const first = await serviceAccounts.createStandalone({ name: `First ${suffix}`, createdBy: admin!.id });
+    const second = await serviceAccounts.createStandalone({ name: `Second ${suffix}`, createdBy: admin!.id });
     if (!first.ok || !second.ok) throw new Error("Fixture accounts failed");
     const routes = createAdminIdentityRoutes(async (c, next) => {
       c.set("user", actor);

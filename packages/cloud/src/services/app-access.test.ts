@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
+import { factsOfSort } from "../../../../scripts/fixtures/service-account-facts";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { bindAppAccessRequest } from "../_internal/app-access-request";
 import { bindResourceAppAccess, resourceAppAccess } from "../_internal/app-access-resources";
@@ -45,9 +46,10 @@ const service = (): RequestAuthority => ({
     serviceAccount: {
       id: "22222222-2222-4222-8222-222222222222",
       name: "Test agent",
-      kind: "agent",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: null,
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,
@@ -119,7 +121,7 @@ describe("application entry rules", () => {
     expect(evaluateAppAccess({ ...authority, scopes: [] }, app)).toBe(false);
     expect(evaluateAppAccess({ ...authority, scopes: ["ai:inference"] }, app)).toBe(false);
     if (authority.actor.kind !== "service_account") throw new Error("fixture");
-    authority.actor.serviceAccount = { ...authority.actor.serviceAccount, kind: "resource_bound", appId: "files" };
+    authority.actor.serviceAccount = { ...authority.actor.serviceAccount, ...factsOfSort("resource_bound"), appId: "files" };
     expect(evaluateAppAccess(authority, app)).toBe(true);
     expect(evaluateAppAccess(authority, { id: "ops", access: appAccess.roles(["admin"]) })).toBe(false);
     expect(evaluateAppAccess(authority, { id: "listed", access: appAccess.grants() })).toBe(false);
@@ -133,13 +135,12 @@ describe("application entry rules", () => {
     const own = { access: "own" as const, managedBy: null };
     const accounts = {
       person: {
-        kind: "user_delegated" as const,
         owner: { kind: "person" as const, userId: user.id },
         access: "owner" as const,
         managedBy: null,
       },
-      agent: { kind: "agent" as const, owner: { kind: "organization" as const }, ...own },
-      object: { kind: "resource_bound" as const, appId: "contacts", owner: { kind: "resource" as const, ref: thing }, ...own },
+      agent: { owner: { kind: "organization" as const }, ...own },
+      object: { appId: "contacts", owner: { kind: "resource" as const, ref: thing }, ...own },
     };
     const listed = { id: "listed", access: appAccess.grants() };
     const state = (permission: "read" | null) => ({ app_id: listed.id, configured: true, permission });
@@ -184,7 +185,7 @@ describe("application entry rules", () => {
     authority.actor = {
       ...authority.actor,
       delegatedUser: user,
-      serviceAccount: { ...authority.actor.serviceAccount, kind: "user_delegated", delegatedUserId: user.id },
+      serviceAccount: { ...authority.actor.serviceAccount, owner: { kind: "person", userId: user.id }, access: "owner", managedBy: null },
     };
     expect(evaluateAppAccess({ ...authority, scopes: [] }, app)).toBe(false);
     expect(evaluateAppAccess({ ...authority, scopes: [], actor: { ...authority.actor, scopes: [], unscoped: true } }, app)).toBe(true);
@@ -256,7 +257,7 @@ describe("resource-derived app access", () => {
       expect(workspace).not.toHaveBeenCalled();
       authority.actor.serviceAccount = {
         ...authority.actor.serviceAccount,
-        kind: "resource_bound",
+        ...factsOfSort("resource_bound", { object: { type: "other.project", id: "one" } }),
         appId: "other",
         resourceType: "project",
         resourceId: "one",
@@ -395,7 +396,7 @@ test("an aborted existence check releases the caller and starts no further scope
 test("code accounts cannot enter through any normal app-access rule or compatibility path", async () => {
   const authority = service();
   if (authority.actor.kind !== "service_account") throw new Error("fixture");
-  authority.actor.serviceAccount.kind = "code";
+  Object.assign(authority.actor.serviceAccount, factsOfSort("code"));
   for (const credentialKind of ["api_key", "oauth", "invocation"] as const) {
     authority.credentialKind = credentialKind;
     authority.scopes = ["read", "write", "admin"];
@@ -418,7 +419,7 @@ test("code accounts cannot enter through any normal app-access rule or compatibi
 test("only a confirmed Code version invocation passes human entry rules", async () => {
   const authority = service();
   if (authority.actor.kind !== "service_account") throw new Error("fixture");
-  authority.actor.serviceAccount.kind = "code";
+  Object.assign(authority.actor.serviceAccount, factsOfSort("code"));
   authority.actor.scopes = ["read", "write"];
   authority.scopes = [];
   authority.credentialKind = "invocation";

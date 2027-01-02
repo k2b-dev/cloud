@@ -28,9 +28,9 @@ suite("automatic rows in administrator lists", () => {
       if (!account) throw new Error("Runtime fixture account missing");
       accounts.push(account.id);
       const resource = await serviceAccounts.createResourceBound({ name: marker, appId, resourceType: "fixture", resourceId: marker });
-      const agent = await serviceAccounts.createStandalone({ name: `Agent ${marker}`, kind: "agent" });
+      const agent = await serviceAccounts.createStandalone({ name: `Agent ${marker}` });
       // An agent created before agents existed carries the standalone kind.
-      const older = await serviceAccounts.createStandalone({ name: `Older agent ${marker}`, kind: "standalone" });
+      const older = await serviceAccounts.createStandalone({ name: `Older agent ${marker}` });
       if (!resource.ok || !agent.ok || !older.ok) throw new Error("Account fixture creation failed");
       accounts.push(resource.data.id, agent.data.id, older.data.id);
       const visibleIds: string[] = [];
@@ -62,22 +62,14 @@ suite("automatic rows in administrator lists", () => {
       expect(included).not.toHaveProperty("hiddenAutomaticCount");
       // Other callers keep today's list: hiding is opt-in.
       expect(await serviceAccountCredentials.listOverview({ filter: { search: marker } })).toEqual(included);
-      const agents = await serviceAccountCredentials.listOverview({
-        filter: { automatic: "hide", search: marker, serviceAccountKind: "agent" },
+      const ofOrganization = await serviceAccountCredentials.listOverview({
+        filter: { automatic: "hide", search: marker, owner: "organization" },
       });
-      expect(agents).toMatchObject({ total: 1, hiddenAutomaticCount: 0 });
-      // Several kinds match any of them; the admin's "Agent" filter covers both standalone kinds.
+      expect(ofOrganization).toMatchObject({ total: 2, hiddenAutomaticCount: 0 });
+      // The app's own account belongs to an object: its manual key and the fixture key.
       expect(
-        await serviceAccountCredentials.listOverview({
-          filter: { automatic: "hide", search: marker, serviceAccountKind: ["standalone", "agent"] },
-        }),
+        await serviceAccountCredentials.listOverview({ filter: { automatic: "hide", search: marker, owner: "object" } }),
       ).toMatchObject({ total: 2 });
-      expect(
-        await serviceAccountCredentials.listOverview({
-          filter: { automatic: "hide", search: marker, serviceAccountKind: ["resource_bound", "agent"] },
-        }),
-        // The app's own account is resource-bound too: its manual key, the fixture key, and the agent's key.
-      ).toMatchObject({ total: 3 });
       const unrelated = await serviceAccountCredentials.listOverview({ filter: { automatic: "hide", search: `missing-${marker}` } });
       expect(unrelated).toMatchObject({ total: 0, hiddenAutomaticCount: 0 });
 

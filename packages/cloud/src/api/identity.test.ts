@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { factsOfSort } from "../../../../scripts/fixtures/service-account-facts";
 import { oauthTokens } from "../services/oauth-tokens";
 import { serviceAccountCredentials } from "../services/service-account-credentials";
 import type { ServiceAccount } from "../services/service-accounts";
@@ -16,15 +17,18 @@ const user = buildProjectedUser({
 const account: ServiceAccount = {
   id: "22222222-2222-4222-8222-222222222222",
   name: "Build agent",
-  kind: "agent",
+  owner: { kind: "organization" },
+  access: "own",
+  managedBy: null,
   status: "active",
-  delegatedUserId: null,
   appId: null,
   resourceType: null,
   resourceId: null,
   createdBy: user.id,
   createdAt: "2030-01-01T00:00:00Z",
 };
+/** As it comes from the database, which still stores the older word. */
+const storedAgent = { ...account, kind: "agent" };
 const unexpectedNotification = async (): Promise<never> => {
   throw new Error("Unexpected notification");
 };
@@ -64,9 +68,10 @@ test("Core self identity keeps agent, standalone and delegated accounts distinct
   const verify = spyOn(oauthTokens, "verifyAccessToken");
   spies.push(verify);
   for (const kind of ["agent", "standalone", "user_delegated", "resource_bound"] as const) {
+    const stored = { ...account, ...factsOfSort(kind), kind };
     verify.mockResolvedValue({
       kind: "service_account",
-      serviceAccount: { ...account, kind },
+      serviceAccount: stored,
       delegatedUser: kind === "user_delegated" ? user : null,
       scopes: ["read"],
       oauthClientId: "fixture",
@@ -82,7 +87,7 @@ test("Core self identity accepts API keys without exposing credential or account
   spies.push(spyOn(serviceAccountCredentials, "isApiToken").mockReturnValue(true));
   spies.push(
     spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue({
-      serviceAccount: account,
+      serviceAccount: storedAgent,
       delegatedUser: null,
       credential: {
         id: "33333333-3333-4333-8333-333333333333",

@@ -114,9 +114,10 @@ describe("Grids v2 record capabilities", () => {
     const serviceAccount = ServiceAccountSchema.parse({
       id: account.id,
       name: `code:grids.base:${baseId}`,
-      kind: "code",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,

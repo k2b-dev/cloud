@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { Hono, type MiddlewareHandler } from "hono";
+import { factsOfSort } from "../../../../scripts/fixtures/service-account-facts";
 import * as registry from "../_internal/registry";
 import type { AppRegistryEntry } from "../contracts/registry";
 import type { AuthContext, RequestAuthority } from "../server";
@@ -57,9 +58,8 @@ const apiAuthority = (kind: "resource_bound" | "standalone", scopes: string[]): 
     serviceAccount: {
       id: "44444444-4444-4444-8444-444444444444",
       name: "Notebook reader",
-      kind,
+      ...factsOfSort(kind),
       status: "active",
-      delegatedUserId: null,
       appId: kind === "resource_bound" ? "notebooks" : null,
       resourceType: kind === "resource_bound" ? "notebook" : null,
       resourceId: kind === "resource_bound" ? "55555555-5555-4555-8555-555555555555" : null,

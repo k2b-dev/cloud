@@ -31,14 +31,15 @@ async function assertAdminAuthorization(
         serviceAccount: {
           id: "22222222-2222-4222-8222-222222222222",
           name: "Fixture client",
-          kind: "standalone",
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,
           createdAt: "2026-01-01T00:00:00Z",
           createdBy: null,
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
         },
       });
       expect((await request(headers)).status).toBe(403);

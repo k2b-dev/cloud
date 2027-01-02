@@ -8,11 +8,10 @@ const appOf = (id: string) => ({ kind: "resource", ref: { type: "cloud.app", id 
 
 /** With the title of a Code, which only a sign-in fills. */
 type ServiceAccount = Extract<RequestActor, { kind: "service_account" }>["serviceAccount"];
-const account = (facts: Pick<ServiceAccount, "kind" | "owner" | "access" | "managedBy"> & Partial<ServiceAccount>): ServiceAccount => ({
+const account = (facts: Pick<ServiceAccount, "owner" | "access" | "managedBy"> & Partial<ServiceAccount>): ServiceAccount => ({
   id: "20000000-0000-4000-8000-000000000001",
   name: "technical-name",
   status: "active",
-  delegatedUserId: null,
   appId: null,
   resourceType: null,
   resourceId: null,
@@ -42,13 +41,12 @@ export const callers = {
   "a person in the browser": testActor,
   "the Cloud app on a phone": { ...testActor, sessionKind: "app" },
   "a program with all rights of a person": {
-    ...program(account({ kind: "user_delegated", owner: personal, access: "owner", managedBy: null, delegatedUserId: person.id })),
+    ...program(account({ owner: personal, access: "owner", managedBy: null })),
     delegatedUser: person,
   } as RequestActor,
-  "a person's own account": program(account({ kind: null, owner: personal, access: "own", managedBy: null })),
+  "a person's own account": program(account({ owner: personal, access: "own", managedBy: null })),
   "an account of an object": program(
     account({
-      kind: "resource_bound",
       owner: { kind: "resource", ref: { type: "contacts.book", id: "book" } },
       access: "own",
       managedBy: null,
@@ -60,7 +58,6 @@ export const callers = {
   Code: {
     kind: "service_account",
     serviceAccount: account({
-      kind: "code",
       title: "Private title",
       owner: { kind: "resource", ref: { type: "contacts.book", id: "book" } },
       access: "own",
@@ -71,10 +68,9 @@ export const callers = {
     credentialExpiresAt: "2031-01-01T00:00:00.000Z",
     delegation: mandate,
   },
-  "an account of the organization": program(account({ kind: "agent", owner: { kind: "organization" }, access: "own", managedBy: null })),
+  "an account of the organization": program(account({ owner: { kind: "organization" }, access: "own", managedBy: null })),
   "the account with which an app signs in": program(
     account({
-      kind: "resource_bound",
       owner: appOf("contacts"),
       access: "own",
       managedBy: { appId: "contacts", for: null },

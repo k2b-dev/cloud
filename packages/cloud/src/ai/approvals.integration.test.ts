@@ -192,9 +192,10 @@ suite("remembered approval audit integration", () => {
         serviceAccount: {
           id: crypto.randomUUID(),
           name: "Approval client",
-          kind: "user_delegated",
+          owner: { kind: "person", userId: f.userId },
+          access: "owner",
+          managedBy: null,
           status: "active",
-          delegatedUserId: f.userId,
           appId: null,
           resourceType: null,
           resourceId: null,

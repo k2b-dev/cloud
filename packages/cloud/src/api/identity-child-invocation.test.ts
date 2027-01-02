@@ -3,6 +3,7 @@ import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { z } from "zod";
+import { factsOfSort } from "../../../../scripts/fixtures/service-account-facts";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { person } from "../_internal/define-app.test-fixture";
 import * as executions from "../capabilities/executions";
@@ -110,9 +111,8 @@ async function fixture(
             serviceAccount: {
               id: person.id,
               name: "Restricted Chat caller",
-              kind: options.serviceAccount,
+              ...factsOfSort(options.serviceAccount),
               status: "active",
-              delegatedUserId: null,
               appId: options.serviceAccount === "resource_bound" ? "chat" : null,
               resourceType: options.serviceAccount === "resource_bound" ? "discussion" : null,
               resourceId: options.serviceAccount === "resource_bound" ? "one" : null,

@@ -404,7 +404,7 @@ suiteFor(
         resourceId: "venue",
       });
       if (!signIn.ok) throw new Error(signIn.error.message);
-      const before = await serviceAccounts.createStandalone({ name: `Helper ${crypto.randomUUID()}`, kind: "standalone" });
+      const before = await serviceAccounts.createStandalone({ name: `Helper ${crypto.randomUUID()}` });
       if (!before.ok) throw new Error(before.error.message);
       const robot = await account(ofOrganization(anna.user), `Release bot ${crypto.randomUUID()}`);
       const listed = {

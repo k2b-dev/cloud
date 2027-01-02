@@ -8,7 +8,7 @@ import { CodeFileRefSchema } from "@k2b/cloud/code";
 import { RUNNER_PATHS } from "@k2b/cloud/code/runner";
 import { CapabilityStreamSchema } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
-import { type AuthContext, auth, userFromActor } from "@k2b/cloud/server";
+import { type AuthContext, auth, requestCaller } from "@k2b/cloud/server";
 import { accounts, decryptSecret } from "@k2b/cloud/services";
 import { appKeys } from "@k2b/cloud/services/app-keys";
 import { CLOUD_INVOCATION_JWKS_PATH } from "@k2b/cloud/services/identity/constants";
@@ -314,7 +314,7 @@ export default app;`;
         authority: generatedAuthority,
         actor: generatedAuthority.actor,
         accessSubject: generatedAuthority.accessSubject,
-        user: userFromActor(generatedAuthority.actor),
+        user: requestCaller(generatedAuthority).person,
         origin: "app" as const,
         locale: "en",
         requestId: grant.requestId,

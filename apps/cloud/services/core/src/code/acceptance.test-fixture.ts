@@ -14,7 +14,7 @@ import {
   type CloudResourceRef,
   NormalizedCapabilityCallSchema,
 } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, requireInvocation, userFromActor } from "@k2b/cloud/server";
+import { type AuthContext, auth, requestCaller, requireInvocation } from "@k2b/cloud/server";
 import type { requestPublicHttps } from "@k2b/cloud/services";
 import { resolveInvocationAuthority } from "@k2b/cloud/services/identity/invocation-actor";
 import { verifyInvocationToken } from "@k2b/cloud/services/identity/invocation-token";
@@ -137,7 +137,7 @@ export function acceptanceDispatch(providers: Map<string, AcceptanceProvider>, i
         authority,
         actor: authority.actor,
         accessSubject: authority.accessSubject,
-        user: userFromActor(authority.actor),
+        user: requestCaller(authority).person,
         origin: "app",
         locale: "de",
         requestId: headers.get("x-request-id")!,

@@ -39,13 +39,13 @@ const accounts: [ServiceAccountKind, Facts, { manages: boolean; creates: boolean
   ],
 ];
 
-describe("the facts and the kind of an account give the same answer", () => {
+describe("the facts of an account and what a list says about it give the same answer", () => {
   test.each(accounts)("%s %j", (kind, facts, expected) => {
     const principal = { type: "service_account", serviceAccountId: "key" } as const;
     const { access: _access, ...managerFacts } = facts;
     const candidates: ManagerCandidate[] = [
       { principal, permission: "admin", serviceAccountKind: kind },
-      { principal, permission: "admin", serviceAccountOwner: serviceAccountOwnerWord({ kind, ...facts }) },
+      { principal, permission: "admin", serviceAccountOwner: serviceAccountOwnerWord(facts) },
       { principal, permission: "admin", serviceAccountFacts: managerFacts },
       { principal, permission: "admin", serviceAccountKind: kind, serviceAccountFacts: managerFacts },
     ];
@@ -53,9 +53,8 @@ describe("the facts and the kind of an account give the same answer", () => {
     const serviceAccount: ServiceAccount = {
       id: "key",
       name: "Key",
-      kind,
+      ...facts,
       status: "active",
-      delegatedUserId: kind === "user_delegated" ? "qdt" : null,
       appId: null,
       resourceType: null,
       resourceId: null,
@@ -63,7 +62,6 @@ describe("the facts and the kind of an account give the same answer", () => {
       createdAt: "2026-01-01T00:00:00.000Z",
     };
     expect(canBecomeFirstManager({ kind: "service_account", serviceAccount })).toBe(expected.creates);
-    expect(canBecomeFirstManager({ kind: "service_account", serviceAccount: { ...serviceAccount, ...facts } })).toBe(expected.creates);
   });
 
   test("an account of a person with rights of its own creates nothing at the top and never manages", () => {
@@ -71,20 +69,28 @@ describe("the facts and the kind of an account give the same answer", () => {
     const serviceAccount: ServiceAccount = {
       id: "program",
       name: "Program",
-      kind: null,
+      ...facts,
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,
       createdBy: "mia",
       createdAt: "2026-01-01T00:00:00.000Z",
     };
-    expect(canBecomeFirstManager({ kind: "service_account", serviceAccount: { ...serviceAccount, ...facts } })).toBe(false);
+    expect(canBecomeFirstManager({ kind: "service_account", serviceAccount })).toBe(false);
     expect(isManagerEntry({ ...entry({ type: "service_account", serviceAccountId: "program" }), serviceAccountFacts: facts })).toBe(false);
     // Without the facts nothing says who owns it, so it counts even less.
-    expect(canBecomeFirstManager({ kind: "service_account", serviceAccount })).toBe(false);
     expect(isManagerEntry(entry({ type: "service_account", serviceAccountId: "program" }))).toBe(false);
+  });
+
+  test("an account whose Code is gone long ago never manages, although its facts look like those of the organization", () => {
+    const gone = {
+      ...entry({ type: "service_account", serviceAccountId: "gone" }),
+      serviceAccountFacts: { owner: organization, managedBy: null },
+    };
+    expect(isManagerEntry(gone)).toBe(true);
+    expect(isManagerEntry({ ...gone, serviceAccountOwner: "code" })).toBe(false);
+    expect(isManagerEntry({ ...gone, serviceAccountKind: "code" })).toBe(false);
   });
 
   test("a person can always become the first manager", () => {

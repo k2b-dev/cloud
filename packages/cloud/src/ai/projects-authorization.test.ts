@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { factsOfSort, type StoredSort } from "../../../../scripts/fixtures/service-account-facts";
 import type { User } from "../contracts/shared";
 import type { PermissionLevel } from "../server/services/access";
 import type { ServiceAccount } from "../services/service-accounts";
@@ -13,7 +14,7 @@ import {
   requireAiResourceCreation,
 } from "./projects-authorization";
 
-const machine = (kind: ServiceAccount["kind"], scopes: string[], facts: Partial<ServiceAccount> = {}): AiResourceContext => ({
+const machine = (kind: StoredSort, scopes: string[], facts: Partial<ServiceAccount> = {}): AiResourceContext => ({
   actor: {
     kind: "service_account",
     delegatedUser: null,
@@ -21,9 +22,8 @@ const machine = (kind: ServiceAccount["kind"], scopes: string[], facts: Partial<
     serviceAccount: {
       id: "machine",
       name: "Test machine",
-      kind,
+      ...factsOfSort(kind),
       status: "active",
-      delegatedUserId: null,
       appId: kind === "resource_bound" ? "assistant" : null,
       resourceType: kind === "resource_bound" ? "project" : null,
       resourceId: kind === "resource_bound" ? "project" : null,
@@ -124,13 +124,13 @@ test("delegated-user credentials can lower the user grant", () => {
     manages: [],
     managesGroupIds: [],
   };
-  const subject = machine("user_delegated", ["read"]);
+  const subject = machine("user_delegated", ["read"], { owner: { kind: "person", userId: user.id } });
   if (!("actor" in subject) || subject.actor.kind !== "service_account") throw new Error("Missing fixture credential");
   const accessSubject = { type: "user" as const, userId: user.id };
   const contexts: AiResourceContext[] = [
     { actor: { kind: "user", user }, accessSubject },
     {
-      actor: { ...subject.actor, delegatedUser: user, serviceAccount: { ...subject.actor.serviceAccount, delegatedUserId: user.id } },
+      actor: { ...subject.actor, delegatedUser: user },
       accessSubject,
     },
   ];

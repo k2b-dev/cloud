@@ -647,7 +647,7 @@ describe("Service accounts in Grids", () => {
         "other base": [await sorts["other base"](), "object", "resource_bound"],
         organization: [await sorts.organization(), "organization", "agent"],
         "stored before": [
-          await newAccount(serviceAccounts.createStandalone({ name: `Helper ${testUuid()}`, kind: "standalone" })),
+          await newAccount(serviceAccounts.createStandalone({ name: `Helper ${testUuid()}` })),
           "organization",
           "standalone",
         ],

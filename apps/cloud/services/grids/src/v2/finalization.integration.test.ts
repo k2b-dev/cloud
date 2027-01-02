@@ -204,9 +204,10 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     const account = ServiceAccountSchema.parse({
       id: delegatedId,
       name: "Grids delegated writer",
-      kind: "user_delegated",
+      owner: { kind: "person", userId: manager.actor.user.id },
+      access: "owner",
+      managedBy: null,
       status: "active",
-      delegatedUserId: manager.actor.user.id,
       appId: null,
       resourceType: null,
       resourceId: null,

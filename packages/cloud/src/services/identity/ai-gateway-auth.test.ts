@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { factsOfSort } from "../../../../../scripts/fixtures/service-account-facts";
 import * as gateway from "../../ai/gateway";
 import { AI_INFERENCE_SCOPE } from "../../contracts/shared";
 import { type AuthenticatedServiceAccountCredential, serviceAccountCredentials } from "../service-account-credentials";
@@ -11,9 +12,7 @@ const ofPerson: AuthenticatedServiceAccountCredential = {
   serviceAccount: {
     id: "22222222-2222-4222-8222-222222222222",
     name: "Dictation",
-    kind: "user_delegated",
     status: "active",
-    delegatedUserId: user.id,
     owner: { kind: "person", userId: user.id },
     access: "owner",
     managedBy: null,
@@ -78,7 +77,7 @@ test.each(["standalone", "agent"] as const)(
     holds({
       ...ofPerson,
       delegatedUser: null,
-      serviceAccount: { ...serviceAccount, kind, delegatedUserId: null, owner: { kind: "organization" }, access: "own" },
+      serviceAccount: { ...serviceAccount, ...factsOfSort(kind) },
     });
     expect(await authenticateAiGateway(token)).toEqual(caller({ type: "service_account", serviceAccountId: serviceAccount.id }));
   },
@@ -106,8 +105,7 @@ test("nothing else opens the models", async () => {
         delegatedUser: null,
         serviceAccount: {
           ...serviceAccount,
-          kind: "resource_bound",
-          delegatedUserId: null,
+          ...factsOfSort("resource_bound"),
           owner: { kind: "resource", ref: { type: "spaces.space", id: "one" } },
           access: "own",
         },

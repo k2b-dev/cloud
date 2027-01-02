@@ -1,9 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import type { ServiceAccountKind, ServiceAccountOwnerWord } from "@k2b/cloud/contracts";
+import type { ServiceAccountOwnerWord } from "@k2b/cloud/contracts";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { ACCESS_BASIS_ROWS_SETTING } from "@k2b/cloud/services/access-basis";
 import { giveOldCodeAccountName, insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
+import type { StoredSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { listSpaceAccess } from "./access";
@@ -120,7 +121,7 @@ suite("Space assignee presentation", () => {
         });
       return id;
     };
-    const sorts: { sort: string; id: string; offered: boolean; owner: ServiceAccountOwnerWord; kind?: ServiceAccountKind }[] = [
+    const sorts: { sort: string; id: string; offered: boolean; owner: ServiceAccountOwnerWord; kind?: StoredSort }[] = [
       { sort: "standalone", id: await account("standalone"), offered: true, owner: "organization", kind: "standalone" },
       { sort: "agent", id: await account("agent"), offered: true, owner: "organization", kind: "agent" },
       {

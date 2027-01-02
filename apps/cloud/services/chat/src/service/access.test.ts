@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { ServiceAccountSchema, UserSchema } from "@k2b/cloud/contracts";
 import type { AccessSubject, RequestActor } from "@k2b/cloud/server";
 import type { ServiceAccount } from "@k2b/cloud/services";
+import { factsOfSort, type StoredSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { actingPrincipal, auditActor, capPermission, subjectPrincipal } from "./access";
 import { contextPrincipal } from "./resource-access";
 
@@ -28,18 +29,19 @@ const person = UserSchema.parse({
 const account = ServiceAccountSchema.parse({
   id: "12345678-1234-4234-8234-123456789013",
   name: "Account",
-  kind: "standalone",
+  owner: { kind: "organization" },
+  access: "own",
+  managedBy: null,
   status: "active",
-  delegatedUserId: null,
   appId: null,
   resourceType: null,
   resourceId: null,
   createdBy: null,
   createdAt: "2026-10-09T00:00:00Z",
 });
-const actor = (scopes: string[], kind = account.kind): RequestActor => ({
+const actor = (scopes: string[], kind: StoredSort = "agent"): RequestActor => ({
   kind: "service_account",
-  serviceAccount: { ...account, kind },
+  serviceAccount: { ...account, ...factsOfSort(kind) },
   delegatedUser: null,
   scopes,
 });
@@ -62,7 +64,7 @@ describe("conversation credential authority", () => {
     const session: RequestActor = { kind: "user", user: person };
     const delegated: RequestActor = {
       kind: "service_account",
-      serviceAccount: { ...account, kind: "user_delegated", delegatedUserId: id },
+      serviceAccount: { ...account, owner: { kind: "person", userId: id }, access: "owner", managedBy: null },
       delegatedUser: person,
       scopes: ["openid", "read"],
     };
@@ -112,23 +114,18 @@ test("every sort of caller stands in Chat, in the audit log and in the cache as 
     // It acts itself, and reads what its person may read.
     [
       "a program with all rights of a person",
-      program({ kind: "user_delegated", delegatedUserId: id, owner: ofPerson, access: "owner" }, true),
+      program({ owner: ofPerson, access: "owner" }, true),
       { ...asAccount, cached: `user:${id}:scopes=read,write` },
     ],
     [
       "a person's own account",
-      program({ kind: null, owner: ofPerson }, false, { scopes: [], unscoped: true }),
+      program({ owner: ofPerson }, false, { scopes: [], unscoped: true }),
       { ...asAccount, cached: `service_account:${account.id}:unscoped` },
     ],
-    [
-      "the account of an object",
-      program({ kind: "resource_bound", appId: "inventory", resourceType: "item", resourceId: "made-up", owner: ofObject }),
-      asAccount,
-    ],
+    ["the account of an object", program({ appId: "inventory", resourceType: "item", resourceId: "made-up", owner: ofObject }), asAccount],
     [
       "Code",
       program({
-        kind: "code",
         name: "code:inventory.item:made-up",
         title: "Hidden title",
         owner: ofObject,
@@ -139,7 +136,7 @@ test("every sort of caller stands in Chat, in the audit log and in the cache as 
     ["an account of the organization", program({}), asAccount],
     [
       "the account with which an app signs in",
-      program({ kind: "resource_bound", appId: "inventory", resourceType: "cloud.app", resourceId: "inventory", owner: ofApp }),
+      program({ appId: "inventory", resourceType: "cloud.app", resourceId: "inventory", owner: ofApp }),
       asAccount,
     ],
   ];

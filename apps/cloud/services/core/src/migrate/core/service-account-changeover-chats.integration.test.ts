@@ -54,9 +54,10 @@ const person = (name: Person, roles: User["roles"] = ["user"]): User => ({
 const accountBefore = (name: Person): ServiceAccount => ({
   id: uuid(ACCOUNT, people[name]),
   name: "Personal API keys",
-  kind: "user_delegated",
+  owner: { kind: "person", userId: uuid("1", people[name]) },
+  access: "owner",
+  managedBy: null,
   status: "active",
-  delegatedUserId: uuid("1", people[name]),
   appId: null,
   resourceType: null,
   resourceId: null,

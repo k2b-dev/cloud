@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
+import { factsOfSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
@@ -177,9 +178,8 @@ suite("Mail conversation keeps", () => {
         serviceAccount: {
           id: row.id,
           name: `Keep ${kind} ${suffix}`,
-          kind,
+          ...factsOfSort(kind, { userId: user.id }),
           status: "active",
-          delegatedUserId: kind === "user_delegated" ? user.id : null,
           access: kind === "user_delegated" ? "owner" : "own",
           appId: kind === "resource_bound" ? "mail" : null,
           resourceType: kind === "resource_bound" ? "mailbox" : null,

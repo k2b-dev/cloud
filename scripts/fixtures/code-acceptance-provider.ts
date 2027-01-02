@@ -22,7 +22,7 @@ import {
   CapabilityManifestSchema,
 } from "../../packages/cloud/src/contracts";
 import { bindAppEvents } from "../../packages/cloud/src/events/app-events";
-import { type AuthContext, auth, locale, requireInvocation, userFromActor } from "../../packages/cloud/src/server";
+import { type AuthContext, auth, locale, requestCaller, requireInvocation } from "../../packages/cloud/src/server";
 import { issueAppWorkloadCredential } from "../../packages/cloud/src/services/identity/workload-runtime";
 
 /** Checked callable boundary for loading another app's fixture under its own tsconfig aliases. */
@@ -82,7 +82,7 @@ export function acceptanceProvider(appId: string, definitions: CapabilityDefinit
         query: createNestedCapabilityQuery(c.req.raw),
         actor: authority.actor,
         accessSubject: authority.accessSubject,
-        user: userFromActor(authority.actor),
+        user: requestCaller(authority).person,
         origin: "app",
         locale: locale.resolveLocale(c.req.raw.headers),
         requestId: c.req.header("x-request-id") ?? crypto.randomUUID(),

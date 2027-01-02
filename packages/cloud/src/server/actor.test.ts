@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { actorWorkload, userFromActor } from "./actor";
+import { userFromActor } from "../_internal/acting-user";
+import { actorWorkload } from "./actor";
 
 // Only the fields the helpers read; the real shapes carry far more.
 const user = { id: "u-1", uid: "alice" } as never;

@@ -256,7 +256,7 @@ suite("Files machine storage through actual API tokens", () => {
     await runtime?.stop();
   });
   test("Code account names use the title snapshot in both managed Files share lists", async () => {
-    const owner = await serviceAccounts.createStandalone({ name: "Name fixture", kind: "agent", createdBy: admin.user.id });
+    const owner = await serviceAccounts.createStandalone({ name: "Name fixture", createdBy: admin.user.id });
     if (!owner.ok) throw new Error(owner.error.code);
     const storage = await service.createMachineStorage(call(), { ownerId: owner.data.id, area: "cloud" });
     const ownerId = crypto.randomUUID();
@@ -297,7 +297,7 @@ suite("Files machine storage through actual API tokens", () => {
     }
   });
   test("a folder and a template refuse the account with which an app signs in, and say so", async () => {
-    const owner = await serviceAccounts.createStandalone({ name: "Refusal fixture", kind: "agent", createdBy: admin.user.id });
+    const owner = await serviceAccounts.createStandalone({ name: "Refusal fixture", createdBy: admin.user.id });
     if (!owner.ok) throw new Error(owner.error.code);
     const signIn = await serviceAccounts.createResourceBound({
       name: "Greenhouse",
@@ -324,7 +324,7 @@ suite("Files machine storage through actual API tokens", () => {
     }
   });
   test("a shared file's tags, suggestions and search use current path grants, including a read-only grant", async () => {
-    const created = await serviceAccounts.createStandalone({ name: "Entry tags", kind: "agent", createdBy: admin.user.id });
+    const created = await serviceAccounts.createStandalone({ name: "Entry tags", createdBy: admin.user.id });
     if (!created.ok) throw new Error(created.error.code);
     const credential = await token(created.data.id, ["admin"]);
     const storage = await service.createMachineStorage(call(), { ownerId: created.data.id, area: "cloud" });
@@ -352,7 +352,7 @@ suite("Files machine storage through actual API tokens", () => {
   }, 30000);
 
   test("search lookup batches machine-storage path grants and omits revoked paths", async () => {
-    const account = await serviceAccounts.createStandalone({ name: "Lookup storage", kind: "agent", createdBy: admin.user.id });
+    const account = await serviceAccounts.createStandalone({ name: "Lookup storage", createdBy: admin.user.id });
     if (!account.ok) throw new Error(account.error.code);
     const credential = await token(account.data.id, ["admin"]);
     const storage = await service.createMachineStorage(call(), { ownerId: account.data.id, area: "cloud" });
@@ -385,7 +385,7 @@ suite("Files machine storage through actual API tokens", () => {
       await meter.close();
     }
     expect(await read(20)).toHaveLength(20);
-    const otherOwner = await serviceAccounts.createStandalone({ name: "Second lookup storage", kind: "agent", createdBy: admin.user.id });
+    const otherOwner = await serviceAccounts.createStandalone({ name: "Second lookup storage", createdBy: admin.user.id });
     if (!otherOwner.ok) throw new Error(otherOwner.error.code);
     const otherStorage = await service.createMachineStorage(call(), { ownerId: otherOwner.data.id, area: "cloud" });
     const otherGrant = await service.grantStorage(call(), otherStorage.id, { path: "", principal, permission: "admin" });
@@ -434,7 +434,7 @@ suite("Files machine storage through actual API tokens", () => {
     const person = crypto.randomUUID();
     await sql`INSERT INTO filesv2.bases (area, kind, identity_id, identity_name, root, path)
       VALUES ('cloud', 'users', ${person}, ${`s3-${person.slice(0, 8)}`}, ${S3_ROOT}, ${`users/s3-${person.slice(0, 8)}`})`;
-    const created = await serviceAccounts.createStandalone({ name: "Files beside S3", kind: "standalone", createdBy: admin.user.id });
+    const created = await serviceAccounts.createStandalone({ name: "Files beside S3", createdBy: admin.user.id });
     if (!created.ok) throw new Error(created.error.code);
     const credential = await token(created.data.id, ["admin"]);
     const storage = await service.createMachineStorage(call(), { ownerId: created.data.id, area: "cloud" });
@@ -496,7 +496,7 @@ suite("Files machine storage through actual API tokens", () => {
       scopes: ["write"],
     });
     if (!controlKey.ok) throw new Error("Missing Write key");
-    const owner = await serviceAccounts.createStandalone({ name: "Editor shared owner", kind: "agent", createdBy: admin.user.id });
+    const owner = await serviceAccounts.createStandalone({ name: "Editor shared owner", createdBy: admin.user.id });
     if (!owner.ok) throw new Error("Missing storage owner");
     const shared = await service.createMachineStorage(call(), { ownerId: owner.data.id, area: "cloud" });
     const grant = await service.grantStorage(call(), shared.id, {
@@ -837,8 +837,9 @@ suite("Files machine storage through actual API tokens", () => {
   }, 60_000);
   for (const kind of ["agent", "standalone"] as const) {
     test(`${kind}: no grant, exact grants, path/resource/scope caps, transfers, sharing, revoke and disable`, async () => {
-      const created = await serviceAccounts.createStandalone({ name: `Files ${kind}`, kind, createdBy: admin.user.id });
+      const created = await serviceAccounts.createStandalone({ name: `Files ${kind}`, createdBy: admin.user.id });
       if (!created.ok) throw new Error(created.error.code);
+      await sql`UPDATE auth.service_accounts SET kind = ${kind} WHERE id = ${created.data.id}::uuid`;
       const account = created.data;
       const credential = await token(account.id, ["admin"]);
       const readOnly = await token(account.id, ["read"]);
@@ -885,8 +886,9 @@ suite("Files machine storage through actual API tokens", () => {
       const bytes = await publicRequest(downloadPath);
       expect(bytes.status).toBe(200);
       expect(await bytes.text()).toBe("abc");
-      const otherCreated = await serviceAccounts.createStandalone({ name: `Other ${kind}`, kind, createdBy: admin.user.id });
+      const otherCreated = await serviceAccounts.createStandalone({ name: `Other ${kind}`, createdBy: admin.user.id });
       if (!otherCreated.ok) throw new Error(otherCreated.error.code);
+      await sql`UPDATE auth.service_accounts SET kind = ${kind} WHERE id = ${otherCreated.data.id}::uuid`;
       const other = await service.createMachineStorage(call(), { ownerId: otherCreated.data.id, area: "cloud" });
       await denied(await request(credential.token, `/bases/${other.baseId}/entries`));
       // A read grant cannot administer public sharing, even with an admin-scoped token.
@@ -1209,8 +1211,9 @@ suite("Files machine storage through actual API tokens", () => {
   }
   for (const kind of ["standalone", "agent"] as const) {
     test(`${kind}: administrator OAuth storage changes require administrative scope`, async () => {
-      const created = await serviceAccounts.createStandalone({ name: `Admin OAuth storage ${kind}`, kind, createdBy: admin.user.id });
+      const created = await serviceAccounts.createStandalone({ name: `Admin OAuth storage ${kind}`, createdBy: admin.user.id });
       if (!created.ok) throw new Error(created.error.code);
+      await sql`UPDATE auth.service_accounts SET kind = ${kind} WHERE id = ${created.data.id}::uuid`;
       const owner = created.data;
       const clientId = `files-admin-oauth-${Bun.randomUUIDv7()}`;
       await sql`INSERT INTO oauth.clients(name,client_id,redirect_uris,scopes) VALUES(${`Files administrator ${kind} fixture`},${clientId},ARRAY[]::text[],ARRAY['read','write','admin'])`;
@@ -1262,7 +1265,6 @@ suite("Files machine storage through actual API tokens", () => {
     test(`${delegated ? "personal delegated" : "human"}: publication guard and owner cleanup survive storage grant removal`, async () => {
       const owner = await serviceAccounts.createStandalone({
         name: `${delegated ? "Delegated" : "Human"} share storage`,
-        kind: "standalone",
         createdBy: admin.user.id,
       });
       if (!owner.ok) throw new Error(owner.error.code);
@@ -1299,8 +1301,9 @@ suite("Files machine storage through actual API tokens", () => {
   }
   for (const kind of ["standalone", "agent"] as const) {
     test(`${kind}: signed OAuth authority survives in transfers and editors only while its client is live`, async () => {
-      const created = await serviceAccounts.createStandalone({ name: `OAuth Files ${kind}`, kind, createdBy: admin.user.id });
+      const created = await serviceAccounts.createStandalone({ name: `OAuth Files ${kind}`, createdBy: admin.user.id });
       if (!created.ok) throw new Error(created.error.code);
+      await sql`UPDATE auth.service_accounts SET kind = ${kind} WHERE id = ${created.data.id}::uuid`;
       const account = created.data;
       const storage = await service.createMachineStorage(call(), { ownerId: account.id, area: "cloud" });
       const principal = { type: "service_account" as const, serviceAccountId: account.id };

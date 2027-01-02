@@ -416,9 +416,10 @@ suiteFor(
           serviceAccount: {
             id: other,
             name: "Mailbox Code",
-            kind: "code",
+            owner: { kind: "organization" },
+            access: "own",
+            managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
             status: "active",
-            delegatedUserId: null,
             appId: null,
             resourceType: null,
             resourceId: null,
