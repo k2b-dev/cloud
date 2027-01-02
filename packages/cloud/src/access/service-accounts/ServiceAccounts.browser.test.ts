@@ -2185,20 +2185,21 @@ describe("how long a key works", () => {
   test.each([
     ["in ten minutes", "2027-03-10T10:10:00Z", "2027-03-10T10:10:00.000Z", "2027-06-08T10:10:00.000Z"],
     ["after more than a day", "2027-03-11T10:01:00Z", "2027-03-11T11:00:00.000Z", "2027-06-09T11:00:00.000Z"],
-  ])("a press when the old end has just passed, %s, sends an end of its own", async (_, end, at, sent90) => {
+  ])("a press on As before when the old end has just passed, %s, leaves the end to the server", async (_, end, at, sent90) => {
     const server = new Server([account(1, "Harbour gate", { key: key(8, end) })]);
     await withPage(server, {}, async (tab) => {
       await openStep(tab, "Harbour gate");
       const replace = dialog(tab, "Replace the API key?");
-      await replace
-        .getByRole("combobox", { name: "Valid for" })
-        .getByText(/As before/)
-        .waitFor();
-      // No timer has fired: the press itself looks at the clock.
+      const field = replace.getByRole("combobox", { name: "Valid for" });
+      await field.getByText(/As before/).waitFor();
+      // No timer has fired: the field still offers what the person sees, and the request says just that.
       await goTo(tab, server, at);
       await replace.getByRole("button", { name: "Replace key" }).click();
+      await field.getByText("90 days").waitFor({ timeout: 3000 });
+      await replace.getByText(/would have ended already/).waitFor();
+      await replace.getByRole("button", { name: "Replace key" }).click();
       await dialog(tab, "New API key").waitFor();
-      expect(sent(server)).toEqual([{ expiresAt: sent90 }]);
+      expect(sent(server)).toEqual([{}, { expiresAt: sent90 }]);
     });
   });
 
@@ -2286,22 +2287,27 @@ describe("how long a key works", () => {
     });
   });
 
-  test("an old end that the server finds over leaves the choice", async () => {
-    const server = new Server([account(1, "Harbour gate", { key: key(8, "2027-03-10T10:10:00Z") })]);
-    await withPage(server, {}, async (tab) => {
-      await openStep(tab, "Harbour gate");
-      const replace = dialog(tab, "Replace the API key?");
-      const field = replace.getByRole("combobox", { name: "Valid for" });
-      await field.getByText(/As before/).waitFor();
-      // The clock of the device is behind the one of the server.
-      server.now = new Date("2027-03-10T10:11:00Z");
-      await replace.getByRole("button", { name: "Replace key" }).click();
-      await field.getByText("90 days").waitFor({ timeout: 3000 });
-      await replace.getByRole("button", { name: "Replace key" }).click();
-      await dialog(tab, "New API key").waitFor();
-      expect(sent(server)).toEqual([{}, { expiresAt: "2027-06-08T10:00:00.000Z" }]);
-    });
-  });
+  test.each(["can", "cannot"])(
+    "an old end that the server finds over leaves the choice, also if the account %s be read again",
+    async (read) => {
+      const server = new Server([account(1, "Harbour gate", { key: key(8, "2027-03-10T10:10:00Z") })]);
+      await withPage(server, {}, async (tab) => {
+        await openStep(tab, "Harbour gate");
+        const replace = dialog(tab, "Replace the API key?");
+        const field = replace.getByRole("combobox", { name: "Valid for" });
+        await field.getByText(/As before/).waitFor();
+        // The clock of the device is behind the one of the server.
+        server.now = new Date("2027-03-10T10:11:00Z");
+        if (read === "cannot") server.refuse = (method) => (method === "GET" ? { status: 500 } : undefined);
+        await replace.getByRole("button", { name: "Replace key" }).click();
+        await field.getByText("90 days").waitFor({ timeout: 3000 });
+        server.refuse = undefined;
+        await replace.getByRole("button", { name: "Replace key" }).click();
+        await dialog(tab, "New API key").waitFor();
+        expect(sent(server)).toEqual([{}, { expiresAt: "2027-06-08T10:00:00.000Z" }]);
+      });
+    },
+  );
 
   test("a day too far ahead for an end is refused at the field", async () => {
     const server = new Server(usual());

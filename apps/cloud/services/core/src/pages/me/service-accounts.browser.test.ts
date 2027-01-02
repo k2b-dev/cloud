@@ -167,6 +167,8 @@ class Server {
       if (known.status !== "active") return [400, { code: "SERVICE_ACCOUNT_NOT_ACTIVE", message: "Disabled" }];
       if ((known.key?.id ?? undefined) !== keyId) return [409, { code: "CONFLICT", message: "The key changed" }];
       const keeps = deed === "replace" && !("expiresAt" in body);
+      if (keeps && known.key?.expiresAt && Date.parse(known.key.expiresAt) <= Date.parse(this.now))
+        return [400, { code: "API_KEY_END_IN_PAST", message: "Expiry must be in the future" }];
       return [201, this.made(id, keeps ? (known.key?.expiresAt ?? null) : (body.expiresAt as string | null))];
     }
     if (part === "keys") return known.key?.id === keyId ? [200, this.change(id, { key: null })] : [404, { code: "NOT_FOUND" }];
@@ -1512,7 +1514,7 @@ describe("how long a key works", () => {
     },
   );
 
-  test("an old end that passed while the page was loading counts as passed at the press", async () => {
+  test("an old end that passed while the page was loading is refused by the server, and the field offers 90 days", async () => {
     const api = new Server([account(1, "Website form", { key: key(1, "2027-03-10T10:10:00.000Z") })]);
     // The page took four seconds to load, and the device has the time of the server.
     await withPage(api, { daysOff: 4 / 86_400 }, async (tab) => {
@@ -1525,8 +1527,11 @@ describe("how long a key works", () => {
       api.now = "2027-03-10T10:10:02.000Z";
       await tab.evaluate(pinPageClock, Date.parse(api.now));
       await replace.getByRole("button", { name: "Replace key" }).click();
+      await replace.getByText(/would have ended already/).waitFor();
+      await replace.getByRole("combobox", { name: "Valid for" }).getByText("90 days").waitFor();
+      await replace.getByRole("button", { name: "Replace key" }).click();
       await dialog(tab, "New API key").waitFor();
-      expect(api.changes().map(({ body }) => body)).toEqual([{ expiresAt: expect.stringMatching(/^2027-06-08T10:10:0/) }]);
+      expect(api.changes().map(({ body }) => body)).toEqual([{}, { expiresAt: expect.stringMatching(/^2027-06-08T10:10:0/) }]);
     });
   });
 

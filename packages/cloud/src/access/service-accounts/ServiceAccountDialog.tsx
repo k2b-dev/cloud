@@ -135,14 +135,10 @@ export function ServiceAccountDialog(props: {
     return validity === null || validity === "keep" ? "90" : validity;
   };
   /**
-   * The server says with `state` whether a key works. The clock of the page only hears when an end that was still ahead
-   * has passed, so a device with a wrong time takes no old end from the choice.
+   * The server says with `state` whether a key works. An old end also counts as passed when it was still ahead and the
+   * page saw it pass, or when the server refused it. So a device with a wrong time takes no old end from the choice.
    */
   const [passed, setPassed] = createSignal<string>();
-  let ahead: string | undefined;
-  const notePassed = () => {
-    if (ahead && home.now().getTime() >= Date.parse(ahead)) setPassed(ahead);
-  };
   /**
    * The key that a new one takes the place of, and the end of the new one. Read from the account as it is now, because
    * somebody else can replace or delete the key while the step is open: what the field shows is what the request sends.
@@ -296,12 +292,10 @@ export function ServiceAccountDialog(props: {
     const end = endingAt();
     if (!end) return;
     const left = Date.parse(end) - home.now().getTime();
-    if (left <= 0) return;
-    ahead = end;
-    // A timer cannot wait longer than 24 days. The look before the request still sees such an end pass.
-    if (left > 2 ** 31 - 2000) return;
+    // A timer cannot wait longer than 24 days. The server still refuses such an end once it has passed.
+    if (left <= 0 || left > 2 ** 31 - 2000) return;
     const timer = setTimeout(() => {
-      notePassed();
+      if (home.now().getTime() >= Date.parse(end)) setPassed(end);
       look();
     }, left + 1000);
     onCleanup(() => clearTimeout(timer));
@@ -333,12 +327,14 @@ export function ServiceAccountDialog(props: {
   const refused = async (cause: Error) => {
     if (deleted()) return;
     if (home.signInAgain && cause instanceof ServiceAccountError && cause.code === "REAUTHENTICATE") return signInAgain(home.signInAgain);
-    const dayOver = cause instanceof ServiceAccountError && cause.code === "API_KEY_END_IN_PAST" && plan().validity === "date";
-    if (dayOver) {
+    // Which end the server found over: the chosen day, the old one, or one that the person only has to choose again.
+    const over = cause instanceof ServiceAccountError && cause.code === "API_KEY_END_IN_PAST" ? plan() : undefined;
+    if (over?.validity === "date") {
       setOverAtServer(wanted().day);
       // The field is locked until the request is over, and a locked field takes no focus.
       queueMicrotask(() => dayRefused("date"));
     } else setError(refusalText(cause, t()));
+    if (over?.validity === "keep") setPassed(over.replaces.expiresAt ?? undefined);
     const known = account();
     if (known) await readAgain(known.id, cause instanceof ServiceAccountError);
     else await props.list.read();
@@ -399,8 +395,6 @@ export function ServiceAccountDialog(props: {
   });
   const makeKey = act<void>(async () => {
     const known = account();
-    // The old end can have passed since the field was drawn, and then the new key gets an end of its own.
-    notePassed();
     const next = plan();
     if (!known) return;
     const request = (): (() => ReturnType<AccountHome["createKey"]>) | undefined => {

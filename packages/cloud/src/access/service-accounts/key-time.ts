@@ -86,8 +86,7 @@ export const dayTooLate = (day: string) => day.length > 10 || day >= "9999-12-31
 
 /**
  * The end of a key that is made `now`, or null for none. Call it when the request goes out. Undefined for a chosen day
- * that is missing, no day of the calendar,
- * over in the zone of the person or too late.
+ * that is missing, no day of the calendar, over in the zone of the person or too late.
  */
 export const validUntil = (
   validity: KeyValidity,
