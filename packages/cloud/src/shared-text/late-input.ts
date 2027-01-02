@@ -240,6 +240,10 @@ export const followMoves = (
   const moves = new Moves();
   const others = crossed.filter(({ history }) => !moves.learn(doc.getText(SHARED_TEXT_NAME), history));
   if (!moves.size) return null;
+  /** The characters of cells that somebody deleted. What stands beside them belongs to other cells. */
+  const deleted = others.flatMap(({ history }) => history.patches.flatMap((patch) => (patch.inserted ? [] : patch.deleted)));
+  const isDeleted = ({ client, clock }: Y.ID) =>
+    deleted.some((run) => run.client === client && clock >= run.clock && clock < run.clock + run.length);
   const decoded = Y.decodeUpdate(update);
   const removed = [...moves.within(decoded.ds.clients)];
   if (moves.knownTo(decoded.structs)) return null;
@@ -297,6 +301,7 @@ export const followMoves = (
           const moved = moves.get(id);
           const item: Y.Item | null = Y.getItem(work.store, id);
           if (!(item instanceof Y.Item)) return found;
+          if (moves.successors(id).some(isDeleted)) return { key: `${keyOf(id)}${before}`, place: { id, before }, end: false, gone: true };
           if (moved) {
             if (before && moved.lineBreak) return found;
             const end: boolean = !!moved.end || !!found?.end;
@@ -340,7 +345,10 @@ export const followMoves = (
       // From the last one on, so that two of them at one place keep their order.
       for (const { anchor, text: letters, ids } of groups.reverse()) {
         // Somebody deleted the cell after the move.
-        if (anchor.gone && others.length) fits = false;
+        if (anchor.gone && others.length) {
+          fits = false;
+          continue;
+        }
         // A new row behind the last one stays there, also when that one moves up.
         if (anchor.end && /^[\r\n]/.test(letters)) continue;
         for (const id of ids) text.delete(live(id)!, 1);

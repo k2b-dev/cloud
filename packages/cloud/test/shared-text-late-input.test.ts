@@ -325,6 +325,56 @@ test("letters for a cell that is gone still come back to the person instead of s
     expect((await f.canonical()).text).toBe(before);
   }));
 
+for (const [name, acts, rows, column] of [
+  ["its column to the left", [["moveColLeft", 1, 1]], [title, first, second, third].map((row) => swap(row, 0)), 0],
+  ["its column to the right", [["moveColRight", 1, 1]], [title, first, second, third].map((row) => swap(row, 1)), 2],
+  ["its row", [["moveRowDown", 0, 1]], [title, second, first, third], 1],
+  [
+    "its column and its row",
+    [
+      ["moveColLeft", 1, 1],
+      ["moveRowDown", 0, 1],
+    ],
+    [title, second, first, third].map((row) => swap(row, 0)),
+    0,
+  ],
+] satisfies [name: string, acts: Act[], rows: string[][], column: number][])
+  for (const how of ["more letters", "another word", "another word and undo"])
+    test(`somebody moves ${name} and then deletes the column, and ${how} for its cell come later: they go into no other cell`, () =>
+      within(async (f, person) => {
+        if (how !== "more letters") person.clear(1, 1);
+        person.type(1, 1, "ab");
+        if (how === "another word and undo") {
+          f.peer.manager.stopCapturing();
+          while (f.peer.manager.undoStack.length) f.peer.manager.undo();
+        }
+        const late = [...person.pending];
+        await act(f, [...acts, ["deleteCol", column, 1]]);
+        const gone = rows.map((row) => row.toSpliced(column, 1));
+        // What only takes letters away can still arrive. The first letter cannot.
+        const first = late.findIndex(({ update }) => Y.decodeUpdate(update).structs.length);
+        for (const { update, base } of late.slice(0, first)) await person.admit(update, base);
+        expect((await person.admit(late[first]!.update, late[first]!.base)).status).toBe("recoveryRequired");
+        expect(rowsOf((await f.canonical()).text!)).toEqual([gone]);
+      }));
+
+test("somebody moves a column and then deletes it: letters for every cell beside it still arrive there", async () => {
+  for (const clear of [false, true])
+    for (const column of [0, 2])
+      await within(async (f, person) => {
+        if (clear) person.clear(2, column);
+        person.type(2, column, "abc");
+        await person.send(1);
+        await act(f, [
+          ["moveColLeft", 1, 1],
+          ["deleteCol", 0, 1],
+        ]);
+        const rows = [title, first, second, third].map((row) => row.toSpliced(1, 1));
+        rows[2] = rows[2]!.with(column / 2, clear ? "abc" : `${second[column]}abc`);
+        await person.settled(rows);
+      });
+});
+
 for (const [name, acts, wanted] of [
   ["a column", [["moveColRight", 1, 1]], [title, first, second, third].map((row) => swap(row, 1))],
   [
