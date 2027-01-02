@@ -11,7 +11,12 @@ import { listAgents, listedAgentsSql } from "./agent-list";
 import { addChat, asAccount, inBrowser, inEveryWay, WAYS, type Way } from "./chat-access.test-fixture";
 import type { Agent } from "./contracts";
 import { prepareJobs } from "./jobs.test-fixture";
+import { AGENT_KINDS, type AgentKind } from "./kinds";
 
+const factsOf = (kind: AgentKind) => {
+  const { owned, privateChats, threads } = AGENT_KINDS[kind];
+  return { owned, privateChats, threads };
+};
 const ROBOT: RobotAvatar = {
   v: 1,
   kind: "robot",
@@ -75,6 +80,7 @@ databaseSuite()("the list of agents", () => {
       { name: "Invoices", kind: "team", isDefault: false },
       { name: "Zoo", kind: "team", isDefault: false },
     ]);
+    for (const { kind, owned, privateChats, threads } of list) expect({ owned, privateChats, threads }).toMatchObject(factsOf(kind));
     expect(list.map(({ id }) => id).sort()).toEqual([...own, ...shared].map(({ shortId }) => shortId).sort());
     // The language of the person decides about the order.
     expect(await names(await inBrowser(anna), "sv")).toEqual(["Yellow", "Notes 2", "Notes 10", "Invoices", "Zoo", "Ärger"]);

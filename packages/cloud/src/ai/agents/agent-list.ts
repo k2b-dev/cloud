@@ -16,6 +16,10 @@ export type ListedAgent = {
   /** `null`: the default agent without a picture of its own, which has the sign of the Assistant. */
   picture: RobotAvatar | null;
   kind: AgentKind;
+  /** What its kind has, from `AGENT_KINDS`: a browser asks these and not for a kind by its name. */
+  owned: boolean;
+  privateChats: boolean;
+  threads: boolean;
   isDefault: boolean;
   /** A job of it runs right now in a chat that the person who asks may read. */
   working: boolean;
@@ -53,17 +57,24 @@ export const listAgents = async (
   const rows = await db<Row[]>`${listedAgentsSql(authority)}`;
   const names = new Intl.Collator(locale, { numeric: true });
   return rows
-    .map((row) => ({
-      id: row.shortId,
-      name: row.name,
-      picture: pictureOf(row),
-      kind: agentKindOf(row),
-      isDefault: row.isDefault,
-      working: row.working,
-    }))
+    .map((row) => {
+      const kind = agentKindOf(row);
+      const { owned, privateChats, threads } = AGENT_KINDS[kind];
+      return {
+        id: row.shortId,
+        name: row.name,
+        picture: pictureOf(row),
+        kind,
+        owned,
+        privateChats,
+        threads,
+        isDefault: row.isDefault,
+        working: row.working,
+      };
+    })
     .sort(
       (a, b) =>
-        Number(AGENT_KINDS[b.kind].owned) - Number(AGENT_KINDS[a.kind].owned) ||
+        Number(b.owned) - Number(a.owned) ||
         Number(b.isDefault) - Number(a.isDefault) ||
         names.compare(a.name, b.name) ||
         (a.id < b.id ? -1 : 1),
