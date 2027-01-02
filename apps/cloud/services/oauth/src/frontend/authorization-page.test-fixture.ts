@@ -119,6 +119,7 @@ const signedIn: MiddlewareHandler<AuthContext> = async (c, next) => {
     sessionKind: "web",
     user: { id: "22222222-2222-4222-8222-222222222222", uid: "ada", displayName: "Ada Renz" },
   } as never);
+  c.set("accessSubject", { type: "user", userId: "22222222-2222-4222-8222-222222222222" });
   await next();
 };
 
