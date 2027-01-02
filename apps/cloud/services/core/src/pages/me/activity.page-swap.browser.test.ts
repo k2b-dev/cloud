@@ -869,6 +869,77 @@ test("the numbers stand in a row of their own above the search, and the search r
 });
 
 for (const view of [desktop, phone])
+  for (const scrolled of [0, 30])
+    test(`${view.width} px, scrolled by ${scrolled}: the search and the first entry keep their place when a filter leaves no number above them`, async () => {
+      // nothing was denied or failed in the last 7 days, so the row with the numbers goes with that filter
+      events = allEvents.map((entry, index) => (index === 5 ? { ...entry, outcome: "allowed" } : entry));
+      for (const answer of ["quick", "slow", "failed"] as const) {
+        const { page, close } = await open("?kind=sign-ins", { view });
+        try {
+          const filters = main(page).locator(".k2-filters");
+          const numbers = main(page).locator("[data-problem]");
+          /** The top of the bar, and where the entries begin below it. */
+          const places = async () => {
+            const bar = (await filters.boundingBox())!;
+            const first = (await rowLinks(page).count()) > 0 ? (await rowLinks(page).first().boundingBox())!.y : undefined;
+            return { bar: bar.y, first: first === undefined ? undefined : first - bar.height };
+          };
+          if (scrolled)
+            await filters.evaluate((element, by) => {
+              let scroller = element.parentElement!;
+              while (!/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement!;
+              scroller.scrollTop = by;
+            }, scrolled);
+          await settled(page);
+          const before = await places();
+          expect(await numbers.count()).toBe(2);
+
+          await press(filters.getByRole("button", { name: /Filter/ }).first(), view);
+          await settled(page);
+          await press(
+            page.getByRole("menuitem", { name: "Time range" }).or(page.locator(".k2-fsheet-row", { hasText: "Time range" })),
+            view,
+          );
+          await settled(page);
+          gate = Promise.withResolvers<void>();
+          broken = answer === "failed";
+          await press(
+            page
+              .getByRole("option", { name: "Last 7 days" })
+              .or(page.getByRole("radio", { name: "Last 7 days" }))
+              .or(page.getByRole("menuitemradio", { name: "Last 7 days" }))
+              .first(),
+            view,
+          );
+          const arrives = async () => {
+            gate?.resolve();
+            gate = undefined;
+            await arrived(page, "?activityDays=7&kind=sign-ins");
+          };
+          // the answer comes while the filter is still open, or long after the person left it
+          if (answer === "quick") await arrives();
+          await settled(page);
+          await page.keyboard.press("Escape");
+          await settled(page);
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await settled(page);
+          if (answer !== "quick") {
+            expect((await places()).bar, `${answer}: while it loads`).toBeCloseTo(before.bar, 0);
+            await arrives();
+          }
+          expect(await numbers.count(), answer).toBe(0);
+          const after = await places();
+          expect(after.bar, answer).toBeCloseTo(before.bar, 0);
+          if (answer === "failed") expect(await words(page)).toContain(texts.en.failure);
+          else expect(after.first, answer).toBeCloseTo(before.first!, 0);
+        } finally {
+          await close();
+        }
+        broken = false;
+      }
+    });
+
+for (const view of [desktop, phone])
   test(`${view.width} px: every tab keeps the rules of the interface and of accessibility`, async () => {
     const findings: string[] = [];
     for (const query of [
