@@ -84,11 +84,10 @@ describe("one change is one save", () => {
   /** A picker and its application. `expected` follows the rule by itself: the one current colour after each event. */
   const start = (answers: Answers = "at once") => {
     let value = begun;
-    let own: ColorFill | undefined;
-    let over: (() => void) | undefined;
+    let acting: ColorFill | undefined;
     let expected = begun;
-    /** `settled`: the application had passed back all it was told when it began. */
-    let action: { start: ColorFill; told: boolean; settled: boolean } | undefined;
+    /** `passed`: another colour came from elsewhere meanwhile. */
+    let action: { start: ColorFill; told: boolean; passed: boolean } | undefined;
     let told: string[] = [];
     let saved: ColorFill[] = [];
     const waiting: (() => void)[] = [];
@@ -100,9 +99,8 @@ describe("one change is one save", () => {
     };
     const edit = createColorEdit({
       value: () => value,
-      own: () => own,
-      setOwn: (next) => {
-        own = next;
+      show: (next) => {
+        acting = next;
       },
       change: (next, parts) => {
         told.push(`${parts.color ? next.color : ""}${parts.gradient ? ` ${next.gradient?.angle}` : ""}`);
@@ -113,22 +111,17 @@ describe("one change is one save", () => {
         else if (answers === "another") pass({ ...next, color: "#abcabc" });
       },
       save: (next) => saved.push(next),
-      wait: (run) => {
-        over = run;
-        return () => {
-          over = undefined;
-        };
-      },
     });
-    const close = (to?: ColorFill) => {
-      if (action) expected = action.told ? (to ?? expected) : value;
+    /** Outside an action the value of the application is the colour, whatever it made of the action. */
+    const over = () => {
       action = undefined;
+      expected = value;
     };
     const events = {
       press: () => {
-        close();
         edit.press("drag");
-        action = { start: expected, told: false, settled: !waiting.length };
+        over();
+        action = { start: expected, told: false, passed: false };
       },
       move: (fill: ColorFill) => {
         if (action && !sameFill(fill, expected)) {
@@ -138,27 +131,25 @@ describe("one change is one save", () => {
         edit.move(fill);
       },
       end: () => {
-        close();
         edit.finish();
+        over();
       },
       escape: () => {
-        close(action?.start);
         edit.escape();
+        over();
       },
-      pass,
+      pass: (fill: ColorFill) => {
+        if (action && !sameFill(fill, value) && !sameFill(fill, expected)) action.passed = true;
+        pass(fill);
+      },
       answer: (count = 99) => {
         for (const take of waiting.splice(0, count)) take();
-      },
-      over: () => {
-        if (!over) return;
-        expected = value;
-        over();
       },
     };
     return {
       ...events,
       edit,
-      shown: () => own ?? value,
+      shown: () => acting ?? value,
       expected: () => expected,
       value: () => value,
       acting: () => action,
@@ -189,26 +180,38 @@ describe("one change is one save", () => {
     expect(heard().saved).toEqual(["#333333", "#444444", "#555555"]);
   });
 
-  test("an application that keeps its own colour: every action starts from the colour that shows", () => {
-    const { edit, heard, shown, over, press, move, escape } = start("never");
-    edit.once(colored("#222222"));
+  test("an application that keeps its own colour, or takes another one: each action starts from its value and is told once", () => {
+    const { edit, heard, shown, press, move, escape } = start("never");
+    // the same colour can be asked for again, and again
+    for (const _ of [1, 2]) {
+      edit.once(colored("#222222"));
+      expect([heard(), shown()]).toEqual([{ told: ["#222222"], saved: ["#222222"] }, begun]);
+    }
     edit.once(turned(edit.now(), 91));
-    expect([heard().saved, shown()]).toEqual([["#222222", "#222222"], turned(colored("#222222"), 91)]);
-    over();
-    expect(shown()).toEqual(begun);
-    edit.once(turned(edit.now(), 92));
-    expect(heard()).toEqual({ told: [" 92"], saved: ["#111111"] });
-    over();
+    expect(heard()).toEqual({ told: [" 91"], saved: ["#111111"] });
     press();
     move(colored("#333333"));
+    expect(shown().color).toBe("#333333");
     escape();
     expect([heard(), shown()]).toEqual([{ told: ["#333333", "#111111"], saved: [] }, begun]);
-    // the same colour can be asked for again
-    for (const _ of [1, 2]) {
-      over();
-      edit.once(colored("#222222"));
-      expect(heard()).toEqual({ told: ["#222222"], saved: ["#222222"] });
-    }
+    const other = start("another");
+    other.edit.once(colored("#222222"));
+    expect([other.heard(), other.shown().color]).toEqual([{ told: ["#222222"], saved: ["#222222"] }, "#abcabc"]);
+  });
+
+  test("an application that is late: its old value shows until it passes the new one, and two quick changes save each its own", () => {
+    const { edit, press, move, end, answer, heard, value, shown } = start("late");
+    edit.once(colored("#222222"));
+    expect(shown()).toEqual(begun);
+    press();
+    move(colored("#333333"));
+    // the answer to the first change comes in the middle of the second one
+    answer(1);
+    expect([value().color, shown().color]).toEqual(["#222222", "#333333"]);
+    end();
+    expect([heard().saved, shown().color]).toEqual([["#222222", "#333333"], "#222222"]);
+    answer();
+    expect(shown().color).toBe("#333333");
   });
 
   test("an application that is late, and a colour from elsewhere during a press: the colour told last is saved", () => {
@@ -225,30 +228,6 @@ describe("one change is one save", () => {
       answer();
       expect([value().color, shown().color]).toEqual(["#a9eb25", "#a9eb25"]);
     }
-  });
-
-  test("an application that is late: its answer to one change leaves the next one alone, and its old value can be chosen", () => {
-    const { edit, press, move, end, escape, answer, heard, value, shown } = start("late");
-    edit.once(colored("#222222"));
-    press();
-    move(colored("#333333"));
-    answer(1);
-    expect(shown().color).toBe("#333333");
-    end();
-    answer();
-    expect([heard().saved, value().color]).toEqual([["#222222", "#333333"], "#333333"]);
-    edit.once(colored("#444444"));
-    edit.once(colored("#333333"));
-    answer();
-    expect([heard().saved, value().color]).toEqual([["#444444", "#333333"], "#333333"]);
-    // Escape returns to the colour the drag began with, which the application has yet to take
-    edit.once(colored("#555555"));
-    press();
-    move(colored("#666666"));
-    escape();
-    expect(shown().color).toBe("#555555");
-    answer();
-    expect([heard().saved, value().color]).toEqual([["#555555"], "#555555"]);
   });
 
   test("a colour from elsewhere during an action is neither shown nor used, and the application ends with what is saved", () => {
@@ -299,20 +278,19 @@ describe("one change is one save", () => {
     });
     type Picker = ReturnType<typeof start>;
     const event = (): ((picker: Picker) => void) => {
-      const [which, given] = [of(12), fill()];
+      const [which, given] = [of(10), fill()];
       if (which < 2) return ({ press }) => press();
       if (which < 4) return ({ move }) => move(given);
       // one part alone, from the colour that shows
       if (which < 6) return ({ move, edit }) => move({ ...given, color: edit.now().color });
       if (which < 8) return ({ end }) => end();
       if (which < 9) return ({ escape }) => escape();
-      if (which < 10) return ({ pass }) => pass(given);
-      return which < 11 ? ({ answer }) => answer(1) : ({ over }) => over();
+      return ({ pass }) => pass(given);
     };
-    const all: Answers[] = ["at once", "late", "another", "never"];
+    const all: Answers[] = ["at once", "another", "never"];
     let ends = 0;
     for (const answers of all)
-      for (let round = 0; round < 60; round++) {
+      for (let round = 0; round < 80; round++) {
         const events = Array.from({ length: 30 }, event);
         for (let length = 1; length <= events.length; length++) {
           const picker = start(answers);
@@ -321,6 +299,8 @@ describe("one change is one save", () => {
           const shown = picker.shown();
           expect([where, shown, picker.edit.now()]).toEqual([where, picker.expected(), picker.expected()]);
           const action = picker.acting();
+          // outside an action it is the value of the application
+          if (!action) expect([where, shown]).toEqual([where, picker.value()]);
           picker.heard();
           picker.end();
           const { told, saved } = picker.heard();
@@ -333,8 +313,10 @@ describe("one change is one save", () => {
           expect([where, saved[0] ?? action.start.color]).toEqual([where, shown.color]);
           if (!saved.length) expect([where, shown]).toEqual([where, action.start]);
           ends++;
-          picker.answer();
-          if (answers === "at once" || (answers === "late" && action.settled)) expect([where, picker.value()]).toEqual([where, shown]);
+          // the end tells nothing more, unless a colour came from elsewhere
+          if (!action.passed) expect([where, told]).toEqual([where, []]);
+          if (answers === "at once") expect([where, picker.value()]).toEqual([where, shown]);
+          expect([where, picker.shown()]).toEqual([where, picker.value()]);
         }
       }
     expect(ends).toBeGreaterThan(1000);

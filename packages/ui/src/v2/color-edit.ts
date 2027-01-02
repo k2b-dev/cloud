@@ -24,45 +24,41 @@ export const sameFill = (a: ColorFill, b: ColorFill) => a.color === b.color && g
 type Action = {
   by: string;
   start: ColorFill;
+  /** The colour of the person now. */
+  last: ColorFill;
   /** The application has heard a step. */
   told?: boolean;
-  /** The application passed another colour meanwhile. */
+  /** The application passed another colour meanwhile, which is not what it made of a step. */
   passed?: boolean;
   stop?: () => void;
 };
 
 /**
- * There is one current colour: it shows, every action starts from it, and it is what gets saved. During an action it is the
- * person's, and what the application passes waits. After that it stays the person's until the application passes a new
- * value or a short time is over; then it is the application's.
+ * There is one current colour: it shows, and every action starts from it. During an action it is the person's, and what
+ * the application passes waits. Otherwise it is the value of the application, whatever that made of the last action.
  */
 export const createColorEdit = (options: {
   /** The value of the application. */
   value: () => ColorFill;
-  /** The colour of the person, while that is the current one. */
-  own: () => ColorFill | undefined;
-  setOwn: (fill: ColorFill | undefined) => void;
+  /** Shows the colour of the person, or the value of the application again. */
+  show: (fill: ColorFill | undefined) => void;
   /** Tells the application the parts of a colour. */
   change: (fill: ColorFill, parts: FillParts) => void;
   save: (fill: ColorFill) => void;
-  /** Runs `over` after the short time, unless what it returns is called before. */
-  wait: (over: () => void) => () => void;
 }) => {
   let action: Action | undefined;
-  let stopWaiting: (() => void) | undefined;
-  const now = (): ColorFill => options.own() ?? options.value();
-  const show = (own?: ColorFill) => {
-    stopWaiting?.();
-    stopWaiting = undefined;
-    options.setOwn(own);
-  };
-  const keep = (fill: ColorFill) => {
-    show(fill);
-    stopWaiting = options.wait(() => show());
-  };
+  /** The application hears a colour right now. */
+  let telling = false;
+  const now = (): ColorFill => action?.last ?? options.value();
   const tell = (fill: ColorFill, ...others: ColorFill[]) => {
     const parts = differing(fill, ...others);
-    if (parts.color || parts.gradient) options.change(fill, parts);
+    if (!parts.color && !parts.gradient) return;
+    telling = true;
+    try {
+      options.change(fill, parts);
+    } finally {
+      telling = false;
+    }
   };
   const close = () => {
     const closed = action;
@@ -74,25 +70,24 @@ export const createColorEdit = (options: {
   const finish = () => {
     const ended = close();
     if (!ended) return;
-    if (!ended.told) return show();
-    const last = now();
-    keep(last);
-    if (!ended.passed && sameFill(last, ended.start)) return;
+    const { start, last, told, passed } = ended;
     // the application ends with what is saved, also where it took another colour after the last step
-    if (ended.passed) tell(last, options.value());
-    options.save(last);
+    if (told && passed) tell(last, options.value());
+    options.show(undefined);
+    if (told && (passed || !sameFill(last, start))) options.save(last);
   };
   const press = (by: string) => {
     finish();
     const start = now();
-    action = { by, start };
-    show(start);
+    action = { by, start, last: start };
+    options.show(start);
   };
   const move = (fill: ColorFill) => {
-    const last = now();
-    if (!action || sameFill(last, fill)) return;
+    if (!action || sameFill(action.last, fill)) return;
+    const { last } = action;
+    action.last = fill;
     action.told = true;
-    show(fill);
+    options.show(fill);
     tell(fill, last);
   };
   /** A step with a key: the keys that follow while one is held belong to the same action. A field that is open goes on. */
@@ -112,20 +107,13 @@ export const createColorEdit = (options: {
       step("once", fill);
       finish();
     },
-    /** Takes the action back: its first colour is the current one again, and nothing is saved. */
+    /** Takes the action back: the application hears its first colour again, and nothing is saved. */
     escape: () => {
       const ended = close();
       if (!ended) return;
-      if (!ended.told) return show();
-      const last = now();
-      keep(ended.start);
-      tell(ended.start, last, ended.passed ? options.value() : last);
-    },
-    /** A colour chosen beside the picker, before the application hears of it. */
-    took: (fill: ColorFill) => {
-      if (action?.told) finish();
-      close();
-      keep(fill);
+      const { start, last, told, passed } = ended;
+      if (told) tell(start, last, passed ? options.value() : last);
+      options.show(undefined);
     },
     /** What stops following the pointer when something else ends the drag. */
     follows: (stop: () => void) => {
@@ -145,8 +133,7 @@ export const createColorEdit = (options: {
     },
     /** The application passed a new value. */
     arrived: (fill: ColorFill) => {
-      if (!action) show();
-      else if (!sameFill(fill, now())) action.passed = true;
+      if (action && !telling && !sameFill(fill, action.last)) action.passed = true;
     },
   };
 };

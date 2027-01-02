@@ -1870,7 +1870,7 @@ export const Slider = (incoming: SliderProps) => {
 export type ColorInputProps = {
   /**
    * The colour as `#rrggbb`. With `onChange` the caller holds it; without, the picker keeps it. Pass what `onChange` gives
-   * back in the same step, or soon: the picker shows the colour somebody chose for a second, and then `value` again.
+   * back in the same step: until then the control shows and uses the `value` it has.
    */
   value?: string;
   /** Called on every change, with `#rrggbb`: each step of a drag on the wheel shows at once. */
@@ -1942,8 +1942,6 @@ const NO_COLOUR = "none";
 const BASE_COLOUR = "#2563eb";
 /** The colour of a `ColorInput` that was given none and offers none. */
 const BLACK_CODE = "#000000";
-/** How long the colour somebody chose shows before the value of a caller that did not pass it back does again. */
-const CHOSEN_MS = 1000;
 /** A swatch of a `ColorInput`: its colour, its tone of the data palette, and its name, if it has one. */
 type Swatch = { value: string; palette: DataColor | undefined; label: string | undefined };
 /** A named swatch shows its name in the page's one tip, which never keeps an Escape from the panel around it. */
@@ -2091,9 +2089,12 @@ export const ColorInput = (incoming: ColorInputProps) => {
     undefined,
     { equals: sameFill },
   );
-  // The one current colour: everything here shows it and starts from it (color-edit.ts).
-  const [chosen, setChosen] = createSignal<ColorFill>();
-  const current = createMemo(() => chosen() ?? fill(), undefined, { equals: sameFill });
+  /** The caller holds no colour. */
+  const empty = () => !fill().color;
+  // The one current colour: what shows, and what every change starts from (color-edit.ts). It is the value, but for the time
+  // in which somebody drags, holds a key or types. Core and the form always have the value.
+  const [acting, setActing] = createSignal<ColorFill>();
+  const current = createMemo(() => acting() ?? fill(), undefined, { equals: sameFill });
   const none = () => !current().color;
   /** The colour itself as a whole code; while there is none, the one the wheel starts from. */
   const first = () => current().color || base();
@@ -2120,12 +2121,9 @@ export const ColorInput = (incoming: ColorInputProps) => {
     if (parts.color && parts.gradient) batch(run);
     else run();
   };
-  let waiting: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(waiting));
   const edit = createColorEdit({
     value: fill,
-    own: chosen,
-    setOwn: setChosen,
+    show: setActing,
     change: (next, parts) => {
       change(next, parts);
       if (parts.color) tell("input");
@@ -2133,10 +2131,6 @@ export const ColorInput = (incoming: ColorInputProps) => {
     save: ({ color }) => {
       props.onCommit?.(color);
       tell("change");
-    },
-    wait: (over) => {
-      waiting = setTimeout(over, CHOSEN_MS);
-      return () => clearTimeout(waiting);
     },
   });
   createComputed(on(fill, edit.arrived, { defer: true }));
@@ -2147,15 +2141,13 @@ export const ColorInput = (incoming: ColorInputProps) => {
       (is) => is && edit.finish(),
     ),
   );
-  /** The code of a colour the caller is about to hear. */
-  const codeOf = (next: string) => next && (colorCode(next, props.opacity) ?? next);
   /** A press on a swatch of the row, "" for no colour: one colour, also where there was a gradient. */
   const pick = (next: string) => {
     const before = current();
     const picked = { color: next && props.opacity ? opaque(colorCode(next) ?? next) + before.color.slice(7) : next };
     if (sameFill(before, picked)) return;
-    edit.took({ color: codeOf(picked.color) });
-    change(picked, differing(picked, before));
+    edit.finish();
+    change(picked, differing(picked, before, fill()));
     props.onCommit?.(picked.color);
   };
   /** A code typed beside the swatch or in the picker; says why it takes none. */
@@ -2163,21 +2155,21 @@ export const ColorInput = (incoming: ColorInputProps) => {
     const typed = colorCode(text, props.opacity);
     if (!typed) return t().notAColor;
     // core holds a colour also where there is none, and would not take that one as a change
-    if (none()) pick(typed);
+    if (empty()) pick(typed);
     else color.choose(colorCode(text, true) ?? typed);
   };
   const formName = () => props.name ?? field?.name;
   const color = useColor(() => ({
-    value: none() ? BASE_COLOUR : written(),
+    value: empty() ? BASE_COLOUR : (held() ?? BLACK_CODE),
     opacity: props.opacity,
     onValueChange: (next) => {
-      edit.took({ color: codeOf(next), gradient: gradient() });
+      edit.finish();
       changeColor(next);
     },
     onValueCommit: (next) => props.onCommit?.(next),
     disabled: props.disabled,
     // without a colour the form gets "" from the input below, not the colour core holds
-    name: none() ? undefined : formName(),
+    name: empty() ? undefined : formName(),
   }));
   /** The colour it began with, as core writes it. Without `opacity` a start that has one loses it on the way back from another. */
   const began = () => {
@@ -2430,7 +2422,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
           sent = input;
         }}
       />
-      <Show when={none() && formName()}>{(name) => <input type="hidden" name={name()} value="" disabled={props.disabled} />}</Show>
+      <Show when={empty() && formName()}>{(name) => <input type="hidden" name={name()} value="" disabled={props.disabled} />}</Show>
     </color.Root>
   );
 };

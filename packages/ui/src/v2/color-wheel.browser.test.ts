@@ -67,20 +67,6 @@ const slider = (page: Page, name: string) => panel(page).getByRole("slider", { n
 const text = (page: Page, name: string) => panel(page).getByRole("textbox", { name, exact: true });
 const give = (page: Page, name: string, value: string, gradient?: ColorGradient) =>
   page.evaluate(([to, next, second]) => window.__k2Set?.(to, next, second), [name, value, gradient] as const);
-/** The colour the picker shows at the next such event, read before anything hears of it. */
-const shownAt = async (page: Page, event: "keydown" | "click" | "pointerdown") => {
-  const shown = await page.evaluateHandle((type) => {
-    const at = { color: "" };
-    const read = () => {
-      const picker = document.querySelector(".k2-color-pick");
-      if (picker) at.color = getComputedStyle(picker).getPropertyValue("--k2-color-now").trim();
-    };
-    window.addEventListener(type, read, { capture: true, once: true });
-    return at;
-  }, event);
-  return () => shown.evaluate(({ color }) => color);
-};
-
 /** A place on the wheel: degrees with the clock from the right, and the share of its radius. */
 const onWheel = async (page: Page, degrees: number, far: number) => {
   const box = await page.locator(".k2-color-wheel").boundingBox();
@@ -467,7 +453,7 @@ test("a field somebody types in lets the colour go again when the control is loc
   });
 });
 
-test("an application that passes each colour back late: the change after it is saved with its own colour", async () => {
+test("an application that passes each colour back late: two quick changes are saved, each with its own colour", async () => {
   await withPage({}, async (page) => {
     const late = (on: boolean) => page.evaluate((to) => window.__k2ColourLate?.(to), on);
     const answer = (count = 1000) => page.evaluate((to) => window.__k2ColourAnswer?.(to), count);
@@ -527,24 +513,6 @@ test("an application that passes each colour back late: the change after it is s
         await settled(page);
         expect([one, two, saves(await agree("plain")).length]).toEqual([one, two, 2]);
       }
-    // Escape brings back the colour that showed when the drag began, whether the application has it by then or not
-    for (const taken of [true, false]) {
-      await late(false);
-      await give(page, "plain", "#1d4ed8");
-      await late(true);
-      await first["a press in the triangle"]!();
-      const begun = await shownAt(page, "pointerdown");
-      await drag(page, [await onRing(80), await onRing(140)], false);
-      if (taken) await answer();
-      await page.keyboard.press("Escape");
-      await page.mouse.up();
-      const back = await begun();
-      await answer();
-      await settled(page);
-      const all = await heard(page);
-      expect([taken, all.filter((what) => what.startsWith("plain change ")).at(-1)]).toEqual([taken, `plain change ${back}`]);
-      expect([taken, saves(all).length, await shown()]).toEqual([taken, 1, back]);
-    }
   });
 });
 
@@ -554,39 +522,63 @@ test("an application that keeps its own colour: what shows is what a turn and a 
     await give(page, "fill", own, { to: "#e0b100", angle: 130 });
     await page.evaluate(() => window.__k2ColourLate?.(true));
     await openFill(page);
-    /** Asks for a colour the application does not take, closes the picker, opens it again, and then does something else. */
-    const after = async (event: "keydown" | "click" | "pointerdown", act: () => Promise<void>) => {
-      await text(page, "Colour code").fill("#00aa0080");
+    const code = text(page, "Colour code");
+    /** Asks for a colour the application does not take, and then does something else right away. */
+    const after = async (act: () => Promise<void>) => {
+      await code.fill("#00aa0080");
       await page.keyboard.press("Enter");
-      await page.keyboard.press("Escape");
-      await panel(page).waitFor({ state: "detached" });
-      await openFill(page);
-      await heard(page);
-      const shown = await shownAt(page, event);
+      expect(await heard(page)).toEqual(["fill change #00aa0080", "fill save #00aa0080"]);
+      await settled(page);
+      expect([await code.inputValue(), await text(page, "Opacity").inputValue()]).toEqual([own, "100"]);
       await act();
       await settled(page);
-      return [await shown(), await heard(page)] as const;
+      expect(await code.inputValue()).toBe(own);
+      return heard(page);
     };
-    const [turned, turn] = await after("keydown", async () => {
-      await slider(page, "Direction").focus();
-      await page.keyboard.press("ArrowRight");
-    });
-    expect(turn).toEqual(["fill gradient #e0b100 131", `fill save ${turned}`]);
-    const [swapped, swap] = await after("click", () => panel(page).getByRole("button", { name: "Swap" }).click());
-    expect(swap).toEqual(["fill change #e0b100", expect.stringContaining(`fill gradient ${swapped} `), "fill save #e0b100"]);
-    const [begun, escape] = await after("pointerdown", async () => {
+    const turned = await after(() => slider(page, "Direction").press("ArrowRight"));
+    expect(turned).toEqual(["fill gradient #e0b100 131", `fill save ${own}`]);
+    const swapped = await after(() => panel(page).getByRole("button", { name: "Swap" }).click());
+    expect(swapped).toEqual(["fill change #e0b100", `fill gradient ${own} 130`, "fill save #e0b100"]);
+    const escaped = await after(async () => {
       await drag(page, [await onWheel(page, 80, 0.93), await onWheel(page, 140, 0.93)], false);
       await page.keyboard.press("Escape");
       await page.mouse.up();
     });
-    expect([escape.at(-1), saves(escape)]).toEqual([`fill change ${begun}`, []]);
-    // a short time later the picker shows the colour of the application, and that one counts
-    await page.waitForFunction(
-      (code) => getComputedStyle(document.querySelector(".k2-color-pick")!).getPropertyValue("--k2-color-now").trim() === code,
-      own,
-    );
-    await slider(page, "Direction").press("ArrowRight");
-    expect(await heard(page)).toEqual(["fill gradient #e0b100 131", `fill save ${own}`]);
+    expect([escaped.at(-1), saves(escaped)]).toEqual([`fill change ${own}`, []]);
+  });
+});
+
+test("an application that keeps its own colour: each press and each code is told and saved, and the form sends the value", async () => {
+  await withPage({}, async (page) => {
+    await page.evaluate(() => window.__k2ColourLate?.(true));
+    for (const [name, label, value, at, other] of [
+      ["plain", "Plain", "#1d4ed8", undefined, ""],
+      ["cut", "Cut", "#047857", 0, "#111827"],
+      ["row", "Row", "", 2, "#dc2626"],
+    ] as const) {
+      const sent = () => page.locator(`input[name="${name}"]`).evaluate((input) => (input instanceof HTMLInputElement ? input.value : ""));
+      if (at !== undefined) {
+        const options = field(page, label).getByRole("option");
+        // the same swatch again right after the first press
+        for (const _ of [1, 2]) {
+          await options.nth(at).click();
+          expect([name, await heard(page), await sent()]).toEqual([name, [`${name} change ${other}`, `${name} save ${other}`], value]);
+        }
+        // the one the application holds is no change
+        await give(page, name, other);
+        await options.nth(at).click();
+        expect([name, await heard(page)]).toEqual([name, []]);
+        await give(page, name, value);
+      }
+      await open(page, field(page, label).getByRole("button", { name: label === "Plain" ? "Pick a colour" : "Custom colour" }));
+      for (const _ of [1, 2]) {
+        await text(page, "Colour code").fill("#00aa00");
+        await page.keyboard.press("Enter");
+        expect([name, await heard(page), await sent()]).toEqual([name, [`${name} change #00aa00`, `${name} save #00aa00`], value]);
+      }
+      await page.keyboard.press("Escape");
+      await panel(page).waitFor({ state: "detached" });
+    }
   });
 });
 
