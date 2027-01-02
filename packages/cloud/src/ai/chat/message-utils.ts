@@ -20,6 +20,8 @@ type AssistantToolResultMessage = Extract<Message, { role: "tool_result" }>;
 export type AiRetryMessageInput = {
   mode?: "retry" | "details" | "concise";
   content?: AiUserContentPart[];
+  /** What `AiChatActions.newestMessageId` said when the edit dialog opened. */
+  newestMessageId?: string;
 };
 
 export type AiForkMessageInput = {

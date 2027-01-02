@@ -251,7 +251,8 @@ stable and never translated; clients word it in their reader's language:
 | `time_limit` | The turn's run time limit ended it; `limitMinutes` names the limit | yes |
 | `step_limit` | The model profile's `maxToolRounds` is used up, or the model kept calling tools after it was asked to answer | yes |
 | `wait_expired` | An approval or an answer did not arrive before the wait's deadline | yes |
-| `interrupted` | Workers lost the turn repeatedly and it used up its recovery attempts | yes |
+| `interrupted` | Cloud stopped in an orderly way while it worked on the turn, or workers lost the turn repeatedly and it used up its recovery attempts | yes |
+| `sender_refused` | The sender of the message may not go on: the person is locked or expired, or the API key, the OAuth client or the account of the program has ended | no |
 | `not_allowed` | The chat may no longer use its model, project, apps, or background mandate, AI settings offer no usable model, or the background AI budget stopped the run | no |
 | `skill_unavailable` | The person can no longer use a Skill they selected for the message; `skills` holds its name when the message shows one | no |
 | `failed` | Any other cause | yes |
@@ -276,6 +277,10 @@ only an app that is running and answers can refuse a person. Cloud cannot tell a
 app that was removed for good, or an app's Skill that a new release no longer
 ships, from an outage. A turn that selected such a Skill is therefore tried again
 too and ends with `interrupted`. Deleting the Skill makes it gone at once.
+
+After `interrupted` and `sender_refused`, the newest answer also offers to answer the same
+message again. Cloud does not start such a turn by itself, so an Action that already ran is not
+repeated without the person.
 
 `AiTurn.error`, `AiConversation.runError`, and the `error` of `turn_finished`
 hold the worded reason for readers without the chat view, such as `cld`: in the

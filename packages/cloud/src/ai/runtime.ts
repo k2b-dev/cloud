@@ -47,7 +47,7 @@ export {
   enqueueAutomationChatMessage,
   enqueueChatMessage,
 } from "./message-queue";
-export { AI_QUEUE_RETRYABLE_ERRORS, isAiQueueRetryableError } from "./queue-waits";
+export { AI_QUEUE_RETRYABLE_ERRORS, isAiQueueRetryableError, queuedMessageHoldsChat } from "./queue-waits";
 export { withAiSourceContext } from "./source-context";
 
 import { aiUserPrefs } from "./prefs";
@@ -164,6 +164,8 @@ export type SubmitAiChatTurnInput = {
   toolApprovalContext?: AiToolApprovalContext;
   /** Retry-in-place: drop active messages with seq >= this before creating the turn. */
   truncateFromSeq?: number;
+  /** The newest message that the retry knew; if the chat has gone on since, nothing is dropped. */
+  newestSeenMessageId?: string;
   expectedDraftRevision?: number;
   expectedProjectId?: string | null;
   resources?: AiConversationResourceObservation[];
@@ -281,6 +283,7 @@ export const prepareAiChatTurn = async (input: SubmitAiChatTurnInput) => {
     runConfig,
     userMessage,
     truncateFromSeq: input.truncateFromSeq,
+    ...(input.newestSeenMessageId ? { newestSeenMessageId: input.newestSeenMessageId } : {}),
     expectedDraftRevision: input.expectedDraftRevision,
     expectedProjectId: input.expectedProjectId,
     resources: input.resources,

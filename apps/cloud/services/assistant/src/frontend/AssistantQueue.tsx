@@ -2,7 +2,7 @@ import type { AiMessageOrigin } from "@k2b/cloud/ai/browser";
 import { dates } from "@k2b/stdlib";
 import { IconButton, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
-import { queueMessages } from "./queue-messages";
+import { queueMessages, senderRefusal } from "./queue-messages";
 
 /** Who wrote a queued message, as the server projects it for the viewer; `href` only where the viewer may open it. */
 export type AssistantQueueOrigin = AiMessageOrigin;
@@ -156,14 +156,18 @@ export default function AssistantQueue(props: AssistantQueueProps) {
   const retrying = (entry: AssistantQueueEntry) =>
     stateOf(entry) === "failed" && entry.error === "dispatch_failed" && entry.retrying === true;
   /** The row keeps one short word; a longer explanation stays in the tooltip and for screen readers. */
-  const stateWords = (entry: AssistantQueueEntry): { short: string; long?: string } =>
-    stateOf(entry) === "sending"
+  const stateWords = (entry: AssistantQueueEntry): { short: string; long?: string } => {
+    const refusal = senderRefusal(entry.error);
+    return stateOf(entry) === "sending"
       ? { short: t().sending }
       : retrying(entry)
         ? { short: t().retrying, long: t().dispatchRetrying }
         : entry.error === "dispatch_failed"
           ? { short: t().notSent, long: t().dispatchFailed }
-          : { short: t().notSent };
+          : refusal
+            ? { short: t().notSent, long: t()[refusal] }
+            : { short: t().notSent };
+  };
   const StateWord = (stateProps: { entry: AssistantQueueEntry }) => (
     <Show when={stateOf(stateProps.entry) !== "pending"}>
       <span
@@ -246,7 +250,7 @@ export default function AssistantQueue(props: AssistantQueueProps) {
                 <Main entry={entry} />
                 <StateWord entry={entry} />
                 <span class="assistant-queue__actions k2b-progressive-action" data-pinned={stateOf(entry) === "sending" ? "" : undefined}>
-                  <Show when={entry.authorIsViewer} fallback={<span class="assistant-queue__slot" />}>
+                  <Show when={entry.authorIsViewer || senderRefusal(entry.error)} fallback={<span class="assistant-queue__slot" />}>
                     <IconButton size="sm" label={t().edit} disabled={locked()} onClick={() => props.onEdit(entry)}>
                       <i class="ti ti-pencil" aria-hidden="true" />
                     </IconButton>
@@ -262,14 +266,16 @@ export default function AssistantQueue(props: AssistantQueueProps) {
                       </span>
                     }
                   >
-                    <IconButton
-                      size="sm"
-                      label={stateOf(entry) === "failed" ? t().retrySendNow : t().sendNow}
-                      disabled={locked()}
-                      onClick={() => props.onSendNow(entry)}
-                    >
-                      <i class="ti ti-send" aria-hidden="true" />
-                    </IconButton>
+                    <Show when={!senderRefusal(entry.error)} fallback={<span class="assistant-queue__slot" />}>
+                      <IconButton
+                        size="sm"
+                        label={stateOf(entry) === "failed" ? t().retrySendNow : t().sendNow}
+                        disabled={locked()}
+                        onClick={() => props.onSendNow(entry)}
+                      >
+                        <i class="ti ti-send" aria-hidden="true" />
+                      </IconButton>
+                    </Show>
                   </Show>
                 </span>
               </li>

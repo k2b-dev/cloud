@@ -1860,27 +1860,42 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   /** What the queue, loaded on first use, needs from the chat; its actions live in that module. */
   const queueHost: AssistantQueueHost = {
     conversationId: chat.activeConversationId,
-    content: (id) => currentQueue()?.find((message) => message.id === id)?.content,
     reload: () => queuedMessages.refresh(),
     hasDraft: (id) => composerDraft(id).trim().length > 0 || composerAttachmentsFor(id).length > 0 || quotesFor(id).length > 0,
     generation: (id) => session(id).editGeneration,
-    putIntoField: (id, content, preserve) => {
-      const next = restoreIntoDraft(
-        preserve
-          ? { text: composerDraft(id), attachments: composerAttachmentsFor(id), mentions: mentionsFor(id), quotes: quotesFor(id) }
-          : null,
-        aiComposerDraft(content),
-      );
-      batch(() => {
-        setComposerAttachmentsFor(id, next.attachments);
-        setComposerDrafts((drafts) => ({ ...drafts, [id]: next.text }));
-        setMentionsFor(id, next.mentions);
-        setQuotesFor(id, next.quotes);
-        if (chat.activeConversationId() === id) setComposerFocusToken((token) => token + 1);
-      });
-      // The queue no longer holds the text, and the timed save only runs for the open chat: save it at once.
-      void saveComposer(id, id);
-    },
+    moveIntoField: (id, generation, take) =>
+      serializeComposer(id, async () => {
+        const local = session(id);
+        if (local.conflict || chat.uncertainSubmissions()[id] !== undefined) return null;
+        local.saving = true;
+        let result: Awaited<ReturnType<typeof take>>;
+        try {
+          result = await take(local.baseRevision);
+          const draft = result.state === "removed" ? result.draft : null;
+          if (draft && local.editGeneration === generation) batch(() => hydrateComposer(id, draft));
+          else if (draft) {
+            const written = { text: composerDraft(id), attachments: composerAttachmentsFor(id), mentions: mentionsFor(id) };
+            const next = restoreIntoDraft({ ...written, quotes: quotesFor(id) }, aiComposerDraft(draft.content));
+            batch(() => {
+              setComposerAttachmentsFor(id, next.attachments);
+              setComposerDrafts((drafts) => ({ ...drafts, [id]: next.text }));
+              setMentionsFor(id, next.mentions);
+              setQuotesFor(id, next.quotes);
+            });
+            local.baseRevision = draft.revision;
+            // The timed save only runs for the open chat: save both texts at once.
+            void saveComposer(id, id);
+          }
+          if (draft && chat.activeConversationId() === id) focusComposer();
+          if (draft) return result;
+        } finally {
+          local.saving = false;
+          touchSession();
+        }
+        // Another window changed the draft, or Cloud's answer got lost: the field shows what Cloud has stored.
+        const loaded = chat.activeConversationId() !== id || (await chat.refreshActiveConversation().catch(() => false));
+        return loaded || result.state !== "removed" ? result : { state: "unknown", error: null };
+      }),
     fail: chat.setError,
     sendingId: queueSendingId,
     setSendingId: setQueueSendingId,
@@ -3791,6 +3806,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                               }
                               if (chat.activeConversationId() === conversation.id) commitConversationUrl(conversation.id);
                             },
+                            newestMessageId: chat.newestMessageId,
                             onRetryMessage: async (entry, input) => {
                               const retried = await chat.retryUserMessage(entry.id, {
                                 ...input,
@@ -3798,7 +3814,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                               });
                               if (!retried) {
                                 const reason = chat.error() ?? t().retryMessageFailed;
-                                if (v2Tabs()) chat.setError(null);
+                                // The notice and the edit dialog show the reason at their button.
+                                chat.setError(null);
                                 throw new Error(reason);
                               }
                             },

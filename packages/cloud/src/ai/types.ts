@@ -482,6 +482,7 @@ export type AiTurnErrorCode =
   | "interrupted"
   | "not_allowed"
   | "skill_unavailable"
+  | "sender_refused"
   | "failed";
 
 export type AiTurnError = {
@@ -1144,6 +1145,11 @@ export type AiConversationService = {
       expectedProjectId?: string | null;
       /** Delete active messages with seq >= truncateFromSeq first (retry-in-place). */
       truncateFromSeq?: number;
+      /**
+       * The newest message that the retry knew. If the chat has gone on since, nothing is deleted: `chat_changed`. The
+       * rest of the same answer and notes that another chat is done do not count.
+       */
+      newestSeenMessageId?: string;
       /** Resources introduced by this user message, indexed in the same transaction. */
       resources?: AiConversationResourceObservation[];
       /** Retry source whose immutable turn-file bytes are copied into the new turn. */

@@ -578,7 +578,7 @@ const effectiveDone = () => sql`(conversation.pinned_at IS NULL AND COALESCE(con
     WHERE active_turn.conversation_id = conversation.id
       AND NOT COALESCE(active_turn.run_config ? 'background', false)
       AND active_turn.status IN ('queued', 'running', 'waiting_for_action'))
-  AND NOT EXISTS (SELECT 1 FROM ai.queued_messages pending WHERE pending.conversation_id = conversation.id AND (pending.status='pending' OR (pending.status='failed' AND pending.automation_source IS NULL)))))`;
+  AND NOT EXISTS (SELECT 1 FROM ai.queued_messages pending WHERE pending.conversation_id = conversation.id AND ${queuedMessageHoldsChat(sql, "pending")})))`;
 
 const browserWorkPending = () => sql`(
   latest.status = 'waiting_for_action'
@@ -1379,6 +1379,26 @@ const toolMessageMeta = (
   return Object.keys(toolPresentations).length > 0 ? { toolPresentations } : null;
 };
 
+/**
+ * Whether the chat still has this message and nothing newer that counts: the rest of the same answer does not, and
+ * neither does a note that another chat is done.
+ */
+export const isNewestAiMessage = async (conversationId: string, messageId: string, db: SQL = sql): Promise<boolean> => {
+  const [current] = await db`SELECT 1 FROM ai.messages seen
+    WHERE seen.id = ${messageId}::uuid AND seen.conversation_id = ${conversationId}::uuid
+      AND NOT EXISTS (SELECT 1 FROM ai.messages newer WHERE newer.conversation_id = seen.conversation_id AND newer.seq > seen.seq
+        AND NOT COALESCE(newer.meta ? 'chatDone', false)
+        AND (newer.role = 'user' OR newer.loop_id IS NULL OR newer.loop_id IS DISTINCT FROM seen.loop_id))`;
+  return Boolean(current);
+};
+
+/** A draft names a file that the chat no longer has in this version. */
+export class AiDraftFileChanged extends Error {
+  constructor(readonly path: string) {
+    super(`Conversation file changed or no longer exists: ${path}`);
+  }
+}
+
 export const saveAiDraftInTransaction = async (
   tx: SQL,
   input: Parameters<AiConversationService["saveDraft"]>[0],
@@ -1421,7 +1441,7 @@ export const saveAiDraftInTransaction = async (
               AND version = ${part.version}
           ) AS exists
         `;
-    if (!file?.exists) throw new Error(`Conversation file changed or no longer exists: ${part.path}`);
+    if (!file?.exists) throw new AiDraftFileChanged(part.path);
   }
 
   const [saved] = await tx<{ draft_content: unknown; draft_revision: number | string; draft_updated_at: Date | string }[]>`
@@ -2295,7 +2315,7 @@ export const aiConversations: AiConversationService = {
           WHERE conversation_id = ${input.conversationId}::uuid
             AND status IN ('queued', 'running', 'waiting_for_action')
         ) OR (${Boolean(input.onlyUnassigned)}::boolean AND EXISTS (
-          SELECT 1 FROM ai.queued_messages WHERE conversation_id = ${input.conversationId}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL))
+          SELECT 1 FROM ai.queued_messages WHERE conversation_id = ${input.conversationId}::uuid AND ${queuedMessageHoldsChat(tx)}
         )) AS exists
       `;
       if (activity?.exists) return { ok: false as const, reason: "active_turn" as const };
@@ -2384,7 +2404,7 @@ export const aiConversations: AiConversationService = {
         -- Like a cancel, a lapsed entry keeps no content or files.
         UPDATE ai.queued_messages SET status = 'cancelled', error = 'chat_archived', send_requested_at = NULL,
           submission = CASE WHEN submission->'runConfig' ? 'send' THEN jsonb_build_object('runConfig',jsonb_build_object('send',submission#>'{runConfig,send}','turnTrigger',submission#>'{runConfig,turnTrigger}')) ELSE '{}'::jsonb END, content = '[]'::jsonb
-        WHERE conversation_id IN (SELECT id FROM archived) AND (status = 'pending' OR (status = 'failed' AND automation_source IS NULL))
+        WHERE conversation_id IN (SELECT id FROM archived) AND ${queuedMessageHoldsChat(tx)}
         RETURNING id,origin
       ), expired_files AS (
         DELETE FROM ai.queued_message_files WHERE message_id IN (SELECT id FROM expired_queue)
@@ -3330,6 +3350,8 @@ export const aiConversations: AiConversationService = {
         throw new Error("Conversation Project changed before the turn was submitted.");
       }
       if (typeof input.truncateFromSeq === "number" && input.truncateFromSeq > 0) {
+        if (input.newestSeenMessageId && !(await isNewestAiMessage(input.conversationId, input.newestSeenMessageId, tx)))
+          throw new AiMessageQueueConflict("The chat has newer messages than the retry knew.", "chat_changed");
         await tx`
           DELETE FROM ai.messages
           WHERE conversation_id = ${input.conversationId}
