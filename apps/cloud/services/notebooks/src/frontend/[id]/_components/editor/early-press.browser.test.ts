@@ -635,7 +635,13 @@ test("several presses are all done: in one row, above a new row of a table, and 
     // The rows above are drawn again on the way back.
     await page.locator(".notebook-comments-host").evaluate((host) => host.closest(".k2b-scroll-area")!.scrollTo(0, 0));
     for (const name of ["+ Row", "the x of a tag in a table", "a task"]) await PRESSABLE[name]!.done(page);
-    expect(await page.locator(".cm-content").innerText()).not.toMatch(/#eins|#zwei/);
+    // in the text: the tags under the title are the server's here, and this page has nobody who brings them up to date
+    const text = await page.locator(".cm-content").evaluate((content) => {
+      const copy = content.cloneNode(true) as HTMLElement;
+      copy.querySelector(".nb-head")!.remove();
+      return copy.textContent;
+    });
+    expect(text).not.toMatch(/#eins|#zwei/);
     expect(await page.getByText("The note changed here while it was opening.").count()).toBe(0);
   } finally {
     await page.close();

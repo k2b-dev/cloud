@@ -14,7 +14,7 @@ const editorFor = (view?: import("@codemirror/view").EditorView) => {
   return editor;
 };
 
-/** The button named `label`: by its `aria-label`, or by its words where a v2 menu says its name in them ("Text style: H2"). */
+/** The button named `label`: by its `aria-label`, or by its words where a v2 menu says its name in them ("Text style: Heading 2"). */
 const namedButton = (root: ParentNode, label: string) =>
   Array.from(root.querySelectorAll<HTMLButtonElement>("button")).find(
     (button) => (button.getAttribute("aria-label") ?? button.textContent?.replace(/\s+/g, " ").trim()) === label,
@@ -216,7 +216,7 @@ describe("editor toolbar phone viewport and menus", () => {
     const app = await mount(coarse);
     try {
       for (const [label, itemLabel, expectedDoc] of [
-        ["Text style: Text", "Heading 2", "## word here"],
+        ["Text style: Normal text", "Heading 2", "## word here"],
         ["Insert", "Info", "## word here\n\n:::info\n\n:::\n"],
       ] as const) {
         const trigger = namedButton(app.toolbar, label);
@@ -284,6 +284,9 @@ describe("editor toolbar pointer and keyboard focus", () => {
               italic: false,
               strikethrough: false,
               highlight: false,
+              code: false,
+              quote: false,
+              codeBlock: false,
               list: null,
               heading: 0,
               indent: false,
@@ -389,6 +392,8 @@ describe("editor toolbar formats and shortcuts", () => {
         ["*i*", "Italic", 2],
         ["- item", "Bullet list", 4],
         ["- [ ] item", "Checklist", 8],
+        ["`c`", "Inline code", 2],
+        ["> q", "Quote", 3],
       ] as const) {
         load(doc, head);
         expect(button(label).getAttribute("aria-pressed")).toBe("true");
@@ -396,7 +401,19 @@ describe("editor toolbar formats and shortcuts", () => {
         expect(button(label).getAttribute("aria-pressed")).toBe("false");
       }
       load("## x", 4);
-      expect(button("Text style: H2").textContent).toContain("H2");
+      expect(button("Text style: Heading 2").textContent).toContain("Heading 2");
+      for (const [doc, head, style] of [
+        ["plain", 2, "Normal text"],
+        ["###### x", 8, "Heading 6"],
+        ["- item", 4, "Bullet list"],
+        ["1. item", 4, "Numbered list"],
+        ["- [ ] item", 8, "Checklist"],
+        ["> q", 3, "Quote"],
+        ["```\ncode\n```", 6, "Code block"],
+      ] as const) {
+        load(doc, head);
+        expect(button(`Text style: ${style}`)).toBeDefined();
+      }
       load("plain **bold**", 8, 12);
       expect(button("Bold").getAttribute("aria-pressed")).toBe("true");
       load("word", 2);
@@ -406,7 +423,7 @@ describe("editor toolbar formats and shortcuts", () => {
       view.contentDOM.dispatchEvent(first);
       expect(first.defaultPrevented).toBe(true);
       expect(view.state.doc.toString()).toBe("## word");
-      expect(button("Text style: H2")).toBeDefined();
+      expect(button("Text style: Heading 2")).toBeDefined();
       view.contentDOM.dispatchEvent(heading());
       expect(view.state.doc.toString()).toBe("word");
       const highlight = new KeyboardEvent("keydown", {

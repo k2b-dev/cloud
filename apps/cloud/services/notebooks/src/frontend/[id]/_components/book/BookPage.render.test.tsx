@@ -199,7 +199,9 @@ describe("Book on v2", () => {
     expect(back?.attributes.href).toBe("/app/notebooks/book01/notes/note02?mode=write");
     const [comments] = await selectHtml(html, ".nb-pill a.nb-comments");
     expect(comments?.text.trim()).toBe("3");
-    expect(comments?.attributes["aria-label"]).toBeTruthy();
+    expect(comments?.attributes["aria-label"]).toBe("3 offene Kommentare");
+    const english = render(true, false, "en", undefined, false, undefined, false, undefined, undefined, 3);
+    expect((await selectHtml(english, ".nb-pill a.nb-comments"))[0]?.attributes["aria-label"]).toBe("3 open comments");
     expect(await selectHtml(html, '.nb-pill button[data-slot="menu-trigger"]')).toHaveLength(1);
     // without open comments the bar has no empty count; the views are no tabs
     expect(await selectHtml(render(), ".nb-pill .nb-comments")).toEqual([]);

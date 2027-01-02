@@ -54,7 +54,7 @@ const Face = (props: { actor: Pick<NotebookActivityActor, "kind" | "id" | "displ
   </Show>
 );
 
-/** Who changed the note last: its newest versions and activity, when it was created, and its length. */
+/** Who changed the note last: its newest versions and activity, when it was created, its length and its size. */
 const ChangePanel = (props: Props) => {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
@@ -160,6 +160,16 @@ const ChangePanel = (props: Props) => {
           })}
         </span>
         <span>{`${t().words({ count: props.head.words() })} · ${t().readingMinutes({ count: minutes() })}`}</span>
+        <span>
+          {t().sizeWithAttachments({
+            text: formatFileViewSize(props.head.textBytes(), locale()),
+            count: props.head.files.shown().length,
+            attachments: formatFileViewSize(
+              props.head.files.shown().reduce((sum, file) => sum + file.sizeBytes, 0),
+              locale(),
+            ),
+          })}
+        </span>
       </p>
     </>
   );
@@ -327,6 +337,7 @@ export function HeadPanels(props: Props) {
       "data-nb-more": props.head.toggleMore,
       "data-nb-compare": props.head.compareAgain,
       "data-nb-heading": props.head.openHeading,
+      "data-nb-add-tag": props.head.addTag,
     };
     const onClick = (event: MouseEvent) => {
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>(".nb-head button") : null;

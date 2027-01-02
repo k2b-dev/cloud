@@ -19,7 +19,7 @@ const buildHarness = async () => {
   const build = await Bun.build({
     entrypoints: [resolve(import.meta.dir, "EditorToolbar.browser-harness.tsx")],
     target: "browser",
-    format: "iife",
+    format: "esm",
     conditions: ["browser"],
     plugins: [
       {
@@ -74,7 +74,7 @@ beforeAll(async () => {
           '<link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui k2-ui" style="margin:0">' +
           // with its page half the bar follows the app area's width, as on the note page
           `<div id="root" style="display:flex;width:100%;height:100dvh;min-width:0${searchParams.has("page") ? ";container:k2b-app-area / inline-size" : ""}"></div>` +
-          '<script src="/harness.js"></script></body></html>',
+          '<script type="module" src="/harness.js"></script></body></html>',
         { headers: { "content-type": "text/html" } },
       );
     },
@@ -191,9 +191,9 @@ for (const width of [1440, 1024])
 // word and symbol readable on it, concentric; Bearbeiten pressed is filled with the light blue.
 const pillParts = {
   bars: ".nb-pill.k2-floatbar, .k2b-toolbar.k2-floatbar",
-  controls: ".k2b-button, .nb-edit, .nb-book-link, .nb-det, .k2-btn",
-  words: ".nb-det-word, .nb-edit:not([aria-pressed='true']) span, .k2b-toolbar__label, .k2-btn .k2-btn-label",
-  marks: ".k2b-button i, .nb-book-link i, .nb-det i, .nb-edit:not([aria-pressed='true']) i, .k2-btn .k2-icon",
+  controls: ".k2b-button, .nb-edit, .nb-book-link, .k2-btn",
+  words: ".nb-edit:not([aria-pressed='true']) span, .k2b-toolbar__label, .k2-btn .k2-btn-label",
+  marks: ".k2b-button i, .nb-book-link i, .nb-edit:not([aria-pressed='true']) i, .k2-btn .k2-icon",
   filled: ".nb-edit[aria-pressed='true']",
 };
 /** The contrast of a control's words on its own ground, painted over the bar (a hovered or pressed control). */
@@ -285,20 +285,14 @@ for (const [app, theme] of [
       await load(page, fullNote);
       await expectFloating(page, app, theme);
       // a hovered and a pressed control keep their words readable on their own ground
-      await page.locator(".nb-det").hover();
+      await page.locator(".nb-book-link").hover();
       await settled(page);
-      expect({ app, theme, hover: (await onOwnGround(page, ".nb-det", ".nb-det-word")) >= 4.5 }).toEqual({
+      expect({ app, theme, hover: (await onOwnGround(page, ".nb-book-link", "i")) >= 4.5 }).toEqual({
         app,
         theme,
         hover: true,
       });
-      await page.locator(".nb-det").evaluate((element) => element.setAttribute("aria-pressed", "true"));
-      await settled(page);
-      expect({ app, theme, pressed: (await onOwnGround(page, ".nb-det", ".nb-det-word")) >= 4.5 }).toEqual({
-        app,
-        theme,
-        pressed: true,
-      });
+      expect({ app, theme, pressed: (await onOwnGround(page, ".nb-edit", ".nb-edit")) >= 4.5 }).toEqual({ app, theme, pressed: true });
       await page.mouse.move(0, 0);
       await page.evaluate(async () => {
         window.toolbarHarness.endSync("RESYNC_REQUIRED", true, true);
@@ -312,7 +306,7 @@ for (const [app, theme] of [
   });
 
 // Below 1200 px the bar floats as well (cloud-dev/notebooks-lesen v3: one compact bar, no docked one), light and dark;
-// Bearbeiten, pressed while writing, and an open Details stand on the light blue of a pressed button, readable.
+// Bearbeiten, pressed while writing, stands on the light blue of a pressed button, readable.
 for (const [app, theme] of [
   ["#0f766e", "light"],
   ["#eab308", "dark"],
@@ -344,7 +338,7 @@ for (const [app, theme] of [
       expect(await edit.evaluate((button) => [getComputedStyle(button).backgroundColor, getComputedStyle(button).color])).toEqual(blue);
       expect({ app, theme, pressed: (await onOwnGround(page, ".nb-edit", ".nb-edit")) >= 4.5 }).toEqual({ app, theme, pressed: true });
       // the toggle and the way into Book are 32 px with round ends, so their ground follows the end of the bar (#7009)
-      for (const control of [edit, page.locator(".nb-pill a.nb-book-link"), page.locator(".nb-pill .nb-det")])
+      for (const control of [edit, page.locator(".nb-pill a.nb-book-link")])
         expect(
           await control.evaluate((element) => [Math.round(element.getBoundingClientRect().height), getComputedStyle(element).borderRadius]),
         ).toEqual([32, "999px"]);
@@ -371,7 +365,8 @@ for (const [name, device] of Object.entries(devices))
           .filter((control) => control.right <= pill.right && control.left >= pill.left)
           .map((control) => ({ height: pill.height, above: control.top - pill.top, below: pill.bottom - control.bottom }));
       });
-      expect(tool.length).toBeGreaterThan(4);
+      // a phone has bold, italic, link and checklist beside the two menus
+      expect(tool.length).toBeGreaterThanOrEqual(4);
       for (const control of tool) {
         expect(control.height).toBe(44);
         expect(Math.abs(control.above - control.below)).toBeLessThanOrEqual(0.5);
@@ -560,7 +555,7 @@ describe("editor toolbar above the phone keyboard", () => {
           document.body.dataset.liftMutations = String(Number(document.body.dataset.liftMutations) + mutations.length);
         }).observe(document.querySelector(".nb-pill")!, { attributes: true, attributeFilter: ["style"] });
       });
-      await page.getByRole("button", { name: "Text style: Text", exact: true }).tap();
+      await page.getByRole("button", { name: "Text style: Normal text", exact: true }).tap();
       const item = page.getByRole("menuitemradio", { name: /^Heading 2/ });
       expect(await item.isVisible()).toBe(true);
       expect((await read(page)).activeInEditor).toBe(true);
@@ -730,7 +725,7 @@ test("a fine-pointer desktop keeps the focused toolbar in flow when the visual v
 }, 30_000);
 
 const textAction = async (page: Page, label: string) => {
-  await page.getByRole("button", { name: "Text style: Text", exact: true }).click();
+  await page.getByRole("button", { name: /^Text style: / }).click();
   await page.getByRole("menuitem", { name: new RegExp("^" + label) }).click();
 };
 test("phone indentation preserves focus and availability follows the selected line", async () => {
@@ -745,7 +740,7 @@ test("phone indentation preserves focus and availability follows the selected li
     await expectEditor(page, original, "Charger");
     await caret(page, "Pack", 2);
     expect(await layout(page)).toEqual(before);
-    await page.getByRole("button", { name: "Text style: Text", exact: true }).tap();
+    await page.getByRole("button", { name: "Text style: Numbered list", exact: true }).tap();
     const item = page.getByRole("menuitem", { name: /^Indent/ });
     expect(await item.isDisabled()).toBe(true);
     await item.tap({ force: true });
@@ -766,7 +761,7 @@ test("a desktop finds Numbered list in Insert and indentation in Text, keeping f
       [indentLabel, nested],
       [outdentLabel, original],
     ] as const) {
-      await page.getByRole("button", { name: "Text style: Text", exact: true }).click();
+      await page.getByRole("button", { name: "Text style: Numbered list", exact: true }).click();
       const item = page.getByRole("menuitem", { name: new RegExp(`^${label}`) });
       if (process.env.NOTEBOOKS_V2_SHOTS) await page.screenshot({ path: `${process.env.NOTEBOOKS_V2_SHOTS}/text.png` });
       expect(await item.textContent()).toContain(label === indentLabel ? "]" : "[");
@@ -790,7 +785,7 @@ for (const width of [320, 390])
       const tools = page.locator(".notebooks-editor-toolbar__tools");
       expect(await tools.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       for (const [label, group] of [
-        ["Textstil: Text", "Blöcke"],
+        ["Textstil: Nummerierte Liste", "Blöcke"],
         ["Einfügen", "Grundlagen"],
       ] as const) {
         const trigger = page.getByRole("button", { name: label, exact: true });
@@ -827,7 +822,7 @@ test("on a Mac the style menu offers no Heading 3 shortcut, because macOS takes 
     await page.goto(server.url.href);
     await page.waitForFunction(() => "toolbarHarness" in window);
     await load(page, "word here");
-    await page.getByRole("button", { name: "Text style: Text", exact: true }).click();
+    await page.getByRole("button", { name: "Text style: Normal text", exact: true }).click();
     expect(await page.getByRole("menuitemradio", { name: /^Heading 2/ }).textContent()).toContain("⇧⌘2");
     expect(await page.getByRole("menuitemradio", { name: /^Heading 3/ }).textContent()).not.toContain("⌘");
   } finally {
@@ -972,7 +967,7 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
       await load(page, "word here");
       // A phone shows the pill while the note has focus.
       if (name === "phone") await caret(page, "word");
-      const trigger = page.getByRole("button", { name: "Text style: Text", exact: true });
+      const trigger = page.getByRole("button", { name: "Text style: Normal text", exact: true });
       const first = page.getByRole("menuitemradio").first();
       await trigger.focus();
       await page.keyboard.press("Enter");
@@ -1024,7 +1019,7 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
       expect(await rectangles()).toEqual(original);
       expect(await page.getByRole("button", { name: "Bold", exact: true }).getAttribute("aria-pressed")).toBe("true");
       await caret(page, "heading");
-      expect(await page.getByRole("button", { name: "Text style: H2", exact: true }).count()).toBe(1);
+      expect(await page.getByRole("button", { name: "Text style: Heading 2", exact: true }).count()).toBe(1);
     } finally {
       await page.context().close();
     }
@@ -1078,12 +1073,12 @@ describe.each(Object.entries(devices))("toolbar active states and keyboard navig
     try {
       await load(page, "word here");
       await select(page, "word");
-      const trigger = page.getByRole("button", { name: "Text style: Text", exact: true });
+      const trigger = page.getByRole("button", { name: "Text style: Normal text", exact: true });
       await (name === "phone" ? trigger.tap() : trigger.click());
       const item = page.getByRole("menuitemradio", { name: /^Heading 2/ });
       await (name === "phone" ? item.tap() : item.click());
       expect(await read(page)).toEqual({ doc: "## word here", anchor: 3, head: 7, hasFocus: true, activeInEditor: true });
-      const updated = page.getByRole("button", { name: "Text style: H2", exact: true });
+      const updated = page.getByRole("button", { name: "Text style: Heading 2", exact: true });
       await (name === "phone" ? updated.tap() : updated.click());
       expect(await page.getByRole("menuitemradio", { name: /^Heading 2/ }).getAttribute("aria-checked")).toBe("true");
     } finally {
@@ -1156,7 +1151,7 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
             return {
               // One bar of the stopped state spans the row and keeps the floating height; its first action (copy or sign in) stays.
               spansRow: Math.abs(pillBox.width - content) <= 1,
-              // Every control, the wrapped navigation and Details toggles too, has the pill's one round size.
+              // Every control, the wrapped navigation too, has the pill's one round size.
               sameControls: Array.from(pill.querySelectorAll<HTMLElement>(".k2b-button"))
                 .filter((button) => button.getClientRects().length > 0 && !button.closest('[data-overflow="hidden"]'))
                 .every((button) => {
@@ -1219,7 +1214,73 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
   }, 30_000);
 });
 
-// A stopped sync takes the writing tools, never the page: Bearbeiten, Buch, Details and "⋯" stay, beside the statement
+// The time of the last save stays in the bar when the connection ends for good, whole, beside the state or below it.
+for (const width of [1440, 800, 390, 320])
+  for (const locale of ["en", "de"])
+    test(`a stopped sync says when the note was last saved (${width}, ${locale})`, async () => {
+      const phone = width < 600;
+      const page = await open(
+        { ...(phone ? devices.phone! : {}), viewport: { width, height: 800 } },
+        { shell: !phone, page: true, locale },
+      );
+      try {
+        await load(page, fullNote);
+        await page.evaluate(() => window.toolbarHarness.sending({ unsent: false, lastSavedAt: "2026-11-30T09:58:00Z" }));
+        for (const [code, unsent, recovery] of [
+          ["SESSION_EXPIRED", true, false],
+          ["ACCESS_REVOKED", true, false],
+          ["NOTE_LOCKED", false, false],
+          ["RESYNC_REQUIRED", true, true],
+        ] as const) {
+          await page.evaluate(
+            async ([code, unsent, recovery]) => {
+              window.toolbarHarness.endSync(code, unsent, recovery);
+              await window.toolbarHarness.settle();
+            },
+            [code, unsent, recovery] as const,
+          );
+          const label = page.locator("[data-sync-ended] .k2b-toolbar__label");
+          const state =
+            locale === "de" ? (unsent ? "Nicht gespeichert" : "Alles gespeichert") : unsent ? "Changes not saved" : "All changes saved";
+          expect(await label.textContent()).toStartWith(`${state} · ${locale === "de" ? "zuletzt gespeichert" : "last saved"} `);
+          expect(await label.locator(".nb-stop-time").textContent()).toMatch(/0?9:58/);
+          const seen = await label.evaluate((label) => {
+            const bar = label.closest(".k2b-toolbar")!.getBoundingClientRect();
+            const clip = label.getBoundingClientRect();
+            const whole = [...label.querySelectorAll(".nb-stop-state > span:not(.nb-stop-dot)")].map((part) => {
+              const box = part.getBoundingClientRect();
+              return (
+                box.width > 0 &&
+                box.left >= clip.left &&
+                box.right <= clip.right + 0.5 &&
+                box.top >= clip.top - 0.5 &&
+                box.bottom <= clip.bottom + 0.5
+              );
+            });
+            const detail = label.querySelector(".k2b-toolbar__label-detail")!.getBoundingClientRect();
+            return {
+              whole,
+              height: bar.height,
+              // the reason is there whole or not at all
+              reason: detail.top >= clip.bottom - 0.5 || detail.right <= clip.right + 0.5,
+              action: label.closest(".k2b-toolbar")!.querySelector(".k2b-toolbar__action")!.getBoundingClientRect().width >= 32,
+              pageFits: document.documentElement.scrollWidth <= innerWidth,
+            };
+          });
+          expect({ code, ...seen }).toEqual({ code, whole: [true, true], height: 44, reason: true, action: true, pageFits: true });
+          if (process.env.NOTEBOOKS_V2_SHOTS)
+            await page.screenshot({ path: `${process.env.NOTEBOOKS_V2_SHOTS}/ended-${width}-${locale}-${code}.png` });
+          await page.evaluate(async () => {
+            window.toolbarHarness.resumeSync();
+            await window.toolbarHarness.settle();
+          });
+        }
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
+// A stopped sync takes the writing tools, never the page: Bearbeiten, Buch and "⋯" stay, beside the statement
 // where both fit and below it, in the place they had, where they do not (also while the statement's button has the
 // focus). Both bars are as high as the note's own and as far from its bottom edge.
 for (const [name, device, shell] of [
@@ -1254,7 +1315,7 @@ for (const [name, device, shell] of [
           : { heights: [44, 44], below: [80, 28], beside: false, centred: true, statementFocused: true },
       );
       const half = page.locator("[data-sync-ended] .nb-pill");
-      for (const control of [".nb-edit", ".nb-book-link", ".nb-det", 'button[aria-label="Weitere Aktionen"]'])
+      for (const control of [".nb-edit", ".nb-book-link", 'button[aria-label="Weitere Aktionen"]'])
         expect([control, await half.locator(control).isVisible()]).toEqual([control, true]);
       if (name === "phone") return;
       // "⋯" works there too, with the browser's own keys beside Drucken
@@ -1288,7 +1349,7 @@ test("every control icon in the editor toolbar has the same size", async () => {
 });
 
 // cloud-dev/notebooks-lesen v3, variant C on the phone: the same compact bar as on the desktop, no round button and no
-// sheet. While the note has no focus it holds Bearbeiten, the book, Details by its symbol and "⋯"; while the note has
+// sheet. While the note has no focus it holds Bearbeiten, the book and "⋯"; while the note has
 // focus the writing tools take its place above the keyboard.
 test("on the phone the bar holds the page half while the note has no focus, and the writing tools while it has", async () => {
   const page = await open(devices.phone!, { locale: "de", page: true });
@@ -1301,20 +1362,15 @@ test("on the phone the bar holds the page half while the note has no focus, and 
     expect(await page.locator(".nb-fab, .nb-fab-btn, .nb-sheet-tool").count()).toBe(0);
     const shown = () =>
       page.evaluate(() =>
-        [
-          ...document.querySelectorAll<HTMLElement>(
-            ".nb-pill .nb-edit, .nb-pill .nb-book-link, .nb-pill .nb-det, .nb-pill .k2-btn, .nb-pill .k2b-button",
-          ),
-        ]
+        [...document.querySelectorAll<HTMLElement>(".nb-pill .nb-edit, .nb-pill .nb-book-link, .nb-pill .k2-btn, .nb-pill .k2b-button")]
           .filter((control) => control.getClientRects().length > 0 && control.getBoundingClientRect().width > 0)
           .map((control) => control.className.split(" ")[0]),
       );
     const half = await shown();
-    expect(half.slice(0, 3)).toEqual(["nb-edit", "nb-book-link", "nb-det"]);
+    expect(half).toEqual(["nb-edit", "nb-book-link", "k2-btn"]);
     expect(half).not.toContain("k2b-button");
-    // Bearbeiten keeps its word; Details is its symbol only, as the mockup draws the phone
+    // Bearbeiten keeps its word
     await page.locator(".nb-pill .nb-edit span").waitFor({ state: "visible" });
-    await page.locator(".nb-pill .nb-det-word").waitFor({ state: "hidden" });
     const pill = (await page.locator(".nb-pill").boundingBox())!;
     expect(Math.round(pill.height)).toBe(44);
     expect(pill.x).toBeGreaterThan(0);
@@ -1386,10 +1442,18 @@ test("the pill says 'Speichert …' after edits stay unsent for 2 s while connec
     // sent: it goes at once
     await page.evaluate(() => window.toolbarHarness.sending({ unsent: false }));
     expect(await status.count()).toBe(0);
-    // without a connection only the reconnecting notice shows, never "Speichert …"
-    await page.evaluate(() => window.toolbarHarness.sending({ unsent: true, connected: false }));
+    // without a connection only that notice shows, never "Speichert …"
+    await page.evaluate(() => window.toolbarHarness.sending({ unsent: true, connected: false, lastSavedAt: "2026-11-30T09:58:00Z" }));
     await page.clock.runFor(2_500);
-    expect(await status.allTextContents()).toEqual(["Verbindung wird wiederhergestellt…"]);
+    // ... which says since when nothing is saved, and tries again on a press
+    expect(await status.locator("[role=status]").allTextContents()).toEqual(["Offline · zuletzt gespeichert 09:58"]);
+    expect(await page.locator(".nb-pill").boundingBox()).toEqual(pill);
+    await status.getByRole("button", { name: "Erneut verbinden" }).click();
+    expect(await page.evaluate(() => window.toolbarHarness.reconnects())).toBe(1);
+    expect(await status.getByRole("button").getAttribute("aria-busy")).toBe("true");
+    // a try that brought no connection ends, so the person can try again
+    await page.clock.runFor(5_000);
+    expect(await status.getByRole("button").getAttribute("aria-busy")).toBeNull();
   } finally {
     await page.context().close();
   }

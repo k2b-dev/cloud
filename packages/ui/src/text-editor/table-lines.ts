@@ -45,6 +45,13 @@ export const appendCells = (line: Line, count: number, separator = false): Chang
       ]
     : [];
 
+/** Writes safe raw content into a cell that a short row does not have yet. */
+export const addCell = (table: Table, row: number, column: number, text: string): Change | undefined => {
+  const line = gridLine(table, row);
+  const [change] = line && index(column) && column < width(table) ? appendCells(line, column + 1 - line.cells.length) : [];
+  return change && { ...change, insert: `${change.insert.slice(0, -3)}${text} |` };
+};
+
 /** A cell holds one line. */
 export const normalizeBreaks = (value: string) => value.replace(/\r\n|[\r\n\u2028\u2029]/g, " ");
 /** Literal displayed text → safe raw content. Call once, never on existing raw Markdown. */

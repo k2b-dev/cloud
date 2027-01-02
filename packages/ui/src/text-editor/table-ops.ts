@@ -1,6 +1,18 @@
 /** How a menu changes the rows and columns of a table, as edits of its Markdown. The editor loads this after its first part. */
 import type { MenuAction, TableStep } from "./markdown-table";
-import { type Align, appendCells, type Change, escapeCell, gridLine, hasHeader, index, rowCount, type Table, width } from "./table-lines";
+import {
+  type Align,
+  addCell,
+  appendCells,
+  type Change,
+  escapeCell,
+  gridLine,
+  hasHeader,
+  index,
+  rowCount,
+  type Table,
+  width,
+} from "./table-lines";
 
 export const deleteRow = (table: Table, row: number): Change[] => {
   const line = gridLine(table, row),
@@ -38,6 +50,25 @@ export const moveColumn = (table: Table, column: number, to: number): Change[] =
           ];
     })
     .sort((a, b) => a.from - b.from);
+};
+
+/**
+ * The same move, and it writes the source between the outer pipes of both cells anew, with the spaces and the pipe in
+ * between. So whoever types in one of them can tell that it moved. With `moveColumn` alone, two texts would just change.
+ */
+export const moveWholeColumn = (source: string, table: Table, column: number, to: number): Change[] => {
+  const changes = moveColumn(table, column, to);
+  if (!changes.length) return [];
+  const first = Math.min(column, to),
+    last = Math.max(column, to);
+  return table.lines.map((line) => {
+    const from = line.leadingPipe ? line.pipes[first]! + 1 : first === 0 ? line.from : line.pipes[first - 1]! + 1;
+    const end = (line.leadingPipe ? line.pipes[last + 1] : line.pipes[last]) ?? line.to;
+    const edits = changes
+      .filter((change) => change.from >= from && change.to <= end)
+      .map((change) => ({ ...change, from: change.from - from, to: change.to - from }));
+    return { from, to: end, insert: applyChanges(source.slice(from, end), edits) };
+  });
 };
 
 /** A hidden header is an empty GFM header; its former values become the first body row. */
@@ -238,6 +269,20 @@ export const applyChanges = (doc: string, changes: Change[]): string => {
     pos = change.to;
   }
   return result + doc.slice(pos);
+};
+
+/** Displayed text for one cell, also for one that a short row lacks. `cellChanges` comes as an argument, as below. */
+export const writeCell = (
+  cellChanges: (raw: string, next: string, from: number) => Change[],
+  table: Table,
+  row: number,
+  column: number,
+  text: string,
+): Change[] => {
+  const cell = gridLine(table, row)?.cells[column];
+  if (cell) return cellChanges(cell.text, text, cell.from);
+  const change = addCell(table, row, column, escapeCell(text));
+  return change ? [change] : [];
 };
 
 /** `planWithCells` of the table model; `findTables` comes as an argument, so that this file needs no parser. */
