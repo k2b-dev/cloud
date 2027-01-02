@@ -453,8 +453,6 @@ export const MemberSchema = z.object({
   principal: MemberPrincipalSchema,
   /** Whose account a service account is, for reading. Never decide about access with it. */
   serviceAccountOwner: z.enum(["organization", "person", "object", "code"]).optional(),
-  /** The older answer to the same question, for programs of the version before. It goes with the next major version. */
-  serviceAccountKind: z.enum(["standalone", "agent", "resource_bound", "user_delegated", "code"]).optional(),
   /** The person who owns the service account. Only whoever manages the chat gets it. */
   serviceAccountOwnerName: z.string().optional(),
   /** The service account belongs to the person who reads the list. */

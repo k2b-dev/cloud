@@ -30,7 +30,7 @@ If you call these routes yourself:
 
 | Before | Now |
 | --- | --- |
-| `serviceAccountKind` in the access entries and members of every application, except the [members of a chat](#the-member-list-of-a-chat-says-whose-account-it-is) | `serviceAccountOwner` and `serviceAccountAccess` |
+| `serviceAccountKind` in the access entries and members of every application | `serviceAccountOwner` and `serviceAccountAccess` |
 | `serviceAccountKind` in `GET /api/identity` | `serviceAccountOwner` and `serviceAccountAccess`, always there for a service account |
 | `kind` of a service account in `GET /api/accounts/entities` | `serviceAccountOwner` and `serviceAccountAccess`, always there |
 | `delegatedUserId` of a service account in `GET /api/accounts/entities` | Removed |
@@ -870,9 +870,8 @@ at an object [that has ended](/en/docs/identity/resource-api-keys#end-the-accoun
 
 ## The member list of a chat says whose account it is
 
-`GET /api/chat/conversations/<id>/members` has new fields for a service account. If you call this
-route yourself, read them instead of `serviceAccountKind`, which goes with the next major version
-and is missing for an account with rights of its own that belongs to a person:
+**Breaking:** `GET /api/chat/conversations/<id>/members` has new fields for a service account, and
+`serviceAccountKind` is gone. If you call this route yourself, read the new fields instead:
 
 | Field | What it says |
 | --- | --- |
