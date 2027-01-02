@@ -229,7 +229,7 @@ export class NoteDatabase implements LiveBlock {
   }
   removeColumn({ key, name }: NoteProperty) {
     this.setColumns(this.keys.filter((each) => each !== key));
-    toast(this.t.columnRemoved({ name }));
+    toast(this.t.columnRemoved({ name }), { title: this.t.columnRemovedTitle });
   }
   indexOfColumn(key: string) {
     return this.columns.findIndex((column) => column.key === key);
@@ -310,7 +310,11 @@ export class NoteDatabase implements LiveBlock {
         const now = this.parts.get(part);
         if (now) now.stale = true;
         if (this.total === undefined) this.failed = true;
-        else if (!now) toast.error(this.t.loadFailed, { action: { label: this.t.retry, onClick: () => void this.load(part) } });
+        else if (!now)
+          toast.error(this.t.loadFailed, {
+            title: this.t.loadFailedTitle,
+            action: { label: this.t.retry, onClick: () => void this.load(part) },
+          });
       })
       .finally(() => {
         this.loading.delete(part);
@@ -406,7 +410,10 @@ export class NoteDatabase implements LiveBlock {
       if (this.root?.isConnected) {
         // The first rows stand here as the server drew them.
         this.failed = false;
-        toast.error(this.t.loadFailed, { action: { label: this.t.retry, onClick: () => void this.load(0) } });
+        toast.error(this.t.loadFailed, {
+          title: this.t.loadFailedTitle,
+          action: { label: this.t.retry, onClick: () => void this.load(0) },
+        });
         return;
       }
       const failure = document.createElement("div");
@@ -767,7 +774,8 @@ export class NoteDatabase implements LiveBlock {
     const before = this.writtenOf(row, key);
     const sent = this.send(note, key, written);
     // What the note holds afterwards can read a little different from what was typed, such as `2.50` as `2.5`.
-    let [from, to] = [before, written];
+    const from = before;
+    let to = key === TITLE_COLUMN || !written ? written : writtenValue(parseDataScalar(written) ?? written);
     void sent.then((answer) => {
       if (answer) to = this.writtenOf(answer, key);
     });
@@ -847,9 +855,9 @@ export class NoteDatabase implements LiveBlock {
     }
   }
   /** A request that got no answer says so in the words of the page. */
-  private async reach_<T>(request: () => Promise<T>): Promise<T> {
+  private async request<T>(ask: () => Promise<T>): Promise<T> {
     try {
-      return await request();
+      return await ask();
     } catch {
       throw new Error(this.t.noConnection);
     }

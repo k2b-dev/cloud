@@ -89,6 +89,7 @@ const TITLE = "$title";
 const field = (tab: Page) => tab.locator(".nb-db-field");
 /** Beside the words, where a press chooses and does not follow a link. */
 const press = async (tab: Page, note: string, key: string) => {
+  // settled: a person presses what stands there at this moment, also while an answer is on its way, and that is the subject.
   const box = (await cell(tab, note, key).boundingBox())!;
   await tab.mouse.click(box.x + box.width - (key === TITLE ? 45 : 8), box.y + box.height / 2);
 };
@@ -360,7 +361,7 @@ test("columns stand in the text by key: one of the notebook, a new one, another 
     await head("Status").click();
     await tab.getByRole("button", { name: "Remove column" }).click();
     await until(() => site.text().includes(blockOf("harbour", "price")));
-    await tab.getByText("Column “Status” removed. The values stay in the notes.").waitFor();
+    await tab.getByText("The values of “Status” stay in the notes.").waitFor();
     expect(site.rows()).toEqual(ROWS);
 
     await tab.locator(".cm-line", { hasText: "Ask the crew" }).click();
@@ -379,7 +380,7 @@ test("a change that does not arrive shows the old value, says why and can be tri
     await press(tab, "boat01", "status");
     await tab.keyboard.type("lost");
     await tab.keyboard.press("Enter");
-    await tab.getByText("The value was not saved").waitFor();
+    await tab.getByText("Value not saved").waitFor();
     await tab.getByText("This note is locked.").waitFor();
     expect(await cell(tab, "boat01", "status").innerText()).toBe("open");
     site.refuseRows(undefined);
@@ -389,7 +390,7 @@ test("a change that does not arrive shows the old value, says why and can be tri
 
     await tab.route("**/database/rows", (route) => route.abort());
     await tab.locator(".cm-content .nb-db-new").click();
-    await tab.getByText("The note was not created").waitFor();
+    await tab.getByText("Note not created").waitFor();
     await tab.getByText("The server could not be reached.").waitFor();
     await tab.unroute("**/database/rows");
     await tab.getByRole("button", { name: "Try again" }).last().click();
@@ -409,6 +410,7 @@ test("what others change shows without a reload, no row moves under somebody who
     await press(tab, "rope01", "status");
     await press(tab, "rope01", "status");
     await tab.keyboard.type(" and");
+    await settled(tab);
     const before = await cell(tab, "rope01", "status").boundingBox();
     // The first row goes, and another one gets a value.
     site.putRows(
@@ -419,6 +421,7 @@ test("what others change shows without a reload, no row moves under somebody who
     );
     await changedElsewhere(tab);
     await until(async () => (await cell(tab, "flag01", "status").innerText()) === "theirs", "The value of the other person");
+    await settled(tab);
     expect(await cell(tab, "rope01", "status").boundingBox()).toEqual(before);
     expect(await field(tab).inputValue()).toBe("mine and");
     await tab.keyboard.press("Enter");
@@ -472,7 +475,7 @@ test("the menu after / adds the table once", async () => {
     await until(async () => (await titles(tab)).length === 5, "The table");
     await until(() => site.text().includes(":::database\ncolumns:\n:::\n"));
     await choose();
-    await tab.getByText("This note already has a database. A note shows one.").waitFor();
+    await tab.getByText("This note already shows a database. It is in view now.").waitFor();
     expect(site.text().match(/:::database/g)).toHaveLength(1);
     expect(errors).toEqual([]);
   } finally {
@@ -528,6 +531,7 @@ for (const width of [1440, 390])
       await tab.keyboard.press("Enter");
       await until(() => stored("r00999")?.price === 5);
       await until(async () => (await cell(tab, "r00999", "price").innerText()) === "€5.00", "The value");
+      await settled(tab);
       const box = (await cell(tab, "r00999", "price").boundingBox())!;
       expect(box.y).toBeGreaterThan(0);
       expect(box.y + box.height).toBeLessThan(width < 600 ? 844 : 900);
@@ -548,6 +552,7 @@ for (const width of [1440, 390])
         await press(tab, "r00999", "done").catch(() => {});
         await tab.keyboard.press("Home");
         await tab.keyboard.press("ArrowRight");
+        await settled(tab);
         const [status, title] = [await cell(tab, "r00999", "status").boundingBox(), await cell(tab, "r00999", TITLE).boundingBox()];
         expect(status!.x).toBeGreaterThanOrEqual(title!.x + title!.width - 1);
       }

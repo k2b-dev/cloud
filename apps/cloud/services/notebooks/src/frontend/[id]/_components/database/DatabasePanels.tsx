@@ -9,8 +9,8 @@ import { apiClient } from "@/api/client";
 import { databaseMessages } from "../../../../lib/database-messages";
 import { KIND_ICONS, type NoteProperty, PROPERTY_NAME_MAX, propertyName, samePropertyName } from "../../../../lib/note-properties";
 import { propertyMessages } from "../../../../lib/property-messages";
-import { PropertyChoice, PropertyKinds } from "../head/PropertyEditors";
 import { notePropertyMessages } from "../head/property-messages";
+import { PropertyChoice, PropertyKinds } from "../head/property-parts.port";
 import { readErrorMessage } from "../settings/utils";
 import type { DatabasePanel, NoteDatabase } from "./note-database";
 

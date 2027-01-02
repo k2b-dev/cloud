@@ -473,7 +473,8 @@ export const insertDatabase = (view: EditorView, locale = "en"): void => {
   if (view.state.readOnly) return;
   const standing = databaseBlocks(view.state.doc.toString())[0];
   if (standing) {
-    toast(databaseMessages.resolve([locale]).t.onlyOne);
+    const { t } = databaseMessages.resolve([locale]);
+    toast(t.onlyOne, { title: t.onlyOneTitle });
     view.dispatch({ effects: EditorView.scrollIntoView(standing.from, { y: "center" }) });
     return;
   }

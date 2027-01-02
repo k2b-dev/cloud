@@ -4,12 +4,11 @@ import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { prompts, toast, useLocale } from "@k2b/ui";
 import { Canvas, DatePicker, Field, Input, Popover } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
   KIND_ICONS,
   type NoteProperty,
-  PROPERTY_KINDS,
   PROPERTY_NAME_MAX,
   propertyInput,
   propertyName,
@@ -30,6 +29,7 @@ import {
 import type { NoteHeadStore } from "./head-store";
 import type { HeadProperty } from "./note-head";
 import { notePropertyMessages } from "./property-messages";
+import { PropertyChoice, PropertyKinds } from "./property-parts.port";
 
 type Panel = { kind: "settings" | "date"; key: string } | { kind: "add" };
 /** What a panel opens beside: its button, which the markup may draw anew (`MutationObserver` below). */
@@ -41,38 +41,6 @@ const selectorOf = (panel: Panel) =>
     ? "[data-nb-add-property]"
     : `[${panel.kind === "date" ? "data-nb-value" : "data-nb-property"}="${CSS.escape(panel.key)}"]`;
 const valueSelector = (key: string) => `[data-nb-value="${CSS.escape(key)}"]`;
-
-/** The kinds as a grid of buttons; a press chooses one. */
-export const PropertyKinds = (props: { chosen?: ValueKind; busy?: boolean; onPick: (kind: ValueKind) => void }) => {
-  const locale = useLocale();
-  const kinds = () => propertyMessages.resolve([locale()]).t;
-  return (
-    <fieldset class="nb-prop-kinds" aria-busy={props.busy}>
-      <legend>{notePropertyMessages.resolve([locale()]).t.kind}</legend>
-      <For each={PROPERTY_KINDS}>
-        {(kind) => (
-          <button
-            type="button"
-            class="nb-prop-choice"
-            aria-pressed={props.chosen === undefined ? undefined : props.chosen === kind}
-            disabled={props.busy}
-            onClick={() => props.onPick(kind)}
-          >
-            <i class={`ti ti-${KIND_ICONS[kind]}`} aria-hidden="true" />
-            {kinds()[kind]}
-          </button>
-        )}
-      </For>
-    </fieldset>
-  );
-};
-
-export const PropertyChoice = (props: { icon: string; danger?: boolean; onClick: () => void; children: JSX.Element }) => (
-  <button type="button" class="nb-prop-choice" data-danger={props.danger ? "" : undefined} onClick={() => props.onClick()}>
-    <i class={`ti ti-${props.icon}`} aria-hidden="true" />
-    {props.children}
-  </button>
-);
 
 /**
  * Changes the properties under the title. Their rows are markup of the text (`noteHeadHtml`), which the server, the
