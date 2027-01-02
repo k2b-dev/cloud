@@ -38,6 +38,7 @@ import { hidePopover, POPOVER_OPEN, showPopover } from "../internal/top-layer";
 import { LocaleProvider, useLocale } from "../intl/locale";
 import { formatShortcut, type KeyboardPlatform, keyboardPlatform } from "../intl/shortcut";
 import BottomSheet, { bottomSheetAdaptiveOptions } from "../layout/BottomSheet";
+import { preloadParts } from "./clipboard";
 import { commands } from "./commands";
 import { codeMirrorDictationTarget, dictationExtension } from "./dictation";
 import { createTextEditor, type TextEditorController, type TextEditorMode, type TextEditorOptions } from "./engine";
@@ -705,6 +706,8 @@ export function TextEditor(props: TextEditorProps) {
   // The browser says a task later that a menu closed. The next key or press can come before that.
   const menuShown = () => menuOpen && (phoneMenu() || document.querySelector(`.k2b-ste-table-menu${POPOVER_OPEN}`) !== null);
   const tableMenuChange = (open: boolean) => {
+    // A reader's editor has not loaded them yet, and copying a table needs them.
+    if (open) preloadParts();
     menuOpen = open;
     tableMenuOpen = open && !phoneMenu();
     setTableMenuShown(open);

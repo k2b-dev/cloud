@@ -436,8 +436,8 @@ describe("Notebook Book HTML", () => {
     const { html } = render("| Item | Value | Twice |\n| --- | ---: | ---: |\n| A | 2 | =Value*2 |\n| B | 3 | =Value*2 |");
     expect(html).toContain('class="md-table"');
     expect(html).toContain("md-formula-ok");
-    expect(html).toContain("</i>4</span>");
-    expect(html).toContain("</i>6</span>");
+    expect(html).toContain(">4</span>");
+    expect(html).toContain(">6</span>");
   });
 
   test("header-off tables hide only the empty GFM header and preserve all body rows", () => {

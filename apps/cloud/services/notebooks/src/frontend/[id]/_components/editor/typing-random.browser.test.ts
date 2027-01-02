@@ -21,6 +21,8 @@ afterAll(async () => {
 });
 
 const STEPS = 50;
+/** The end of the note, where only the second person writes. */
+const THEIR_LINE = "A quote with **strong** words";
 
 /** A small generator with a fixed seed, so every run does the same. */
 const random = (seed: number) => () => {
@@ -50,19 +52,28 @@ test.each([1, 2])(
     /** The second person's words, each behind a word that nobody else edits. */
     let theirs = "";
     const peerWord = async () => {
-      const at = `Second task${theirs}`;
+      const at = `${THEIR_LINE}${theirs}`;
       theirs += pick([" soon", " later", " today"]);
       await page.evaluate(([after, text]) => window.noteHarness.peerType(after, text), [
         at,
-        theirs.slice(at.length - "Second task".length),
+        theirs.slice(at.length - THEIR_LINE.length),
       ] as const);
     };
     const cell = () => page.locator(`.k2b-ste-cell[data-r="${1 + Math.floor(next() * 5)}"][data-c="${Math.floor(next() * 3)}"]`).first();
+    /** Near the end of the line that begins like this, whatever was written in it before. Without one the caret stays. */
+    const caretIn = (start: string) =>
+      page.evaluate((start) => {
+        const line = window.noteHarness
+          .text()
+          .split("\n")
+          .find((line) => line.startsWith(start));
+        if (line) window.noteHarness.placeCaret(line, Math.max(start.length, line.length - 3));
+      }, start);
     const actions = {
-      text: () => page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), "Write here in part 1"),
+      text: () => caretIn("Write here"),
       cell: () => cell().click({ position: { x: 14, y: 12 } }),
-      heading: () => page.locator(".cm-line", { hasText: "Part 1" }).first().click(),
-      list: () => page.evaluate(() => window.noteHarness.placeCaret("First task", 5)),
+      heading: () => page.locator(".cm-line").first().click(),
+      list: () => caretIn("- [ ] "),
       write: () => page.keyboard.type(pick(["ab", "warm words ", "12", "x"])),
       erase: () => page.keyboard.press("Backspace"),
       enter: () => page.keyboard.press("Enter"),
@@ -126,7 +137,7 @@ test.each([1, 2])(
         before = text;
         await page.evaluate(() => window.noteHarness.undo());
       }
-      const expected = shortNote.replace("Second task", `Second task${theirs}`);
+      const expected = shortNote.replace(THEIR_LINE, `${THEIR_LINE}${theirs}`);
       expect(await page.evaluate(() => window.noteHarness.text()), done.join(" ")).toBe(expected);
       expect(await page.evaluate(() => window.noteHarness.editorText())).toBe(expected);
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

@@ -6,8 +6,8 @@ import { hasHeader } from "./table-lines";
 
 /**
  * The grid as a page without a browser shows it, for `tablesIn` of the same text. `editable` keeps the room of the add
- * buttons in a text the person may write in; they work once the editor has taken over. `formulas` keeps the line above the
- * table, which the editor has with a host that calculates.
+ * buttons in a text the person may write in; they work once the editor has taken over. `formulas` adds the line above the
+ * table, which the editor has with a host that calculates. A reader does not see it.
  */
 export const tableGridHtml = (
   t: T.Table,
@@ -35,7 +35,7 @@ export const tableGridHtml = (
       (_, r, c, rest) => rest + options.cellHtml(T.gridLine(t, Number(r))?.cells[c]?.text ?? "", t, Number(r), Number(c)),
     );
   const table = `<div class="k2b-ste-table" data-header="${hasHeader(t)}" data-readonly="${options.editable ? 0 : 1}">${html}</div>`;
-  return options.editable && options.formulas ? `<div class="k2b-ste-block">${lineHtml(labels)}${table}</div>` : table;
+  return options.formulas ? `<div class="k2b-ste-block">${lineHtml(labels, options.editable)}${table}</div>` : table;
 };
 
 /** What the bar above the editor says about the tables of `doc`, for a page without a browser; `null` when all are sound. */

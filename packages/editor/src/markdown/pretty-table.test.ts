@@ -33,8 +33,8 @@ describe("pretty table rendering", () => {
 
   test("a decimal comma adds up and shows in the reader's language", () => {
     const data = { headers: ["Preis"], rows: [["89,40"], ["14,90"], ["1.234,50"], ["=SUM(Preis)"]] };
-    expect(renderPrettyTableHtml(data, { locale: "de" })).toContain("</i>1338,8</span>");
-    expect(renderPrettyTableHtml(data, { locale: "en" })).toContain("</i>1338.8</span>");
+    expect(renderPrettyTableHtml(data, { locale: "de" })).toContain(">1338,8</span>");
+    expect(renderPrettyTableHtml(data, { locale: "en" })).toContain(">1338.8</span>");
   });
 
   test("delegates only inline content while keeping raw formula context and results", () => {
@@ -57,7 +57,7 @@ describe("pretty table rendering", () => {
     );
     expect(rendered).toEqual(["Total Cost", "Result", "2", ""]);
     expect(html).toContain('<th scope="col"><span class="md-table-cell"><em>Total Cost</em>');
-    expect(html).toContain("</i>**literal**2</span>");
+    expect(html).toContain(">**literal**2</span>");
     expect(html).toContain('<time datetime="2026-05-14T18:01:15.575Z"');
     expect(html).not.toContain("md-formula-error");
   });

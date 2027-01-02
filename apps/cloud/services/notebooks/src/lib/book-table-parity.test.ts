@@ -45,16 +45,16 @@ describe("Book table formula and inline parity", () => {
   ])("evaluates %s through the shared table engine", (formula, expected) => {
     const html = render(`| Name | Hours | Result |\n| --- | --- | --- |\n| Ada | 2 | ${formula} |\n| Grace | 4 | |`);
     expect(html).not.toContain("md-formula-error");
-    expect(html).toContain(`</i>${expected}</span>`);
+    expect(html).toContain(`>${expected}</span>`);
   });
 
   test("resolves computed columns and excludes the total cell", () => {
     const html = render(
       "| Hours | Rate | Total Cost |\n| ---: | ---: | ---: |\n| 2 | 10 | =Hours * Rate |\n| 3 | 20 | =Hours * Rate |\n| Total | | =SUM(`Total Cost`) |",
     );
-    expect(html).toContain("</i>20</span>");
-    expect(html).toContain("</i>60</span>");
-    expect(html).toContain("</i>80</span>");
+    expect(html).toContain(">20</span>");
+    expect(html).toContain(">60</span>");
+    expect(html).toContain(">80</span>");
     expect(html).toContain('class="md-table-total-row"');
     expect(html).toContain("md-align-right");
     expect(html).not.toContain("md-formula-error");
@@ -65,7 +65,7 @@ describe("Book table formula and inline parity", () => {
       '| Value |\n| --- |\n| =1.5 |\n| =PROGRESS(1.5, 3) |\n| =PROGRESS(0.25) |\n| =1 / 0 |\n| =Value |\n| =CONCAT("<img src=x onerror=alert(1)>") |',
       "de",
     );
-    expect(html).toContain("</i>1,5</span>");
+    expect(html).toContain(">1,5</span>");
     expect(html).toContain('style="width:50%"');
     expect(html).toContain("<span>1,5/3</span>");
     expect(html).toContain('style="width:25%"');
@@ -86,7 +86,7 @@ describe("Book table formula and inline parity", () => {
   test("keeps formula-looking code and formula return values literal", () => {
     const html = render('| Value |\n| --- |\n| `=SUM(Missing)` |\n| =CONCAT("**literal** $x$", " =SUM(Missing)") |');
     expect(html).toContain("<code>=SUM(Missing)</code>");
-    expect(html).toContain("</i>**literal** $x$ =SUM(Missing)</span>");
+    expect(html).toContain(">**literal** $x$ =SUM(Missing)</span>");
     expect(html).not.toContain("md-formula-error");
     expect(html).not.toContain('class="katex"');
     expect(html).not.toContain("<strong>");
@@ -95,7 +95,7 @@ describe("Book table formula and inline parity", () => {
   test("distinguishes complete highlight markup from a formula", () => {
     const html = render("| Value |\n| --- |\n| ==important== |\n| =1 == 1 |\n| ==broken |\n| =SUM(Missing) |");
     expect(html).toContain("<mark>important</mark>");
-    expect(html).toContain("</i>1</span>");
+    expect(html).toContain(">1</span>");
     expect(html.match(/md-formula-error/g)?.length).toBe(2);
   });
 
@@ -104,7 +104,7 @@ describe("Book table formula and inline parity", () => {
       "| Name | Result |\n| --- | --- |\n| Ada \\| Grace | =LEN(Name) |\n| [Guide][guide] | [**Home**](#heading-home) |\n\n[guide]: note://DEF456",
     );
     expect(html).toContain("Ada | Grace");
-    expect(html).toContain("</i>11</span>");
+    expect(html).toContain(">11</span>");
     expect(html).toContain('href="/app/notebooks/ABC123/notes/DEF456?mode=book"');
     expect(html).toContain("<strong>Home</strong>");
     expect(html).not.toContain("md-formula-error");

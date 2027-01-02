@@ -61,7 +61,6 @@ export const attachLine = (view: EditorView, tools: TableTools, wrap: HTMLElemen
   const bar = document.createElement("div");
   bar.className = "k2b-ste-line-bar";
   bar.append(address, formula, input);
-  element.firstElementChild!.after(bar);
 
   const chosen = () => (chosenWrap(view) === wrap && field.dataset.state ? choices.get(view) : undefined);
 
@@ -73,6 +72,7 @@ export const attachLine = (view: EditorView, tools: TableTools, wrap: HTMLElemen
     element.style.setProperty("--k2b-ste-line-top", `${Math.max(0, ...tops)}px`);
   };
   const begin = () => {
+    element.firstElementChild!.after(bar);
     active = new AbortController();
     const { signal } = active;
     formula.ariaLabel = formula.title = label("writeFormula");
@@ -120,6 +120,9 @@ export const attachLine = (view: EditorView, tools: TableTools, wrap: HTMLElemen
       active?.abort();
       active = undefined;
       shown = address.textContent = input.textContent = "";
+      // The line is as the server drew it again.
+      bar.remove();
+      element.removeAttribute("style");
       return;
     }
     if (!active) begin();

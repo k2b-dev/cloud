@@ -252,7 +252,7 @@ test("an access that is taken away and given back leaves the person in their cel
   await input(page).click({ position: { x: 200, y: 15 } });
   await page.keyboard.type("1");
   await page.evaluate(() => window.sharedEditorHarness.readOnly(true));
-  expect(await page.locator(".k2b-ste-line").isVisible()).toBe(false);
+  await page.locator(".k2b-ste-line").waitFor({ state: "hidden" });
   await page.keyboard.type("lost");
   await page.evaluate(() => window.sharedEditorHarness.readOnly(false));
   await page.keyboard.type("2");
@@ -394,4 +394,23 @@ test("a press on a cell at the very top moves nothing, and the line waits until 
   expect(at).toBe(0);
   expect(top).toBeGreaterThanOrEqual(lineEnd);
   expect(await text(page)).toContain("| row 20 | 19! |");
+});
+
+test("the keyboard of a phone does not cover the line while a person writes in it", async () => {
+  const words = Array.from({ length: 14 }, (_, index) => `Line ${index + 1}`).join("\n\n");
+  const page = await open(`${words}\n\n${small}\n\n${words}`, phone);
+  await cell(page, 1, 1).click();
+  await input(page).click();
+  await settled(page);
+  const keyboard = 390;
+  expect((await places(page)).lineEnd).toBeGreaterThan(phone.viewport!.height - keyboard);
+  // A browser under test has no keyboard. It tells a page about one in this way.
+  await page.evaluate((keyboard) => {
+    Object.defineProperty(visualViewport, "height", { configurable: true, get: () => innerHeight - keyboard });
+    visualViewport!.dispatchEvent(new Event("resize"));
+  }, keyboard);
+  await settled(page);
+  const { line: top, lineEnd } = await places(page);
+  expect(top).toBeGreaterThanOrEqual(0);
+  expect(lineEnd).toBeLessThanOrEqual(phone.viewport!.height - keyboard);
 });

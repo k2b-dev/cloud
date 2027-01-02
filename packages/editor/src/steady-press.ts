@@ -204,8 +204,8 @@ class SteadyPress implements PluginValue {
     const editor = target.closest<HTMLElement>(".cm-editor");
     const view = editor && EditorView.findFromDOM(editor);
     if (view && view !== this.view) this.begin(event, view);
-    // The table itself takes a press on a cell; only in its open input field the browser selects.
-    else if (target.closest(".k2b-ste-field") || (target.closest(".k2b-ste-cell") && !event.defaultPrevented))
+    // The table itself takes a press on a cell; only in its open input field, and in the line above it, the browser selects.
+    else if (target.closest(".k2b-ste-field, .k2b-ste-line-input") || (target.closest(".k2b-ste-cell") && !event.defaultPrevented))
       this.begin(event, this.view, inCell);
   };
 

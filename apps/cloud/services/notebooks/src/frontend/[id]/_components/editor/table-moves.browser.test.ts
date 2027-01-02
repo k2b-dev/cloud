@@ -361,51 +361,117 @@ test.each([{ chosen: false }, { chosen: true }])(
     expect(await text(page)).toMatch(/^Before\n+After$/);
     await page.evaluate(() => window.noteHarness.peerType("After", " all"));
     await undo.click();
-    await expect.poll(() => text(page)).toBe(`${before} all`);
+    await page.waitForFunction((expected) => window.noteHarness.text() === expected, `${before} all`);
     expect(await undo.count()).toBe(0);
     expect(await page.locator(".k2b-ste-table").count()).toBe(1);
   },
   60_000,
 );
 
-test("undo, the search and a menu of the toolbar leave an open cell open, with the caret in its text", async () => {
-  const long = "a long text that took a while to write";
-  const rows = structuredClone(start);
-  rows[1]![1] = long;
-  const ways: Record<string, (page: Page) => Promise<void>> = {
-    undo: (page) => page.keyboard.press("ControlOrMeta+z"),
-    redo: async (page) => {
-      await page.keyboard.press("ControlOrMeta+z");
-      await holds(page, rows);
-      await page.keyboard.press("ControlOrMeta+Shift+z");
-    },
-    search: async (page) => {
-      await page.keyboard.press("ControlOrMeta+f");
-      await page.locator(".cm-search input").first().waitFor();
-      await page.keyboard.press("Escape");
-    },
-    menu: async (page) => {
-      await page.locator(".notebooks-editor-toolbar").getByRole("button", { name: "Text style: Text", exact: true }).click();
-      await page.getByRole("menu").first().waitFor();
-      await page.keyboard.press("Escape");
-    },
-  };
-  for (const [name, way] of Object.entries(ways)) {
-    await using note = await open(rows);
-    const { page } = note;
-    await cell(page, 1, 1).click();
-    await page.keyboard.press("F2");
-    await page.keyboard.type(" abc");
-    await way(page);
-    const expected = structuredClone(rows);
-    expected[1]![1] = name === "undo" ? long : `${long} abc`;
-    await holds(page, expected, name);
-    await page.waitForFunction(() => document.activeElement?.matches('.k2b-ste-field[data-state="open"]'));
-    await page.keyboard.type("xyz");
-    expected[1]![1] += "xyz";
-    await holds(page, expected, name);
-  }
+test("a formula shows only its result, and keys and the menu copy that", async () => {
+  await using opened = await open([
+    ["Task", "Hours", "Double"],
+    ["Plan", "2", "=Hours * 2"],
+  ]);
+  const { page } = opened;
+  const result = cell(page, 1, 2);
+  await result.getByText("4", { exact: true }).waitFor();
+  expect(await result.locator("i, button").count()).toBe(0);
+  await result.click();
+  expect(await page.locator(".k2b-ste-line-input").textContent()).toBe("=Hours * 2");
+  const byKey = await page.evaluate(() => {
+    const clipboardData = new DataTransfer();
+    document.activeElement!.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+    return clipboardData.getData("text/plain");
+  });
+  expect(byKey).toBe("4");
+  await page.evaluate(() => {
+    const writeText = async (text: string) => void Reflect.set(window, "copied", text);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  });
+  await page.locator(".k2b-ste-line-menu").click();
+  await page.getByRole("menuitem", { name: "Copy table", exact: true }).click();
+  await page.waitForFunction(() => Reflect.get(window, "copied") !== undefined);
+  expect(await page.evaluate(() => Reflect.get(window, "copied"))).toBe("Task\tHours\tDouble\nPlan\t2\t4");
 }, 60_000);
+
+test("letters selected with the mouse in the line stay selected while another person writes above the table", async () => {
+  await using opened = await open();
+  const { page } = opened;
+  await cell(page, 2, 0).click();
+  const input = page.locator(".k2b-ste-line-input");
+  await input.click();
+  /** The left edge of a letter in the line. */
+  const letter = (offset: number) =>
+    input.evaluate((element, offset) => {
+      const range = document.createRange();
+      range.setStart(element.firstChild!, offset);
+      range.setEnd(element.firstChild!, offset + 1);
+      const { left, top, height } = range.getBoundingClientRect();
+      return { x: left, y: top + height / 2 };
+    }, offset);
+  const selected = () => page.evaluate(() => String(getSelection()));
+  const first = await letter(0);
+  await page.mouse.move(first.x, first.y);
+  await page.mouse.down();
+  const third = await letter(3);
+  await page.mouse.move(third.x, third.y, { steps: 6 });
+  expect(await selected()).toBe("Bui");
+  await page.evaluate(() => window.noteHarness.peerType("Before", "\n\nanother line"));
+  await page.mouse.move(third.x + 2, third.y + 1);
+  expect(await selected()).toBe("Bui");
+  await page.mouse.up();
+}, 60_000);
+
+test.each([
+  { writes: "in the cell", focused: '.k2b-ste-field[data-state="open"]' },
+  { writes: "in the line above the table", focused: ".k2b-ste-line-input" },
+])(
+  "undo, the search and a menu of the toolbar leave an open cell open, with the caret in its text: $writes",
+  async ({ focused }) => {
+    const long = "a long text that took a while to write";
+    const rows = structuredClone(start);
+    rows[1]![1] = long;
+    const ways: Record<string, (page: Page) => Promise<void>> = {
+      undo: (page) => page.keyboard.press("ControlOrMeta+z"),
+      redo: async (page) => {
+        await page.keyboard.press("ControlOrMeta+z");
+        await holds(page, rows);
+        await page.keyboard.press("ControlOrMeta+Shift+z");
+      },
+      search: async (page) => {
+        await page.keyboard.press("ControlOrMeta+f");
+        await page.locator(".cm-search input").first().waitFor();
+        await page.keyboard.press("Escape");
+      },
+      menu: async (page) => {
+        await page.locator(".notebooks-editor-toolbar").getByRole("button", { name: "Text style: Text", exact: true }).click();
+        await page.getByRole("menu").first().waitFor();
+        await page.keyboard.press("Escape");
+      },
+    };
+    for (const [name, way] of Object.entries(ways)) {
+      await using note = await open(rows);
+      const { page } = note;
+      await cell(page, 1, 1).click();
+      await page.keyboard.press("F2");
+      if (focused === ".k2b-ste-line-input") {
+        await page.locator(focused).click();
+        await page.keyboard.press("End");
+      }
+      await page.keyboard.type(" abc");
+      await way(page);
+      const expected = structuredClone(rows);
+      expected[1]![1] = name === "undo" ? long : `${long} abc`;
+      await holds(page, expected, name);
+      await page.waitForFunction((focused) => document.activeElement?.matches(focused), focused);
+      await page.keyboard.type("xyz");
+      expected[1]![1] += "xyz";
+      await holds(page, expected, name);
+    }
+  },
+  60_000,
+);
 
 test("each step beside and in a table is one undo", async () => {
   await using note = await open();

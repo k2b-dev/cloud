@@ -249,7 +249,7 @@
 .k2b-ui .k2b-ste-line[data-waits] { position: relative; top: auto; }
 .k2b-ui .k2b-ste-line-name { flex: 1; }
 .k2b-ui .k2b-ste-line-bar { flex: 1; display: flex; align-self: stretch; box-sizing: border-box; min-width: 0; border: var(--k2b-ste-line); color: var(--k2b-text); }
-.k2b-ui .k2b-ste-line-bar:focus-within { border-color: var(--k2b-focus-ring); box-shadow: 0 0 0 1px var(--k2b-focus-ring); }
+.k2b-ui .k2b-ste-line-bar:focus-within { outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: calc(-1 * var(--k2b-focus-width)); }
 .k2b-ui .k2b-ste-line:not([data-active]) > .k2b-ste-line-bar, .k2b-ui .k2b-ste-line[data-active] > .k2b-ste-line-name { display: none; }
 .k2b-ui .k2b-ste-line-address { flex: none; display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 46px; padding: 0 9px; border-right: var(--k2b-ste-line); background: var(--k2b-ste-head-ground); color: var(--k2b-text-secondary); font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .k2b-ui .k2b-ste-line button { flex: none; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; color: var(--k2b-text-muted); cursor: pointer; }

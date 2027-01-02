@@ -47,27 +47,26 @@ const urls: MarkdownUrlOptions = {
 };
 
 /** The kinds of `NOTE_BLOCKS` that draw a link, a file or a box, or cover one. The others change only how words look. */
-const drawing = (): Extension => [
-  staticTables({
-    editable: false,
-    locale: "en",
-    ...createNotebookTablePresentation({ resolveUrl: notebookTableOptions("note").resolveUrl }),
-  }),
-  imageExtension(urls),
-  listsExtension({ excludedRanges: notebookExcludedRanges }),
-  infoBlocksExtension("en", undefined, urls),
-  dataBlocksExtension("en"),
-  // A query, contents, chart or map block draws its result in place of its text.
-  EditorView.decorations.compute(["doc"], (state) =>
-    Decoration.set(
-      extractNotebookDirectiveRanges(state.doc.toString()).map(({ from, to }) => Decoration.replace({ block: true }).range(from, to)),
-      true,
+const drawing = (): Extension => {
+  const { cellHtml, drawn } = createNotebookTablePresentation({ resolveUrl: notebookTableOptions("note").resolveUrl });
+  return [
+    staticTables({ editable: false, locale: "en", cellHtml, drawn }),
+    imageExtension(urls),
+    listsExtension({ excludedRanges: notebookExcludedRanges }),
+    infoBlocksExtension("en", undefined, urls),
+    dataBlocksExtension("en"),
+    // A query, contents, chart or map block draws its result in place of its text.
+    EditorView.decorations.compute(["doc"], (state) =>
+      Decoration.set(
+        extractNotebookDirectiveRanges(state.doc.toString()).map(({ from, to }) => Decoration.replace({ block: true }).range(from, to)),
+        true,
+      ),
     ),
-  ),
-  linksExtension(urls),
-  linkedPicturesExtension(urls),
-  katexExtension("en"),
-];
+    linksExtension(urls),
+    linkedPicturesExtension(urls),
+    katexExtension("en"),
+  ];
+};
 
 let extensions: Extension | undefined;
 

@@ -535,8 +535,8 @@ const cells = (t: T.Table) => {
 export type GridText = Pick<TableHost, "cellLabel" | "actionLabel">;
 
 /** The line above a table while none of its cells is chosen. `table-line.ts` adds the address and the content. */
-export const lineHtml = (text: GridText | null): string =>
-  `<div class="k2b-ste-line"><span class="k2b-ste-line-name">${escapeHtml(text?.actionLabel?.("table") ?? "")}</span><button type="button" class="k2b-ste-line-menu" aria-label="${escapeHtml(text?.actionLabel?.("tableMenu") ?? "")}" aria-haspopup="menu"><i class="ti ti-dots" aria-hidden="true"></i></button></div>`;
+export const lineHtml = (text: GridText | null, shown = true): string =>
+  `<div class="k2b-ste-line"${shown ? "" : " hidden"}><span class="k2b-ste-line-name">${escapeHtml(text?.actionLabel?.("table") ?? "")}</span><button type="button" class="k2b-ste-line-menu" aria-label="${escapeHtml(text?.actionLabel?.("tableMenu") ?? "")}" aria-haspopup="menu"><i class="ti ti-dots" aria-hidden="true"></i></button></div>`;
 
 /** A grid's table, its input field and its add buttons. The cells are still empty; `table-html.ts` fills them for a page. */
 export const gridHtml = (t: T.Table, text: GridText | null): string => {
@@ -1181,9 +1181,9 @@ export const tableActionEnabled = (view: EditorView, wrap: HTMLElement, action: 
 };
 
 /** Copies a whole table. While the part for it is loading, a browser can refuse the clipboard: the caller says so then. */
-export const copyTable = async (view: EditorView, wrap: HTMLElement, format: "table" | "markdown"): Promise<void> => {
-  if (!deferredParts()) await loadDeferredParts();
-  return deferredParts()!.copyTable(view, tableTools, wrap, format);
+export const copyTable = (view: EditorView, wrap: HTMLElement, format: "table" | "markdown"): Promise<void> => {
+  const parts = deferredParts();
+  return parts ? parts.copyTable(view, tableTools, wrap, format) : loadDeferredParts().then(() => copyTable(view, wrap, format));
 };
 
 /** Where an action of a menu happens: in the chosen cell of this table, or else where the table begins. */
