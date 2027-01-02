@@ -79,6 +79,20 @@ describe("notebook export", () => {
     expect(String(files.find((file) => file.path === "notebook.json")?.content)).not.toContain("scriptsEnabled");
   });
 
+  test("names the properties once and keeps their values at the top of each note, above a warning", () => {
+    const block = "@_properties\n:::data\nstatus: open\n:::\n";
+    const properties = [{ key: "status", name: "State", kind: "text" as const }];
+    const files = buildNotebookExportFiles({
+      notebook,
+      notes: [{ ...notes[0]!, contentMd: `${block}# Market\n`, historyIncomplete: true }],
+      attachments: [],
+      properties,
+    });
+    const content = (path: string) => String(files.find((file) => file.path === path)?.content);
+    expect(JSON.parse(content("notebook.json"))).toMatchObject({ properties });
+    expect(content("notes/noteA1--api-overview.md")).toContain(`---\n${block}> **Some note changes`);
+  });
+
   test("builds a readable portable file set", () => {
     const files = buildNotebookExportFiles({
       notebook,

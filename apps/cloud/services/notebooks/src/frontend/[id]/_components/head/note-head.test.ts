@@ -122,3 +122,33 @@ test("Book gets it below its title, after the symbol and the cover, and above a 
   expect(withNoteHead(look, "[head]", false)).toBe(look);
   expect(withNoteHead("", "[head]", false)).toBe("");
 });
+
+const properties = [
+  { key: "status", name: "Status <b>", kind: "text" as const },
+  { key: "price", name: "Price", kind: "euro" as const },
+  { key: "done", name: "Done", kind: "checkbox" as const },
+];
+const block = "@_properties\n:::data\nprice: soon\ndone: true\nstatus: <i>open\nold: 1\n:::\n";
+
+test("the properties with a value stand as rows, with what a writer can change as buttons", () => {
+  const state = headState(noteHeadOf(`${block}# Plan\n`, { properties }));
+  const read = noteHeadHtml(state, options);
+  const write = noteHeadHtml(state, { ...options, addsTags: true });
+  for (const shown of [read, write]) {
+    expect([...shown.matchAll(/data-nb-key="p:(\w+)"/g)].map((match) => match[1])).toEqual(["status", "price", "done"]);
+    expect(shown).not.toMatch(/<b>|<i>|old/);
+    expect(shown.match(/data-unfit/g)).toHaveLength(1);
+  }
+  expect(read).not.toMatch(/data-nb-value|data-nb-property|data-nb-add-property/);
+  expect(write.match(/data-nb-value=/g)).toHaveLength(3);
+  expect(write).toContain('role="checkbox" aria-checked="true"');
+  expect(write).toContain("data-nb-add-property");
+});
+
+test("a note without a value has no row, and one that a person added stands empty until it has one", () => {
+  const state = headState(noteHeadOf("# Plan\n", { properties }));
+  expect(noteHeadHtml(state, { ...options, addsTags: true })).not.toContain("nb-prop");
+  const added = noteHeadHtml({ ...state, added: new Set(["price"]) }, { ...options, addsTags: true });
+  expect([...added.matchAll(/data-nb-key="p:(\w+)"/g)].map((match) => match[1])).toEqual(["price"]);
+  expect(added).toContain("nb-prop-empty");
+});

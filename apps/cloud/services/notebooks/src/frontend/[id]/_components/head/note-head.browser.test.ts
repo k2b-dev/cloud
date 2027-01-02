@@ -4,7 +4,7 @@ import { browserName, hoverInPlace, launchBrowser, pageErrors, settled } from ".
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import { aroundCode, CODE_KINDS } from "../../../../lib/note-code.fixture";
 import { NOTE_HEAD_EVENT } from "./head-events";
-import { NOW, type NotePage, startNotePage } from "./note-page.browser-fixture";
+import { NOW, type NotePage, pinPageClock, startNotePage } from "./note-page.browser-fixture";
 
 let site: Awaited<ReturnType<typeof startNotePage>>;
 let browser: Browser;
@@ -16,23 +16,6 @@ afterAll(async () => {
   await browser?.close();
   site?.stop();
 });
-
-/** The page's clock starts at the pinned time and runs; its timers and animation frames stay the browser's own. */
-const pinPageClock = (at: number) => {
-  const RealDate = Date;
-  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
-  class PinnedDate extends RealDate {
-    constructor(...args: ConstructorParameters<DateConstructor> | []) {
-      if (args.length === 0)
-        super(RealDate.now() + offset); // real clock: flows from the pinned instant
-      else super(...(args as ConstructorParameters<DateConstructor>));
-    }
-    static override now() {
-      return RealDate.now() + offset; // real clock: flows from the pinned instant
-    }
-  }
-  globalThis.Date = PinnedDate as DateConstructor;
-};
 
 const paragraph = "The crew keeps the paths free and tells the office about changes before leaving. ".repeat(6);
 const text = [

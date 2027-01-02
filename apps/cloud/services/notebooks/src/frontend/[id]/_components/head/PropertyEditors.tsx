@@ -114,7 +114,7 @@ export function PropertyEditors(props: { head: NoteHeadStore; surface: () => HTM
       const property = properties.all().find((other) => other.key === key);
       // Deleted meanwhile: the words still go where the note keeps them.
       properties.write(key, writtenInput(property?.kind ?? last.kind, typed, context()));
-      if (!property) toast(t().goneWhileTyping({ name }));
+      if (!property) toast(t().goneWhileTyping({ name }), { title: t().goneTitle });
     }
     if (back) element(valueSelector(key))?.focus({ preventScroll: true });
   };

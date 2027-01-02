@@ -36,9 +36,11 @@ export const notePropertyMessages = i18n.define({
       nameTaken: ({ name }: { name: string }) => `This notebook already has a property “${name}”. Choose another name.`,
       countFailed: "The notes with a value could not be counted, so nothing was changed.",
       tryAgain: "Try again.",
-      notSaved: ({ name }: { name: string }) => `“${name}” was not saved, because the note cannot be changed any more.`,
+      notSaved: ({ names }: { names: string[] }) =>
+        `Not saved, because the note cannot be changed any more: ${names.map((name) => `“${name}”`).join(", ")}.`,
       goneWhileTyping: ({ name }: { name: string }) =>
         `“${name}” was deleted in the meantime. Your value is still saved in the text of the note.`,
+      goneTitle: "Property deleted",
       gone: ({ name }: { name: string }) => `“${name}” was deleted in the meantime.`,
     },
     de: {
@@ -73,8 +75,10 @@ export const notePropertyMessages = i18n.define({
       nameTaken: ({ name }) => `Dieses Notizbuch hat schon eine Eigenschaft „${name}“. Wähle einen anderen Namen.`,
       countFailed: "Die Notizen mit einem Wert ließen sich nicht zählen, deshalb wurde nichts geändert.",
       tryAgain: "Versuche es erneut.",
-      notSaved: ({ name }) => `„${name}“ wurde nicht gespeichert, weil sich die Notiz nicht mehr ändern lässt.`,
+      notSaved: ({ names }) =>
+        `Nicht gespeichert, weil sich die Notiz nicht mehr ändern lässt: ${names.map((name) => `„${name}“`).join(", ")}.`,
       goneWhileTyping: ({ name }) => `„${name}“ wurde inzwischen gelöscht. Dein Wert ist trotzdem im Text der Notiz gespeichert.`,
+      goneTitle: "Eigenschaft gelöscht",
       gone: ({ name }) => `„${name}“ wurde inzwischen gelöscht.`,
     },
   },

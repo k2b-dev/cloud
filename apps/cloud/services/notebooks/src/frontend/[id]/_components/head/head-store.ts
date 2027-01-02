@@ -355,7 +355,7 @@ export const createNoteHead = (options: Options) => {
     if (unwritten().size === 0) return;
     const names = [...unwritten().keys()].map((key) => properties().find((property) => property.key === key)?.name ?? key);
     setUnwritten(new Map<string, string>());
-    toast.error(notePropertyMessages.resolve([options.locale()]).t.notSaved({ name: names.join("”, “") }), { title: t().pressAgainTitle });
+    toast.error(notePropertyMessages.resolve([options.locale()]).t.notSaved({ names }), { title: t().pressAgainTitle });
   };
   /** Once the editor says that it can write, or that it never will. */
   const settleUnwritten = (writable: boolean | null) => {
