@@ -2,8 +2,13 @@ import type { SQL } from "bun";
 import { replaceTrigger } from "../../services/migration-ddl";
 import { AGENT_MANDATE_WORKLOAD_TYPE, AGENT_RESOURCE_TYPE } from "./contracts";
 
-/** The mandate in this row is the one of an agent. */
-const ofAgent = (mandate: string) => `(${mandate}.owner_app_id = 'core' AND ${mandate}.workload_type = '${AGENT_MANDATE_WORKLOAD_TYPE}')`;
+/** This row has the type that belongs to agents. */
+const ofType = (mandate: string) => `(${mandate}.owner_app_id = 'core' AND ${mandate}.workload_type = '${AGENT_MANDATE_WORKLOAD_TYPE}')`;
+/**
+ * The mandate in this row is the one of an agent. Anybody could register this type before it belonged to agents, and such a
+ * registration always has a list.
+ */
+const ofAgent = (mandate: string) => `(${ofType(mandate)} AND ${mandate}.policy IS NULL)`;
 
 /**
  * Every agent has exactly one mandate: its permission to act when nobody is signed in. It comes with the agent and ends with
@@ -17,6 +22,9 @@ const ofAgent = (mandate: string) => `(${mandate}.owner_app_id = 'core' AND ${ma
  * Nobody else writes it: `mandates.*` refuse this type, and this database refuses whoever does not know it, such as an
  * application with an older `@k2b/cloud` or with a role of its own. What the database does itself runs inside another
  * trigger. The two writers outside of one say so with `cloud.agent_mandates`, and only for their own transaction.
+ *
+ * A registration of this type from before stays nobody's permission: nobody confirms it or lets it go on. Everything that ends
+ * it goes through, because one refused row would stop the cleanup of all the others.
  *
  * The account of an agent has no other mandate. One with a list would go around the rules of the agent.
  *
@@ -68,7 +76,12 @@ const createFunctions = (db: SQL) =>
     -- NULL, and a condition with NULL would refuse nobody.
     CREATE OR REPLACE FUNCTION ai.refuse_agent_mandate_change() RETURNS trigger AS $$
     BEGIN
-      IF ((TG_OP <> 'INSERT' AND ${ofAgent("OLD")}) OR (TG_OP <> 'DELETE' AND ${ofAgent("NEW")}))
+      IF ((TG_OP <> 'INSERT' AND ${ofAgent("OLD")}) OR (TG_OP = 'INSERT' AND ${ofType("NEW")})
+          -- A registration from before: refused is only what would make it work.
+          OR (TG_OP = 'UPDATE' AND ${ofType("NEW")} AND (NOT ${ofType("OLD")} OR NEW.policy IS NULL
+            OR (NEW.state = 'active' AND OLD.state <> 'active') OR (NEW.confirmed_at IS NOT NULL AND OLD.confirmed_at IS NULL)
+            OR (NEW.subject_user_id, NEW.subject_service_account_id, NEW.workload_id)
+              IS DISTINCT FROM (OLD.subject_user_id, OLD.subject_service_account_id, OLD.workload_id))))
         AND NOT (pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'MEMBER')
           AND (pg_trigger_depth() > 1 OR current_setting('cloud.agent_mandates', true) IS NOT DISTINCT FROM 'written')) THEN
         RAISE EXCEPTION 'The mandate of an agent comes and ends with the agent, so nobody writes it' USING ERRCODE = '23514';
