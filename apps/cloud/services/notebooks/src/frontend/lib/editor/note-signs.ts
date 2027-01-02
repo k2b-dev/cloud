@@ -170,7 +170,9 @@ export const readRows = (doc: Text, tree: Tree, from: number, to: number, litera
 /** What the signs say about a line, or null for a line without any and for a box. */
 export const rowAt = (state: EditorState, line: Line): SignRow | null => {
   const tree = ensureSyntaxTree(state, line.to, 50);
-  return tree && (readRows(state.doc, tree, line.from, line.to, () => literalSpans(state.doc))[0] ?? null);
+  // The bar above the note asks after every key, and the editor knows the boxes already.
+  const literal = () => state.field(signField, false)?.literal ?? literalSpans(state.doc);
+  return tree && (readRows(state.doc, tree, line.from, line.to, literal)[0] ?? null);
 };
 /** Whether a line stands in a quote, also one that Markdown counts to it without a sign. The signs of a box are shown. */
 export const inQuote = (line: Line, row: SignRow | null): boolean => (row ? row.blocks.length > 0 : line.text.startsWith(">"));

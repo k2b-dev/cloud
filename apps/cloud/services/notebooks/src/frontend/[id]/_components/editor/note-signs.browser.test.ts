@@ -395,8 +395,12 @@ test.each([1, 2, 3, 4])(
           for (const page of pages) await (steps[name] ?? steps.Enter!)(page);
           if (!steps[name]) {
             // In the Markdown view the caret also stands between the sign of a list entry and the one of a quote.
-            const { anchor, head } = await formatted.evaluate(() => window.noteHarness.blocks());
-            await place(markdown, anchor, head);
+            const caret = await markdown.evaluate(() => window.noteHarness.blocks().head);
+            const written = (await text(markdown)).slice(0, caret);
+            if (/^[>\s]*- $/.test(written.slice(written.lastIndexOf("\n") + 1))) {
+              const { anchor, head } = await formatted.evaluate(() => window.noteHarness.blocks());
+              await place(markdown, anchor, head);
+            }
             for (const page of pages) await steps.Enter!(page);
           }
           done.push(`${name} at ${anchor}${head === anchor ? "" : `–${head}`}`);
