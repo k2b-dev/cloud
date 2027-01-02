@@ -161,9 +161,26 @@ const mapHit = (row: DbSearchHit): SearchHit => ({
   snippet: row.snippet,
 });
 
+/** A word that an account in a property (`user:<id>`) could match. No other search pays for the second look below. */
+const ACCOUNT_WORD_RE = /^(?:us|use|user|[0-9a-f]+)$/i;
+
+/**
+ * Whether the title or the text of a note `n` has these words. Nobody looks for the id of an account, and a reader who may
+ * not see the people of a note (`mayNamePeople`) must not learn from a hit that one stands there: a note whose words match
+ * only in an account does not count.
+ */
+export const textMatch = (query: string) => {
+  const found = sql`n.search_document @@ ${buildTextQuery(query)}`;
+  if (!query.split(/[^\p{L}\p{N}]+/u).some((word) => ACCOUNT_WORD_RE.test(word))) return found;
+  return sql`(${found} AND (
+    NOT starts_with(COALESCE(n.content_md, ''), '@_properties')
+    OR to_tsvector('simple', n.title || ' ' || regexp_replace(n.content_md, 'user:[0-9a-f-]{36}', '', 'gi')) @@ ${buildTextQuery(query)}
+  ))`;
+};
+
 export const searchCondition = (filters: ReturnType<typeof normalizeFilters>, notebookId?: string) => {
   let condition = sql`
-    ${filters.query ? sql`n.search_document @@ ${buildTextQuery(filters.query)}` : sql`true`}
+    ${filters.query ? textMatch(filters.query) : sql`true`}
     AND ${filters.createdAfter ? sql`n.created_at >= ${filters.createdAfter}::timestamptz` : sql`true`}
     AND ${filters.createdBefore ? sql`n.created_at <= ${filters.createdBefore}::timestamptz` : sql`true`}
     AND ${filters.updatedAfter ? sql`n.updated_at >= ${filters.updatedAfter}::timestamptz` : sql`true`}

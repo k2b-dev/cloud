@@ -47,7 +47,7 @@ import * as activity from "./activity";
 import { dataPropertiesForContent } from "./note-properties";
 import { adopt } from "./note-property-definitions";
 import { reindexNoteRefsSafe } from "./note-refs";
-import { buildTextQuery } from "./search";
+import { textMatch } from "./search";
 import { invalidated, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
 import {
   applyYjsTopicEvent,
@@ -646,7 +646,7 @@ const listCondition = (params: NoteListParams) => {
   const query = params.query?.trim();
   const textCondition = query
     ? // Part of a title matches anywhere in it; the search index finds whole words and word starts in the text.
-      sql`(n.title ILIKE ${`%${escapeLikePattern(query)}%`} OR n.search_document @@ ${buildTextQuery(query)})`
+      sql`(n.title ILIKE ${`%${escapeLikePattern(query)}%`} OR ${textMatch(query)})`
     : sql`true`;
   const parentCondition =
     params.parentId === undefined
