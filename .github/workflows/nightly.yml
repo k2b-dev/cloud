@@ -743,8 +743,8 @@ jobs:
   test-weights:
     # scripts/test-weights.json plans the shards of ci.yml. Outdated weights load a shard with more than planned
     # while every run stays green (#6641), so compare them with the last three merge queue runs of main. The queue of a
-    # line runs the same jobs, but with changes that main does not have. WebKit runs in full only here, so its times come
-    # from the last three nightly runs of main, red ones too: a red run measured its suites as well.
+    # line tests changes that main does not have, so its runs do not count. The queue of main runs no WebKit, so those
+    # times come from the last three nightly runs of main, red ones too: a red run measured its suites as well.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:

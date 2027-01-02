@@ -11,7 +11,16 @@ const job = z.object({
   outputs: z.record(z.string(), z.string()).optional(),
   "continue-on-error": z.unknown().optional(),
   steps: z
-    .array(z.object({ id: z.string().optional(), uses: z.string().optional(), run: z.string().optional(), with: z.unknown().optional() }))
+    .array(
+      z.object({
+        id: z.string().optional(),
+        if: z.string().optional(),
+        "continue-on-error": z.unknown().optional(),
+        uses: z.string().optional(),
+        run: z.string().optional(),
+        with: z.unknown().optional(),
+      }),
+    )
     .default([]),
 });
 const read = (name: string) =>
@@ -30,9 +39,25 @@ test("the nightly run tests everything in WebKit, because the merge queue of mai
     steps: [],
   });
   const plan = nightly["webkit-plan"]!;
-  expect(plan.if).toBeUndefined();
   expect(plan.outputs).toEqual({ shards: "${{ steps.plan.outputs.webkitshards }}", workspaces: "${{ steps.plan.outputs.workspaces }}" });
   expect(plan.steps.find(({ id }) => id === "plan")?.run).toContain("bun scripts/affected-workspaces.ts --all | tee -a");
+});
+
+test("no condition skips the WebKit tests, and a failure of them or of their plan makes the run red", () => {
+  const plan = nightly["webkit-plan"]!;
+  const shard = shared.webkit!;
+  for (const job of [plan, shard]) {
+    expect(job.if).toBeUndefined();
+    expect(job["continue-on-error"]).toBeUndefined();
+  }
+  const mayNotCount = ({ steps }: typeof shard) =>
+    steps.flatMap((step, index) => (step.if !== undefined || step["continue-on-error"] !== undefined ? [index] : []));
+  // Only the two checkouts, which the `ci-checkout` rule checks, and the clean-up behind the tests.
+  expect(mayNotCount(plan)).toEqual([0, 1]);
+  expect(mayNotCount(shard)).toEqual([0, 1, shard.steps.length - 1]);
+  expect(shard.steps.at(-2)).toEqual({
+    run: 'bun run test --browser --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ inputs.workspaces }}" --max-minutes 20',
+  });
 });
 
 test("the shards test the commit that the run was started for, with the UI that the same run built", () => {

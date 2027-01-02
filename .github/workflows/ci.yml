@@ -37,8 +37,8 @@ name: CI
 
 # A long-lived branch line/<name> can have a merge queue of its own. It runs the
 # tests of what each entry changes, as a pull request does, but on the merge
-# result. A pull request from a line to main runs everything. Which branch has a
-# queue is a setting on GitHub, and GitHub names that branch in the event.
+# result, and WebKit too. A pull request from a line to main runs everything. Which
+# branch has a queue is a setting on GitHub, which names that branch in the event.
 
 # The queue lands only reviewed commits: scripts/review-lock.ts runs in
 # `changes`, which every test job waits for, and once more in `gate`. It reads
@@ -170,7 +170,7 @@ jobs:
             if [[ "$(match "$shared|^packages/ui/|^apps/cloud/cli/|^apps/cloud/services/$app/")" == true ]]; then bundles+=("$app"); fi
           done
           # Unit, WebKit, and integration test what the selection names. Only a pull request and the queue of a line
-          # select partially: the merge queue of main and every other event test the full set.
+          # select partially; every other event selects the full set. The queue of main leaves WebKit out of it.
           partial=false
           if [[ "$EVENT" == "pull_request" ]]; then partial=true; fi
           if [[ "$EVENT" == "merge_group" && "$QUEUE" == refs/heads/line/* ]]; then

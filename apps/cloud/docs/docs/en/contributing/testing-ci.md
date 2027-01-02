@@ -538,8 +538,9 @@ To refresh the weights, run
 `bun scripts/test-weights.ts --mode <mode> --run <id> <id> <id>` with at least three
 recent completed runs, including slow or failed runs, using `gh-agent` authentication.
 Take nightly runs for `--mode browser`, and runs of the merge queue for `--mode unit`
-and `--mode integration`. Without `--mode`, name runs of both kinds: each mode uses
-the runs that measured it. The script writes the
+and `--mode integration`. Without `--mode`, name three runs of each kind: each mode uses
+the runs that measured it. A mode that fewer than three of them measured keeps its
+weights, and the script says so. The script writes the
 median of each suite over the selected runs, including completed suites from
 failed jobs, so one slow runner cannot set a weight. The planning target already
 reserves time for a slow runner. The script retains previous measurements for suites an aborted job
@@ -549,7 +550,7 @@ measurement. The script plans the current checkout,
 excluding Grids from integration.
 It reports the smallest shard count whose predicted slowest shard fits 11
 minutes for WebKit, or 15 for unit and integration. For example, refresh WebKit
-with `bun scripts/test-weights.ts --mode browser --run <id> <id>`.
+with `bun scripts/test-weights.ts --mode browser --run <id> <id> <id>`.
 Leave measured room below the target for new files. A recommendation that only
 just fits can fail the runner guard as soon as another browser file is added.
 If one suite alone exceeds that target, split the suite: `test:part:<name>`
@@ -655,7 +656,7 @@ When a shard takes more than 1.2 times its weights, the job opens the issue
 most grown suites. It compares shards, not whole tables: one grown suite hardly
 shows among all of them, but it can push its own shard past the budget. Only a
 run on `main` writes the issue. Refresh the table with the command from the issue,
-then close the issue. To see the
+then close the issue. The command leaves out the same kinds of test as the job did. To see the
 current findings without writing anything, add `--check`.
 
 Inspect a selection without
