@@ -1,5 +1,4 @@
 import { sql } from "@k2b/cloud";
-import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
 import { type RequestCaller, resolveHistoryActors } from "@k2b/cloud/server";
 import { historyActorLabel } from "@k2b/cloud/shared";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
@@ -206,11 +205,10 @@ export const createIdempotent = async (config: {
       const [allocated] = await tx<{ id: string }[]>`SELECT gen_random_uuid() AS id`;
       if (!allocated) return fail(err.internal("Failed to allocate note id"));
 
-      const existing = await claimReceipt(tx, config.receipt, { contactId: config.contactId, label: allocated.id });
+      const receipt = await claimReceipt(tx, config.receipt, { contactId: config.contactId, label: allocated.id });
+      if (!receipt.ok) return receipt;
+      const existing = receipt.data;
       if (existing) {
-        if (existing.request_hash !== config.receipt.requestHash) {
-          return fail(capabilityIdempotencyConflict("Idempotency-Key was already used with different input"));
-        }
         if (!isUuid(existing.result_label) || existing.contact_id !== config.contactId) {
           return fail(err.internal("Stored idempotency result is invalid"));
         }

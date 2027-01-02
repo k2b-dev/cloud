@@ -852,7 +852,7 @@ const getContact = async <T>(c: Context<AuthContext>, project: (contact: Contact
   return respond(c, ok(await project(contact)));
 };
 
-/** Contacts API routes for authenticated users and scoped resource credentials. */
+/** Contacts API routes for people and service accounts. The entries of access decide what each of them reaches. */
 const app = new Hono<AuthContext>()
   .use("/directory*", middleware.noTransform())
   .use("/books", middleware.noTransform())

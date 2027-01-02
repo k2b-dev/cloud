@@ -363,7 +363,7 @@ suiteFor(
       }
     });
 
-    test("the account of a book manages only this book, and the own account of a person none", async () => {
+    test("an account of a book manages only its own book, and the own account of a person manages none", async () => {
       const { at, manager } = await staff("Guests");
       const other = await book(`Archive ${crypto.randomUUID()}`, { manager });
       const neighbour = await createBookAccount(manager, other.shortId, "Backup", "admin");
@@ -659,7 +659,7 @@ suiteFor(
       expect(await contactsOf(at)).toBe(1);
     });
 
-    test("a receipt from before the update still counts, in the browser and with every program of the person", async () => {
+    test("a receipt from before the update still counts, in the browser and with every program of the person, also after its program is deleted", async () => {
       const { at, manager } = await staff("Alumni");
       const program = await account(await ofPerson(manager, "owner"), "Mia's laptop");
       const other = await account(await ofPerson(manager, "owner"), "Mia's desktop");
@@ -672,10 +672,45 @@ suiteFor(
       const changed = await sql`UPDATE contacts.capability_action_results SET actor_key = ${`user:${manager.user.id}:${program.id}`}
         WHERE actor_key = ${today} RETURNING 1`;
       expect(changed).toHaveLength(2);
-      for (const caller of [program, other, manager]) {
-        expect((await action(caller, "contact.create", at.shortId, { firstName: "Grace" }, key)).status).toBe(200);
-        expect((await action(caller, "note.create", at.shortId, note, key)).status).toBe(200);
-      }
+      const repeat = async (callers: Caller[]) => {
+        for (const caller of callers) {
+          expect((await action(caller, "contact.create", at.shortId, { firstName: "Grace" }, key)).status).toBe(200);
+          expect((await action(caller, "note.create", at.shortId, note, key)).status).toBe(200);
+        }
+        expect([await contactsOf(at), await notesOf(at)]).toEqual([1, 1]);
+      };
+      await repeat([program, other, manager]);
+      expect(await sql`DELETE FROM auth.service_accounts WHERE id = ${program.id}::uuid RETURNING 1`).toHaveLength(1);
+      await repeat([other, manager]);
+    });
+
+    test.each([
+      ["the browser and a program", "direct", "laptop"],
+      ["two programs", "laptop", "desktop"],
+    ] as const)("a key that %s used before the update gives neither result and creates nothing", async (_, first, second) => {
+      const { at, manager } = await staff("Alumni");
+      const laptop = await account(await ofPerson(manager, "owner"), "Mia's laptop");
+      const desktop = await account(await ofPerson(manager, "owner"), "Mia's desktop");
+      const key = crypto.randomUUID();
+      const note = { contactId: at.contact.shortId, content: "Wants a call" };
+      expect((await action(manager, "contact.create", at.shortId, { firstName: "Grace" }, key)).status).toBe(200);
+      expect((await action(manager, "note.create", at.shortId, note, key)).status).toBe(200);
+      // The release before kept one receipt for each sender.
+      const senders = { direct: "direct", laptop: laptop.id, desktop: desktop.id };
+      const nameOf = (sender: keyof typeof senders) => `user:${manager.user.id}:${senders[sender]}`;
+      await sql`UPDATE contacts.capability_action_results SET actor_key = ${nameOf(first)}
+        WHERE actor_key = ${receiptActor({ type: "user", userId: manager.user.id })}`;
+      const copied = await sql`
+        INSERT INTO contacts.capability_action_results (actor_key, action_id, idempotency_key_hash, request_hash, contact_id, result_label)
+        SELECT ${nameOf(second)}, action_id, idempotency_key_hash, request_hash, contact_id, result_label
+        FROM contacts.capability_action_results WHERE actor_key = ${nameOf(first)} RETURNING 1`;
+      expect(copied).toHaveLength(2);
+      for (const caller of [manager, laptop, desktop])
+        for (const answer of [
+          await action(caller, "contact.create", at.shortId, { firstName: "Grace" }, key),
+          await action(caller, "note.create", at.shortId, note, key),
+        ])
+          expect({ status: answer.status, code: await codeOf(answer) }).toEqual({ status: 409, code: "IDEMPOTENCY_CONFLICT" });
       expect([await contactsOf(at), await notesOf(at)]).toEqual([1, 1]);
     });
   });

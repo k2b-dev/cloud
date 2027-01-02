@@ -1089,7 +1089,8 @@ An API key at a resource belongs to that resource and ends with it. Whether its 
 also use other resources that somebody shares with it is
 [decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
 in Contacts, Grids, Mail, Notebooks and Venue it can. In these as elsewhere, it cannot create a
-resource at the top level. Only in Mail does it have personal views of its own.
+resource at the top level. In Contacts it also reads public books. Only in Mail does it have
+personal views of its own.
 
 Mail asks only for access entries, also for the account of a mailbox and for an
 [account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).

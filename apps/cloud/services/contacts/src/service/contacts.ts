@@ -1,5 +1,4 @@
 import { sql } from "@k2b/cloud";
-import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
 import { type AccessSubject, buildAccessPrincipalCondition } from "@k2b/cloud/server";
 import { escapeLikePattern } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
@@ -1295,11 +1294,10 @@ export const createIdempotent = async (config: {
       const [allocated] = await tx<{ id: string }[]>`SELECT gen_random_uuid() AS id`;
       if (!allocated) return fail(err.internal("Failed to allocate contact id"));
 
-      const existing = await claimReceipt(tx, config.receipt, { contactId: allocated.id, label: resultLabel });
+      const receipt = await claimReceipt(tx, config.receipt, { contactId: allocated.id, label: resultLabel });
+      if (!receipt.ok) return receipt;
+      const existing = receipt.data;
       if (existing) {
-        if (existing.request_hash !== config.receipt.requestHash) {
-          return fail(capabilityIdempotencyConflict("Idempotency-Key was already used with different input"));
-        }
         return ok({ contactId: existing.contact_id, resultLabel: existing.result_label ?? resultLabel, replayed: true });
       }
 

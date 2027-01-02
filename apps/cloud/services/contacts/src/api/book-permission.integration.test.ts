@@ -111,7 +111,7 @@ const account = async (kind: "agent" | "standalone" | "resource_bound", boundBoo
 };
 
 const capabilityContext = async (subject: Subject): Promise<CapabilityExecutionContext> => {
-  // Capture the real resolved objects, including credential scopes and resource binding, without JSON round-tripping.
+  // Capture the real resolved objects, including credential scopes and the object of the account, without JSON round-tripping.
   let captured: CapabilityExecutionContext | undefined;
   const probe = new Hono<AuthContext>().get("/whoami", auth.requireRole("authenticated"), (c) => {
     const actor = c.get("actor");
@@ -853,7 +853,7 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
   });
 
   test.each(["agent read", "agent unscoped", "standalone granted", "standalone ungranted", "bound B", "bound C"] as const)(
-    "%s respects grants, scopes, and resource binding",
+    "%s respects grants and scopes",
     async (kind) => {
       const rows = {
         "agent read": { subject: agentReader, target: b, read: true },

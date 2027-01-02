@@ -67,15 +67,16 @@ What else changes:
 - **`cld service-accounts rm … --yes` deletes the whole account,** with its key and all its
   access. To end only the key and keep the account, use the route in the last row of the table.
   `cld service-accounts ls contacts.book <id> --json` shows both IDs for it: in each entry of
-  `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
+  `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`, and without
+  access to the book, `level` is `null`.
 - **The valid keys from before work on.** Contacts
   [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
   when it starts. A key keeps the lower of its two levels, the one of its access and the one of
   its scopes, and its account gets the name of the key.
-- **A key can have a new account.** If several keys, or keys and OAuth clients, used the same
-  account, the OAuth clients keep it with its ID. Without a client, the valid key that was used
-  last usually keeps it. Every other valid key gets a new account. To find the account of a key,
-  search the same list for the ID of the key.
+- **A key can have a new account.** If an OAuth client uses the old account, the client keeps it
+  with its ID, and every valid key gets a new account. Without a client, one valid key keeps it,
+  usually the one that was used last, and the others get new accounts. To find the account of a
+  key, search the same list for the entry with the ID of the key in `key.id`, and read its `id`.
 - **Stored access can end.** After the takeover, an account has access only at its own object,
   and it can still enter its own application. Every other grant is removed. If a program needs
   such access, share the other book with its account.
@@ -83,16 +84,18 @@ What else changes:
   thing is new: an old key that still works can also read what is public. A key that could write
   only through a public share can only read afterwards. It needs a grant of its own.
 - **A service account sees the books that are shared with it,** whoever it belongs to, as far as
-  the scopes of its sign-in allow. Before, the service account of a book saw no other book, and an account of a person with rights of
-  its own could not list any. One account is an exception:
+  the scopes of its sign-in allow. Before, the service account of a book saw no other book, and
+  an account of a person with rights of its own could not list any. One account is an exception:
   [the account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
   gets nothing through a share with it and uses only what is public.
 - **The directory answers service accounts too.** `GET /api/contacts/directory` and its counts
   show what the access of the account covers, without favorites. Before, they answered `403`.
 - **Creating a book, favorites, and writing notes** still need a person, or an API key that acts
   for one.
-- **A repeated request counts once for the person.** The browser and every API key that acts for
-  the person share their idempotency keys when they create a contact or a note.
+- **A repeated Action counts once for the person.** The browser and every API key that acts for
+  the person share their idempotency keys in the Actions `contact.create` and `note.create`. If
+  two of them used the same key before the update, a repeated request gets `409` with
+  `IDEMPOTENCY_CONFLICT` and creates nothing. The ordinary routes know no such keys.
 - **`GET /api/contacts/books/<id>/settings-context`** has no `apiKeys` any more, and its
   `accessEntries` leave out the service accounts of the book itself. `GET
   /api/contacts/books/<id>/access` lists them.
