@@ -4,7 +4,7 @@ import type { Principal } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
-import { type AgentLevel, agentAccess } from "./agent-access";
+import { type AgentLevel, agentAccess, managesAgentSql } from "./agent-access";
 import { prepareAgents } from "./agents.test-fixture";
 import { addChat, asAccount, inEveryWay, WAYS } from "./chat-access.test-fixture";
 import { AGENT_KINDS, type AgentKind } from "./kinds";
@@ -90,9 +90,13 @@ databaseSuite()("what somebody may do with an agent", () => {
     await database?.drop();
   }, 60_000);
 
+  /** What each agent answers. The list of the agents that somebody manages never says anything else than the agents one by one. */
   const answers = async (authority: RequestAuthority | null) => {
-    const found: Record<string, unknown> = {};
+    const found: Record<string, { level: AgentLevel; reason: string | null }> = {};
     for (const [kind, id] of Object.entries(shown)) found[kind] = await agentAccess(authority, id);
+    const managed = await sql<{ id: string }[]>`SELECT agent.id FROM ai.agents agent WHERE ${managesAgentSql(authority)}`;
+    const inList = new Set(managed.map(({ id }) => id));
+    for (const [kind, id] of Object.entries(shown)) expect(inList.has(id), kind).toBe(found[kind]!.level === "manage");
     return found;
   };
   const expected = (asker: Asker, inPerson: boolean) =>
@@ -126,10 +130,10 @@ databaseSuite()("what somebody may do with an agent", () => {
     expect(await agentAccess(manager, await addChat({ agentId: shown.team }))).toEqual({ level: "none", reason: null });
     for (const change of ["status = 'locked'", "account_expires = now() - interval '1 day'"]) {
       await sql.unsafe(`UPDATE auth.users SET ${change} WHERE id = '${people.manage}'`);
-      expect(await agentAccess(manager, shown.team)).toEqual({ level: "none", reason: null });
+      expect((await answers(manager)).team).toEqual({ level: "none", reason: null });
       await sql`UPDATE auth.users SET status = 'active', account_expires = NULL WHERE id = ${people.manage}::uuid`;
     }
-    expect(await agentAccess(manager, shown.team)).toEqual({ level: "manage", reason: null });
+    expect((await answers(manager)).team).toEqual({ level: "manage", reason: null });
   });
 
   test("all signed-in people use an agent, and no service account does through that entry", async () => {
