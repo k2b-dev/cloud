@@ -1,5 +1,6 @@
 ---
 "@k2b/cloud": minor
+"@k2b/cloud-product": minor
 ---
 
 **Breaking:** `@k2b/cloud` no longer knows kinds of service accounts. `ServiceAccount` and `ServiceAccountSchema` have no `kind` and no `delegatedUserId` any more, and `owner`, `access` and `managedBy` are always there. Ask `isOrganizationAccount()`, `isAccountOfObject()`, `isCodeAccount()`, `isOwnAccountOfPerson()` or `actsForPersonId()` from `@k2b/cloud/services` about an account, and `auth.getCaller(c)` or `requestCaller(authority)` from `@k2b/cloud/server` about a caller.
