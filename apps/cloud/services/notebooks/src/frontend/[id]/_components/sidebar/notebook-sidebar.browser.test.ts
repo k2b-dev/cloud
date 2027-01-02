@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { hoverInPlace, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { compareNoteOrder } from "../../../../lib/note-order";
 import type { SidebarLevel, SidebarNote, SidebarTreeState } from "../../../../lib/sidebar-tree";
 import { extractTags } from "../../../lib/tag-extract";
@@ -924,7 +924,8 @@ describe("Notebook sidebar order by hand", () => {
   test("a press on + that moves a little still counts and drags no note", async () => {
     const page = await open(desktop, writable(startTree()));
     try {
-      await row(page, "Exam01").hover();
+      await hoverInPlace(row(page, "Exam01"));
+      await settled(page);
       const box = (await add(page, "Examples").boundingBox())!;
       await page.mouse.move(box.x + 6, box.y + 6);
       await page.mouse.down();
@@ -952,12 +953,13 @@ describe("Notebook sidebar order by hand", () => {
       await settled(page);
       const before = await shown();
       for (const id of ["Long01", "Rules1", "Exam01"]) {
-        await row(page, id).hover();
+        await hoverInPlace(row(page, id));
         await settled(page);
         expect(await shown()).toEqual(before);
       }
       // The title ends before the buttons.
-      await row(page, "Long01").hover();
+      await hoverInPlace(row(page, "Long01"));
+      await settled(page);
       const plus = (await add(page, long).boundingBox())!;
       const fade = await row(page, "Long01")
         .locator(".k2b-app-workspace__sidebar-item-main")
