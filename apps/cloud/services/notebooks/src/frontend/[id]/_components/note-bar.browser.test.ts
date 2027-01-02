@@ -164,6 +164,9 @@ for (const [width, page, style] of [
     const live = await open(width, page, { held: true });
     try {
       await plain.tab.locator(".nb-pill").waitFor();
+      // The bar stands at the end of the HTML. The page's script is held back, so the page never loads; it stops
+      // "loading" once the whole HTML is read.
+      await live.tab.waitForFunction(() => document.readyState !== "loading");
       await live.tab.locator("#notebook-note-preview .nb-head").waitFor();
       await live.tab.evaluate(() => document.fonts.load("16px tabler-icons"));
       const before = await places(live.tab);
