@@ -21,8 +21,11 @@ const linesOf = (doc: Text): Lines => {
 
 const lines = StateField.define<Lines>({
   create: ({ doc }) => linesOf(doc),
+  // Without a block yet, one can also be completed further down, by somebody who writes it in the Markdown view.
   update: (value, { docChanged, startState, newDoc, changes }) =>
-    !docChanged || (startState.doc.length > value.end && !changes.touchesRange(0, value.end + 1)) ? value : linesOf(newDoc),
+    !docChanged || (value.end > 0 && startState.doc.length > value.end && !changes.touchesRange(0, value.end + 1))
+      ? value
+      : linesOf(newDoc),
   provide: (field) => [
     EditorView.decorations.from(field, ({ hidden }) => hidden),
     EditorView.atomicRanges.of((view) => view.state.field(field).hidden),

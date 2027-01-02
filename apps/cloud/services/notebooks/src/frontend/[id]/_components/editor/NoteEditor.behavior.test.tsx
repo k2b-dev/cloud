@@ -103,6 +103,7 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
       canStructure: () => false,
       isUndoing: () => false,
       groupUndo: () => () => {},
+      addUndoStep: () => {},
       canUndo: () => !!opts.undoManager?.undoStack.length,
       canRedo: () => !!opts.undoManager?.redoStack.length,
       undo: async () => {

@@ -261,6 +261,14 @@
   font: inherit;
   overflow-wrap: anywhere;
 }
+/* A phone zooms into the page when a field has smaller letters than this. */
+@media (any-pointer: coarse), (hover: none) {
+  .nb-prop-field {
+    padding-top: 4px;
+    font-size: 16px;
+    line-height: 22px;
+  }
+}
 /* A tag looks as it does in the text (note.port.css, `.nb-inline-tag`). */
 .nb-head .nb-tag {
   --tag-ink: var(--k2-ok);

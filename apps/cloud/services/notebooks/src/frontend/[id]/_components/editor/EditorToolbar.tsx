@@ -391,12 +391,12 @@ export default function EditorToolbar(props: Props) {
       { ...link(), label: t().webLink, icon: "ti-world" },
       attach(),
       action("tag", "ti-hash", t().inlineTag, startTagAtEnd, outsideCell),
-      action("property", "ti-list-details", notePropertyMessages.resolve([locale()]).t.property, () =>
+      action("property", "ti-list-details", notePropertyMessages.resolve([locale()]).t.property, () => {
         // Once the menu has given the focus back.
         requestAnimationFrame(() =>
           window.dispatchEvent(new CustomEvent<PropertyAddEventDetail>(PROPERTY_ADD_EVENT, { detail: {}, cancelable: true })),
-        ),
-      ),
+        );
+      }),
     ),
     { title: t().lists, items: entries(task(), bullet(), ordered()) },
     {

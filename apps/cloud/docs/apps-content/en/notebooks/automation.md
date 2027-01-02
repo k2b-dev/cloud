@@ -262,8 +262,8 @@ fit the kind is refused with status 400.
 | `date` | A day such as `2027-01-15` |
 | `checkbox` | `true` or `false` |
 
-`note.read` returns the values with their names and kinds in `properties`. If
-you replace the whole text of a note, keep the block at its top, or the values
+`note.read` returns every property of the notebook in `properties`, with its name,
+its kind and the value in this note, or `null`. If you replace the whole text of a note, keep the block at its top, or the values
 are gone. In the terminal, use `cld notebooks properties` and
 `cld notebooks edit --set-property`. The export of a notebook holds the
 properties in `notebook.json`.

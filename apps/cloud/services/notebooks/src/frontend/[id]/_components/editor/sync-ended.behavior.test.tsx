@@ -285,6 +285,7 @@ const mountNoteEditor = async ({
       canStructure: () => ready && !pending,
       isUndoing: () => false,
       groupUndo: () => () => {},
+      addUndoStep: () => {},
       canUndo: () => !!opts.undoManager?.undoStack.length,
       canRedo: () => !!opts.undoManager?.redoStack.length,
       undo,
