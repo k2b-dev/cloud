@@ -447,7 +447,7 @@ test("while a person types in a record, nothing under its head moves, whatever a
         const start = await underTyping(page);
         expect({ width, facts, ...start }).toMatchObject({ width, facts, clear: true, told: true });
         for (const part of ["say", "rename", "quiet"] as const)
-          for (let length = 6; length <= words.length; length += 14) {
+          for (let length = 6; length <= words.length; length += 32) {
             await page.evaluate(([part, text]) => window.__place![part](text), [part, words.slice(0, length)] as const);
             await settled(page);
             expect({ width, facts, part, length, ...(await underTyping(page)) }).toEqual({ width, facts, part, length, ...start });

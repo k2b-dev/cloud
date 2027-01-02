@@ -2059,7 +2059,8 @@ describe("Datensatz", () => {
       for (const width of [1366, 390])
         for (const deed of ["Verwerfen", "Speichern"]) {
           await start(width);
-          await field.pressSequentially("07 Nachlieferung Mai und Juni");
+          // another text at each width: what is stored already is no change to save
+          await field.pressSequentially(`07 Nachlieferung Mai und Juni, Teil ${width}`);
           await bar(tab).waitFor();
           // as a press of its key does: the focus stays in the field
           await bar(tab)
