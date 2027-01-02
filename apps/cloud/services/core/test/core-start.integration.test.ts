@@ -243,9 +243,11 @@ suiteFor(
     await addOldChat({ account: space, title: "Secret title", archived: true });
     const chats = async () =>
       (await sql<{ chat: object }[]>`SELECT to_jsonb(chat) AS chat FROM ai.conversations chat ORDER BY id`).map(({ chat }) => chat);
+    // The accounts of the agents are new with the second conversion.
     const accounts = async () =>
       (
         await sql<{ row: string }[]>`SELECT concat('account ', account.xmin, account) AS row FROM auth.service_accounts account
+          WHERE account.managed_for_type IS DISTINCT FROM 'core.agent'
           UNION ALL SELECT concat('key ', key.xmin, key) FROM auth.service_account_credentials key
           UNION ALL SELECT concat('ran ', ran.xmin, ran) FROM auth.service_account_changeover ran ORDER BY 1`
       ).map(({ row }) => row);

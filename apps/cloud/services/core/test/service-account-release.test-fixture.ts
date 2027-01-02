@@ -80,6 +80,18 @@ export const withoutFacts = async () => {
     END $$ LANGUAGE plpgsql`.simple();
 };
 
+/** Chats that the test has created already name their person again. Their agents go, with the main chats and the accounts. */
+const withoutPersonalAgents = () =>
+  sql.begin(async (tx) => {
+    // Past the rules that a chat keeps its agent and a person their default agent.
+    await tx`SET LOCAL session_replication_role = replica`.simple();
+    await tx`DELETE FROM ai.conversations WHERE is_main`;
+    await tx`UPDATE ai.conversations chat SET agent_id = NULL, created_by_user_id = agent.owner_user_id
+      FROM ai.agents agent WHERE agent.id = chat.agent_id`;
+    await tx`DELETE FROM auth.service_accounts WHERE id IN (SELECT account_id FROM ai.agents)`;
+    await tx`DELETE FROM ai.agents`;
+  });
+
 /** The tables of accounts and keys as the release cloud-v0.102.0 leaves them. Fails if a newer table is left. */
 export const toReleaseSchema = async () => {
   await sql`DROP TABLE auth.changeover_disabled_accounts, auth.service_account_changeover;
@@ -92,9 +104,10 @@ export const toReleaseSchema = async () => {
     ALTER TABLE auth.service_account_credentials ALTER COLUMN scopes SET NOT NULL;
     CREATE UNIQUE INDEX uniq_service_accounts_user_delegated ON auth.service_accounts(delegated_user_id)
       WHERE kind = 'user_delegated' AND delegated_user_id IS NOT NULL`.simple();
-  await withoutFacts();
   // A chat named the person who started it, and everybody who acts for this person heard of it.
   await toOldChats();
+  await withoutPersonalAgents();
+  await withoutFacts();
   await sql`CREATE OR REPLACE FUNCTION ai.enqueue_live_for_conversation(p_conversation_id uuid, p_domains text[]) RETURNS void AS $$
       SELECT ai.enqueue_live_for_user(gen_random_uuid(), created_by_user_id, short_id, NULL, p_domains)
       FROM ai.conversations WHERE id = p_conversation_id

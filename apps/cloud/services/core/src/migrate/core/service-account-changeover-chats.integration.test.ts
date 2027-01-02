@@ -451,7 +451,7 @@ databaseSuite()("messages and answers across the changeover to one account for e
       for (const serviceAccount of [before, now]) {
         const code: RequestActor = { kind: "service_account", serviceAccount, delegatedUser: null, scopes: [] };
         await expect(queue("anna", code, ["From an app"], { writerOrigin: origin, turnTrigger: origin })).rejects.toThrow(
-          "Only the owning person's access subject may write this chat.",
+          "Conversation not found.",
         );
       }
     });
