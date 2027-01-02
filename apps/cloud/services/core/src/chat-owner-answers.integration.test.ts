@@ -313,9 +313,10 @@ databaseSuite()("the answers of Core about a chat for its person and for somebod
       const found: unknown[] = [];
       for (const message of sent) {
         const read = await aiCapabilities.queries["ai.chat.read"].run({ ...page, id: chats.team.shortId, message }, context);
+        const told = read.ok && "message" in read.data.data ? read.data.data.message : undefined;
         // Everybody who reads the chat learns what became of the message.
-        expect(read.ok && read.data.data.message).toMatchObject({ id: message, chatId: chats.team.shortId, status: "cancelled" });
-        found.push(read.ok && read.data.data.message?.origin);
+        expect(told).toMatchObject({ id: message, chatId: chats.team.shortId, status: "cancelled" });
+        found.push(told?.origin);
       }
       expect(found).toEqual([...seen]);
     }
