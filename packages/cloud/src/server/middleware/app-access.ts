@@ -3,13 +3,13 @@ import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { TrieRouter } from "hono/router/trie-router";
 import type { WSEvents } from "hono/ws";
+import { userFromActor } from "../../_internal/acting-user";
 import { startPageResourceAccess } from "../../_internal/app-access-resources";
 import { getApp } from "../../_internal/registry";
 import type { AppMeta } from "../../contracts/app";
 import { AppAccessUnavailableError, appAccessAuthority, canUseApp } from "../../services/app-access";
 import { recordAppAccessDenied } from "../../services/app-access-metrics";
 import { createLoginRedirectUrl } from "../../shared/redirect";
-import { userFromActor } from "../actor";
 import { signedInScopes } from "../credential-scope";
 import { type AuthContext, auth, loadAuthenticatedActor, type RequestAuthority } from "./auth";
 

@@ -3,6 +3,7 @@ import {
   CODE_ACCOUNT_HANDLE_PATTERN,
   type EntityKind,
   type EntityListItem,
+  type ServiceAccountKind,
   type ServiceAccountOwnerWord,
   type UserProfile,
   type UserProvider,
@@ -10,7 +11,7 @@ import {
 import { sql } from "../../runtime/clients";
 import { codeAccountPresenter } from "../../server/services/code-account-display";
 import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "../postgres";
-import type { ServiceAccountKind, ServiceAccountStatus } from "../service-accounts";
+import type { ServiceAccountStatus } from "../service-accounts";
 import { buildBaseGroup, personalOwnerJoin } from "./base-group";
 import { buildBaseUser } from "./base-user";
 import {

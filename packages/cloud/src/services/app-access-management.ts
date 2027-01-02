@@ -1,11 +1,13 @@
 import type { SQL } from "bun";
+import { userFromActor } from "../_internal/acting-user";
 import { managerEligibility } from "../_internal/app-access-manager-sql";
+import type { StoredServiceAccount, StoredServiceAccountKind } from "../_internal/stored-service-account";
 import { isOrganizationAccount, usesOwnerRights } from "../access/service-account-facts";
 import type { AppMeta } from "../contracts/app";
 import type { AppAccessDeclaration, AppAccessSnapshot } from "../contracts/app-access";
 import { publishAppAccessChanged, wakeAppAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
-import { isAppSessionActor, userFromActor } from "../server/actor";
+import { isAppSessionActor } from "../server/actor";
 import { isUnlimitedApiKey } from "../server/credential-scope";
 import type { RequestAuthority } from "../server/middleware/auth";
 import {
@@ -311,7 +313,7 @@ const hasRestrictedManager = async (
       expires_at: Date | null;
       service_account_id: string;
       name: string;
-      kind: ServiceAccount["kind"];
+      kind: StoredServiceAccountKind | null;
       status: ServiceAccount["status"];
       delegated_user_id: string | null;
       app_id: string | null;
@@ -334,24 +336,25 @@ const hasRestrictedManager = async (
     ORDER BY c.id LIMIT ${remaining}
   `;
   for (const candidate of credentials) {
+    const serviceAccount: StoredServiceAccount = {
+      id: candidate.service_account_id,
+      name: candidate.name,
+      kind: candidate.kind,
+      status: candidate.status,
+      delegatedUserId: candidate.delegated_user_id,
+      appId: candidate.app_id,
+      resourceType: candidate.resource_type,
+      resourceId: candidate.resource_id,
+      createdBy: candidate.created_by,
+      createdAt: candidate.created_at.toISOString(),
+      ...serviceAccountFacts(candidate),
+    };
     // Only non-secret metadata is selected. Keep both scope fields and the credential
     // identity/expiry exactly as the API-key middleware exposes them.
     const authority: RequestAuthority = {
       actor: {
         kind: "service_account",
-        serviceAccount: {
-          id: candidate.service_account_id,
-          name: candidate.name,
-          kind: candidate.kind,
-          status: candidate.status,
-          delegatedUserId: candidate.delegated_user_id,
-          appId: candidate.app_id,
-          resourceType: candidate.resource_type,
-          resourceId: candidate.resource_id,
-          createdBy: candidate.created_by,
-          createdAt: candidate.created_at.toISOString(),
-          ...serviceAccountFacts(candidate),
-        },
+        serviceAccount,
         delegatedUser: null,
         scopes: candidate.scopes ?? [],
         ...(candidate.scopes === null ? { unscoped: true as const } : {}),

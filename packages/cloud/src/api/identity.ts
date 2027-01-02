@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
+import { storedKindOf } from "../_internal/stored-service-account";
 import { ErrorResponseSchema, type RequestIdentity, RequestIdentitySchema } from "../contracts/shared";
 import { type AuthContext, auth, jsonResponse, requiresAuth } from "../server";
 
@@ -28,7 +29,7 @@ export const identityRoutes = new Hono<AuthContext>().get(
             kind: "service_account",
             id: actor.serviceAccount.id,
             name: actor.serviceAccount.name,
-            serviceAccountKind: actor.serviceAccount.kind,
+            serviceAccountKind: storedKindOf(actor.serviceAccount),
           };
     return c.json(identity, 200, { "cache-control": "private, no-store" });
   },

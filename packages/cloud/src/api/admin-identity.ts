@@ -147,7 +147,7 @@ export const createAdminIdentityRoutes = (
         c.json(
           await service.credentials.listOverview({
             pagination: c.req.valid("query"),
-            filter: { serviceAccountKind: "resource_bound", resourceType: "cloud.app" },
+            filter: { owner: "object", resourceType: "cloud.app" },
           }),
         ),
     )
@@ -217,7 +217,7 @@ export const createAdminIdentityRoutes = (
         return c.json(
           await service.credentials.listOverview({
             pagination: c.req.valid("query"),
-            filter: { serviceAccountKind: "resource_bound", appId, resourceType: "cloud.app", resourceId: appId },
+            filter: { owner: "object", appId, resourceType: "cloud.app", resourceId: appId },
           }),
         );
       },

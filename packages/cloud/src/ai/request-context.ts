@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { userFromActor } from "../server/actor";
+import { userFromActor } from "../_internal/acting-user";
 import { type ApiErrorResponse, respond } from "../server/api";
 import type { AuthContext, RequestActor } from "../server/middleware/auth";
 import { err, fail } from "../server/services";

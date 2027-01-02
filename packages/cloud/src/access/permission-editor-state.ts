@@ -10,7 +10,7 @@ import type { FoundServiceAccount } from "./PrincipalPicker";
 import { type GrantableLevel, type ResolvedLevel, resolveAllowedLevels } from "./permission-levels";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
-import { type AccountOwner, cannotManage, isCodeAccount } from "./service-account-kind";
+import { type AccountOwner, cannotManage, isCodeEntry } from "./service-account-kind";
 
 /** What a look of the editor does where the rules need the page: ask, report an error, move the focus. */
 export type PermissionEditorView = {
@@ -99,7 +99,7 @@ export function createPermissionEditorState(props: PermissionEditorProps, locale
       return;
     }
     const first = choice ?? allowed(principal, display)[0];
-    if (isCodeAccount(display) && first?.level === "admin") return;
+    if (isCodeEntry(display) && first?.level === "admin") return;
     if (!first) return;
     const id = `pending:${key}`;
     let granted = false;

@@ -1,6 +1,6 @@
 import type { PermissionLevel, Principal, ServiceAccount, ServiceAccountKind, ServiceAccountOwnerWord } from "../contracts/shared";
 import { isOrganizationAccount, usesOwnerRights } from "./service-account-facts";
-import { ownerWordOf } from "./service-account-kind";
+import { isCodeEntry, ownerWordOf } from "./service-account-kind";
 
 /** The fields of an access entry that decide whether it manages its resource. */
 export type ManagerCandidate = {
@@ -11,7 +11,7 @@ export type ManagerCandidate = {
   /** Enough for an app that still reads the kind. */
   serviceAccountKind?: ServiceAccountKind | null;
   /** Who owns the account and who looks after it. Decides before the other two; all give the same answer. */
-  serviceAccountFacts?: Required<Pick<ServiceAccount, "owner" | "managedBy">>;
+  serviceAccountFacts?: Pick<ServiceAccount, "owner" | "managedBy">;
 };
 
 /**
@@ -29,9 +29,9 @@ export const isManagerEntry = (entry: ManagerCandidate): boolean => {
     case "authenticated":
       return true;
     case "service_account":
-      return entry.serviceAccountFacts
-        ? isOrganizationAccount({ kind: entry.serviceAccountKind, ...entry.serviceAccountFacts })
-        : ownerWordOf(entry) === "organization";
+      // The facts of an account whose Code is gone long ago look like those of the organization. What a list says does not.
+      if (isCodeEntry(entry)) return false;
+      return entry.serviceAccountFacts ? isOrganizationAccount(entry.serviceAccountFacts) : ownerWordOf(entry) === "organization";
     case "public":
       return false;
   }

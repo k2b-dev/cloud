@@ -1,8 +1,7 @@
-import type { ServiceAccountOwnerWord } from "../../contracts/shared";
+import type { ServiceAccountKind, ServiceAccountOwnerWord } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { serviceAccountOwnerWordSql } from "../../services/accounts/group-sql";
 import { toPgUuidArray } from "../../services/postgres";
-import type { ServiceAccountKind } from "../../services/service-accounts";
 import type { Principal } from "./access";
 import { type CodeAccountDisplayContext, codeAccountPresenter } from "./code-account-display";
 

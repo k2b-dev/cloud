@@ -10,7 +10,7 @@ import { PrincipalPickerV2 } from "./PrincipalPickerV2";
 import { createPermissionEditorState } from "./permission-editor-state";
 import { levelKey, type ResolvedLevel } from "./permission-levels";
 import { principalFace } from "./principal-face";
-import { isCodeAccount, ownerAndPauseLine, ownerOfFound, serviceAccountKindDisplay } from "./service-account-kind";
+import { isCodeEntry, ownerAndPauseLine, ownerOfFound, serviceAccountKindDisplay } from "./service-account-kind";
 
 /** Who receives access through a group, behind its "Members" button, so opening it moves nothing on the page. */
 function GroupMembers(props: { coverage: GroupCoverage; groupName: string; disabled: boolean }) {
@@ -142,7 +142,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
           : entry.principal.type === "public"
             ? t().anyoneWithLink
             : entry.principal.type === "service_account"
-              ? isCodeAccount(entry)
+              ? isCodeEntry(entry)
                 ? t().codeAccessAuthority
                 : serviceAccountKindDisplay(entry, t()).label || t().organizationServiceAccount
               : "");

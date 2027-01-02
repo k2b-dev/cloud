@@ -1,4 +1,5 @@
-import { isOwnAccountOfPerson } from "../../access/service-account-facts";
+import type { StoredServiceAccount, StoredServiceAccountKind } from "../../_internal/stored-service-account";
+import { isCodeAccount, isOwnAccountOfPerson } from "../../access/service-account-facts";
 import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 
@@ -11,7 +12,6 @@ import { logger } from "../logging";
 import {
   currentOwnerPerson,
   type ServiceAccount,
-  type ServiceAccountFacts,
   type ServiceAccountFactsRow,
   type ServiceAccountOwnerRow,
   serviceAccountFacts,
@@ -40,7 +40,7 @@ type ServiceAccountRow = Record<string, unknown> &
     service_account_name: string;
     service_account_title: string | null;
     service_account_avatar_hash: string | null;
-    service_account_kind: ServiceAccount["kind"];
+    service_account_kind: StoredServiceAccountKind | null;
     service_account_status: ServiceAccount["status"];
     delegated_user_id: string | null;
     app_id: string | null;
@@ -107,7 +107,7 @@ const provenance = (claims: InvocationPrincipalClaims): NonNullable<RequestActor
     : {}),
 });
 
-const mapServiceAccount = (row: ServiceAccountRow): ServiceAccount & ServiceAccountFacts => ({
+const mapServiceAccount = (row: ServiceAccountRow): StoredServiceAccount => ({
   id: row.service_account_id,
   name: row.service_account_name,
   title: row.service_account_title,
@@ -342,7 +342,7 @@ export const resolveInvocationAuthority = async (
   const ownerPerson = isOwnAccountOfPerson(stored) ? await currentOwnerPerson(row) : undefined;
   if (ownerPerson === null) return null;
   const serviceAccount = ownerPerson ? { ...stored, ownerPerson } : stored;
-  if (serviceAccount.kind === "code") {
+  if (isCodeAccount(serviceAccount)) {
     if (
       claims.credential_kind !== "mandate" ||
       !claims.mandate_id ||
@@ -377,7 +377,7 @@ export const resolveInvocationAuthority = async (
     // Legacy app resolvers intersect their live grants with actor.scopes. The mandate
     // replaces credential scopes for Code; project only a non-admin compatibility ceiling.
     // Signed claims and RequestAuthority.scopes stay empty. This grants no resource access.
-    scopes: serviceAccount.kind === "code" ? ["read", "write"] : scopes,
+    scopes: isCodeAccount(serviceAccount) ? ["read", "write"] : scopes,
     // Under a mandate the policy limits an account with all rights of its person, as it limits the person.
     ...(claims.scopes === null || (delegatedUser && claims.credential_kind === "mandate") ? { unscoped: true as const } : {}),
     credentialId: claims.credential_id ?? null,

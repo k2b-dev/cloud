@@ -2,6 +2,7 @@ import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { getProcessApplicationId } from "../_internal/process-identity";
 import { withTransaction } from "../_internal/sql-transaction";
+import type { StoredServiceAccount, StoredServiceAccountKind } from "../_internal/stored-service-account";
 import { isCodeAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
 import type { AdminServiceAccount, AdminServiceAccountOwner } from "../contracts/admin-service-accounts";
 import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
@@ -15,37 +16,8 @@ import { hasReservedEmergencyUid } from "./accounts/identity";
 import { isUniqueViolation } from "./postgres";
 import { isLockConflict, isObjectEndedError } from "./resource-end";
 
-export type ServiceAccountKind = "user_delegated" | "resource_bound" | "standalone" | "agent" | "code";
 /** `waiting`: the account belongs to an object since before the changeover, and its app has not taken it over yet. */
 export type ServiceAccountStatus = "active" | "disabled" | "waiting";
-
-/**
- * The two stored kinds of an account of the organization. New accounts are stored as `agent`, because Chat already
- * treats these as it will treat both later. Everything in the administration of accounts and groups treats them alike.
- */
-export type StandaloneServiceAccountKind = Extract<ServiceAccountKind, "standalone" | "agent">;
-export const STANDALONE_SERVICE_ACCOUNT_KINDS = ["standalone", "agent"] as const satisfies readonly StandaloneServiceAccountKind[];
-
-/** Accounts that resolve their own resource grants instead of a user or resource binding.
- * Code uses its own grant and reads what is public; groups and all signed-in people never include it.
- */
-export const serviceAccountUsesOwnGrants = (kind: ServiceAccountKind | null): kind is StandaloneServiceAccountKind | "code" =>
-  kind === "standalone" || kind === "agent" || kind === "code";
-
-/** Whether this account may hold a credential of any kind. Code accounts never do,
- * including API tokens, OAuth clients and app keys. Each credential also checks
- * its own binding (app keys belong only to resource-bound cloud.app accounts).
- * An account without a kind is one of a person with rights of its own: it holds API keys only, and only the functions
- * for API keys accept it.
- */
-export const serviceAccountMayHoldCredentials = (kind: string | null): kind is Exclude<ServiceAccountKind, "code"> =>
-  kind === "user_delegated" || kind === "resource_bound" || kind === "standalone" || kind === "agent";
-
-/**
- * Whose rights an account uses: those of the person who owns it, or its own. The one place that answers this from an
- * account; new code asks here, never for the kind. An account that code built without `access` has no person's rights.
- */
-export const serviceAccountAccess = (account: Pick<ServiceAccount, "access">): ServiceAccountAccess => account.access ?? "own";
 
 export type ServiceAccount = {
   id: string;
@@ -53,10 +25,7 @@ export type ServiceAccount = {
   /** What people see instead of the technical `name` of a Code account. Only a sign-in fills this and `avatarHash`. */
   title?: string | null;
   avatarHash?: string | null;
-  /** The older description. Null for an account of a person with rights of its own, which fits none of the kinds. */
-  kind: ServiceAccountKind | null;
   status: ServiceAccountStatus;
-  delegatedUserId: string | null;
   appId: string | null;
   resourceType: string | null;
   resourceId: string | null;
@@ -64,7 +33,7 @@ export type ServiceAccount = {
   createdAt: string;
   /** Only a sign-in with an account of a person that has rights of its own fills it. */
   ownerPerson?: ServiceAccountOwnerPerson;
-} & Partial<ServiceAccountFacts>;
+} & ServiceAccountFacts;
 
 /**
  * What a request with an account of a person that has rights of its own knows about this person. It is not the person's
@@ -79,10 +48,7 @@ export type ServiceAccountOwnerPerson = {
   epoch: string;
 };
 
-/**
- * Who owns an account, whose rights it uses, and which app looks after it. Every account that Cloud reads has all three;
- * `ServiceAccount` leaves them optional for code that builds an account itself.
- */
+/** Who owns an account, whose rights it uses, and which app looks after it. Every account has all three. */
 export type ServiceAccountFacts = {
   owner: ServiceAccountOwner;
   /** `own`: only what was shared with this account. `owner`: all current rights of the person who owns it. */
@@ -217,7 +183,7 @@ export const isOwnActor = (own: readonly StoredActor[], kind: string | null, id:
 type DbServiceAccount = ServiceAccountFactsRow & {
   id: string;
   name: string;
-  kind: ServiceAccountKind | null;
+  kind: StoredServiceAccountKind | null;
   status: ServiceAccountStatus;
   delegated_user_id: string | null;
   app_id: string | null;
@@ -232,7 +198,7 @@ const accountSql = () =>
   sql`sa.id, sa.name, sa.kind, sa.status, sa.delegated_user_id, sa.app_id, sa.resource_type, sa.resource_id, sa.created_by, sa.created_at,
     ${serviceAccountFactsSql()}`;
 
-const mapServiceAccount = (row: DbServiceAccount): ServiceAccount => ({
+const mapServiceAccount = (row: DbServiceAccount): StoredServiceAccount => ({
   id: row.id,
   name: row.name,
   kind: row.kind,
@@ -440,8 +406,6 @@ export const createResourceBound = async (params: ResourceBoundInput, db: SQL = 
 export const createStandalone = async (
   params: {
     name: string;
-    /** Only for tests of the older stored kind. */
-    kind?: StandaloneServiceAccountKind;
     createdBy?: string | null;
   },
   db: SQL = sql,
@@ -453,7 +417,7 @@ export const createStandalone = async (
   try {
     const [row] = await db<DbServiceAccount[]>`
       INSERT INTO auth.service_accounts AS sa (name, kind, account_access, created_by)
-      VALUES (${name}, ${params.kind ?? "agent"}, 'own', ${params.createdBy ?? null}::uuid)
+      VALUES (${name}, 'agent', 'own', ${params.createdBy ?? null}::uuid)
       RETURNING ${accountSql()}
     `;
     return row ? ok(mapServiceAccount(row)) : fail(err.internal("Failed to create service account"));
@@ -509,14 +473,14 @@ export const getForAdmin = async (params: { id: string }): Promise<AdminServiceA
  * of Code are stopped where the app and the Code are stopped. One that an app keeps for something of its own, such as an
  * automation, has no other switch.
  */
-export const administeredElsewhere = (account: Pick<ServiceAccount, "kind" | "owner" | "managedBy">): ServiceError | null =>
+export const administeredElsewhere = (account: Pick<ServiceAccount, "owner" | "managedBy">): ServiceError | null =>
   isCodeAccount(account)
     ? {
         code: "SERVICE_ACCOUNT_OF_CODE",
         status: 409,
         message: "This account belongs to Code. Stop the Code under Administration › Code.",
       }
-    : account.managedBy && account.owner?.kind === "resource" && account.owner.ref.type === "cloud.app"
+    : account.managedBy && account.owner.kind === "resource" && account.owner.ref.type === "cloud.app"
       ? {
           code: "SERVICE_ACCOUNT_OF_APP",
           status: 409,

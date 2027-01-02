@@ -55,7 +55,7 @@ import { principalFace } from "./principal-face";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
 import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search";
-import { isCodeAccount } from "./service-account-kind";
+import { isCodeEntry } from "./service-account-kind";
 import type { NewOwnAccountProps } from "./service-accounts/NewOwnAccount";
 import type { ServiceAccountForm } from "./service-accounts/ServiceAccountDialog";
 
@@ -352,7 +352,7 @@ function AccessContent(
     }, SEARCH_DEBOUNCE_MS);
   };
   const listedRow = (principal: Principal) => listed().find((row) => principalKey(row.principal) === principalKey(principal));
-  const sectionOf = (row: DraftRow) => (isCodeAccount(row.display) ? "code" : kindOf(row));
+  const sectionOf = (row: DraftRow) => (isCodeEntry(row.display) ? "code" : kindOf(row));
   const pick = (entry: PrincipalSearchEntry) => {
     const already = listedRow(entry.principal);
     const own = ownOf(entry);
@@ -628,7 +628,7 @@ function AccessContent(
     const inline = () => grouped() && !phone() && !resting() && !refused();
     const description = () => {
       if (refused()) return <Text tone="bad">{refused()}</Text>;
-      if (!resting() && isCodeAccount(row().display) && state.canEdit() && row().next)
+      if (!resting() && isCodeEntry(row().display) && state.canEdit() && row().next)
         return row().display.serviceAccountDescription ?? t().serviceAccount;
       return state.kindLine(row(), { grouped: grouped() });
     };
@@ -695,7 +695,7 @@ function AccessContent(
                   <Show
                     when={!row().next && state.canEdit()}
                     fallback={
-                      <Show when={!isCodeAccount(row().display)}>
+                      <Show when={!isCodeEntry(row().display)}>
                         <Text type="meta">{state.levelLabel(row().principal, row().next)}</Text>
                       </Show>
                     }

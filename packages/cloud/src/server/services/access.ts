@@ -4,7 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { type ManagerCandidate, removesLastManager } from "../../access/managers";
 import { accessMessages } from "../../access/messages";
 import type { CloudResourceRef } from "../../contracts/resource-reference";
-import type { ServiceAccountOwnerWord } from "../../contracts/shared";
+import type { ServiceAccountKind, ServiceAccountOwnerWord } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import {
   ACCESS_BASIS_INHERITED_ROWS_SETTING,
@@ -19,7 +19,6 @@ import {
   signInAccountOfAppSql,
 } from "../../services/accounts/group-sql";
 import { type PgError, toPgUuidArray } from "../../services/postgres";
-import type { ServiceAccountKind } from "../../services/service-accounts";
 import type { RequestAuthority } from "../middleware/auth";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../request-timeout";
 

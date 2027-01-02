@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { z } from "zod";
+import { userFromActor } from "../../_internal/acting-user";
 import { approvalMessages } from "../../approvals/messages";
 import { capabilityRequestHash } from "../../capabilities/claims";
 import { presentReview } from "../../capabilities/legacy-review-view";
@@ -12,7 +13,7 @@ import {
   CloudResourceHrefSchema,
 } from "../../contracts/capabilities";
 import { sql } from "../../runtime/clients";
-import { isAppSessionActor, userFromActor } from "../../server/actor";
+import { isAppSessionActor } from "../../server/actor";
 import type { RequestActor, RequestAuthority, RequestCredentialKind } from "../../server/middleware/auth";
 import { get as getUser } from "../accounts/users";
 import { audit } from "../audit";

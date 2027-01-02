@@ -2,6 +2,7 @@ import { err, fail } from "@k2b/stdlib";
 import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { userFromActor } from "../_internal/acting-user";
 import {
   CODE_ACCOUNT_HANDLE_PATTERN,
   createPagination,
@@ -17,7 +18,7 @@ import {
   UserProviderSchema,
 } from "../contracts";
 import { CloudResourceRefSchema } from "../contracts/capabilities";
-import { type AuthContext, auth, getLocale, jsonResponse, requiresAuth, respond, userFromActor, v } from "../server";
+import { type AuthContext, auth, getLocale, jsonResponse, requiresAuth, respond, v } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
 import { ratelimit } from "../server/ratelimit";
 import { accountsAppService as accountsService } from "../services";

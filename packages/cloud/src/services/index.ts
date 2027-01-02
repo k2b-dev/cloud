@@ -123,12 +123,9 @@ export type {
 export { serviceAccounts } from "./service-accounts";
 export type {
   ServiceAccount,
-  ServiceAccountKind,
   ServiceAccountStatus,
-  StandaloneServiceAccountKind,
   StoredActor,
 } from "./service-accounts";
-export { serviceAccountUsesOwnGrants, serviceAccountMayHoldCredentials, STANDALONE_SERVICE_ACCOUNT_KINDS } from "./service-accounts";
 export {
   actsForPersonId,
   isAccountOfObject,

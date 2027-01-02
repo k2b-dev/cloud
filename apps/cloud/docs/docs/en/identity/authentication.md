@@ -44,23 +44,17 @@ and is never cached:
 {"kind":"service_account","id":"22222222-2222-4222-8222-222222222222","name":"Build bot","serviceAccountKind":"agent"}
 ```
 
-A person receives `kind: "user"`, `id`, and `name`, without
-`serviceAccountKind`. A personal API key reports `kind: "service_account"`
-and `serviceAccountKind: "user_delegated"`; it still acts with its person's
-grants. Use `isAgentServiceAccountKind` from `@k2b/cloud/contracts` to recognize
-an account of the organization (`agent` or `standalone`). Resource-bound credentials report
-`resource_bound`. An
-[account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
-reports `null`. The response
+A person receives `kind: "user"`, `id`, and `name`. Every program with a service
+account receives `kind: "service_account"`, also one that uses all rights of its
+person. Do not read the older field `serviceAccountKind`. The response
 contains no token, credential metadata, roles, or group memberships, and
 grants no access.
 
 Clients can validate the response with `RequestIdentitySchema` from
 `@k2b/cloud/contracts`. A local profile name or a decoded, unverified token
-does not establish the account kind. Ignore extra fields and treat unknown
-account kinds as not of the organization. Older servers can return `404`, or `403` with
+does not establish who you are. Ignore extra fields. Older servers can return `404`, or `403` with
 `code: "app_access_denied"` for credentials without Core access. Neither
-response establishes an account of the organization.
+response says who you are.
 
 ## Accepted credentials
 

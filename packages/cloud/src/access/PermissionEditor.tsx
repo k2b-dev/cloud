@@ -17,7 +17,7 @@ import PrincipalPicker, { principalKey } from "./PrincipalPicker";
 import { createPermissionEditorState } from "./permission-editor-state";
 import { type AllowedLevel, defaultLabels, type GrantableLevel, levelKey, type ResolvedLevel } from "./permission-levels";
 import { ServiceAccountLookup } from "./ServiceAccountLookup";
-import { isCodeAccount, ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
+import { isCodeEntry, ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
 
 // ─────────────────────────────────────────────────────────────────────────
 // Public API
@@ -347,7 +347,7 @@ export default function PermissionEditor(props: PermissionEditorProps) {
 
       <Show when={canEdit() && props.target && props.allowServiceAccounts !== false}>
         <ServiceAccountLookup
-          empty={!entries.some(isCodeAccount)}
+          empty={!entries.some(isCodeEntry)}
           target={props.target!}
           disabled={busy()}
           add={async (account) => {
@@ -616,7 +616,7 @@ function AccessEntryRow(props: {
           </Tooltip.Anchor>
         </Show>
       </div>
-      <Show when={isCodeAccount(props.entry)}>
+      <Show when={isCodeEntry(props.entry)}>
         <p class={props.expanded ? "pb-2 pl-11 text-[13px] text-dimmed" : "pb-1 pl-9 text-xs text-dimmed"}>{t().codeAccessAuthority}</p>
       </Show>
       <Show when={ownerAndPauseLine(props.entry, t())}>

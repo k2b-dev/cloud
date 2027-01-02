@@ -1,0 +1,9 @@
+---
+"@k2b/cloud": minor
+---
+
+**Breaking:** `@k2b/cloud` no longer knows kinds of service accounts. `ServiceAccount` and `ServiceAccountSchema` have no `kind` and no `delegatedUserId` any more, and `owner`, `access` and `managedBy` are always there. Ask `isOrganizationAccount()`, `isAccountOfObject()`, `isCodeAccount()`, `isOwnAccountOfPerson()` or `actsForPersonId()` from `@k2b/cloud/services` about an account, and `auth.getCaller(c)` or `requestCaller(authority)` from `@k2b/cloud/server` about a caller.
+
+These exports are gone: `userFromActor`, `getUserBackedActor`, `expectUserBackedActor`, `serviceAccountUsesOwnGrants`, `serviceAccountMayHoldCredentials`, `serviceAccountAccess`, `isAgentServiceAccountKind` with the entry point `@k2b/cloud/contracts/service-account-kinds`, `STANDALONE_SERVICE_ACCOUNT_KINDS`, and the types `ServiceAccountKind` and `StandaloneServiceAccountKind` of `@k2b/cloud/services`. `serviceAccounts.createStandalone()` takes no `kind`, and `serviceAccountCredentials.listOverview()` has the filter `owner` instead of `serviceAccountKind`. The page "Deprecations and migrations" names the replacement for each of them under "Service accounts have no kind".
+
+Nobody gets more or less access, and an application with an older version goes on working during the update.

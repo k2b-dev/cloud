@@ -1,10 +1,11 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { expectUserBackedActor } from "../_internal/acting-user";
 import { listCapabilities } from "../_internal/registry";
 import { ErrorResponseSchema } from "../contracts";
 import type { CapabilityRegistryEntry } from "../contracts/registry";
-import { type AuthContext, auth, expectUserBackedActor, getLocale, jsonResponse, rateLimit, requiresAuth, v } from "../server";
+import { type AuthContext, auth, getLocale, jsonResponse, rateLimit, requiresAuth, v } from "../server";
 import {
   AI_WEBSITE_APPROVAL_TOOL,
   type AiToolApprovalPreference,

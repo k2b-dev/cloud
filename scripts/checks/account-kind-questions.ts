@@ -1,32 +1,37 @@
 /**
- * Service accounts lose their kinds (#6930): an app asks for the three facts of a request (`account`, `person`, the
- * sign-in) instead of one `actor`. This rule counts, per app, the places that still ask the old question, so that the
- * number only goes down until the kinds are removed. It reads every app under `apps/` and the examples of
- * `packages/cloud`, without tests. `packages/cloud` is not counted: the platform translates between old and new.
+ * Service accounts have no kinds any more (#6930). An app asks for the three facts of a request (`account`, `person`, the
+ * sign-in), and the platform for the facts of an account (`access/service-account-facts.ts`). Only the stored column
+ * `auth.service_accounts.kind` still holds the old answer. This rule counts the places that ask the old question, so that
+ * their number only goes down. It reads every app under `apps/`, the examples of `packages/cloud` and the platform in
+ * `packages/cloud/src`, without tests.
  *
- * What counts, once per read, so one line that asks twice counts twice:
- * - `.kind` of a request actor, also as `actor["kind"]`, `actor?.kind` or destructured, under any variable name, and a
- *   `"delegatedUser" in actor` that tells the two sorts of actor apart. A request actor is found by its type: it has
- *   `kind: "user"` with a `user`, or `kind: "service_account"` with a `serviceAccount` and a `delegatedUser`. What
- *   `c.get("actor")` returns counts as one also where the context has no type;
- * - `.kind` of a service account, found by its type: the property is declared as some of the five kinds;
- * - reading `delegatedUser`, `delegatedUserId`, `serviceAccountKind` or `service_account_kind`;
- * - a use of a platform helper or list that answers nothing but this question ({@link HELPERS});
+ * What counts everywhere, once per read, so one line that asks twice counts twice:
+ * - `.kind` and `delegatedUserId` of a service account, found by its type: its `kind` is declared as some of the five kinds;
+ * - reading `serviceAccountKind` or `service_account_kind`;
  * - a comparison or `case` with one of the five kinds, when the value compared is not already counted as a read;
  * - a choice by kind, as a filter or an option writes it: `serviceAccountKind` or `serviceAccountKinds` set to kinds,
  *   `kind` set to `user_delegated` or `resource_bound`, and `service_account_kinds` in an address;
- * - in SQL (strings and templates): `delegated_user_id`, and the `kind` column of `auth.service_accounts` where it is
+ * - in SQL (strings and templates): the columns `kind` and `delegated_user_id` of `auth.service_accounts` where they are
  *   read or compared. A statement that names that table anywhere, such as a trigger or a constraint of it, also counts
  *   `kind`, `NEW.kind` or a row variable's `kind` compared with a kind.
+ *
+ * What counts in an app only, because the platform itself derives the facts of a request from it:
+ * - `.kind` of a request actor, also as `actor["kind"]`, `actor?.kind` or destructured, under any variable name, and a
+ *   `"delegatedUser" in actor` that tells the two sorts of actor apart. A request actor is found by its type: it has
+ *   `kind: "user"` with a `user`, or `kind: "service_account"` with a `serviceAccount` and a `delegatedUser`. What
+ *   `c.get("actor")` returns counts as one also where the context has no type. It is free where it only leads to the facts
+ *   of the account: `actor.kind === "service_account" && isCodeAccount(actor.serviceAccount)`;
+ * - reading `delegatedUser`.
  *
  * What does not count, because it stays: `principal.type` of a share's recipient, stored columns of old entries
  * (`actor_kind`, `author_kind`), the kind of a credential (`api_token`, `app_key`), any other `kind` (its type says so),
  * `account.kind` of the new facts (`person` or `service_account`), type and schema declarations, and building an actor
- * (`{ kind: "user", user }`, `delegatedUser: null`).
+ * (`{ kind: "user", user }`, `delegatedUser: null`), the result of a verified token (it has a `payload`), and a
+ * `delegatedUserId` or `delegated_user_id` that an app stores itself to name a person.
  *
  * Gaps the rule does not see:
  * - an app's own copy of the actor with other fields, such as `{ kind: "user", userId }`: the question counts where
- *   the copy is made from the request actor, not where the copy is read (`delegatedUserId` on it still counts);
+ *   the copy is made from the request actor, not where the copy is read;
  * - a value typed `any` or `string` that holds an actor or a kind, except comparisons with `user_delegated` or
  *   `resource_bound`, which mean nothing else; `standalone`, `agent` and `code` also name other things;
  * - a comparison with `standalone`, `agent` or `code` of a copy made after the lines above ruled the other kinds out
@@ -34,12 +39,13 @@
  * - questions that name no kind, such as `accessSubject.type` or testing `serviceAccount` for null;
  * - the callers of an app's own helper around the question: its body counts, once;
  * - SQL that reaches the column through an alias bound in another file (`sa` and `service_account` are known);
+ * - `delegated_user_id` in a statement that does not name `auth.service_accounts` and uses no known alias;
  * - a statement that does not name `auth.service_accounts` and compares a `kind` with `standalone`, `agent` or `code`
  *   alone, such as a fragment or the body of a trigger created apart from it;
  * - a type that adds other sorts to the request actor (`RequestActor | { kind: "system" }`);
  * - a destructuring assignment into existing variables (`({ kind } = actor)`).
  *
- * Known places stay in a baseline with one file per app, `<file> | <count>`; the counts only go down.
+ * Known places stay in a baseline with one file per app and one for the platform (`cloud`), `<file> | <count>`; the counts only go down.
  */
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -51,18 +57,23 @@ const BASELINE = "scripts/checks/account-kind-questions.baseline";
 const MESSAGE =
   "asks for the kind of account, which is going away (#6930): take auth.getCaller(c) in a route or requestCaller(context.authority) in a capability, and use `person` for whose rights apply, `account` for who acts and is shown, and `accessSubject` for rights (docs: identity/authentication)";
 
+const PLATFORM = "packages/cloud";
+const PLATFORM_MESSAGE =
+  "asks for the kind of a service account, which only the stored column still has (#6930): ask its facts `owner`, `access` and `managedBy` through packages/cloud/src/access/service-account-facts.ts, or in SQL through services/accounts/group-sql.ts";
+
 const KINDS = new Set(["user_delegated", "resource_bound", "standalone", "agent", "code"]);
 /** Kinds that no other thing is called. */
 const UNIQUE_KINDS = new Set(["user_delegated", "resource_bound"]);
-const FACTS = new Set(["delegatedUser", "delegatedUserId", "delegated_user_id", "serviceAccountKind", "service_account_kind"]);
-const HELPERS = new Set([
-  "userFromActor",
-  "getUserBackedActor",
-  "expectUserBackedActor",
-  "serviceAccountUsesOwnGrants",
-  "serviceAccountMayHoldCredentials",
-  "isAgentServiceAccountKind",
-  "STANDALONE_SERVICE_ACCOUNT_KINDS",
+/** Fields that say the kind, whatever they stand on. */
+const KIND_FIELDS = new Set(["serviceAccountKind", "service_account_kind"]);
+/** The questions about an account that stay. */
+const FACT_FUNCTIONS = new Set([
+  "actsForPersonId",
+  "isAccountOfObject",
+  "isCodeAccount",
+  "isOrganizationAccount",
+  "isOwnAccountOfPerson",
+  "serviceAccountOwnerWord",
 ]);
 const EQUALITY = new Set([
   ts.SyntaxKind.EqualsEqualsEqualsToken,
@@ -73,8 +84,7 @@ const EQUALITY = new Set([
 const testFile =
   /(?:\.(?:test|spec)|\.(?:test-fixture|browser-fixture|browser-harness|fixture|harness))\.tsx?$|(?:^|\/)(?:test|tests|__tests__|_fixtures)\//;
 /** A file without one of these words cannot hold a finding, and is neither parsed nor typed. */
-const candidate =
-  /kind|delegatedUser|delegated_user_id|user_delegated|resource_bound|userFromActor|UserBackedActor|serviceAccount(?:UsesOwnGrants|MayHoldCredentials|Kind)|AgentServiceAccountKind/i;
+const candidate = /kind|delegatedUser|delegated_user_id|user_delegated|resource_bound/i;
 
 /** Every app: the workspaces below `apps/` and the examples of `packages/cloud`. */
 const appFolders = (root: string): string[] => {
@@ -95,6 +105,8 @@ const appFolders = (root: string): string[] => {
 
 /** A `kind` column, with or without prefixes. */
 const COLUMN = String.raw`(?<![\w.])(?<qualifier>(?:[a-z_]\w*\.)*)kind\b(?:::\w+)?`;
+/** The column with the person whose rights an account uses, with or without prefixes. */
+const PERSON_COLUMN = /(?<![\w.])(?<qualifier>(?:[a-z_]\w*\.)*)delegated_user_id\b/gi;
 /** The ways SQL holds such a column against values: written out, or a parameter (no `values`). */
 const COMPARISONS = [
   String.raw`${COLUMN}\s*(?:=|<>|!=|IS\s+(?:NOT\s+)?DISTINCT\s+FROM\b|(?:NOT\s+)?IN\b)\s*(?:ANY\s*)?\(?\s*(?:ARRAY\s*\[)?\s*(?<values>(?:'\w+'(?:::\w+)?\s*,?\s*)*)`,
@@ -105,10 +117,10 @@ const COMPARISONS = [
 const sqlFindings = (text: string, fileAliases: ReadonlySet<string>): number[] => {
   const offsets = new Set<number>();
   const add = (pattern: RegExp) => {
-    for (const match of text.matchAll(pattern)) offsets.add(match.index + match[0].search(/delegated_user_id|\bkind\b/i));
+    for (const match of text.matchAll(pattern)) offsets.add(match.index + match[0].search(/\bkind\b/i));
   };
-  add(/\bdelegated_user_id\b/gi);
-  for (const alias of new Set(["sa", "service_account", ...fileAliases])) add(new RegExp(`(?<![\\w.])${alias}\\.kind\\b`, "gi"));
+  const known = new Set(["sa", "service_account", ...fileAliases]);
+  for (const alias of known) add(new RegExp(`(?<![\\w.])${alias}\\.kind\\b`, "gi"));
   // the table itself needs no alias. Other tables have a `kind` too, so without one it counts where it is selected
   // from that table alone, or compared in a statement that names it
   for (const statement of text.matchAll(/\bSELECT\b((?:(?!\b(?:SELECT|FROM)\b)[\s\S])*)\bFROM\s+auth\.service_accounts\b/gi))
@@ -122,12 +134,18 @@ const sqlFindings = (text: string, fileAliases: ReadonlySet<string>): number[] =
       match[1]!.toLowerCase(),
     ),
   );
+  const isOwn = (qualifier: string) => ownTable && !others.has(qualifier.split(".").at(-2)?.toLowerCase() ?? "");
+  for (const match of text.matchAll(PERSON_COLUMN)) {
+    const { qualifier = "" } = match.groups!;
+    if (isOwn(qualifier) || known.has(qualifier.slice(0, -1).toLowerCase()))
+      offsets.add(match.index + match[0].search(/delegated_user_id/i));
+  }
   for (const comparison of COMPARISONS)
     for (const match of text.matchAll(comparison)) {
       const { qualifier = "", values: written = "" } = match.groups!;
       const values = [...written.matchAll(/'(\w+)'/g)].map((value) => value[1]!);
       if (!values.every((value) => KINDS.has(value))) continue;
-      const ownColumn = ownTable && !others.has(qualifier.split(".").at(-2)?.toLowerCase() ?? "");
+      const ownColumn = isOwn(qualifier);
       // without the table, only the kinds themselves say whose column this is
       if (ownColumn || values.length > 1 || UNIQUE_KINDS.has(values[0] ?? "")) offsets.add(match.index + match[0].search(/\bkind\b/i));
     }
@@ -152,13 +170,16 @@ const literalsOf = (type: ts.Type): string[] | null => {
 const isKindType = (values: string[] | null): boolean =>
   values !== null && values.every((value) => KINDS.has(value)) && (values.length > 1 || UNIQUE_KINDS.has(values[0]!));
 
+const isPlatform = (file: string): boolean => file.startsWith(`${PLATFORM}/src/`);
+
 /** The findings of one parsed file of a typed program. */
 const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeChecker): Finding[] => {
+  const inPlatform = isPlatform(file);
+  const message = inPlatform ? PLATFORM_MESSAGE : MESSAGE;
   const found: Finding[] = [];
   const report = (node: ts.Node, offset = node.getStart(sourceFile)) =>
-    found.push({ file, line: sourceFile.getLineAndCharacterOfPosition(offset).line + 1, message: MESSAGE });
+    found.push({ file, line: sourceFile.getLineAndCharacterOfPosition(offset).line + 1, message });
   const aliases = serviceAccountAliases(sourceFile.text);
-  const helpers = new Set(HELPERS);
 
   const readName = (node: ts.Node): string | undefined => {
     if (ts.isPropertyAccessExpression(node)) return node.name.text;
@@ -210,6 +231,8 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
     // by its name in the context, also where the context is untyped (`Context<any>`, a generic helper)
     if (fromContext(node)) return true;
     const actorLike = (member: ts.Type) => {
+      // who a verified token belongs to, before there is a request
+      if (member.getProperty("payload")) return false;
       const kind = propertyType(member, "kind", node);
       const values = kind && literalsOf(kind);
       return Boolean(
@@ -275,19 +298,23 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
     if (kinds.some((kind) => kind && isKindType(literalsOf(kind)))) return true;
     return kinds.every((kind) => kind !== undefined) && isKindType(literalsOfAll(kinds.filter((kind) => kind !== undefined)));
   };
+  /** `delegatedUser` asks in an app only: the platform derives the facts of a request from it. */
+  const isQuestionField = (name: string): boolean => KIND_FIELDS.has(name) || (!inPlatform && name === "delegatedUser");
   /** Whether reading `name` of this value asks for the kind. */
   const asks = (name: string, value: ts.Expression): boolean =>
-    FACTS.has(name) || (name === "kind" && (isRequestActor(value) || isServiceAccount(value)));
+    isQuestionField(name) ||
+    (name === "delegatedUserId" && isServiceAccount(value)) ||
+    (name === "kind" && ((!inPlatform && isRequestActor(value)) || isServiceAccount(value)));
 
   /** The same for a key taken out of a value: `const { kind } = account`, `({ kind }: ServiceAccount) => …`. */
   const asksOfPattern = (name: string, pattern: ts.ObjectBindingPattern): boolean => {
-    if (FACTS.has(name)) return true;
-    if (name !== "kind") return false;
+    if (isQuestionField(name)) return true;
+    if (name !== "kind" && name !== "delegatedUserId") return false;
     const owner = pattern.parent;
     if (ts.isVariableDeclaration(owner) && !owner.type && owner.initializer) return asks(name, owner.initializer);
     const members = membersOf(checker.getTypeAtLocation(pattern));
     const kinds = members.flatMap((member) => propertyType(member, "kind", pattern) ?? []);
-    return isRequestActor(pattern) || kinds.some((kind) => isKindType(literalsOf(kind)));
+    return (name === "kind" && !inPlatform && isRequestActor(pattern)) || kinds.some((kind) => isKindType(literalsOf(kind)));
   };
 
   /**
@@ -302,6 +329,27 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
       return EQUALITY.has(parent.operatorToken.kind) && foreign(parent.left === node ? parent.right : parent.left);
     if (!ts.isSwitchStatement(parent) || parent.expression !== node) return false;
     return parent.caseBlock.clauses.every((clause) => !ts.isCaseClause(clause) || foreign(clause.expression));
+  };
+
+  /**
+   * `actor.kind === "service_account" && isCodeAccount(actor.serviceAccount)`: the facts of an account can only be asked
+   * of an account, so the first half is no question of its own.
+   */
+  const leadsToFacts = (node: ts.PropertyAccessExpression | ts.ElementAccessExpression): boolean => {
+    const equality = node.parent;
+    if (!ts.isBinaryExpression(equality) || equality.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken) return false;
+    if (!ts.isStringLiteralLike(equality.right) || equality.right.text !== "service_account") return false;
+    const both = equality.parent;
+    if (!ts.isBinaryExpression(both) || both.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken || both.left !== equality)
+      return false;
+    const account = `${node.expression.getText(sourceFile)}.serviceAccount`;
+    const asksFacts = (inner: ts.Node): boolean =>
+      (ts.isCallExpression(inner) &&
+        ts.isIdentifier(inner.expression) &&
+        FACT_FUNCTIONS.has(inner.expression.text) &&
+        inner.arguments[0]?.getText(sourceFile) === account) ||
+      (ts.forEachChild(inner, asksFacts) ?? false);
+    return asksFacts(both.right);
   };
 
   const isCountedRead = (node: ts.Expression): boolean => {
@@ -336,13 +384,7 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
 
   const visit = (node: ts.Node) => {
     if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) return;
-    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
-      const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : undefined;
-      if (bindings && ts.isNamedImports(bindings))
-        for (const element of bindings.elements)
-          if (element.propertyName && HELPERS.has(element.propertyName.text)) helpers.add(element.name.text);
-      return;
-    }
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
     if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) sql(node);
     // the same choice in an address (`url.searchParams.set("service_account_kinds", "agent")`)
     if (ts.isStringLiteralLike(node) && node.text === "service_account_kinds") report(node);
@@ -355,24 +397,17 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
       const name = readName(node);
       const written =
         ts.isBinaryExpression(node.parent) && node.parent.left === node && node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
-      if (name && !written && !(name === "kind" && otherKind(node)) && asks(name, node.expression)) report(node);
-      // a helper through a namespace (`server.userFromActor(actor)`)
-      else if (name && HELPERS.has(name)) report(node);
+      if (name && !written && !(name === "kind" && (otherKind(node) || leadsToFacts(node))) && asks(name, node.expression)) report(node);
     } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
       const key = node.propertyName ?? node.name;
       if ((ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && asksOfPattern(key.text, node.parent)) report(node);
-    } else if (ts.isIdentifier(node) && helpers.has(node.text)) {
-      const parent = node.parent;
-      // a name that is declared or written is no use of the helper
-      const declared = !ts.isShorthandPropertyAssignment(parent) && "name" in parent && parent.name === node;
-      if (!declared) report(node);
     } else if (ts.isBinaryExpression(node)) {
       const operator = node.operatorToken.kind;
       if (EQUALITY.has(operator)) {
         if (comparesKind(node.right, node.left) || comparesKind(node.left, node.right)) report(node);
       } else if (operator === ts.SyntaxKind.InKeyword && ts.isStringLiteralLike(node.left)) {
         const name = node.left.text;
-        if ((FACTS.has(name) || name === "user" || name === "serviceAccount") && isRequestActor(node.right)) report(node);
+        if (!inPlatform && /^(?:delegatedUser|user|serviceAccount)$/.test(name) && isRequestActor(node.right)) report(node);
       }
     } else if (ts.isCaseClause(node) && comparesKind(node.expression, node.parent.parent.expression)) report(node);
     else if (
@@ -430,9 +465,11 @@ const typedProgram = (root: string, folders: string[], files: string[]): ts.Prog
 
 /** Every finding by repository file. */
 export const collectAccountKindFindings = (root: string): Map<string, Finding[]> => {
-  const folders = appFolders(root);
+  const apps = appFolders(root);
+  // the platform comes last, because its folder also holds the examples, which are apps with options of their own
+  const folders = isDirectory(join(root, PLATFORM, "src")) ? [...apps, PLATFORM] : apps;
   const files = folders.flatMap((folder) =>
-    listFiles(join(root, folder), sourceFilePattern).filter((path) => {
+    listFiles(join(root, folder === PLATFORM ? `${PLATFORM}/src` : folder), sourceFilePattern).filter((path) => {
       const file = relative(root, path);
       return !file.endsWith(".d.ts") && !testFile.test(file) && candidate.test(readFileSync(path, "utf8"));
     }),
@@ -483,12 +520,14 @@ const collectInChild = async (root: string): Promise<Map<string, Finding[]>> => 
   return new Map(JSON.parse(output) as [string, Finding[]][]);
 };
 
-/** The folder name of the app a file belongs to, which names its list. */
+/** The folder name of the app a file belongs to, which names its list. The platform has the list `cloud`. */
 const appOf = (file: string): string =>
-  /^(?:apps\/cloud\/(?:services|pwas)\/|packages\/cloud\/examples\/|apps\/cloud\/|apps\/)([^/]+)\//.exec(file)?.[1] ?? "";
+  isPlatform(file)
+    ? "cloud"
+    : (/^(?:apps\/cloud\/(?:services|pwas)\/|packages\/cloud\/examples\/|apps\/cloud\/|apps\/)([^/]+)\//.exec(file)?.[1] ?? "");
 
 const BASELINE_HEADER = [
-  "# Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.",
+  "# Places that still ask for the kind of account (#6930): <file> | <count>. Every app and the platform have a list of their own.",
   "# The lists only shrink; the rule never raises counts or adds entries.",
   "# `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.",
 ];
@@ -511,7 +550,8 @@ const readBaseline = (directory: string): Map<string, number> => {
 
 export const rule: Rule = {
   name: "account-kind-questions",
-  description: "Apps ask in no new place for the kind of account: they take account, person and accessSubject (#6930)",
+  description:
+    "No new place asks for the kind of account: apps take account, person and accessSubject, the platform asks the facts (#6930)",
   run: async ({ workspaceRoot, fix }) => {
     const directory = join(workspaceRoot, BASELINE);
     let counts: Map<string, number>;

@@ -1,5 +1,5 @@
+import { userFromActor } from "../../_internal/acting-user";
 import type { RequestActor } from "../../contracts/shared";
-import { userFromActor } from "../../server/actor";
 import type { AuditActor } from "./index";
 
 /** Who acts, as an entry of the audit log stores it: the account by its id, and the person whose rights apply. Never a name of an account. */
