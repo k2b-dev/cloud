@@ -2258,7 +2258,6 @@
     "@k2b/cloud-app-venue src/access-manager.integration.test.ts": 2,
     "@k2b/cloud-app-venue src/admin-setup.integration.test.ts": 4.2,
     "@k2b/cloud-app-venue src/api/agent-access.integration.test.ts": 4.6,
-    "@k2b/cloud-app-venue src/api/app-session.integration.test.ts": 2.3,
     "@k2b/cloud-app-venue src/api/image-metadata.integration.test.ts": 3,
     "@k2b/cloud-app-venue src/api/oauth-scope.integration.test.ts": 2.3,
     "@k2b/cloud-app-venue src/api/venue-list-pages.integration.test.ts": 2.7,
