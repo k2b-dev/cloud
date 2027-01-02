@@ -1,7 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { err, fail, ok } from "@k2b/cloud/server";
 import {
-  boundConversation,
   type ChatContext,
   type ConversationContext,
   capPermission,
@@ -24,10 +23,7 @@ const lock = async (context: ChatContext, db: typeof sql) => {
 const publish = async (context: ChatContext, db: typeof sql) => {
   await chatLive.publish(db, { key: personalChannelKey(context.accessSubject), data: { type: "personal" } });
 };
-export const allowedPersonal = (context: ChatContext) => {
-  const bound = boundConversation(context.actor);
-  return bound.ok && bound.data === null && capPermission("read", context.actor) !== "none";
-};
+export const allowedPersonal = (context: ChatContext) => capPermission("read", context.actor) !== "none";
 const preferences = async (context: ChatContext, db: typeof sql = sql) => {
   if (!allowedPersonal(context)) return fail(err.forbidden(messages(context).forbidden));
   const self = subjectPrincipal(context.accessSubject);

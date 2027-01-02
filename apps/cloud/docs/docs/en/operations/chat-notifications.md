@@ -39,7 +39,8 @@ Cloud's notification preferences expose three Chat kinds:
 
 A chat's **Off** level blocks message and personal pushes until it expires.
 Cloud's do not disturb and quiet hours suppress browser delivery without a
-catch-up notification. Service accounts never receive pushes.
+catch-up notification. Service accounts never receive pushes or email. A message
+from an account of the organization shows **Agent** after its name.
 
 ## Check delivery
 
@@ -123,7 +124,8 @@ The same function supplies push badges and the navigation badge. It adds chats
 with effective **All messages** and unread content to the existing unread
 mentions/replies count. Each component is capped at 99; permission checks and
 bounded candidate scans can undercount inaccessible or very large collections.
-Service-account credentials receive zero. System-chat mention and reply
+A sign-in with all rights of a person gets the number of that person. Every other
+service account gets zero. System-chat mention and reply
 counts use the same item and container reader checks. Interactive decisions, including denials,
 may be reused for at most 60 seconds. Each person can trigger at most 50 new
 item/container pairs per 60 seconds, and all interactive traffic shares a limit

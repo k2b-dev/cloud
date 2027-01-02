@@ -385,6 +385,11 @@ that no longer count. For a query over accounts instead of one caller, such as
 "who can be assigned here", use `buildAccessServiceAccountCondition()` from
 `@k2b/cloud/server`.
 
+If your rule depends on whose account it is, do not compare `kind`. For a query that
+calls `auth.service_accounts` `sa`, `@k2b/cloud/server` has one condition for each
+sort: `organizationAccountSql()`, `ownAccountOfPersonSql()`, `accountOfObjectSql()`
+and `signInAccountOfAppSql()`. The account of a Code is none of these.
+
 Whether the owner's kind of account is disabled is a setting that the database
 cannot read. A sign-in checks it. For work that you stored for an account and run
 without a sign-in, ask `serviceAccounts.isActive({ id })` from
@@ -809,7 +814,8 @@ export const madeBy = (actor: HistoryActorNames, locale: string) => historyActor
 ```
 
 `resolveHistoryActors` takes one query for the accounts and one for the people,
-however long the list is. It answers in the order of the entries, with null for an
+however long the list is. Inside a transaction, pass its connection as the third
+argument. It answers in the order of the entries, with null for an
 entry that names nobody. An entry that has only a `personId` shows that person.
 
 The title of an object that owns Code is only for people who manage that object. When
@@ -1084,11 +1090,16 @@ belongs to, except for
 [the account with which an app signs in](#the-account-with-which-an-app-signs-in).
 New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
+In an ordinary chat a service account needs an entry in the chat: **View** to read and
+**Edit** to write. Only an account
+[with all rights of its person](#an-account-with-all-rights-of-its-person) uses the
+entries of this person instead; see
+[Service accounts in ordinary chats](/en/docs/operations/chat-system-chats#service-accounts-in-ordinary-chats).
 An API key at a resource belongs to that resource and ends with it. Whether its account can
 also use other resources that somebody shares with it is
 [decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
-in Grids, Mail, Notebooks and Venue it can. In these as elsewhere, it cannot create a resource at
-the top level. Only in Mail does it have personal views of its own.
+in Chat, Grids, Mail, Notebooks and Venue it can. In these as elsewhere, it cannot create a resource at
+the top level. Only in Mail and Chat does it have personal views of its own.
 
 Mail asks only for access entries, also for the account of a mailbox and for an
 [account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).

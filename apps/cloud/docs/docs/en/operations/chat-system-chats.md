@@ -125,8 +125,11 @@ as ordinary chats, subject to current container and item access.
 
 Mention targets use principal UUIDs and need only be active eligible people or
 service accounts. They need no Chat grant or previous resource read. Candidates
-are previous conversation authors, excluding the caller. Mentioning someone
-does not grant access: the feed, count, message reads, and content-bearing live
+are previous conversation authors, excluding the caller. A person's own service
+account is suggested only to its owner. Other people can mention it only where it
+wrote before. The same holds for the account of an object, except in its own chat.
+The account of a Code and the account with which an app signs in are never targets.
+Mentioning someone does not grant access: the feed, count, message reads, and content-bearing live
 events still use that reader's own container and item authority. The personal
 `for-you` live hint carries no content or resource identity.
 
@@ -337,13 +340,66 @@ sequence and selection, rejects repeated cursors, and cancels pending work
 when the selection closes. Failed writes retain the existing read error and
 retry path.
 
+## Service accounts in ordinary chats
+
+A service account reads, writes and gets live updates in a chat as its entry in the
+list of members says. An account of the organization can also come in through a
+group that is a member. A key with scopes can only lower the level.
+
+If a service account may not read a chat, the chat answers `404` and appears in no
+list, search or unread number. The scopes of a key are checked first: if a key that
+only reads sends a message, the answer is `403`, whether the chat exists or not.
+
+| Service account | Who can add it | Highest level |
+| --- | --- | --- |
+| Of the organization | Whoever manages the chat | **Manage** |
+| Of an object, such as another chat or a Space, of an app, and of Code | Whoever manages the chat | **Edit**. The account of this chat itself: **Manage** |
+| Of a person, with rights of its own | Only its owner, while they manage the chat | **Edit** |
+| Of a person, with all their rights | Nobody. It is that person in every chat | None of its own |
+| With which an app signs in | Nobody | None |
+
+A guest adds no service account, not even their own. If anyone else who manages the chat
+may not add an account, the answer is `400`, the same as for an ID that does not
+exist. The entry of an account that is a member already and not paused stays as it is,
+whoever adds it, and does not count in `added`. A chat is started by a person, or by an
+account with all their rights.
+
+Only people and accounts of the organization count as managers. So the last person
+who manages a chat cannot leave it to another sort of account.
+
+Only the account of a person with rights of its own depends on somebody. It rests on
+one entry through which this person, its owner, manages the chat: their own entry, or
+that of a group.
+
+- While this entry does not give the owner **Manage**, such as after somebody lowers it
+  or the owner leaves the group, the account pauses. The list of members shows it with
+  `atRest: true`. It keeps its place and its level and counts as a member. It reads
+  nothing, gets no live update and no unread number, and nobody can mention it.
+- When the entry gives the owner **Manage** again, the account goes on. Messages
+  from the time in between are unread.
+- If the owner then manages the chat through another entry, they add the account again.
+  It keeps its place. Anybody else who manages the chat and tries this gets the same
+  `400` as for an unknown ID.
+- If the entry is removed, such as when the owner leaves the chat, the account is no
+  longer a member.
+
+What a person reads, pins, mutes or sends through an account with all their rights is
+theirs, in the browser too. If one of them repeats a request of the other, such as
+after a lost answer, the message appears once. For that, both send it in the same way:
+over HTTP with the same `clientId`, or through the same action with the same
+idempotency key. Every other account has its own marks and settings.
+
+A deleted service account stays the author of its messages, with the last name that
+Cloud kept. The accounts of a deleted person appear as **Former account**.
+
 ## Access and runtime dependencies
 
 Chat uses the public capability transport to Core with the requesting person's
 cookie or account credential. Core exchanges that credential for a restricted
 invocation; Chat sends credentials only to Core. The standard view supplies
 `read`, `write`, or `admin` permission.
-Service accounts retain their existing scope and resource caps.
+A service account gets what the owning app lets it read, lowered by the scopes of its
+key.
 
 Valkey stores decisions for 60 seconds, separately for each principal,
 credential scope, resource, and display locale. Live authorization uses a

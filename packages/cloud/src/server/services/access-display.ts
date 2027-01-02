@@ -5,9 +5,9 @@ import type { Principal } from "./access";
 import { type CodeAccountDisplayContext, codeAccountPresenter } from "./code-account-display";
 
 /** The people behind these ids. One query; an id that nobody has is missing. */
-export const namedUsers = async (ids: readonly string[]) => {
+export const namedUsers = async (ids: readonly string[], db = sql) => {
   if (!ids.length) return new Map<string, { displayName: string; signInName: string; avatarHash: string | null }>();
-  const users = await sql<{ id: string; display_name: string; uid: string; avatar_hash: string | null }[]>`
+  const users = await db<{ id: string; display_name: string; uid: string; avatar_hash: string | null }[]>`
     SELECT id, display_name, uid, avatar_hash
     FROM auth.users
     WHERE id = ANY(${toPgUuidArray([...ids])}::uuid[])
