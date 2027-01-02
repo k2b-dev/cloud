@@ -668,9 +668,11 @@ suiteFor("database", "valkey")("who reaches a chat through the Assistant", () =>
         return { open };
       },
     },
-    "the list of files for running Code": { needs: "read", ask: fromHost("") },
-    "the bytes of a file for running Code": { needs: "read", ask: fromHost("/content?path=/example.txt") },
-    "a file that running Code hands over": { needs: "use", ask: fromHost("", handOver) },
+    // These three ask the host of Code directly. In Cloud no account gets this far: a turn that an account started has no
+    // tools, and `requireToolChat()` refuses an account at every tool of Code.
+    "the host of Code, asked directly for the list of files": { needs: "read", ask: fromHost("") },
+    "the host of Code, asked directly for the bytes of a file": { needs: "read", ask: fromHost("/content?path=/example.txt") },
+    "the host of Code, asked directly to keep a file": { needs: "use", ask: fromHost("", handOver) },
   };
 
   const whileAnnaIs = async <T>(state: "locked" | "expired", ask: () => Promise<T>): Promise<T> => {

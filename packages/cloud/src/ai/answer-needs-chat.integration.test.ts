@@ -269,7 +269,7 @@ suiteFor(
   };
   /** The same words as for a chat whose model is not allowed any more. They tell nobody in the chat about Anna's access. */
   const refused = (way: string) => ({
-    status: "failed",
+    status: "failed" as const,
     error:
       way === "a summary of the chat"
         ? aiChatMessages("en").turnErrorReason({ code: "not_allowed" })

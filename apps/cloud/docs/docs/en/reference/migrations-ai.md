@@ -269,7 +269,8 @@ Nobody can open more chats than before. Two rules hold for a person:
   text and files stay. The person sees that it was not sent and can send it again later. It never
   starts again by itself. The queue names the reason as `chat_unavailable` for a lost chat and as
   `sender_blocked` for a locked or expired account. A message that Code or another chat sent fails
-  with `source_restricted` instead of `sender_blocked`.
+  with `source_restricted` instead of `sender_blocked`. If a message from Code, another chat, or an
+  alarm is refused, it does not start again, and its text and files are deleted.
 - If somebody loses a chat in the moment in which they send, they get the answer for a chat that
   does not exist. The message, the draft, and its files stay as they were.
 
