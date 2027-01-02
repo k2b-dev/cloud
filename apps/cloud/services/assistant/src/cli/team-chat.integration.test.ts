@@ -73,7 +73,7 @@ const cld = ({ token }: SignIn) => {
       throw new Error(`HTTP ${response.status}`);
     },
     print: () => {},
-    write: () => {},
+    write: async () => {},
     error: () => {},
     json: () => {},
     jsonLine: () => {},

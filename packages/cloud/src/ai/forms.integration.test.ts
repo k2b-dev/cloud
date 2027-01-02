@@ -508,7 +508,7 @@ suite("what may run without a card, in each kind of chat", () => {
     });
 
   /** Runs a turn in which the model calls the Action once, unless a form already did, and then answers. */
-  const turnRunner = (f: Awaited<ReturnType<typeof fixture>>, call: { name: string; args: object } | null) => {
+  const turnRunner = (f: Awaited<ReturnType<typeof fixture>>, call: { name: string; args: Record<string, unknown> } | null) => {
     const profile = aiModelFixture({ id: "mock", modelId: "mock" });
     const settings = aiSettingsFixture({ profiles: [profile] });
     if (!settings.ok) throw new Error("Missing settings");
@@ -558,11 +558,12 @@ suite("what may run without a card, in each kind of chat", () => {
       const asks = kind === "the chat of a team";
       const form = "form" in way;
       const f = await prepare(kind, form);
+      const policies: Record<string, CapabilityActionPolicy> = "policy" in way ? { save: way.policy } : {};
       const current = {
         ...formApp,
         manifest: {
           ...formApp.manifest,
-          policies: "policy" in way ? { save: way.policy } : {},
+          policies,
           actions: formApp.manifest.actions.map((action) => ({
             ...action,
             destructive: false,
