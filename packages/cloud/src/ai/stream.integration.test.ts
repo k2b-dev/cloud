@@ -501,6 +501,28 @@ suite("AI conversation stream repair", () => {
     expect(await anna.read()).toContain("for Anna");
   }, 20_000);
 
+  test("a window that loses the chat before it reads for the first time gets nothing of what was written for it", async () => {
+    const chat = await createChat();
+    await startTurn(chat);
+    const written = spyOn(ReadableStreamDefaultController.prototype, "enqueue");
+    cleanup.push(async () => written.mockRestore());
+    let may = true;
+    const ben = openWindow(chat, async () => may);
+    const lies = () => written.mock.calls.some(([chunk]) => new TextDecoder().decode(chunk as Uint8Array).includes("event: state"));
+    for (const deadline = Date.now() + 10_000; !lies(); await Bun.sleep(5)) if (Date.now() > deadline) throw new Error("Not written");
+
+    may = false;
+    ben.changed();
+    await Bun.sleep(0);
+    expect(await ben.read()).toBe("cut");
+  }, 20_000);
+
+  test("a window that may no longer read when it opens gets an empty answer, and no broken connection", async () => {
+    const chat = await createChat();
+    await startTurn(chat);
+    expect(await openWindow(chat, async () => false).read()).toBe("closed");
+  }, 20_000);
+
   test("an event waits for the answer to the last change, not for the one before it", async () => {
     const chat = await createChat();
     const { event } = await startTurn(chat);

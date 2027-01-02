@@ -541,6 +541,8 @@ export const createAiConversationStreamResponse = (input: {
   const liveAbort = new AbortController();
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let closed = false;
+  /** Something was written for the reader, whether they have taken it yet or not. */
+  let queued = false;
   let stopAccess = () => {};
   let stopExpiry = () => {};
 
@@ -566,6 +568,7 @@ export const createAiConversationStreamResponse = (input: {
           }
           try {
             controller.enqueue(chunk);
+            queued = true;
             return true;
           } catch {
             close();
@@ -583,8 +586,9 @@ export const createAiConversationStreamResponse = (input: {
           input.signal?.removeEventListener("abort", abortLive);
           abortLive();
           try {
-            // A stream that closes still hands out what its reader has not taken yet, a stream that fails throws it away.
-            if (lost) controller.error(new Error("This reader may no longer follow the conversation"));
+            // A stream that closes still hands out what its reader has not taken yet, a stream that fails throws it away. While
+            // nothing was written there is nothing to throw away, and a failure would look like a Core that does not answer.
+            if (lost && queued) controller.error(new Error("This reader may no longer follow the conversation"));
             else controller.close();
           } catch {
             // The client may already have cancelled the stream.
