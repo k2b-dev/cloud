@@ -309,9 +309,10 @@ const initialContentForNote = async (params: {
           SELECT parent.id, parent.short_id, parent.parent_id, parent.title, chain.depth + 1
           FROM ${liveNotes()} parent
           INNER JOIN chain ON parent.id = chain.parent_id
-        )
+        ) CYCLE id SET looped USING path
         SELECT id, short_id, title, depth
         FROM chain
+        WHERE NOT looped
         ORDER BY depth ASC
       `
     : [];
@@ -1073,14 +1074,15 @@ export const update = (params: { id: string; data: UpdateNote; locale?: string }
   });
 
 /**
- * Check if a note is a descendant of another note.
+ * Check if a note is a descendant of another note. Follows notes in the trash as well: an older server of an update can
+ * put a live note below one, and restoring that one must not close a circle.
  */
-const checkIsDescendant = async (ancestorId: string, descendantId: string, tx: TransactionSQL): Promise<boolean> => {
+export const checkIsDescendant = async (ancestorId: string, descendantId: string, tx: TransactionSQL): Promise<boolean> => {
   const [result] = await tx<{ is_descendant: boolean }[]>`
     WITH RECURSIVE ancestors AS (
-      SELECT id, parent_id FROM ${liveNotes()} AS notes WHERE id = ${descendantId}::uuid
-      UNION ALL
-      SELECT n.id, n.parent_id FROM ${liveNotes()} n
+      SELECT id, parent_id FROM notebooks.notes WHERE id = ${descendantId}::uuid
+      UNION
+      SELECT n.id, n.parent_id FROM notebooks.notes n
       INNER JOIN ancestors a ON n.id = a.parent_id
     )
     SELECT EXISTS(SELECT 1 FROM ancestors WHERE id = ${ancestorId}::uuid) as is_descendant

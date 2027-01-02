@@ -291,6 +291,177 @@ postgresTest("deleting for good leaves the notebook's files and takes only its o
   expect(await sql`SELECT 1 FROM notebooks.attachments WHERE id = ${file!.id}::uuid`).toHaveLength(1);
 });
 
+// While an update is running, an older server takes a note in the trash for an ordinary one. These write as it does.
+const olderServer = {
+  move: (target: Note, parent: Note | null) =>
+    sql`UPDATE notebooks.notes SET parent_id = ${parent?.id ?? null}::uuid, position = 0, updated_at = now() WHERE id = ${target.id}::uuid`,
+  remove: (target: Note) => sql`DELETE FROM notebooks.notes WHERE id = ${target.id}::uuid`,
+  create: async (notebookId: string, title: string, parent: Note) => {
+    const created = await note(notebookId, title);
+    await olderServer.move(created, parent);
+    return created;
+  },
+};
+const entries = async (notebookId: string, now: Date) =>
+  (await trash.list({ notebookId, pagination: { limit: 20, offset: 0 }, now })).items.map((entry) => [entry.title, entry.subnotes]);
+/** The notes of the tree, each below its parent, as the sidebar reads them from the top level down. */
+const tree = async (notebookId: string) => {
+  const found: string[] = [];
+  const walk = async (parentId: string | null, path: string) => {
+    for (const title of await level(notebookId, parentId)) {
+      found.push(`${path}${title}`);
+      const [row] = await sql<{ id: string }[]>`SELECT id FROM notebooks.notes
+        WHERE notebook_id = ${notebookId}::uuid AND title = ${title} AND parent_id IS NOT DISTINCT FROM ${parentId}::uuid`;
+      await walk(row!.id, `${path}${title} / `);
+    }
+  };
+  await walk(null, "");
+  return found;
+};
+
+for (const way of ["by hand", "by the cleanup"] as const)
+  for (const first of ["the moved note", "the note above it"] as const)
+    postgresTest(
+      `a deleted note that was moved below another one stays when that one is deleted for good ${way}, ${first} deleted first`,
+      async () => {
+        const notebookId = await newNotebook();
+        const moved = await note(notebookId, "Moved");
+        const deep = await note(notebookId, "Deep", moved.id);
+        const above = await note(notebookId, "Above");
+        const inside = await note(notebookId, "Inside", above.id);
+        const now = at("2026-04-02T00:00:00Z");
+        const [old, young] = [at("2026-03-01T12:00:00Z"), at("2026-03-20T12:00:00Z")];
+        // The cleanup takes the older deletion, so there the note above is always the older one.
+        const movedAt = way === "by hand" && first === "the moved note" ? old : young;
+        const aboveAt = way === "by the cleanup" || first === "the note above it" ? old : young;
+        const today = way === "by hand" ? at("2026-03-21T00:00:00Z") : now;
+        if (first === "the moved note") {
+          await put(moved, movedAt);
+          await olderServer.move(moved, inside);
+          await put(above, aboveAt);
+        } else {
+          await put(above, aboveAt);
+          await put(moved, movedAt);
+          await olderServer.move(moved, inside);
+        }
+        const listed = [
+          ["Above", 1],
+          ["Moved", 1],
+        ];
+        expect((await entries(notebookId, at("2026-03-21T00:00:00Z"))).sort()).toEqual(listed);
+
+        if (way === "by hand")
+          expect(await trash.deleteForGood({ shortId: above.shortId, notebookId, permissions, now: today })).toMatchObject({
+            ok: true,
+            data: { notes: 2 },
+          });
+        else await trash.purgeExpired({ now });
+        expect(await entries(notebookId, today)).toEqual([["Moved", 1]]);
+        expect(await restore(moved, today)).toMatchObject({ notes: 2, movedToTop: false });
+        expect(await tree(notebookId)).toEqual(["Moved", `Moved / ${deep.title}`]);
+      },
+    );
+
+for (const where of ["it", "a note below it"] as const)
+  postgresTest(`a note comes back on the top level when its old parent was moved below ${where}`, async () => {
+    const notebookId = await newNotebook();
+    const parent = await note(notebookId, "Parent");
+    const target = await note(notebookId, "Target", parent.id);
+    const below = await note(notebookId, "Below", target.id);
+    await put(target);
+    await olderServer.move(parent, where === "it" ? target : below);
+
+    expect(await restore(target)).toMatchObject({ notes: 2, movedToTop: true });
+    expect(await tree(notebookId)).toEqual(
+      where === "it" ? ["Target", "Target / Below", "Target / Parent"] : ["Target", "Target / Below", "Target / Below / Parent"],
+    );
+  });
+
+postgresTest("no move closes a circle by way of a note in the trash", async () => {
+  const notebookId = await newNotebook();
+  const top = await note(notebookId, "Top");
+  const deleted = await note(notebookId, "Deleted");
+  const low = await note(notebookId, "Low");
+  await put(deleted);
+  await olderServer.move(deleted, top);
+  await olderServer.move(low, deleted);
+  expect(await move({ id: top.id, parentId: low.id, locale: "en" })).toMatchObject({ ok: false, status: 400 });
+});
+
+postgresTest("a note of one deletion that was moved below another deleted note comes back on the top level", async () => {
+  const notebookId = await newNotebook();
+  const root = await note(notebookId, "Root");
+  const inside = await note(notebookId, "Inside", root.id);
+  const other = await note(notebookId, "Other");
+  await put(root);
+  await put(other);
+  await olderServer.move(inside, other);
+  expect(await restore(root)).toMatchObject({ notes: 2, movedToTop: false });
+  expect(await tree(notebookId)).toEqual(["Inside", "Root"]);
+  expect(await trash.deleteForGood({ shortId: other.shortId, notebookId, permissions })).toMatchObject({ data: { notes: 1 } });
+  expect(await stored(notebookId)).toEqual(["Inside", "Root"]);
+});
+
+postgresTest("the cleanup brings back into view what an older server hid, and deletes none of it", async () => {
+  const notebookId = await newNotebook();
+  const trashedAt = at("2026-03-20T12:00:00Z");
+  const now = at("2026-04-02T00:00:00Z");
+  const root = await note(notebookId, "Root");
+  const member = await note(notebookId, "Member", root.id);
+  await note(notebookId, "Below member", member.id);
+  const target = await note(notebookId, "Target");
+  const [b, a] = [await note(notebookId, "B"), await note(notebookId, "A")];
+  await note(notebookId, "C");
+  await put(root, trashedAt);
+  await put(target, trashedAt);
+  await place(b, { position: "first" });
+  // A new note, and one that was moved there.
+  const created = await olderServer.create(notebookId, "New", target);
+  await olderServer.create(notebookId, "Below new", created);
+  await olderServer.move(a, target);
+  // The note above is deleted for good there; the note that was moved away stays without it.
+  await olderServer.move(member, b);
+  await olderServer.remove(root);
+  expect(await tree(notebookId)).toEqual(["B", "C"]);
+
+  await trash.purgeExpired({ now });
+  const shown = await tree(notebookId);
+  // They join a level arranged by hand at its end.
+  expect(shown.slice(0, 2)).toEqual(["B", "C"]);
+  expect(shown.slice(2).sort()).toEqual(["A", "New", "New / Below new"]);
+  expect((await entries(notebookId, now)).sort()).toEqual([
+    ["Member", 1],
+    ["Target", 0],
+  ]);
+  expect(await restore(member, now)).toMatchObject({ notes: 2, movedToTop: false });
+  expect(await tree(notebookId)).toContain("B / Member / Below member");
+  // Nothing is left to repair, so the next run writes nothing.
+  const written = () => sql`SELECT id, xmin::text AS written FROM notebooks.notes WHERE notebook_id = ${notebookId}::uuid ORDER BY id`;
+  const before = [...(await written())];
+  await trash.purgeExpired({ now });
+  expect([...(await written())]).toEqual(before);
+});
+
+postgresTest("a circle that already exists stops nothing that reads the notes above", async () => {
+  const notebookId = await newNotebook();
+  const [one, two] = [await note(notebookId, "One"), await note(notebookId, "Two")];
+  const target = await note(notebookId, "Target", one.id);
+  await put(target);
+  await olderServer.move(one, two);
+  await olderServer.move(two, one);
+
+  // The title of a new note comes from the notes above it.
+  const created = await create({ data: { notebookId, parentId: two.id }, creatorId: null, locale: "en" });
+  expect(created.ok).toBe(true);
+  expect(await move({ id: one.id, parentId: target.id, locale: "en" })).toMatchObject({ ok: false, status: 404 });
+  expect(await restore(target)).toMatchObject({ movedToTop: false });
+  const scope = { notebookId, sort: "title" as const, locale: "en", homepageId: null, selectedNoteId: target.id };
+  expect(await loadSidebarTree({ ...scope, showsTrash: true })).toMatchObject({ total: 4 });
+  // The way out of it: a note of the circle goes to the top level.
+  expect(await move({ id: one.id, parentId: null, locale: "en" })).toMatchObject({ ok: true });
+  expect(await level(notebookId)).toEqual(["One"]);
+});
+
 postgresTest("the new columns are empty in every existing note and change none of them", async () => {
   const notebookId = await newNotebook();
   const target = await note(notebookId, "Same");

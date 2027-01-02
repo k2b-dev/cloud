@@ -8,7 +8,16 @@ import { isHandOrdered } from "../lib/note-order";
 import { NOTE_TRASHED_WITH_PARENT, type RestoredNote, TRASH_DAYS, type TrashEntry, type TrashedNote, type TrashPage } from "../lib/trash";
 import type { NotebookActivityIdentity } from "./activity";
 import { clock, expiry, inTrash, liveNotes } from "./live-notes";
-import { appendPosition, currentNotePolicy, lockTree, type NotePolicyRequest, noteDocuments, placeInLevel, readLevel } from "./notes";
+import {
+  appendPosition,
+  checkIsDescendant,
+  currentNotePolicy,
+  lockTree,
+  type NotePolicyRequest,
+  noteDocuments,
+  placeInLevel,
+  readLevel,
+} from "./notes";
 import { invalidated, noteDeleted, workspaceTransaction } from "./workspace-events";
 
 /**
@@ -160,7 +169,8 @@ export const get = async ({
   const [[entry], children, current] = await Promise.all([
     sql<EntryRow[]>`SELECT ${entryColumns()} FROM notebooks.notes n WHERE n.id = ${note.trash_root_id}::uuid AND ${inTrash(now)}`,
     sql<{ short_id: string; title: string }[]>`
-      SELECT n.short_id, n.title FROM notebooks.notes n WHERE n.parent_id = ${note.id}::uuid AND ${inTrash(now)}
+      SELECT n.short_id, n.title FROM notebooks.notes n
+      WHERE n.parent_id = ${note.id}::uuid AND n.trash_root_id = ${note.trash_root_id}::uuid AND ${inTrash(now)}
       ORDER BY n.position, n.title, n.short_id`,
     noteDocuments.read(note.id),
   ]);
@@ -210,6 +220,46 @@ const changeDeletion = async <T>(
   });
 };
 
+/**
+ * During an update an older server still shows a note in the trash as an ordinary one, so somebody can put a note below
+ * it there. No tree shows that note, and it would go along when the one above it is deleted for good. It goes to the
+ * end of the top level instead. Call under the tree lock.
+ */
+const liftLiveNotes = async (tx: TransactionSQL, notebookId: string): Promise<void> => {
+  const lifted = await tx<{ id: string }[]>`
+    UPDATE notebooks.notes n SET parent_id = NULL, position = 0
+    FROM notebooks.notes above
+    WHERE n.notebook_id = ${notebookId}::uuid AND n.trashed_at IS NULL AND above.id = n.parent_id AND above.trashed_at IS NOT NULL
+    RETURNING n.id`;
+  for (const note of lifted) {
+    const position = await appendPosition(tx, notebookId, null);
+    if (position > 0) await tx`UPDATE notebooks.notes SET position = ${position}::int WHERE id = ${note.id}::uuid`;
+  }
+  if (lifted.length > 0) await invalidated({ notebookId, reason: "bulk", scopes: ["tree"] }, tx);
+};
+
+/**
+ * An older server can also delete the root of a deletion for good after one of its notes was moved elsewhere. That note
+ * would be in no list of the trash: it becomes a deletion of its own, with the notes below it. Call under the tree lock.
+ */
+const adoptLostNotes = (tx: TransactionSQL, notebookId: string) => tx`
+  WITH RECURSIVE lost AS (
+    SELECT n.id, n.trash_root_id, n.parent_id FROM notebooks.notes n
+    WHERE n.notebook_id = ${notebookId}::uuid AND n.trashed_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM notebooks.notes root WHERE root.id = n.trash_root_id)
+  ), branch AS (
+    SELECT lost.id, lost.id AS root_id, lost.trash_root_id FROM lost
+    WHERE NOT EXISTS (SELECT 1 FROM lost above WHERE above.id = lost.parent_id AND above.trash_root_id = lost.trash_root_id)
+    UNION
+    SELECT lost.id, branch.root_id, lost.trash_root_id
+    FROM lost JOIN branch ON lost.parent_id = branch.id AND lost.trash_root_id = branch.trash_root_id
+  )
+  UPDATE notebooks.notes n
+  SET trash_root_id = branch.root_id,
+      trash_parent_id = CASE WHEN n.id = branch.root_id THEN n.parent_id END,
+      parent_id = CASE WHEN n.id = branch.root_id THEN NULL ELSE n.parent_id END
+  FROM branch WHERE n.id = branch.id`;
+
 /** Put a deleted note and the notes below it back where they stood. */
 export const restore = ({ locale, ...request }: TrashRequest & { locale: string }): Promise<Result<RestoredNote>> =>
   changeDeletion(request, async (tx, root, notebookId) => {
@@ -217,7 +267,8 @@ export const restore = ({ locale, ...request }: TrashRequest & { locale: string 
       ? await tx<{ id: string }[]>`
           SELECT n.id FROM ${liveNotes()} n WHERE n.id = ${root.trash_parent_id}::uuid AND n.notebook_id = ${notebookId}::uuid`
       : [];
-    const parentId = parent?.id ?? null;
+    // An older server of an update may have put the old parent below this note: then the note goes to the top level.
+    const parentId = parent && !(await checkIsDescendant(root.id, parent.id, tx)) ? parent.id : null;
     const movedToTop = root.trash_parent_id !== null && parentId === null;
     const level = await readLevel(tx, notebookId, parentId);
     const ordered = isHandOrdered(level);
@@ -248,6 +299,8 @@ export const restore = ({ locale, ...request }: TrashRequest & { locale: string 
         { position: level.filter((note) => note.position < position).length },
         locale,
       );
+    // One of them may have been put below a note of another deletion meanwhile, where nobody would find it.
+    await liftLiveNotes(tx, notebookId);
     await invalidated({ notebookId, reason: "bulk", scopes: ["tree", "tags", "references"] }, tx);
     return { id: root.short_id, title: root.title, notes: restored.length, movedToTop };
   });
@@ -257,9 +310,10 @@ export const restore = ({ locale, ...request }: TrashRequest & { locale: string 
  * of its notebook, which restoring takes too. `due` narrows it to what has expired.
  */
 const deleteWhole = async (tx: TransactionSQL, notebookId: string, rootId: string, due = sql`TRUE`): Promise<number> => {
-  // Notes outside the trash never go along, also when an older server of an update put one below a note in it.
-  await tx`UPDATE notebooks.notes SET parent_id = NULL WHERE trashed_at IS NULL
-    AND parent_id IN (SELECT n.id FROM notebooks.notes n WHERE n.trash_root_id = ${rootId}::uuid AND ${due})`;
+  // No other note goes along, neither one outside the trash nor one with a deletion of its own.
+  await liftLiveNotes(tx, notebookId);
+  await tx`UPDATE notebooks.notes SET parent_id = NULL WHERE trash_root_id <> ${rootId}::uuid
+    AND parent_id IN (SELECT n.id FROM notebooks.notes n WHERE n.trash_root_id = ${rootId}::uuid)`;
   const rows = await tx<{ id: string; short_id: string }[]>`
     DELETE FROM notebooks.notes n WHERE n.trash_root_id = ${rootId}::uuid AND ${due} RETURNING n.id, n.short_id`;
   const root = rows.find((row) => row.id === rootId);
@@ -271,6 +325,24 @@ const deleteWhole = async (tx: TransactionSQL, notebookId: string, rootId: strin
 export const deleteForGood = (request: TrashRequest): Promise<Result<{ notes: number }>> =>
   changeDeletion(request, async (tx, root, notebookId) => ({ notes: await deleteWhole(tx, notebookId, root.id) }));
 
+/** Bring back into view what an older server hid while an update was running, in every notebook that has such a note. */
+const repairHiddenNotes = async (signal?: AbortSignal, onStep?: () => Promise<void>): Promise<void> => {
+  const notebooks = await sql<{ notebook_id: string }[]>`
+    SELECT DISTINCT n.notebook_id FROM notebooks.notes n
+    WHERE n.trashed_at IS NOT NULL AND (
+      EXISTS (SELECT 1 FROM notebooks.notes below WHERE below.parent_id = n.id AND below.trashed_at IS NULL)
+      OR NOT EXISTS (SELECT 1 FROM notebooks.notes root WHERE root.id = n.trash_root_id))`;
+  for (const { notebook_id: notebookId } of notebooks) {
+    signal?.throwIfAborted();
+    await workspaceTransaction(async (tx) => {
+      await lockTree(tx, notebookId);
+      await adoptLostNotes(tx, notebookId);
+      await liftLiveNotes(tx, notebookId);
+    });
+    await onStep?.();
+  }
+};
+
 /**
  * Delete for good what has been in the trash for 30 days: one deletion per transaction, so a stop in between loses
  * nothing and the next run goes on from there. Somebody may restore the note at this very moment, or another server may
@@ -281,6 +353,7 @@ export const purgeExpired = async ({
   signal,
   onStep,
 }: Clock & { signal?: AbortSignal; onStep?: () => Promise<void> } = {}): Promise<number> => {
+  await repairHiddenNotes(signal, onStep);
   let deleted = 0;
   for (;;) {
     signal?.throwIfAborted();

@@ -231,7 +231,10 @@ export function createSidebarTree(options: {
 
   const ancestorsOpen = (note: SidebarNote): boolean => {
     let parentId = note.parentId;
+    const passed = new Set<string>();
     while (parentId) {
+      if (passed.has(parentId)) return false;
+      passed.add(parentId);
       // A branch stays open in memory after its row left the loaded window above it; the way must be on screen.
       const parent = findNote(parentId);
       if (!parent || !expanded().has(parentId)) return false;

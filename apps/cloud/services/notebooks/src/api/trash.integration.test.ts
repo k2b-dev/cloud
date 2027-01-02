@@ -382,6 +382,21 @@ suite("the trash of a notebook", () => {
     expect(await read("&total=yes")).toEqual({ ...all, total: 3 });
   });
 
+  test("the page of a deleted note names only the notes that were deleted with it", async () => {
+    const path = `/${notebook.shortId}`;
+    const [above, moved] = [await createNote("# Above\n"), await createNote("# Moved\n")];
+    const below = await createNote("# Below\n", above.id);
+    for (const target of [above, moved])
+      expect((await as.writer(`${path}/notes/${target.shortId}`, { method: "DELETE" })).status).toBe(200);
+    // An older server of a running update does not know the trash and moves one deleted note below another.
+    await sql`UPDATE notebooks.notes SET parent_id = ${above.id}::uuid WHERE id = ${moved.id}::uuid`;
+    expect(await (await as.writer(`${path}/trash/${above.shortId}`)).json()).toMatchObject({
+      children: [{ id: below.shortId, title: "Below" }],
+    });
+    for (const target of [above, moved])
+      expect((await as.writer(`${path}/trash/${target.shortId}`, { method: "DELETE" })).status).toBe(200);
+  });
+
   test("who may delete a note may restore it and delete it for good, and nobody else gains anything", async () => {
     const path = `/${notebook.shortId}`;
     const plan = await createNote("# Plan\n\nSecret plan.\n");
