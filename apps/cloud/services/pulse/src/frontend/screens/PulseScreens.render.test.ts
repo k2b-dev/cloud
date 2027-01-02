@@ -243,7 +243,7 @@ describe("Pulse pages on the server", () => {
       "Jana Petersen Person Verwalten",
       "Mira Aydın Person Bearbeiten",
       "Werkstatt-Team Gruppe Ansehen",
-      "Messwerte-Agent Agent Bearbeiten",
+      "Messwerte-Agent Dienstkonto Bearbeiten",
       "Alle angemeldeten Personen Ansehen",
     ])
       expect(page.text).toContain(row);
