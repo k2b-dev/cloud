@@ -7,7 +7,11 @@ export type NoteHeadEventDetail = {
   outline: OutlineItem[];
   ownContents: boolean;
   tasks: NoteTask[];
+  /** The tags of the text, lowercased, in its order. */
+  tags: string[];
   words: number;
+  /** The size of the text in bytes. */
+  textBytes: number;
   /** The files of the text, by their short ids, in its order. */
   files: string[];
   /** The notes the text names, by their short ids, in its order. */

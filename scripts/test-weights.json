@@ -302,7 +302,6 @@
     "@k2b/cloud-app-notebooks src/frontend/[id]/_components/book/book-page.browser.test.ts": 166.1,
     "@k2b/cloud-app-notebooks src/frontend/[id]/_components/book/book-tables.browser.test.ts": 5.7,
     "@k2b/cloud-app-notebooks src/frontend/[id]/_components/comments/comments.browser.test.ts": 140.1,
-    "@k2b/cloud-app-notebooks src/frontend/[id]/_components/detail/detail-panel.browser.test.ts": 27.9,
     "@k2b/cloud-app-notebooks src/frontend/[id]/_components/editor/EditorToolbar.browser.test.ts": 104.5,
     "@k2b/cloud-app-notebooks src/frontend/[id]/_components/editor/block-geometry.browser.test.ts": 12,
     "@k2b/cloud-app-notebooks src/frontend/[id]/_components/editor/click-during-change.browser.test.ts": 29.3,

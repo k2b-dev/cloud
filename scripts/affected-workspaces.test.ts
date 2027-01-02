@@ -385,6 +385,12 @@ test("a queue entry with a merge commit is compared with the state right before 
     const queued = (branch: string, base: string) => changed(branch, git("rev-parse", base), "merge_group", "HEAD", ["--depth", "2"]);
     expect(queued("queue-1", "line/next")).toEqual(["main-1", "main-2"]);
     expect(queued("queue-2", "queue-1")).toEqual(["feature-1", "feature-2", "feature-3"]);
+    // That short history still shows that the base is part of the head, which the selection asks for a line.
+    for (const [branch, base] of [
+      ["queue-1", "line/next"],
+      ["queue-2", "queue-1"],
+    ] as const)
+      run(join(root, `${branch}-merge_group`), ["git", "merge-base", "--is-ancestor", git("rev-parse", base), "HEAD"]);
     // The base that GitHub names is also the first parent, which check-changeset.ts gets as HEAD^1.
     expect(git("rev-parse", "queue-2^1")).toBe(git("rev-parse", "queue-1"));
     // The pull request itself is compared with where it began, whatever the line got since.
@@ -395,14 +401,22 @@ test("a queue entry with a merge commit is compared with the state right before 
   }
 });
 
-test("only a pull request selects partially; every other event runs the full set (#4672 review 3)", () => {
+test("only a pull request and the queue of a line select partially; every other event runs the full set (#4672 review 3)", () => {
   const changed = ["apps/cloud/services/mail/src/x.ts"];
   expect(selectionFor("pull_request", changed, factory)).toEqual(["apps/cloud/services/mail"]);
   for (const event of ["merge_group", "workflow_dispatch", "push", "schedule", "pull_request_target", ""])
     expect({ event, selection: selectionFor(event, changed, factory) }).toEqual({ event, selection: "all" });
-  // The changes job passes the event and has no other way to a partial selection.
+  // The merge queue of a line selects as a pull request does. GitHub names the branch of the queue in the event.
+  const queued = (event: string, queue: string) => selectionFor(event, changed, factory, workspaceRoot, undefined, queue);
+  expect(queued("merge_group", "refs/heads/line/next")).toEqual(["apps/cloud/services/mail"]);
+  for (const queue of ["refs/heads/main", "refs/heads/line", "refs/heads/feature/line/x", "line/next", ""])
+    expect({ queue, selection: queued("merge_group", queue) }).toEqual({ queue, selection: "all" });
+  for (const event of ["workflow_dispatch", "push", "schedule"])
+    expect({ event, selection: queued(event, "refs/heads/line/next") }).toEqual({ event, selection: "all" });
+  // The changes job passes the event and the branch of the queue, and has no other way to a partial selection.
   expect(changesStep).toContain("EVENT: ${{ github.event_name }}");
-  expect(changesStep).toContain('bun scripts/affected-workspaces.ts --event "$EVENT" --compare "$BASE" "$TARGET"');
+  expect(changesStep).toContain("QUEUE: ${{ github.event.merge_group.base_ref }}");
+  expect(changesStep).toContain('bun scripts/affected-workspaces.ts --event "$EVENT" --queue "$QUEUE" --compare "$BASE" "$TARGET"');
   expect(changesStep.match(/bun scripts\/affected-workspaces\.ts(?! --all)/g)?.length).toBe(1);
 });
 
@@ -452,7 +466,8 @@ const changesOutputs = async (
     event = "pull_request",
     fullTests = false,
     mainFactory = factory,
-  }: { event?: string; fullTests?: boolean; mainFactory?: string | null } = {},
+    queue = "",
+  }: { event?: string; fullTests?: boolean; mainFactory?: string | null; queue?: string } = {},
 ): Promise<Record<string, string>> => {
   const repo = mkdtempSync(join(tmpdir(), "cloud-affected-step-"));
   try {
@@ -517,6 +532,7 @@ const changesOutputs = async (
     const output = join(repo, "output");
     await run(["bash", "-c", script], {
       EVENT: event,
+      QUEUE: queue,
       FULL_TESTS: String(fullTests),
       BASE: await run(["git", "rev-parse", "HEAD^"]),
       TARGET: "HEAD",
@@ -582,6 +598,30 @@ test("a critical path runs every test, the label and a name that Git quotes run 
   // The label and a quoted name also start every build and check.
   const everything = flags.filter((flag) => flag !== "release");
   for (const outputs of [labeled, quoted]) expect(on(outputs, everything)).toEqual(everything);
+}, 60_000);
+
+test("the queue of a line runs what its entry changes, as the pull request does, and everything when it cannot tell", async () => {
+  const line = { event: "merge_group", queue: "refs/heads/line/next" };
+  const main = { event: "merge_group", queue: "refs/heads/main" };
+  const notebooks = ["apps/cloud/services/notebooks/src/x.ts"];
+  const [pull, queued, ofMain, cloud, criticalPath, unreadable] = await Promise.all([
+    changesOutputs(notebooks),
+    changesOutputs(notebooks, line),
+    changesOutputs(notebooks, main),
+    changesOutputs(["packages/cloud/src/styles/global.css"], line),
+    changesOutputs(["apps/cloud/services/mail/src/schema.sql"], line),
+    changesOutputs(notebooks, { ...line, mainFactory: null }),
+  ]);
+  expect(queued).toEqual(pull);
+  expect(queued.workspaces).toBe("apps/cloud/services/notebooks");
+  // Both browsers: Chromium in the unit tests, WebKit in its own job.
+  expect(queued.webkit).toBe("true");
+  // Grids, Mail and Runner are tested with their own changes, not with every shared path as in the queue of main.
+  expect(on(cloud, testFlags)).toEqual([]);
+  for (const outputs of [ofMain, criticalPath, unreadable]) {
+    expect(outputs.workspaces).toBe("all");
+    expect(JSON.parse(outputs.webkitshards!)).toHaveLength(fullCounts.webkit);
+  }
 }, 60_000);
 
 test("the changes job adds the critical paths of main, and runs every test when it cannot read them", async () => {
@@ -667,7 +707,7 @@ test("the command lists and compares one pair of commits, and runs the full set 
     await git("mv", "packages/luma/src/old.ts", "packages/stdlib/src/new.ts");
     const renamed = await commit({});
 
-    const command = ["bun", join(workspaceRoot, "scripts/affected-workspaces.ts"), "--event", "pull_request"];
+    const command = ["bun", join(workspaceRoot, "scripts/affected-workspaces.ts"), "--event", "pull_request", "--queue", ""];
     const selected = async (from: string, to: string) => {
       const { code, stdout, stderr } = await run(...command, "--compare", from, to);
       return { code, workspaces: /^workspaces=(.*)$/m.exec(stdout)?.[1], warned: stderr.includes("::warning") };
@@ -700,8 +740,11 @@ test("the command lists and compares one pair of commits, and runs the full set 
   }
 }, 60_000);
 
-test("the label counts with the event of the pull request, and setting it starts no run", () => {
-  expect(changesStep).toContain("FULL_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'full-tests') }}");
+test("the label and a pull request from a line to main run everything, and setting the label starts no run", () => {
+  // So does a pull request from a line to main, whose queue ran only a part of the tests.
+  expect(changesStep).toContain(
+    "FULL_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'full-tests') || (github.base_ref == 'main' && startsWith(github.head_ref, 'line/')) }}",
+  );
   // A run for a label would cancel the one that is running, and its skipped gate would count as passed.
   expect(ci).toContain("    types: [opened, synchronize, reopened, ready_for_review]\n");
 });
