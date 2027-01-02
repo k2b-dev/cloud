@@ -551,10 +551,7 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
                 const { principal, display } = picked;
                 setRule((current) => ({
                   ...current,
-                  grants: [
-                    ...current.grants,
-                    { principal, displayName: display.displayName, serviceAccountOwner: display.serviceAccountOwner, limit: 10 },
-                  ],
+                  grants: [...current.grants, { principal, displayName: display.displayName, limit: 10 }],
                 }));
               }}
             />

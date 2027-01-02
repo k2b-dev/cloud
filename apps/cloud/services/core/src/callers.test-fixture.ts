@@ -18,8 +18,12 @@ const account = (facts: Pick<ServiceAccount, "kind"> & Partial<ServiceAccount>):
 });
 
 /** A key without scopes. An account with rights of its own carries no person. */
-const withKey = (serviceAccount: ServiceAccount, person: User | null): RequestAuthority => {
-  const key = { kind: "service_account" as const, serviceAccount, scopes: [], unscoped: true as const, credentialId: ACCOUNT_ID };
+const withKey = (
+  serviceAccount: ServiceAccount,
+  person: User | null,
+  limit: { unscoped?: true } = { unscoped: true },
+): RequestAuthority => {
+  const key = { kind: "service_account" as const, serviceAccount, scopes: [], ...limit, credentialId: ACCOUNT_ID };
   return person
     ? {
         actor: { ...key, delegatedUser: person },
@@ -51,11 +55,19 @@ export const callersOf = (person: User) => {
     browser: { actor: { kind: "user", user: person }, ...signedIn },
     phone: { actor: { kind: "user", user: person, sessionKind: "app" }, ...signedIn },
     "program with all rights": withKey(account({ ...delegated, access: "owner", owner, managedBy: null }), person),
-    // What a stored turn still holds from before accounts said whose they are.
-    "program stored before the update": withKey(account(delegated), person),
+    // What a stored turn still holds from before accounts said whose they are, and keys that they have no limit.
+    "program stored before the update": withKey(account(delegated), person, {}),
     "own account of the person": withKey(account({ kind: null, access: "own", owner, managedBy: null }), null),
     "account of an object": withKey(
-      account({ kind: "resource_bound", access: "own", owner: resource("example.place", "one"), managedBy: null }),
+      account({
+        kind: "resource_bound",
+        appId: "example",
+        resourceType: "example.place",
+        resourceId: "one",
+        access: "own",
+        owner: resource("example.place", "one"),
+        managedBy: null,
+      }),
       null,
     ),
     Code: {
@@ -63,7 +75,9 @@ export const callersOf = (person: User) => {
         kind: "service_account",
         serviceAccount: code,
         delegatedUser: null,
-        scopes: [],
+        // Cloud gives the actor of Code this ceiling, while the authority below has no scopes.
+        scopes: ["read", "write"],
+        credentialId: null,
         delegation: {
           kind: "invocation",
           callingAppId: "core",
@@ -73,6 +87,7 @@ export const callersOf = (person: User) => {
           mandateRevision: 1,
           workloadType: "code.version",
           workloadId: "6a000000-0000-4000-8000-000000000003",
+          workloadRun: "6a000000-0000-4000-8000-000000000004",
         },
       },
       accessSubject: { type: "service_account", serviceAccountId: code.id },
@@ -84,7 +99,15 @@ export const callersOf = (person: User) => {
       null,
     ),
     "account with which an app signs in": withKey(
-      account({ kind: "resource_bound", access: "own", owner: resource("cloud.app", "example"), managedBy: null }),
+      account({
+        kind: "resource_bound",
+        appId: "example",
+        resourceType: "cloud.app",
+        resourceId: "example",
+        access: "own",
+        owner: resource("cloud.app", "example"),
+        managedBy: null,
+      }),
       null,
     ),
   } satisfies Record<string, RequestAuthority>;

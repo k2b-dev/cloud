@@ -192,7 +192,10 @@ test("the application of the owner learns how a viewer signed in, and hears of n
     [asViewer("oauth:scopes=read", { ...browser, scopes: read }), "oauth"],
     [asViewer("key:unscoped", program), "api_key"],
     [asViewer("key:scopes=read", { ...program, actor: limited, scopes: read }), "api_key"],
-    [asViewer("client:scopes=read", { ...program, actor: { ...limited, oauthClientId: "client" }, scopes: read }), "oauth"],
+    [
+      asViewer("client:scopes=read", { ...program, actor: { ...limited, credentialId: null, oauthClientId: "client" }, scopes: read }),
+      "oauth",
+    ],
   ];
   const ownRights = accountsOf(actor.user).filter(([, { accessSubject }]) => accessSubject.type === "service_account");
   spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue(signIns.map(() => "none")));
