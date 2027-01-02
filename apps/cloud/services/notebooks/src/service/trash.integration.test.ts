@@ -6,7 +6,7 @@ import { migrate } from "../migrate";
 import { testPermissions } from "../permissions.test-fixture";
 import { create, get, getRoomAccessState, move, type Note, type NotePlacement, save } from "./notes";
 import * as trash from "./trash";
-import { tree } from "./tree-levels";
+import { countNotes } from "./tree-levels";
 import * as workspaceEvents from "./workspace-events";
 
 const postgresTest = testFor("database");
@@ -30,7 +30,7 @@ const newNotebook = async () => {
   notebookIds.push(id);
   return id;
 };
-const note = async (notebookId: string, title: string, parentId: string | null = null): Promise<Note> => {
+const note = async (notebookId: string, title: string, parentId?: string): Promise<Note> => {
   const created = await create({ data: { notebookId, parentId, contentMd: `# ${title}\n` }, creatorId: null, locale: "en" });
   if (!created.ok) throw new Error(created.error);
   return created.data;
@@ -113,8 +113,7 @@ postgresTest("a note whose parent is gone or in the trash comes back on the top 
   // The note that was deleted on its own before is not taken along.
   expect(await restore(other)).toMatchObject({ movedToTop: true });
   expect(await level(notebookId)).toEqual(["Child", "Child", "Other"]);
-  const sidebar = await tree({ notebookId, sort: "title", locale: "en", homepageId: null, selectedNoteId: null });
-  expect(sidebar.total).toBe(3);
+  expect(await countNotes(notebookId)).toBe(3);
 });
 
 postgresTest("nobody puts a note below one that somebody else deletes at the same time", async () => {

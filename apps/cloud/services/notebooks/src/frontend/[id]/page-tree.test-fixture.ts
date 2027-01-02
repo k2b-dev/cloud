@@ -117,5 +117,9 @@ export const mockNoteTree = (source: FixtureNode[] | (() => FixtureNode[])) => {
       const ids = new Map(read().all.map((node) => [node.shortId, node.id]));
       return new Map(shortIds.map((shortId) => [shortId, ids.get(shortId) ?? `id-${shortId}`]));
     }),
+    // nothing is in the trash
+    spyOn(notebooksService.note.trash, "count").mockResolvedValue(0),
+    spyOn(notebooksService.note.trash, "has").mockResolvedValue(false),
+    spyOn(notebooksService.note.trash, "get").mockResolvedValue(null),
   ] as const;
 };

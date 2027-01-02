@@ -34,7 +34,7 @@ const grant = async (permission: "read" | "write" | "admin", userId: string | nu
   return access!.id;
 };
 
-const createNote = async (contentMd: string, parentId: string | null = null) => {
+const createNote = async (contentMd: string, parentId?: string) => {
   const created = await notebooksService.note.create({ data: { notebookId: notebook.id, contentMd, parentId }, creatorId: users.writer });
   if (!created.ok) throw new Error(created.error);
   return created.data;
@@ -132,7 +132,7 @@ suite("the trash of a notebook", () => {
       content: new TextEncoder().encode("zebra file"),
       userId: users.writer,
     });
-    const own = `# Zebrafink\n\nA zebrafink sings. #zebratag\n\n[zebra.txt](attachment://${file.shortId})\n\n[Station](note://${parent.shortId})\n`;
+    const own = `# Zebrafink\n\nA zebrafink sings. #zebratag\n\n[zebra.txt](attach://${file.shortId})\n\n[Station](note://${parent.shortId})\n`;
     const listing = `# List\n\n[bird](note://${bird.shortId}#nest)\n\n\`\`\`query\nfrom: all\n\`\`\`\n`;
     const list = await createNote(listing);
     await sql`UPDATE notebooks.notes SET content_md = ${own} WHERE id = ${bird.id}::uuid`;
@@ -165,6 +165,8 @@ suite("the trash of a notebook", () => {
       "/{id}/tree/levels": ["", `levels=:0:20,${parent.shortId}:0:20,${bird.shortId}:0:20`, "levels=:0:20&book=1"],
       "/{id}/tree/list": ["view=recents", "view=favorites", "view=tag&tag=zebratag"],
       "/{id}/graph": ["", `around=${parent.shortId}`],
+      // answers only a signed-in page, never a key like this one; the page tests cover it
+      "/{id}/notes/{noteId}/document": [`expectedUserId=${users.reader}`],
       "/{id}/notes/{noteId}/links": [`ids=${parent.shortId}`],
       "/{id}/notes/{noteId}/version-before": ["before=2100-01-01T00:00:00Z"],
     };
@@ -176,6 +178,7 @@ suite("the trash of a notebook", () => {
 
     const readRoutes = async () => {
       const shown: string[] = [];
+      const unanswered: string[] = [];
       // Once about the deleted note, and once about the notes that stay and name it.
       for (const { path, query } of gets)
         for (const [about, noteId] of path.includes("{noteId}")
@@ -191,10 +194,11 @@ suite("the trash of a notebook", () => {
           const label =
             `${path}${query && !query.includes(notebook.shortId) ? `?${query.replaceAll(/[0-9A-Za-z]{6}:0/g, "x:0")}` : ""} ${about}`.trim();
           if (response.status === 400 && !/Id\}$|Id\}\//.test(path.replace("{noteId}", "")))
-            throw new Error(`${label} needs its query in this test: ${await response.text()}`);
-          if (response.status >= 500 && response.status !== 503) throw new Error(`${label} failed: ${await response.text()}`);
+            unanswered.push(`${label} needs its query in this test: ${await response.clone().text()}`);
+          if (response.status >= 500 && response.status !== 503) unanswered.push(`${label} failed: ${await response.clone().text()}`);
           if (names(Buffer.from(await response.arrayBuffer()).toString("latin1"))) shown.push(label);
         }
+      expect(unanswered).toEqual([]);
       return shown.sort();
     };
 
@@ -336,7 +340,12 @@ suite("the trash of a notebook", () => {
     const list = (await (await as.writer(`${path}/trash`)).json()) as { data: Array<Record<string, unknown>>; notes: number };
     expect(list.notes).toBe(2);
     expect(list.data).toEqual([
-      expect.objectContaining({ id: plan.shortId, title: "Plan", subnotes: 1, deletedBy: "The writer" }) as Record<string, unknown>,
+      expect.objectContaining({
+        id: plan.shortId,
+        title: "Plan",
+        subnotes: 1,
+        deletedBy: expect.stringMatching(/^trash-writer-/),
+      }) as Record<string, unknown>,
     ]);
     expect(new Date(String(list.data[0]!.expiresAt)).getTime() - new Date(String(list.data[0]!.deletedAt)).getTime()).toBe(30 * 86_400_000);
     expect(await (await as.writer(trashPath)).json()).toMatchObject({
@@ -416,7 +425,7 @@ suite("the trash of a notebook", () => {
         content: new TextEncoder().encode("price list"),
         userId: users.writer,
       });
-      const contentMd = `# Prices\n\n[price.txt](attachment://${file.shortId})\n`;
+      const contentMd = `# Prices\n\n[price.txt](attach://${file.shortId})\n`;
       const note = await createNote(contentMd);
       await notebooksService.noteRefs.reindexNotebook({ notebookId: notebook.id });
       const links = [`/notes/${note.shortId}/content`, `/attachments/${file.shortId}`, `/attachments/${file.shortId}/content`];
