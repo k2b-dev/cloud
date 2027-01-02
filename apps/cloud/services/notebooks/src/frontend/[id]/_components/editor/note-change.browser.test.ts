@@ -689,7 +689,7 @@ test("a reply stays with its comment when the card closes, and leaving the note 
   try {
     await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01?head&press&comments=own`);
     await page.locator('.cm-content[contenteditable="true"]').waitFor();
-    const reply = page.locator(".notebook-comment__reply textarea");
+    const reply = page.locator("[data-annotation-card][data-active] .notebook-comment__reply textarea");
     await page.locator(".cm-annotation").first().click();
     await reply.fill("Half an answer");
     // The press closes the card before it opens the note.

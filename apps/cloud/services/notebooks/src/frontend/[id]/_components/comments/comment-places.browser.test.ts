@@ -103,6 +103,22 @@ const open = async (text: string, annotations: Annotation[], width = 1700, heigh
   await settled(page);
   return { page, errors, close: () => page.context().close() };
 };
+/** The first edit of a page opens its connection; only then does it learn what others write. The text ends as it was. */
+const connect = async (page: Page) => {
+  const text = site.text();
+  const arrives = async (there: () => boolean) => {
+    for (let wait = 0; !there(); wait++) {
+      if (wait > 200) throw new Error("The edit did not reach the server");
+      await Bun.sleep(50);
+    }
+  };
+  await page.locator(".cm-content").focus();
+  await page.keyboard.type("x");
+  await arrives(() => site.text() !== text);
+  await page.keyboard.press("Backspace");
+  await arrives(() => site.text() === text);
+  await settled(page);
+};
 type Box = { left: number; top: number; right: number; bottom: number };
 type Shown = { cards: Record<string, Box>; faces: string[]; wrong: string[] };
 /** Where the comments stand now, and everything that must never be. */
@@ -223,6 +239,7 @@ describe("where comments stand", () => {
     try {
       const card = page.locator(`[data-annotation-card="${items[0]!.id}"]`);
       const field = card.getByRole("textbox", { name: "Reply" });
+      await connect(page);
       expect(await card.getAttribute("data-place")).toBe("beside");
       await field.click();
       await page.keyboard.type("Nearly");
@@ -431,6 +448,7 @@ describe("where comments stand", () => {
       const visible = items.filter((item) => item.state === "open");
       const { page, errors, close } = await open(text, items, 1600);
       try {
+        await connect(page);
         for (let step = 0; step < 18; step++) {
           const action = ["width", "width", "write", "table", "open", "scroll"][pick(6)]!;
           if (action === "width") await page.setViewportSize({ width: 390 + pick(1400), height: 900 });
