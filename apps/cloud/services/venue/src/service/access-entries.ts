@@ -1,5 +1,14 @@
 import { sql } from "@k2b/cloud";
-import { type AccessEntry, createAccess, deleteAccess, ok, type PermissionLevel, type Principal, renewAccess } from "@k2b/cloud/server";
+import {
+  type AccessEntry,
+  type AccessSubject,
+  createAccess,
+  deleteAccess,
+  ok,
+  type PermissionLevel,
+  type Principal,
+  renewAccess,
+} from "@k2b/cloud/server";
 import type { TransactionSQL } from "bun";
 
 /** The venue as the rest of Cloud names it, with its public ID. Its service accounts carry this ID. */
@@ -12,7 +21,8 @@ const resourceAccessOf = (venueId: string) => ({
 });
 
 /**
- * Every entry for somebody else than the creator of a venue comes from here. `resting` is the entry of a person's service
+ * Every entry for somebody else than the creator of a venue comes from here. `requestedBy` is who adds it, because only its
+ * owner adds the service account of a person, and null if the recipient is an account of the venue itself. `resting` is the entry of a person's service
  * account that does not count now: it gets a new basis instead of a second entry beside it.
  */
 export const giveAccess = async (
@@ -20,14 +30,15 @@ export const giveAccess = async (
   venue: { id: string; shortId: string },
   principal: Principal,
   permission: PermissionLevel,
+  requestedBy: AccessSubject | null,
   resting?: Pick<AccessEntry, "id">,
 ) => {
-  const resourceAccess = resourceAccessOf(venue.id);
+  const ownAccount = { resourceAccess: resourceAccessOf(venue.id), requestedBy };
   if (resting) {
-    const renewed = await renewAccess({ id: resting.id, permission, resourceAccess }, tx);
+    const renewed = await renewAccess({ id: resting.id, permission, ...ownAccount }, tx);
     return renewed.ok ? ok({ id: resting.id }) : renewed;
   }
-  const created = await createAccess({ principal, permission, resourceAccess, object: venueRef(venue.shortId) }, tx);
+  const created = await createAccess({ principal, permission, ...ownAccount, object: venueRef(venue.shortId) }, tx);
   if (created.ok) await tx`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${venue.id}::uuid, ${created.data.id}::uuid)`;
   return created;
 };

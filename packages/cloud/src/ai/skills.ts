@@ -5,8 +5,10 @@ import { AuthenticatedPrincipalSchema, type ServiceAccountKind } from "../contra
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
 import {
+  type AccessSubject,
   accessAtRest,
   buildAccessPrincipalCondition,
+  checkNewAccess,
   createAccess,
   deleteAccess,
   ensureManagerRemains,
@@ -503,30 +505,39 @@ const readSkillAccess = async (skillId: string, shortId: string, db: SQL): Promi
   return entry;
 };
 
+type SkillGrant = { principal: Principal; permission: AiSkillPermission };
+
+/** What the grant itself and its preview ask about an account of a person. */
+const ownAccountAtSkill = (skillId: string, requestedBy: AccessSubject | null) => ({
+  resourceAccess: { own: sql`SELECT access_id FROM ai.skill_access WHERE skill_id = ${skillId}::uuid`, inherited: null },
+  requestedBy,
+});
+
 /**
  * Every way to share a Skill ends here. The grant of an account of a person with rights of its own rests on the entry
  * through which that person manages this Skill. A Project gives only "View" on its Skills, so managing one is no reason to
- * share them.
+ * share them. `requestedBy` is the access subject of the request, or `null` if nobody asks.
  */
 export const createSkillAccess = async (
   skillId: string,
-  input: { principal: Principal; permission: AiSkillPermission },
+  input: SkillGrant,
+  requestedBy: AccessSubject | null,
   db: SQL,
 ): Promise<AiSkillAccess> => {
   AuthenticatedPrincipalSchema.parse(input.principal);
-  const resourceAccess = { own: sql`SELECT access_id FROM ai.skill_access WHERE skill_id = ${skillId}::uuid`, inherited: null };
+  const ownAccount = ownAccountAtSkill(skillId, requestedBy);
   if (input.principal.type === "service_account") {
     const [known] = await db<{ id: string; short_id: string }[]>`
       SELECT a.id, skill_access.short_id FROM ai.skill_access skill_access JOIN auth.access a ON a.id = skill_access.access_id
       WHERE skill_access.skill_id = ${skillId}::uuid AND a.service_account_id = ${input.principal.serviceAccountId}::uuid
         AND a.basis_id IS NOT NULL`;
     if (known) {
-      const renewed = await renewAccess({ id: known.id, permission: input.permission, resourceAccess }, db);
+      const renewed = await renewAccess({ id: known.id, permission: input.permission, ...ownAccount }, db);
       if (!renewed.ok) throw new AiAccessRefusedError(renewed.error);
       return readSkillAccess(skillId, known.short_id, db);
     }
   }
-  const created = await createAccess({ ...input, resourceAccess }, db);
+  const created = await createAccess({ ...input, ...ownAccount }, db);
   if (!created.ok) throw new AiAccessRefusedError(created.error);
   let shortId = "";
   try {
@@ -831,7 +842,12 @@ export const aiSkills = {
           VALUES (${rows[0]!.id}::uuid, ${reference.path}, ${reference.content})
         `;
       }
-      await createSkillAccess(rows[0]!.id, { principal: principalForSubject(input.subject), permission: "admin" }, tx);
+      await createSkillAccess(
+        rows[0]!.id,
+        { principal: principalForSubject(input.subject), permission: "admin" },
+        input.subject.accessSubject,
+        tx,
+      );
       return (await toSkill(rows[0]!, input.subject, tx, roles))!;
     });
   },
@@ -996,6 +1012,12 @@ export const aiSkills = {
     return entries === null ? null : resolveDisplayNames(entries, { canManageTarget: true, locale });
   },
 
+  /** For a preview: why `grantAccess()` would refuse this recipient with this level, or null. */
+  async grantRefusal(skillId: string, subject: AiResourceContext, input: SkillGrant) {
+    const checked = await checkNewAccess({ ...input, ...ownAccountAtSkill(skillId, subject.accessSubject) });
+    return checked.ok ? null : checked;
+  },
+
   async grantAccess(
     skillId: string,
     subject: AiResourceContext | null,
@@ -1011,7 +1033,7 @@ export const aiSkills = {
       const skill = row && (await authorizeSkill(row.id, subject, "admin", tx, roles));
       if (!row || !skill) return null;
       await checkAccessRevision(skill.id, expectedAccessRevision, tx);
-      return createSkillAccess(skill.id, input, tx);
+      return createSkillAccess(skill.id, input, subject.accessSubject, tx);
     });
     return entry ? (await resolveDisplayNames([entry], { canManageTarget: true, locale }))[0]! : null;
   },
@@ -1166,11 +1188,12 @@ export const aiSkills = {
       skillId: string,
       input: { principal: Principal; permission: AiSkillPermission },
       locale?: string,
+      requestedBy: AccessSubject | null = null,
     ): Promise<AiSkillAccess | null> {
       const entry = await sql.begin(async (tx) => {
         const [row] = await tx<SkillRow[]>`SELECT * FROM ai.skills WHERE id = ${skillId}::uuid FOR UPDATE`;
         if (!row) return null;
-        return createSkillAccess(skillId, input, tx);
+        return createSkillAccess(skillId, input, requestedBy, tx);
       });
       return entry ? (await resolveDisplayNames([entry], { canManageTarget: true, cloudAdmin: true, locale }))[0]! : null;
     },

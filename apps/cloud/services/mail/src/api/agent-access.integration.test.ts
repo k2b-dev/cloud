@@ -975,6 +975,7 @@ suite("Mail REST access for service-account credentials", () => {
       principal: { type: "service_account", serviceAccountId: account.data.id },
       permission: "write",
       resourceAccess: { own: sql`SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid`, inherited: null },
+      requestedBy: { type: "user", userId: owner.id },
     });
     if (!granted.ok) throw new Error(granted.error.message);
     await sql`INSERT INTO mail.mailbox_access (mailbox_id, access_id) VALUES (${mailboxId}::uuid, ${granted.data.id}::uuid)`;
