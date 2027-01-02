@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { MenuAction } from "@k2b/ui/text-editor";
 import type { Browser, Locator, Page } from "playwright";
-import { launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
 
 let browser: Browser;
@@ -411,10 +411,11 @@ test("letters selected with the mouse in the line stay selected while another pe
       return { x: left, y: top + height / 2 };
     }, offset);
   const selected = () => page.evaluate(() => String(getSelection()));
+  await settled(page);
   const first = await letter(0);
+  const third = await letter(3);
   await page.mouse.move(first.x, first.y);
   await page.mouse.down();
-  const third = await letter(3);
   await page.mouse.move(third.x, third.y, { steps: 6 });
   expect(await selected()).toBe("Bui");
   await page.evaluate(() => window.noteHarness.peerType("Before", "\n\nanother line"));
