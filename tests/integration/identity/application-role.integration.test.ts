@@ -17,7 +17,7 @@ import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-
 import { prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test-fixture";
 import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents-migrate";
 import { addChat } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
-import { chatMemoryOwner, giveAgentForMemory } from "../../../packages/cloud/src/ai/agents/chat-memory-owner";
+import { chatMemoryOwner } from "../../../packages/cloud/src/ai/agents/chat-memory-owner";
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { migrateRecordings } from "../../../packages/cloud/src/ai/dictations-migrate";
@@ -498,24 +498,26 @@ databaseSuite()("an application with a database role of its own", () => {
   });
 
   test("the page of the Assistant gives a person an agent with exactly the grants from the update notes, and only then", async () => {
-    const reader = await addPageReader("reader");
+    // A page that fails does not wait for its question to Core, which may still be on its way. So somebody else opens the page then.
+    const [before, reader] = [await addPageReader("before"), await addPageReader("reader")];
     const core = sql;
     const page = prepareAssistantPage();
     const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
     const told = () => warnings.mock.calls.map((line) => Bun.inspect(line)).filter((line) => line.includes("the agent of a person"));
-    let asked = 0;
+    const asked: string[] = [];
     const transport = spyOn(globalThis, "fetch").mockImplementation((async (input: Request) => {
       expect(new URL(input.url).pathname).toBe("/api/ai/agents/default");
-      asked++;
+      const userId = input.headers.get("cookie")!.replace("session_token=", "");
+      asked.push(userId);
       // Core has a role of its own.
-      return Response.json({}, { status: (await ensureDefaultAgent({ userId: reader.id }, { db: core })).ok ? 200 : 500 });
+      return Response.json({}, { status: (await ensureDefaultAgent({ userId }, { db: core })).ok ? 200 : 500 });
     }) as unknown as typeof fetch);
     const paths = ["/pwa/assistant", "/app/assistant", "/app/assistant/panel"];
-    const open = () =>
+    const open = (who: typeof reader) =>
       asApplication(async () => {
         const statuses: number[] = [];
         for (const path of paths) {
-          const response = await page.request(reader, `https://cloud.example.test${path}`);
+          const response = await page.request(who, `https://cloud.example.test${path}`);
           await response.text();
           statuses.push(response.status);
         }
@@ -523,14 +525,14 @@ databaseSuite()("an application with a database role of its own", () => {
       });
     try {
       // The list of chats asks who may read each one, and without the grants nobody knows. The start page shows no list then.
-      expect(await open()).toEqual([200, 500, 500]);
-      expect(asked).toBe(0);
+      expect(await open(before)).toEqual([200, 500, 500]);
+      expect(asked).toEqual([]);
       // One line, and it names the cause.
       expect(told()).toEqual([expect.stringContaining("permission denied for table agents")]);
 
       for (const grant of assistantGrants) await sql.unsafe(grant).simple();
-      expect(await open()).toEqual([200, 200, 200]);
-      expect(asked).toBe(1);
+      expect(await open(reader)).toEqual([200, 200, 200]);
+      expect(asked.filter((userId) => userId === reader.id)).toHaveLength(1);
       expect(told()).toHaveLength(1);
       expect(await sql`SELECT name FROM ai.agents WHERE owner_user_id = ${reader.id}::uuid AND is_default`.values()).toEqual([["Gustav"]]);
       // It reads only whether there is one, and nothing that a person writes into an agent.
@@ -540,7 +542,7 @@ databaseSuite()("an application with a database role of its own", () => {
       transport.mockRestore();
       warnings.mockRestore();
       page.restore();
-      await sql`DELETE FROM auth.users WHERE id = ${reader.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id IN ${sql([before.id, reader.id])}`;
     }
   });
 
@@ -578,8 +580,6 @@ databaseSuite()("an application with a database role of its own", () => {
       const body = await response.text();
       return { status: response.status, chat: body.includes("Example question") };
     };
-    // Core accepted the message and gave the person their agent.
-    await giveAgentForMemory(source);
     const remember = async (input: Parameters<typeof memoryTool.run>[0]) =>
       (await memoryTool.run(input, { conversationId: source } as never)).memories?.map((memory) => memory.content);
     const work: Record<string, [run: () => Promise<unknown>, answer: unknown]> = {

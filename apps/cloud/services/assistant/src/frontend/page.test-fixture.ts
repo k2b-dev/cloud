@@ -74,6 +74,7 @@ export const prepareAssistantPage = () => {
     spyOn(aiServer, "readRecordings").mockResolvedValue([]),
   ];
   return {
+    /** The cookie names the person, so a stand-in for Core knows who asks. */
     request: (user: User, href: string, credential: "session" | "read" = "session") => {
       const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
       app.use("*", aiConfigRequestScope);
@@ -89,7 +90,7 @@ export const prepareAssistantPage = () => {
       app.get("/app/assistant", ...handler);
       app.get("/app/assistant/panel", ...handler);
       app.get("/pwa/assistant", ...startPage);
-      return app.request(href, { headers: { cookie: "session_token=example" } });
+      return app.request(href, { headers: { cookie: `session_token=${user.id}` } });
     },
     restore: () => {
       for (const spy of spies.splice(0)) spy.mockRestore();

@@ -8,6 +8,7 @@ import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { deletePerson } from "../services/account-lifecycle/delete-person";
 import { settleBackgroundIndexBuilds } from "../services/concurrent-index";
+import { serviceAccounts } from "../services/service-accounts";
 import { prepareAgents } from "./agents/agents.test-fixture";
 import { asAccount, inBrowser, inEveryWay, WAYS } from "./agents/chat-access.test-fixture";
 import { deletePersonalAgent, makeDefaultAgent } from "./agents/personal-agents";
@@ -59,8 +60,10 @@ databaseSuite()("where a chat comes from", () => {
   test("somebody without an agent gets their one agent with the first chat, however they ask and also four times at once", async () => {
     for (const way of Object.keys(WAYS) as (keyof typeof WAYS)[]) {
       const person = await agents.addPerson("Clara Example");
-      // The account of another agent stands for a program here, so nothing gives Clara an agent before.
-      const asker = (await inEveryWay(person, (await agents.addPersonal(ben)).accountId))[way];
+      // An account of hers without an agent stands for the one of an agent here, so nothing gives Clara an agent before.
+      const account = await serviceAccounts.createUserDelegated({ name: "Example account", delegatedUserId: person });
+      if (!account.ok) throw new Error(account.error.message);
+      const asker = (await inEveryWay(person, account.data.id))[way];
       expect(await agentsOf(person)).toHaveLength(0);
       const chats = await Promise.all(Array.from({ length: 4 }, () => create(asker)));
       const [agent, ...more] = await agentsOf(person);
@@ -263,7 +266,7 @@ databaseSuite()("where a chat comes from", () => {
     expect(await left(going)).toEqual([]);
     expect((await left(staying)).sort()).toEqual([...staying].sort());
     expect(await sql`SELECT 1 FROM ai.agents WHERE id = ${own.id}::uuid`).toHaveLength(0);
-    expect(await chatsOf(desk.id)).toMatchObject([{ private_to: ben }]);
+    expect((await chatsOf(desk.id)).map((chat) => chat.private_to)).toEqual([ben]);
   });
 
   test("a copy is a thread of the same agent, for everybody who may use it and nobody else", async () => {
