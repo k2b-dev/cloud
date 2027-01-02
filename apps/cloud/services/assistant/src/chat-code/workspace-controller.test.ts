@@ -132,7 +132,7 @@ test("the tab of a recording is not stored with the chat, and the address opens 
 test("nothing remembers the tabs of a chat that its person lost, and they come back with the access", async () => {
   const page = webTab("gone", "https://example.test/prices");
   const file = fileTab("gone", "/report.pdf");
-  const address = (chat: string, tab?: WorkspaceTab) =>
+  const address = (chat: string, tab?: WorkspaceTab | null) =>
     `/app/assistant?conversation=${chat}${tab ? `&workspace=${encodeURIComponent(tab.key)}` : ""}`;
   const shownAddress = () => dom.window.location.pathname + dom.window.location.search;
   // A link opened the file, and then the person went to another tab.
