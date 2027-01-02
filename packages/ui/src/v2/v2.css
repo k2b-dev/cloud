@@ -4513,7 +4513,7 @@
    pointer is over the row, the focus is in it or its menu is open; a touch screen does not draw it (the row's deeds are
    a long press away) */
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open], :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end {
+  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open]) > .k2-row-end:not(:has([aria-expanded="true"])) {
     opacity: 0;
   }
 }
@@ -7639,7 +7639,7 @@
 .k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) {
   grid-template-areas: "lead l1 marks" "lead l2 marks";
 }
-.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) > .k2-row-marks {
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]) > .k2-row-marks:has(> .k2-tools) {
   grid-area: marks;
 }
 /* a tap on a shortcut draws no box, as the pointer draws none in the table; the symbol alone stands there */
@@ -28652,7 +28652,7 @@
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas: "lead l1" "lead l2" ". time";
   }
-  .k2-ui .k2-settings-panel .k2-row:is([data-avatar], [data-mark])[data-lines="2"]:not([data-time], [data-action]):has(> .k2-row-end > .k2-btn[data-menu]:not([data-icon-only])) > .k2-row-end {
+  .k2-ui .k2-settings-panel .k2-row:is([data-avatar], [data-mark])[data-lines="2"]:not([data-time], [data-action]) > .k2-row-end:has(> .k2-btn[data-menu]:not([data-icon-only])) {
     justify-content: flex-end;
     margin-block: 0;
     padding: 4px 0 0;
@@ -29025,13 +29025,49 @@
 .k2-ui .k2-row[data-select-row]:dir(rtl) {
   --k2-press-rtl: 1;
 }
-.k2-ui .k2-row[data-select-row] > .k2-row-l1,
+/* Where a line stands above or below one with a control of its own, their areas meet between them. The row asks for the
+   controls and each line reads the answer. Written as `.k2-row:has(…) > .k2-row-l2`, Chromium styles the second line of
+   every row in view again whenever a row comes or goes, in every list and every table on the phone (#7936). */
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 a, > .k2-row-l1 button, > .k2-row-l1 label, > .k2-row-l1 .k2-mark) {
+  --k2-press-over-l2: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) {
+  --k2-press-over-l2: 0px;
+  --k2-press-over-marks: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) {
+  --k2-press-over-l3: 0px;
+  --k2-press-under-l1: 0px;
+  --k2-press-under-time: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l3 a, > .k2-row-l3 button, > .k2-row-l3 label, > .k2-row-l3 .k2-mark) {
+  --k2-press-under-l2: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-marks a, > .k2-row-marks button, > .k2-row-marks label, > .k2-row-marks .k2-mark),
+.k2-ui .k2-row[data-select-row]:not([data-lines="1"]):has(> .k2-row-end a, > .k2-row-end button, > .k2-row-end label, > .k2-row-end .k2-mark) {
+  --k2-press-under-time: 0px;
+}
+.k2-ui .k2-row[data-select-row] > .k2-row-l1 {
+  --k2-press-above: -8px;
+  --k2-press-below: var(--k2-press-under-l1);
+}
 .k2-ui .k2-row[data-select-row] > .k2-row-time {
   --k2-press-above: -8px;
+  --k2-press-below: var(--k2-press-under-time);
 }
-.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row] > .k2-row-l3,
+.k2-ui .k2-row[data-select-row] > .k2-row-l2 {
+  --k2-press-above: var(--k2-press-over-l2);
+  --k2-press-below: var(--k2-press-under-l2);
+}
+.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2 {
+  --k2-press-below: var(--k2-press-under-l2, -8px);
+}
+.k2-ui .k2-row[data-select-row] > .k2-row-l3 {
+  --k2-press-above: var(--k2-press-over-l3);
+  --k2-press-below: -8px;
+}
 .k2-ui .k2-row[data-select-row] > .k2-row-marks {
+  --k2-press-above: var(--k2-press-over-marks);
   --k2-press-below: -8px;
 }
 /* a button, a chip or a box with its label is higher than its line, so it stands nearer to the row's edge */
@@ -29082,19 +29118,6 @@
 .k2-ui .k2-row[data-select-row] .k2-mark ~ summary,
 .k2-ui .k2-row[data-select-row] .k2-mark ~ .k2-mark {
   --k2-press-before: 0px;
-}
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 a, > .k2-row-l1 button, > .k2-row-l1 label, > .k2-row-l1 .k2-mark) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l3,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > .k2-row-marks {
-  --k2-press-above: 0px;
-}
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l1,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-time,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-l3 a, > .k2-row-l3 button, > .k2-row-l3 label, > .k2-row-l3 .k2-mark) > .k2-row-l2,
-.k2-ui .k2-row[data-select-row]:has(> .k2-row-marks a, > .k2-row-marks button, > .k2-row-marks label, > .k2-row-marks .k2-mark) > .k2-row-time,
-.k2-ui .k2-row[data-select-row]:not([data-lines="1"]):has(> .k2-row-end a, > .k2-row-end button, > .k2-row-end label, > .k2-row-end .k2-mark) > .k2-row-time {
-  --k2-press-below: 0px;
 }
 /* A button that is off is dimmed as a whole, and its area with it, so that area ends before its neighbors. It does
    nothing: a tap beside the button chooses no row (WebKit looks around a finger for something to press). At the end above
