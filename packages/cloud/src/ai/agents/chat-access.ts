@@ -203,18 +203,23 @@ const reachesSql = (asker: Asker, atLeast: ReachableLevel, column: (name: string
  * It does not look at the limits of the sign-in. Whether an API key or a program may read or write at all is asked where it
  * is asked today (`hasCredentialScope`). Whether Cloud admits this kind of account is decided at the sign-in, because the
  * setting is not readable in SQL.
+ *
+ * With `holdPerson` the person of the request also stays until the transaction ends. Somebody who is being removed at this
+ * moment gets `none`. Lock the chat before, because the removal of a person takes the chats first.
  */
 export const chatAccess = async (
   authority: RequestAuthority | null,
   chatId: string,
-  { db = sql }: { db?: AccessDb } = {},
+  { db = sql, holdPerson = false }: { db?: AccessDb; holdPerson?: boolean } = {},
 ): Promise<ChatAccess> => {
   const asker = askerOf(authority);
   if (!asker) return { level: "none", reason: null };
   const cases = chatCases(asker, columnsOf("chat"));
+  const held = holdPerson && asker.subject.type === "user" ? asker.subject.userId : null;
   const [chat] = await db<{ position: number | null }[]>`
     SELECT ${firstCase(cases, (_, position) => sql`${position}::int`, sql`NULL::int`)} AS position
-    FROM ai.conversations chat WHERE chat.id = ${chatId}::uuid AND ${askerCounts(asker)}`;
+    FROM ai.conversations chat ${held ? sql`JOIN auth.users held ON held.id = ${held}::uuid` : sql``}
+    WHERE chat.id = ${chatId}::uuid AND ${askerCounts(asker)} ${held ? sql`FOR KEY SHARE OF held` : sql``}`;
   const match = chat && chat.position !== null ? cases[chat.position] : undefined;
   return match ? { level: match.level, reason: match.reason } : { level: "none", reason: null };
 };
@@ -277,6 +282,13 @@ export const storedPersonChatAccessSql = (
  */
 export const storedPersonRestsSql = (userId: SQLQuery): SQLQuery =>
   sql`EXISTS (SELECT 1 FROM auth.users resting_person WHERE resting_person.id = ${userId} AND NOT ${personCounts(sql`resting_person.id`)})`;
+
+/**
+ * A text from a chat for somebody who administers AI, as an SQL value, or `NULL` when the chat is private: only its person
+ * knows what it is about. Whoever administers AI, and whoever manages its agent, learns that such a chat exists and no more.
+ */
+export const textForAdministrationSql = (alias: string, text: SQLQuery): SQLQuery =>
+  sql`CASE WHEN ${columnsOf(alias)("private_to")} IS NULL THEN ${text} END`;
 
 /**
  * The person for whom a chat counts in usage, limits and reports, as an SQL value, or `NULL` for nobody: the person of a

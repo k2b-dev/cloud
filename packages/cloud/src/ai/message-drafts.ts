@@ -40,9 +40,16 @@ const toDraft = (row: DraftRow | undefined): AiConversationDraft =>
  * only while they may write in the chat. Pass the transaction that locked the chat, so that a right that was taken away
  * meanwhile counts.
  */
-export const draftPerson = async (authority: RequestAuthority | null, conversationId: string, db: SQL): Promise<string> => {
+export const draftPerson = (authority: RequestAuthority | null, conversationId: string, db: SQL): Promise<string> =>
+  askDraftPerson(authority, conversationId, { db });
+
+const askDraftPerson = async (
+  authority: RequestAuthority | null,
+  conversationId: string,
+  options: { db: SQL; holdPerson?: boolean },
+): Promise<string> => {
   if (!authority || !isInPerson(authority) || authority.actor.kind !== "user") throw new AiMessageDraftError("only_in_person");
-  const { level } = await chatAccess(authority, conversationId, { db });
+  const { level } = await chatAccess(authority, conversationId, options);
   if (level === "none") throw new AiMessageDraftError("not_found");
   if (!chatLevelReaches(level, "use")) throw new AiMessageDraftError("read_only");
   return authority.actor.user.id;
@@ -55,11 +62,8 @@ export const draftPerson = async (authority: RequestAuthority | null, conversati
  * one of them in hand. Who only takes files away waits for nobody after it and needs no lock. Who is gone by then, or lost
  * the chat meanwhile, finds no chat.
  */
-export const lockDraftPerson = async (authority: RequestAuthority | null, conversationId: string, tx: SQL): Promise<string> => {
-  const userId = await draftPerson(authority, conversationId, tx);
-  if (!(await tx`SELECT 1 FROM auth.users WHERE id = ${userId}::uuid FOR KEY SHARE`).length) throw new AiMessageDraftError("not_found");
-  return userId;
-};
+export const lockDraftPerson = (authority: RequestAuthority | null, conversationId: string, tx: SQL): Promise<string> =>
+  askDraftPerson(authority, conversationId, { db: tx, holdPerson: true });
 
 /** After `lockDraftPerson()`. */
 const lockDraft = async (tx: SQL, conversationId: string, userId: string): Promise<AiConversationDraft> => {
