@@ -1379,6 +1379,19 @@ const toolMessageMeta = (
   return Object.keys(toolPresentations).length > 0 ? { toolPresentations } : null;
 };
 
+/**
+ * Whether the chat still has this message and nothing newer that counts: the rest of the same answer does not, and
+ * neither does a note that another chat is done.
+ */
+export const isNewestAiMessage = async (conversationId: string, messageId: string, db: SQL = sql): Promise<boolean> => {
+  const [current] = await db`SELECT 1 FROM ai.messages seen
+    WHERE seen.id = ${messageId}::uuid AND seen.conversation_id = ${conversationId}::uuid
+      AND NOT EXISTS (SELECT 1 FROM ai.messages newer WHERE newer.conversation_id = seen.conversation_id AND newer.seq > seen.seq
+        AND NOT COALESCE(newer.meta ? 'chatDone', false)
+        AND (newer.role = 'user' OR newer.loop_id IS NULL OR newer.loop_id IS DISTINCT FROM seen.loop_id))`;
+  return Boolean(current);
+};
+
 /** A draft names a file that the chat no longer has in this version. */
 export class AiDraftFileChanged extends Error {
   constructor(readonly path: string) {
@@ -3299,14 +3312,8 @@ export const aiConversations: AiConversationService = {
         throw new Error("Conversation Project changed before the turn was submitted.");
       }
       if (typeof input.truncateFromSeq === "number" && input.truncateFromSeq > 0) {
-        if (input.newestSeenMessageId) {
-          const [current] = await tx`SELECT 1 FROM ai.messages seen
-            WHERE seen.id = ${input.newestSeenMessageId}::uuid AND seen.conversation_id = ${input.conversationId}::uuid
-              AND NOT EXISTS (SELECT 1 FROM ai.messages newer WHERE newer.conversation_id = seen.conversation_id AND newer.seq > seen.seq
-                AND NOT COALESCE(newer.meta ? 'chatDone', false)
-                AND (newer.role = 'user' OR newer.loop_id IS NULL OR newer.loop_id IS DISTINCT FROM seen.loop_id))`;
-          if (!current) throw new AiMessageQueueConflict("The chat has newer messages than the retry knew.", "chat_changed");
-        }
+        if (input.newestSeenMessageId && !(await isNewestAiMessage(input.conversationId, input.newestSeenMessageId, tx)))
+          throw new AiMessageQueueConflict("The chat has newer messages than the retry knew.", "chat_changed");
         await tx`
           DELETE FROM ai.messages
           WHERE conversation_id = ${input.conversationId}

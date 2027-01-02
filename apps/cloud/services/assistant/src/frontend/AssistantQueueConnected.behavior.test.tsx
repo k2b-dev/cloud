@@ -251,7 +251,7 @@ test("Edit says where the message can be while Cloud answers nothing at all", as
   expect(calls).toEqual([
     "move:chat01:0:unknown:-",
     "reload",
-    "fail:Cloud hat nicht geantwortet. Die Nachricht ist noch vorgemerkt oder steht schon im Entwurf. Lade die Seite neu, um sie zu sehen.",
+    "fail:Cloud hat nicht geantwortet, deshalb weiß diese Seite nicht, wo die Nachricht jetzt ist. Lade die Seite neu, sobald Cloud wieder antwortet.",
   ]);
 });
 

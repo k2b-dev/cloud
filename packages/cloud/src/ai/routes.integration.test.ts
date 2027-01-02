@@ -1424,17 +1424,24 @@ suite("global AI conversation boundaries", () => {
     const userId = await insertUser();
     const chat = await aiConversations.createConversation({ ownerUserId: userId });
     const id = crypto.randomUUID();
-    const queued = [{ type: "text" as const, text: "Check it" }];
+    const quote = { messageId: "Ans001", from: "assistant" as const, text: "The open amount is 300 €." };
+    const text = (text: string) => ({ type: "text" as const, text });
     try {
       await enqueueChatMessage(
         id,
         {
           conversationId: chat.id,
           modelId: "test-model",
-          userMessage: { role: "user", content: queued },
-          runConfig: { kind: "chat", input: "Check it", toolSource: { kind: "none" }, writerOrigin: { kind: "person", id: userId } },
+          userMessage: { role: "user", content: [text("Check it"), text(aiQuoteModelText(quote))] },
+          runConfig: {
+            kind: "chat",
+            input: "Check it",
+            toolSource: { kind: "none" },
+            writerOrigin: { kind: "person", id: userId },
+            quotes: [quote],
+          },
         },
-        queued,
+        [text("Check it"), { type: "quote", ...quote }],
       );
       await sql`UPDATE ai.conversations SET queue_held_at=now() WHERE id=${chat.id}::uuid`;
       const token = await createTestSession(userId);
@@ -1450,7 +1457,7 @@ suite("global AI conversation boundaries", () => {
 
       // The other window writes a draft that this one has not seen: nothing changes.
       const seen = chat.draft.revision;
-      const other = { expectedRevision: seen, content: [{ type: "text", text: "From the other window" }] };
+      const other = { expectedRevision: seen, content: [text("From the other window")] };
       expect((await request("draft", "PUT", "en", other)).status).toBe(200);
       for (const [locale, message] of [
         ["en", "The draft was changed in another window."],
@@ -1463,17 +1470,17 @@ suite("global AI conversation boundaries", () => {
       expect(await draft()).toMatchObject({ content: other.content });
       expect(await waiting()).toEqual(["Check it"]);
 
-      // The other window changes the queued message: the draft gets the new words, and the queue keeps none.
+      // The other window changes the queued message: the draft gets the new words with the quote, and the queue keeps none.
       expect((await request(`queue/${id}`, "PATCH", "en", { text: "Check both" })).status).toBe(200);
       const moved = await edit((await draft()).revision);
       expect(moved.status).toBe(200);
       expect(await moved.json()).toEqual({ ok: true, draft: await draft() });
-      expect((await draft()).content).toEqual([{ type: "text", text: "Check both" }]);
+      expect((await draft()).content).toEqual([text("Check both"), { type: "quote", ...quote }]);
       expect(await waiting()).toEqual([]);
 
       // The other window still shows the message in the queue: its late Edit brings no second copy.
       expect((await edit((await draft()).revision)).status).toBe(404);
-      expect((await draft()).content).toEqual([{ type: "text", text: "Check both" }]);
+      expect((await draft()).content).toEqual([text("Check both"), { type: "quote", ...quote }]);
 
       // A move always names the draft.
       for (const query of ["for=edit", "draftRevision=1"]) expect((await request(`queue/${id}?${query}`, "DELETE")).status).toBe(400);
@@ -1581,83 +1588,97 @@ suite("global AI conversation boundaries", () => {
     },
   );
 
-  test.each(["an instruction to the same answer", "a newer answer that waits for the person"])(
-    "a retry leaves alone what another window added: %s",
-    async (added) => {
-      const userId = await insertUser();
-      const chat = await aiConversations.createConversation({ ownerUserId: userId });
-      const submit = (text: string) =>
-        aiConversations.submitChatTurn({
-          conversationId: chat.id,
-          modelId: "test-model",
-          userMessage: { role: "user", content: [{ type: "text", text }] },
-          runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
-        });
-      const answer = (turnId: string, text: string) =>
-        aiConversations.createSessionStore({ conversationId: chat.id, turnId }).append({
-          role: "assistant",
-          content: [{ type: "text", text }],
-          stopReason: "stop",
-          usage: { input: 1, output: 1, total: 2 },
-        });
-      let whileItRuns = async () => {};
-      // Between reading the chat and ending an answer, the route asks for the model.
-      const model = spyOn(assistantModels, "selectAssistantAiModel").mockImplementation(async () => {
-        await whileItRuns();
-        return { id: "test-model" };
+  test.each([
+    "an instruction to the same answer",
+    "an instruction to the same answer, which then waits for the person",
+    "a newer answer that waits for the person",
+  ])("a retry leaves alone what another window added: %s", async (added) => {
+    const userId = await insertUser();
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const submit = (text: string) =>
+      aiConversations.submitChatTurn({
+        conversationId: chat.id,
+        modelId: "test-model",
+        userMessage: { role: "user", content: [{ type: "text", text }] },
+        runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
       });
-      try {
-        const first = await submit("First");
-        await answer(first.turn.id, "Answer");
-        const newest = (await aiConversations.listMessages({ conversationId: chat.id })).at(-1)!;
-        let waiting: string | null = null;
-        if (added === "an instruction to the same answer") {
-          const turn = { conversationId: chat.id, turnId: first.turn.id };
-          const { actor } = userResourceContext({ type: "user", userId });
-          const input = { clientRequestId: "other-window", text: "Only for May", signedInSession: true, actor };
-          expect(await aiConversations.enqueueTurnSteer({ ...turn, ...input })).toMatchObject({ ok: true });
-          await sql`UPDATE ai.turns SET status='running', lease_owner='worker', lease_expires_at=now() + interval '1 minute'
+    const answer = (turnId: string, text: string) =>
+      aiConversations.createSessionStore({ conversationId: chat.id, turnId }).append({
+        role: "assistant",
+        content: [{ type: "text", text }],
+        stopReason: "stop",
+        usage: { input: 1, output: 1, total: 2 },
+      });
+    let whileItRuns = async () => {};
+    // Between reading the chat and ending an answer, the route asks for the model.
+    const model = spyOn(assistantModels, "selectAssistantAiModel").mockImplementation(async () => {
+      await whileItRuns();
+      return { id: "test-model" };
+    });
+    try {
+      const first = await submit("First");
+      await answer(first.turn.id, "Answer");
+      const newest = (await aiConversations.listMessages({ conversationId: chat.id })).at(-1)!;
+      const instruct = async (status: "running" | "waiting_for_action") => {
+        const turn = { conversationId: chat.id, turnId: first.turn.id };
+        const { actor } = userResourceContext({ type: "user", userId });
+        const input = { clientRequestId: "other-window", text: "Only for May", signedInSession: true, actor };
+        expect(await aiConversations.enqueueTurnSteer({ ...turn, ...input })).toMatchObject({ ok: true });
+        await sql`UPDATE ai.turns SET status='running', lease_owner='worker', lease_expires_at=now() + interval '1 minute'
             WHERE id=${first.turn.id}::uuid`;
-          expect(await aiConversations.takePendingTurnSteers({ ...turn, leaseOwner: "worker" })).toHaveLength(1);
-          await answer(first.turn.id, "Answer for May");
-        } else
-          whileItRuns = async () => {
-            whileItRuns = async () => {};
-            waiting = (await submit("Second")).turn.id;
-            await sql`UPDATE ai.turns SET status='waiting_for_action' WHERE id=${waiting}::uuid`;
-          };
-        await sql`UPDATE ai.turns SET status='failed', completed_at=now() WHERE id=${first.turn.id}::uuid`;
-        const response = await aiRoutes.request(`/conversations/${chat.shortId}/messages/${first.message.shortId}/retry`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ newestMessageId: newest.shortId }),
+        expect(await aiConversations.takePendingTurnSteers({ ...turn, leaseOwner: "worker" })).toHaveLength(1);
+        await answer(first.turn.id, "Answer for May");
+        await sql`UPDATE ai.turns SET status=${status}, lease_owner=NULL, lease_expires_at=NULL WHERE id=${first.turn.id}::uuid`;
+      };
+      let waiting: string | null = null;
+      const later = (run: () => Promise<void>) => {
+        whileItRuns = async () => {
+          whileItRuns = async () => {};
+          await run();
+        };
+      };
+      if (added === "an instruction to the same answer") await instruct("running");
+      if (added === "an instruction to the same answer, which then waits for the person") {
+        waiting = first.turn.id;
+        // It waits already when the person presses "Try again", and goes on while the model is chosen.
+        await sql`UPDATE ai.turns SET status='waiting_for_action' WHERE id=${first.turn.id}::uuid`;
+        later(() => instruct("waiting_for_action"));
+      } else await sql`UPDATE ai.turns SET status='failed', completed_at=now() WHERE id=${first.turn.id}::uuid`;
+      if (added === "a newer answer that waits for the person")
+        later(async () => {
+          waiting = (await submit("Second")).turn.id;
+          await sql`UPDATE ai.turns SET status='waiting_for_action' WHERE id=${waiting}::uuid`;
         });
-        expect(response.status).toBe(409);
-        expect(await response.json()).toMatchObject({ code: "chat_changed" });
-        expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(waiting ? 3 : 4);
-        if (waiting)
-          expect(await aiConversations.getTurn({ conversationId: chat.id, turnId: waiting })).toMatchObject({
-            status: "waiting_for_action",
-          });
-        // The store compares once more, right before it deletes.
-        else
-          await expect(
-            aiConversations.submitChatTurn({
-              conversationId: chat.id,
-              modelId: "test-model",
-              userMessage: { role: "user", content: [{ type: "text", text: "First" }] },
-              truncateFromSeq: first.message.seq,
-              newestSeenMessageId: newest.id,
-              runConfig: { kind: "chat", input: "First", toolSource: { kind: "none" } },
-            }),
-          ).rejects.toMatchObject({ code: "chat_changed" });
-      } finally {
-        model.mockRestore();
-        await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
-        await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
-      }
-    },
-  );
+      const response = await aiRoutes.request(`/conversations/${chat.shortId}/messages/${first.message.shortId}/retry`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ newestMessageId: newest.shortId }),
+      });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ code: "chat_changed" });
+      expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(added.startsWith("an instruction") ? 4 : 3);
+      if (waiting)
+        expect(await aiConversations.getTurn({ conversationId: chat.id, turnId: waiting })).toMatchObject({
+          status: "waiting_for_action",
+        });
+      // The store compares once more, right before it deletes.
+      else
+        await expect(
+          aiConversations.submitChatTurn({
+            conversationId: chat.id,
+            modelId: "test-model",
+            userMessage: { role: "user", content: [{ type: "text", text: "First" }] },
+            truncateFromSeq: first.message.seq,
+            newestSeenMessageId: newest.id,
+            runConfig: { kind: "chat", input: "First", toolSource: { kind: "none" } },
+          }),
+        ).rejects.toMatchObject({ code: "chat_changed" });
+    } finally {
+      model.mockRestore();
+      await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
 
   // The chat shows these words where the person pressed "Try again".
   const unusable = {

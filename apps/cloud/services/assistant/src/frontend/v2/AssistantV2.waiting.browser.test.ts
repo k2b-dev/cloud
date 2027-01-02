@@ -12,6 +12,7 @@ const TEXTS = {
     sendEdited: "Neu senden",
     queueWaiting: "In diesem Chat warten noch andere Nachrichten. Sende oder entferne sie zuerst.",
     fileChanged: "Die Datei „beleg.pdf“ wurde inzwischen geändert oder gelöscht.",
+    moved: "Cloud hat nicht geantwortet, deshalb weiß diese Seite nicht, wo die Nachricht jetzt ist.",
     staysQueued: "Die Nachricht ist noch vorgemerkt.",
     queue: "Vorgemerkte Nachrichten",
     keyEnded:
@@ -31,6 +32,7 @@ const TEXTS = {
     sendEdited: "Send again",
     queueWaiting: "Other messages are waiting in this chat. Send or remove them first.",
     fileChanged: "The file “beleg.pdf” was changed or deleted in the meantime.",
+    moved: "Cloud did not answer, so this page does not know where the message is now.",
     staysQueued: "The message is still queued.",
     queue: "Queued messages",
     keyEnded: "Not sent: the API key it was sent with has ended. Edit it to send it yourself.",
@@ -151,8 +153,11 @@ for (const locale of ["de", "en"] as const)
           // Cloud moves the message into the draft in one step, or keeps it: then its receipt says that it was not sent
           const moves: string[] = [];
           let fileChanged = true;
+          let lost = false;
           await page.route(`**/queue/${refusedQueue[0]!.id}**`, (route) => {
-            if (route.request().method() !== "DELETE") return route.fulfill({ json: { ...refusedQueue[0], state: "failed" } });
+            if (route.request().method() !== "DELETE")
+              return route.fulfill({ json: { ...refusedQueue[0], state: "failed", ...(lost ? { error: "cancelled" } : {}) } });
+            if (lost) return route.abort();
             moves.push(new URL(route.request().url()).search);
             return fileChanged
               ? route.fulfill({ status: 400, json: { message: t.fileChanged, code: "draft_file_changed" } })
@@ -169,6 +174,15 @@ for (const locale of ["de", "en"] as const)
           expect(errors.filter((error) => !error.includes("400"))).toEqual([]);
           errors.length = 0;
           fileChanged = false;
+          // the answer got lost, the message has left the queue, and the chat cannot be loaded either: the page says so
+          lost = true;
+          const detail = new RegExp(`/api/ai/conversations/${FIXTURE_OPEN_ID}(\\?.*)?$`);
+          await page.route(detail, (route) => route.fulfill({ status: 503, json: {} }));
+          await queue.getByRole("button", { name: t.edit }).first().click();
+          await page.getByText(t.moved).waitFor();
+          lost = false;
+          await page.unroute(detail);
+          errors.length = 0;
           await page.route("**/queue", (route) => route.fulfill({ json: refusedQueue.slice(1) }));
           // editing takes the program's message out of the queue and puts its words into the person's own field
           await queue.getByRole("button", { name: t.edit }).first().click();

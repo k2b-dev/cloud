@@ -139,6 +139,7 @@ import {
   AiDraftFileChanged,
   aiConversations,
   claimAiToolCheck,
+  isNewestAiMessage,
   readAiToolCheck,
   settleAiToolCheck,
 } from "./store";
@@ -147,7 +148,7 @@ import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
 import { aiToolPromptHints } from "./tools";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
-import type { AiConversation, AiStoredMessage, AiTurn } from "./types";
+import type { AiConversation, AiTurn } from "./types";
 import { isAiSettingsError } from "./validate";
 import { isAiViewFile } from "./view-block";
 import { nameViewReferences } from "./view-names";
@@ -410,16 +411,16 @@ const publicPendingAction = (
   turnId: string,
 ) => ({ ...action, args: publicAiToolInput(action.name, action.args), conversationId, turnId });
 
-/** Ends the answer that waits for the person, unless the retry names a newest message (`seen`) of an older turn. */
+/** Ends the answer that waits for the person, unless the chat has gone on since the newest message that the retry names. */
 const prepareConversationForMessageRetry = async (
   conversationId: string,
   actor: RequestActor,
-  seen?: Pick<AiStoredMessage, "loopId">,
+  newestSeenMessageId?: string,
 ): Promise<"ready" | "busy" | "changed"> => {
   const active = await aiConversations.getActiveTurn({ conversationId });
   if (!active) return "ready";
-  if (seen && seen.loopId !== active.turn.id) return "changed";
   if (active.turn.status !== "waiting_for_action") return "busy";
+  if (newestSeenMessageId && !(await isNewestAiMessage(conversationId, newestSeenMessageId))) return "changed";
   await abortAiTurn({ conversationId, turnId: active.turn.id, actor, reason: "retry" });
   return (await aiConversations.getActiveTurn({ conversationId })) ? "busy" : "ready";
 };
@@ -1542,12 +1543,7 @@ export const aiRoutes = (() => {
         const body = c.req.valid("json");
         const newestSeen = messages.find((m) => m.shortId === body.newestMessageId);
         const chatChanged = () => respond(c, fail({ ...err.conflict(refusalText(c).chatChanged), code: "chat_changed" }));
-        // Before the retry ends a turn that waits. The store compares again under the lock, right before it deletes.
-        const goneOn = (seen: AiStoredMessage) =>
-          messages.some(
-            (m) => m.seq > seen.seq && !m.meta?.chatDone && (m.message.role === "user" || m.loopId === null || m.loopId !== seen.loopId),
-          );
-        if (body.newestMessageId && (!newestSeen || goneOn(newestSeen))) return chatChanged();
+        if (body.newestMessageId && !(newestSeen && (await isNewestAiMessage(conversation.id, newestSeen.id)))) return chatChanged();
         const target = messages.find((m) => m.shortId === messageId);
         if (!target || target.kind !== "message" || target.message.role !== "user") {
           return respond(c, fail(err.badInput(refusalText(c).messageGone)));
@@ -1592,7 +1588,7 @@ export const aiRoutes = (() => {
             body.model ?? originalProject?.defaultModel ?? undefined,
             ctx.modelPolicy,
           );
-          const ready = await prepareConversationForMessageRetry(conversation.id, ctx.actor, newestSeen);
+          const ready = await prepareConversationForMessageRetry(conversation.id, ctx.actor, newestSeen?.id);
           if (ready === "changed") return chatChanged();
           if (ready === "busy") return respond(c, fail(err.conflict(texts.retryWhileAnswering)));
           const result = await submitAiChatTurn({

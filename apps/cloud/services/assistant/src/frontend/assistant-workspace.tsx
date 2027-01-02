@@ -1890,8 +1890,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           touchSession();
         }
         // Another window changed the draft, or Cloud's answer got lost: the field shows what Cloud has stored.
-        if (chat.activeConversationId() === id) await chat.refreshActiveConversation().catch(() => undefined);
-        return result;
+        const loaded = chat.activeConversationId() !== id || (await chat.refreshActiveConversation().catch(() => false));
+        return loaded || result.state !== "removed" ? result : { state: "unknown", error: null };
       }),
     fail: chat.setError,
     sendingId: queueSendingId,

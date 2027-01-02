@@ -385,7 +385,7 @@ removes what came after it, so only the newest answer offers it, while no turn r
 `onRetryMessage` or `onContinueTurn` rejects, the notice says so at the button. For
 `onRetryMessage` it shows the message of the error, so word it for the person. Supply
 `AiChatActions.newestMessageId` from the controller too: the edit dialog passes on the
-newest message from when it opened, so messages that arrive meanwhile are not deleted.
+newest message from when it opened, so a message that somebody sends meanwhile is not deleted.
 
 When the failed turn is the chat's newest, no turn runs, and a new turn can
 finish the work, the notice offers **Continue**. Supply
