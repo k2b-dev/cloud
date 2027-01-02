@@ -24,8 +24,9 @@ const ofAgent = (mandate: string) => `(${ofType(mandate)} AND ${mandate}.policy 
  * application with an older `@k2b/cloud` or with a role of its own. What the database does itself runs inside another
  * trigger. The two writers outside of one say so with `cloud.agent_mandates`, and only for their own transaction.
  *
- * A mandate of this type from before is nobody's permission. The start of Core ends it, and nobody confirms it or lets it go
- * on. Everything that ends it goes through, because one refused row would stop the cleanup of all the others.
+ * A mandate of this type from before is nobody's permission: nobody confirms it or lets it go on. The start of Core ends it,
+ * and a registration of a person that still waits runs out by itself. Everything that ends one goes through, because one
+ * refused row would stop the cleanup of all the others.
  *
  * The account of an agent has no other mandate. One with a list would go around the rules of the agent.
  *
@@ -104,9 +105,12 @@ const createFunctions = (db: SQL) =>
     REVOKE EXECUTE ON FUNCTION ai.refuse_second_agent_mandate() FROM PUBLIC`)
     .simple();
 
-/** What is in the way of the mandates of agents, as the source of a query: every other one of this type or of their accounts. */
+/**
+ * What is in the way of the mandates of agents, as the source of a query: every other one of their accounts, and every other
+ * confirmed one of this type. One that still waits takes no place.
+ */
 const otherMandates = `auth.mandates mandate LEFT JOIN auth.service_accounts account ON account.id = mandate.subject_service_account_id
-  WHERE mandate.state <> 'revoked' AND (${ofType("mandate")} OR account.managed_for_type = '${AGENT_RESOURCE_TYPE}')
+  WHERE mandate.state <> 'revoked' AND ((${ofType("mandate")} AND mandate.confirmed_at IS NOT NULL) OR account.managed_for_type = '${AGENT_RESOURCE_TYPE}')
     AND NOT (${ofAgent("mandate")} AND EXISTS (SELECT 1 FROM ai.agents agent
       WHERE agent.account_id = mandate.subject_service_account_id AND agent.short_id = mandate.workload_id))`;
 

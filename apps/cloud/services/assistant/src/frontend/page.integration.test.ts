@@ -104,9 +104,10 @@ suite("Gustav's page on the server", () => {
  * Measured on the test VM (02.12.) with the request scope every app mounts (`aiConfigRequestScope`): 32 statements, and
  * none is read per chat. Without the scope it was 56, because `@k2b/cloud/ai` read its configuration again per function
  * (#4484). A new statement on this path, or a lost scope, shows here first. One more asks whether the person has a default
- * agent (#7312).
+ * agent (#7312). Another one asks whether an agent is stopped (#7595): apart from the first, because an application may lack the
+ * right to read mandates.
  */
-const STATEMENTS = 33;
+const STATEMENTS = 34;
 /**
  * The island's props for that view as the page writes them, measured with it (28.11.): 20,479 B in their comment
  * (`<!--ssr-props:…-->`, #4510). Before: 45,181 B as an escaped attribute, and 247,042 B while the sidebar carried a

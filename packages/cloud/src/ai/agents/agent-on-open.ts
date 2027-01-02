@@ -10,7 +10,7 @@ let reported = false;
 
 /**
  * A person opens the Assistant. Somebody who has no agent yet gets one from Core, because only Core creates accounts. The
- * agents of somebody who was locked or had expired go on, and only Core can do that, too. Everybody else costs one read by
+ * agents of somebody who was locked or had expired go on, and only Core can do that, too. Everybody else costs two reads by
  * index. The page opens either way: when Core refuses, is older or does not answer in time, the next opening tries again.
  */
 export const giveAgentOnOpen = async (

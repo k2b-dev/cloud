@@ -8,6 +8,7 @@ import { accountLockedSql } from "../account-lock";
 import { ownAccountOfPersonSql } from "../accounts/group-sql";
 import { toPgUuidArray } from "../postgres";
 import type { ServiceAccount } from "../service-accounts";
+import { readMandates } from "./invocation-actor";
 
 /** Account authority only: no session, credential scopes, or content authority. */
 export type ResourceReader = {
@@ -24,10 +25,25 @@ type AccountRow = {
   app_id: string | null;
   resource_type: string | null;
   resource_id: string | null;
+  managed_for_type: string | null;
+};
+
+/** The accounts of agents among these whose mandate is active. */
+const workingAgents = async (accountIds: string[]): Promise<Set<string>> => {
+  if (!accountIds.length) return new Set();
+  const agents = await readMandates(
+    () => sql<{ id: string }[]>`
+      SELECT account.id FROM auth.service_accounts account
+      JOIN auth.mandates mandate ON mandate.subject_service_account_id = account.id AND mandate.workload_id = account.managed_for_id
+      WHERE account.id = ANY(${toPgUuidArray(accountIds)}::uuid[]) AND account.status = 'active'
+        AND mandate.owner_app_id = 'core' AND mandate.workload_type = ${AGENT_MANDATE_WORKLOAD_TYPE}
+        AND mandate.state = 'active' AND mandate.confirmed_at IS NOT NULL`,
+  );
+  return new Set(agents.map(({ id }) => id));
 };
 
 /** Resolve at most 500 current accounts, including the person who owns an account, account-category policy, expiry, and FreeIPA locks.
- * An agent reads only while its mandate is active, as in a call and for an event.
+ * An agent reads only while its mandate is active, as in a call and for an event. Nobody else needs the right to read mandates.
  * Grants and resource bindings remain the resource provider's responsibility.
  */
 export const resolveResourceReaders = async (principals: readonly ResourcePrincipal[]): Promise<ResourceReader[]> => {
@@ -35,14 +51,13 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
   if (!input.length) return [];
   const userIds = input.flatMap((principal) => (principal.type === "user" ? [principal.userId] : []));
   const accountIds = input.flatMap((principal) => (principal.type === "service_account" ? [principal.serviceAccountId] : []));
-  const accounts = await sql<AccountRow[]>`
-    SELECT id, account_access, owned_by_user_id, app_id, resource_type, resource_id
-    FROM auth.service_accounts account WHERE id = ANY(${toPgUuidArray(accountIds)}::uuid[]) AND status = 'active'
-      AND (managed_for_type IS DISTINCT FROM ${AGENT_RESOURCE_TYPE} OR EXISTS (
-        SELECT 1 FROM auth.mandates mandate WHERE mandate.subject_service_account_id = account.id AND mandate.owner_app_id = 'core'
-          AND mandate.workload_type = ${AGENT_MANDATE_WORKLOAD_TYPE} AND mandate.workload_id = account.managed_for_id
-          AND mandate.state = 'active' AND mandate.confirmed_at IS NOT NULL))
+  const active = await sql<AccountRow[]>`
+    SELECT id, account_access, owned_by_user_id, app_id, resource_type, resource_id, managed_for_type
+    FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(accountIds)}::uuid[]) AND status = 'active'
   `;
+  const isAgent = (account: AccountRow) => account.managed_for_type === AGENT_RESOURCE_TYPE;
+  const working = await workingAgents(active.filter(isAgent).map(({ id }) => id));
+  const accounts = active.filter((account) => !isAgent(account) || working.has(account.id));
   const users = await sql<UserRow[]>`
     SELECT u.id, category.value AS category_enabled FROM auth.users u
     LEFT JOIN settings.entries category ON category.key = 'user.category.' ||

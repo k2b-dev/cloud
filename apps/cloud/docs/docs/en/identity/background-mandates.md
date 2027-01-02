@@ -223,8 +223,9 @@ the database refuses such a change as well. The account of an agent gets no othe
 either. Reading works as for every mandate.
 
 An earlier release also accepted a mandate with `core` and `agent` from anybody. Such a mandate has
-a policy and belongs to no agent. When Core starts, it revokes every one of them and writes a
-`mandate.revoke` entry to the audit log.
+a policy and belongs to no agent, and nobody can confirm or resume it. When Core starts, it revokes
+every confirmed one and writes a `mandate.revoke` entry to the audit log. A registration of a person
+that still waits expires by itself.
 
 **What the agent may do.** A personal agent may do what its person may do at that moment.
 For a person who administers Cloud, this includes the administration. A shared agent may

@@ -327,13 +327,14 @@ Each table is needed for something else:
   account for the keys of an object. Nobody can create a key in Spaces and Notebooks or
   a source key in Pulse, and Gateway cannot list, create or revoke metrics tokens.
 - **`auth.mandates`** exists already and holds the permissions for
-  [work in the background](/en/docs/identity/background-mandates). An agent sees an object only
-  while [its mandate](/en/docs/identity/background-mandates#the-mandate-of-an-agent) is active.
-  An application therefore reads these mandates whenever it checks who may see an object, such as
-  before it sends an event. Without the grant, this check fails for people, too, and so does every
-  call under the mandate of an agent. The Assistant also needs the grant to let the agents of a
-  person go on after a lock. Grant only these columns. An application that declares a capability
-  revision needs [more rights on this table](/en/docs/operations/capability-revisions#database-grants).
+  [work in the background](/en/docs/identity/background-mandates). An application now checks some of
+  them itself: when a service account with all rights of its person or an
+  [agent](/en/docs/identity/background-mandates#the-mandate-of-an-agent) calls it in the background,
+  and when it asks whether an agent may see an object, such as before it sends an event. Without the
+  grant, it refuses such a call, every agent counts as stopped, and its log names the command that is
+  missing. Everybody else works as before. Grant only these columns. An application that declares a
+  capability revision needs
+  [more rights on this table](/en/docs/operations/capability-revisions#database-grants).
 - **`auth.ended_resources`** is new and lists the objects that are deleted, so that
   nobody can add a service account or Code to them. It holds only the type and the ID of
   each object. Without the grant, Contacts, Grids, Mail, Notebooks, Spaces, Venue and
