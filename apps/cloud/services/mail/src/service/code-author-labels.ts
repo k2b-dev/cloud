@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { codeAccountOwner, codeAccountPresenter } from "@k2b/cloud/server";
+import { serviceAccountOwnerWordSql } from "@k2b/cloud/services/accounts/group-sql";
 
 /**
  * A Code account's stored name is its technical owner key (`code:mail.mailbox:<id>`). People see the platform's Code
@@ -18,7 +19,7 @@ export const codeAuthorLabels = async (params: {
     SELECT account.name, CASE WHEN account.name = 'code:mail.mailbox:' || mailbox.short_id THEN account.title END AS title
     FROM auth.service_accounts account
     JOIN mail.mailboxes mailbox ON mailbox.id = ${params.mailboxId}::uuid
-    WHERE account.kind = 'code' AND account.name IN (SELECT jsonb_array_elements_text(${keys}::jsonb))
+    WHERE ${serviceAccountOwnerWordSql(sql`account`)} = 'code' AND account.name IN (SELECT jsonb_array_elements_text(${keys}::jsonb))
   `;
   // The title is withheld above for every other owner, so the presenter falls back to the type label.
   const present = codeAccountPresenter({ canManageTarget: true, locale: params.locale });

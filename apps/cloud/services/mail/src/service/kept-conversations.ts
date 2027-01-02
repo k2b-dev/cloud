@@ -3,7 +3,7 @@ import { audit, escapeLikePattern } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import type { KeptConversationExport } from "../kept-conversation-export";
-import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext } from "./auth";
+import { actorRefFromRequest, auditActorFromRequest, callerOf, type MailRequestContext } from "./auth";
 import { type ConversationKeep, canReadKeptConversations, recordConversationKeepAudit } from "./conversation-keeps";
 import { nameHistoryAccounts } from "./history-names";
 import { areAttachmentsStored, messageAttachmentsState } from "./message-text-state";
@@ -167,9 +167,9 @@ const loadKept = async (context: MailRequestContext, ref: KeptConversationRef): 
   return named ?? null;
 };
 const exporterLabel = async (context: MailRequestContext): Promise<string> => {
-  const { actor } = context;
-  if (actor.kind === "user") return actor.user.displayName || actor.user.uid || "User";
-  const { id, name } = actor.serviceAccount;
+  const { account } = callerOf(context);
+  if (account.kind === "person") return account.name || "User";
+  const { id, name } = account;
   const [exporter] = await nameHistoryAccounts([{ kind: "service_account", id, displayName: name }], { locale: context.locale });
   return exporter?.displayName ?? name;
 };
