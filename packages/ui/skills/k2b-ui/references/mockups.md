@@ -124,8 +124,10 @@ existing screen. A draft can start from the nearest [recipe](recipes.md).
   on stacked head `Bar`s or two full-width 44 px rows before the content
   panes. These are `console.warn` diagnostics, like rhythm and row type;
   they do not stop screenshots. Missing marks can hide a finding.
-- **Content link marks.** References are quiet underlined value links;
-  overview numbers have a quiet “›” only to a target elsewhere. No link
+- **Content link marks.** References are value links. Draw them with a line,
+  and put `data-link-alone` on the place that holds one without words beside
+  it: the starter then hides the line until the pointer or the focus comes.
+  Overview numbers have a quiet “›” only to a target elsewhere. No link
   inside a linked row, and each thing linked once per screen (see
   [content links](look.md#content-links)). Mark rows `data-v2="Row"` and
   their whole-row opener `data-v2="Row.Link"` (also for a stretched link

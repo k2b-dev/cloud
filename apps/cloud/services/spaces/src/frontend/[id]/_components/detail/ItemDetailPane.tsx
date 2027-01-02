@@ -1097,10 +1097,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
    * A fact is its sign in one column and its words after it, the same as plain text and inside the control that changes
    * it, so every line starts on one edge. What is not set yet reads quietly and says what a press adds.
    */
-  const Face = (face: { sign: JSXElement; unset?: boolean; children: JSXElement }) => (
+  const Face = (face: { sign: JSXElement; unset?: boolean; linkAlone?: boolean; children: JSXElement }) => (
     <span class="it-fv" classList={{ "it-unset": face.unset }}>
       <span class="it-fi">{face.sign}</span>
-      <span class="it-ft">{face.children}</span>
+      <span class="it-ft" data-link-alone={face.linkAlone ? "" : undefined}>
+        {face.children}
+      </span>
     </span>
   );
   const sign = (name: string) => <Icon name={name} tone="subtle" />;
@@ -1364,7 +1366,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               </Fact>
               <Fact label={t.url} wide when={isEvent() && item().url}>
                 <span class="it-plain">
-                  <Face sign={sign("link")}>
+                  <Face sign={sign("link")} linkAlone>
                     <Text href={item().url!}>{item().url}</Text>
                   </Face>
                 </span>

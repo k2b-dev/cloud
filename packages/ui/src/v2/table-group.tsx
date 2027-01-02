@@ -1,6 +1,7 @@
-import { createEffect, createMemo, createSignal, createUniqueId, type JSX, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, type JSX, onCleanup, children as resolveChildren, Show } from "solid-js";
 import { ActionButton } from "./button";
 import { sumIds } from "./group-sums";
+import { linkAlone } from "./link-alone";
 import { Icon } from "./marks";
 import { controlsOf, nameOf, uniqueName } from "./row-focus";
 import { tipText } from "./tips";
@@ -166,7 +167,10 @@ export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<type
     }
     return props.group.head();
   });
-  const plain = () => typeof head() === "string" || typeof head() === "number";
+  const words = resolveChildren(head);
+  // asked of the resolved words: an empty `Inline` is "" on the server and a function in the browser, so the head itself
+  // would stand in the button on one side and beside it on the other. Nothing at all is no name for the button.
+  const plain = () => typeof words() === "number" || (typeof words() === "string" && words() !== "");
   const collapsed = () => props.folds.collapsed(props.group);
   const summary = () => props.group.meta !== props.group.count && props.group.meta;
   const summed = createMemo(() => sumIds(props.group).length > 0);
@@ -192,13 +196,13 @@ export const TableGroupRow = (props: { group: TableGroup; folds: ReturnType<type
         >
           <Icon name={collapsed() ? "chevron-right" : "chevron-down"} />
           <Show when={plain()}>
-            <span class="k2-group-label">{head()}</span>
+            <span class="k2-group-label">{words()}</span>
           </Show>
         </button>
       </Show>
       <Show when={!plain() || !props.folds.folding()}>
-        <span class="k2-group-label" id={id} ref={label} data-k2-tip={tipText()}>
-          {head()}
+        <span class="k2-group-label" id={id} ref={label} data-k2-tip={tipText()} data-link-alone={linkAlone(words())}>
+          {words()}
         </span>
       </Show>
       <Show when={props.group.count}>

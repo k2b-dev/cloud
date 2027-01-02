@@ -307,13 +307,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.ca-row-title > span {
+/* the whole entry is the link: its title has no line until the pointer or the focus is on it */
+.ca a:is(:hover, :focus-visible) .ca-row-title > span {
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: var(--k2-line-control);
 }
-.ca a:hover .ca-row-title > span {
-  text-decoration-color: currentColor;
+@media (forced-colors: active) {
+  .ca a .ca-row-title > span {
+    text-decoration: underline;
+  }
 }
 .ca-row-title small,
 .ca-all td > small,

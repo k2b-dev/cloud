@@ -383,11 +383,6 @@ div.pl-line .pl-words > * {
 div.pl-line .pl-words > b {
   flex: 0 1 auto;
 }
-.pl a.pl-ref {
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--k2-blue) 55%, var(--k2-surface));
-  text-underline-offset: 3px;
-}
 .pl-line-end {
   display: flex;
   align-items: center;

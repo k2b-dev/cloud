@@ -58,6 +58,7 @@ import { Failed } from "./failed";
 import { GroupSums, type SumColumn, sumIds, sumPlace, sumRules } from "./group-sums";
 import { holdsContent } from "./holds-content";
 import { linkOr } from "./link";
+import { linkAlone } from "./link-alone";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { type MenuEntry, RowDeedsButton, RowsMenu, rowFocus } from "./menu";
 import { noMemo } from "./no-memo";
@@ -106,7 +107,11 @@ export type TextProps = {
    * readable at 4.5:1 on the surface and on the app's tint: for what belongs to the app.
    */
   tone?: Status | "ai" | "draft" | "app";
-  /** The words lead to this page: they keep the ink of the text and are underlined (blue is only the main action). */
+  /**
+   * The words lead to this page and keep the ink of the text (blue is only the main action). In a sentence they are
+   * underlined. A link that stands alone, such as a fact or a name in a head, shows its line under the pointer and
+   * with the focus. The place decides; only an element of the application says it itself (`data-link-alone`).
+   */
   href?: string;
   onNavigate?: OnNavigate;
   /** With `href`: the page opens in a new tab, so a form beside the words keeps what was filled in (terms to accept). */
@@ -143,7 +148,8 @@ export const Text = (props: TextProps) => {
   // without an icon the words are the only child, as they always were: the server sets no markers in them (an icon is
   // read once, when the Text is made)
   const icon = props.icon;
-  const content = icon === undefined ? () => props.children : () => [<Icon name={icon} tone="subtle" />, props.children];
+  const words = resolveChildren(() => props.children);
+  const content = icon === undefined ? words : () => [<Icon name={icon} tone="subtle" />, words()];
   return (
     <Dynamic
       component={linkOr(props.href, "span")}
@@ -159,6 +165,7 @@ export const Text = (props: TextProps) => {
       data-mono={props.mono ? "" : undefined}
       data-icon={icon ? "" : undefined}
       data-wide-only={props.wideOnly ? "" : undefined}
+      data-links={linkAlone(words())}
     >
       {content()}
     </Dynamic>
@@ -309,17 +316,18 @@ export type InlineProps = {
  * nothing in it (`{open && <Chip/>}`) it draws nothing.
  */
 export const Inline = (props: InlineProps) => {
-  const things = resolveChildren(() => props.children);
+  const content = resolveChildren(() => props.children);
   return (
-    <Show when={holdsContent(things)}>
+    <Show when={holdsContent(content)}>
       <div
         class="k2-inline"
         data-k2-part="Inline"
         data-flow={props.flow}
         data-wrap={props.wrap || props.flow ? "" : undefined}
         data-loose={props.loose ? "" : undefined}
+        data-links={linkAlone(content())}
       >
-        {things()}
+        {content()}
       </div>
     </Show>
   );
@@ -493,40 +501,45 @@ export const Facts = (props: FactsProps) => {
       aria-busy={props.loading ? "true" : undefined}
     >
       <For each={pairs()}>
-        {(item) => (
-          <div class="k2-fact-pair" data-total={item === total() ? "" : undefined}>
-            <dt>{item.label}</dt>
-            <dd>
-              {/* the value with its sign and copy button: a cell of its own beside the row's end in a list with ends,
+        {(item) => {
+          const end = resolveChildren(() => item.end);
+          return (
+            <div class="k2-fact-pair" data-total={item === total() ? "" : undefined}>
+              <dt>{item.label}</dt>
+              <dd>
+                {/* the value with its sign and copy button: a cell of its own beside the row's end in a list with ends,
                   no box of its own in one without */}
-              <span class="k2-fact-main">
-                {/* the sign of a calculation's row: seen as "+" or "−", heard as its word */}
-                <Show when={item.sign}>
-                  {(sign) => (
-                    <span class="k2-fact-sign">
-                      <span aria-hidden="true">{sign()}</span>
-                      <span class="k2-hidden-text">{sign() === "+" ? t().plus : t().minus}</span>
-                    </span>
-                  )}
-                </Show>
-                <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
-                  <HeldValue loading={props.loading}>{item.mono ? signBreaks(item.value) : item.value}</HeldValue>
-                  <Show when={item.hint}>
-                    <small>{item.hint}</small>
+                <span class="k2-fact-main">
+                  {/* the sign of a calculation's row: seen as "+" or "−", heard as its word */}
+                  <Show when={item.sign}>
+                    {(sign) => (
+                      <span class="k2-fact-sign">
+                        <span aria-hidden="true">{sign()}</span>
+                        <span class="k2-hidden-text">{sign() === "+" ? t().plus : t().minus}</span>
+                      </span>
+                    )}
+                  </Show>
+                  <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
+                    <HeldValue loading={props.loading}>{item.mono ? signBreaks(item.value) : item.value}</HeldValue>
+                    <Show when={item.hint}>
+                      <small>{item.hint}</small>
+                    </Show>
+                  </span>
+                  {/* while the value is on its way its copy button stands, not yet usable, so nothing moves when it comes */}
+                  <Show when={!props.inline && (props.loading ? item.copy !== undefined : item.copy)}>
+                    <CopyButton label={item.label} value={item.copy ?? ""} disabled={props.loading} />
                   </Show>
                 </span>
-                {/* while the value is on its way its copy button stands, not yet usable, so nothing moves when it comes */}
-                <Show when={!props.inline && (props.loading ? item.copy !== undefined : item.copy)}>
-                  <CopyButton label={item.label} value={item.copy ?? ""} disabled={props.loading} />
+                {/* every row of a list with ends has its end cell, empty or not, so the values stand on one track */}
+                <Show when={ends()}>
+                  <span class="k2-fact-end" data-link-alone={linkAlone(end())}>
+                    {end()}
+                  </span>
                 </Show>
-              </span>
-              {/* every row of a list with ends has its end cell, empty or not, so the values stand on one track */}
-              <Show when={ends()}>
-                <span class="k2-fact-end">{item.end}</span>
-              </Show>
-            </dd>
-          </div>
-        )}
+              </dd>
+            </div>
+          );
+        }}
       </For>
     </dl>
   );
@@ -1169,6 +1182,9 @@ export const Row = (incoming: RowProps) => {
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
   const lines = () => text().length;
+  const title = resolveChildren(() => text()[0]);
+  const second = resolveChildren(() => text()[1]);
+  const third = resolveChildren(() => text()[2]);
   // a task's tick is its lead: such a row is ticked off, not chosen
   const selection = createMemo(() => (props.tick ? undefined : props.select));
   const chosen = () => {
@@ -1182,7 +1198,7 @@ export const Row = (incoming: RowProps) => {
   const marks = resolveChildren(() => props.marks);
   const states = resolveChildren(() => props.states);
   const ownTitle = createUniqueId();
-  const title = () => props.titleId ?? ownTitle;
+  const titleId = () => props.titleId ?? ownTitle;
   const message = () => (lines() === 3 && props.href !== undefined && props.message ? scope?.messages : undefined);
   const reason = createUniqueId();
   const whyNot = () => (chosen()?.unavailable !== undefined ? reason : undefined);
@@ -1374,7 +1390,7 @@ export const Row = (incoming: RowProps) => {
               class="k2-row-open"
               tabindex={value() !== undefined ? -1 : undefined}
               data-k2-slot="open"
-              aria-labelledby={title()}
+              aria-labelledby={titleId()}
               aria-describedby={whyNot()}
               aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
               aria-description={deeds?.hint}
@@ -1393,7 +1409,7 @@ export const Row = (incoming: RowProps) => {
             href={props.href ?? ""}
             // a result is one option: its words name it, and the link over them would say its title twice
             aria-hidden={walk?.result ? "true" : undefined}
-            aria-labelledby={message() ? `${title()} ${ownTitle}-subject ${ownTitle}-state` : title()}
+            aria-labelledby={message() ? `${titleId()} ${ownTitle}-subject ${ownTitle}-state` : titleId()}
             aria-describedby={whyNot()}
             aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
             aria-description={
@@ -1411,7 +1427,7 @@ export const Row = (incoming: RowProps) => {
                   <span class="k2-row-l1">
                     <span
                       class="k2-row-title"
-                      id={title()}
+                      id={titleId()}
                       ref={(el) =>
                         hints().watch(el, () => (
                           <span class="k2-message-contact">
@@ -1422,7 +1438,7 @@ export const Row = (incoming: RowProps) => {
                         ))
                       }
                     >
-                      {text()[0]}
+                      {title()}
                     </span>
                     <Show when={holdsContent(meta)}>
                       <span class="k2-row-meta">{meta()}</span>
@@ -1430,9 +1446,9 @@ export const Row = (incoming: RowProps) => {
                   </span>
                   <span class="k2-message-snippet">
                     <span class="k2-row-l2" id={`${ownTitle}-subject`} ref={(el) => hints().watch(el, () => el.textContent)}>
-                      {text()[1]}
+                      {second()}
                     </span>
-                    <span class="k2-row-l3">{text()[2]}</span>
+                    <span class="k2-row-l3">{third()}</span>
                   </span>
                 </>
               )}
@@ -1494,7 +1510,7 @@ export const Row = (incoming: RowProps) => {
               <input
                 class="k2-mark-input"
                 type="checkbox"
-                aria-labelledby={title()}
+                aria-labelledby={titleId()}
                 checked={tick().done}
                 disabled={tick().disabled}
                 aria-busy={tick().saving ? "true" : undefined}
@@ -1528,7 +1544,7 @@ export const Row = (incoming: RowProps) => {
         <Show when={chosen()}>
           {(select) => (
             <MarkCheck
-              labelledBy={title()}
+              labelledBy={titleId()}
               reasonId={reason}
               checked={select().selected}
               unavailable={select().unavailable}
@@ -1554,29 +1570,35 @@ export const Row = (incoming: RowProps) => {
         }
       >
         <span class="k2-row-l1">
-          <span class="k2-row-title" id={title()}>
-            {text()[0]}
+          <span class="k2-row-title" id={titleId()} data-link-alone={linkAlone(title())}>
+            {title()}
           </span>
           <Show when={holdsContent(meta)}>
-            <span class="k2-row-meta">{meta()}</span>
+            <span class="k2-row-meta" data-link-alone={linkAlone(meta())}>
+              {meta()}
+            </span>
           </Show>
         </span>
         <Show when={lines() > 1}>
-          <span class="k2-row-l2" data-wrap={lines() === 3 && props.wrapMiddle ? "" : undefined}>
-            {text()[1]}
+          <span class="k2-row-l2" data-wrap={lines() === 3 && props.wrapMiddle ? "" : undefined} data-link-alone={linkAlone(second())}>
+            {second()}
           </span>
         </Show>
         <Show when={lines() > 2}>
-          <span class="k2-row-l3">{text()[2]}</span>
+          <span class="k2-row-l3" data-link-alone={linkAlone(third())}>
+            {third()}
+          </span>
         </Show>
       </Show>
       <Show when={holdsContent(time)}>
-        <span class="k2-row-time">{time()}</span>
+        <span class="k2-row-time" data-link-alone={linkAlone(time())}>
+          {time()}
+        </span>
       </Show>
       <Show when={holdsContent(end) || props.action}>
-        <span class="k2-row-end">
+        <span class="k2-row-end" data-link-alone={linkAlone(end())}>
           {/* the deed is named by its words and then the row's title, so rows with the same deed are told apart */}
-          <Show when={props.action}>{(action) => <ActionButton action={action()} about={title()} />}</Show>
+          <Show when={props.action}>{(action) => <ActionButton action={action()} about={titleId()} />}</Show>
           {end()}
         </span>
       </Show>
@@ -3579,7 +3601,8 @@ export function Table<T>(incoming: TableProps<T>) {
     sign?: ReturnType<typeof createCellSign>,
   ) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
-    const line = (content: () => JSX.Element, second = false) => {
+    const line = (made: () => JSX.Element, second = false) => {
+      const content = resolveChildren(made);
       // two elements: without a sign the content is the line's only child, and Solid can move a drawn text into the row's
       // link (#7658); beside a sign it cannot, so the text moves one step later there (`linked` below)
       const shown =
@@ -3592,6 +3615,7 @@ export function Table<T>(incoming: TableProps<T>) {
             data-cell-sign=""
             data-cell-lead={sign.leads() ? "" : undefined}
             data-cell-control={sign.alone() ? "" : undefined}
+            data-link-alone={linkAlone(content())}
             ref={(element) => sign.watch(element)}
           >
             <Show when={sign.icon()}>
@@ -3612,6 +3636,7 @@ export function Table<T>(incoming: TableProps<T>) {
             // the first column names the row, in every table and whatever its rows do
             data-name={!second && column === columns()[lead()] ? "" : undefined}
             data-cell-sign={column.icon ? "" : undefined}
+            data-link-alone={linkAlone(content())}
           >
             {content()}
           </span>

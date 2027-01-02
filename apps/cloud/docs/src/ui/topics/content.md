@@ -48,7 +48,12 @@ Use it for single words, facts and short sentences outside the parts that alread
 
 - **Without `type`:** the text takes the size of its place, such as a table cell or a bar.
 - **Place:** directly in a column it is a block of its own; in a sentence or a row it stays inline. In a bar, text that does not fit is cut with "…". Pass the full words as `title`.
-- **Link:** with `href` the text is underlined and keeps its colour. Outside a sentence it has a touch area of at least 44 × 44 px on touch screens.
+- **Link:** with `href` the text leads somewhere and keeps its colour. The place decides whether its line shows at rest, so an application adds no line and hides none:
+  - A link alone, such as the value of a fact, a cell of a table or a name under a title, has no line at rest. The line comes under the pointer and with keyboard focus.
+  - A link in a sentence always has its line: with words beside it, in Markdown, a notice, an empty state or a hint. This is also so when the link stands in a `Text` or an `Inline` of its own. Any element beside the link counts as words, even an empty one, except a symbol, a mark, an avatar, a dot, a chip or a button.
+  - A link anywhere else, such as in an element of the application, keeps its line. If the link is the whole value of such an element, set `data-link-alone` on the element.
+  - On a device whose main pointer cannot hover, and with forced colours, a link alone keeps its line too. A laptop with a touch screen counts as a device with a mouse.
+- **Touch area:** outside a sentence a link has at least 44 × 44 px on touch screens.
 - **Linked fact:** pass the link as the value, so that it stays separate from the copy button:
 
 ```tsx

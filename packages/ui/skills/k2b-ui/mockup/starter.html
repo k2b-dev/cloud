@@ -53,8 +53,12 @@
     :where(h1, h2, h3, p, dl, dd, ul) { margin: 0; padding: 0; }
     ul, ol { list-style: none; margin: 0; padding: 0; }
     a { color: inherit; text-decoration: none; }
-    /* Text href: quiet ink and an underline; these references keep their original type and room. */
+    /* Text href: quiet ink and a line; `data-link-alone` marks a place that holds a link and no words beside it, where the
+       line comes with the pointer and the focus (look.md, "Content links"). */
     a[data-v2="Text href"] { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--app) 60%, var(--k2-surface)); text-underline-offset: 3px; }
+    @media (hover: hover) and (pointer: fine) {
+      @media (forced-colors: none) { [data-link-alone] > a[data-v2="Text href"]:not(:hover, :focus-visible) { text-decoration-line: none; } }
+    }
     .row { position: relative; }
     .row [data-v2="Row.Link"]::after { content: ""; position: absolute; inset: 0; }
     .ti { font-size: 16px; line-height: 1; }
@@ -384,13 +388,13 @@
         </div>
         <dl class="facts">
           <div><dt>State</dt><dd id="open-state"></dd></div>
-          <div><dt>Responsible</dt><dd id="open-owner"></dd></div>
-          <div><dt>Contract</dt><dd id="open-contract"></dd></div>
+          <div><dt>Responsible</dt><dd data-link-alone id="open-owner"></dd></div>
+          <div><dt>Contract</dt><dd data-link-alone id="open-contract"></dd></div>
         </dl>
       </header>
       <div class="dcols" data-v2-anchor="detail-body">
         <div class="dmain">
-          <section class="sec" data-v2="Section"><h2>Data</h2><dl class="kv" data-v2="Facts"><dt>Location</dt><dd><a data-v2="Text href" href="/locations/north">Warehouse 3, North hall</a></dd><dt>Device</dt><dd class="mono"><a data-v2="Text href" href="/devices/hz-3-nord-02">HZ-3-NORD-02</a></dd></dl><h3>Questions</h3><dl class="kv" data-v2="Facts"><dt>Contact</dt><dd class="addr" id="open-contact"></dd></dl></section>
+          <section class="sec" data-v2="Section"><h2>Data</h2><dl class="kv" data-v2="Facts"><dt>Location</dt><dd data-link-alone><a data-v2="Text href" href="/locations/north">Warehouse 3, North hall</a></dd><dt>Device</dt><dd data-link-alone class="mono"><a data-v2="Text href" href="/devices/hz-3-nord-02">HZ-3-NORD-02</a></dd></dl><h3>Questions</h3><dl class="kv" data-v2="Facts"><dt>Contact</dt><dd data-link-alone class="addr" id="open-contact"></dd></dl></section>
           <section class="sec" data-v2="Section"><h2>Request progress</h2>
             <ol class="steps" data-v2="Steps" aria-label="Request progress">
               <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Received</span><span class="step-meta">Wed 07:10</span></li>
@@ -403,8 +407,8 @@
             <table class="positions" data-v2="Table" aria-label="Material">
               <thead><tr><th data-v2="Table.Column">Part</th><th data-v2="Table.Column">Quantity</th><th class="code-column" data-v2="Table.Column">Storage location</th><th aria-label="Actions" data-v2="Table.Column"></th></tr></thead>
               <tbody>
-                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/seal">Seal</a></td><td><span class="num">12</span> <span class="unit">pcs</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/b-05-1">B-05-1</a></td><td><a class="ibtn" href="/materials/seal/order"><i class="ti ti-shopping-cart" aria-hidden="true"></i><span class="sr">Order seal</span></a></td></tr>
-                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/filter">Filter</a></td><td><span class="num">2</span> <span class="unit">pcs</span> <span class="st bad">1 missing</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/ep-2023">EP-2023</a></td><td><a class="ibtn" href="/materials/filter/order"><i class="ti ti-shopping-cart" aria-hidden="true"></i><span class="sr">Order filter</span></a></td></tr>
+                <tr data-v2="Row"><td data-link-alone><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/seal">Seal</a></td><td><span class="num">12</span> <span class="unit">pcs</span></td><td data-link-alone class="code code-column"><a data-v2="Text href" href="/storage/b-05-1">B-05-1</a></td><td><a class="ibtn" href="/materials/seal/order"><i class="ti ti-shopping-cart" aria-hidden="true"></i><span class="sr">Order seal</span></a></td></tr>
+                <tr data-v2="Row"><td data-link-alone><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/filter">Filter</a></td><td><span class="num">2</span> <span class="unit">pcs</span> <span class="st bad">1 missing</span></td><td data-link-alone class="code code-column"><a data-v2="Text href" href="/storage/ep-2023">EP-2023</a></td><td><a class="ibtn" href="/materials/filter/order"><i class="ti ti-shopping-cart" aria-hidden="true"></i><span class="sr">Order filter</span></a></td></tr>
               </tbody>
             </table>
           </section>

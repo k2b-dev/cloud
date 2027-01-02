@@ -28,6 +28,7 @@ import { DatePicker } from "./date-picker";
 import { type FilterHold, holdFilters } from "./filter-hold";
 import { type FilterMessages, filterMessagesOf, useFilterMessages } from "./filter-messages";
 import { holdsContent } from "./holds-content";
+import { linkAlone } from "./link-alone";
 import {
   type choiceTree,
   type DateRangeField,
@@ -1128,7 +1129,11 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       <Show when={hasTail()}>
         <div class="k2-fbar-tail" data-slot="end" ref={watchTail}>
           <Show when={search() === undefined && props.variant !== "toolbar" && quick()}>
-            {(chip) => <span class="k2-fbar-quick">{chip()}</span>}
+            {(chip) => (
+              <span class="k2-fbar-quick" data-link-alone={linkAlone(chip())}>
+                {chip()}
+              </span>
+            )}
           </Show>
           <Show when={only() ? count() !== undefined : !below() && count()}>
             <span class="k2-fbar-results" role={only() ? undefined : "status"}>
@@ -1238,7 +1243,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
               </span>
             </Show>
             <Show when={search() !== undefined && quick()}>
-              <span class="k2-fbar-shortcut">{quick()}</span>
+              <span class="k2-fbar-shortcut" data-link-alone={linkAlone(quick())}>
+                {quick()}
+              </span>
             </Show>
             {/* on the phone: the order opens the sheet at its place; the grouping and the display wait in "Ansicht" */}
             <Show when={!only()}>
@@ -1275,7 +1282,9 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
             </Show>
           </span>
           <Show when={quick()}>
-            <span class="k2-fbar-shortcut">{quick()}</span>
+            <span class="k2-fbar-shortcut" data-link-alone={linkAlone(quick())}>
+              {quick()}
+            </span>
           </Show>
           {endControls()}
         </div>

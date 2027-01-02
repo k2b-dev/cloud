@@ -70,8 +70,10 @@ for (const theme of ["light", "dark"] as const)
         const table = page.locator('[data-copy="table"]');
         const beside = await looks(page.locator('[data-copy="beside"] > [data-parts]'));
         expect(beside.length).toBeGreaterThan(40);
-        // the list stands as a list: its rows with a page are underlined
-        expect(beside.filter((look) => look.includes("line underline")).length).toBeGreaterThan(3);
+        // the list stands as a list: its rows with a page have a title, which has no line at rest
+        const titles = beside.filter((look) => look.includes(".k2-row-title"));
+        expect(titles.length).toBeGreaterThan(3);
+        expect(titles.filter((look) => look.includes("line underline"))).toEqual([]);
 
         await table.locator(".k2-row-expand:visible").first().click();
         const details = table.locator("[data-parts]:visible").first();

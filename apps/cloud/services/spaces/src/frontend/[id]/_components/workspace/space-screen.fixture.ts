@@ -571,6 +571,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
             ...open,
             ...(url.searchParams.has("reactions") ? { reactions: fixtureReactions } : {}),
             ...(url.searchParams.has("description") ? { description: fixtureDescription } : {}),
+            ...(url.searchParams.has("address") ? { url: "https://example.org/flyer" } : {}),
             ...(url.searchParams.has("detailTags")
               ? { tags, description: "Abholung und **Lieferfenster** für die nächste Woche abstimmen." }
               : {}),
