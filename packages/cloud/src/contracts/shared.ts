@@ -628,7 +628,7 @@ export const AccessEntrySchema = z.object({
   serviceAccountHandle: z.string().optional(),
   serviceAccountDescription: z.string().optional(),
   serviceAccountHref: z.string().optional(),
-  /** The person who owns the account of a `service_account` principal, for whoever may read the list. */
+  /** The person who owns the account of a `service_account` principal. Only for people who manage the access of the object. */
   serviceAccountOwnerName: z.string().optional(),
   /**
    * A narrower part of the resource the grant covers, defined by the application, such as Mail's

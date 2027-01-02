@@ -43,7 +43,7 @@ release that runs now. Take `apps/cloud/services/core/scripts/count-service-acco
 from the new release:
 
 ```bash
-docker compose exec -T app-core bun run - < count-service-accounts.ts
+docker compose -f compose.prod.yml exec -T app-core bun run - < count-service-accounts.ts
 ```
 
 Part 3 lists every valid key that ends of people, of the organization and of the metrics, with its
@@ -144,7 +144,8 @@ create a key at the object that the program really uses, but only after the upda
 you create before it is refused at first, like every old key of an object.
 
 To find the OAuth clients, compare `account_id` with `serviceAccountId` in
-`cld oauth clients list --json`. Link such a client to
+`cld oauth clients list --json`. The command shows 100 clients at a time. If you have more, add
+`--page 2` for the next ones, and go on until a page is empty. Link such a client to
 [another account](#link-oauth-clients-of-objects-to-another-account) after the update, too.
 
 ### Find the scheduled mails that may not go out
@@ -263,11 +264,12 @@ end.
 
 ### Update
 
-1. Stop all applications of Cloud, also Core.
-2. [Back up the database and every other store](/en/docs/operations/back-up-and-restore), all
-   from this moment. This backup is the only way back, together with the old versions of Core
-   and of all applications. Never take a single application back to an older version of Cloud,
-   because it does not know that
+1. Close Cloud with `cld admin maintenance on --quiesce` and stop all applications, also Core.
+   These are steps 1 and 2 of [Make a backup](/en/docs/operations/back-up-and-restore#make-a-backup).
+2. Back up the database and every other store with steps 3 and 4 of the same page. Leave out its
+   step 5, because Cloud stays closed until step 6 here. This backup is the only way back,
+   together with the old versions of Core and of all applications. Never take a single
+   application back to an older version of Cloud, because it does not know that
    [access can be at rest](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 3. Start the new Core alone, follow its log, and go through
    [Wait for the conversion](#wait-for-the-conversion):
@@ -292,11 +294,14 @@ end.
    [the deletion begins](#when-an-application-takes-over-its-accounts), and only the backup brings
    back what is deleted.
 
-6. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
+6. Read the logs of step 5 to the end, then open Cloud again with `cld admin maintenance off`. No
+   application deletes an old account while Cloud is closed in this way, but the deletion can
+   begin as soon as you open it.
+7. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
    needs no new key, because [metrics tokens with the scope `metrics:read` go on by
    themselves](#metrics-tokens-go-on-by-themselves).
-7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
-8. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
+8. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
+9. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
    and plan those again that are back in the drafts.
 
 ### Wait for the conversion
@@ -528,6 +533,8 @@ new key at the same object:
    cld oauth clients list --json
    cld admin service-accounts show <account-id>
    ```
+
+   The list shows 100 clients at a time. Add `--page 2` for the next ones.
 
 2. Create a new key at the same object, with the permission that the program needs.
 3. Look up the account of the new key. It is `serviceAccountId` in the answer:
