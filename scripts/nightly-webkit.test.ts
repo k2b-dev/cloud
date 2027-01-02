@@ -72,8 +72,18 @@ test("the shards test the commit that the run was started for, with the UI that 
     });
 });
 
-test("ci.yml calls the same shards, and the importer of test times knows their jobs by name", () => {
-  expect(read("ci.yml").webkit?.uses).toBe(nightly.webkit!.uses!);
+test("ci.yml calls the same shards with its own selection, and the importer of test times knows their jobs by name", () => {
+  const { webkit, changes } = read("ci.yml");
+  expect(webkit?.uses).toBe(nightly.webkit!.uses!);
+  // A wrong value would test only a part in WebKit, and `gate` sees only that all shards are green.
+  expect(webkit?.with).toEqual({
+    shards: "${{ needs.changes.outputs.webkitshards }}",
+    workspaces: "${{ needs.changes.outputs.workspaces }}",
+  });
+  expect(changes?.outputs).toMatchObject({
+    webkitshards: "${{ steps.filter.outputs.webkitshards }}",
+    workspaces: "${{ steps.filter.outputs.workspaces }}",
+  });
   // GitHub shows a job of a called workflow as `<calling job> / <called job>`.
   expect(Object.keys(shared)).toEqual(["webkit"]);
   expect(jobMode("webkit / webkit (1)")).toBe("browser");

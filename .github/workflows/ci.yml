@@ -180,7 +180,8 @@ jobs:
           fi
           selection=$(bun scripts/affected-workspaces.ts --event "$EVENT" --queue "$QUEUE" --compare "$BASE" "$TARGET") || selection=$(bun scripts/affected-workspaces.ts --all)
           printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
-          # WebKit runs when the selection holds browser tests; every full selection does.
+          # WebKit runs when the selection holds browser tests, as every full selection does, but never in the queue of
+          # main: the output `webkit` of this job leaves it out there.
           webkit=$(grep -qx 'browsertests=true' <<<"$selection" && echo true || echo false)
           # The jobs grids, mail-bm25 and runner-attacks test one application each. A partial run has them when its
           # selection holds the application; the merge queue of main also runs them for every shared path.
