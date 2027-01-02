@@ -132,7 +132,8 @@ const spies = [
     sampledKeys: 6400,
     scanComplete: true,
     keyspace: [],
-    prefixes: names.map((prefix) => ({ depth: 1, prefix, count: 100, share: 1 / names.length })),
+    // the depth that the page opens with, so its chart stands above the search
+    prefixes: names.map((prefix) => ({ depth: 3, prefix, count: 100, share: 1 / names.length })),
     runtime: data.emptyRedisRuntime(),
     warnings: [],
   }),
@@ -273,11 +274,14 @@ for (const width of [390, 1440])
       await page.goto(app.origin + pages.Valkey.path);
       await columnMounted(page);
       await settled(page);
+      const chart = page.locator("[data-chart-kind]");
+      expect(await chart.count()).toBe(1);
       await field(page).click();
       await page.keyboard.type("nothing-like-this");
       const typed = await top(page);
       await answered(page, "Enter");
       expect(await top(page)).toBe(typed);
+      expect(await chart.count()).toBe(0);
       expect(await page.getByText("No matching Redis prefixes").count()).toBe(1);
       await elsewhere();
       expect(await top(page)).toBe(typed);
