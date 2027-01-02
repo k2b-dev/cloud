@@ -11,7 +11,7 @@ export const WERKSTATT_CODE_ACCOUNT: CodeOwnerAccount = {
   status: "active",
   display: {
     displayName: "Code von Werkstatt",
-    serviceAccountKind: "code",
+    serviceAccountOwner: "code",
     serviceAccountDescription: "Dienstkonto des Codes der Base Werkstatt",
     serviceAccountHandle: "code-werkstatt-7f3a",
   },

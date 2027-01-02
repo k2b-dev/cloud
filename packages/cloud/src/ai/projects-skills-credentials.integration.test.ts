@@ -26,7 +26,7 @@ const GrantSchema = z.object({
   principal: z.object({ type: z.literal("service_account"), serviceAccountId: z.string() }),
   permission: z.enum(["read", "write", "admin"]),
   displayName: z.string(),
-  serviceAccountKind: z.enum(["standalone", "agent", "user_delegated", "resource_bound", "code"]),
+  serviceAccountOwner: z.enum(["organization", "person", "object", "code"]),
 });
 const AccessListSchema = z.object({ access: z.array(z.object({ id: z.string(), principal: z.object({ type: z.string() }) })) });
 type Resource = "projects" | "skills";
@@ -191,7 +191,7 @@ suite("Project and Skill credential limits and manager eligibility", () => {
       });
       expect(response.status).toBe(201);
       const { access } = z.object({ access: GrantSchema }).parse(await response.json());
-      expect(access.serviceAccountKind).toBe("code");
+      expect(access.serviceAccountOwner).toBe("code");
       for (const permission of ["write", "read"] as const) {
         expect((await request(person.headers, `${fixture.path}/access/${access.id}`, "PATCH", { permission })).status).toBe(200);
         const subject = await machine.context(["read", "write"]);
@@ -217,11 +217,13 @@ suite("Project and Skill credential limits and manager eligibility", () => {
         const noAccess = await machine.token(["openid"]);
         expect((await request(admin, fixture.path)).status).toBe(404);
         const access = await grant(person.headers, fixture.path, machine.id);
-        expect(access).toMatchObject({ displayName: machine.name, serviceAccountKind: kind });
+        expect(access).toMatchObject({ displayName: machine.name, serviceAccountOwner: "organization" });
         const listed = await request(resource === "skills" ? person.headers : admin, `${fixture.path}/access`);
         expect(listed.status).toBe(200);
         expect(await listed.json()).toMatchObject({
-          access: expect.arrayContaining([expect.objectContaining({ id: access.id, displayName: machine.name, serviceAccountKind: kind })]),
+          access: expect.arrayContaining([
+            expect.objectContaining({ id: access.id, displayName: machine.name, serviceAccountOwner: "organization" }),
+          ]),
         });
         for (const [headers, permission] of [
           [admin, "admin"],

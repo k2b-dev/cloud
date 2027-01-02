@@ -30,7 +30,7 @@ const entries: AccessEntry[] = [
   entry(20, { type: "authenticated" }, "read"),
   entry(21, { type: "service_account", serviceAccountId: "40000000-0000-4000-8000-000000000021" }, "write", {
     displayName: "Code",
-    serviceAccountKind: "code",
+    serviceAccountOwner: "code",
   }),
 ];
 const render = (locale: string) =>

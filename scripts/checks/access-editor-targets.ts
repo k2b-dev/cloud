@@ -79,18 +79,6 @@ export const checkSource = (file: string, source: string): Finding[] => {
     const target = props.get("target");
     return target !== undefined && !["undefined", "null", "false", "void 0"].includes(target);
   };
-  const excludesCode = (value: string | undefined): boolean => {
-    if (!value) return false;
-    const source = ts.createSourceFile("kinds.ts", `(${value})`, ts.ScriptTarget.Latest, true);
-    const statement = source.statements[0];
-    if (!statement || !ts.isExpressionStatement(statement) || !ts.isParenthesizedExpression(statement.expression)) return false;
-    const array = statement.expression.expression;
-    return (
-      ts.isArrayLiteralExpression(array) &&
-      array.elements.length > 0 &&
-      array.elements.every((item) => ts.isStringLiteral(item) && item.text !== "code")
-    );
-  };
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && node.expression.getText(tree) === "openAccessDialog" && !sharedEditor) {
       if (!validTarget(fields(node.arguments[0]).values)) report(node);
@@ -124,7 +112,7 @@ export const checkSource = (file: string, source: string): Finding[] => {
           tag === "PrincipalPicker" &&
           (identityPickers.some((suffix) => file.endsWith(suffix)) ||
             (!props.has("findServiceAccount") &&
-              (excludesCode(props.get("serviceAccountKinds")) || props.get("serviceAccountOwner") === '"organization"')));
+              (props.get("serviceAccountOwner") === '"organization"' || props.get("personalAccountAccess") === '"owner"')));
         if (!disabled && !identityOnly && !validTarget(props)) report(node);
       }
     }

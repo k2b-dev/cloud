@@ -153,7 +153,7 @@ test("who has access to a Skill is one row each with what it is and its level, a
   const access: AiSkillAccess[] = [
     entry("a1", { type: "user", userId: "u1" }, "admin", "Ella Bender"),
     entry("a2", { type: "group", groupId: "g1" }, "write", "Workshop"),
-    { ...entry("a3", { type: "service_account", serviceAccountId: "s1" }, "write", "Offer agent"), serviceAccountKind: "agent" },
+    { ...entry("a3", { type: "service_account", serviceAccountId: "s1" }, "write", "Offer agent"), serviceAccountOwner: "organization" },
     entry("a4", { type: "authenticated" }, "read"),
   ];
   const reads = [spyOn(assistantApi, "getSkill"), spyOn(assistantApi, "listSkillAccess"), spyOn(assistantApi, "linkedSkillProjects")];

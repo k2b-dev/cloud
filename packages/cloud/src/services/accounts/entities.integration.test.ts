@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { createAccess, getEffectivePermissions } from "../../server/services/access";
@@ -270,7 +271,7 @@ suite("named machine principal directory lookups", () => {
             kind: "service_account",
             serviceAccount: {
               id: account!.id,
-              kind,
+              serviceAccountOwner: "organization",
               name: `Directory ${kind} ${suffix}`,
             },
           },
@@ -344,7 +345,7 @@ suite("the account with which an app signs in", () => {
         expect(await found(actor, { search: suffix })).toEqual(others);
         expect(await found(actor, { serviceAccountIds: all })).toEqual(others);
         expect(await found(actor, { serviceAccountIds: [signIn] })).toEqual([]);
-        expect(await found(actor, { search: suffix, serviceAccountKinds: ["resource_bound"] })).toEqual(others);
+        expect(await found(actor, { search: suffix, personalAccountAccess: "owner" })).toEqual(others);
       }
       expect(await found(person, { search: suffix, signInAccountsOfApps: true })).toEqual(others);
       expect(await found(admin, { search: suffix, signInAccountsOfApps: true })).toEqual(all);
@@ -395,7 +396,7 @@ suite("service-account directory eligibility filters", () => {
         ids.push(account!.id);
       }
       const query = { actor, search: suffix, kinds: ["service_account" as const], provider: "local" as const };
-      const eligibility = { serviceAccountKinds: ["standalone" as const, "agent" as const], serviceAccountStatus: "active" as const };
+      const eligibility = { serviceAccountOwner: "organization" as const, serviceAccountStatus: "active" as const };
       const defaults = await accountsAppService.entity.list({ ...query, pagination: { page: 1, perPage: 10 } });
       expect(defaults.total).toBe(12);
       expect(defaults.items).toHaveLength(10);
@@ -404,8 +405,16 @@ suite("service-account directory eligibility filters", () => {
 
       const first = await accountsAppService.entity.list({ ...query, ...eligibility, pagination: { page: 1, perPage: 1 } });
       const second = await accountsAppService.entity.list({ ...query, ...eligibility, pagination: { page: 2, perPage: 1 } });
-      expect(first).toMatchObject({ total: 2, hasNext: true, items: [{ serviceAccount: { kind: "agent", status: "active" } }] });
-      expect(second).toMatchObject({ total: 2, hasNext: false, items: [{ serviceAccount: { kind: "standalone", status: "active" } }] });
+      expect(first).toMatchObject({
+        total: 2,
+        hasNext: true,
+        items: [{ serviceAccount: { serviceAccountOwner: "organization", status: "active" } }],
+      });
+      expect(second).toMatchObject({
+        total: 2,
+        hasNext: false,
+        items: [{ serviceAccount: { serviceAccountOwner: "organization", status: "active" } }],
+      });
       expect((await accountsAppService.entity.list({ ...query, ...eligibility, pagination: { page: 1, perPage: 10 } })).items).toHaveLength(
         2,
       );
@@ -413,12 +422,11 @@ suite("service-account directory eligibility filters", () => {
       // Asking for the owner finds both former kinds, and no account of an object.
       const owned = await accountsAppService.entity.list({ ...query, serviceAccountOwner: "organization" });
       expect(owned.total).toBe(4);
-      const kinds = owned.items.map((item) => item.kind === "service_account" && item.serviceAccount.kind);
-      expect(kinds.sort()).toEqual(["agent", "agent", "standalone", "standalone"]);
+      const words = owned.items.map((item) => item.kind === "service_account" && item.serviceAccount.serviceAccountOwner);
+      expect(words).toEqual(Array(4).fill("organization"));
       expect((await accountsAppService.entity.list({ ...query, ...eligibility, serviceAccountIds: eligibleIds })).total).toBe(2);
       expect((await accountsAppService.entity.list({ ...query, ...eligibility, excludeServiceAccountIds: eligibleIds })).items).toEqual([]);
       expect((await accountsAppService.entity.list({ ...query, serviceAccountStatus: "disabled" })).total).toBe(3);
-      expect((await accountsAppService.entity.list({ ...query, serviceAccountKinds: [] })).total).toBe(12);
       expect((await accountsAppService.entity.list({ ...query, ...eligibility, provider: "ipa" })).items).toEqual([]);
 
       const mixed = await accountsAppService.entity.list({ actor, search: suffix, ...eligibility });
@@ -443,6 +451,50 @@ suite("service-account directory eligibility filters", () => {
       for (const id of ids) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
       await sql`DELETE FROM auth.groups WHERE id = ${groupId}::uuid`;
       await sql`DELETE FROM auth.users WHERE id IN (${userId}::uuid, ${otherUserId}::uuid)`;
+    }
+  });
+});
+
+suite("the accounts that an administrator looks up", () => {
+  test("asking for the personal accounts of people finds exactly what the four older kinds found", async () => {
+    const suffix = crypto.randomUUID();
+    const userId = await insertUser(suffix, "lookup", "user");
+    const actor: AccountsActor = { userId, uid: `entity-visibility-lookup-${suffix}`, roles: ["user"], provider: "local" };
+    const admin: AccountsActor = { ...actor, roles: ["user", "admin"] };
+    const app = `entity-lookup-${suffix.slice(0, 8)}`;
+    try {
+      await sql`INSERT INTO auth.service_accounts (name, kind, delegated_user_id, app_id, resource_type, resource_id) VALUES
+        (${`Standalone ${suffix}`}, 'standalone', NULL, NULL, NULL, NULL),
+        (${`Agent ${suffix}`}, 'agent', NULL, NULL, NULL, NULL),
+        (${`Program ${suffix}`}, 'user_delegated', ${userId}::uuid, NULL, NULL, NULL),
+        (${`Object ${suffix}`}, 'resource_bound', NULL, ${app}, 'fixture', ${suffix}),
+        (${`Sign-in ${suffix}`}, 'resource_bound', NULL, ${app}, 'cloud.app', ${app})`;
+      await sql`INSERT INTO auth.service_accounts (name, kind, account_access, owned_by_user_id)
+        VALUES (${`Own ${suffix}`}, NULL, 'own', ${userId}::uuid)`;
+      await insertCodeAccount(`demo.item:${suffix}`, { title: `Code ${suffix}` });
+
+      const found = async (who: AccountsActor, filter: Partial<Parameters<typeof accountsAppService.entity.list>[0]>) => {
+        const page = await accountsAppService.entity.list({ actor: who, kinds: ["service_account"], search: suffix, ...filter });
+        const names = page.items.flatMap((item) => (item.kind === "service_account" ? [item.serviceAccount.name] : []));
+        expect(page.total).toBe(names.length);
+        return names.map((name) => name.replace(` ${suffix}`, "")).sort();
+      };
+      // What the choice of these four kinds gave, read from the stored column.
+      const older = await sql<{ name: string }[]>`SELECT name FROM auth.service_accounts
+        WHERE name LIKE ${`%${suffix}`} AND kind IN ('user_delegated', 'resource_bound', 'standalone', 'agent')`;
+      const all = older.map((row) => row.name.replace(` ${suffix}`, "")).sort();
+      expect(all).toEqual(["Agent", "Object", "Program", "Sign-in", "Standalone"]);
+
+      const asked = { personalAccountAccess: "owner" as const };
+      // The audit log also asks for the accounts with which apps sign in, the page of a service account does not.
+      expect(await found(admin, { ...asked, signInAccountsOfApps: true })).toEqual(all);
+      expect(await found(admin, asked)).toEqual(all.filter((name) => name !== "Sign-in"));
+      // Nobody else gets an account of a person this way, and without the filter an administrator does not either.
+      expect(await found(actor, { ...asked, signInAccountsOfApps: true })).toEqual(["Agent", "Object", "Standalone"]);
+      expect(await found(admin, {})).toEqual(["Agent", "Object", "Own", "Standalone"]);
+    } finally {
+      await sql`DELETE FROM auth.service_accounts WHERE name LIKE ${`%${suffix}%`}`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
 });
@@ -474,7 +526,7 @@ suite("Code handle directory filtering", () => {
         kind: "service_account",
         serviceAccount: {
           id: account!.id,
-          kind: "code",
+          serviceAccountOwner: "code",
           handle,
           name: "Code von Werkstatt",
           status: "disabled",

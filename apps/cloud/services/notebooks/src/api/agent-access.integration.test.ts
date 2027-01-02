@@ -71,12 +71,12 @@ suite("Notebooks REST access for standalone agents", () => {
       await grant(granted.id, bound.id, "read");
       await grant(other.id, bound.id, "read");
 
-      // Access entries name the service-account kind, so `access list` can show agents and hide resource API keys.
-      const kinds = new Map((await listNotebookAccess(granted.id)).map((entry) => [entry.displayName, entry.serviceAccountKind]));
-      expect(kinds).toEqual(
+      // Access entries say whose account it is, so `access list` can show agents and hide resource API keys.
+      const owners = new Map((await listNotebookAccess(granted.id)).map((entry) => [entry.displayName, entry.serviceAccountOwner]));
+      expect(owners).toEqual(
         new Map([
-          [agent.name, "agent"],
-          [bound.name, "resource_bound"],
+          [agent.name, "organization"],
+          [bound.name, "object"],
         ]),
       );
 
@@ -186,7 +186,7 @@ credentialSuite("Notebook sharing with named machine principals", () => {
         expect(entry).toMatchObject({
           principal: { type: "service_account", serviceAccountId: account!.id },
           displayName: `Notebook helper ${suffix}`,
-          serviceAccountKind: kind,
+          serviceAccountOwner: "organization",
           permission: "admin",
         });
         grants.push(entry.id);
@@ -197,7 +197,7 @@ credentialSuite("Notebook sharing with named machine principals", () => {
             expect.objectContaining({
               id: entry.id,
               displayName: `Notebook helper ${suffix}`,
-              serviceAccountKind: kind,
+              serviceAccountOwner: "organization",
             }),
           ]),
         );
@@ -210,7 +210,7 @@ credentialSuite("Notebook sharing with named machine principals", () => {
         expect(machineList.status).toBe(200);
         expect(await machineList.json()).toEqual(
           expect.arrayContaining([
-            expect.objectContaining({ id: entry.id, displayName: `Notebook helper ${suffix}`, serviceAccountKind: kind }),
+            expect.objectContaining({ id: entry.id, displayName: `Notebook helper ${suffix}`, serviceAccountOwner: "organization" }),
           ]),
         );
         expect((await readOnly(accessPath)).status).toBe(403);

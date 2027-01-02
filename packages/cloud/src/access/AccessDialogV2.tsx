@@ -368,7 +368,7 @@ function AccessContent(
           groupLabel: entry.groupLabel,
           avatarHash: entry.avatarHash,
           serviceAccountOwner: entry.serviceAccountOwner,
-          serviceAccountKind: entry.serviceAccountKind,
+          serviceAccountAccess: entry.serviceAccountAccess,
         },
         chosenAddLevel(),
       );

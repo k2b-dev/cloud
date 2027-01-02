@@ -214,7 +214,7 @@ credentialSuite("Space sharing with named machine principals", () => {
         expect(entry).toMatchObject({
           principal: { type: "service_account", serviceAccountId: account!.id },
           displayName: `Space helper ${suffix}`,
-          serviceAccountKind: kind,
+          serviceAccountOwner: "organization",
           permission: "admin",
         });
         for (const call of [sharing, machine]) {
@@ -222,7 +222,7 @@ credentialSuite("Space sharing with named machine principals", () => {
           expect(listed.status).toBe(200);
           expect(await listed.json()).toEqual(
             expect.arrayContaining([
-              expect.objectContaining({ id: entry.id, displayName: `Space helper ${suffix}`, serviceAccountKind: kind }),
+              expect.objectContaining({ id: entry.id, displayName: `Space helper ${suffix}`, serviceAccountOwner: "organization" }),
             ]),
           );
         }

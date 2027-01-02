@@ -238,7 +238,7 @@ test("a run refused at the mailbox: its right offers Zugriff geben instead of wh
         status: "active" as const,
         display: {
           displayName: "Code von Kontakt",
-          serviceAccountKind: "code" as const,
+          serviceAccountOwner: "code" as const,
           serviceAccountDescription: "Dienstkonto eines Postfachs",
           serviceAccountHandle: "code-7k2q9m4xwt",
         },

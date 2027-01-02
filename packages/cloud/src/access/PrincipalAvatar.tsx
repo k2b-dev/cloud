@@ -13,7 +13,7 @@ const codeHue = "#0369a1";
 
 /** The 32px avatar of an access entry in the expanded editor and on the denial page. */
 export default function PrincipalAvatar(props: {
-  entry: Pick<AccessEntry, "principal" | "avatarHash" | "serviceAccountOwner" | "serviceAccountKind">;
+  entry: Pick<AccessEntry, "principal" | "avatarHash" | "serviceAccountOwner" | "serviceAccountAccess">;
   label: string;
 }) {
   const icon = () => {

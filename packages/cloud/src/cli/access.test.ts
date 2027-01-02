@@ -53,22 +53,24 @@ const serviceAccountEntry = (
   id: string,
   displayName: string,
   permission: AccessEntry["permission"],
-  serviceAccountKind?: AccessEntry["serviceAccountKind"],
+  serviceAccountOwner?: AccessEntry["serviceAccountOwner"],
+  serviceAccountAccess?: AccessEntry["serviceAccountAccess"],
 ): AccessEntry => ({
   id,
   principal: { type: "service_account", serviceAccountId: id },
   permission,
   displayName,
-  serviceAccountKind,
+  serviceAccountOwner,
+  serviceAccountAccess,
   createdAt: "2026-01-01T00:00:00.000Z",
 });
 
 const serviceAccountEntries = (): AccessEntry[] => [
   userEntry("read"),
-  serviceAccountEntry("33333333-3333-4333-8333-333333333333", "Release bot", "write", "agent"),
-  serviceAccountEntry("44444444-4444-4444-8444-444444444444", "CI export", "read", "standalone"),
-  serviceAccountEntry("55555555-5555-4555-8555-555555555555", "Roadmap API access", "write", "resource_bound"),
-  serviceAccountEntry("77777777-7777-4777-8777-777777777777", "Personal CLI key", "read", "user_delegated"),
+  serviceAccountEntry("33333333-3333-4333-8333-333333333333", "Release bot", "write", "organization"),
+  serviceAccountEntry("44444444-4444-4444-8444-444444444444", "CI export", "read", "organization"),
+  serviceAccountEntry("55555555-5555-4555-8555-555555555555", "Roadmap API access", "write", "object"),
+  serviceAccountEntry("77777777-7777-4777-8777-777777777777", "Personal CLI key", "read", "person", "owner"),
   serviceAccountEntry("66666666-6666-4666-8666-666666666666", "Unknown Service Account", "read"),
 ];
 
@@ -181,17 +183,19 @@ describe("access CLI helper", () => {
     ]);
   });
 
-  test("access list reads whose account it is before the older kind, with the same words", async () => {
-    const entry = (id: number, name: string, owner: AccessEntry["serviceAccountOwner"], kind?: AccessEntry["serviceAccountKind"]) => ({
-      ...serviceAccountEntry(`66666666-6666-4666-8666-66666666666${id}`, name, "read", kind),
-      serviceAccountOwner: owner,
-    });
+  test("access list tells an account with all rights of its person from one with rights of its own", async () => {
+    const entry = (
+      id: number,
+      name: string,
+      owner: AccessEntry["serviceAccountOwner"],
+      access: AccessEntry["serviceAccountAccess"] = "own",
+    ) => serviceAccountEntry(`66666666-6666-4666-8666-66666666666${id}`, name, "read", owner, access);
     const entries = [
       entry(1, "A bot", "organization"),
       entry(2, "B key", "object"),
       entry(3, "C program", "person"),
-      entry(4, "D personal key", "person", "user_delegated"),
-      entry(5, "E code", "code", "code"),
+      entry(4, "D personal key", "person", "owner"),
+      entry(5, "E code", "code"),
     ];
     const mod = createModule({ entries, grants: [], updates: [], revokes: [] }, { allowServiceAccounts: true });
     const list = async (flags: CloudCliFlags) => {
@@ -348,7 +352,7 @@ describe("access CLI helper", () => {
     });
 
     test("an entry that belongs to an app itself is only changed, because no person can add that account", async () => {
-      const ofApp: AccessEntry = { ...account(true), serviceAccountKind: "resource_bound" };
+      const ofApp: AccessEntry = { ...account(true), serviceAccountOwner: "object" };
       const { state, lines } = await set(ofApp, { "access-id": accessId });
       expect(state.grants).toEqual([]);
       expect(state.updates).toEqual([`${accessId}:write`]);
@@ -588,7 +592,7 @@ test("a Code handle is resolved only in the supplied target and becomes a UUID p
             serviceAccount: {
               id: "22222222-2222-4222-8222-222222222222",
               name: "Code von Werkstatt",
-              kind: "code",
+              serviceAccountOwner: "code",
               handle: "code-7k2q9m4xwt",
               status: "active",
             },

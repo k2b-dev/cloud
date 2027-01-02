@@ -66,7 +66,6 @@ suiteFor(
                 target_type: `core.ai.${kind}`,
                 target_id: id,
                 kinds: "service_account",
-                service_account_kinds: "code",
               });
               const response = await api.request(`/accounts/entities?${query}`, { headers: credential });
               expect(response.status).toBe(200);
@@ -74,7 +73,7 @@ suiteFor(
             };
             expect(await lookup(handle)).toEqual([]);
             expect(await lookup(handle, resource.shortId, adminHeaders)).toMatchObject([
-              { kind: "service_account", serviceAccount: { id: accountId, handle, kind: "code" } },
+              { kind: "service_account", serviceAccount: { id: accountId, handle, serviceAccountOwner: "code" } },
             ]);
             expect(await lookup(handle, "absent", adminHeaders)).toEqual([]);
             const service = kind === "skill" ? aiSkills : aiProjects;
@@ -90,7 +89,7 @@ suiteFor(
             expect(await lookup("code-7k2")).toEqual([]);
             expect(await lookup(handle, "absent")).toEqual([]);
             expect(await lookup(handle)).toMatchObject([
-              { kind: "service_account", serviceAccount: { id: accountId, handle, kind: "code" } },
+              { kind: "service_account", serviceAccount: { id: accountId, handle, serviceAccountOwner: "code" } },
             ]);
             // A program with all rights of the manager finds the same, as far as its sign-in allows.
             const found = await lookup(handle);
@@ -126,7 +125,7 @@ suiteFor(
               expect.objectContaining({
                 principal: { type: "service_account", serviceAccountId: accountId },
                 permission: "read",
-                serviceAccountKind: "code",
+                serviceAccountOwner: "code",
                 displayName: "Code of Lookup fixture",
                 serviceAccountHandle: handle,
               }),
@@ -134,7 +133,7 @@ suiteFor(
             const localized = await api.request(accessPath, { headers: { ...adminHeaders, "x-cloud-locale": "de" } });
             expect(localized.status).toBe(200);
             expect((await localized.json()).access).toContainEqual(
-              expect.objectContaining({ displayName: "Code von Lookup fixture", serviceAccountKind: "code" }),
+              expect.objectContaining({ displayName: "Code von Lookup fixture", serviceAccountOwner: "code" }),
             );
           },
           { admin: false },

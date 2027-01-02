@@ -236,7 +236,7 @@ describe("Pulse pages on the server", () => {
         id: "00000000-0000-4000-8000-0000000000c3",
         principal: { type: "service_account", serviceAccountId: "00000000-0000-4000-9000-0000000000c3" },
         displayName: "Waage im Lager",
-        serviceAccountKind: "resource_bound",
+        serviceAccountOwner: "object",
       },
     ]);
     expect(page.text).toMatch(/Personen und Gruppen 10 /);

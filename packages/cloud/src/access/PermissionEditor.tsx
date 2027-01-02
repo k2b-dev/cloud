@@ -6,7 +6,7 @@ import type {
   AccessEntry,
   PermissionLevel,
   Principal,
-  ServiceAccountKind,
+  ServiceAccountAccess,
   ServiceAccountOwnerWord,
   ServiceAccountStatus,
 } from "../contracts/shared";
@@ -51,7 +51,7 @@ export type PermissionEditorProps = {
 
   /** Grant access. The caller closes over the resource id. The optional
    *  display metadata lets deferred form drafts retain the selected name
-   *  and, for service accounts, the kind shown in the row. */
+   *  and, for service accounts, whose account the row shows. */
   grantAccess: (
     principal: Principal,
     permission: GrantableLevel,
@@ -59,7 +59,7 @@ export type PermissionEditorProps = {
       displayName: string;
       avatarHash?: string | null;
       serviceAccountOwner?: ServiceAccountOwnerWord;
-      serviceAccountKind?: ServiceAccountKind;
+      serviceAccountAccess?: ServiceAccountAccess;
     },
     scope?: string,
   ) => Promise<AccessEntry>;
@@ -90,8 +90,6 @@ export type PermissionEditorProps = {
   /** Allow granting service accounts. Defaults to true.
    *  Disable only when the resource documents a user-backed identity requirement. */
   allowServiceAccounts?: boolean;
-  /** Optional directory filters for the resource's accepted credential kinds. */
-  serviceAccountKinds?: ServiceAccountKind[];
   /** Grant selection defaults to active accounts; existing entries are unaffected. */
   serviceAccountStatus?: ServiceAccountStatus;
 
@@ -233,7 +231,6 @@ export default function PermissionEditor(props: PermissionEditorProps) {
                   allowPublic={allowPublic()}
                   allowAuthenticated={allowAuthenticated()}
                   allowServiceAccounts={props.allowServiceAccounts}
-                  serviceAccountKinds={props.serviceAccountKinds}
                   serviceAccountStatus={props.serviceAccountStatus ?? "active"}
                   placeholder={props.placeholder}
                   signedIn={props.signedIn}
@@ -368,7 +365,6 @@ export default function PermissionEditor(props: PermissionEditorProps) {
           allowPublic={allowPublic()}
           allowAuthenticated={allowAuthenticated()}
           allowServiceAccounts={props.allowServiceAccounts}
-          serviceAccountKinds={props.serviceAccountKinds}
           serviceAccountStatus={props.serviceAccountStatus ?? "active"}
           placeholder={props.placeholder}
           signedIn={props.signedIn}

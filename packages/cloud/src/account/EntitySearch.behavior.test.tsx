@@ -19,7 +19,7 @@ describe("EntitySearch result rows", () => {
     return;
   }
 
-  test("service-account search keeps all kinds and statuses when filters are omitted", async () => {
+  test("service-account search keeps all accounts and statuses when filters are omitted", async () => {
     const dom = createDomTestHarness();
     const originalFetch = globalThis.fetch;
     let request: URL | undefined;
@@ -33,7 +33,8 @@ describe("EntitySearch result rows", () => {
               serviceAccount: {
                 id: "disabled-bound",
                 name: "Disabled resource worker",
-                kind: "resource_bound",
+                serviceAccountOwner: "object",
+                serviceAccountAccess: "own",
                 status: "disabled",
                 appId: "accounts",
                 resourceType: "fixture",
@@ -64,10 +65,9 @@ describe("EntitySearch result rows", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       await waitFor(() => dom.root.textContent?.includes("Disabled resource worker") ?? false, "default machine search results");
       expect(request!.searchParams.get("kinds")).toBe("service_account");
-      expect(request!.searchParams.has("service_account_kinds")).toBe(false);
       expect(request!.searchParams.has("service_account_status")).toBe(false);
       dom.root.querySelector<HTMLButtonElement>("button")!.click();
-      expect(selected).toMatchObject({ type: "service_account", serviceAccountId: "disabled-bound", kind: "resource_bound" });
+      expect(selected).toMatchObject({ type: "service_account", serviceAccountId: "disabled-bound", serviceAccountOwner: "object" });
     } finally {
       dispose();
       globalThis.fetch = originalFetch;
@@ -117,7 +117,6 @@ describe("EntitySearch result rows", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       await waitFor(() => dom.root.textContent?.includes("Maria Kolb") ?? false, "the search results");
 
-      expect(request!.searchParams.has("service_account_kinds")).toBe(false);
       expect(request!.searchParams.has("service_account_status")).toBe(false);
       const rows = Array.from(dom.root.querySelectorAll<HTMLButtonElement>("button.k2b-button"));
       expect(rows).toHaveLength(2);

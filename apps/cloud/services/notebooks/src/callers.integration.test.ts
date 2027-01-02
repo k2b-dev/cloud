@@ -229,15 +229,15 @@ suite("What Notebooks answers each sort of caller", () => {
       const entry = entries.find(
         ({ principal }) => principal.type === "service_account" && principal.serviceAccountId === programs[sort].account.id,
       );
-      return [entry?.serviceAccountOwner, entry?.serviceAccountKind];
+      return [entry?.serviceAccountOwner, entry?.serviceAccountAccess];
     };
     expect(
       Object.fromEntries((["own", "of a notebook", "Code", "of the organization"] as const).map((sort) => [sort, shown(sort)])),
     ).toEqual({
-      own: ["person", undefined],
-      "of a notebook": ["object", "resource_bound"],
-      Code: ["code", "code"],
-      "of the organization": ["organization", "agent"],
+      own: ["person", "own"],
+      "of a notebook": ["object", "own"],
+      Code: ["code", "own"],
+      "of the organization": ["organization", "own"],
     });
 
     // Written past the route, which gives none of the others Manage.

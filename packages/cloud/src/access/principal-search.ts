@@ -2,7 +2,7 @@ import type { CloudResourceRef } from "../contracts/capabilities";
 import {
   CODE_ACCOUNT_HANDLE_PATTERN,
   type Principal,
-  type ServiceAccountKind,
+  type ServiceAccountAccess,
   type ServiceAccountOwnerWord,
   type ServiceAccountStatus,
 } from "../contracts/shared";
@@ -10,7 +10,7 @@ import { accessMessages } from "./messages";
 import { findOwnAccounts, type OwnAccount } from "./own-accounts";
 import type { FoundServiceAccount, PrincipalPickerServiceAccount } from "./PrincipalPicker";
 import { principalLabel } from "./principal-label";
-import { ownerOfFound, ownerWordOf, serviceAccountKindDisplay } from "./service-account-kind";
+import { serviceAccountKindDisplay } from "./service-account-kind";
 import { findTargetServiceAccount } from "./service-account-lookup";
 
 type Entity =
@@ -28,7 +28,7 @@ export type PrincipalSearchEntry = {
   description?: string;
   avatarHash?: string | null;
   serviceAccountOwner?: ServiceAccountOwnerWord;
-  serviceAccountKind?: ServiceAccountKind;
+  serviceAccountAccess?: ServiceAccountAccess;
   badge?: string;
   /** A service account of the signed-in person, with only the access it is given. */
   own?: true;
@@ -42,10 +42,14 @@ export type PrincipalSearchOptions = {
   allowAuthenticated?: boolean;
   allowServiceAccounts?: boolean;
   kinds?: readonly ("user" | "group")[];
-  serviceAccountKinds?: ServiceAccountKind[];
   serviceAccountStatus?: ServiceAccountStatus;
   /** A filter, not the word of a result: finds only service accounts of the organization. A Code account is still found by its exact handle at `target`. */
   serviceAccountOwner?: "organization";
+  /**
+   * Of the accounts of people, an administrator also finds those that act with all rights of their person, and not their
+   * own with rights of their own. Anybody else finds no account of a person.
+   */
+  personalAccountAccess?: "owner";
   /**
    * Also finds the signed-in person's own service accounts, before everything else, and offers them before anything is typed.
    * `"only"`: nothing but these.
@@ -112,26 +116,26 @@ export async function searchPrincipals(
     });
   const handle = search.trim();
   const target = options.target;
-  // Explicit lookup owns its accepted accounts; directory filters apply to the default lookup only.
-  const acceptsCode =
-    options.allowServiceAccounts !== false && (!options.serviceAccountKinds?.length || options.serviceAccountKinds.includes("code"));
   const find =
     options.findServiceAccount ??
-    (target && acceptsCode ? (value: string, abort: AbortSignal) => findTargetServiceAccount(target, value, abort) : undefined);
+    (target && options.allowServiceAccounts !== false
+      ? (value: string, abort: AbortSignal) => findTargetServiceAccount(target, value, abort)
+      : undefined);
   if (find && CODE_ACCOUNT_HANDLE_PATTERN.test(handle)) {
     const found = await find(handle, signal);
     if (found) {
-      const owner = ownerWordOf(found.display) ?? "code";
-      const kind = found.display.serviceAccountKind ?? (owner === "code" ? "code" : undefined);
-      const display = serviceAccountKindDisplay({ serviceAccountOwner: owner, serviceAccountKind: kind }, t);
+      const account = {
+        serviceAccountOwner: found.display.serviceAccountOwner ?? "code",
+        serviceAccountAccess: found.display.serviceAccountAccess,
+      };
+      const display = serviceAccountKindDisplay(account, t);
       entries.push({
         principal: found.principal,
         label: found.display.displayName,
         icon: `ti ${display.icon}`,
         description: found.description ?? display.label,
         avatarHash: found.display.avatarHash,
-        serviceAccountOwner: owner,
-        serviceAccountKind: kind,
+        ...account,
         badge: t.codeServiceAccount,
       });
     }
@@ -140,14 +144,14 @@ export async function searchPrincipals(
     url.searchParams.set("search", search);
     const kinds = (options.kinds ?? ["user", "group"]).join(",");
     url.searchParams.set("kinds", options.allowServiceAccounts !== false ? `${kinds},service_account` : kinds);
-    if (options.allowServiceAccounts !== false && options.serviceAccountKinds?.length) {
-      url.searchParams.set("service_account_kinds", options.serviceAccountKinds.join(","));
-    }
     if (options.allowServiceAccounts !== false && options.serviceAccountStatus) {
       url.searchParams.set("service_account_status", options.serviceAccountStatus);
     }
     if (options.allowServiceAccounts !== false && options.serviceAccountOwner) {
       url.searchParams.set("service_account_owner", options.serviceAccountOwner);
+    }
+    if (options.allowServiceAccounts !== false && options.personalAccountAccess) {
+      url.searchParams.set("personal_account_access", options.personalAccountAccess);
     }
     url.searchParams.set("per_page", String(RESULTS));
     // With a reason for listed principals, the server must return them too, so they can show greyed.
@@ -188,13 +192,12 @@ export async function searchPrincipals(
         });
       else if (!options.serviceAccountFilter || options.serviceAccountFilter(e.serviceAccount)) {
         const account = e.serviceAccount;
-        const owner = ownerWordOf(ownerOfFound(account));
         // Without a filter for the owner, the directory finds the person's own accounts as well, and nobody else's.
-        if (options.ownAccounts && owner === "person" && account.kind === null) {
+        if (options.ownAccounts && account.serviceAccountOwner === "person" && account.serviceAccountAccess === "own") {
           if (!own?.accounts.some(({ id }) => id === account.id)) addOwn([account]);
           continue;
         }
-        const shown = serviceAccountKindDisplay(ownerOfFound(account), t);
+        const shown = serviceAccountKindDisplay(account, t);
         entries.push({
           principal: { type: "service_account", serviceAccountId: account.id },
           label: principalLabel(
@@ -206,12 +209,12 @@ export async function searchPrincipals(
           ),
           // Accounts of objects often share a name; their binding tells them apart.
           description:
-            owner === "object"
+            account.serviceAccountOwner === "object"
               ? [account.appId, account.resourceType, account.resourceId].filter(Boolean).join(" · ")
-              : (shown.label ?? (owner === "person" ? t.organizationServiceAccount : undefined)),
+              : (shown.label ?? (account.serviceAccountOwner === "person" ? t.organizationServiceAccount : undefined)),
           icon: `ti ${shown.icon}`,
-          serviceAccountOwner: owner,
-          serviceAccountKind: account.kind ?? undefined,
+          serviceAccountOwner: account.serviceAccountOwner,
+          serviceAccountAccess: account.serviceAccountAccess,
         });
       }
     }

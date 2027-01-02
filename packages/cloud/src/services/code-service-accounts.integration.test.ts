@@ -51,7 +51,7 @@ suite("code service-account boundaries", () => {
         ["directory target", () => directoryShares.grant({ actor, recipientId, principal })],
       ] as const;
       for (const [path, call] of refusals) expect((await call()).ok, path).toBe(false);
-      for (const query of [{}, { serviceAccountKinds: ["code" as const] }, { serviceAccountIds: [id] }]) {
+      for (const query of [{}, { personalAccountAccess: "owner" as const }, { serviceAccountIds: [id] }]) {
         const result = await entities.list({
           visibility: { type: "directory" },
           ownAccountsOf: null,

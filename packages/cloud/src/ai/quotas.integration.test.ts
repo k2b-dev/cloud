@@ -442,13 +442,11 @@ suite("Assistant quota PostgreSQL boundaries", () => {
       await sql`ALTER TABLE auth.service_account_groups_unavailable RENAME TO service_account_groups`;
     }
   });
-  test("admin config names service-account grants by their current name and kind", async () => {
+  test("admin config names service-account grants by their current name, and nothing else about the account", async () => {
     const principal = { type: "service_account" as const, serviceAccountId: service };
     // The rules dialog sends its display metadata back; administration resolves it again on every read.
-    await save([{ ...rule("*", 100), grants: [{ principal, displayName: "Old name", serviceAccountKind: "standalone", limit: 100 }] }]);
-    expect((await quotaAdminConfig()).rules[0]?.grants).toEqual([
-      { principal, limit: 100, displayName: "Service", serviceAccountKind: "agent" },
-    ]);
+    await save([{ ...rule("*", 100), grants: [{ principal, displayName: "Old name", serviceAccountOwner: "organization", limit: 100 }] }]);
+    expect((await quotaAdminConfig()).rules[0]?.grants).toEqual([{ principal, limit: 100, displayName: "Service" }]);
   });
   test("fixed half-open UTC windows have no reset job or DST drift", () => {
     const b = quotaWindow("2026-09-01T00:00:00.000Z", 5, new Date("2026-09-01T05:00:00Z"));

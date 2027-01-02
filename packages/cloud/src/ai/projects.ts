@@ -1,6 +1,6 @@
 import type { SQL, SQLQuery } from "bun";
 import type { CloudResourceRef } from "../contracts/capabilities";
-import { AuthenticatedPrincipalSchema, type ServiceAccountKind, type ServiceAccountOwnerWord } from "../contracts/shared";
+import { AuthenticatedPrincipalSchema, type ServiceAccountAccess, type ServiceAccountOwnerWord } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import {
   accessAtRest,
@@ -106,8 +106,8 @@ export type AiProjectAccess = {
   avatarHash?: string | null;
   /** Whose account a `service_account` principal is, see `AccessEntry.serviceAccountOwner`. */
   serviceAccountOwner?: ServiceAccountOwnerWord;
-  /** Kind of a `service_account` principal, including manager eligibility. */
-  serviceAccountKind?: ServiceAccountKind;
+  /** Whether it acts with all rights of its person, see `AccessEntry.serviceAccountAccess`. */
+  serviceAccountAccess?: ServiceAccountAccess;
   /** The entry gives nothing now, see `AccessEntry.atRest`. */
   atRest?: true;
   createdAt: string;
@@ -184,7 +184,7 @@ type ProjectAccessRow = {
   created_at: Date | string;
   display_name: string | null;
   avatar_hash: string | null;
-  service_account_kind: ServiceAccountKind | null;
+  service_account_access: ServiceAccountAccess | null;
   service_account_owner_word: ServiceAccountOwnerWord | null;
   at_rest: boolean;
 };
@@ -310,7 +310,7 @@ const toProjectAccess = (row: ProjectAccessRow): AiProjectAccess => ({
   displayName: row.display_name ?? undefined,
   ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
   ...(row.service_account_owner_word ? { serviceAccountOwner: row.service_account_owner_word } : {}),
-  serviceAccountKind: row.service_account_kind ?? undefined,
+  ...(row.service_account_access ? { serviceAccountAccess: row.service_account_access } : {}),
   ...(row.at_rest ? { atRest: true as const } : {}),
   createdAt: iso(row.created_at),
 });
@@ -343,7 +343,7 @@ const listProjectAccess = async (projectId: string, db: SQL = sql): Promise<AiPr
     SELECT project_access.short_id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only,
            a.permission, a.created_at, ${accessAtRest()} AS at_rest,
            COALESCE(NULLIF(users.display_name, ''), users.uid, groups.name) AS display_name,
-           users.avatar_hash, service_accounts.kind AS service_account_kind,
+           users.avatar_hash, service_accounts.account_access AS service_account_access,
            ${serviceAccountOwnerWordSql(sql`service_accounts`)} AS service_account_owner_word
     FROM ai.project_access project_access
     JOIN auth.access a ON a.id = project_access.access_id

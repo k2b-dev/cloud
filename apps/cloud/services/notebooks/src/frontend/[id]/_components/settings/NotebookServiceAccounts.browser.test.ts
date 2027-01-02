@@ -111,7 +111,7 @@ const entries = [
     displayName: "Night import",
     permission: "write",
     createdAt: "2026-06-01T08:00:00Z",
-    serviceAccountKind: "agent",
+    serviceAccountOwner: "organization",
     atRest: true,
   },
 ];

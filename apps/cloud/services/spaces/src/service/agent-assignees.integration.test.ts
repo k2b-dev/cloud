@@ -169,7 +169,6 @@ suite("Spaces service-account assignees", () => {
           id: f.agent.id,
           kind: "service_account",
           serviceAccountOwner: "organization",
-          serviceAccountKind: "agent",
           displayName: f.agent.name,
           avatarHash: null,
         },

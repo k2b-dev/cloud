@@ -61,7 +61,7 @@ const agent = (id: number, displayName: string, permission: AccessEntry["permiss
   principal: { type: "service_account", serviceAccountId: `20000000-0000-4000-8000-0000000004${String(id).padStart(2, "0")}` },
   displayName,
   permission,
-  serviceAccountKind: "agent",
+  serviceAccountOwner: "organization",
   createdAt: "2026-11-03T00:00:00.000Z",
 });
 const code: AccessEntry = {
@@ -69,19 +69,19 @@ const code: AccessEntry = {
   principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000501" },
   displayName: "Code von Einkauf 2027",
   permission: "write",
-  serviceAccountKind: "code",
+  serviceAccountOwner: "code",
   serviceAccountDescription: "Dienstkonto eines Space",
   createdAt: "2026-11-03T00:00:00.000Z",
 };
 /** One of the organization and one of an app, which the dialog lists in two sections. */
 const paused: AccessEntry[] = [
   { ...agent(6, "Nachtlauf", "read"), atRest: true },
-  { ...agent(7, "Gewächshaus", "write"), serviceAccountKind: "resource_bound", atRest: true },
+  { ...agent(7, "Gewächshaus", "write"), serviceAccountOwner: "object", atRest: true },
 ];
 /** What an app lists of the accounts of its objects: one that manages this object, and others that edit it. */
 const ofObjects: AccessEntry[] = Array.from({ length: 10 }, (_, index) => ({
   ...agent(index + 20, `Formular ${index + 1}`, index === 0 ? "admin" : "write"),
-  serviceAccountKind: "resource_bound",
+  serviceAccountOwner: "object",
 }));
 /** Mia's own service accounts. An account of a person has no kind. */
 const own = ["Gießplan", "Mähroboter", "Wetterdienst", ...Array.from({ length: 9 }, (_, index) => `Automat ${index + 1}`)]
@@ -179,10 +179,10 @@ const directory = [
   },
   { kind: "group", group: { id: "30000000-0000-4000-8000-000000000007", name: "Einkauf", description: "12 Mitglieder" } },
 ];
-/** An account of the organization without a stored kind, as Cloud creates them now. */
+/** An account of the organization. */
 const organizationAccount = {
   kind: "service_account",
-  serviceAccount: { id: "20000000-0000-4000-8000-000000000701", name: "Nordtor", kind: null, serviceAccountOwner: "organization" },
+  serviceAccount: { id: "20000000-0000-4000-8000-000000000701", name: "Nordtor", serviceAccountOwner: "organization" },
 };
 let ownFails = params.has("ownFails");
 const waiting = params.has("ownWaits") ? Promise.withResolvers<void>() : undefined;
@@ -250,10 +250,7 @@ globalThis.fetch = Object.assign(
       return Response.json({
         items: [
           ...directory.filter((item) => (item.kind === "user" ? item.user!.displayName : item.group!.name).toLowerCase().includes(search)),
-          // asked for a kind, the directory leaves out an account that has none
-          ...(!url.searchParams.has("service_account_kinds") && organizationAccount.serviceAccount.name.toLowerCase().includes(search)
-            ? [organizationAccount]
-            : []),
+          ...(organizationAccount.serviceAccount.name.toLowerCase().includes(search) ? [organizationAccount] : []),
         ],
       });
     const ids = url.searchParams.get("user_ids")?.split(",") ?? [];
@@ -291,7 +288,7 @@ page.openShare = () => {
           handle === "code-7k2q9m4xwt"
             ? {
                 principal: { type: "service_account", serviceAccountId: "20000000-0000-4000-8000-000000000009" },
-                display: { displayName: "Code von Protokolle Vorstand", serviceAccountKind: "code" },
+                display: { displayName: "Code von Protokolle Vorstand", serviceAccountOwner: "code" },
                 description: "Dienstkonto eines Notizbuchs",
               }
             : null,

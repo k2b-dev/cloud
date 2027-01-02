@@ -364,7 +364,7 @@ suite("resolveDisplayNames", () => {
     expect(entries.map((entry) => entry.displayName)).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 
-  test("adds the service-account kind to service-account principals only", async () => {
+  test("says whose account it is for service-account principals only", async () => {
     const fixture = await createFixture();
     const agentName = `Access agent ${crypto.randomUUID()}`;
     const [agent] = await sql<{ id: string }[]>`
@@ -377,7 +377,7 @@ suite("resolveDisplayNames", () => {
         { principal: { type: "user" as const, userId: fixture.userIds.direct } },
       ]);
 
-      expect(resolved.map((entry) => entry.serviceAccountKind)).toEqual(["agent", "resource_bound", undefined]);
+      expect(resolved.map((entry) => entry.serviceAccountOwner)).toEqual(["organization", "object", undefined]);
       expect(resolved.map((entry) => entry.displayName)).toEqual([agentName, expect.stringMatching(/^Access service /), "Access direct"]);
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE id = ${agent!.id}::uuid`;
@@ -402,7 +402,7 @@ test("resolveDisplayNames batches each kind once and leaves missing names absent
       calls.push(kind);
       if (kind === "user") return [{ id: "11111111-1111-4111-8111-111111111111", display_name: "", uid: "ada.example", avatar_hash: "picture" }];
       if (kind === "group") return [{ id: "11111111-1111-4111-8111-111111111111", name: "research" }];
-      return [{ id: "11111111-1111-4111-8111-111111111111", name: "Research agent", kind: "agent", owner_word: "organization" }];
+      return [{ id: "11111111-1111-4111-8111-111111111111", name: "Research agent", access: "own", owner_word: "organization" }];
     };
     Bun.plugin({ name: "principal-display-sql-fixture", setup(build) {
       build.onLoad({ filter: /server\\/services\\/access-display[.]ts$/ }, async ({ path }) => ({
@@ -426,7 +426,7 @@ test("resolveDisplayNames batches each kind once and leaves missing names absent
     assert.deepEqual(calls, ["user", "group", "service_account"]);
     assert.deepEqual(result.map(entry => entry.displayName), ["ada.example", undefined, "research", undefined, "Research agent", undefined, undefined, undefined]);
     assert.equal(result[0].avatarHash, "picture");
-    assert.equal(result[4].serviceAccountKind, "agent");
+    assert.equal(result[4].serviceAccountAccess, "own");
     assert.deepEqual(result.map(entry => entry.serviceAccountOwner), [undefined, undefined, undefined, undefined, "organization", undefined, undefined, undefined]);
     assert.equal(entries[1].displayName, "stale name");
     calls.length = 0;
@@ -456,8 +456,8 @@ test("Code titles are resolved in the existing batch only for a managed target",
       assert.ok(parts.join("?").includes("FROM auth.service_accounts"));
       calls.push("accounts");
       return [
-        { id: present, name: "code:demo.item:secret-id", kind: "code", title: "Private mailbox", handle: "code-7k2q9m4xwt", status: "disabled", owner_word: "code" },
-        { id: app, name: "code:app:workshop", kind: "code", title: "Workshop", handle: "code-0123456789", status: "active", owner_word: "code" },
+        { id: present, name: "code:demo.item:secret-id", access: "own", title: "Private mailbox", handle: "code-7k2q9m4xwt", status: "disabled", owner_word: "code" },
+        { id: app, name: "code:app:workshop", access: "own", title: "Workshop", handle: "code-0123456789", status: "active", owner_word: "code" },
       ];
     };
     globalThis.codeDisplayCatalog = async (id) => ({ appId: id, appName: id === "workshop" ? "Workshop" : "Demo",
@@ -532,7 +532,7 @@ for (const canManageTarget of [false, true])
     const id = "11111111-1111-4111-8111-111111111111";
     let mode = "reject", appOwned = false, fallback = false, started;
     globalThis.degradedDisplaySql = async () => [{
-      id, name: appOwned ? "code:app:secret-app" : "code:demo.item:private-owner-id", kind: "code", title: "Private title", handle: "code-7k2q9m4xwt", status: "disabled",
+      id, name: appOwned ? "code:app:secret-app" : "code:demo.item:private-owner-id", access: "own", title: "Private title", handle: "code-7k2q9m4xwt", status: "disabled", owner_word: "code",
     }];
     globalThis.degradedDisplayCatalog = async (catalog = false) => {
       if (fallback && catalog) return null;
@@ -573,7 +573,7 @@ for (const canManageTarget of [false, true])
         assert.equal(entries.length, 20);
         for (const entry of entries) {
           assert.equal(entry.displayName, ${canManageTarget} ? "Code von Private title" : appOwned ? "Code einer App" : "Code eines Objekts");
-          assert.equal(entry.serviceAccountKind, "code");
+          assert.equal(entry.serviceAccountOwner, "code");
           assert.equal(entry.serviceAccountHref, undefined);
           assert.equal(entry.serviceAccountHandle, ${canManageTarget} ? "code-7k2q9m4xwt" : undefined);
           assert.ok(entry.serviceAccountDescription.includes("deaktiviert"));
@@ -609,8 +609,8 @@ test("Code of an app without a capability catalog shows the app's name in the vi
     const registered = "33333333-3333-4333-8333-333333333333", gone = "44444444-4444-4444-8444-444444444444";
     const lookups = [];
     globalThis.codeDisplaySql = async () => [
-      { id: registered, name: "code:app:workshop", kind: "code", title: "Workshop", handle: "code-0123456789", status: "active" },
-      { id: gone, name: "code:app:retired", kind: "code", title: "Retired tool", handle: "code-9876543210", status: "active" },
+      { id: registered, name: "code:app:workshop", access: "own", title: "Workshop", handle: "code-0123456789", status: "active", owner_word: "code" },
+      { id: gone, name: "code:app:retired", access: "own", title: "Retired tool", handle: "code-9876543210", status: "active", owner_word: "code" },
     ];
     globalThis.codeDisplayCatalog = async () => null;
     globalThis.codeDisplayApp = async (id) => {

@@ -5,7 +5,7 @@ import { accessMessages } from "./messages";
 import { type AllowedLevel, levelKey, resolveAllowedLevels } from "./permission-levels";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
-import { isCodeAccount, ownerWordOf } from "./service-account-kind";
+import { isCodeAccount } from "./service-account-kind";
 
 const rank = { none: 0, read: 1, write: 2, admin: 3 } as const;
 
@@ -56,7 +56,7 @@ export function createAccessSummary(props: AccessSummaryProps, locale: () => str
         entry.principal.type !== "authenticated" &&
         entry.principal.type !== "public" &&
         !isCodeAccount(entry) &&
-        ownerWordOf(entry) !== "object",
+        entry.serviceAccountOwner !== "object",
     );
   const line = () => {
     const signedIn = general("authenticated");

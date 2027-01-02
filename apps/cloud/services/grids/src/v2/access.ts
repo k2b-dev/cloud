@@ -211,7 +211,7 @@ type AccessRow = {
   service_account_status: string | null;
   of_base: boolean | null;
   service_account_owner_name: string | null;
-  whose_account: Pick<BaseAccessEntry, "serviceAccountOwner" | "serviceAccountKind">;
+  whose_account: Pick<BaseAccessEntry, "serviceAccountOwner" | "serviceAccountAccess">;
   at_rest: boolean;
 };
 
@@ -229,9 +229,8 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: str
       account.status AS service_account_status,
       account.owned_by_type = 'grids.base' AND account.owned_by_id = ba.base_id::text AS of_base,
       COALESCE(NULLIF(owner.display_name, ''), owner.uid) AS service_account_owner_name,
-      -- The older kind stays in the answers until the next major version. Only this place reads it.
       jsonb_strip_nulls(jsonb_build_object(
-        'serviceAccountOwner', ${serviceAccountOwnerWordSql(sql`account`)}, 'serviceAccountKind', account.kind
+        'serviceAccountOwner', ${serviceAccountOwnerWordSql(sql`account`)}, 'serviceAccountAccess', account.account_access
       )) AS whose_account,
       ${accessAtRest()} AS at_rest
     FROM grids.base_access ba

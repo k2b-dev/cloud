@@ -19,7 +19,7 @@ const EntitiesSchema = z.object({
 const entities = async (params: Record<string, string>, signal: AbortSignal): Promise<LookupItem[]> => {
   const response = await fetch(
     `/api/accounts/entities?${new URLSearchParams({
-      service_account_kinds: "user_delegated,resource_bound,standalone,agent",
+      personal_account_access: "owner",
       sign_in_accounts_of_apps: "true",
       ...params,
     })}`,

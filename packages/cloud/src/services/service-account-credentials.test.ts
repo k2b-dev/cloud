@@ -107,7 +107,7 @@ suite("serviceAccountCredentials", () => {
       expect(listed.map((key) => key.id)).toContain(created.data.credential.id);
 
       const overview = await serviceAccountCredentials.listOverview({
-        filter: { userId: user.id, serviceAccountKind: "user_delegated", credentialStatus: "active" },
+        filter: { userId: user.id, owner: "person", credentialStatus: "active" },
       });
       expect(overview.items.map((key) => key.id)).toContain(created.data.credential.id);
       expect(overview.items.find((key) => key.id === created.data.credential.id)?.owner).toMatchObject({
@@ -358,7 +358,7 @@ suite("serviceAccountCredentials", () => {
           appId: "notebooks",
           resourceType: "notebook",
           resourceId,
-          serviceAccountKind: "resource_bound",
+          owner: "object",
           credentialStatus: "active",
         },
       });
