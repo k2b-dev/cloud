@@ -517,22 +517,26 @@ databaseSuite()("an application with a database role of its own", () => {
       // Core has a role of its own.
       return Response.json({}, { status: (await ensureDefaultAgent({ userId: reader.id }, { db: core })).ok ? 200 : 500 });
     }) as unknown as typeof fetch);
+    const paths = ["/pwa/assistant", "/app/assistant", "/app/assistant/panel"];
     const open = () =>
       asApplication(async () => {
-        for (const path of ["/pwa/assistant", "/app/assistant", "/app/assistant/panel"]) {
+        const statuses: number[] = [];
+        for (const path of paths) {
           const response = await page.request(reader, `https://cloud.example.test${path}`);
           await response.text();
-          expect(response.status, path).toBe(200);
+          statuses.push(response.status);
         }
+        return statuses;
       });
     try {
-      await open();
+      // The list of chats asks who may read each one, and without the grants nobody knows. The start page shows no list then.
+      expect(await open()).toEqual([200, 500, 500]);
       expect(asked).toBe(0);
       // One line, and it names the cause.
       expect(told()).toEqual([expect.stringContaining("permission denied for table agents")]);
 
       for (const grant of assistantGrants) await sql.unsafe(grant).simple();
-      await open();
+      expect(await open()).toEqual([200, 200, 200]);
       expect(asked).toBe(1);
       expect(told()).toHaveLength(1);
       expect(await sql`SELECT name FROM ai.agents WHERE owner_user_id = ${reader.id}::uuid AND is_default`.values()).toEqual([["Gustav"]]);
