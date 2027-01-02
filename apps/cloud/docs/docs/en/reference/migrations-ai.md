@@ -414,10 +414,10 @@ On a page built with `@k2b/ui/v2`, `openAgentAccess({ id, name, privateChats }, 
 change was stored.
 
 Other applications read an agent as the type `core.agent`. The reader `core.agent.read` returns the
-name, a description, the kind (`personal`, `team` or `private_chats`), the picture, and in
-`view.permission` what the caller may do: `read` for "Use" and `admin` for "Manage". It never
-returns the instructions, the model, the rules, the places, the people or the account. Everybody
-who may not use the agent gets `NOT_FOUND`. The type has no action.
+name, a description, the kind (`personal`, `team` or `private_chats`), and in `view.permission`
+what the caller may do: `read` for "Use" and `admin` for "Manage". It never returns the
+instructions, the model, the rules, the places, the people or the account. Everybody who may not
+use the agent gets `NOT_FOUND`. The type has no action.
 
 At least one person or group keeps "Manage". The database refuses every change that takes the
 last one away, whoever writes, also when two transactions change the access at the same moment.

@@ -9,7 +9,7 @@ export {
 } from "@k2b/cloud/contracts";
 
 import { z } from "zod";
-import { CodeTimestampSchema as at, CodeIdSchema, CodeSourceFilesSchema, CodeVersionSchema } from "./contracts";
+import { CodeTimestampSchema as at, CodeIdSchema, CodeSourceFilesSchema, CodeUuidSchema, CodeVersionSchema } from "./contracts";
 import { CodePolicyRowSchema } from "./policy-contracts";
 import { CodeReviewOutcomeSchema, CodeSubmissionOriginSchema } from "./review-contracts";
 
@@ -63,7 +63,7 @@ export const CodeVersionDecisionSchema = z
     approved: z.boolean(),
     outcome: CodeReviewOutcomeSchema,
     comment: z.string().nullable(),
-    decidedBy: z.uuid().nullable(),
+    decidedBy: CodeUuidSchema.nullable(),
     decidedAt: at,
     soleAdmin: z.boolean(),
     label: z.string(),
@@ -87,7 +87,7 @@ const submission = z
       "expired",
       "cancelled",
     ]),
-    approvalId: z.uuid().nullable(),
+    approvalId: CodeUuidSchema.nullable(),
     decision: CodeVersionDecisionSchema.nullable(),
     origin: CodeSubmissionOriginSchema.optional(),
     /** The author's one line on what the version changes; null when it was submitted without one. */

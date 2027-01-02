@@ -111,7 +111,7 @@ suiteFor(
     expect(await levels(await inBrowser(people.administrator!))).toEqual({});
   });
 
-  test("tells name, description, kind and picture, and nothing about its settings, people and account", async () => {
+  test("tells name, description and kind, and nothing about its settings, people and account", async () => {
     await sql`UPDATE ai.agents SET summary = 'Answers questions about lost things.', instructions = 'Secret order'
       WHERE id = ${shown.team.id}::uuid`;
     const { status, body } = await read(byManager.browser, shown.team.shortId);
@@ -123,7 +123,6 @@ suiteFor(
         name: "Lost and found",
         description: "Answers questions about lost things.",
         kind: "team",
-        avatar: null,
       },
       refs: [{ type: "core.agent", id: shown.team.shortId }],
     });
