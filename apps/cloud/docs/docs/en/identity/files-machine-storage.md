@@ -110,22 +110,23 @@ with an already issued transfer URL. A revoked public link also denies its
 issued transfer URLs.
 
 A transfer can take longer than the call that began it, also when Cloud passed this call on from another
-application. A link to a machine storage works until the transfer expires, and no longer than what allowed the call:
+application. A link to a machine storage works until the transfer expires. For a service account, and for work
+under a mandate, it also ends with what allowed the call:
 
 | The call came through | The link ends early when |
 | --- | --- |
 | An API key | The key ends or is removed |
-| An OAuth sign-in | The sign-in ends, or its client is removed |
+| An OAuth client that signs in as its service account | The sign-in ends, or the client is removed |
 | A mandate, such as the work of Code | The mandate ends, is paused or is changed |
 
-If an older Core does not pass on when an OAuth sign-in ends, the link ends with the call, after 30 seconds.
+If an older Core does not pass on when the sign-in of an OAuth client ends, the link ends with the call, after 30 seconds.
 
 The same holds for an archive and for a document that is open in the office editor. An upload that an Action
 streams to a machine storage asks the same before each part and before it creates the file.
 
-In a machine storage, the same checks apply to the links of a program that uses
-the rights of a person. In every folder, they apply to a document that a program
-has open and to an archive that Cloud builds from object storage. They fail when
+In a machine storage, the same checks apply to the links of a key with all rights
+of a person. In every folder, they apply to a document that a service account has
+open and to an archive that Cloud builds for it from object storage. They fail when
 the key was removed or has ended, when the account or its person is disabled, or
 when the account lost its access. The answer is then `403` with the code
 `key_ended`. For a link or an archive, a message says that the key no longer works
