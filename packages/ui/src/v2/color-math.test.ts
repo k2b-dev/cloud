@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { type ColorFill, createColorEdit } from "./color-edit";
+import { describe, expect, spyOn, test } from "bun:test";
+import { type ColorFill, createAnswers, createColorEdit } from "./color-edit";
 import { codeHsv, colorAt, type Hsv, hslHsv, hsvCode, hsvHsl, placeOf, restingAngle, turned } from "./color-math";
 import { wholeNumber } from "./color-number";
 
@@ -79,22 +79,34 @@ describe("the numbers of the wheel", () => {
 });
 
 describe("one change is one save", () => {
-  const start = () => {
+  /** A change with its caller, which takes a colour at once, or `late`: then it waits until `answer`. */
+  const start = (late = false) => {
     let fill: ColorFill = { color: "#111111" };
     const heard: string[] = [];
+    const waiting: ColorFill[] = [];
+    const answers = createAnswers(fill);
+    const take = (next: ColorFill) => {
+      fill = next;
+      return edit.arrived(next, answers.hear(next));
+    };
     const edit = createColorEdit({
-      now: () => fill,
+      value: () => fill,
+      coming: answers.coming,
       change: (next) => {
-        fill = next;
         heard.push(`change ${next.color}`);
+        answers.tell(next, { color: true, gradient: !!next.gradient });
+        if (late) waiting.push(next);
+        else take(next);
       },
       save: (next) => heard.push(`save ${next.color}`),
     });
-    const from = (color: string) => {
-      fill = { color };
-      return edit.arrived(fill);
+    const drag = (...colors: string[]) => {
+      edit.begin("drag");
+      for (const color of colors) edit.set({ color });
     };
-    return { edit, heard, now: () => fill, from };
+    const from = (color: string) => take({ color });
+    const answer = () => waiting.splice(0).map(take);
+    return { edit, heard, now: () => fill, from, drag, answer, take };
   };
 
   test("many steps are saved once at the end, and a way back to the start is no change", () => {
@@ -133,5 +145,109 @@ describe("one change is one save", () => {
     edit.cancel();
     expect(now().color).toBe("#abcdef");
     expect(heard.filter((what) => what.startsWith("save"))).toEqual([]);
+  });
+
+  test("a colour that came from elsewhere is another one than the start: the way back to the start is saved", () => {
+    const { edit, heard, from, drag } = start();
+    drag("#222222");
+    expect(from("#abcdef")).toBe(true);
+    edit.set({ color: "#111111" });
+    edit.finish();
+    expect(heard).toEqual(["change #222222", "change #111111", "save #111111"]);
+  });
+
+  test("a caller that answers late: its answer to the change before is not a colour from elsewhere", () => {
+    const { edit, heard, now, drag, answer } = start(true);
+    drag("#222222");
+    edit.finish();
+    drag("#333333");
+    expect(answer()).toEqual([false, false]);
+    edit.finish();
+    expect(heard).toEqual(["change #222222", "save #222222", "change #333333", "save #333333"]);
+    expect(now().color).toBe("#333333");
+  });
+
+  test("a caller that answers late: the way back to its old value is a change, and Escape returns to the colour before", () => {
+    const back = start(true);
+    back.drag("#222222");
+    back.edit.finish();
+    back.drag("#333333", "#111111");
+    back.edit.finish();
+    back.answer();
+    expect(back.heard.slice(2)).toEqual(["change #333333", "change #111111", "save #111111"]);
+    expect(back.now().color).toBe("#111111");
+    const taken = start(true);
+    taken.drag("#222222");
+    taken.edit.finish();
+    taken.drag("#333333");
+    taken.edit.cancel();
+    taken.answer();
+    expect(taken.heard.slice(2)).toEqual(["change #333333", "change #222222"]);
+    expect(taken.now().color).toBe("#222222");
+  });
+
+  test("a caller that answers late: its old value, chosen right after another colour, is told and saved", () => {
+    const { edit, heard, now, answer } = start(true);
+    edit.once({ color: "#222222" });
+    edit.once({ color: "#111111" });
+    answer();
+    expect(heard.slice(2)).toEqual(["change #111111", "save #111111"]);
+    expect(now().color).toBe("#111111");
+  });
+
+  test("a caller that answers late: after a colour from elsewhere the picker follows it until somebody moves", () => {
+    const { edit, heard, now, from, drag, answer } = start(true);
+    drag("#222222");
+    expect(from("#abcdef")).toBe(true);
+    expect(answer()).toEqual([true]);
+    edit.finish();
+    expect([heard.at(-1), now().color]).toEqual(["save #222222", "#222222"]);
+  });
+
+  test("a caller that passes the colour and the gradient back one after the other has answered with each of them", () => {
+    const { edit, heard, take } = start(true);
+    const gradient = { to: "#444444", angle: 90 };
+    edit.once({ color: "#222222", gradient });
+    edit.begin("turn");
+    // what the turn does not set is the colour chosen before, which is still on its way
+    expect(edit.now()).toEqual({ color: "#222222", gradient });
+    edit.set({ color: "#222222", gradient: { ...gradient, angle: 91 } });
+    expect([take({ color: "#222222" }), take({ color: "#222222", gradient })]).toEqual([false, false]);
+    edit.finish();
+    expect(heard.at(-1)).toBe("save #222222");
+  });
+
+  test("a value the caller took a while ago and sets again by itself comes from elsewhere, an echo right after it does not", () => {
+    const clock = spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const { edit, heard, from, drag } = start();
+      drag("#222222", "#333333");
+      // the answers of a server to both steps, after the page has shown them at once
+      expect(["#222222", "#333333"].map(from)).toEqual([false, false]);
+      edit.finish();
+      expect(heard.at(-1)).toBe("save #333333");
+      clock.mockReturnValue(60_000);
+      drag("#444444");
+      expect(from("#222222")).toBe(true);
+      edit.finish();
+      expect(heard.at(-1)).toBe("save #222222");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("a colour the caller did not take can be asked for again, and after a while Escape returns to its value", () => {
+    const clock = spyOn(performance, "now").mockReturnValue(0);
+    try {
+      const { edit, heard, drag } = start(true);
+      for (const _ of [1, 2]) edit.once({ color: "#222222" });
+      expect(heard).toEqual(["change #222222", "save #222222", "change #222222", "save #222222"]);
+      clock.mockReturnValue(60_000);
+      drag("#333333");
+      edit.cancel();
+      expect(heard.slice(4)).toEqual(["change #333333", "change #111111"]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

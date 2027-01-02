@@ -34,7 +34,7 @@ import { ActionButton, Button } from "./button";
 export type { ChoiceEnd, ChoiceLine } from "./choice-lines";
 
 import { type ChoiceEnd, ChoiceEnds, type ChoiceLine, ChoiceLines, detailed, lineIds } from "./choice-lines";
-import { type ColorFill, type ColorGradient, sameFill } from "./color-edit";
+import { type ColorFill, type ColorGradient, createAnswers, sameFill } from "./color-edit";
 import { ColorField } from "./color-field";
 import type { ColorMemory } from "./color-panel";
 import { signStyle } from "./colors";
@@ -2083,6 +2083,9 @@ export const ColorInput = (incoming: ColorInputProps) => {
     return { to: colorCode(now.to, props.opacity) ?? base(), angle: angle < 0 ? angle + 360 : angle };
   });
   const fill = createMemo((): ColorFill => ({ color: none() ? "" : first(), gradient: gradient() }), undefined, { equals: sameFill });
+  // every way to a colour tells the caller, and it may answer after the next one began: so this is known here, for all of them
+  const answers = createAnswers(untrack(fill));
+  const arrival = createMemo(() => ({ fill: fill(), elsewhere: answers.hear(fill()) }));
 
   let element: HTMLElement | undefined;
   let sent: HTMLElement | undefined;
@@ -2094,32 +2097,37 @@ export const ColorInput = (incoming: ColorInputProps) => {
     setOwn(next);
     props.onChange?.(next);
   };
-  const change = (next: ColorFill) => {
-    const before = fill();
-    const recoloured = next.color !== before.color;
-    if (sameFill({ ...next, color: "" }, { ...before, color: "" })) {
+  /** What the caller may end with without being told anything: its value, or what it was told and has yet to take. */
+  const ends = () => [fill(), answers.coming() ?? fill()];
+  const tellCaller = (next: ColorFill, parts: { color: boolean; gradient: boolean }) =>
+    answers.tell({ ...next, color: next.color && (colorCode(next.color, props.opacity) ?? next.color) }, parts);
+  /** Says whether the colour itself changed. */
+  const change = (next: ColorFill): boolean => {
+    const recoloured = ends().some(({ color }) => color !== next.color);
+    const regraded = ends().some(({ gradient }) => !sameFill({ color: "", gradient }, { ...next, color: "" }));
+    tellCaller(next, { color: recoloured, gradient: regraded });
+    if (!regraded) {
       if (recoloured) changeColor(next.color);
-      return;
+      return recoloured;
     }
     // both at once, so nobody sees one without the other
     batch(() => {
       if (recoloured) changeColor(next.color);
       props.onGradientChange?.(next.gradient);
     });
+    return recoloured;
   };
   /** A change in the picker. */
   const changeInPicker = (next: ColorFill) => {
-    const recoloured = next.color !== fill().color;
-    change(next);
-    if (recoloured) tell("input");
+    if (change(next)) tell("input");
   };
   const save = (saved: ColorFill) => {
     props.onCommit?.(saved.color);
   };
   /** A press on a swatch of the row, "" for no colour: one colour, also where there was a gradient. */
   const pick = (next: string) => {
-    const picked = { color: next && props.opacity ? opaque(colorCode(next) ?? next) + (none() ? "" : first().slice(7)) : next };
-    if (sameFill(picked, fill())) return;
+    const picked = { color: next && props.opacity ? opaque(colorCode(next) ?? next) + (answers.coming() ?? fill()).color.slice(7) : next };
+    if (ends().every((now) => sameFill(now, picked))) return;
     change(picked);
     save(picked);
   };
@@ -2135,7 +2143,10 @@ export const ColorInput = (incoming: ColorInputProps) => {
   const color = useColor(() => ({
     value: none() ? BASE_COLOUR : (held() ?? BLACK_CODE),
     opacity: props.opacity,
-    onValueChange: changeColor,
+    onValueChange: (next) => {
+      tellCaller({ ...(answers.coming() ?? fill()), color: next }, { color: true, gradient: false });
+      changeColor(next);
+    },
     onValueCommit: (next) => props.onCommit?.(next),
     disabled: props.disabled,
     // without a colour the form gets "" from the input below, not the colour core holds
@@ -2237,7 +2248,9 @@ export const ColorInput = (incoming: ColorInputProps) => {
         {(panel) => (
           <Dynamic
             component={panel().ColorPanel}
-            fill={fill()}
+            fill={arrival().fill}
+            elsewhere={arrival().elsewhere}
+            coming={answers.coming}
             onChange={changeInPicker}
             onSave={(saved: ColorFill) => {
               save(saved);

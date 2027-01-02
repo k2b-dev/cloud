@@ -10,6 +10,8 @@ declare global {
     __k2Heard?: string[];
     __k2Set?: (name: string, value: string, gradient?: ColorGradient) => void;
     __k2Lock?: (locked: boolean) => void;
+    __k2ColourLate?: (late: boolean) => void;
+    __k2ColourAnswer?: (count: number) => void;
     __k2ShowPage?: (shown: boolean) => void;
   }
 }
@@ -22,6 +24,16 @@ const setters = new Map<string, (value: string, gradient?: ColorGradient) => voi
 window.__k2Set = (name, value, gradient) => setters.get(name)?.(value, gradient);
 const [locked, setLocked] = createSignal(false);
 window.__k2Lock = setLocked;
+/** What an application that is late still has to pass back, each thing it was told by itself. */
+const waiting: (() => void)[] = [];
+let late = false;
+window.__k2ColourLate = (on) => {
+  late = on;
+};
+window.__k2ColourAnswer = (count) => {
+  for (const take of waiting.splice(0, count)) take();
+};
+const answer = (take: () => void) => void (late ? waiting.push(take) : take());
 const [shown, setShown] = createSignal(true);
 window.__k2ShowPage = setShown;
 
@@ -46,7 +58,7 @@ const Colour = (
       value={value()}
       onChange={(next) => {
         heard.push(`${props.name} change ${next}`);
-        setValue(next);
+        answer(() => setValue(next));
       }}
       onCommit={(next) => heard.push(`${props.name} save ${next}`)}
       disabled={props.disabled || locked()}
@@ -56,7 +68,7 @@ const Colour = (
         },
         onGradientChange: (next: ColorGradient | undefined) => {
           heard.push(`${props.name} gradient ${next ? `${next.to} ${next.angle}` : "none"}`);
-          setGradient(next);
+          answer(() => setGradient(next));
         },
       })}
     />

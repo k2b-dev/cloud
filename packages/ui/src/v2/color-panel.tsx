@@ -131,6 +131,10 @@ const Opacity = (props: {
 export const ColorPanel = (props: {
   /** The colour now, written as codes; "" for no colour. */
   fill: ColorFill;
+  /** `fill` came from elsewhere: it is no answer to something the caller was told. */
+  elsewhere: boolean;
+  /** What the caller was told last and has not taken yet. */
+  coming: () => ColorFill | undefined;
   onChange: (fill: ColorFill) => void;
   onSave: (fill: ColorFill) => void;
   /** The colour the wheel starts from while there is none. */
@@ -174,7 +178,8 @@ export const ColorPanel = (props: {
   };
 
   const edit = createColorEdit({
-    now: () => props.fill,
+    value: () => props.fill,
+    coming: () => props.coming(),
     change: (fill) => props.onChange(fill),
     save: (fill) => {
       props.onSave(fill);
@@ -183,11 +188,14 @@ export const ColorPanel = (props: {
     },
   });
   // a colour from elsewhere moves the handles, also in the middle of a change, which goes on from there
+  let arrived = props.fill;
   createComputed(
     on(
-      () => [props.fill, stop()] as const,
-      ([fill, now]) => {
-        if (!edit.arrived(fill)) return;
+      () => [props.fill, stop(), props.elsewhere] as const,
+      ([fill, now, elsewhere]) => {
+        const came = fill !== arrived;
+        arrived = fill;
+        if (came && !edit.arrived(fill, elsewhere)) return;
         const last = now === shown ? held() : memory.held[now];
         shown = now;
         hold(fresh(last));

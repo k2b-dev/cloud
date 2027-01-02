@@ -481,6 +481,117 @@ test("a colour from elsewhere during a change of any handle: what is saved is wh
   });
 });
 
+test("an application that passes each colour back late: the change after it is saved with its own colour", async () => {
+  await withPage({}, async (page) => {
+    const late = (on: boolean) => page.evaluate((to) => window.__k2ColourLate?.(to), on);
+    const answer = (count = 1000) => page.evaluate((to) => window.__k2ColourAnswer?.(to), count);
+    const shown = () =>
+      page.locator(".k2-color-pick").evaluate((picker) => getComputedStyle(picker).getPropertyValue("--k2-color-now").trim());
+    const inTriangle = () => onWheel(page, 200, 0.3);
+    const onRing = (degrees: number) => onWheel(page, degrees, 0.93);
+    const code = text(page, "Colour code");
+    /** What was told and saved last are one colour, and the value and the picker end with it. */
+    const agree = async (name: string) => {
+      await answer();
+      await settled(page);
+      const all = await heard(page);
+      const told = all.filter((what) => what.startsWith(`${name} change `)).at(-1);
+      expect([all, saves(all).at(-1)]).toEqual([all, told?.replace("change", "save")]);
+      expect([all, `${name} change ${await shown()}`]).toEqual([all, told!]);
+      return all;
+    };
+    await openPlain(page);
+    const first: Record<string, () => Promise<void>> = {
+      "a press in the triangle": async () => page.mouse.click(...(await inTriangle())),
+      "a key": () => slider(page, "Hue").press("ArrowRight"),
+      "a typed code": async () => {
+        await code.fill("#aa5500");
+        await code.press("Enter");
+      },
+    };
+    const second: Record<string, () => Promise<() => Promise<void>>> = {
+      "a press on the ring": async () => {
+        await page.mouse.move(...(await onRing(80)));
+        await page.mouse.down();
+        return () => page.mouse.up();
+      },
+      "a drag on the ring": async () => {
+        await drag(page, [await onRing(80), await onRing(140)], false);
+        return () => page.mouse.up();
+      },
+      "a key that is held": async () => {
+        await slider(page, "Saturation and brightness").focus();
+        await page.keyboard.down("ArrowDown");
+        return () => page.keyboard.up("ArrowDown");
+      },
+    };
+    for (const [one, begin] of Object.entries(first))
+      for (const [two, hold] of Object.entries(second)) {
+        await late(false);
+        await give(page, "plain", "#1d4ed8");
+        await settled(page);
+        await heard(page);
+        await late(true);
+        await begin();
+        const release = await hold();
+        // the answer to the first change comes in the middle of the second one
+        await answer(1);
+        await settled(page);
+        await release();
+        await settled(page);
+        expect([one, two, saves(await agree("plain")).length]).toEqual([one, two, 2]);
+      }
+    // Escape brings back the colour chosen before, which the application has not passed back yet
+    await late(false);
+    await give(page, "plain", "#1d4ed8");
+    await late(true);
+    await first["a press in the triangle"]!();
+    const chosen = saves(await heard(page));
+    await drag(page, [await onRing(80), await onRing(140)], false);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await answer();
+    await settled(page);
+    expect([`plain save ${await shown()}`]).toEqual(chosen);
+    expect(saves(await heard(page))).toEqual([]);
+    await page.keyboard.press("Escape");
+    await panel(page).waitFor({ state: "detached" });
+
+    // the direction right after another first colour: what it does not set is the colour chosen before
+    await openFill(page);
+    await text(page, "Colour code").fill("#00aa00");
+    await page.keyboard.press("Enter");
+    await slider(page, "Direction").press("ArrowRight");
+    expect(saves(await agree("fill"))).toEqual(["fill save #00aa00", "fill save #00aa00"]);
+  });
+});
+
+test("a colour from elsewhere during a drag that ends where it began: the colour of the person is saved", async () => {
+  await withPage({}, async (page) => {
+    await give(page, "fill", "#3366cc80");
+    await openFill(page);
+    const box = (await slider(page, "Opacity").boundingBox())!;
+    const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    await drag(page, [at, [at[0] + 40, at[1]]], false);
+    await give(page, "fill", "#3366cccc");
+    await heard(page);
+    await page.mouse.move(...at);
+    await settled(page);
+    await page.mouse.up();
+    await settled(page);
+    expect(await heard(page)).toEqual(["fill change #3366cc80", "fill save #3366cc80"]);
+    // and with the keys
+    await give(page, "fill", "#3366cc80");
+    await slider(page, "Opacity").focus();
+    await page.keyboard.down("ArrowRight");
+    await give(page, "fill", "#3366cc7d");
+    await heard(page);
+    await page.keyboard.down("ArrowRight");
+    await page.keyboard.up("ArrowRight");
+    expect(await heard(page)).toEqual(["fill change #3366cc80", "fill save #3366cc80"]);
+  });
+});
+
 test("without one of the new options the keys give the colours they always gave", async () => {
   await withPage({}, async (page) => {
     await openPlain(page);
