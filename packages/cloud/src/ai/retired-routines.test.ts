@@ -88,7 +88,7 @@ test.each(["background", "queued", "automation", "send-now", "resumed interrupt"
       liveBlocks: [],
     };
     let finalized = 0;
-    const host = spyOn(aiConversations, "getConversation").mockRejectedValue(new Error("Must not materialize legacy work"));
+    const host = spyOn(aiConversations, "getConversationUnchecked").mockRejectedValue(new Error("Must not materialize legacy work"));
     const executor = new AiTurnExecutor({ leaseOwner: "test", heartbeatMs: 1000, enqueueContinuation: async () => {} });
     executor["finalize"] = async (_conversation, _turn, _pipeline, status, failure) => {
       finalized++;

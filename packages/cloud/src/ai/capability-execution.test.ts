@@ -70,6 +70,12 @@ const conversation = (ownerId: string): AiConversation => ({
   updatedAt: "2026-01-01T00:00:00.000Z",
 });
 
+/** Like the store: the chat exists only for its person. */
+const storeOf = (ownerId: string): Parameters<typeof resolveAiCapabilityActor>[0]["store"] => ({
+  getConversation: async ({ asker }) =>
+    asker && "storedPersonId" in asker && asker.storedPersonId === ownerId ? conversation(ownerId) : null,
+});
+
 const app = () => {
   const compiled = compileCapabilities(
     "demo",
@@ -103,10 +109,10 @@ const app = () => {
 };
 
 describe("AI capability authority", () => {
-  test("refreshes the conversation owner and rejects mismatched or non-user actors", async () => {
+  test("refreshes the person of the turn and rejects mismatched or non-user actors", async () => {
     const allowed = spyOn(categoryPolicy, "isAccountCategoryAllowed").mockResolvedValue(true);
     const current = user("11111111-1111-4111-8111-111111111111");
-    const store = { getConversation: async () => conversation(current.id) };
+    const store = storeOf(current.id);
     const resolved = await resolveAiCapabilityActor({
       conversationId: "conversation-1",
       persistedActor: { kind: "user", user: { ...current, displayName: "Stale name" } },
@@ -137,7 +143,7 @@ describe("AI capability authority", () => {
         store,
         getUser: async () => current,
       }),
-    ).rejects.toThrow("no longer owns");
+    ).rejects.toThrow("may no longer open");
     await expect(
       resolveAiCapabilityActor({ conversationId: "conversation-1", persistedActor: undefined, store, getUser: async () => current }),
     ).rejects.toThrow("current user-backed actor");
@@ -157,7 +163,7 @@ describe("AI capability authority", () => {
     const resolved = await resolveAiCapabilityActor({
       conversationId: "conversation-1",
       persistedActor: { kind: "user", user: { ...current, roles: ["user"] }, sessionKind: "app" },
-      store: { getConversation: async () => conversation(current.id) },
+      store: storeOf(current.id),
       getUser: async () => current,
     });
     expect(resolved).toEqual({

@@ -7,7 +7,7 @@ import { aiConversations } from "./store";
 import type { AiConversationService, AiStoredMessage } from "./types";
 
 export type AiPlaceToolDependencies = {
-  store?: Pick<AiConversationService, "getConversation">;
+  store?: Pick<AiConversationService, "getConversation" | "getConversationUnchecked">;
   getConsent?: typeof panelContextConsent.get;
   getUser?: Parameters<typeof resolveAiCapabilityActor>[0]["getUser"];
   provider?: typeof runPlaceProvider;
@@ -23,7 +23,7 @@ export const resolveAiPlaceTools = async (input: {
   dependencies?: AiPlaceToolDependencies;
 }): Promise<{ ref: CloudResourceRef; tools: readonly string[] } | null> => {
   const store = input.dependencies?.store ?? aiConversations;
-  const conversation = await store.getConversation({ conversationId: input.conversationId });
+  const conversation = await store.getConversationUnchecked({ conversationId: input.conversationId });
   if (!conversation?.place) return null;
   try {
     const authority = await resolveAiCapabilityActor({

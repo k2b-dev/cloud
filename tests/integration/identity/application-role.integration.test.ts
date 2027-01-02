@@ -562,7 +562,7 @@ databaseSuite()("an application with a database role of its own", () => {
         queued_message_id, source_conversation_id, source_turn_id)
       VALUES (${message}::uuid, ${reader.id}::uuid, 'ai.chat.send', 'key', 'input', ${target}::uuid, 'target', '{"kind":"chat"}'::jsonb, '{}'::jsonb,
         ${message}::uuid, ${source}::uuid, ${asked!.id}::uuid)`;
-    const { shortId } = (await aiConversations.getConversation({ conversationId: source }))!;
+    const { shortId } = (await aiConversations.getConversationUnchecked({ conversationId: source }))!;
 
     const identity = { actor: { kind: "user", user: reader }, accessSubject: { type: "user", userId: reader.id } } as const;
 

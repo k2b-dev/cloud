@@ -357,7 +357,7 @@ const loadStreamSnapshotWith = async (
     if (holdsEvent(active && { turnId: active.turn.id, attempt: active.turn.attempt, seq: active.liveSeq }, event)) break;
     await pause(AI_LIVE_SNAPSHOT_INTERVAL_MS, signal);
   }
-  const current = await aiConversations.getConversation({ conversationId: conversation.id });
+  const current = await aiConversations.getConversationUnchecked({ conversationId: conversation.id });
   if (!current) return null;
   const snapshot = await loadStreamSnapshot(current, viewerUserId, originViewer);
   if (!signal.aborted && !holdsEvent(positionOf(snapshot), event)) {

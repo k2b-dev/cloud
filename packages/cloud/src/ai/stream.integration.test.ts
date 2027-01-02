@@ -540,7 +540,7 @@ suite("AI conversation stream repair", () => {
       status: "failed",
       error: "old failure",
     });
-    const opened = (await aiConversations.getConversation({ conversationId: chat.id }))!;
+    const opened = (await aiConversations.getConversationUnchecked({ conversationId: chat.id }))!;
     expect(opened).toMatchObject({ runStatus: "failed", runError: "old failure" });
     const stream = follow(opened);
     expectState(await stream.next());
