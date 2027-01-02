@@ -17,8 +17,10 @@ import { sql } from "@k2b/cloud";
 import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { stripImageMetadata } from "@k2b/cloud/services/image-metadata";
 import { fileIcons } from "@k2b/stdlib";
+import type { TransactionSQL } from "bun";
 import { type ImageSize, readImageSize } from "../lib/image-size";
-import { generateUniqueShortId } from "../lib/short-id";
+import type { NoteLook } from "../lib/note-appearance";
+import { generateAttachmentShortIds, generateUniqueShortId } from "../lib/short-id";
 import { liveAttachment, liveNotes } from "./live-notes";
 
 export type AttachmentKind = "image" | "file";
@@ -272,6 +274,41 @@ export const extractIds = (md: string | null): string[] => {
   const ids = new Set<string>();
   for (const match of md.matchAll(ATTACHMENT_REF_REGEX)) ids.add(match[1]!);
   return Array.from(ids);
+};
+
+/** The copies a note needs of its files: old public IDs to new ones, and the text and look that name the new ones. */
+export type FileCopies = { ids: ReadonlyMap<string, string>; contentMd: string; look: NoteLook };
+
+/** Plan a note's own copies of every file its text or cover shows. An address without a file here stays as it is. */
+export const planCopies = async (params: { notebookId: string; contentMd: string; look: NoteLook }): Promise<FileCopies> => {
+  const { look, contentMd } = params;
+  const named = new Set(extractIds(contentMd));
+  if (look.cover?.kind === "image") named.add(look.cover.value);
+  if (named.size === 0) return { ids: new Map(), contentMd, look };
+  const found = await sql<{ short_id: string }[]>`
+    SELECT short_id FROM notebooks.attachments
+    WHERE notebook_id = ${params.notebookId}::uuid AND short_id = ANY(${toPgTextArray([...named])}::text[])`;
+  if (found.length === 0) return { ids: new Map(), contentMd, look };
+  const fresh = await generateAttachmentShortIds(found.length);
+  const ids = new Map(found.map((row, index) => [row.short_id, fresh[index]!]));
+  return {
+    ids,
+    contentMd: contentMd.replace(ATTACHMENT_REF_REGEX, (address, id: string) => (ids.has(id) ? `attach://${ids.get(id)}` : address)),
+    look: look.cover?.kind === "image" ? { ...look, cover: { kind: "image", value: ids.get(look.cover.value) ?? look.cover.value } } : look,
+  };
+};
+
+/** Make the planned copies in the caller's transaction. The bytes never leave the database, so many pictures stay fast. */
+export const makeCopies = async (
+  tx: TransactionSQL,
+  params: { notebookId: string; ids: ReadonlyMap<string, string>; userId: string | null },
+): Promise<void> => {
+  if (params.ids.size === 0) return;
+  await tx`
+    INSERT INTO notebooks.attachments (short_id, notebook_id, filename, mime_type, size_bytes, kind, content, created_by)
+    SELECT copy.new_id, a.notebook_id, a.filename, a.mime_type, a.size_bytes, a.kind, a.content, ${params.userId}::uuid
+    FROM unnest(${toPgTextArray([...params.ids.keys()])}::text[], ${toPgTextArray([...params.ids.values()])}::text[]) AS copy(old_id, new_id)
+    JOIN notebooks.attachments a ON a.short_id = copy.old_id AND a.notebook_id = ${params.notebookId}::uuid`;
 };
 
 /**

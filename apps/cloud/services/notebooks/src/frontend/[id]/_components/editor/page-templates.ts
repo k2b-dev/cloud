@@ -5,6 +5,7 @@ import { apiClient } from "@/api/client";
 import { isBlankPage, type PageTemplateSummary, pageTemplateBody } from "@/lib/page-templates";
 import { whileUnsent } from "../../../lib/unsent-words";
 import { notebookWorkspaceMessages } from "../../messages";
+import { NOTE_LOOK_CHOSEN_EVENT } from "../look/note-look";
 import { readErrorMessage } from "../settings/utils";
 
 const messages = (locale?: string) => notebookWorkspaceMessages.resolve(locale ? [locale] : []).t;
@@ -29,11 +30,11 @@ export const loadPageTemplates = async (notebookId: string, signal?: AbortSignal
   return await res.json();
 };
 
-/** The template's Markdown as the server fills it in for this person: their date and their name. */
-export const loadPageTemplateDraft = async (notebookId: string, templateId: string, locale?: string): Promise<string> => {
+/** The template's Markdown as the server fills it in for this person, and its symbol and cover. */
+const loadPageTemplateDraft = async (notebookId: string, templateId: string, locale?: string) => {
   const res = await apiClient[":id"]["page-templates"][":templateId"].draft.$get({ param: { id: notebookId, templateId } });
   if (!res.ok) throw new Error(await readErrorMessage(res, messages(locale).failedApplyTemplate));
-  return (await res.json()).contentMd;
+  return res.json();
 };
 
 /**
@@ -78,7 +79,10 @@ export const applyPageTemplateById = async (view: EditorView, notebookId: string
     const draft = await whileUnsent(loadPageTemplateDraft(notebookId, template.id, locale));
     // The note may have closed, locked or lost its write access while the draft loaded; a script change would still apply.
     if (!view.dom.isConnected || view.state.readOnly) return;
-    applyPageTemplate(view, draft);
+    const replacesNote = isBlankPage(view.state.doc.toString());
+    applyPageTemplate(view, draft.contentMd);
+    if (replacesNote && (draft.look.icon || draft.look.cover))
+      window.dispatchEvent(new CustomEvent(NOTE_LOOK_CHOSEN_EVENT, { detail: { look: draft.look } }));
   } catch (error) {
     toast.error(error instanceof Error ? error.message : messages(locale).failedApplyTemplate);
   }

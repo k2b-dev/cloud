@@ -18,7 +18,7 @@ export {
   type NotebookActivityActor,
 } from "../lib/activity-actions";
 
-import { liveNotes } from "./live-notes";
+import { liveNotes, openNotes } from "./live-notes";
 
 export type NotebookActivityEvent = {
   id: string;
@@ -125,6 +125,7 @@ const assertActorShape = (actor: NotebookActivityIdentity): void => {
   }
 };
 
+/** Records nothing for a template, which is missing in every list and number of a notebook's activity; returns null then. */
 export const record = async (
   params: {
     notebookId: string;
@@ -137,7 +138,7 @@ export const record = async (
     occurredAt?: Date;
   },
   db: SQL = sql,
-): Promise<string> => {
+): Promise<string | null> => {
   assertActorShape(params.actor);
   const action = params.action.trim();
   if (action.length === 0 || action.length > 200) throw new Error("Activity action must be between 1 and 200 characters");
@@ -154,7 +155,8 @@ export const record = async (
       bucket_started_at,
       created_at,
       last_occurred_at
-    ) VALUES (
+    )
+    SELECT
       ${params.notebookId}::uuid,
       ${params.noteId ?? null}::uuid,
       ${params.noteVersionId ?? null}::uuid,
@@ -162,10 +164,10 @@ export const record = async (
       ${params.actor.id}::uuid,
       ${action},
       ${params.metadata ?? {}}::jsonb,
-      ${params.bucketStartedAt ?? null},
-      ${occurredAt},
-      ${occurredAt}
-    )
+      ${params.bucketStartedAt ?? null}::timestamptz,
+      ${occurredAt}::timestamptz,
+      ${occurredAt}::timestamptz
+    WHERE NOT EXISTS (SELECT 1 FROM notebooks.notes template WHERE template.id = ${params.noteId ?? null}::uuid AND template.is_template)
     ON CONFLICT (note_id, actor_kind, actor_id, action, bucket_started_at)
       WHERE bucket_started_at IS NOT NULL
     DO UPDATE SET
@@ -175,8 +177,7 @@ export const record = async (
       last_occurred_at = GREATEST(notebooks.activity_events.last_occurred_at, EXCLUDED.last_occurred_at)
     RETURNING id
   `;
-  if (!row) throw new Error("Failed to record notebook activity");
-  return String(row.id);
+  return row ? String(row.id) : null;
 };
 
 export const list = async (params: {
@@ -330,7 +331,7 @@ export const noteAuthors = async ({ noteId }: { noteId: string }): Promise<NoteA
     WITH authors AS (
       SELECT 'creator' AS role, COALESCE(creation.actor_kind, 'user') AS actor_kind,
         CASE WHEN creation.actor_kind IS NOT NULL THEN creation.actor_id ELSE note.created_by END AS actor_id
-      FROM ${liveNotes()} note
+      FROM ${openNotes()} note
       LEFT JOIN LATERAL (
         SELECT actor_kind, actor_id FROM notebooks.activity_events
         WHERE note_id = note.id AND action = 'note.created'
@@ -343,6 +344,16 @@ export const noteAuthors = async ({ noteId }: { noteId: string }): Promise<NoteA
         WHERE note_id = ${noteId}::uuid AND action IN ('note.edited', 'note.restored', 'note.created')
         ORDER BY last_occurred_at DESC, id DESC LIMIT 1
       ) latest
+      UNION ALL
+      -- a template records no activity; its newest version names who wrote
+      SELECT 'editor', actor_kind, actor_id FROM (
+        SELECT contributor.actor_kind, contributor.actor_id
+        FROM ${openNotes()} note
+        JOIN notebooks.note_versions version ON version.note_id = note.id
+        JOIN notebooks.note_version_contributors contributor ON contributor.version_id = version.id
+        WHERE note.id = ${noteId}::uuid AND note.is_template
+        ORDER BY version.created_at DESC, version.id DESC LIMIT 1
+      ) template_writer
     )
     SELECT authors.role, authors.actor_kind, authors.actor_id,
       COALESCE(NULLIF(actor_user.display_name, ''), actor_user.uid, actor_service.name,

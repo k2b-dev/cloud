@@ -286,7 +286,16 @@ describe("notebook sidebar", () => {
 
   test("writers can create directly or open templates, on the phone as well", async () => {
     const templates = [
-      { id: "Own123", name: "Weekly", description: null, icon: "ti ti-template", builtIn: false, updatedAt: "2026-11-01T10:00:00.000Z" },
+      {
+        id: "Own123",
+        name: "Weekly",
+        description: null,
+        icon: "ti ti-template",
+        builtIn: false,
+        updatedAt: "2026-11-01T10:00:00.000Z",
+        isNote: true,
+        target: null,
+      },
       { id: "meeting-notes", name: "Meeting notes", description: "Agenda", icon: "ti ti-users", builtIn: true, updatedAt: null },
     ];
     const view = await mount(ctx(null, { permission: "write", pageTemplates: templates }));

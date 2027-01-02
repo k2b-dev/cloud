@@ -609,7 +609,8 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
           description:
             "Erstellen Sie eine Markdown-Notiz in einem explizit ausgewählten beschreibbaren Notizbuch, aus Inhalt oder aus einer templateId von template.list.",
           input: {
-            parentId: "Optionale Elternnotiz ID im selben Notizbuch.",
+            parentId:
+              "Optionale ID der übergeordneten Notiz im selben Notizbuch, oder null für die oberste Ebene. Ohne Angabe kommt eine Notiz aus einer Vorlage unter deren Ziel, jede andere auf die oberste Ebene.",
             position:
               "Optionale 0-basierte Position; Einordnen nummeriert alle Notizen der Ebene in der gewählten manuellen Reihenfolge. Ohne Position folgt die Notiz dem Ordnungsmodus der Ebene.",
             content: "Ursprüngliche Markdown-Quelle; Ein Titel wird vom Notizbuch abgeleitet oder generiert.",

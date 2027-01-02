@@ -89,8 +89,10 @@ import {
   type JumpToParticipantEventDetail,
   NAMED_BLOCK_SCROLL_EVENT,
   NAMED_BLOCKS_UPDATE_EVENT,
+  NOTE_SEND_EVENT,
   NOTE_SOFT_NAVIGATED_EVENT,
   NOTE_TITLE_CHANGED_EVENT,
+  type NoteSendEventDetail,
   PRESENCE_LOCATIONS_EVENT,
   RECONNECT_EVENT,
   RICH_MODE_CHANGED_EVENT,
@@ -208,6 +210,8 @@ type EditorInstanceProps = {
   early?: EarlyBlocks | null;
   /** The templates a blank note offers, where they came with it. */
   templates?: PageTemplateSummary[] | null;
+  /** The note is a template: it offers no template to start from, and another note opens with its own page. */
+  template?: boolean;
 };
 
 /** The drawings of a note's blocks and the sizes of its images, as far as its first view shows them. */
@@ -511,6 +515,8 @@ export default function NoteEditor(props: NoteEditorProps) {
     setRetry(undefined);
     const target = resolveSameNotebookNoteTarget(href, window.location.href, props.notebookId);
     const mode = modeOf(target);
+    // The page of a template differs from a note's, so the page navigation opens the other note, and asks about leaving.
+    if (props.template && target && !keepsEditor(target)) return { kind: "fallback" };
     const guard = keepsEditor(target) ? undefined : leaveGuard;
     if (guard && !traversal && !(await guard.confirmLeave())) return { kind: "superseded" };
     if (!target) return { kind: "fallback" };
@@ -609,7 +615,7 @@ export default function NoteEditor(props: NoteEditorProps) {
         const target = inheritPresentationMode(href, window.location.href);
         const noteTarget = resolveSameNotebookNoteTarget(target, window.location.href, props.notebookId);
         const mode = requestedPresentationMode(new URL(target, window.location.href).searchParams);
-        if (noteTarget && !props.readOnly && (!mode || mode === "write")) {
+        if (noteTarget && !props.readOnly && !props.template && (!mode || mode === "write")) {
           const result = await navigateSoft(target, "push");
           if (result.kind === "fallback" || retry()?.href === target) {
             // Search reports the failure and the note stays open, so a confirmed leave must not outlive it.
@@ -848,8 +854,8 @@ function EditorInstance(
       }),
     );
   }
-  /** Edits get a moment to arrive; words in a field that nobody has sent are asked about, with the edits or alone. */
-  const leaveAfterSent = async (): Promise<boolean> => {
+  /** Edits get a moment to arrive. Whether they did. */
+  const waitUntilSent = async (): Promise<boolean> => {
     if (holdsLeave()) {
       props.onStoring(true);
       await Promise.race([
@@ -858,6 +864,11 @@ function EditorInstance(
       ]);
       props.onStoring(false);
     }
+    return !holdsLeave() && !syncEnded.shouldConfirmLeave();
+  };
+  /** Words in a field that nobody has sent are asked about, with the edits or alone. */
+  const leaveAfterSent = async (): Promise<boolean> => {
+    await waitUntilSent();
     if (!holdsLeave() && !holdsUnsent()) return syncEnded.confirmLeave();
     const text = t();
     return (
@@ -1657,7 +1668,8 @@ function EditorInstance(
 
   onMount(() => {
     printCopy = createNotePrintCopy(printArticle, { notebookId: props.notebookId, noteId: props.noteId, markdown: exportContent, locale });
-    writeSettings(props.notebookId, { lastNoteId: props.noteId });
+    // The notebook opens with the last note, never with a template.
+    if (!props.template) writeSettings(props.notebookId, { lastNoteId: props.noteId });
     const opensHeading = linkedHeadingJump.open();
     const startPosition = props.startPosition;
     // The editor view arrives later in this flush; the microtask still runs before the next paint.
@@ -1844,6 +1856,9 @@ function EditorInstance(
       leaves: props.leavesNote,
       confirm: confirmLeave,
     });
+    const onSend = (event: Event) => (event as CustomEvent<NoteSendEventDetail>).detail.cover(waitUntilSent());
+    window.addEventListener(NOTE_SEND_EVENT, onSend);
+    onCleanup(() => window.removeEventListener(NOTE_SEND_EVENT, onSend));
     window.addEventListener(TOC_SCROLL_EVENT, onScrollToHeading);
     window.addEventListener(NAMED_BLOCK_SCROLL_EVENT, onScrollToNamedBlock);
     window.addEventListener(TOGGLE_RICH_MODE_EVENT, onToggleRich);
@@ -2003,7 +2018,16 @@ function EditorInstance(
               editorState.attach(controller.view, { controller, controls });
             }}
           />
-          <Show when={!props.readOnly && props.canWrite && (deviceReady() || props.templates) && !syncEnded.ended() && blankNote()}>
+          <Show
+            when={
+              !props.readOnly &&
+              !props.template &&
+              props.canWrite &&
+              (deviceReady() || props.templates) &&
+              !syncEnded.ended() &&
+              blankNote()
+            }
+          >
             <EmptyNoteTemplates
               view={editorView}
               host={() => commentsHost}

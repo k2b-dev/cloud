@@ -11,6 +11,9 @@ export const NOTE_LOOK_EVENT = "notebooks.note.look";
 /** The phone's "⋯" asks the note to open a picker (`{ picker }`). */
 export const NOTE_LOOK_OPEN_EVENT = "notebooks.note.look.open";
 
+/** A blank note became a template's text, so it takes the template's symbol and cover too (`{ look }`). */
+export const NOTE_LOOK_CHOSEN_EVENT = "notebooks.note.look.chosen";
+
 export type LookPicker = "symbol" | "cover";
 export type LookImage = { id: string; filename: string };
 export const NO_LOOK: NoteLook = { icon: null, cover: null };
@@ -85,10 +88,17 @@ export function createNoteLook(props: { notebookId: string; noteId: string; look
       const wanted = (event as CustomEvent<{ picker?: LookPicker }>).detail?.picker;
       if (wanted) setPicker(wanted);
     };
+    const onChosen = (event: Event) => {
+      const chosen = (event as CustomEvent<{ look: NoteLook }>).detail.look;
+      // What the note already has stays.
+      void save({ icon: look().icon ?? chosen.icon, cover: look().cover ?? chosen.cover });
+    };
+    window.addEventListener(NOTE_LOOK_CHOSEN_EVENT, onChosen);
     window.addEventListener(NOTE_SOFT_NAVIGATED_EVENT, onSoftNavigated);
     window.addEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
     window.addEventListener(NOTE_LOOK_OPEN_EVENT, onOpen);
     onCleanup(() => {
+      window.removeEventListener(NOTE_LOOK_CHOSEN_EVENT, onChosen);
       window.removeEventListener(NOTE_SOFT_NAVIGATED_EVENT, onSoftNavigated);
       window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
       window.removeEventListener(NOTE_LOOK_OPEN_EVENT, onOpen);

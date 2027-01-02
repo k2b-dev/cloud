@@ -147,17 +147,19 @@ export type CreateAtPathResult =
  * titled after the segment. A title that already exists among the target
  * siblings is refused: path addresses must stay unambiguous.
  */
-export const createAtPath = async (params: {
-  notebookId: string;
-  parentId: string | null;
-  parentPath: string;
-  createParents: boolean;
-  contentMd: string | undefined;
-  position?: number;
-  creatorId: string | null;
-  actor?: activity.NotebookActivityIdentity;
-  dateConfig?: DateContext;
-}): Promise<CreateAtPathResult> => {
+export const createAtPath = async (
+  params: {
+    notebookId: string;
+    parentId: string | null;
+    parentPath: string;
+    createParents: boolean;
+    contentMd: string | undefined;
+    position?: number;
+    creatorId: string | null;
+    actor?: activity.NotebookActivityIdentity;
+    dateConfig?: DateContext;
+  } & Pick<Parameters<typeof create>[0], "look" | "before">,
+): Promise<CreateAtPathResult> => {
   const parsed = parseNotePath(params.parentPath);
   if (!parsed.ok) return { ok: false, problem: { kind: "invalid" } };
   const ancestors = params.parentId ? await loadAncestors(params.notebookId, params.parentId) : [];
@@ -177,12 +179,17 @@ export const createAtPath = async (params: {
       return { ok: false, problem: { kind: "title-exists", title, candidates: candidatesOf(existing, resolution.path) } };
   }
 
-  const createNote = async (contentMd: string | undefined, position?: number) => {
+  const createNote = async (
+    contentMd: string | undefined,
+    position?: number,
+    from?: Pick<Parameters<typeof create>[0], "look" | "before">,
+  ) => {
     const result = await create({
       data: { notebookId: params.notebookId, parentId: parentId ?? undefined, contentMd, position },
       creatorId: params.creatorId,
       actor: params.actor,
       dateConfig: params.dateConfig,
+      ...from,
     });
     if (result.ok) parentId = result.data.id;
     return result;
@@ -191,7 +198,7 @@ export const createAtPath = async (params: {
     const folder = await createNote(createInitialNoteMarkdown(segment));
     if (!folder.ok) return { ok: false, problem: { kind: "failed", error: folder.error, status: folder.status } };
   }
-  const created = await createNote(params.contentMd, params.position);
+  const created = await createNote(params.contentMd, params.position, { look: params.look, before: params.before });
   if (!created.ok) return { ok: false, problem: { kind: "failed", error: created.error, status: created.status } };
   return { ok: true, note: created.data };
 };

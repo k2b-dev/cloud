@@ -107,7 +107,7 @@ describe("the templates of a notebook", () => {
       failed.querySelector<HTMLButtonElement>("button")!.click();
       // a small list in the settings says it in one quiet line
       const empty = await until('[data-k2-part="Empty"][data-quiet]');
-      expect(words(empty)).toBe("No own templates yet: open a note’s menu and choose “Save as template…”.");
+      expect(words(empty)).toBe("No own templates yet: open a note’s menu and choose “Save as template”.");
     } finally {
       dispose();
       globalThis.fetch = original;

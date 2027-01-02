@@ -161,7 +161,10 @@ export const notebooksService = {
   },
   pageTemplate: {
     list: pageTemplates.list,
+    get: pageTemplates.get,
     draft: pageTemplates.draft,
+    prepareNote: pageTemplates.prepareNote,
+    turnIntoNote: pageTemplates.turnIntoNote,
     create: pageTemplates.create,
     update: pageTemplates.update,
     remove: pageTemplates.remove,

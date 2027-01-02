@@ -62,6 +62,8 @@ const own: PageTemplateSummary = {
   icon: "ti ti-template",
   builtIn: false,
   updatedAt: "2026-10-28T09:00:00.000Z",
+  isNote: true,
+  target: null,
 };
 const builtIns: PageTemplateSummary[] = [
   {
@@ -71,6 +73,8 @@ const builtIns: PageTemplateSummary[] = [
     icon: "ti ti-users",
     builtIn: true,
     updatedAt: null,
+    isNote: false,
+    target: null,
   },
   {
     id: "project-page",
@@ -79,6 +83,8 @@ const builtIns: PageTemplateSummary[] = [
     icon: "ti ti-rocket",
     builtIn: true,
     updatedAt: null,
+    isNote: false,
+    target: null,
   },
   {
     id: "decision-record",
@@ -87,6 +93,8 @@ const builtIns: PageTemplateSummary[] = [
     icon: "ti ti-scale",
     builtIn: true,
     updatedAt: null,
+    isNote: false,
+    target: null,
   },
 ];
 const templates = [own, ...builtIns];
@@ -140,8 +148,7 @@ const ctx = (): NotebookContext => ({
 /** What the fake server received, in order. */
 const requests: { method: string; path: string; body?: unknown }[] = [];
 let listDelay: Promise<void> = Promise.resolve();
-/** Called when the list of templates is asked for, before `listDelay` holds the answer. */
-let onList = () => {};
+let failSave = false;
 
 const handleApi = async (request: Request, path: string): Promise<Response> => {
   const body = request.method === "GET" ? undefined : await request.json().catch(() => undefined);
@@ -150,20 +157,16 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
     return Response.json({ notebook, favoriteNoteIds: [], tags: [], attachmentCount: 0, pageTemplates: templates });
   if (path === "tree/levels") return Response.json({ levels: ctx().sidebarTree.levels, expandedIds: [] });
   if (path === "page-templates" && request.method === "GET") {
-    onList();
     await listDelay;
     return Response.json(templates);
   }
   const draft = /^page-templates\/([\w-]+)\/draft$/u.exec(path)?.[1];
-  if (draft) return Response.json({ name: draft, contentMd: drafts[draft] ?? "# From template\n" });
+  if (draft)
+    return Response.json({ name: draft, contentMd: drafts[draft] ?? "# From template\n", look: { icon: null, cover: null }, target: null });
   if (path === "page-templates" && request.method === "POST") {
-    const name = (body as { name: string }).name;
-    if (name.toLowerCase() === own.name.toLowerCase())
-      return Response.json({ code: "CONFLICT", message: `A template named “${name}” already exists in this notebook.` }, { status: 409 });
-    if (name === "Broken") return Response.json({ code: "INTERNAL", message: "The template store is not reachable." }, { status: 500 });
-    return Response.json({ ...own, id: "Wk0002", name }, { status: 201 });
+    if (failSave) return Response.json({ code: "INTERNAL", message: "The template store is not reachable." }, { status: 500 });
+    return Response.json({ ...own, id: "Wk0002", name: "Dock schedule" }, { status: 201 });
   }
-  if (path === `page-templates/${own.id}` && request.method === "PATCH") return Response.json(own);
   if (path === "notes" && request.method === "POST")
     return Response.json({ ...sidebarNote("New001", "Meeting 2026-11-04"), notebookId: "Book01" });
   return Response.json({ message: "Not found" }, { status: 404 });
@@ -363,143 +366,54 @@ describe("Notebook page templates", () => {
     }
   });
 
-  test("Save as template keeps the name after a conflict and asks before replacing; Manage templates opens the settings tab", async () => {
+  test("Save as template copies the note and opens the copy; a second quick press makes no second one", async () => {
     const page = await open({ doc: "# Dock schedule\n\nMonday: crane\n" });
     try {
+      requests.length = 0;
       await page.getByRole("button", { name: "Actions for New Document" }).click();
-      await page.getByRole("menuitem", { name: "Save as template…" }).click();
-      const dialog = page.getByRole("dialog", { name: "Save as template" });
-      const field = dialog.getByRole("textbox", { name: "Template name" });
-      await field.waitFor();
-      expect(await field.inputValue()).toBe("New Document");
-      const dialogHeight = () =>
-        dialog.evaluate((element) => ({
-          layout: getComputedStyle(element).height,
-          devicePixels: Math.round(element.getBoundingClientRect().height * window.devicePixelRatio),
-        }));
-      const height = await dialogHeight();
-      await shoot(page, "04-save-as-template", 1440);
-      await field.fill("weekly check-in");
-      await dialog.getByRole("button", { name: "Save as template" }).click();
-      await dialog.getByRole("button", { name: "Replace" }).waitFor();
-      expect(await field.inputValue()).toBe("weekly check-in");
-      // The shared grid cell keeps identical line boxes, borders and gaps in both states.
-      // WebKit's entrance translate can report 254px as 254.00003051757812px: compare painted
-      // device pixels while keeping the CSS layout height exact, so real layout shifts still fail.
-      expect(await dialogHeight()).toEqual(height);
-      await shoot(page, "05-save-as-template-replace", 1440);
-      await dialog.getByRole("button", { name: "Cancel" }).click();
-      await dialog.waitFor({ state: "detached" });
+      const save = page.getByRole("menuitem", { name: "Save as template" });
+      // Two clicks before the page can answer the first.
+      await save.evaluate((item: HTMLElement) => {
+        item.click();
+        item.click();
+      });
+      await page.waitForFunction(() => window.openedNotes.length > 0);
+      expect(requests.filter((entry) => entry.method === "POST")).toEqual([
+        { method: "POST", path: "page-templates", body: { noteId: "Note02" } },
+      ]);
+      expect(await page.evaluate(() => window.openedNotes)).toEqual([expect.stringContaining("/notes/Wk0002?mode=write")]);
+    } finally {
+      await page.context().close();
+    }
+  });
 
+  test("Save as template says why it could not save, and opens nothing", async () => {
+    const page = await open({ doc: "# Dock schedule\n\nMonday: crane\n" });
+    try {
+      failSave = true;
+      await page.getByRole("button", { name: "Actions for New Document" }).click();
+      await page.getByRole("menuitem", { name: "Save as template" }).click();
+      await page.locator('[data-k2-part="Toast"]').getByText("The template store is not reachable.").waitFor();
+      expect(await page.evaluate(() => window.openedNotes)).toEqual([]);
+    } finally {
+      failSave = false;
+      await page.context().close();
+    }
+  });
+
+  test("Manage templates opens the settings, where a template that is a note opens in the editor", async () => {
+    const page = await open({ doc: "# Dock schedule\n\nMonday: crane\n" });
+    try {
       await page.getByRole("button", { name: "New note from template", exact: true }).click();
       await page.getByRole("menuitem", { name: "Manage templates…" }).click();
       const settings = page.getByRole("dialog", { name: "Notebook settings" });
       await settings.getByText("Templates of this notebook").waitFor();
       expect(await settings.getByText("Weekly check-in").count()).toBe(1);
+      expect(await settings.getByRole("link", { name: "Weekly check-in" }).getAttribute("href")).toContain("/notes/Wk0001?mode=write");
       await settings.getByRole("button", { name: "Actions for Weekly check-in" }).click();
       await page.getByRole("menuitem", { name: "Rename" }).waitFor();
       await page.keyboard.press("Escape");
       await shoot(page, "06-settings-templates", 1440);
-    } finally {
-      await page.context().close();
-    }
-  });
-
-  test("Save as template replaces a taken name after asking, keeps the name when the save fails, and Escape cancels", async () => {
-    const page = await open({ doc: "# Dock schedule\n\nMonday: crane\n" });
-    const openDialog = async () => {
-      await page.getByRole("button", { name: "Actions for New Document" }).click();
-      await page.getByRole("menuitem", { name: "Save as template…" }).click();
-      const dialog = page.getByRole("dialog", { name: "Save as template" });
-      const field = dialog.getByRole("textbox", { name: "Template name" });
-      await field.waitFor();
-      return { dialog, field };
-    };
-    try {
-      // A taken name asks in the hint's place, and the main button becomes "Replace": it sends the note's text.
-      let { dialog, field } = await openDialog();
-      await field.fill("Weekly check-in");
-      await field.press("Enter");
-      await dialog.getByRole("button", { name: "Replace" }).waitFor();
-      expect(await dialog.getByText("This notebook already has a template “Weekly check-in”.", { exact: false }).count()).toBe(1);
-      requests.length = 0;
-      await dialog.getByRole("button", { name: "Replace" }).click();
-      await dialog.waitFor({ state: "detached" });
-      expect(requests.filter((entry) => entry.method === "PATCH")).toEqual([
-        { method: "PATCH", path: `page-templates/${own.id}`, body: { noteId: "Note02" } },
-      ]);
-      await page.locator('[data-k2-part="Toast"]').getByText("Template “Weekly check-in” now has this note’s text").waitFor();
-
-      // A failed save keeps the dialog and the name, says why at the field and offers the save again.
-      ({ dialog, field } = await openDialog());
-      await field.fill("Broken");
-      const save = dialog.getByRole("button", { name: "Save as template" });
-      await settled(page);
-      const before = (await save.boundingBox())!;
-      await save.click();
-      await dialog.getByText("The template store is not reachable.").waitFor();
-      await settled(page);
-      // the error takes the hint's place and its room: the buttons stay where they were
-      const after = (await dialog.getByRole("button", { name: "Retry" }).boundingBox())!;
-      // its words are shorter, so only its line and its end stay
-      expect([after.y, after.height, after.x + after.width]).toEqual([before.y, before.height, before.x + before.width]);
-      expect(await field.inputValue()).toBe("Broken");
-      expect(await field.getAttribute("aria-invalid")).toBe("true");
-      expect(await dialog.getByRole("button", { name: "Retry" }).isEnabled()).toBe(true);
-
-      // Escape cancels without saving.
-      requests.length = 0;
-      await page.keyboard.press("Escape");
-      await dialog.waitFor({ state: "detached" });
-      expect(requests.filter((entry) => entry.method !== "GET")).toEqual([]);
-    } finally {
-      await page.context().close();
-    }
-  });
-
-  test("Closed while it looks up a taken name, Save as template lets the lookup go and asks nothing afterwards", async () => {
-    const page = await open({ doc: "# Dock schedule\n\nMonday: crane\n" });
-    const openDialog = async () => {
-      await page.getByRole("button", { name: "Actions for New Document" }).click();
-      await page.getByRole("menuitem", { name: "Save as template…" }).click();
-      const dialog = page.getByRole("dialog", { name: "Save as template" });
-      const field = dialog.getByRole("textbox", { name: "Template name" });
-      await field.waitFor();
-      return { dialog, field };
-    };
-    try {
-      // Closed while it still looks up the taken name, the dialog lets the lookup go and asks nothing afterwards.
-      let release = () => {};
-      listDelay = new Promise<void>((done) => {
-        release = done;
-      });
-      const looked = new Promise<void>((done) => {
-        onList = done;
-      });
-      const failed: string[] = [];
-      page.on("requestfailed", (request) => {
-        // only the lookup: the refused save's unread answer may be dropped too
-        if (request.method() === "GET" && new URL(request.url()).pathname.endsWith("/page-templates")) failed.push(request.method());
-      });
-      const { dialog, field } = await openDialog();
-      await field.fill("Weekly check-in");
-      await field.press("Enter");
-      await looked;
-      const lookupCancelled = page.waitForEvent(
-        "requestfailed",
-        (request) => request.method() === "GET" && new URL(request.url()).pathname.endsWith("/page-templates"),
-      );
-      await page.keyboard.press("Escape");
-      await dialog.waitFor({ state: "detached" });
-      await lookupCancelled;
-      release();
-      listDelay = Promise.resolve();
-      onList = () => {};
-      // The lookup was cancelled in the browser, so no answer can reach the closed dialog: what it would have said
-      // is checked at once, without waiting for the page to settle (the menu button that takes the focus back shows
-      // its tooltip meanwhile).
-      expect(failed).toEqual(["GET"]);
-      expect(await page.getByText("This notebook already has a template", { exact: false }).count()).toBe(0);
     } finally {
       await page.context().close();
     }

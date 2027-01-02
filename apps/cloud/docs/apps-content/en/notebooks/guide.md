@@ -93,11 +93,21 @@ titles when you edit the template.
 
 ### Reuse a note as a template
 
-Choose **Save as template…** in a note's menu. Everyone with Edit access to that
-notebook can use, rename, and delete its templates under **Settings → Notebook
-→ Templates**. A notebook has up to 100 own templates, alongside built-in ones.
-`{{date}}` and `{{author}}` fill in when the new note is made. Later template
-changes leave existing notes as they are.
+Choose **Save as template** in a note's menu. The note is copied with its text,
+symbol, cover, and files, and the copy opens on yellow paper. Change it like any
+note; your changes only affect notes made later.
+
+The strip above the template shows where its new notes go. Choose another note,
+or **Top level**, there. If that note is deleted for good, new notes go to the
+top level. **Use template** creates a note with the same content, its own copies
+of the files, and its title selected. The strip's menu turns the template into a
+normal note or deletes it for good, with its files.
+
+Templates do not appear in the tree, lists, search, queries, the graph, or Book.
+Everyone with Edit access can open, use, rename, and delete them, also under
+**Settings → Notebook → Templates**. Others only see their names. A notebook has
+up to 100 own templates, alongside built-in ones. `{{date}}` and `{{author}}`
+fill in when the new note is made.
 
 ## Choose a reading or writing view
 

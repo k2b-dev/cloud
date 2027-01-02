@@ -58,13 +58,16 @@ const closesFence = (line: string, fence: Fence): boolean => {
   return new RegExp(`^\\s{0,3}${marker}{${fence.length},}\\s*$`).test(line);
 };
 
-const findNoteTitleCandidate = (markdown: string | null | undefined): { text: string; heading: boolean } | null => {
+/** `line` is the title's place among the lines of the text, from 0. */
+type TitleCandidate = { text: string; heading: boolean; line: number };
+
+const findNoteTitleCandidate = (markdown: string | null | undefined): TitleCandidate | null => {
   const lines = (markdown ?? "").replace(/\r\n?/g, "\n").split("\n");
   let fence: Fence | null = null;
-  let fallback: string | null = null;
+  let fallback: { text: string; line: number } | null = null;
   let previousContentLine: string | null = null;
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     if (fence) {
       if (closesFence(line, fence)) fence = null;
       continue;
@@ -80,13 +83,13 @@ const findNoteTitleCandidate = (markdown: string | null | undefined): { text: st
     const atxHeading = line.match(/^\s{0,3}#(?:[\t ]+|$)(.*)$/);
     if (atxHeading) {
       const heading = atxHeading[1]?.replace(/[\t ]+#+[\t ]*$/, "") ?? "";
-      if (normalizeNoteTitle(heading, "")) return { text: heading, heading: true };
+      if (normalizeNoteTitle(heading, "")) return { text: heading, heading: true, line: index };
       previousContentLine = null;
       continue;
     }
 
     if (/^\s{0,3}=+\s*$/.test(line) && previousContentLine !== null) {
-      if (normalizeNoteTitle(previousContentLine, "")) return { text: previousContentLine, heading: true };
+      if (normalizeNoteTitle(previousContentLine, "")) return { text: previousContentLine, heading: true, line: index - 1 };
       previousContentLine = null;
       continue;
     }
@@ -94,14 +97,14 @@ const findNoteTitleCandidate = (markdown: string | null | undefined): { text: st
     const trimmed = line.trim();
     const isRule = /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line);
     if (trimmed && !isRule && !/^\s{0,3}-+\s*$/.test(line) && normalizeNoteTitle(line, "")) {
-      fallback ??= line;
+      fallback ??= { text: line, line: index };
       previousContentLine = line;
     } else {
       previousContentLine = null;
     }
   }
 
-  return fallback === null ? null : { text: fallback, heading: false };
+  return fallback === null ? null : { ...fallback, heading: false };
 };
 
 export const hasUsableNoteTitle = (markdown: string | null | undefined): boolean => {
@@ -118,4 +121,16 @@ export const deriveNoteTitle = (markdown: string | null | undefined): string =>
 export const createInitialNoteMarkdown = (title: string, content = ""): string => {
   const heading = `# ${normalizeNoteTitle(title)}\n`;
   return content.length > 0 ? `${heading}\n${content}` : heading;
+};
+
+/** The same text under another title: its title heading says `title`, and a text without one gets it at the top. */
+export const withNoteTitle = (markdown: string, title: string): string => {
+  const candidate = findNoteTitleCandidate(markdown);
+  const name = normalizeNoteTitle(title);
+  if (!candidate?.heading) return createInitialNoteMarkdown(name, markdown);
+  const lines = markdown.split("\n");
+  const current = lines[candidate.line]!;
+  // The marks of the heading stay, and so does a Windows line end.
+  lines[candidate.line] = `${current.match(/^\s{0,3}#[\t ]+/)?.[0] ?? ""}${name}${current.endsWith("\r") ? "\r" : ""}`;
+  return lines.join("\n");
 };

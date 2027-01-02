@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 
 /**
- * Notes in the trash stay out because every reader starts from `liveNotes()`. This test fails when a statement reads the
+ * Notes in the trash and templates stay out because every reader starts from `liveNotes()`. This test fails when a statement reads the
  * table itself, or a table that is filled from notes, in a place nobody has looked at yet.
  *
  * It failed for your change? Read `liveNotes()` instead of `notebooks.notes`, and join it where you read a table that is
- * filled from notes. Only when a note in the trash has to take part, or the statement is no reader, raise the number
+ * filled from notes. Only when a note in the trash or a template has to take part, or the statement is no reader, raise the number
  * here and say why.
  */
 const src = join(import.meta.dir, "..");
@@ -34,7 +34,9 @@ const expected = (places: Record<string, [count: number, why: string]>) =>
 test("only the named places read the table of notes without leaving out the trash", async () => {
   expect(await count(/notebooks\.notes\b/g)).toEqual(
     expected({
-      "service/live-notes.ts": [3, "the one place that leaves out the trash"],
+      "service/live-notes.ts": [4, "the one place that leaves out the trash and templates"],
+      "service/page-templates.ts": [4, "writes templates, and looks for other users of their files"],
+      "service/activity.ts": [1, "records nothing for a template"],
       "service/trash.ts": [17, "the trash itself"],
       "service/notes.ts": [
         23,
@@ -57,7 +59,8 @@ test("only the named places read what is filled from notes", async () => {
   const derived = /notebooks\.(?:note_links|note_tags|note_favorites|note_attachments|note_comments|annotations|activity_events)\b/g;
   expect(await count(derived)).toEqual(
     expected({
-      "service/live-notes.ts": [1, "whether only notes in the trash use a file"],
+      "service/live-notes.ts": [1, "whether only notes in the trash or templates use a file"],
+      "service/page-templates.ts": [2, "the files of one template, and whether a note uses them too"],
       "service/activity.ts": [8, "joins liveNotes(); the rest writes events or belongs to one of them"],
       "service/annotation-count.ts": [1, "belongs to one note that was read before"],
       "service/annotations.ts": [17, "every route first finds the note through liveNotes()"],
@@ -73,6 +76,21 @@ test("only the named places read what is filled from notes", async () => {
       "service/tags.ts": [6, "joins liveNotes(); the rest writes"],
       "service/tree-levels.ts": [3, "joins liveNotes()"],
       "lib/short-id.ts": [3, "a public ID is never given twice"],
+    }),
+  );
+});
+
+test("only the named places find a template beside the notes", async () => {
+  // Each works on one note whose address or row it was given, and whoever opens one asks for the right to write first.
+  expect(await count(/openNotes\(\)|\btemplate: true\b/g)).toEqual(
+    expected({
+      "service/notes.ts": [16, "one note after its caller found it: its text, lock, versions and the answer to a write"],
+      "service/page-templates.ts": [4, "the templates themselves"],
+      "service/activity.ts": [2, "what happened in one note, asked for by its address"],
+      "service/annotations.ts": [2, "the annotations of one note; a template asks for the right to write"],
+      "service/comments.ts": [1, "the comments of one note that was read before"],
+      "api/index.ts": [2, "one note by its address, only for a person who may write"],
+      "ws.ts": [2, "the live text of one note; a template asks for the right to write"],
     }),
   );
 });

@@ -378,7 +378,11 @@ export const NoteEditOperationSchema = z.union([SetContentEditOperationSchema, S
 
 export const NoteCreateInputSchema = z
   .object({
-    parentId: ResourceShortIdSchema.optional().describe("Optional parent note ID in the same notebook."),
+    parentId: ResourceShortIdSchema.nullable()
+      .optional()
+      .describe(
+        "Optional parent note ID in the same notebook, or null for the top level. Without it, a note from a template goes below the template's target and any other note to the top level.",
+      ),
     position: z
       .number()
       .int()
@@ -408,6 +412,11 @@ export const PageTemplateListDataSchema = z
         name: z.string().min(1),
         description: z.string().nullable(),
         builtIn: z.boolean(),
+        target: z
+          .object({ id: ResourceShortIdSchema, title: z.string() })
+          .strict()
+          .nullable()
+          .describe("The note its new notes go below without a parentId; null for the top level."),
       })
       .strict(),
   )

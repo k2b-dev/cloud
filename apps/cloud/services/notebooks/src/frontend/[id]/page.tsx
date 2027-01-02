@@ -37,7 +37,8 @@ export default ssr<AuthContext>(async (c) => {
 
   const pageContext = {
     scope: { type: "notebooks.notebook", id: data.notebook.id },
-    open: data.selectedNote && !data.isGraphMode ? [{ type: "notebooks.note", id: data.selectedNote.id }] : [],
+    // The assistant reads notes; a template is none.
+    open: data.selectedNote && !data.isGraphMode && !data.template ? [{ type: "notebooks.note", id: data.selectedNote.id }] : [],
   };
   if (data.isGraphMode && data.graphShell === "book") {
     c.get("page").title = data.selectedNote?.title ?? data.notebook.name;
@@ -199,6 +200,7 @@ export default ssr<AuthContext>(async (c) => {
             selectedNote && head
               ? {
                   head,
+                  template: data.template,
                   now: data.now,
                   text: selectedNote.contentMd,
                   early: data.early.view,

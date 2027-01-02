@@ -99,10 +99,10 @@ export function useNoteActions(
       });
       // A template deleted in the meantime says so; everything else keeps the general message.
       if (!res.ok) throw new Error(data.templateId ? await readErrorMessage(res, t().failedCreateNote) : t().failedCreateNote);
-      return (await res.json()) as { id: string };
-    },
-    onSuccess: (data) => {
-      void navigateToNotebookNote(buildNoteUrl(notebookId, data.id, "write"), { selectInitialTitle: data.id });
+      const note = (await res.json()) as { id: string };
+      // Part of the same press, so a second quick one before the note opens makes no second note.
+      await navigateToNotebookNote(buildNoteUrl(notebookId, note.id, "write"), { selectInitialTitle: note.id });
+      return note;
     },
     onError: (err) => toast.error(err.message),
   });
@@ -176,7 +176,7 @@ export function useNoteActions(
   const handleCreateNote = (parentId?: string) => createNoteMut.mutate({ parentId });
   const handleCreateFromTemplate = (templateId: string, parentId?: string) => createNoteMut.mutate({ parentId, templateId });
   const saveAsTemplate = useSaveAsTemplate(notebookId);
-  const handleSaveAsTemplate = (node: SidebarNote) => saveAsTemplate.save({ id: node.id, title: node.title });
+  const handleSaveAsTemplate = (node: SidebarNote) => saveAsTemplate.save(node.id);
 
   /** Notes to move a note under, by title: the top level first, a search across the notebook as the person types. */
   const loadMoveTargets = async (node: SidebarNote, query: string, signal: AbortSignal) => {

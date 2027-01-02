@@ -165,7 +165,7 @@ test("every action in a note's menu has its own label, which keys the action in 
 
 test("a note's menu saves it as a template, beside Duplicate", () => {
   const labels = menu(node, true, "de").map((entry) => entry.label);
-  expect(labels.indexOf("Als Vorlage speichern …")).toBe(labels.indexOf("Duplizieren") + 1);
+  expect(labels.indexOf("Als Vorlage speichern")).toBe(labels.indexOf("Duplizieren") + 1);
   actionItem("ti ti-template", true, "en")?.action?.();
   expect(savedAsTemplate).toEqual(["Note01"]);
 });

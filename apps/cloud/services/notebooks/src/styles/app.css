@@ -11,6 +11,7 @@
 @import "./note.port.css";
 @import "./note-look.port.css";
 @import "./note-head.port.css";
+@import "./note-template.port.css";
 @import "./versions.port.css";
 @import "./graph.port.css";
 @source "../**/*.{ts,tsx}";

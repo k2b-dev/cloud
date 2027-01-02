@@ -74,6 +74,8 @@ export type NoteDetailsProps = {
   historyIncomplete: boolean;
   isLocked: boolean;
   canWrite: boolean;
+  /** The note is a template: it stands in no graph, and the assistant and a copy take notes only. */
+  template?: boolean;
   currentUserId: string;
   dateConfig: DateContext;
   namedBlocks: NamedBlockSummary[];
@@ -254,7 +256,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         action: downloadPdf,
       }),
     );
-    if (canEditText() && !offline() && !editWithAi.loading())
+    if (canEditText() && !props.template && !offline() && !editWithAi.loading())
       onCleanup(
         registerContextAwareCommand({
           scope: "selection",
@@ -447,7 +449,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const moreMenu = (): MenuEntry[] => {
     const main = [
       // The head keeps two actions (mockup B); editing with AI leads the menu, where it waits for a connection.
-      ...(canEditText()
+      ...(canEditText() && !props.template
         ? [
             {
               label: t().editWithAi,
@@ -465,18 +467,26 @@ export default function NoteDetails(props: NoteDetailsProps) {
     ];
     const view = [
       ...(versionsHref() ? [{ label: t().versionHistory, icon: "history", href: versionsHref() }] : []),
-      { label: t().showInGraph, icon: "affiliate", href: buildGraphUrl(props.notebookId, noteId(), props.presentationMode) },
+      ...(props.template
+        ? []
+        : [{ label: t().showInGraph, icon: "affiliate", href: buildGraphUrl(props.notebookId, noteId(), props.presentationMode) }]),
     ];
-    const manage = props.canWrite
-      ? [
-          {
-            label: t().duplicate,
-            icon: "copy-plus",
-            onClick: () => window.dispatchEvent(new CustomEvent(DUPLICATE_NOTE_EVENT, { detail: { noteId: noteId() } })),
-          },
-          { label: t().saveAsTemplate, icon: "template", onClick: () => void saveAsTemplate.save({ id: noteId(), title: noteTitle() }) },
-        ]
-      : [];
+    const manage =
+      props.canWrite && !props.template
+        ? [
+            {
+              label: t().duplicate,
+              icon: "copy-plus",
+              onClick: () => window.dispatchEvent(new CustomEvent(DUPLICATE_NOTE_EVENT, { detail: { noteId: noteId() } })),
+            },
+            {
+              label: t().saveAsTemplate,
+              icon: "template",
+              disabled: saveAsTemplate.loading(),
+              onClick: () => saveAsTemplate.save(noteId()),
+            },
+          ]
+        : [];
     if (main.length + view.length + manage.length <= 7) return [...main, ...view, ...manage];
     return [...main, { title: t().view, items: view }, { title: t().manage, items: manage }];
   };

@@ -212,7 +212,8 @@ export const loadBookBlockPreview = async ({
   const allowed = await context.require(rule, requested, requiredLevel);
   if (!allowed.ok) return { kind: "denied" as const };
   const notebookId = authorizedId(allowed.data, rule, requiredLevel);
-  const note = await notes.getWithContentByShortId({ shortId: params.noteShortId });
+  // Only the editor draws a draft, and a template opens there for whoever may write.
+  const note = await notes.getWithContentByShortId({ shortId: params.noteShortId, template: requiredLevel === "write" });
   if (!note || note.notebookId !== notebookId) return { kind: "not_found" as const };
   if (params.markdown !== undefined && note.lockedAt) return { kind: "denied" as const };
   const markdown = (params.markdown ?? note.contentMd ?? "").replace(/\r\n?/g, "\n");

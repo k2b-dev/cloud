@@ -121,7 +121,7 @@ const toEntry = (row: EntryRow): TrashEntry => ({
  */
 export const counts = async ({ notebookId, now }: { notebookId: string } & Clock): Promise<{ notes: number; trashed: number }> => {
   const [row] = await sql<{ notes: number; trashed: number }[]>`
-    SELECT COUNT(*) FILTER (WHERE n.trashed_at IS NULL)::int AS notes, COUNT(*) FILTER (WHERE ${inTrash(now)})::int AS trashed
+    SELECT COUNT(*) FILTER (WHERE n.trashed_at IS NULL AND NOT n.is_template)::int AS notes, COUNT(*) FILTER (WHERE ${inTrash(now)})::int AS trashed
     FROM notebooks.notes n WHERE n.notebook_id = ${notebookId}::uuid`;
   return row ?? { notes: 0, trashed: 0 };
 };

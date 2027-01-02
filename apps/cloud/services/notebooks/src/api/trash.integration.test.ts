@@ -334,6 +334,28 @@ suite("the trash of a notebook", () => {
 
     expect((await as.writer(`/${notebook.shortId}/trash/${bird.shortId}/restore`, { method: "POST" })).status).toBe(200);
     expect({ routes: await readRoutes(), capabilities: await readCapabilities(), services: await readServices() }).toEqual(before);
+
+    // A template stays out by the same rule. Only the lists of templates name it, by its title, to everybody who reads.
+    const mark = (template: boolean) =>
+      sql`UPDATE notebooks.notes SET is_template = ${template} WHERE id IN (${bird.id}::uuid, ${child.id}::uuid)`;
+    await mark(true);
+    expect(await noteCount()).toBe(notes - 2);
+    expect(await readRoutes()).toEqual(["/{id}/page-templates", "/{id}/workspace-state"]);
+    expect(await readCapabilities()).toEqual(["template.list"]);
+    expect(await readServices()).toEqual({
+      readable: 0,
+      export: false,
+      figures: 0,
+      attachments: 0,
+      files: false,
+      sidebar: false,
+      bookSidebar: false,
+      first: false,
+      recents: false,
+      trashCount: null,
+    });
+    await mark(false);
+    expect({ routes: await readRoutes(), capabilities: await readCapabilities(), services: await readServices() }).toEqual(before);
   });
 
   test("who may delete a note may restore it and delete it for good, and nobody else gains anything", async () => {

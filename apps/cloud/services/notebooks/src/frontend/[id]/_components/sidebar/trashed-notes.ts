@@ -41,6 +41,16 @@ let leaving = false;
  */
 export const leavesForTrash = (): boolean => leaving || storedNotice() !== null;
 
+/** Deletes the template this page shows and goes to another page; `run` does both. */
+export const leaveForDeletion = async (run: () => Promise<void>): Promise<void> => {
+  leaving = true;
+  try {
+    await run();
+  } finally {
+    leaving = false;
+  }
+};
+
 /** Puts a deleted note back. Throws with the reason when the server refuses. */
 export const restoreTrashedNote = async (params: { notebookId: string; noteId: string; failed: string }): Promise<RestoredNote> => {
   const response = await apiClient[":id"].trash[":noteId"].restore.$post({ param: { id: params.notebookId, noteId: params.noteId } });

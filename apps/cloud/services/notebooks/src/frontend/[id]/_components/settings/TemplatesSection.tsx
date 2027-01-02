@@ -5,13 +5,14 @@ import { createSignal, For, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "@/api/client";
 import { PAGE_TEMPLATE_NAME_MAX_LENGTH, type PageTemplateSummary } from "@/lib/page-templates";
+import { buildNoteUrl } from "../../../params";
 import type { Notebook } from "../sidebar/types";
 import { notebookSettingsMessages } from "./messages";
 import { readErrorMessage } from "./utils";
 
 /**
- * The notebook's page templates: its own ones, which writers rename and delete, and the built-in ones. Saving a note
- * as a template happens on the note itself, where its text is.
+ * The notebook's page templates: its own ones, which writers open, rename and delete, and the built-in ones. Saving a
+ * note as a template happens on the note itself, where its text is.
  */
 export function TemplatesSection(props: { settings: import("@k2b/ui/v2").Settings; notebook: Notebook; canWrite: boolean }) {
   const locale = useLocale();
@@ -123,6 +124,8 @@ export function TemplatesSection(props: { settings: import("@k2b/ui/v2").Setting
                 <Row
                   icon={template.icon.replace(/^ti ti-/, "")}
                   lines={[template.name]}
+                  // A template that is a note opens in the editor, for the people who may change it.
+                  {...(template.isNote && props.canWrite ? { href: buildNoteUrl(props.notebook.id, template.id, "write") } : {})}
                   end={
                     props.canWrite ? (
                       <Menu

@@ -1005,22 +1005,16 @@ const pageTemplatePlaceholders = async (context: CapabilityExecutionContext) => 
       : (context.user?.displayName ?? context.actor.serviceAccount.name),
 });
 
-/** The filled-in template for a writable notebook, through the same service rule as the API. */
-const draftPageTemplate = async (
+/** What the service needs to fill in a template of a writable notebook, the same as the API passes. */
+const usePageTemplate = async (
   notebookId: string,
   templateId: string,
   permissions: NotebookPermissions,
   context: CapabilityExecutionContext,
-): Promise<Result<{ name: string; contentMd: string }>> => {
-  const drafted = await pageTemplateStore.draft({
-    notebookId,
-    templateId,
-    permissions,
-    placeholders: await pageTemplatePlaceholders(context),
-    locale: context.locale,
-  });
-  return drafted.ok || drafted.error.status !== 404 ? drafted : capabilityNotFound(capabilityMessages(context).pageTemplateNotFound);
-};
+) => ({ notebookId, templateId, permissions, placeholders: await pageTemplatePlaceholders(context), locale: context.locale });
+
+const pageTemplateResult = <T>(result: Result<T>, context: CapabilityExecutionContext): Result<T> =>
+  result.ok || result.error.status !== 404 ? result : capabilityNotFound(capabilityMessages(context).pageTemplateNotFound);
 
 const runPageTemplateList = async (input: z.infer<typeof PageTemplateListInputSchema>, context: CapabilityExecutionContext) => {
   const access = await requireNotebookByShortId(input.notebookId, context);
@@ -1037,6 +1031,7 @@ const runPageTemplateList = async (input: z.infer<typeof PageTemplateListInputSc
       name: template.name,
       description: template.description,
       builtIn: template.builtIn,
+      target: template.target,
     })),
     refs: [notebookRef(access.data.notebook)],
   });
@@ -1052,12 +1047,11 @@ const runNoteCreate = async (input: z.infer<typeof NoteCreateInputSchema>, conte
     if (!parent.ok || parent.data.note.notebookId !== access.data.notebook.id) return capabilityNotFound(t.parentNotFound);
     parentId = parent.data.note.id;
   }
-  let contentMd = input.content;
-  if (input.templateId) {
-    const drafted = await draftPageTemplate(access.data.notebook.id, input.templateId, access.data.permissions, context);
-    if (!drafted.ok) return drafted;
-    contentMd = drafted.data.contentMd;
-  }
+  const use = input.templateId ? await usePageTemplate(access.data.notebook.id, input.templateId, access.data.permissions, context) : null;
+  const prepared = use && pageTemplateResult(await pageTemplateStore.prepareNote({ ...use, creatorId: context.user?.id ?? null }), context);
+  if (prepared && !prepared.ok) return prepared;
+  // Without a place the note goes where the template's notes go.
+  if (input.parentId === undefined) parentId = prepared?.data.targetId ?? undefined;
   return audited(actionAudit(context, "note.create", "notebook", access.data.notebook.id), async () =>
     noteMutationResult(
       await noteStore.create({
@@ -1065,11 +1059,12 @@ const runNoteCreate = async (input: z.infer<typeof NoteCreateInputSchema>, conte
           notebookId: access.data.notebook.id,
           parentId,
           position: input.position,
-          contentMd,
+          contentMd: prepared ? prepared.data.contentMd : input.content,
         },
         creatorId: context.user?.id ?? null,
         actor: activityActor(context),
         locale: context.locale ?? "en",
+        ...prepared?.data.from,
       }),
       access.data.notebook,
       (note) =>
@@ -1601,9 +1596,15 @@ export const notebooksCapabilities = defineCapabilities({
           parentTitle = parent.data.note.title;
         }
         const template = input.templateId
-          ? await draftPageTemplate(access.data.notebook.id, input.templateId, access.data.permissions, context)
+          ? pageTemplateResult(
+              await pageTemplateStore.draft(
+                await usePageTemplate(access.data.notebook.id, input.templateId, access.data.permissions, context),
+              ),
+              context,
+            )
           : null;
         if (template && !template.ok) return template;
+        if (input.parentId === undefined && template?.data.target) parentTitle = template.data.target.title;
         const content = template?.data.contentMd ?? input.content ?? "";
         return ok(
           notebookAutomationReview("note.create", context.locale, {

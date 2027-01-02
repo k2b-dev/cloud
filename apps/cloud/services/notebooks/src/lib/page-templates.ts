@@ -23,6 +23,10 @@ export type PageTemplateSummary = {
   builtIn: boolean;
   /** Own templates only. */
   updatedAt: string | null;
+  /** The template is a note of its own: it opens in the editor and has a symbol, a cover and files. */
+  isNote: boolean;
+  /** The note its new notes go below, unless they are made somewhere else; null for the top level. */
+  target: { id: string; title: string } | null;
 };
 
 export type PageTemplatePlaceholders = {

@@ -167,6 +167,18 @@ export const migrate = async (): Promise<void> => {
     { name: "idx_notes_trash_root", definition: "(trash_root_id) WHERE trashed_at IS NOT NULL" },
   ]);
 
+  // A template is a note with a mark, so the editor, its look and its versions work on it as on any note. `liveNotes()`
+  // leaves it out of everything that shows notes. The note it makes new notes under is no parent: a template stands in
+  // no tree. Once that note is deleted for good, new notes go to the top level.
+  await addColumns(sql, "notebooks.notes", {
+    is_template: "BOOLEAN NOT NULL DEFAULT false",
+    template_target_id: "UUID REFERENCES notebooks.notes(id) ON DELETE SET NULL",
+  });
+  await createIndexes(sql, "notebooks.notes", [
+    { name: "idx_notes_template", definition: "(notebook_id, id) WHERE is_template" },
+    { name: "idx_notes_template_target", definition: "(template_target_id) WHERE template_target_id IS NOT NULL" },
+  ]);
+
   // pg_textsearch is an optional ranking accelerator. Production operators
   // install and preload the extension; dev and older PostgreSQL versions use
   // the native GIN index above. Failure to prepare this optional index must

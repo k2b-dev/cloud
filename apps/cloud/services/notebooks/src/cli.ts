@@ -362,7 +362,14 @@ function notebooksCommands(locale?: string) {
     return getNotebook(ctx, raw.endsWith(":") ? raw.slice(0, -1) : raw);
   };
 
-  type PageTemplate = { id: string; name: string; description: string | null; builtIn: boolean };
+  type PageTemplate = {
+    id: string;
+    name: string;
+    description: string | null;
+    builtIn: boolean;
+    isNote: boolean;
+    target: { id: string; title: string } | null;
+  };
   /** A name as the notebook compares it: normalized, ignoring case. */
   const templateNameKey = (name: string) => (normalizePageTemplateName(name) ?? name.trim()).toLowerCase();
   const listPageTemplates = async (ctx: CloudCliContext, notebookId: string) =>
@@ -2649,11 +2656,13 @@ function notebooksCommands(locale?: string) {
             payload.map((template) => ({
               ...template,
               kind: template.builtIn ? t({ en: "built-in", de: "eingebaut" }) : t({ en: "own", de: "eigene" }),
+              place: template.target?.title ?? "",
             })),
             [
               { key: "id", label: "ID" },
               { key: "name", label: t({ en: "NAME", de: "NAME" }) },
               { key: "kind", label: t({ en: "KIND", de: "ART" }) },
+              { key: "place", label: t({ en: "NEW NOTES GO BELOW", de: "NEUE NOTIZEN UNTER" }) },
             ],
           );
         },
@@ -2674,7 +2683,10 @@ function notebooksCommands(locale?: string) {
         flags: {
           parent: flag.string({
             valueLabel: "note",
-            description: t({ en: "Create it below this note of the notebook", de: "Unter dieser Notiz des Notizbuchs anlegen" }),
+            description: t({
+              en: "Create it below this note, not where the template puts its notes",
+              de: "Unter dieser Notiz anlegen, nicht dort, wohin die Vorlage ihre Notizen legt",
+            }),
           }),
         },
         examples: [
@@ -2700,19 +2712,19 @@ function notebooksCommands(locale?: string) {
       }),
       command("page-templates save", {
         summary: t({
-          en: "Save a note's current text as a template of its notebook",
-          de: "Den aktuellen Text einer Notiz als Vorlage ihres Notizbuchs speichern",
+          en: "Save a copy of a note as a template of its notebook",
+          de: "Eine Kopie einer Notiz als Vorlage ihres Notizbuchs speichern",
         }),
         description: t({
-          en: "Write {{date}} or {{author}} in the note where new notes should get the date or the name. Names are unique per notebook, ignoring case.",
-          de: "Schreibe {{date}} oder {{author}} in die Notiz, wo neue Notizen das Datum oder den Namen bekommen sollen. Namen sind je Notizbuch eindeutig, ohne Groß- und Kleinschreibung.",
+          en: "Copies the text, symbol, cover and files. New notes from the template go below the note this one stands below. Write {{date}} or {{author}} in the note where new notes should get the date or the name. Names are unique per notebook, ignoring case.",
+          de: "Kopiert Text, Symbol, Titelbild und Dateien. Neue Notizen aus der Vorlage kommen unter die Notiz, unter der diese steht. Schreibe {{date}} oder {{author}} in die Notiz, wo neue Notizen das Datum oder den Namen bekommen sollen. Namen sind je Notizbuch eindeutig, ohne Groß- und Kleinschreibung.",
         }),
         args: { ...noteArg, name: arg.required({ valueLabel: "name", description: t({ en: "Template name", de: "Name der Vorlage" }) }) },
         flags: {
           replace: flag.boolean({
             description: t({
-              en: "Replace the text of the notebook's template with this name",
-              de: "Den Text der Vorlage mit diesem Namen ersetzen",
+              en: "Replace the content of the notebook's template with this name",
+              de: "Den Inhalt der Vorlage mit diesem Namen ersetzen",
             }),
           }),
         },
