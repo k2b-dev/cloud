@@ -3,13 +3,16 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, type Mock, spyOn, test } from "bun:test";
 import type { SQL } from "bun";
 import { useTestAppRegistry } from "../../../../../scripts/fixtures/app-registry";
+import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import * as connectionState from "../../runtime/connections";
 import { mandates } from "../../services/mandates";
+import { migrateAgentMandates } from "./agent-mandates-migrate";
 import { prepareAgents } from "./agents.test-fixture";
 import { migrateCloudAgents } from "./agents-migrate";
 import type { Agent } from "./contracts";
+import { deletePersonalAgent } from "./personal-agents";
 
 databaseSuite()("the start of Core gives the agents their mandates", () => {
   useTestAppRegistry(["core", "mail", "workshop"]);
@@ -95,6 +98,74 @@ databaseSuite()("the start of Core gives the agents their mandates", () => {
     }
   });
 
+  test("also if an older Core ran in between and left the mandate of a deleted agent behind", async () => {
+    const anna = await agents.addPerson();
+    const [kept, deleted, later] = [await agents.addPersonal(anna), await agents.addPersonal(anna), await agents.addPersonal(anna)];
+    const all = async ({ accountId }: Pick<Agent, "accountId">) =>
+      (
+        await sql<{ state: string; revision: number }[]>`SELECT state, revision::int AS revision FROM auth.mandates
+          WHERE subject_service_account_id = ${accountId}::uuid`
+      ).map(({ state, revision }) => `${state} ${revision}`);
+    const remove = async ({ shortId }: Pick<Agent, "shortId">) =>
+      expect(await deletePersonalAgent({ userId: anna, shortId })).toMatchObject({ ok: true });
+    // Every start writes the functions of its own version, and the one from before the mandates knows only the account.
+    await sql
+      .unsafe(`CREATE OR REPLACE FUNCTION ai.end_agent_account() RETURNS trigger AS $$
+        BEGIN
+          IF OLD.owner_user_id IS NULL THEN
+            DELETE FROM auth.service_accounts WHERE id = OLD.account_id;
+          ELSE
+            UPDATE auth.service_accounts SET status = 'disabled' WHERE id = OLD.account_id;
+          END IF;
+          RETURN NULL;
+        END $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp`)
+      .simple();
+    await remove(deleted);
+    expect([await all(kept), await all(deleted)]).toEqual([["active 1"], ["paused 2"]]);
+
+    for (let start = 0; start < 2; start++) {
+      await migrateCloudAgents();
+      expect([await all(kept), await all(deleted)]).toEqual([["active 1"], ["revoked 3"]]);
+    }
+    expect(
+      await sql`SELECT outcome, reason FROM audit.events
+        WHERE action = 'mandate.revoke' AND metadata->>'serviceAccountId' = ${deleted.accountId}`.values(),
+    ).toEqual([["allowed", "Only Cloud gives an agent its mandate, and an agent has exactly one"]]);
+    // From now on a deleted agent ends its mandate again.
+    await remove(later);
+    expect(await all(later)).toEqual(["revoked 2"]);
+  });
+
+  test("two Cores that start at the same moment and meet the same ones in the way end each of them once", async () => {
+    const made: { person: string; agent: Agent }[] = [];
+    for (let index = 0; index < 6; index++) {
+      const person = await agents.addPerson();
+      made.push({ person, agent: await agents.addPersonal(person) });
+    }
+    await takeMandates();
+    await asBefore(async (tx) => {
+      for (const [index, { person, agent }] of made.entries()) {
+        const account = index % 2 ? agent.accountId : null;
+        await tx`INSERT INTO auth.mandates (subject_kind, subject_user_id, subject_service_account_id, owner_app_id, workload_type, workload_id, policy,
+            created_by_user_id)
+          VALUES (${account ? "service_account" : "user"}, ${account ? null : person}::uuid, ${account}::uuid, 'core', 'agent', ${agent.shortId},
+            '{"version": 1}'::jsonb, ${person}::uuid)`;
+      }
+    });
+    const start = () => migrateAgentMandates(sql);
+    // Both have found the same rows and wait for them, and then the second one waits for the first.
+    await inLockOrder((holder) => holder`SELECT 1 FROM auth.mandates WHERE workload_type = 'agent' FOR UPDATE`, [start, start]);
+    for (const { agent } of made) expect(await live(agent)).toEqual(["agent active"]);
+    const ids = `{${made.map(({ agent }) => agent.shortId).join(",")}}`;
+    expect(
+      await sql`SELECT count(*)::int, count(DISTINCT target_id)::int FROM audit.events
+        WHERE action = 'mandate.revoke' AND metadata->>'workloadId' = ANY(${ids}::text[])`.values(),
+    ).toEqual([[made.length, made.length]]);
+    expect(
+      await sql`SELECT DISTINCT state, revision::int FROM auth.mandates WHERE workload_id = ANY(${ids}::text[]) AND policy IS NOT NULL`.values(),
+    ).toEqual([["revoked", 2]]);
+  });
+
   test("a start that stops leaves no step half done, and the next one does the rest", async () => {
     const anna = await agents.addPerson();
     const [without, twice] = [await agents.addPersonal(anna), await agents.addPersonal(anna)];
@@ -106,7 +177,9 @@ databaseSuite()("the start of Core gives the agents their mandates", () => {
         VALUES ('service_account', ${twice.accountId}::uuid, 'workshop', 'workshop.job', 'job', '{"version": 1}'::jsonb, ${anna}::uuid)`,
     );
     const both = async () => [await live(without), await live(twice)];
-    const start = () => expect(migrateCloudAgents()).rejects.toThrow("example stop");
+    const start = async () => {
+      await expect(migrateCloudAgents()).rejects.toThrow("example stop");
+    };
     const before = await rows();
     await whileAdding("audit.events FOR EACH ROW WHEN (NEW.action = 'mandate.revoke')", "RAISE EXCEPTION 'example stop'", start);
     expect(await rows()).toEqual(before);
