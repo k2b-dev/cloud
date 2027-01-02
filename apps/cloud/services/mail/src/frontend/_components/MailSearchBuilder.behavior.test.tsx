@@ -24,7 +24,11 @@ for (const locale of ["en", "de"] as const) {
         expect(dialog!.textContent).not.toContain(userId);
         const inputs = Array.from(dialog!.querySelectorAll<HTMLInputElement>("input"), (input) => input.value);
         expect(inputs).not.toContain(userId);
-        expect(inputs).toContain(locale === "en" ? "Assigned to a specific person" : "Einer bestimmten Person zugewiesen");
+        expect(inputs).toContain(
+          locale === "en"
+            ? "Assigned to a specific person or service account"
+            : "Einer bestimmten Person oder einem Dienstkonto zugewiesen",
+        );
         for (const element of dialog!.querySelectorAll("[aria-label], [title]")) {
           expect(element.getAttribute("aria-label") ?? "").not.toContain(userId);
           expect(element.getAttribute("title") ?? "").not.toContain(userId);

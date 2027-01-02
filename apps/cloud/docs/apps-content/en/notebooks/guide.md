@@ -5,7 +5,7 @@ section: Work
 order: 121
 description: Create a note, share a notebook, read in Book, and recover from common editing problems.
 tags: [notebooks, guide, markdown, collaboration]
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 # Write and share notes
@@ -39,12 +39,15 @@ access changes before asking someone to open the notebook.
 | --- | --- |
 | **View** (`read`) | Read notes and attachments in Book |
 | **Edit** (`write`) | Also edit notes, arrange the tree, use templates, and contribute to discussions |
-| **Manage** (`admin`) | Also manage access, API keys, notebook defaults, and deletion |
+| **Manage** (`admin`) | Also manage access, service accounts, notebook defaults, and deletion |
 
 All notes in one notebook share these rights. A note link grants no access.
 Give another account Manage before removing the last manager; otherwise the
-change fails with `LAST_MANAGER`. For credentials, see
-[share with a service account](/en/apps/notebooks/automation#share-a-notebook-with-a-service-account).
+change fails with `LAST_MANAGER`.
+
+A script or another program gets a service account of the notebook, with its own API key.
+See [Connect a program to one notebook](/en/apps/notebooks/automation#connect-a-program-to-one-notebook).
+Deleting the notebook also ends its service accounts, and their API keys stop working.
 
 ## Use Notebooks
 

@@ -5,7 +5,7 @@ section: Reference
 order: 547
 description: Recover deleted drafts and bases, and check holds before removal from trash.
 tags: [grids, sqlite, trash, retention]
-updated: 2026-12-24
+updated: 2027-01-02
 ---
 
 # Grids v2 trash contract
@@ -88,7 +88,10 @@ this order:
 2. **The base.** If it is missing, or the caller cannot read it, the answer is 404.
 3. **The rest.** If the caller can read the base, but the access or the sign-in does
    not allow this request, the answer is 403. If something in the base is missing,
-   such as an entry or a table, it is 404.
+   such as an entry or a table, it is 404. There is one exception: if only the public
+   entry lets the caller read the base, they can run a query, but the list of runs and
+   the saved queries answer 404. See
+   [Runs and saved queries](./grids-v2-sql.md#runs-and-saved-queries).
 
 After a 403, first check whether the sign-in may do this. After a 404, check the ID
 and the access to the base.
@@ -113,6 +116,15 @@ with rights of their own, and those with which an app itself signs in. They get
 [the sign-in may do what they ask](#why-a-route-answers-403-or-404). After a restore
 their access is back. People, accounts that act with all rights of a person, and accounts of the
 organization see and restore a base as their access allows.
+
+The [service accounts of a base](/en/apps/grids/guide#give-a-program-access-to-a-base)
+end when the base is deleted permanently: their API keys stop working, and their access
+to other bases is gone. Accounts that belong elsewhere only lose their access to this base.
+
+If changes of the same base block each other, one of them can answer 409 with the code
+`CONFLICT` and `retryable: true`. Nothing was saved then, so send it again. After a 500,
+the change may be saved: read the base again first.
+
 Deleting a finalized record returns `FINAL_RECORD` (409), replacing the
 earlier `LOCKED` (400) refusal. The client directs the person to a reversal
 or counter-entry.
@@ -269,9 +281,10 @@ An initial purge checks the guard; a retry of the same committed base-purge
 intent continues the removal. Restore returns `BASE_PURGING` (409) once that
 intent exists. After base removal completes, another base purge returns 404.
 Each call removes at most 20 storage copies from a page of 200, within the
-existing five-second cleanup budget. `PURGE_PENDING` (409) means that storage
-remains; repeat with the same deletion UUID. A storage failure returns 503 and
-leaves the same intent available for retry.
+existing five-second cleanup budget. `PURGE_PENDING` (409) means that the deletion
+has started and is not finished: storage remains, or another request held the base
+or one of its service accounts. Repeat with the same deletion UUID. A storage
+failure returns 503 and leaves the same intent available for retry.
 The minute maintenance tick resumes committed base intents after a 30-second
 grace, at most 12 bases per pass, under the same row lock as manual retries.
 Failure count and retry time are durable; backoff grows from one minute to

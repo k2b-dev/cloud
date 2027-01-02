@@ -163,7 +163,6 @@ const routes = new Hono<AuthContext>()
             pulseService.source.create({
               baseId: baseId.value,
               user: requestAccessScope(c),
-              actor: c.get("actor"),
               requestId: c.req.header("x-request-id"),
               ...c.req.valid("json"),
             }),
@@ -272,7 +271,15 @@ const routes = new Hono<AuthContext>()
       if (!baseId.ok) return respond(c, baseId.result);
       const sourceId = await requireBaseResourceParam(c.req.param("sourceId"), "source ID", "sources", baseId.value);
       if (!sourceId.ok) return respond(c, sourceId.result);
-      return respond(c, await pulseService.source.history({ baseId: baseId.value, sourceId: sourceId.value, user: requestAccessScope(c) }));
+      return respond(
+        c,
+        await pulseService.source.history({
+          baseId: baseId.value,
+          sourceId: sourceId.value,
+          user: requestAccessScope(c),
+          locale: getLocale(c),
+        }),
+      );
     },
   )
   .get(
@@ -362,7 +369,6 @@ const routes = new Hono<AuthContext>()
               baseId: baseId.value,
               sourceId: sourceId.value,
               user: requestAccessScope(c),
-              actor: c.get("actor"),
               requestId: c.req.header("x-request-id"),
               ...c.req.valid("json"),
             }),
@@ -384,7 +390,6 @@ const routes = new Hono<AuthContext>()
         baseId: baseId.value,
         sourceId: sourceId.value,
         user: requestAccessScope(c),
-        actor: c.get("actor"),
         requestId: c.req.header("x-request-id"),
       }),
     );

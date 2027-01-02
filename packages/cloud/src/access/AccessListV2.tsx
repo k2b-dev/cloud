@@ -6,14 +6,14 @@ import { accessDialogMessages } from "./access-dialog-messages";
 import { type AccessSummaryProps, createAccessSummary } from "./access-summary";
 import { principalFace } from "./principal-face";
 import { principalLabel } from "./principal-label";
-import { serviceAccountKindDisplay } from "./service-account-kind";
+import { ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
 
 /**
  * Who has access to a resource on v2, one row each: the face, the name, what it is ("Gruppe", "Dienstkonto ·
  * code-werkstatt-7f3a") and its level. The same data and the same strongest grant per principal as `AccessSummary`;
  * it stands where a page lists the grants in full, such as a resource's settings, beside the button that opens the
- * access dialog. An entry that gives no access now says so instead of its level. Service accounts of objects stay out, as
- * in the summary: their app shows them in their own section.
+ * access dialog. The account of a person says whose it is. An entry that gives no access now says so instead of its
+ * level. Service accounts of objects stay out, as in the summary: their app shows them in their own section.
  */
 export function AccessListV2(
   props: AccessSummaryProps & {
@@ -30,7 +30,8 @@ export function AccessListV2(
   const words = () => accessDialogMessages.resolve([locale()]).t;
   const rows = () => summary.strongest().filter((entry) => props.objectAccounts || entry.serviceAccountKind !== "resource_bound");
   const kindLine = (entry: AccessEntry): string => {
-    if (entry.atRest) return summary.access().atRest;
+    const owned = ownerAndPauseLine(entry, summary.access());
+    if (owned) return owned;
     const principal = entry.principal;
     if (principal.type === "user") return words().person;
     if (principal.type === "group") return words().group;

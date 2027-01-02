@@ -108,7 +108,10 @@ export const apiFieldsStore = (base: string, table: string, t: () => V2Words, lo
   const refusedWrite = async (response: { status: number; json(): Promise<unknown> }, held = t().fieldsHeld): Promise<FieldsSaved> => {
     if (response.status === 503) return { ok: false, reason: t().changeFailed, retry: true };
     if (response.status !== 409) return { ok: false, reason: refusal(response) };
-    const code = codeOf(await response.json().catch(() => undefined));
+    const body: unknown = await response.json().catch(() => undefined);
+    const code = codeOf(body);
+    // another change stopped this one before anything was saved
+    if (code === "CONFLICT" && (body as { retryable?: boolean }).retryable) return { ok: false, reason: t().changeFailed, retry: true };
     if (code === "BASE_RESTORING") return { ok: false, reason: t().baseRestoring, retry: true };
     if (code === "PURGE_HELD") return { ok: false, reason: held };
     if (code === "BASE_BACKUP_CAPACITY") return { ok: false, reason: t().backupCapacity };

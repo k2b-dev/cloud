@@ -201,7 +201,12 @@ suite("Pulse store admin API", () => {
         expect(await response.text()).not.toContain(password);
       }
     await expect(
-      storeAdmin.read({ actor: { kind: "user", user: asUser(personId) }, accessSubject: { type: "user", userId: personId } }),
+      storeAdmin.read({
+        actor: { kind: "user", user: asUser(personId) },
+        accessSubject: { type: "user", userId: personId },
+        credentialKind: "session",
+        scopes: [],
+      }),
     ).rejects.toMatchObject({ code: "ACCESS_DENIED", status: 403 });
     const authenticated = await serviceAccountCredentials.authenticateApiToken("fixture");
     if (!authenticated) throw new Error("Missing agent fixture");
@@ -209,6 +214,8 @@ suite("Pulse store admin API", () => {
       storeAdmin.read({
         actor: { kind: "service_account", serviceAccount: authenticated.serviceAccount, delegatedUser: null, scopes: ["admin"] },
         accessSubject: { type: "service_account", serviceAccountId: agentId },
+        credentialKind: "api_key",
+        scopes: ["admin"],
       }),
     ).rejects.toMatchObject({ code: "ACCESS_DENIED", status: 403 });
   });

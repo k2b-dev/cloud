@@ -153,7 +153,7 @@ export default function TrashScreen(props: TrashScreenProps) {
       const ruleRefusal = error instanceof TrashError && error.status === 400;
       const retryable =
         error instanceof TrashError
-          ? error.code === "PURGE_PENDING" || error.code === "PURGE_GUARD_UNAVAILABLE" || error.status === 503
+          ? error.busy || error.code === "PURGE_PENDING" || error.code === "PURGE_GUARD_UNAVAILABLE" || error.status === 503
           : error instanceof TypeError;
       toast(errorText(error), {
         status: "bad",
@@ -170,6 +170,7 @@ export default function TrashScreen(props: TrashScreenProps) {
   }));
   const errorText = (error: unknown) => {
     if (!(error instanceof TrashError)) return t().writeFailed;
+    if (error.busy) return t().busy;
     if (error.code === "PURGE_PENDING") return t().pending;
     if (error.code === "PURGE_GUARD_UNAVAILABLE") return t().guard;
     if (error.code === "PURGE_HELD") return props.base ? t().held : t().baseHeld;

@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { accounts, serviceAccountCredentials } from "@k2b/cloud/services";
+import { accounts } from "@k2b/cloud/services";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
-import { grantNotebookAccess, listNotebookAccess, listNotebookApiKeys, removeNotebookAccess, updateNotebookAccess } from "./access";
+import { grantNotebookAccess, listNotebookAccess, removeNotebookAccess, updateNotebookAccess } from "./access";
 
 const suite = suiteFor("database", "nats", "valkey");
 
@@ -13,12 +13,13 @@ const fixture = async () => {
   const suffix = crypto.randomUUID();
   const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
     VALUES (${`notebooks-manager-${suffix}`}, 'local', 'user', 'Mara Lind') RETURNING id`;
+  const shortId = testShortId();
   const [resource] = await sql<{ id: string }[]>`INSERT INTO notebooks.notebooks (short_id, name)
-    VALUES (${testShortId()}, 'Manager guard') RETURNING id`;
+    VALUES (${shortId}, 'Manager guard') RETURNING id`;
   const [machine] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
     VALUES (${`notebooks helper ${suffix}`}, 'agent') RETURNING id`;
   const [bound] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-    VALUES (${`notebooks key ${suffix}`}, 'resource_bound', 'notebooks', 'notebook', ${resource!.id}) RETURNING id`;
+    VALUES (${`notebooks key ${suffix}`}, 'resource_bound', 'notebooks', 'notebook', ${shortId}) RETURNING id`;
   const entries: string[] = [];
   const grant = async (principal: Parameters<typeof grantNotebookAccess>[0]["principal"], permission: "admin" | "read") => {
     const result = await grantNotebookAccess({ notebookId: resource!.id, principal, permission });
@@ -52,20 +53,6 @@ const fixture = async () => {
 };
 
 suite("Notebook manager mutation invariants", () => {
-  test("the list of API keys says that the account of a key is disabled", async () => {
-    const f = await fixture();
-    try {
-      const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: f.boundId, name: "Import", scopes: ["read"] });
-      if (!key.ok) throw new Error(key.error.message);
-      const states = async () => (await listNotebookApiKeys(f.notebookId)).map(({ name, state }) => ({ name, state }));
-      expect(await states()).toEqual([{ name: "Import", state: "active" }]);
-      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${f.boundId}::uuid`;
-      expect(await states()).toEqual([{ name: "Import", state: "account_disabled" }]);
-    } finally {
-      await f.cleanup();
-    }
-  });
-
   test("an app without a Code declaration grants and switches a Dienstkonto through its normal service", async () => {
     const f = await fixture();
     const account = await insertCodeAccount(`demo.item:${crypto.randomUUID()}`);

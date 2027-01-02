@@ -3,7 +3,7 @@ import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
-import { accessScopeFor } from "./access-control";
+import { accessScopeFor } from "./access.test-fixture";
 import { sourceHour } from "./fetch-timeline";
 import { sourceAlerts } from "./source-alerts";
 import { sourceHistory } from "./source-history";

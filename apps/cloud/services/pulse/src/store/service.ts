@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { hasRole } from "@k2b/cloud/contracts";
-import type { AuthContext } from "@k2b/cloud/server";
+import { type RequestAuthority, requestCaller } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { invalidateSettingsCache, set } from "@k2b/cloud/services/settings";
 import { z } from "zod";
@@ -10,7 +10,7 @@ import type { StoreConfig, StoreStatus } from "./contracts";
 import { buildSetupSql, hashServicePassword } from "./setup-sql";
 import { StoreSaveInput, StoreSetupInput } from "./validation";
 
-export type StoreIdentity = Pick<AuthContext["Variables"], "actor" | "accessSubject">;
+export type StoreIdentity = RequestAuthority;
 export class StoreAdminError extends Error {
   constructor(
     readonly code: "ACCESS_DENIED" | "INVALID_INPUT" | "PASSWORD_REQUIRED" | "STORE_BUSY" | "STORE_NOT_CONFIGURED",
@@ -19,9 +19,16 @@ export class StoreAdminError extends Error {
     super(code);
   }
 }
+/** Only the person: none of their programs sets up the data store. */
 export const requireStoreAdmin = (identity: StoreIdentity) => {
-  const user = identity.actor.kind === "user" ? identity.actor.user : null;
-  if (!user || identity.accessSubject.type !== "user" || identity.accessSubject.userId !== user.id || !hasRole(user, "admin"))
+  const { account, person: user } = requestCaller(identity);
+  if (
+    account.kind !== "person" ||
+    !user ||
+    identity.accessSubject.type !== "user" ||
+    identity.accessSubject.userId !== user.id ||
+    !hasRole(user, "admin")
+  )
     throw new StoreAdminError("ACCESS_DENIED", 403);
 };
 const DEFAULT_USER = "pulse_service";
@@ -92,7 +99,7 @@ export const createStoreAdmin = ({ prefix = "pulse_", clock = () => new Date() }
         {
           action: "pulse.store.configure",
           outcome: "allowed",
-          actor: { userId: identity.actor.kind === "user" ? identity.actor.user.id : null },
+          actor: { userId: requestCaller(identity).person?.id ?? null },
           target: { type: "setting", id: "pulse.clickhouse_connection" },
         },
         tx,

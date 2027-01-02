@@ -55,7 +55,8 @@ name and ID. Changes to books or grants between pages can change that order;
 restart listing to refresh it.
 
 All reads use the incoming actor and access subject through the Contacts
-permission service, including resource bindings and credential scope limits.
-Page context refs convey no permission. Activity and account readability
-checks for resource discussion push are not provided. See
+permission service: the access entries of the book decide, for every sort of
+account, and the scopes of a credential are an upper limit. Page context refs
+convey no permission. Activity and account readability checks for resource
+discussion push are not provided. See
 [Resource types and discussions](/en/docs/platform/resource-types-and-discussions).

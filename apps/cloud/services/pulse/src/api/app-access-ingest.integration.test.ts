@@ -8,6 +8,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { app as pulse } from "../config";
 import { migrate } from "../migrate";
 import { pulseService } from "../service";
+import { accountOf } from "../service/access.test-fixture";
 import { type IngestFailure, ingestByApiKey } from "../service/ingest-writer";
 import { fixtureBase } from "../store/base-store.test-fixture";
 import ingestRoutes from "./routes/ingest";
@@ -28,6 +29,7 @@ const credential = (): AuthenticatedServiceAccountCredential => ({
     resourceId: "Src001",
     createdBy: null,
     createdAt,
+    ...accountOf("pulse.pulse_source", "Src001"),
   },
   credential: {
     id: accountId,
@@ -108,17 +110,16 @@ suiteFor("database", "valkey")("app-access Pulse ingest-only protocol", () => {
     expect(await rejected.json()).toMatchObject({ message: "API key cannot ingest Pulse data" });
     current.credential.scopes = ["pulse:ingest"];
     for (const binding of [
-      { kind: "standalone" as const, appId: null, resourceType: null, resourceId: null },
-      { appId: "notebooks" },
-      { resourceType: "other" },
-      { resourceId: null },
+      { kind: "standalone" as const, owner: { kind: "organization" as const }, managedBy: null },
+      accountOf("notebooks.notebook", "Src001"),
+      accountOf("pulse.base", "Src001"),
     ]) {
       current.serviceAccount = { ...credential().serviceAccount, ...binding };
       rejected = await ingest();
       expect(rejected.status).toBe(403);
       expect(await rejected.json()).toMatchObject({ message: "API key is not bound to a Pulse ingest source" });
     }
-    expect(call).toHaveBeenCalledTimes(5);
+    expect(call).toHaveBeenCalledTimes(4);
   });
 
   test("app-access ingest-only keys retain disabled-source and write-block recovery errors from the real domain service", async () => {
@@ -127,7 +128,7 @@ suiteFor("database", "valkey")("app-access Pulse ingest-only protocol", () => {
     const base = await fixtureBase();
     const sourceId = crypto.randomUUID();
     const sourceShortId = sourceId.replaceAll("-", "").slice(0, 6);
-    current.serviceAccount.resourceId = sourceShortId;
+    Object.assign(current.serviceAccount, accountOf("pulse.pulse_source", sourceShortId));
     try {
       await sql`UPDATE pulse.base_stores SET state='active',write_block_reason='checkpoint_mismatch' WHERE base_id=${base.id}::uuid`;
       await sql`INSERT INTO pulse.sources(id,short_id,base_id,kind,name,enabled)
@@ -161,8 +162,10 @@ suiteFor("database", "valkey")("app-access Pulse ingest-only protocol", () => {
     expect(response.headers.get("Retry-After")).toBe(String("retryAfter" in error ? error.retryAfter : 0));
     expect(await response.json()).toEqual({ code: error.code, message: error.message });
     expect(call).toHaveBeenCalledWith({
-      serviceAccount: current.serviceAccount,
-      scopes: ["pulse:ingest"],
+      authority: expect.objectContaining({
+        scopes: ["pulse:ingest"],
+        accessSubject: { type: "service_account", serviceAccountId: accountId },
+      }),
       batch: { metrics: [{ name: "ä", value: 1 }] },
       idempotencyKey: "app-access-batch",
       requestBytes: new TextEncoder().encode(body).byteLength,

@@ -98,7 +98,8 @@ suiteFor("database", "valkey")("Pulse page loads", () => {
       settings: await measure("/app/pulse/:baseId/settings", `/app/pulse/${base}/settings`, (c) => loadPulseSettingsPageData(c, "general")),
     };
     // Warm loads. SQL needs only its limit snapshot and no list of queries or authors.
-    const pinned: Record<keyof typeof pages, number> = { sources: 21, open: 29, push: 30, sql: 10, settings: 9 };
+    // "open" has a history, so it reads once who acted there.
+    const pinned: Record<keyof typeof pages, number> = { sources: 21, open: 30, push: 30, sql: 10, settings: 9 };
     for (const [name, page] of Object.entries(pages)) {
       expect({ name, kind: (page.result as { kind?: string } | undefined)?.kind ?? "ok" }).toEqual({ name, kind: "ok" });
       if (page.statements.length !== pinned[name as keyof typeof pages])

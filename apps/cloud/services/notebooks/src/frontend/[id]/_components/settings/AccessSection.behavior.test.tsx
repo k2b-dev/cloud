@@ -12,7 +12,6 @@ if (!isServer)
       editor = props;
       return null;
     },
-    ResourceApiKeys: () => null,
   }));
 const notebook: Notebook = {
   id: "notes1",
@@ -40,12 +39,8 @@ const person = manager("access-person", { type: "user", userId: "user-1" }, "Ada
 const agent = manager("access-agent", { type: "service_account", serviceAccountId: "agent-1" }, "Research agent", {
   serviceAccountKind: "agent",
 });
-const apiKey = manager("access-key", { type: "service_account", serviceAccountId: "key-1" }, "Research API keys", {
-  serviceAccountKind: "resource_bound",
-});
-
 if (!isServer)
-  test("the embedded notebook editor reads members without keys and reports a partial save", async () => {
+  test("the embedded notebook editor leaves the accounts of the notebook to their own list and reports a partial save", async () => {
     const dom = createDomTestHarness();
     const { createSettings } = await import("@k2b/ui/v2");
     const { PermissionsSection } = await import("./AccessSection");
@@ -55,7 +50,10 @@ if (!isServer)
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const method = init?.method ?? "GET";
         requests.push(method);
-        if (method === "GET") return Response.json([person, agent, apiKey]);
+        if (method === "GET") {
+          expect(String(input)).toEndWith("/notes1/access?ownAccounts=false");
+          return Response.json([person, agent]);
+        }
         if (method === "DELETE") return Response.json({ message: "Offline" }, { status: 503 });
         expect(String(input)).toEndWith("/notes1/access/access-person");
         return Response.json({});

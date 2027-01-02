@@ -22,6 +22,17 @@ const client = hc<typeof v2BasesApi>("/api/grids/bases");
 const failure = (response: { status: number }, words: FailureWords) =>
   new Error(response.status === 403 ? words.needsManage : words.failed);
 
+/**
+ * What a refused share says: the server's reason in the reader's language when it names one, such as an account that
+ * nobody can add, or that somebody has to keep Manage. A 403 without a reason only means that Manage is missing.
+ */
+const accessFailure = async (response: { status: number; json: () => Promise<unknown> }, words: FailureWords) => {
+  if (response.status !== 403 && response.status !== 404 && response.status !== 409) return failure(response, words);
+  const refusal = (await response.json().catch(() => undefined)) as { code?: string; message?: string } | undefined;
+  if (response.status === 409 && refusal?.code !== "LAST_MANAGER") return failure(response, words);
+  return refusal?.code && refusal.code !== "FORBIDDEN" && refusal.message ? new Error(refusal.message) : failure(response, words);
+};
+
 /** The calls the pages of a base make in the browser; the server pages read the services directly. */
 export const basesApi = {
   installTemplateCode: async (id: string) => {
@@ -66,26 +77,29 @@ export const basesApi = {
     const response = await client[":id"].$delete({ param: { id } });
     if (!response.ok) throw failure(response, words);
   },
-  /** Adds an empty table at the base's schema `version`; 409 means the base changed since (`stale`). */
-  addTable: async (id: string, version: number, name: string, words: FailureWords & { stale: string }) => {
+  /** Adds an empty table at the base's schema `version`; 409 means another change stopped it (`busy`) or the base changed since (`stale`). */
+  addTable: async (id: string, version: number, name: string, words: FailureWords & { stale: string; busy: string }) => {
     const response = await client[":id"].tables.$post({ param: { id }, json: { version, name } });
-    if (response.status === 409) throw new Error(words.stale);
+    if (response.status === 409) {
+      const refusal = (await response.json().catch(() => undefined)) as { retryable?: boolean } | undefined;
+      throw new Error(refusal?.retryable ? words.busy : words.stale);
+    }
     if (!response.ok) throw failure(response, words);
     return response.json();
   },
   access: async (id: string, words: FailureWords) => {
     const response = await client[":id"].access.$get({ param: { id } });
-    if (!response.ok) throw failure(response, words);
+    if (!response.ok) throw await accessFailure(response, words);
     return response.json();
   },
   grant: async (id: string, principal: Principal, permission: BaseLevel, words: FailureWords) => {
     const response = await client[":id"].access.$post({ param: { id }, json: { principal, permission } });
-    if (!response.ok) throw failure(response, words);
+    if (!response.ok) throw await accessFailure(response, words);
     return response.json();
   },
   update: async (id: string, accessId: string, permission: BaseLevel, words: FailureWords) => {
     const response = await client[":id"].access[":accessId"].$patch({ param: { id, accessId }, json: { permission } });
-    if (!response.ok) throw failure(response, words);
+    if (!response.ok) throw await accessFailure(response, words);
   },
   setHold: async (id: string, hold: HoldInput, words: FailureWords) => {
     const response = await client[":id"].retention.holds.$post({ param: { id }, json: hold });
@@ -105,6 +119,6 @@ export const basesApi = {
   },
   revoke: async (id: string, accessId: string, words: FailureWords) => {
     const response = await client[":id"].access[":accessId"].$delete({ param: { id, accessId } });
-    if (!response.ok) throw failure(response, words);
+    if (!response.ok) throw await accessFailure(response, words);
   },
 };

@@ -7,6 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page, Request, Route } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import { iconFontFile, iconSheet } from "../../../../ui/test/icon-font";
+import { watchWindows } from "../../../../ui/test/windows";
 import type { Account } from "./api";
 
 // The section "Service accounts" in a real browser, against a small server of this file: every state of the list, a key
@@ -662,6 +663,28 @@ describe("the section", () => {
     }
   });
 
+  test("where nobody can choose a level, the sentence of the application and what the level covers both show", async () => {
+    const edit = "Books boxes and reads the drafts.";
+    const server = new Server(usual());
+    server.levels = ["write"];
+    await withPage(server, { edit }, async (tab) => {
+      await tab.evaluate(
+        (code) => Reflect.get(window, "setLimits")({ [code]: { write: "Only two boxes" }, new: { write: "All boxes" } }),
+        uuid(6),
+      );
+      await tab.getByRole("button", { name: "New service account" }).click();
+      const create = dialog(tab, "New service account");
+      await create.getByText("All boxes", { exact: true }).waitFor();
+      expect(await visibleCount(create.getByText(edit, { exact: true }))).toBe(1);
+      await create.getByRole("button", { name: "Close" }).first().click();
+      await create.waitFor({ state: "detached" });
+      await row(tab, "Weekly order").click();
+      const opened = dialog(tab, "Service account");
+      await opened.getByText("Only two boxes", { exact: true }).waitFor();
+      expect(await visibleCount(opened.getByText(edit, { exact: true }))).toBe(1);
+    });
+  });
+
   test("the application can say what a program does with a level, and the other levels keep their sentence", async () => {
     const edit = "Books boxes and reads the drafts.";
     for (const [options, sentences] of [
@@ -1099,20 +1122,20 @@ describe("a new account", () => {
       });
     });
 
-    test("asks before it takes what somebody typed, and the picture dialog has its own way back", async () => {
+    test("asks before it takes what somebody typed, and the picture has its own way back", async () => {
       await withPage(new Server(usual()), { views: true }, async (tab) => {
         const create = await start(tab);
         const name = create.getByRole("textbox", { name: "Name" });
         await name.fill("Harbour scale");
-        const robots = tab.getByRole("dialog", { name: /robot|picture/i }).last();
+        const robots = tab.getByRole("dialog", { name: "Change profile picture" });
         await create.getByRole("button", { name: "Change robot" }).click();
         await robots.getByRole("button", { name: "Random" }).click();
         await robots.getByRole("button", { name: "Save", exact: true }).click();
         await robots.waitFor({ state: "detached" });
-        // Back closes the picture dialog alone.
+        // Escape leads from the picture back to the form.
         await create.getByRole("button", { name: "Change robot" }).click();
         await robots.getByRole("button", { name: "Random" }).waitFor();
-        await back(tab);
+        await tab.keyboard.press("Escape");
         await robots.waitFor({ state: "detached" });
         await stays(tab);
         expect(await question(tab).count()).toBe(0);
@@ -1144,6 +1167,43 @@ describe("a new account", () => {
       await dialog(tab, "Slow is ready").waitFor();
       expect(server.changes()).toHaveLength(1);
     });
+  });
+});
+
+// An app can change the access of an account outside the section, such as in the access dialog beside it.
+describe("the access changed somewhere else on the page", () => {
+  const changed = (tab: Page) => tab.evaluate(() => Reflect.get(window, "accessChanged")());
+
+  test("the section reads its accounts again", async () => {
+    const server = new Server([account(1, "Website form")]);
+    await withPage(server, {}, async (tab) => {
+      await row(tab, "Website form").waitFor();
+      server.accounts = [account(1, "Website form", { level: "admin" })];
+      await changed(tab);
+      await section(tab).getByText("Can manage", { exact: false }).waitFor();
+    });
+  });
+
+  test("a new key stays on the screen", async () => {
+    for (const view of [desktop, phone]) {
+      const server = new Server([account(1, "Website form")]);
+      await withPage(server, { view }, async (tab) => {
+        await section(tab).getByRole("button", { name: "New service account" }).click();
+        const create = dialog(tab, "New service account");
+        await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+        await create.getByRole("button", { name: "Create", exact: true }).click();
+        const ready = dialog(tab, "Harbour scale is ready");
+        await ready.getByText("a1b2c3d4", { exact: false }).waitFor();
+        // The section has read the new account already, so the next read is the one that the page asks for.
+        await tab.locator("section [data-k2-part='Row']").filter({ hasText: "Harbour scale" }).first().waitFor();
+        await settled(tab);
+        const again = tab.waitForResponse((response) => new URL(response.url()).pathname.startsWith(server.path));
+        await changed(tab);
+        await (await again).finished();
+        await settled(tab);
+        expect(await ready.getByText("a1b2c3d4", { exact: false }).count()).toBe(1);
+      });
+    }
   });
 });
 
@@ -1256,15 +1316,12 @@ describe("the page shows another object", () => {
         });
       });
 
-      test("Back closes the picture dialog first, and then the account", async () => {
+      test("Back closes the account from the choice of its picture too", async () => {
         await objects(view, async (tab) => {
           const opened = await openTwo(tab);
           await opened.getByRole("button", { name: "Change robot" }).click();
           const random = tab.getByRole("button", { name: "Random" });
           await random.waitFor();
-          await tab.goBack();
-          await random.waitFor({ state: "detached" });
-          expect(await opened.count()).toBe(1);
           await tab.goBack();
           await onlyOne(tab);
         });
@@ -1348,7 +1405,7 @@ describe("the page shows another object", () => {
     });
   });
 
-  test("without a step in the history a question and the picture dialog go too", async () => {
+  test("without a step in the history a question and the choice of a picture go too", async () => {
     await objects(desktop, async (tab) => {
       const opened = await openTwo(tab);
       await opened.getByRole("button", { name: "Delete service account" }).click();
@@ -1365,7 +1422,7 @@ describe("the page shows another object", () => {
     });
   });
 
-  test("the picture dialog does not open when the page shows another object while it loads", async () => {
+  test("the choice of a picture does not open when the page shows another object while it loads", async () => {
     await objects(desktop, async (tab) => {
       const opened = await openTwo(tab);
       await opened.getByRole("button", { name: "Change robot" }).evaluate((button: HTMLElement) => {
@@ -1429,6 +1486,112 @@ describe("an account", () => {
     await opened.waitFor();
     return opened;
   };
+
+  test("the application can say what a level covers, in the list, for each choice and at an account of Code", async () => {
+    await withPage(new Server(usual()), {}, async (tab) => {
+      expect(await line(tab, "Scale")).toContain("Can view · Key until");
+      await tab.evaluate(
+        ([scale, code]) =>
+          Reflect.get(
+            window,
+            "setLimits",
+          )({
+            [scale]: { read: "Only two boxes", admin: "All boxes from now on" },
+            [code]: { write: "All boxes" },
+            new: { admin: "Every box" },
+          }),
+        [uuid(2), uuid(6)] as const,
+      );
+      await section(tab).getByText("Can view · Only two boxes · Key until", { exact: false }).waitFor();
+      expect(await line(tab, "Weekly order")).toContain("Can edit · All boxes · Code");
+      // Nothing is said about this one, so its line has no gap.
+      expect(await line(tab, "Website form")).toContain("Can edit · Key until");
+
+      const opened = await openAccount(tab, "Scale");
+      await opened.getByText("Only two boxes").waitFor();
+      await opened.getByRole("radio", { name: /Manage/ }).check();
+      await opened.getByText("All boxes from now on").waitFor();
+      expect(await visibleCount(opened.getByText("Only two boxes"))).toBe(0);
+      await clean(tab);
+      await opened.getByRole("radio", { name: /View/ }).check();
+      await opened.getByText("Only two boxes").waitFor();
+      await opened.getByRole("button", { name: "Close" }).first().click();
+      await allClosed(tab);
+
+      const code = await openAccount(tab, "Weekly order");
+      await code.getByText("All boxes").waitFor();
+      await code.getByRole("button", { name: "Close" }).first().click();
+      await allClosed(tab);
+      await section(tab).getByRole("button", { name: "New service account" }).click();
+      const create = dialog(tab, "New service account");
+      await create.getByRole("radio", { name: /Manage/ }).check();
+      await create.getByText("Every box").waitFor();
+    });
+  });
+
+  test("the page hears of every change of an account, also of one whose answer got lost, and of nothing else", async () => {
+    const server = new Server(usual());
+    const changes = (tab: Page) => tab.evaluate(() => Reflect.get(window, "changes")() as number);
+    await withPage(server, {}, async (tab) => {
+      await section(tab).getByRole("button", { name: "New service account" }).click();
+      const create = dialog(tab, "New service account");
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      expect(await changes(tab)).toBe(0);
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      expect(await changes(tab)).toBe(1);
+
+      const saved = await openAccount(tab, "Website form");
+      await saved.getByRole("radio", { name: /View/ }).check();
+      await saved.getByRole("button", { name: "Save" }).click();
+      await allClosed(tab);
+      expect(await changes(tab)).toBe(2);
+
+      // A key changes neither who has access nor what they may do.
+      const keyed = await openAccount(tab, "Website form");
+      await keyed.getByRole("button", { name: "Delete", exact: true }).click();
+      await question(tab).getByRole("button", { name: "Delete key" }).click();
+      await keyed.getByText("The program cannot sign in").waitFor();
+      expect(await changes(tab)).toBe(2);
+      await keyed.getByRole("button", { name: "Delete service account" }).click();
+      await question(tab).getByRole("button", { name: "Delete service account" }).click();
+      await allClosed(tab);
+      expect(await changes(tab)).toBe(3);
+
+      server.loseAnswer = "gateway";
+      const lost = await openAccount(tab, "Label printer");
+      await lost.getByRole("radio", { name: /View/ }).check();
+      await lost.getByRole("button", { name: "Save" }).click();
+      await lost.getByText("Your change may have been made already.", { exact: false }).waitFor();
+      expect(await changes(tab)).toBe(4);
+    });
+  });
+
+  test("a page that fails to follow changes nothing here: the new key shows, and so does the list", async () => {
+    await withPage(new Server(usual()), {}, async (tab) => {
+      const errors = pageErrors(tab);
+      const reads = () => tab.evaluate(() => Reflect.get(window, "reads")() as number);
+      await row(tab, "Website form").first().waitFor();
+      const before = await reads();
+      expect(before).toBeGreaterThan(0);
+      await tab.evaluate(() => Reflect.get(window, "setPageFailure")("The page could not follow"));
+      await section(tab).getByRole("button", { name: "New service account" }).click();
+      const create = dialog(tab, "New service account");
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      await row(tab, "Harbour scale").first().waitFor();
+      expect(await reads()).toBeGreaterThan(before);
+      // The failure stays an error of the page. Each browser puts words of its own in front of it.
+      expect(errors.splice(0)).toEqual([expect.stringContaining("The page could not follow")]);
+    });
+  });
 
   test("changes its name and level only when somebody changed them", async () => {
     const server = new Server(usual());
@@ -2027,13 +2190,17 @@ describe("an account", () => {
     },
   );
 
-  test("changes its robot in the picture dialog, and the list shows it", async () => {
+  test("changes its robot in the same window, and the list shows it", async () => {
     const server = new Server(usual());
     await withPage(server, {}, async (tab) => {
+      const mostWindows = await watchWindows(tab);
       const opened = await openAccount(tab, "Website form");
       await opened.getByRole("button", { name: "Change robot" }).click();
-      const robots = tab.getByRole("dialog").last();
+      const robots = tab.getByRole("dialog", { name: "Change profile picture" });
       await robots.getByRole("button", { name: "Random" }).click();
+      // a choice that is not saved goes only after a question, which the same window asks
+      await tab.keyboard.press("Escape");
+      await question(tab).getByRole("button", { name: "Keep editing" }).click();
       await picture(tab, "robot-1440");
       await robots.getByRole("button", { name: "Save", exact: true }).click();
       await opened.locator('img[src*="rev=new"]').waitFor();
@@ -2044,6 +2211,8 @@ describe("an account", () => {
           body: { built: expect.objectContaining({ kind: "robot" }) },
         },
       ]);
+      expect(await opened.getByRole("button", { name: "Change robot" }).evaluate((button) => button === document.activeElement)).toBe(true);
+      expect(await mostWindows()).toBe(1);
       await row(tab, "Website form")
         .first()
         .locator("xpath=ancestor-or-self::*[@data-k2-part='Row']")

@@ -9,7 +9,7 @@ import { type AuditErasureInput, AuditErasureInputSchema, AuditErasureReceiptSch
 import { auditImageInventory } from "../engine/audit-images";
 import { schemaGuard } from "../engine/ddl";
 import { GridsDbError } from "../engine/store";
-import { type BaseCaller, confirmedByOf, requireBase } from "./access";
+import { type BaseCaller, baseTransaction, confirmedByOf, requireBase } from "./access";
 import { checkAuditImageRetention } from "./audit-retention";
 import { checkDestructionClaim, type DestructionClaim } from "./destruction-contracts";
 import { actorIdOf, personIdOf } from "./people";
@@ -34,7 +34,7 @@ async function mutate<T>(
   claim?: DestructionClaim,
 ): Promise<Result<T>> {
   if (!z.uuid().safeParse(baseId).success) return fail(err.notFound("Base"));
-  return sql.begin(async (tx): Promise<Result<T>> => {
+  return baseTransaction(async (tx): Promise<Result<T>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [base] = await tx<{ generation: number; object: string | null; purge_started_at: Date | null }[]>`
       SELECT generation,object,purge_started_at FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;

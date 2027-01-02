@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Service accounts
@@ -461,10 +461,14 @@ link row has to go as well, so its foreign key to `auth.access` needs
 
 Only the owner finds the account in a search, by name or by ID. Everyone else gets
 nothing, administrators too, and the number of hits does not tell either. An
-access list that contains the account shows its name and the name of the owner to everyone
-who may see the list. `resolveDisplayNames()` adds the owner as `serviceAccountOwnerName`;
-`toAccessMember()` leaves it out. Only the administration shows the account and its key to
-administrators, so that they can [stop it](#disable-and-enable).
+access list that contains the account shows its name to everyone who may see the list.
+`resolveDisplayNames()` adds the name of the owner as `serviceAccountOwnerName`, for the
+people who manage the object. In a list for others, leave it out. `toAccessMember()` does
+so, and says only with `atRest` that an entry gives no access now. To let the owner choose
+the account in the access dialog, see
+[Offer a person's own service accounts](/en/docs/identity/authorization#offer-a-persons-own-service-accounts).
+Only the administration shows the account and its key to administrators, so that they can
+[stop it](#disable-and-enable).
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
@@ -497,10 +501,12 @@ in an application:
 - `createServiceAccountWithKey({ owner, name, expiresAt })` creates the account,
   its key and its first access in one transaction. The owner is an object or the
   organization. If one step fails, nothing remains.
-- `replaceApiKey({ credentialId, owner, expiresAt })` ends the key and returns a
+- `replaceApiKey({ credentialId, owner, expiresAt, serviceAccountId })` ends the key and returns a
   new one for the same account. The old key is refused from the next request on
   and its live connections end. The account keeps its access everywhere. Without
-  `expiresAt`, the new key ends when the old one would have ended.
+  `expiresAt`, the new key ends when the old one would have ended. `serviceAccountId` is
+  optional: the account that the request names. If Cloud refuses the replacement, the
+  entry in the audit log then names the account by this ID and without its name.
 
 Outside Core, both refuse an account of a person.
 
@@ -544,6 +550,8 @@ covers:
 - Undo of a move in Mail. The sign-in that asks for Undo decides whether it is allowed, and the
   history names it beside the one that moved the message
 - comments on notes
+- a request in Pulse that saves or deletes an alert rule, repeated with the same
+  idempotency key within 24 hours
 - in Spaces: "My tasks", tasks that one of them took over, comments, and reactions. A task
   that a personal key takes over is assigned to its person
 - a running SQL query in Pulse, which any of them can cancel
@@ -554,11 +562,6 @@ a person.
 
 "Own" gives nobody a right. An application first checks whether the caller may read
 or change the object, and only then asks whose entry it is.
-
-Some things do not follow this rule yet:
-
-- A repeated request that saves an alert rule in Pulse is found across the keys,
-  but not between the browser and a key.
 
 An application that stores who acted stores two values: `kind` is `user` or
 `service_account`, and `id` is the id of the person or the account. Do not compare
@@ -1093,7 +1096,8 @@ cannot create bases. In Venue it lists the venues it was granted, reads their
 dashboards, and with an `admin` grant changes them.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
 person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, managing Pulse source tokens, personal
-views such as favorites, writing comments in Notebooks, writing contact notes, and
+views such as favorites, writing, editing, and deleting in the page discussion of a note in Notebooks,
+writing contact notes, and
 signing up for or cancelling Venue shifts. Managing access in Spaces, Notebooks, and Contacts follows the admin grant
 and credential scope, also for service accounts. Listing
 API keys stays user-only in those applications.
@@ -1118,14 +1122,26 @@ entries of this person instead; see
 An API key at a resource belongs to that resource and ends with it. Whether its account can
 also use other resources that somebody shares with it is
 [decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
-in Chat, Grids, Mail, Notebooks and Venue it can. In these as elsewhere, it cannot create a resource at
-the top level. Only in Mail and Chat does it have personal views of its own.
+in Chat, Contacts, Grids, Mail, Notebooks, Pulse, Spaces and Venue it can, except for the key of a Pulse
+source. That key only sends data to its source and reads nothing, also when somebody shares a base with its
+account. In these as elsewhere, the account cannot create a resource at the top level. In Contacts it also
+reads public books. Only in Chat, Mail and Spaces does it have personal views of its own, such as "My tasks".
 
 Mail asks only for access entries, also for the account of a mailbox and for an
 [account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).
 Pinned and hidden mailboxes, private saved views and "Mine" belong to the person
 for an account with all rights of this person, and to the account itself for every
 other one.
+
+People who manage a Grids base
+[create its accounts in its settings](/en/apps/grids/guide#give-a-program-access-to-a-base).
+While the base is in the trash, its accounts do not reach it. Deleting it permanently
+deletes them with their API keys.
+
+People who manage a whole mailbox
+[create its accounts in its settings](/en/apps/mail/guide#give-a-program-access-to-a-mailbox).
+Deleting the mailbox deletes them with their API keys. If an administrator restores the
+mailbox, its programs need new accounts and new keys.
 
 ### What belongs to a person in Dashboard, Weather, Tools and Accounts
 

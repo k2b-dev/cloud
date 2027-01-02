@@ -17,6 +17,7 @@ const { createIngestQuota } = await import("./ingest-quota");
 const { createIngestWriter, ingestByApiKey } = await import("./ingest-writer");
 const { runMetricsSourceScrape } = await import("./metrics-scraper");
 const { recordInstanceDisk, recordStorageThreshold, recordStoreOutage, notificationOutbox } = await import("./store-health");
+const { machineScope } = await import("./access.test-fixture");
 const { assertWrite, writeFixture } = await import("./write.test-fixture");
 
 suiteFor(
@@ -30,19 +31,10 @@ suiteFor(
       await sql`UPDATE pulse.base_stores SET write_block_reason='checkpoint_mismatch' WHERE base_id=${f.base.id}::uuid`;
       expect(
         await ingestByApiKey({
-          serviceAccount: {
-            id: f.sourceId,
-            name: "Write-blocked source",
-            kind: "resource_bound",
-            status: "active",
-            delegatedUserId: null,
-            appId: "pulse",
+          authority: machineScope(f.sourceId, "resource_bound", ["pulse:ingest"], {
             resourceType: "pulse_source",
             resourceId: f.sourceId.replaceAll("-", "").slice(0, 6),
-            createdBy: null,
-            createdAt: f.clock().toISOString(),
-          },
-          scopes: ["pulse:ingest"],
+          }).authority,
           batch: { events: [{ kind: "blocked" }] },
         }),
       ).toEqual({

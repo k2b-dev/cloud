@@ -12,6 +12,7 @@ import { accountList } from "./account-list";
 import { keyLine } from "./account-words";
 import { accepted } from "./api";
 import { KEY_VALIDITIES } from "./key-time";
+import { PersonAccessField } from "./PersonAccessField";
 import { PersonMotif } from "./PersonMotif.port";
 import { type AccountPerson, personHome } from "./person-home";
 import { personAccountWords } from "./person-messages";
@@ -107,6 +108,7 @@ export const usePersonServiceAccounts = (props: {
     },
     timeZone: props.timeZone,
     now: clock,
+    AccessField: (field) => <PersonAccessField {...field} t={t()} />,
     makesKeys: props.mayCreate,
     signInAgain: (draft) => props.signInAgain({ ...draft, personId: props.person.id }),
   });

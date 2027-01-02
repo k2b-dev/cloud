@@ -15,7 +15,9 @@ describe("contact book message catalog", () => {
     expect(t.deleteTagConfirm({ name: "Lieferant" })).toBe(
       "„Lieferant“ löschen? Der Tag wird aus allen Kontakten in diesem Adressbuch entfernt.",
     );
-    expect(t.deleteBookConfirm({ name: "Vertrieb" })).toBe("Adressbuch „Vertrieb“ und alle enthaltenen Kontakte endgültig löschen?");
+    expect(t.deleteBookConfirm({ name: "Vertrieb" })).toBe(
+      "Adressbuch „Vertrieb“ und alle enthaltenen Kontakte endgültig löschen? Auch die Dienstkonten dieses Adressbuchs werden mit ihren API-Schlüsseln gelöscht, falls es welche gibt.",
+    );
     // Interpolated messages with plural handling.
     expect(t.importPartialFailure({ created: 3, failed: 2, first: "Max Mustermann" })).toBe(
       "3 Kontakte importiert; 2 konnten nicht importiert werden: Max Mustermann",

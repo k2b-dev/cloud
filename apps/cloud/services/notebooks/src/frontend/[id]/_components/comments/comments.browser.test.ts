@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
-import { LONG_AGENT_NAME, NOTE, NOW, startCommentsServer } from "./comments.browser-server";
+import { LONG_AGENT_NAME, NOTE, NOW, PROGRAMS, startCommentsServer } from "./comments.browser-server";
 
 // Where comments stand is layout: the margin's width rule, the column that never moves, the marks the server
 // preview draws before the editor exists. Only a real engine computes them.
+/** With a folder here the comments of programs are also saved as pictures. */
+const shots = process.env.NOTEBOOKS_SERVICE_ACCOUNT_SHOTS;
 let browser: Browser;
 let server: Awaited<ReturnType<typeof startCommentsServer>>;
 beforeAll(async () => {
@@ -762,6 +764,100 @@ describe("inline comments", () => {
       }
     }
   }, 120_000);
+
+  for (const locale of ["de", "en"] as const)
+    for (const width of [1440, 390])
+      test(`${locale} at ${width}: a comment, an answer and a decision of a program name it, and "via Assistant" stays in one piece`, async () => {
+        const german = locale === "de";
+        const { backup, gone } = PROGRAMS[locale];
+        const page = await open(`s=programs&lang=${locale}`, width, width === 390 ? 844 : 900);
+        const shot = async (name: string) => {
+          if (shots) await page.screenshot({ path: `${shots}/comments-${name}-${locale}-${width}.png`, animations: "disabled" });
+        };
+        try {
+          const list = page.locator(width === 390 ? '[data-k2-part="Dialog"]' : ".notebook-comments");
+          if (width === 390) {
+            await page.locator(".cm-content").focus();
+            await settle(page);
+            await page.getByRole("button", { name: german ? "Einfügen" : "Insert", exact: true }).click();
+            await page.getByRole("menuitem", { name: german ? /^Kommentare/ : /^Comments/ }).click();
+          }
+          await list.getByRole("button", { name: german ? "2 erledigt" : "2 resolved" }).click();
+          await settle(page);
+          await settle(page);
+          const read = () =>
+            list.evaluate((list) =>
+              [...list.querySelectorAll<HTMLElement>("[data-annotation-card]")].map((card) => {
+                const right = card.getBoundingClientRect().right;
+                const lines = [
+                  ...card.querySelectorAll<HTMLElement>(".notebook-comment__who, .notebook-comment__label, .notebook-comment__state"),
+                ];
+                return {
+                  says: lines.map((line) => line.textContent!.replace(/\s+/g, " ").trim()),
+                  tooWide: lines
+                    .filter((line) => line.scrollWidth > line.clientWidth + 1 || line.getBoundingClientRect().right > right + 0.5)
+                    .map((line) => line.textContent),
+                  // Time and origin of an author, and the origin after a decision, are one line each.
+                  broken: [...card.querySelectorAll(".notebook-comment__time, .notebook-comment__via")]
+                    .filter((part) => new Set([...part.getClientRects()].map((rect) => Math.round(rect.top))).size !== 1)
+                    .map((part) => part.textContent),
+                  shortened: [...card.querySelectorAll<HTMLElement>(".notebook-comment__who b")]
+                    .filter((name) => name.scrollWidth > name.clientWidth)
+                    .map((name) => name.textContent),
+                };
+              }),
+            );
+          const fits = (cards: Awaited<ReturnType<typeof read>>) => {
+            expect(cards.flatMap((card) => card.tooWide)).toEqual([]);
+            expect(cards.flatMap((card) => card.broken)).toEqual([]);
+            expect(cards.flatMap((card) => card.shortened)).not.toContain(backup);
+          };
+          const closed = await read();
+          fits(closed);
+          const said = closed.flatMap((card) => card.says).join("\n");
+          for (const words of german
+            ? [
+                `Vorschlag · Abgelehnt von ${backup} · über MCP`,
+                `Vorschlag übernommen von ${backup} · über Assistant`,
+                `Erledigt von ${gone} · über MCP`,
+              ]
+            : [
+                `Suggestion · Rejected by ${backup} · via MCP`,
+                `Suggestion accepted by ${backup} · via Assistant`,
+                `Resolved by ${gone} · via MCP`,
+              ])
+            expect(said).toContain(words);
+          await shot("list");
+
+          await list.locator("[data-annotation-card]", { hasText: german ? "Drei Vereine" : "Three clubs" }).click();
+          await settle(page);
+          await settle(page);
+          await shot("open");
+          const opened = await read();
+          fits(opened);
+          const answers = opened.flatMap((card) => card.says).filter((line) => line.includes("Assistant") && line.includes(backup));
+          expect(answers.some((line) => line.endsWith(german ? "· über Assistant" : "· via Assistant"))).toBe(true);
+          expect(opened.flatMap((card) => card.says).some((line) => line.includes(gone))).toBe(true);
+
+          if (width === 390) {
+            await list
+              .getByRole("button", { name: german ? "Schließen" : "Close" })
+              .last()
+              .click();
+            await settle(page);
+            await page.locator(".cm-editor [data-annotation]", { hasText: "innerhalb von" }).first().click();
+          } else await list.locator("[data-annotation-card]", { hasText: german ? "Der Bericht rechnet" : "The report counts" }).click();
+          await settle(page);
+          await settle(page);
+          await shot("decision");
+          const decided = await read();
+          fits(decided);
+          const decision = german ? `Vorschlag · Abgelehnt von ${backup} · über MCP` : `Suggestion · Rejected by ${backup} · via MCP`;
+          expect(decided.flatMap((card) => card.says)).toContain(decision);
+        } finally {
+          await close(page);
+        }
+      }, 60_000);
 
   test("rejecting an agent's suggestion keeps the text, marks it rejected and can be undone", async () => {
     const page = await open("s=review");

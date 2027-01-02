@@ -59,9 +59,9 @@ import {
 import { type ContactCapabilityMessages, contactCapabilityMessages } from "./capability-messages";
 import { contactsCapabilityPresentation } from "./capability-presentation";
 import { ContactComposeInputSchema } from "./commands";
-import { type BookMinimum, capabilityPermissions, contactBook } from "./permissions";
+import { type BookMinimum, capabilityCaller, capabilityPermissions, contactBook } from "./permissions";
 import { type Contact, type ContactBook, type ContactNote, type ContactTag, contactsService } from "./service";
-import { readableBookScope } from "./service/access";
+import { mayReadBooks } from "./service/access";
 import {
   projectBooks,
   projectContactReferences,
@@ -75,6 +75,8 @@ import {
   resolvePublicIds,
   resolveTagTarget,
 } from "./service/public-resources";
+import { type Receipt, receiptActor } from "./service/receipts";
+import { bookServiceAccounts } from "./service/service-accounts";
 import { resolveContactName, safeWebsiteHref } from "./shared";
 
 const CONTACT_CREATE_ACTION_ID = "contacts.contact.create";
@@ -507,19 +509,13 @@ const resolveContactMove = async (contactId: string, context: CapabilityExecutio
   return loaded.ok ? ok({ ...source, targetBookId, ...loaded.data, permissions }) : withBookAccessMessage(loaded, "write");
 };
 
-const capabilityAuditActor = (context: CapabilityExecutionContext): AuditActor =>
-  context.actor.kind === "user"
-    ? {
-        userId: context.actor.user.id,
-        uid: context.actor.user.uid,
-        provider: context.actor.user.provider,
-        roles: context.actor.user.roles,
-      }
-    : {
-        uid: `service-account:${context.actor.serviceAccount.id}`,
-        provider: "service_account",
-        roles: context.actor.scopes,
-      };
+const capabilityAuditActor = (context: CapabilityExecutionContext): AuditActor => {
+  const { account, person } = capabilityCaller(context);
+  const acting = { account: { kind: account.kind, id: account.id } };
+  return person
+    ? { ...acting, userId: person.id, uid: person.uid, provider: person.provider, roles: person.roles }
+    : { ...acting, uid: account.id, roles: [] };
+};
 
 const actionAudit = (context: CapabilityExecutionContext, actionId: string, targetType: string, targetId: string) => ({
   action: `contacts.capability.${actionId}`,
@@ -542,11 +538,19 @@ const audited = async <T>(
     : audit.recordResultAfterSideEffect({ ...params, result });
 };
 
-const actorKey = (context: CapabilityExecutionContext): string =>
-  context.accessSubject.type === "user"
-    ? `user:${context.accessSubject.userId}:${context.accessSubject.delegatedByServiceAccountId ?? "direct"}`
-    : `service_account:${context.accessSubject.serviceAccountId}`;
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
+const receiptOf = (
+  context: CapabilityExecutionContext,
+  idempotencyKey: string,
+  actionId: string,
+  capability: string,
+  input: unknown,
+): Receipt => ({
+  actorKey: receiptActor(context.accessSubject),
+  actionId,
+  idempotencyKeyHash: sha256(idempotencyKey),
+  requestHash: capabilityCallDigest({ capability, target: context.target ?? null, refs: context.refs ?? {}, input }),
+});
 const boundedCapabilitySummary = (value: string): string => {
   let summary = "";
   for (const character of value.trim()) {
@@ -593,7 +597,7 @@ const runContactSuggest = async (input: z.infer<typeof ContactSuggestInputSchema
 const runContactResolve = async (input: z.infer<typeof ContactResolveInputSchema>, context: CapabilityExecutionContext) => {
   const internalContactIds = input.contactIds ? await resolvePublicIds("contacts", input.contactIds) : undefined;
   if (input.contactIds && !internalContactIds) {
-    const scope = withCollectionAccessMessage(readableBookScope(context));
+    const scope = withCollectionAccessMessage(mayReadBooks(context.actor));
     return scope.ok ? fail(err.notFound("Contact")) : scope;
   }
   const normalizedInput = {
@@ -876,6 +880,7 @@ const runNoteList = async (input: z.infer<typeof ContactNoteListInputSchema>, co
     accessSubject: context.accessSubject,
     bookId: resolved.data.bookId,
     contactId: resolved.data.contactId,
+    locale: context.locale,
     pagination: { page: cursor.data, perPage: input.limit },
   });
   if (!result.ok) return withBookAccessMessage(result, "read");
@@ -923,7 +928,7 @@ const resolveWriteRelations = async <T extends { parentContactId?: string | null
 };
 
 const runContactCreate = async (input: z.infer<typeof ContactCreateInputSchema>, context: CapabilityExecutionContext) => {
-  const auditParams = actionAudit(context, "contact.create", "contact_book", context.target?.id ?? "");
+  const auditParams = actionAudit(context, "contact.create", "contacts.book", context.target?.id ?? "");
   let replayed = false;
   return audited(
     auditParams,
@@ -941,15 +946,7 @@ const runContactCreate = async (input: z.infer<typeof ContactCreateInputSchema>,
         accessSubject: context.accessSubject,
         bookId: internalBookId,
         data: { ...internalData.data, source: "capability" },
-        actorKey: actorKey(context),
-        actionId: CONTACT_CREATE_ACTION_ID,
-        idempotencyKeyHash: sha256(context.idempotencyKey),
-        requestHash: capabilityCallDigest({
-          capability: "contacts.contact.create",
-          target: context.target ?? null,
-          refs: context.refs ?? {},
-          input,
-        }),
+        receipt: receiptOf(context, context.idempotencyKey, CONTACT_CREATE_ACTION_ID, "contacts.contact.create", input),
       });
       if (!result.ok) return withBookAccessMessage(result, "write");
       replayed = result.data.replayed;
@@ -1153,15 +1150,9 @@ const runNoteCreate = async (input: z.infer<typeof ContactNoteCreateInputSchema>
         bookId: resolved.data.bookId,
         contactId: resolved.data.contactId,
         data: { content: input.content },
-        actorKey: actorKey(context),
-        actionId: NOTE_CREATE_ACTION_ID,
-        idempotencyKeyHash: sha256(context.idempotencyKey),
-        requestHash: capabilityCallDigest({
-          capability: "contacts.note.create",
-          target: context.target ?? null,
-          refs: context.refs ?? {},
-          input,
-        }),
+        caller: capabilityCaller(context),
+        locale: context.locale,
+        receipt: receiptOf(context, context.idempotencyKey, NOTE_CREATE_ACTION_ID, "contacts.note.create", input),
       });
       if (!created.ok) return withBookAccessMessage(created, "write");
       replayed = created.data.replayed;
@@ -1207,6 +1198,7 @@ export const contactsCapabilities = defineCapabilities({
       icon: "ti ti-book",
       reader: "book.read",
       access: { managers: listBookManagers },
+      serviceAccounts: bookServiceAccounts,
       pages: ["/app/contacts/:id"],
     },
     tag: {

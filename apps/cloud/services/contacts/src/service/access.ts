@@ -1,10 +1,11 @@
-import { sql } from "@k2b/cloud";
-import { type AccessMember, apiKeyAnswer, hasRole, type ServiceAccountCredential, toAccessMember } from "@k2b/cloud/contracts";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
+import { type AccessMember, hasRole, toAccessMember } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   type AccessSubject,
+  accessAtRest,
   actorCredentialScopeCeiling,
-  createAccess,
+  deleteAccess,
   ensureManagerRemains,
   getEffectivePermissions,
   hasPermission,
@@ -13,25 +14,30 @@ import {
   type Principal,
   paginateItems,
   type RequestActor,
+  type RequestCaller,
   resolveDisplayNames,
   updateAccess,
-  userFromActor,
 } from "@k2b/cloud/server";
-import { accounts, audit, serviceAccountCredentials, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { accounts, audit } from "@k2b/cloud/services";
+import { type ServiceAccountFactsRow, serviceAccountFacts, serviceAccountFactsSql } from "@k2b/cloud/services/service-accounts";
 import { err, fail, ok, type PageParams, type Paginated, type Result } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import type { ContactPermissions } from "../permissions";
+import { bookRef, giveAccess, type LockedBook, lockBook } from "./access-entries";
 import { publishContactChange } from "./live";
 import { conflictError, contactsMessages, notFoundError } from "./messages";
 import { isUuid } from "./shared";
 
 type BookAccessCaller = {
-  actor: RequestActor;
   accessSubject: AccessSubject;
-  authority: "administration" | ContactPermissions["canManageBook"];
+  /** Whether the caller may change the access of this book now, asked in the transaction that holds the book. */
+  authority: ContactPermissions["canManageBook"];
 };
 
-type DbBookAccess = {
+/** The person whose rights apply. Null for an account with rights of its own, also when it belongs to a person. */
+export const personIdOf = (subject: AccessSubject): string | null => (subject.type === "user" ? subject.userId : null);
+
+type DbBookAccess = Partial<ServiceAccountFactsRow> & {
   access_id: string;
   user_id: string | null;
   group_id: string | null;
@@ -39,79 +45,45 @@ type DbBookAccess = {
   authenticated_only: boolean;
   permission: PermissionLevel;
   created_at: Date;
+  at_rest: boolean;
 };
 
-export const CONTACTS_APP_ID = "contacts";
-export const CONTACT_BOOK_RESOURCE_TYPE = "contact_book";
-/** The book as Cloud names it for its service accounts. */
-export const bookObject = (bookId: string) => ({ type: `${CONTACTS_APP_ID}.${CONTACT_BOOK_RESOURCE_TYPE}`, id: bookId });
+/** Whether this sign-in may read address books at all. Which ones it reads, the entries of access decide. */
+export const mayReadBooks = (actor: RequestActor): Result<void> =>
+  hasPermission(credentialPermission(actor), "read") ? ok() : fail(err.forbidden("Access denied"));
 
-export type ContactBookApiKey = ServiceAccountCredential & {
-  permission: PermissionLevel;
-};
-
-/** How far one caller reads across books. */
-export const readableBookScope = (caller: {
-  actor: RequestActor;
-  accessSubject: AccessSubject;
-}): Result<{ boundBookId: string | null }> => {
-  if (!hasPermission(credentialPermission(caller.actor), "read")) return fail(err.forbidden("Access denied"));
-  if (caller.accessSubject.type !== "service_account") return ok({ boundBookId: null });
-  if (caller.actor.kind !== "service_account") return fail(err.forbidden("Access denied"));
-  const { serviceAccount: account } = caller.actor;
-  if (serviceAccountUsesOwnGrants(account.kind)) {
-    return account.id === caller.accessSubject.serviceAccountId && hasPermission(credentialPermission(caller.actor), "read")
-      ? ok({ boundBookId: null })
-      : fail(err.forbidden("Access denied"));
-  }
-  return account.kind === "resource_bound" &&
-    account.appId === CONTACTS_APP_ID &&
-    account.resourceType === CONTACT_BOOK_RESOURCE_TYPE &&
-    isUuid(account.resourceId ?? "") &&
-    hasPermission(credentialPermission(caller.actor), "read")
-    ? ok({ boundBookId: account.resourceId })
-    : fail(err.forbidden("Access denied"));
+/** Whether an error says that the address book was deleted while this request waited for it. */
+const isMissingBook = (error: unknown): boolean => {
+  const { code, errno, constraint, constraint_name } = (error ?? {}) as {
+    code?: string;
+    errno?: string;
+    constraint?: string;
+    constraint_name?: string;
+  };
+  return (code === "23503" || errno === "23503") && (constraint ?? constraint_name ?? "").endsWith("_book_id_fkey");
 };
 
 /**
- * Links one `auth.access` entry to one contact book.
+ * Runs a change that locks a book or needs it to stay. Several of them can block each other, and one can wait while the
+ * book is deleted: it then answers that somebody else is at it or that the book is gone, and saves nothing.
  */
-export const addBookAccess = async (bookId: string, accessId: string, locale?: string): Promise<Result<void>> => {
-  const t = contactsMessages(locale);
-  if (!isUuid(bookId) || !isUuid(accessId)) {
-    return fail(notFoundError(t.bookOrAccessEntryNotFound));
-  }
-
+export const inBookTransaction = async <T>(change: (tx: TransactionSQL) => Promise<Result<T>>): Promise<Result<T>> => {
   try {
-    await sql.begin(async (tx) => {
-      await lockAccessMutationAuthority({ subject: null, accessId }, tx);
-      await tx`SELECT id FROM contacts.books WHERE id = ${bookId}::uuid FOR UPDATE`;
-      await tx`
-        INSERT INTO contacts.book_access (book_id, access_id)
-        VALUES (${bookId}::uuid, ${accessId}::uuid)
-      `;
-      await publishContactChange(tx, { type: "access.changed", bookId });
-    });
-    return ok();
-  } catch (error: unknown) {
-    const dbError = error as { code?: string };
-    if (dbError.code === "23505") {
-      return fail(conflictError(t.bookAccessEntryExists));
-    }
-    if (dbError.code === "23503") {
-      return fail(notFoundError(t.bookOrAccessEntryNotFound));
-    }
+    return await busyOnLockConflict(() => sql.begin(change));
+  } catch (error) {
+    if (isMissingBook(error)) return fail(err.notFound("Book"));
     throw error;
   }
 };
 
-/**
- * Lists all access entries for a contact book with resolved display names.
- */
-const listBookAccess = async (bookId: string, permission: PermissionLevel = "none"): Promise<AccessEntry[]> => {
-  if (!isUuid(bookId)) return [];
+type AccessListOptions = {
+  /** Leaves out the service accounts of the book itself, which the section "Service accounts" shows. */
+  withoutOwnAccounts?: boolean;
+};
 
-  const rows = await sql<DbBookAccess[]>`
+/** The entries of a book without names. Pass the transaction that holds the book to read them for a change. */
+const readBookAccess = async (bookId: string, db: SQL = sql, options: AccessListOptions = {}) => {
+  const rows = await db<DbBookAccess[]>`
     SELECT
       a.id AS access_id,
       a.user_id,
@@ -119,10 +91,15 @@ const listBookAccess = async (bookId: string, permission: PermissionLevel = "non
       a.service_account_id,
       a.authenticated_only,
       a.permission,
-      a.created_at
+      a.created_at,
+      ${accessAtRest()} AS at_rest,
+      ${serviceAccountFactsSql()}
     FROM contacts.book_access ba
+    JOIN contacts.books b ON b.id = ba.book_id
     JOIN auth.access a ON ba.access_id = a.id
+    LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
     WHERE ba.book_id = ${bookId}::uuid
+      AND (${!options.withoutOwnAccounts} OR (sa.owned_by_type = ${bookRef("").type} AND sa.owned_by_id = b.short_id) IS NOT TRUE)
     ORDER BY
       CASE
         WHEN a.user_id IS NULL AND a.group_id IS NULL AND a.service_account_id IS NULL AND a.authenticated_only = false THEN 4
@@ -133,23 +110,40 @@ const listBookAccess = async (bookId: string, permission: PermissionLevel = "non
       END,
       a.created_at
   `;
-
-  const entries: AccessEntry[] = rows.map((row) => ({
-    id: row.access_id,
-    principal: row.user_id
-      ? { type: "user" as const, userId: row.user_id }
-      : row.group_id
-        ? { type: "group" as const, groupId: row.group_id }
-        : row.service_account_id
-          ? { type: "service_account" as const, serviceAccountId: row.service_account_id }
-          : row.authenticated_only
-            ? { type: "authenticated" as const }
-            : { type: "public" as const },
-    permission: row.permission,
-    createdAt: row.created_at.toISOString(),
+  return rows.map((row) => ({
+    entry: {
+      id: row.access_id,
+      principal: row.user_id
+        ? { type: "user" as const, userId: row.user_id }
+        : row.group_id
+          ? { type: "group" as const, groupId: row.group_id }
+          : row.service_account_id
+            ? { type: "service_account" as const, serviceAccountId: row.service_account_id }
+            : row.authenticated_only
+              ? { type: "authenticated" as const }
+              : { type: "public" as const },
+      permission: row.permission,
+      ...(row.at_rest ? { atRest: true as const } : {}),
+      createdAt: row.created_at.toISOString(),
+    } satisfies AccessEntry,
+    account: row,
   }));
+};
 
-  return resolveDisplayNames(entries, { permission });
+/**
+ * Lists all access entries for a contact book with resolved display names.
+ */
+const listBookAccess = async (
+  bookId: string,
+  permission: PermissionLevel = "none",
+  options?: AccessListOptions,
+): Promise<AccessEntry[]> => {
+  if (!isUuid(bookId)) return [];
+  const rows = await readBookAccess(bookId, sql, options);
+  return resolveDisplayNames(
+    rows.map((row) => row.entry),
+    { permission },
+  );
 };
 
 /**
@@ -158,13 +152,14 @@ const listBookAccess = async (bookId: string, permission: PermissionLevel = "non
 export const listBookAccessPaginated = async (config: {
   bookId: string;
   permission?: PermissionLevel;
+  withoutOwnAccounts?: boolean;
   pagination?: PageParams;
   filter?: {
     query?: string;
     principalType?: AccessEntry["principal"]["type"];
   };
 }): Promise<Paginated<AccessEntry>> => {
-  const items = await listBookAccess(config.bookId, config.permission);
+  const items = await listBookAccess(config.bookId, config.permission, config);
   const query = config.filter?.query?.trim().toLowerCase();
   const principalType = config.filter?.principalType;
 
@@ -195,134 +190,89 @@ export const listBookAccessPaginated = async (config: {
 };
 
 /**
- * Creates a new principal permission and binds it to one book.
+ * Gives somebody access to one book. The entry of a person's service account that counts for nothing now is taken up
+ * again; anybody else who already has an entry answers with a conflict.
  */
 export const grantBookAccess = async (config: {
   bookId: string;
-  actor?: RequestActor;
-  caller?: BookAccessCaller;
+  caller: BookAccessCaller;
   principal: Principal;
   permission: PermissionLevel;
   permissionLevel?: PermissionLevel;
   locale?: string;
 }): Promise<Result<AccessEntry>> => {
+  const { caller, principal, permission } = config;
   const t = contactsMessages(config.locale);
   if (!isUuid(config.bookId)) {
     return fail(notFoundError(t.bookNotFound));
   }
 
-  const existing = await listBookAccess(config.bookId);
-  const duplicate = existing.find((entry) => {
-    if (config.principal.type === "public" && entry.principal.type === "public") {
-      return true;
-    }
-    if (config.principal.type === "authenticated" && entry.principal.type === "authenticated") {
-      return true;
-    }
-    if (config.principal.type === "user" && entry.principal.type === "user" && config.principal.userId === entry.principal.userId) {
-      return true;
-    }
-    if (config.principal.type === "group" && entry.principal.type === "group" && config.principal.groupId === entry.principal.groupId) {
-      return true;
-    }
-    if (
-      config.principal.type === "service_account" &&
-      entry.principal.type === "service_account" &&
-      config.principal.serviceAccountId === entry.principal.serviceAccountId
-    ) {
-      return true;
-    }
-    return false;
+  const granted = await inBookTransaction(async (tx) => {
+    if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx))) return fail(err.forbidden("Access denied"));
+    const locked = await lockBookForAccessChange(tx, config.bookId, caller);
+    if (!locked.ok) return locked;
+    const book = locked.data;
+    const existing = (await readBookAccess(book.id, tx)).filter(({ entry }) => samePrincipal(entry.principal, principal));
+    const resting = existing.find(({ entry }) => entry.atRest)?.entry;
+    if (existing.some(({ entry }) => !entry.atRest)) return fail(conflictError(t.principalAlreadyHasAccess));
+    const result = await giveAccess(tx, book, principal, permission, caller.accessSubject, resting);
+    if (!result.ok) return result;
+    await audit.record(
+      {
+        action: "contacts.access.grant",
+        outcome: "allowed",
+        actor: { userId: personIdOf(caller.accessSubject) },
+        target: bookRef(book.shortId),
+        metadata: { accessId: result.data.id, permission, ...(resting ? { renewed: true } : {}) },
+      },
+      tx,
+    );
+    await publishContactChange(tx, { type: "access.changed", bookId: book.id });
+    return result;
   });
-  if (duplicate) {
-    return fail(conflictError(t.principalAlreadyHasAccess));
-  }
+  if (!granted.ok) return granted;
 
-  const created = await sql
-    .begin(async (tx) => {
-      if (!(await lockAccessMutationAuthority({ subject: config.caller?.accessSubject ?? null, principal: config.principal }, tx)))
-        return fail(err.forbidden("Access denied"));
-      const locked = await lockBookForAccessChange(tx, config.bookId, config.caller);
-      if (!locked.ok) return locked;
-      const result = await createAccess(
-        { principal: config.principal, permission: config.permission, object: bookObject(config.bookId) },
-        tx,
-      );
-      if (!result.ok) return result;
-      await tx`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${config.bookId}::uuid, ${result.data.id}::uuid)`;
-      if (config.actor)
-        await audit.record(
-          {
-            action: "contacts.access.grant",
-            outcome: "allowed",
-            actor: { userId: userFromActor(config.actor)?.id },
-            target: { type: "contact_book", id: config.bookId },
-            metadata: { accessId: result.data.id, permission: config.permission },
-          },
-          tx,
-        );
-      await publishContactChange(tx, { type: "access.changed", bookId: config.bookId });
-      return result;
-    })
-    .catch((error: unknown) => {
-      const code = error && typeof error === "object" && "code" in error ? error.code : null;
-      if (code === "23505") return fail(conflictError(t.bookAccessEntryExists));
-      if (code === "23503") return fail(notFoundError(t.bookOrAccessEntryNotFound));
-      throw error;
-    });
-  if (!created.ok) return created;
-
-  const permission = config.permissionLevel ?? "none";
-  const entries = await listBookAccess(config.bookId, permission);
-  const createdEntry = entries.find((entry) => entry.id === created.data.id);
-  if (!createdEntry) {
+  const entries = await listBookAccess(config.bookId, config.permissionLevel ?? "none");
+  const entry = entries.find((candidate) => candidate.id === granted.data.id);
+  if (!entry) {
     return fail(err.internal("Failed to retrieve created access entry"));
   }
 
-  return ok(createdEntry);
+  return ok(entry);
 };
+
+const principalId = (principal: Principal): string | null => {
+  switch (principal.type) {
+    case "user":
+      return principal.userId.toLowerCase();
+    case "group":
+      return principal.groupId.toLowerCase();
+    case "service_account":
+      return principal.serviceAccountId.toLowerCase();
+    case "authenticated":
+    case "public":
+      return null;
+  }
+};
+const samePrincipal = (a: Principal, b: Principal): boolean => a.type === b.type && principalId(a) === principalId(b);
 
 /** Reads manager candidates in the transaction holding the book lock. */
-const readBookManagerEntries = async (bookId: string, db: SQL) => {
-  const rows = await db<(Omit<DbBookAccess, "created_at"> & { service_account_kind: AccessEntry["serviceAccountKind"] | null })[]>`
-    SELECT a.id AS access_id, a.user_id, a.group_id, a.service_account_id,
-      a.authenticated_only, a.permission, sa.kind AS service_account_kind
-    FROM contacts.book_access ba
-    JOIN auth.access a ON a.id = ba.access_id
-    LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
-    WHERE ba.book_id = ${bookId}::uuid
-  `;
-  return rows.map((row) => ({
-    id: row.access_id,
-    principal: row.user_id
-      ? { type: "user" as const, userId: row.user_id }
-      : row.group_id
-        ? { type: "group" as const, groupId: row.group_id }
-        : row.service_account_id
-          ? { type: "service_account" as const, serviceAccountId: row.service_account_id }
-          : row.authenticated_only
-            ? { type: "authenticated" as const }
-            : { type: "public" as const },
-    permission: row.permission,
-    serviceAccountKind: row.service_account_kind ?? undefined,
+const readBookManagerEntries = async (bookId: string, db: SQL) =>
+  (await readBookAccess(bookId, db)).map(({ entry: { id, principal, permission }, account }) => ({
+    id,
+    principal,
+    permission,
+    ...(isFactsRow(account) ? { serviceAccountFacts: serviceAccountFacts(account) } : {}),
   }));
-};
+
+/** Without a service account behind the entry the joined facts are all empty. */
+const isFactsRow = (row: Partial<ServiceAccountFactsRow>): row is ServiceAccountFactsRow => Boolean(row.account_access);
 
 /** A separate statement after the book lock sees grant changes committed while we waited. */
-const lockBookForAccessChange = async (tx: SQL, bookId: string, caller: BookAccessCaller | undefined): Promise<Result<void>> => {
-  const [book] = await tx<{ id: string }[]>`SELECT id FROM contacts.books WHERE id = ${bookId}::uuid FOR UPDATE`;
+const lockBookForAccessChange = async (tx: SQL, bookId: string, caller: BookAccessCaller): Promise<Result<LockedBook>> => {
+  const book = await lockBook(tx, bookId);
   if (!book) return fail(err.notFound("Book"));
-  if (!caller) return ok(); // Initial grant for a newly created book.
-  const allowed =
-    caller.authority === "administration" ? await authorizeBookAdministration(caller.actor, tx) : await caller.authority(book.id, tx);
-  return allowed ? ok() : fail(err.forbidden("Access denied"));
-};
-
-const authorizeBookAdministration = async (actor: RequestActor, db: SQL): Promise<boolean> => {
-  const user = userFromActor(actor);
-  return Boolean(
-    user && (await accounts.users.hasInstallationAdminInTransaction(actor.kind === "user" ? actor : { kind: "user", user }, db)),
-  );
+  return (await caller.authority(book.id, tx)) ? ok(book) : fail(err.forbidden("Access denied"));
 };
 
 /**
@@ -335,12 +285,12 @@ export const removeBookAccess = async (
     locale?: string;
   },
 ): Promise<Result<void>> => {
-  const { bookId, accessId, actor, accessSubject, locale } = config;
+  const { bookId, accessId, accessSubject, locale } = config;
   if (!isUuid(bookId) || !isUuid(accessId)) {
     return fail(err.notFound("Book or access entry"));
   }
 
-  return sql.begin(async (tx): Promise<Result<void>> => {
+  return inBookTransaction(async (tx) => {
     if (!(await lockAccessMutationAuthority({ subject: accessSubject, accessId }, tx))) return fail(err.forbidden("Access denied"));
     const locked = await lockBookForAccessChange(tx, bookId, config);
     if (!locked.ok) return locked;
@@ -355,20 +305,15 @@ export const removeBookAccess = async (
     const guarded = ensureManagerRemains({ before, after, locale });
     if (!guarded.ok) return guarded;
 
-    const result = await tx`
-      DELETE FROM auth.access
-      WHERE id = ${accessId}::uuid
-    `;
-    if (result.count === 0) {
-      return fail(err.notFound("Access entry for this book"));
-    }
+    const result = await deleteAccess({ id: accessId }, tx);
+    if (!result.ok) return result;
 
     await audit.record(
       {
         action: "contacts.access.revoke",
         outcome: "allowed",
-        actor: { userId: userFromActor(actor)?.id },
-        target: { type: "contact_book", id: bookId },
+        actor: { userId: personIdOf(accessSubject) },
+        target: bookRef(locked.data.shortId),
         metadata: { accessId },
       },
       tx,
@@ -389,12 +334,12 @@ export const updateBookAccessPermission = async (
     locale?: string;
   },
 ): Promise<Result<void>> => {
-  const { bookId, accessId, permission, actor, accessSubject, locale } = config;
+  const { bookId, accessId, permission, accessSubject, locale } = config;
   if (!isUuid(bookId) || !isUuid(accessId)) {
     return fail(err.notFound("Book or access entry"));
   }
 
-  return sql.begin(async (tx): Promise<Result<void>> => {
+  return inBookTransaction(async (tx) => {
     if (!(await lockAccessMutationAuthority({ subject: accessSubject, accessId }, tx))) return fail(err.forbidden("Access denied"));
     const locked = await lockBookForAccessChange(tx, bookId, config);
     if (!locked.ok) return locked;
@@ -406,15 +351,15 @@ export const updateBookAccessPermission = async (
     const guarded = ensureManagerRemains({ before, after, locale });
     if (!guarded.ok) return guarded;
 
-    const result = await updateAccess({ id: accessId, permission, object: bookObject(bookId) }, tx);
+    const result = await updateAccess({ id: accessId, permission, object: bookRef(locked.data.shortId) }, tx);
     if (!result.ok) return result;
 
     await audit.record(
       {
         action: "contacts.access.update",
         outcome: "allowed",
-        actor: { userId: userFromActor(actor)?.id },
-        target: { type: "contact_book", id: bookId },
+        actor: { userId: personIdOf(accessSubject) },
+        target: bookRef(locked.data.shortId),
         metadata: { accessId },
       },
       tx,
@@ -424,46 +369,22 @@ export const updateBookAccessPermission = async (
   });
 };
 
-/**
- * Counts access entries for one contact book.
- */
-export const countBookAccess = async (bookId: string): Promise<number> => {
-  if (!isUuid(bookId)) return 0;
-
-  const [row] = await sql<{ count: number }[]>`
-    SELECT COUNT(*)::int AS count
-    FROM contacts.book_access
-    WHERE book_id = ${bookId}::uuid
-  `;
-
-  return row?.count ?? 0;
-};
-
 const PERMISSION_RANK: Record<PermissionLevel, number> = { none: 0, read: 1, write: 2, admin: 3 };
 
 export const minPermission = (a: PermissionLevel, b: PermissionLevel): PermissionLevel =>
   PERMISSION_RANK[a] <= PERMISSION_RANK[b] ? a : b;
 
-/**
- * A resource-bound key holds nothing outside its exact Contacts book binding.
- * `null` leaves the decision to the grants.
- */
-export const fixedBookPermission = (actor: RequestActor, bookId: string): PermissionLevel | null => {
-  const account = actor.kind === "service_account" ? actor.serviceAccount : null;
-  if (
-    account?.kind === "resource_bound" &&
-    (account.appId !== CONTACTS_APP_ID || account.resourceType !== CONTACT_BOOK_RESOURCE_TYPE || account.resourceId !== bookId)
-  ) {
-    return "none";
-  }
-  return null;
-};
+/** Who may use the administration of Contacts, which only the /admin group asks. */
+export const isContactsAdministrator = ({ person }: Pick<RequestCaller, "person">): boolean => Boolean(person && hasRole(person, "admin"));
 
-/** The administration authority used only by the /admin group. */
-export const isContactsAdministrator = (actor: RequestActor): boolean => {
-  const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
-  return Boolean(user && hasRole(user, "admin"));
-};
+/** The authority of an administrator over the access of every book. The Cloud app on a phone never has it. */
+export const administrationAuthority =
+  ({ person, credential }: Pick<RequestCaller, "person" | "credential">, actor: RequestActor): BookAccessCaller["authority"] =>
+  async (_bookId, db) =>
+    person !== null &&
+    credential?.kind !== "mobile" &&
+    hasPermission(credentialPermission(actor), "admin") &&
+    (await accounts.users.hasInstallationAdminInTransaction({ kind: "user", user: person }, db));
 
 /** Credential scopes cap inherited grants as well as a service account’s own grants. */
 export const capByCredential = (actor: RequestActor, permission: PermissionLevel): PermissionLevel =>
@@ -474,46 +395,15 @@ export const credentialPermission = (actor: RequestActor): PermissionLevel => ca
 /** Who has access to a book, read-only: names and roles without grant IDs or dates. */
 export const listBookAccessMembers = async (bookId: string): Promise<AccessMember[]> => (await listBookAccess(bookId)).map(toAccessMember);
 
-/** Trusted live fan-out: filter many viewers in one grant query, retaining each binding and scope. */
+/** Trusted live fan-out: filter many viewers in one grant query, retaining the scope of each sign-in. */
 export const getActorsBookPermissions = async (
   bookId: string,
   readers: readonly { actor: RequestActor; accessSubject: AccessSubject }[],
 ): Promise<PermissionLevel[]> => {
-  const fixed = readers.map((reader) => fixedBookPermission(reader.actor, bookId));
-  const open = readers.filter((_, position) => fixed[position] === null);
-  if (open.length === 0 || !isUuid(bookId)) return fixed.map((permission) => permission ?? "none");
+  if (readers.length === 0 || !isUuid(bookId)) return readers.map(() => "none");
   const granted = await getEffectivePermissions({
     accessIds: sql`SELECT access_id FROM contacts.book_access WHERE book_id = ${bookId}::uuid`,
-    subjects: open.map((reader) => reader.accessSubject),
+    subjects: readers.map((reader) => reader.accessSubject),
   });
-  let next = 0;
-  return readers.map((reader, position) => fixed[position] ?? capByCredential(reader.actor, granted[next++] ?? "none"));
-};
-
-export const listContactBookApiKeys = async (bookId: string): Promise<ContactBookApiKey[]> => {
-  const [keys, accessEntries] = await Promise.all([
-    serviceAccountCredentials.listOverview({
-      pagination: { page: 1, perPage: 500 },
-      filter: {
-        serviceAccountKind: "resource_bound",
-        credentialStatus: "active",
-        appId: CONTACTS_APP_ID,
-        resourceType: CONTACT_BOOK_RESOURCE_TYPE,
-        resourceId: bookId,
-      },
-    }),
-    listBookAccess(bookId),
-  ]);
-
-  const permissionByServiceAccountId = new Map(
-    accessEntries
-      .filter((entry) => entry.principal.type === "service_account")
-      .map((entry) => [(entry.principal as { type: "service_account"; serviceAccountId: string }).serviceAccountId, entry.permission]),
-  );
-
-  return keys.items.map((item) => {
-    const permission = permissionByServiceAccountId.get(item.serviceAccount.id) ?? "none";
-    const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-    return { ...apiKeyAnswer(credential, "own"), permission };
-  });
+  return readers.map((reader, position) => capByCredential(reader.actor, granted[position] ?? "none"));
 };

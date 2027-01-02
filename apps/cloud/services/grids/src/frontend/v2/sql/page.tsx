@@ -1,4 +1,4 @@
-import { type AuthContext, auth, getDateConfig, getLocale, getUserBackedActor } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { getDisplayRuntimeContext, Layout, visiblePanelProviders } from "@k2b/cloud/ssr";
 import { z } from "zod";
 import { ssr } from "../../../config";
@@ -39,9 +39,9 @@ export default ssr<AuthContext>(async (c) => {
   const listed = asked.success ? savedList.items.find((item) => item.id === asked.data) : undefined;
   const found = asked.success && !listed ? await getSaved(base.data.id, asked.data, baseCaller(auth.getAuthority(c))) : undefined;
   const open = listed ?? (found?.ok ? found.data : undefined);
-  const user = getUserBackedActor(c) ?? undefined;
-  const assistant = user
-    ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
+  const { person } = auth.getCaller(c);
+  const assistant = person
+    ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, person, getLocale(c)).find((provider) => provider.code)
     : undefined;
   return () => (
     // on the phone the shell's bar names the page, as the table pages do

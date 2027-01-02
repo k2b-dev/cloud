@@ -43,7 +43,7 @@ release that runs now. Take `apps/cloud/services/core/scripts/count-service-acco
 from the new release:
 
 ```bash
-docker compose exec -T app-core bun run - < count-service-accounts.ts
+docker compose -f compose.prod.yml exec -T app-core bun run - < count-service-accounts.ts
 ```
 
 Part 3 lists every valid key that ends of people, of the organization and of the metrics, with its
@@ -103,7 +103,7 @@ before the update brings the accounts and keys back.
 
 A program that still uses such a key stops working with the update.
 
-This query lists these accounts. It only reads and runs on Cloud 0.102.0. For each
+This query lists these accounts. It only reads. Run it before the update. For each
 application that never ran in your installation, remove every line that begins with `UNION ALL`
 and has its name:
 
@@ -116,9 +116,11 @@ LEFT JOIN auth.service_account_credentials key ON key.service_account_id = accou
 LEFT JOIN (
   SELECT NULL::text AS app, NULL::text AS id WHERE false
   UNION ALL SELECT 'contacts', book.id::text FROM contacts.books book
+  UNION ALL SELECT 'contacts', book.short_id FROM contacts.books book
   UNION ALL SELECT 'grids', base.id::text FROM grids.bases base WHERE base.deleted_at IS NULL
   UNION ALL SELECT 'mail', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
   UNION ALL SELECT 'notebooks', notebook.id::text FROM notebooks.notebooks notebook
+  UNION ALL SELECT 'notebooks', notebook.short_id FROM notebooks.notebooks notebook
   UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND base.deletion_started_at IS NULL
   UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
   UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue
@@ -142,10 +144,13 @@ create a key at the object that the program really uses, but only after the upda
 you create before it is refused at first, like every old key of an object.
 
 To find the OAuth clients, compare `account_id` with `serviceAccountId` in
-`cld oauth clients list --json`. Link such a client to
+`cld oauth clients list --json`. The command shows 100 clients at a time. If you have more, add
+`--page 2` for the next ones, and go on until a page is empty. Link such a client to
 [another account](#link-oauth-clients-of-objects-to-another-account) after the update, too.
 
 ### Find the scheduled mails that may not go out
+
+Skip this if Mail never ran in your installation.
 
 After the update, Mail refuses scheduled mails that somebody planned with an API key:
 
@@ -193,8 +198,8 @@ application. The takeover removes every other permission of the account:
 - in the lists of who may enter other applications.
 
 This holds for every account that is taken over, also for one that an OAuth client uses or
-that is disabled. The takeover does not ask first, so look up these accounts now. This query
-only reads and runs on Cloud 0.102.0. It lists every account of an object that has more than
+that is disabled. The takeover does not ask first, so look up these accounts before the
+update. This query only reads. It lists every account of an object that has more than
 one permission. An account of metrics tokens or of a source in Pulse is listed from the first
 one on, because it needs none at its object. The permission to enter its own application does
 not count:
@@ -234,8 +239,8 @@ its objects go on reading them, because that needs no permission of the account.
 The first start of the new Core can take several minutes, because it also changes the names of
 accounts in old entries of the audit log. How long it takes depends mostly on how many entries
 name a service account, and on how fast the disk of the database writes. This query counts all
-entries and those about an account, and shows the size of the database. It only reads and runs
-on Cloud 0.102.0:
+entries and those about an account, and shows the size of the database. It only reads. Run it
+before the update:
 
 ```sql
 SELECT count(*) AS entries,
@@ -259,10 +264,12 @@ end.
 
 ### Update
 
-1. Stop all applications of Cloud, also Core.
-2. Back up the database. This backup is the only way back, together with the old
-   versions of Core and of all applications. Never take a single application back to an
-   older version of Cloud, because it does not know that
+1. Close Cloud with `cld admin maintenance on --quiesce` and stop all applications, also Core.
+   These are steps 1 and 2 of [Make a backup](/en/docs/operations/back-up-and-restore#make-a-backup).
+2. Back up the database and every other store with steps 3 and 4 of the same page. Leave out its
+   step 5, because Cloud stays closed until step 6 here. This backup is the only way back,
+   together with the old versions of Core and of all applications. Never take a single
+   application back to an older version of Cloud, because it does not know that
    [access can be at rest](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 3. Start the new Core alone, follow its log, and go through
    [Wait for the conversion](#wait-for-the-conversion):
@@ -287,11 +294,14 @@ end.
    [the deletion begins](#when-an-application-takes-over-its-accounts), and only the backup brings
    back what is deleted.
 
-6. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
+6. Read the logs of step 5 to the end, then open Cloud again with `cld admin maintenance off`. An
+   application that `cld admin maintenance status` counts as quiet deletes no old account before
+   that, but the deletion can begin as soon as you open Cloud.
+7. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
    needs no new key, because [metrics tokens with the scope `metrics:read` go on by
    themselves](#metrics-tokens-go-on-by-themselves).
-7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
-8. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
+8. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
+9. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
    and plan those again that are back in the drafts.
 
 ### Wait for the conversion
@@ -499,8 +509,8 @@ need a new key, see
 After the update, Pulse refuses the old source keys. Open the source in Pulse and create an API
 key in its details. Enter it in the program that sends the data.
 
-Keys of other objects work the same way: create a new key at the Space, the notebook or
-the other object, and enter it where the old one was used.
+If the account of another object still shows **Waiting for its app** after its application has started,
+do the same: create a new key at this object, and enter it where the old one was used.
 
 An old key works again when its application [takes over its
 account](#when-an-application-takes-over-its-accounts), unless [its object is gone or in the
@@ -523,6 +533,8 @@ new key at the same object:
    cld oauth clients list --json
    cld admin service-accounts show <account-id>
    ```
+
+   The list shows 100 clients at a time. Add `--page 2` for the next ones.
 
 2. Create a new key at the same object, with the permission that the program needs.
 3. Look up the account of the new key. It is `serviceAccountId` in the answer:
@@ -695,7 +707,8 @@ started, because only its start removes the index.
 
 ### Go back
 
-Stop all applications, restore the backup and start the previous release. Everything
+Stop all applications, [restore the backup of every
+store](/en/docs/operations/back-up-and-restore) and start the previous release. Everything
 that happened since the backup is lost: new content, messages, accounts and keys. The
 previous release does not work with a converted database: signing in with a converted
 key fails with an error there.

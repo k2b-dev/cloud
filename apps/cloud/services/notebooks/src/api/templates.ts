@@ -59,6 +59,7 @@ const app = new Hono<AuthContext>()
         201: jsonResponse(CreatedNotebookSchema, "Created notebook"),
         400: jsonResponse(ErrorResponseSchema, "Invalid template"),
         404: jsonResponse(ErrorResponseSchema, "Template not found"),
+        409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
       },
     }),
     v("json", InstantiateTemplateSchema),

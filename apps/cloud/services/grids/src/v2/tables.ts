@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
 import { lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase } from "../engine/base";
@@ -263,7 +263,7 @@ async function change(
       // As for every grant: the caller's standing is locked first, then the base; Manage is checked under both, so a
       // grant revoked while this change waited for the base counts. One change of a base at a time.
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
-      const [row] = await tx`SELECT id FROM grids.bases WHERE id = ${baseId}::uuid FOR UPDATE`;
+      const [row] = await busyOnLockConflict(() => tx`SELECT id FROM grids.bases WHERE id = ${baseId}::uuid FOR UPDATE`);
       const admitted = row ? await requireBase(baseId, caller, "admin", tx) : null;
       if (!row || !admitted) return fail(err.notFound("Base"));
       if (!admitted.id) return fail(err.forbidden("This needs Manage."));

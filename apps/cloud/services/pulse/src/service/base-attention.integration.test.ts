@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
-import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
+import { personIdentity } from "./access.test-fixture";
 import { BASE_ATTENTION_ALERT_LIMIT } from "./base-attention";
 import { seedActiveBaseStore } from "./base-store.test-fixture";
 
@@ -23,7 +23,7 @@ suiteFor("database")("base attention reads the alerts and the store state of one
     await seedActiveBaseStore(baseId);
     const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${user!.id}::uuid,'read') RETURNING id`;
     await sql`INSERT INTO pulse.base_access VALUES(${baseId}::uuid,${grant!.id}::uuid)`;
-    return { ...adminFixtureIdentity(user!.id, false), baseId };
+    return { ...personIdentity(user!.id), baseId };
   };
   const rule = (baseId: string, shortId: string, state: string, severity: string | null, since: string) =>
     sql`INSERT INTO pulse.alert_rules(short_id,base_id,name,sql,comparison,warn,critical,min_duration_seconds,interval_seconds,state,severity,since)
@@ -85,7 +85,7 @@ suiteFor("database")("base attention reads the alerts and the store state of one
       expect(read.ok && read.data.alerts.at(-1)?.reference).toBe(`Lim${String(BASE_ATTENTION_ALERT_LIMIT - 1).padStart(3, "0")}`);
       // The public base ID reads the same base.
       expect((await readBaseAttention({ ...input, baseId: input.baseId.slice(0, 6) })).ok).toBe(true);
-      expect(await readBaseAttention({ ...input, ...adminFixtureIdentity("257f31ac-d628-4505-bfd4-b5ff86ec8a98", false) })).toMatchObject({
+      expect(await readBaseAttention({ ...input, ...personIdentity("257f31ac-d628-4505-bfd4-b5ff86ec8a98") })).toMatchObject({
         ok: false,
         error: { status: 403 },
       });

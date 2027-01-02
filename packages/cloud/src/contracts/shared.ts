@@ -586,18 +586,19 @@ export const AccountActivityListResponseSchema = z.object({
 });
 export type AccountActivityListResponse = z.infer<typeof AccountActivityListResponseSchema>;
 
+/** An ID counts the same in capital and small letters, so it is read in small letters, as PostgreSQL returns it. */
 export const AuthenticatedPrincipalSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("user").describe("One user account."),
-    userId: z.uuid().describe("Exact user ID returned by the Accounts directory."),
+    userId: z.uuid().toLowerCase().describe("Exact user ID returned by the Accounts directory."),
   }),
   z.object({
     type: z.literal("group").describe("Members of one group."),
-    groupId: z.uuid().describe("Exact group ID returned by the Accounts directory."),
+    groupId: z.uuid().toLowerCase().describe("Exact group ID returned by the Accounts directory."),
   }),
   z.object({
     type: z.literal("service_account").describe("One service account."),
-    serviceAccountId: z.uuid().describe("Exact service account ID returned by the Accounts directory."),
+    serviceAccountId: z.uuid().toLowerCase().describe("Exact service account ID returned by the Accounts directory."),
   }),
   z.object({ type: z.literal("authenticated").describe("Every authenticated identity; no directory ID is needed.") }),
 ]);
@@ -627,7 +628,7 @@ export const AccessEntrySchema = z.object({
   serviceAccountHandle: z.string().optional(),
   serviceAccountDescription: z.string().optional(),
   serviceAccountHref: z.string().optional(),
-  /** The person who owns the account of a `service_account` principal, for whoever may read the list. */
+  /** The person who owns the account of a `service_account` principal. Only for people who manage the access of the object. */
   serviceAccountOwnerName: z.string().optional(),
   /**
    * A narrower part of the resource the grant covers, defined by the application, such as Mail's
@@ -639,7 +640,8 @@ export type AccessEntry = z.infer<typeof AccessEntrySchema>;
 
 /**
  * Who has access to a resource and with which role, as everyone with member access may read it: names and roles
- * only, without grant IDs, dates, or scopes. Nobody can change a grant from it.
+ * only, without grant IDs, dates, or scopes. An entry that gives no access now says so, but not why. Nobody can change a
+ * grant from it.
  */
 export const AccessMemberSchema = AccessEntrySchema.pick({
   principal: true,
@@ -648,6 +650,7 @@ export const AccessMemberSchema = AccessEntrySchema.pick({
   groupLabel: true,
   avatarHash: true,
   serviceAccountKind: true,
+  atRest: true,
 });
 export type AccessMember = z.infer<typeof AccessMemberSchema>;
 
@@ -659,6 +662,7 @@ export const toAccessMember = (entry: AccessEntry): AccessMember => ({
   ...(entry.groupLabel === undefined ? {} : { groupLabel: entry.groupLabel }),
   ...(entry.avatarHash === undefined ? {} : { avatarHash: entry.avatarHash }),
   ...(entry.serviceAccountKind === undefined ? {} : { serviceAccountKind: entry.serviceAccountKind }),
+  ...(entry.atRest ? { atRest: true } : {}),
 });
 
 export const NotebookPresenceParticipantSchema = z.object({

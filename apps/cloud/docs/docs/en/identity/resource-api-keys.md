@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Resource API keys
@@ -116,8 +116,10 @@ The source of this example is
 | `grants.write` | With `grants` | Gives the account this level, also when it already has another one |
 | `grants.remove` | With `grants` | Removes the grant of the account |
 
-All functions run in one transaction. Use only the `tx` they receive, and call no
-other application and no network there, because Cloud holds locks meanwhile.
+All functions of a change run in one transaction. Before Cloud changes an existing
+account, `authorize` and `grants.read` also run once in a transaction of their own. Use
+only the `tx` they receive, and call no other application and no network there, because
+Cloud holds locks meanwhile.
 Pass `object.ref` to `createAccess()` and `updateAccess()`, or they refuse
 [**Manage**](#manage-only-at-the-own-object).
 
@@ -204,8 +206,12 @@ Every route can answer `409` if someone else changes the same object at that mom
 The person can try again. Deletions of accounts do not get in each other's way. If two
 people delete the same account, the second one gets `404`.
 
+A change to an account of an object first checks that the account belongs to this object.
+
 An account keeps working after the person who created it is gone. Each change
-writes one entry to the audit log, with the person who made it.
+writes one entry to the audit log, with the person who made it. If Cloud refuses a change
+to an account, for example because the account does not belong to this object, the entry
+has the reason and names the account only by its ID.
 
 To find these routes from the type alone, ask Core with
 `GET /api/resources/types/<app>.<type>/service-accounts`. The answer has the `path` before
@@ -232,9 +238,18 @@ export function ItemAccounts(props: { item: { id: string; level: "read" | "write
 }
 ```
 
-`type` is the full type with the ID of your application, and `id` is the ID of the
-object. The section finds the routes and the levels itself. It
-loads the list in the browser, page by page, and says so when loading fails.
+| Prop | Required | What it does |
+| --- | --- | --- |
+| `type` | Yes | The full type with the ID of your application |
+| `id` | Yes | The ID of the object |
+| `onChange()` | No | Runs after somebody created or deleted an account here, or changed its name or its level. Use it if your page also shows the access of the accounts in another place, and load that place again. It also runs after a request that failed or got no answer, because the change may have happened. A new picture and a new or deleted key do not run it |
+| `onRead()` | No | Runs each time the section has read accounts: when the section opens, for each further page of the list, when somebody opens an account, after a change, and after a new `revision`. While the dialog of an existing account is open, it also runs when the person comes back to the browser tab, unless a change is still being saved. The list alone does not read again then. Use `onRead` if `accessNote` needs data of your own, and read that data again here. Return the promise, so that both change together. The promise has to end, because the section shows the accounts only then. If it fails, the section shows the accounts anyway |
+| `accessNote({ accountId, level })` | No | Returns what a level covers at one account, or `undefined`. Use it if the same level can cover more or less in your application, as in Mail with "Assigned conversations only". Write a short phrase in the language of the person. It stands beside the level in the list, and below the chosen level in the dialog. `accountId` is `null` for a new account |
+| `levelDescriptions` | No | A sentence of your own for a level. See below |
+
+The section finds the routes and the levels itself. It loads the list in the browser,
+page by page, and says so when loading fails. It does not notice when another part of your
+page changes the access of an account. Mount the section again after such a change.
 
 Where a person chooses between levels, each one is a card that says what the program can do. By
 default, that is "Reads what is here." for **View**, "Reads and changes what is here." for **Edit**
@@ -246,7 +261,8 @@ access, or a level that the type no longer offers. The person selects the card o
 
 If a default says too little or is not true in your application, pass a sentence of your own in
 `levelDescriptions`, in the language of the person. It then stands on the card and in the row. A
-level that you leave out keeps its default:
+level that you leave out keeps its default. If `accessNote` says something too, the row shows it below
+this sentence, and instead of the word "Access" if you pass no sentence:
 
 ```tsx
 <ServiceAccounts
@@ -282,6 +298,10 @@ The `id` may change while the page is open. The section then shows the accounts 
 object, and an open dialog closes, because it belongs to the object it was opened at. Keep
 the chosen object in the address and change it with `navigate()` or `listenPopState()` from
 `@k2b/ssr/nav`. Then Back asks first if a new key or something typed would be lost.
+
+If something else on your page can change what the accounts may do, such as the access
+dialog, pass a new value in `revision` after the change. The section then reads its accounts
+again. An open dialog stays, also one that shows a new key.
 
 Texts, dates and times follow the language and the time zone of the person.
 
@@ -677,7 +697,10 @@ sends nothing to the database for five seconds, but not a slow query, so keep th
 - **The OAuth clients** of an old account keep it with its ID and its grant at the object. Without
   a client, the key that was used last keeps it. If no key was used, or several at the same time,
   the newest of them keeps it, and of equally new ones the one with the lowest ID. Every other key
-  gets a new account at the object. The account of a key has the name of the key.
+  gets a new account at the object. The account of a key has the name of the key. If your
+  application [shows who has access](/en/docs/identity/authorization#show-who-has-access), every
+  account stands there on its own, also for people who cannot see the keys. Somebody with `admin`
+  can change the name of the account afterwards.
 - **The access of a key** is the lower of the old grant and the old scopes. The key
   then has no scopes, so people see and change its access at the object. A key whose
   scopes gave nothing keeps an account without a grant.

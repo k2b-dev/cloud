@@ -20,10 +20,33 @@ export type ServiceAccountsProps = {
   /** The ID of the object. */
   id: string;
   /**
+   * Runs after somebody created or deleted an account here, or changed its name or its level, for a page that also shows
+   * the access of the accounts somewhere else. It also runs after a request without an answer, because the change may have
+   * happened. A new picture or key does not run it.
+   */
+  onChange?: () => void;
+  /**
+   * Runs each time the section has read accounts, for a page whose `accessNote` comes from data of its own: read that
+   * data here, because somebody else may have changed it too. The section shows the accounts only when the promise has
+   * ended, so both change together, and a promise that never ends holds them back. It shows them also when the promise
+   * fails; what `accessNote` says then is up to the page.
+   */
+  onRead?: () => void | Promise<void>;
+  /**
+   * What a level covers at one account, if that differs in the application: one short phrase in the language of the person.
+   * It stands beside the level in the list and below the chosen level in the dialog. `accountId` is null for a new account.
+   */
+  accessNote?: (access: { accountId: string | null; level: Level }) => string | undefined;
+  /**
    * What a program can do with a level here, one sentence in the language of the person. Without it, a card to choose from
    * says the usual sentence, and a level that nobody can choose only "Access".
    */
   levelDescriptions?: Partial<Record<Level, string>>;
+  /**
+   * Pass a new value after something else on the page changed what the accounts may do, such as the access dialog. The
+   * section then reads its accounts again, and an open dialog stays, also one that shows a new key.
+   */
+  revision?: string | number;
 };
 
 /**
@@ -50,7 +73,10 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
       const response = await accepted(
         routes.$get({ param, query: { page: String(cursor), per_page: String(PAGE_SIZE) } }, { init: { signal: abortSignal } }),
       );
-      return { ...(await response.json()), levels };
+      const page = { ...(await response.json()), levels };
+      // After the accounts, so that a note about one of them is never older than the account.
+      await Promise.allSettled([Promise.resolve().then(() => props.onRead?.())]);
+      return page;
     },
     getNextCursor: ({ pagination }) => (pagination.has_next ? pagination.page + 1 : null),
   });
@@ -74,6 +100,13 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
   createEffect(on(object, () => setOpened(null), { defer: true }));
   const inApp = insideMobileApp();
   const { listed, read, failed } = accountList(list, accounts);
+  createEffect(
+    on(
+      () => props.revision,
+      () => void read(),
+      { defer: true },
+    ),
+  );
   const add = () => open(null);
   const empty = () => known() && accounts().length === 0;
   const stale = () => (
@@ -112,7 +145,13 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
             <AccountRows
               label={t().title}
               accounts={accounts()}
-              line={(account) => accountLine(account, context())}
+              line={(account) =>
+                accountLine(
+                  account,
+                  context(),
+                  account.level ? props.accessNote?.({ accountId: account.id, level: account.level }) : undefined,
+                )
+              }
               time={context()}
               paging={
                 failed() === "list"
@@ -129,6 +168,8 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
           const home = objectHome({
             object: shown.object,
             levels: levels(),
+            onChange: () => props.onChange?.(),
+            accessNote: (access) => props.accessNote?.(access),
             get t() {
               return t();
             },

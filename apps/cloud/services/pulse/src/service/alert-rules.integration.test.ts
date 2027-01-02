@@ -2,11 +2,11 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { serviceAccounts } from "@k2b/cloud/services";
 import { suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
-import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
 import { baseStore } from "../store/base-store";
-import { userScope } from "./access.test-fixture";
+import { identityOf, personIdentity, userScope } from "./access.test-fixture";
 import { applyAlertEvaluation, claimDueAlert, evaluateDueAlerts, releaseCancelledAlert } from "./alert-evaluator";
 import { alertRules } from "./alert-rules";
+import { grantBaseAccess } from "./base-management";
 import { enqueueBaseNotice, fanoutBaseNotices } from "./base-notifications";
 import { seedActiveBaseStore } from "./base-store.test-fixture";
 import { checkSourceFreshnessBatch } from "./source-freshness";
@@ -134,7 +134,6 @@ suiteFor("database")("alert rules preserve rights, revisions and bounded control
     const input = {
       baseId,
       user: userScope(writer!.id),
-      actor: adminFixtureIdentity(writer!.id, false).actor,
       requestId: "source-expectation",
     };
     // This PG contract deliberately leaves a durable pending mirror; it performs no store I/O.
@@ -210,7 +209,7 @@ suiteFor("database")("alert rules preserve rights, revisions and bounded control
       await sql`INSERT INTO pulse.base_access VALUES(${baseId}::uuid,${entry!.id}::uuid)`;
     }
     const input = {
-      ...adminFixtureIdentity(writer!.id, false),
+      ...personIdentity(writer!.id),
       baseId,
       name: "CPU",
       sql: "SELECT 'cpu' AS key, :load AS value",
@@ -223,39 +222,13 @@ suiteFor("database")("alert rules preserve rights, revisions and bounded control
       idempotencyKey: "save-1",
       requestId: "req-alert-1",
     };
-    const read = { ...adminFixtureIdentity(reader!.id, false), baseId: "Alert5" };
+    const read = { ...personIdentity(reader!.id), baseId: "Alert5" };
     expect(await alertRules.save({ ...input, ...read })).toMatchObject({ ok: false, error: { status: 403 } });
     const created = await alertRules.save(input);
     expect(created.ok).toBe(true);
     if (!created.ok) throw new Error("Cannot create alert fixture");
     expect(await alertRules.save(input)).toEqual(created);
     expect(await alertRules.save({ ...input, warn: 81 })).toMatchObject({ ok: false, error: { status: 409 } });
-    // Two API keys of one person share a repeated request.
-    const keyOf = async () => {
-      const account = await serviceAccounts.createUserDelegated({ name: "Personal key", delegatedUserId: writer!.id });
-      const { actor } = adminFixtureIdentity(writer!.id, false);
-      if (!account.ok || actor.kind !== "user") throw new Error("Missing personal key fixture");
-      return {
-        actor: { kind: "service_account" as const, serviceAccount: account.data, delegatedUser: actor.user, scopes: ["write"] },
-        accessSubject: { type: "user" as const, userId: writer!.id, delegatedByServiceAccountId: account.data.id },
-      };
-    };
-    const keyed = { ...input, name: "By key", idempotencyKey: "by-key", requestId: "req-by-key" };
-    const [oldest, second] = [await keyOf(), await keyOf()];
-    const byKey = await alertRules.save({ ...keyed, ...oldest });
-    if (!byKey.ok) throw new Error(byKey.error.message);
-    expect(await alertRules.save({ ...keyed, ...second })).toEqual(byKey);
-    // Also after the person has deleted the account that stood for all of them.
-    await sql`DELETE FROM auth.service_accounts WHERE id = ${oldest.actor.serviceAccount.id}::uuid`;
-    expect(await alertRules.save({ ...keyed, ...second })).toEqual(byKey);
-    expect(await alertRules.save({ ...keyed, ...(await keyOf()) })).toEqual(byKey);
-    expect(await alertRules.save({ ...keyed, ...second, warn: 81 })).toMatchObject({ ok: false, error: { status: 409 } });
-    // The browser keeps receipts of its own, because a stored key holds one id.
-    const inBrowser = await alertRules.save({ ...keyed, name: "In the browser" });
-    if (!inBrowser.ok) throw new Error(inBrowser.error.message);
-    expect(inBrowser.data.id).not.toBe(byKey.data.id);
-    await sql`DELETE FROM pulse.alert_rules WHERE short_id IN (${byKey.data.id}, ${inBrowser.data.id})`;
-    await sql`DELETE FROM pulse.base_activity WHERE base_id=${baseId}::uuid AND request_id='req-by-key'`;
     expect(await alertRules.get({ ...read, ruleId: created.data.id })).toEqual(created);
     const activity = await sql<
       { kind: string; actor: { id: string }; request_id: string }[]
@@ -294,6 +267,140 @@ suiteFor("database")("alert rules preserve rights, revisions and bounded control
     // Removing write access must also stop receipt replay, not just new writes.
     await sql`UPDATE auth.access SET permission='read' WHERE user_id=${writer!.id}::uuid`;
     expect(await alertRules.save(input)).toMatchObject({ ok: false, error: { status: 403 } });
+  }, 30_000);
+  test("a repeated request of a person counts once, in the browser and in every program with all their rights", async () => {
+    const baseId = "157f31ac-d628-4505-bfd4-b5ff86ec8a98";
+    await sql`INSERT INTO pulse.bases(id,short_id,name) VALUES(${baseId}::uuid,'Repeat','Repeated requests')`;
+    await seedActiveBaseStore(baseId);
+    const addPerson = async (name: string) => {
+      const [person] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.users(uid,provider,profile,display_name) VALUES(${name},'local','user',${name}) RETURNING id`;
+      const [entry] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.access(user_id,permission) VALUES(${person!.id}::uuid,'write') RETURNING id`;
+      await sql`INSERT INTO pulse.base_access VALUES(${baseId}::uuid,${entry!.id}::uuid)`;
+      return person!.id;
+    };
+    const [anna, ben] = [await addPerson("repeat-anna"), await addPerson("repeat-ben")];
+    const browser = personIdentity(anna);
+    const { actor } = browser;
+    if (actor.kind !== "user") throw new Error("Missing person fixture");
+    const addProgram = async () => {
+      const account = await serviceAccounts.createUserDelegated({ name: "Backup script", delegatedUserId: anna });
+      if (!account.ok) throw new Error(account.error.message);
+      const program = { kind: "service_account" as const, serviceAccount: account.data, delegatedUser: actor.user, scopes: ["write"] };
+      return {
+        id: account.data.id,
+        // A request to the API and a call that Cloud passes on name the person differently.
+        api: identityOf(program, { type: "user", userId: anna }),
+        call: identityOf(program, { type: "user", userId: anna, delegatedByServiceAccountId: account.data.id }),
+      };
+    };
+    const [first, second] = [await addProgram(), await addProgram()];
+    const own = await serviceAccounts.createOwnOfPerson({ name: "Own script", userId: anna });
+    if (!own.ok) throw new Error(own.error.message);
+    const [basis] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${anna}::uuid,'admin') RETURNING id`;
+    await sql`INSERT INTO pulse.base_access VALUES(${baseId}::uuid,${basis!.id}::uuid)`;
+    const shared = await grantBaseAccess({
+      baseId,
+      user: userScope(anna),
+      principal: { type: "service_account", serviceAccountId: own.data.id },
+      permission: "write",
+    });
+    if (!shared.ok) throw new Error(shared.error.message);
+    const ownProgram = identityOf(
+      { kind: "service_account", serviceAccount: own.data, delegatedUser: null, scopes: ["write"] },
+      { type: "service_account", serviceAccountId: own.data.id },
+    );
+    const everywhere = { browser, "first API": first.api, "first call": first.call, "second API": second.api, "second call": second.call };
+
+    const rule = (key: string) => ({
+      baseId,
+      name: `Rule ${key}`,
+      sql: "SELECT 1 AS value",
+      comparison: "above" as const,
+      warn: 1,
+      critical: null,
+      minDurationSeconds: 0,
+      intervalSeconds: 300,
+      idempotencyKey: key,
+    });
+    const rules = async (key: string) =>
+      (await sql<{ short_id: string }[]>`SELECT short_id FROM pulse.alert_rules WHERE base_id=${baseId}::uuid AND name=${`Rule ${key}`}`)
+        .length;
+    for (const [from, start] of Object.entries(everywhere)) {
+      const saved = await alertRules.save({ ...start, ...rule(from) });
+      if (!saved.ok) throw new Error(saved.error.message);
+      for (const again of Object.values(everywhere)) expect(await alertRules.save({ ...again, ...rule(from) })).toEqual(saved);
+      expect(await alertRules.save({ ...browser, ...rule(from), warn: 2 })).toMatchObject({ ok: false, error: { status: 409 } });
+      expect(await rules(from)).toBe(1);
+      // Another person and an account with rights of its own are somebody else. Their request is a new one, and its name is taken.
+      for (const other of [personIdentity(ben), ownProgram])
+        expect(await alertRules.save({ ...other, ...rule(from) })).toMatchObject({
+          ok: false,
+          error: { status: 409, message: "An alert rule with this name already exists" },
+        });
+      const removal = { baseId, ruleId: saved.data.id, expectedRevision: 1, idempotencyKey: `remove ${from}` };
+      expect(await alertRules.remove({ ...start, ...removal })).toEqual({ ok: true, data: undefined });
+      for (const again of Object.values(everywhere)) expect((await alertRules.remove({ ...again, ...removal })).ok).toBe(true);
+      expect(await alertRules.remove({ ...ownProgram, ...removal })).toMatchObject({ ok: false, error: { status: 404 } });
+    }
+
+    // Receipts from before stand under the kind and the id of whoever sent the request.
+    const digest = (value: unknown) => new Bun.CryptoHasher("sha256").update(JSON.stringify(value)).digest("hex");
+    const user = { type: "user", userId: anna };
+    const before = {
+      browser: (operation: string, key: string) => digest([operation, "user", anna, user, key]),
+      "by API": (operation: string, key: string) => digest([operation, "service_account", first.id, user, key]),
+      "by call": (operation: string, key: string) =>
+        digest([operation, "service_account", first.id, { ...user, delegatedByServiceAccountId: first.id }, key]),
+    };
+    for (const [form, keyOf] of Object.entries(before)) {
+      const key = `before ${form}`;
+      const saved = await alertRules.save({ ...browser, ...rule(key) });
+      if (!saved.ok) throw new Error(saved.error.message);
+      await sql`UPDATE pulse.alert_rule_operations SET operation_key=${keyOf("save", key)} WHERE base_id=${baseId}::uuid AND operation_key=${before.browser("save", key)}`;
+      // Also once the person deleted the account that sent it.
+      if (form === "by call") await sql`DELETE FROM auth.service_accounts WHERE id=${first.id}::uuid`;
+      for (const again of [browser, second.api, second.call]) expect(await alertRules.save({ ...again, ...rule(key) })).toEqual(saved);
+      expect(await rules(key)).toBe(1);
+    }
+
+    // The browser and a program used one key each for themselves, for the same request or for another one. Nobody can say
+    // which of the two is meant, whoever asks and whichever of the two is sent again.
+    const usedTwice = { ok: false, error: { status: 409, message: expect.stringContaining("already used more than once") } };
+    const callers = [browser, second.api, second.call];
+    const moveReceipt = (from: string, to: string) =>
+      sql`UPDATE pulse.alert_rule_operations SET operation_key=${to} WHERE base_id=${baseId}::uuid AND operation_key=${from}`;
+    const twice = await alertRules.save({ ...browser, ...rule("twice") });
+    if (!twice.ok) throw new Error(twice.error.message);
+    await sql`INSERT INTO pulse.alert_rule_operations(base_id,operation_key,input_hash,response)
+      SELECT base_id,${before["by API"]("save", "twice")},input_hash,response FROM pulse.alert_rule_operations
+      WHERE base_id=${baseId}::uuid AND operation_key=${before.browser("save", "twice")}`;
+    for (const again of callers) expect(await alertRules.save({ ...again, ...rule("twice") })).toMatchObject(usedTwice);
+    expect(await rules("twice")).toBe(1);
+
+    // Two different rules under one key. The first receipt gets its old form once the second one is written.
+    const [one, other] = ["one", "other"].map((name) => ({ ...rule("shared"), name: `Rule ${name}` }));
+    const made: { id: string }[] = [];
+    for (const input of [one!, other!]) {
+      const key = made.length ? "shared" : "shared first";
+      const saved = await alertRules.save({ ...browser, ...input, idempotencyKey: key });
+      if (!saved.ok) throw new Error(saved.error.message);
+      made.push(saved.data);
+    }
+    await moveReceipt(before.browser("save", "shared first"), before["by API"]("save", "shared"));
+    for (const again of callers)
+      for (const input of [one!, other!]) expect(await alertRules.save({ ...again, ...input })).toMatchObject(usedTwice);
+    // The same for two deletions.
+    const removals = made.map(({ id }) => ({ baseId, ruleId: id, expectedRevision: 1, idempotencyKey: "remove shared" }));
+    expect((await alertRules.remove({ ...browser, ...removals[0]! })).ok).toBe(true);
+    await moveReceipt(before.browser("delete", "remove shared"), "aside");
+    expect((await alertRules.remove({ ...browser, ...removals[1]! })).ok).toBe(true);
+    await moveReceipt("aside", before["by API"]("delete", "remove shared"));
+    for (const again of callers)
+      for (const removal of removals) expect(await alertRules.remove({ ...again, ...removal })).toMatchObject(usedTwice);
   }, 30_000);
   test("evaluation is fenced, keeps missing keys, and commits notifications atomically", async () => {
     const baseId = "247f31ac-d628-4505-bfd4-b5ff86ec8a98",

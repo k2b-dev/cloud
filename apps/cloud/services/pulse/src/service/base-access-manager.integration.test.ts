@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { PermissionLevel, Principal } from "@k2b/cloud/server";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
+import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { machineScope, userScope } from "./access.test-fixture";
@@ -94,7 +95,6 @@ suite("Pulse base keeps a manager", () => {
         (
           await checkBaseCreation({
             user: machineScope(accountId, "code", ["admin"]),
-            agent: true,
           })
         ).ok,
       ).toBe(false);
@@ -110,7 +110,7 @@ suite("Pulse base keeps a manager", () => {
 
   test("an account of a person with rights of its own cannot create a base", async () => {
     const own = machineScope(crypto.randomUUID(), null, ["read", "write", "admin"]);
-    expect((await checkBaseCreation({ user: own, agent: true })).ok).toBe(false);
+    expect((await checkBaseCreation({ user: own })).ok).toBe(false);
   });
 
   test("Code reads a public base and nothing more, also when everyone has Manage", async () => {
@@ -146,6 +146,43 @@ suite("Pulse base keeps a manager", () => {
 
     expectLastManager(await updateBaseAccess({ baseId, accessId: own, user: userScope(userId), permission: "write", locale: "de" }));
     expectLastManager(await revokeBaseAccess({ baseId, accessId: own, user: userScope(userId) }));
+  });
+
+  test("a change costs the same statements, however many accounts of the organization manage the base", async () => {
+    const baseId = await insertBase();
+    const userId = await insertUser();
+    await bind(baseId, { type: "user", userId }, "admin");
+    const entry = await bind(baseId, { type: "user", userId: await insertUser() }, "read");
+    const addManagers = async (count: number) => {
+      for (let index = 0; index < count; index++) {
+        const [account] = await sql<{ id: string }[]>`
+          INSERT INTO auth.service_accounts (name, kind) VALUES (${`pulse-manager-${crypto.randomUUID()}`}, 'agent') RETURNING id`;
+        created.agents.push(account!.id);
+        const granted = await grantBaseAccess({
+          baseId,
+          user: userScope(userId),
+          principal: { type: "service_account", serviceAccountId: account!.id },
+          permission: "admin",
+        });
+        expect(granted.ok).toBe(true);
+      }
+    };
+    const cost = async () => {
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(async () => {
+          expect((await updateBaseAccess({ baseId, accessId: entry, user: userScope(userId), permission: "write" })).ok).toBe(true);
+        });
+        return statements.length;
+      } finally {
+        await meter.close();
+      }
+    };
+    const none = await cost();
+    await addManagers(1);
+    const one = await cost();
+    await addManagers(4);
+    expect([one, await cost()]).toEqual([none, none]);
   });
 
   test("a second manager unlocks the change, and a group alone still counts", async () => {

@@ -46,7 +46,15 @@ describe("accessMemberEntries", () => {
       })),
       { locale: "en" },
     );
-    expect(entries.map((entry) => entry.detail)).toEqual(["Service account", "Personal", "API key", "Service account"]);
+    expect(entries.map((entry) => entry.detail)).toEqual(["Service account", "Personal", "Service account", "Service account"]);
+  });
+
+  test("a member whose entry gives no access now says so and has no role", () => {
+    const paused = { ...members[2]!, serviceAccountKind: undefined, atRest: true as const };
+    expect(accessMemberEntries([paused], { locale: "en" })[0]).toMatchObject({
+      detail: "Paused: this entry gives no access now.",
+      role: "",
+    });
   });
 
   test("speaks the request locale", () => {

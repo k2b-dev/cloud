@@ -7,7 +7,6 @@ import {
   type CloudResourceView,
   capabilityPage,
   defineCapabilities,
-  hasRole,
   UniversalSearchDataSchema,
   type UniversalSearchInput,
   UniversalSearchInputSchema,
@@ -377,7 +376,6 @@ const sourceWriteTarget = async (
     baseId: baseIdFor(access.data, "write"),
     sourceId,
     user: scope.data,
-    actor: scope.data.authority.actor,
     requestId: context.requestId,
   });
 };
@@ -414,12 +412,7 @@ const creationTarget = async (context: CapabilityExecutionContext) => {
   if (!(await pulseStoreConfigured())) return fail({ ...PULSE_NOT_CONFIGURED, status: 500 });
   const scope = scopeFor(context);
   if (!scope.ok) return scope;
-  const { actor } = scope.data.authority;
-  return ok({
-    user: scope.data,
-    agent: actor.kind === "service_account",
-    isCloudAdmin: actor.kind === "user" && hasRole(actor.user, "admin"),
-  });
+  return ok({ user: scope.data });
 };
 const destroyTarget = async (input: z.infer<typeof BaseDestroyInputSchema>, context: CapabilityExecutionContext) => {
   if (!(await pulseStoreConfigured())) return fail({ ...PULSE_NOT_CONFIGURED, status: 500 });

@@ -41,7 +41,6 @@ const decodeCursor = (value?: string): Result<MatchCursor | null> => {
 
 export const resolveContactsByEmail = async (params: {
   subject: AccessSubject;
-  boundBookId: string | null;
   input: ContactResolveInput;
 }): Promise<Result<ContactResolvePage>> => {
   const cursor = decodeCursor(params.input.cursor);
@@ -59,7 +58,6 @@ export const resolveContactsByEmail = async (params: {
       permission: sql`a.permission`,
     },
   });
-  const boundBookMatch = params.boundBookId ? sql`c.book_id = ${params.boundBookId}::uuid` : sql`true`;
   const emails = toPgTextArray(params.input.emails);
   const contactIds = params.input.contactIds?.length ? toPgUuidArray(params.input.contactIds) : null;
   const limit = params.input.limit;
@@ -109,7 +107,6 @@ export const resolveContactsByEmail = async (params: {
       JOIN auth.access a ON a.id = ba.access_id
       WHERE a.permission IN ('read'::auth.permission_level, 'write'::auth.permission_level, 'admin'::auth.permission_level)
         AND ${principalMatch}
-        AND ${boundBookMatch}
         AND (${contactIds}::uuid[] IS NULL OR c.id = ANY(${contactIds}::uuid[]))
         AND (${cursor.data?.id ?? null}::uuid IS NULL OR c.id > ${cursor.data?.id ?? null}::uuid)
       GROUP BY c.id, book.name
@@ -126,7 +123,6 @@ export const resolveContactsByEmail = async (params: {
       JOIN auth.access a ON a.id = ba.access_id
       WHERE a.permission IN ('read'::auth.permission_level, 'write'::auth.permission_level, 'admin'::auth.permission_level)
         AND ${principalMatch}
-        AND ${boundBookMatch}
         AND (${contactIds}::uuid[] IS NULL OR c.id = ANY(${contactIds}::uuid[]))
       ORDER BY email
       LIMIT 100

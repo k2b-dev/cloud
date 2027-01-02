@@ -20,10 +20,11 @@ export type RulesRefusal =
 export type RulesDetail = { code?: string; message?: string };
 type Refused = { ok: false; reason: RulesRefusal; detail?: RulesDetail };
 
-const reasonOf = (status: number, code: string | undefined): RulesRefusal => {
+const reasonOf = (status: number, code: string | undefined, retryable: boolean | undefined): RulesRefusal => {
   switch (code) {
     case "CONFLICT":
-      return "changedMeanwhile";
+      // another change stopped this one before anything was saved: the same rules can go again
+      return retryable ? "failed" : "changedMeanwhile";
     case "BASE_RESTORING":
       return "restoring";
     case "BASE_BACKUP_CAPACITY":
@@ -45,8 +46,8 @@ const reasonOf = (status: number, code: string | undefined): RulesRefusal => {
  */
 const refusalOf = async (response: { status: number; json(): Promise<unknown> }): Promise<Refused> => {
   if (response.status === 403) return { ok: false, reason: "needsManage" };
-  const body = (await response.json().catch(() => undefined)) as { code?: string; message?: string } | undefined;
-  const reason = reasonOf(response.status, body?.code);
+  const body = (await response.json().catch(() => undefined)) as { code?: string; message?: string; retryable?: boolean } | undefined;
+  const reason = reasonOf(response.status, body?.code, body?.retryable);
   return reason === "refused" || reason === "rowsBreak"
     ? { ok: false, reason, detail: { ...(body?.code ? { code: body.code } : {}), ...(body?.message ? { message: body.message } : {}) } }
     : { ok: false, reason };

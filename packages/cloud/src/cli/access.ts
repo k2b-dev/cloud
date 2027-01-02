@@ -245,9 +245,11 @@ const resolveEntityPrincipal = async (
   target?: CloudResourceRef,
 ): Promise<Principal> => {
   if (isUuid(ref)) {
-    if (kind === "user") return { type: "user", userId: ref };
-    if (kind === "group") return { type: "group", groupId: ref };
-    return { type: "service_account", serviceAccountId: ref };
+    // Reads the ID as the access API does, so that it is found in the list of entries in capital letters too.
+    const { AuthenticatedPrincipalSchema } = await import("../contracts/shared");
+    if (kind === "user") return AuthenticatedPrincipalSchema.parse({ type: "user", userId: ref });
+    if (kind === "group") return AuthenticatedPrincipalSchema.parse({ type: "group", groupId: ref });
+    return AuthenticatedPrincipalSchema.parse({ type: "service_account", serviceAccountId: ref });
   }
 
   const codeHandle = kind === "service_account" && (await import("../contracts/shared")).CODE_ACCOUNT_HANDLE_PATTERN.test(ref);

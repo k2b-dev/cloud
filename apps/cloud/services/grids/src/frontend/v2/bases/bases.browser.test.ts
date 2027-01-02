@@ -367,6 +367,29 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
+  test("a refused table says whether the base has changed or another change only got in the way", async () => {
+    for (const [language, retryable, says] of [
+      ["de", true, "Es wurde nichts geändert, weil eine andere Änderung dazwischenkam: Versuche es noch einmal."],
+      ["en", true, "Nothing was changed because another change got in the way: try again."],
+      ["en", false, "The base changed in the meantime. Reload the page and try again."],
+    ] as const) {
+      const { context, tab, errors } = await openV2(wide, `${HOME}?new=table&lang=${language}`, async (tab) => {
+        await tab.route("**/api/grids/bases/*/tables", (route) =>
+          route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Internal diagnostic", ...(retryable ? { retryable } : {}) } }),
+        );
+      });
+      try {
+        const dialog = tab.getByRole("dialog");
+        await dialog.getByRole("textbox").fill("Lieferanten");
+        await dialog.getByRole("textbox").press("Enter");
+        expect(await dialog.getByRole("alert").innerText()).toContain(says);
+        expect(errors.filter((error) => !error.includes("409"))).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a table on its way holds its dialog until the base answers, and a refusal lets it go again", async () => {
     const answer = Promise.withResolvers<void>();
     const { context, tab, errors } = await openV2(wide, `${HOME}?new=table`, async (tab) => {
@@ -834,7 +857,7 @@ describe("Grids v2 › bases", () => {
           ["Buchhaltung", "Gruppe", "Ansehen"],
           ["Alle angemeldeten Personen", "Ansehen"],
         ]);
-        expect(await tab.locator(".bs h2").allInnerTexts()).toEqual(["Wer Zugriff hat5", "Was die Stufen dürfen"]);
+        expect(await tab.locator(".bs h2").allInnerTexts()).toEqual(["Wer Zugriff hat5", "Dienstkonten", "Was die Stufen dürfen"]);
         expect(await tab.locator(".bs").innerText()).toContain("Tabellen und Felder einrichten, Zugriff, Base löschen");
         // as the mockup: the rows stand flush with the section's column, small faces, the level in the row's ink
         const look = await list.evaluate((element) => {
@@ -934,34 +957,43 @@ describe("Grids v2 › bases", () => {
       const tabs = tab.getByRole("navigation", { name: "Bereiche der Einstellungen" });
       expect(await tabs.getByRole("link", { name: /Zugriff/ }).innerText()).toContain("5");
       expect(await tabs.getByRole("link", { name: /Zugriff/ }).getAttribute("aria-current")).toBe("page");
-      // a changed level goes to the base's access API, and the summary reads the stored list again
-      const calls = await api(tab, (call) =>
-        call.method === "GET"
-          ? { json: WERKSTATT_ACCESS.map((entry) => (entry.displayName === "Jonas Weber" ? { ...entry, permission: "read" } : entry)) }
-          : {},
-      );
+      // a changed level goes to the base's access API, and the page reads the base and the stored list again
+      let saved: "write" | "read" = "write";
+      const calls = await api(tab, (call) => {
+        if (call.path === `/api/grids/bases/${WERKSTATT_BASE.id}`) return { json: WERKSTATT_BASE };
+        if (call.method === "GET")
+          return { json: WERKSTATT_ACCESS.map((entry) => (entry.displayName === "Jonas Weber" ? { ...entry, permission: saved } : entry)) };
+        saved = "read";
+        return {};
+      });
       await tab.getByRole("button", { name: "Zugriff bearbeiten" }).click();
       const dialog = tab.getByRole("dialog").first();
       await dialog.waitFor();
       expect(await dialog.innerText()).toContain("Werkstatt");
+      await dialog.getByText("Jonas Weber").waitFor();
       await dialog
         .locator('[data-k2-part="Row"]')
         .filter({ hasText: "Jonas Weber" })
         .getByRole("button", { name: /^(Bearbeiten|Ansehen|Verwalten)/ })
         .click();
       await tab.getByRole("menuitemradio", { name: /Ansehen/ }).click();
-      // the summary reads the list again after the dialog closed, on its own time: the answer to that read comes only
-      // after the route recorded it, so waiting for it leaves both calls in `calls`
-      const reread = tab.waitForResponse(
-        (response) =>
-          response.request().method() === "GET" && new URL(response.url()).pathname === `/api/grids/bases/${WERKSTATT_BASE.id}/access`,
+      // the page reads both again after the dialog closed, on its own time and side by side: the answer to a read comes
+      // only after the route recorded it, so waiting for them leaves every call in `calls`
+      const reread = Promise.all(
+        [`/api/grids/bases/${WERKSTATT_BASE.id}`, `/api/grids/bases/${WERKSTATT_BASE.id}/access`].map((path) =>
+          tab.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === path),
+        ),
       );
       await dialog.getByRole("region", { name: "Ungespeicherte Änderungen" }).getByRole("button", { name: "Speichern" }).click();
       await dialog.waitFor({ state: "detached" });
       await reread;
       const jonas = WERKSTATT_ACCESS.find((entry) => entry.displayName === "Jonas Weber")!;
-      expect(calls.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+      const made = calls.map(({ method, path, body }) => ({ method, path, body }));
+      expect([...made.slice(0, 2), ...made.slice(2).sort((a, b) => a.path.length - b.path.length)]).toEqual([
+        // the dialog starts from what is stored now
+        { method: "GET", path: `/api/grids/bases/${WERKSTATT_BASE.id}/access`, body: null },
         { method: "PATCH", path: `/api/grids/bases/${WERKSTATT_BASE.id}/access/${jonas.id}`, body: { permission: "read" } },
+        { method: "GET", path: `/api/grids/bases/${WERKSTATT_BASE.id}`, body: null },
         { method: "GET", path: `/api/grids/bases/${WERKSTATT_BASE.id}/access`, body: null },
       ]);
       expect(errors).toEqual([]);

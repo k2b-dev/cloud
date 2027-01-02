@@ -19,7 +19,7 @@ Use `cld notebooks` to read and write notes by ID or path, keep a notebook as a 
 - [Search and discovery](#search-and-discovery)
 - [Named blocks](#named-blocks)
 - [Attachments, versions, and exports](#attachments-versions-and-exports)
-- [Access, API keys, and snapshots](#access-api-keys-and-snapshots)
+- [Access, service accounts, and snapshots](#access-service-accounts-and-snapshots)
 - [Command reference](#command-reference)
 - [JSON contracts](#json-contracts)
 - [Further references](#further-references)
@@ -137,7 +137,7 @@ cld notebooks preview <note> --json
 cld notebooks preview <note> --from ./draft.md --json
 ```
 
-Preview checks query, TOC and chart blocks. It reports formula errors in cells used by charts. It does not validate every Markdown feature, data block or table formula. It needs an existing note: for a new note, `write` it first, preview the saved page, and correct it with `write --if-content-hash`. To test a draft before it exists, preview it against any note you can write in the same notebook; `children` and `descendants` scopes then refer to that note. Preview requires a user-backed sign-in credential; notebook resource-bound API keys are not supported. Without `--from` or `--content`, it previews the saved page with read access. With a draft it requires write access and an unlocked note, and it never saves. It evaluates queries against saved note data and builds the contents list from the draft headings. Charts read the draft's own tables, lists and data blocks.
+Preview checks query, TOC and chart blocks. It reports formula errors in cells used by charts. It does not validate every Markdown feature, data block or table formula. It needs an existing note: for a new note, `write` it first, preview the saved page, and correct it with `write --if-content-hash`. To test a draft before it exists, preview it against any note you can write in the same notebook; `children` and `descendants` scopes then refer to that note. Preview needs a person or a program with all their rights; service accounts with rights of their own cannot use it. Without `--from` or `--content`, it previews the saved page with read access. With a draft it requires write access and an unlocked note, and it never saves. It evaluates queries against saved note data and builds the contents list from the draft headings. Charts read the draft's own tables, lists and data blocks.
 
 The JSON result contains `markdown`, rendered `blocks` (`line`, `html`), `headings` (`id`, `line`), and `diagnostics` (`line`, `message`). Source lines are 1-based. `headings` includes only headings with an exact source position. Diagnostics produce exit code 1 while retaining the JSON result; a clean preview returns 0. Check diagnostics before applying a draft with `write` or `edit`.
 
@@ -157,7 +157,7 @@ A path segment matches the child notes whose title has the same slug:
 
 So `Übersicht & Größe`, `übersicht & größe`, and `uebersicht-groesse` name the same note. Titles and notebook names are not unique. When a segment or a notebook name matches more than one candidate, the command fails and lists every candidate with its path and ID; it never guesses. Use the ID from that list.
 
-Notebook-scoped commands (`ls`, `tree`, `pull`, `tags`, `export`, `update`, and the `attachments`, `api-keys`, `snapshots`, and `access` groups) take `<notebook>` as ID or exact name, or a mirror folder. In `ls`, `tree`, and `cp`, `<notebook>:<path>` narrows to a note. `<notebook>:` with an empty path addresses the notebook itself, for example `cld notebooks stat Docs:`.
+Notebook-scoped commands (`ls`, `tree`, `pull`, `tags`, `export`, `update`, and the `attachments`, `snapshots`, and `access` groups) take `<notebook>` as ID or exact name, or a mirror folder. In `ls`, `tree`, and `cp`, `<notebook>:<path>` narrows to a note. `<notebook>:` with an empty path addresses the notebook itself, for example `cld notebooks stat Docs:`.
 
 ## Agent workflow
 
@@ -398,7 +398,7 @@ cld notebooks export Docs --out ./docs.zip
 
 `attach` uploads a file to the note's notebook and prints a ready-to-paste Markdown link; paste it with `edit` or into a mirror file. Attachments belong to the notebook, so `attach Docs: ./file.pdf` works without a note. `attachments delete` shows how many notes link the file before it asks. A version restore needs an existing empty target note, so the current note is never overwritten. The ZIP export is portable notebook data; keep it secure.
 
-## Access, API keys, and snapshots
+## Access, service accounts, and snapshots
 
 ```bash
 cld notebooks access list Docs --json
@@ -407,9 +407,8 @@ cld notebooks access grant Docs --group <group-id> --permission write --json
 cld notebooks access grant Docs --service-account "Release bot" --permission write --json
 cld notebooks access set Docs --group <group-id> --permission read --json
 cld notebooks access revoke Docs --access-id <access-id> --yes
-cld notebooks api-keys create Docs automation --permission write --json
-cld notebooks api-keys list Docs --json
-cld notebooks api-keys revoke Docs <key-id> --yes
+cld service-accounts ls notebooks.notebook <notebook-id>
+cld service-accounts add notebooks.notebook <notebook-id> --name "Nightly import" --level write --out import.key
 cld notebooks snapshots show Docs
 cld notebooks snapshots set Docs --enabled true --endpoint https://s3.example.com --region eu-central-1 --bucket backups \
   --access-key-id "$ACCESS_KEY" --secret-access-key "$SECRET_KEY"
@@ -417,7 +416,11 @@ cld notebooks snapshots run Docs
 cld notebooks snapshots logs Docs --json
 ```
 
-Permissions are `read`, `write`, or `admin`. `--service-account` takes a service account ID or exact name, and `search-principals --kind service_account` finds service accounts of the organization. The `access list` table shows their grants and hides grants of resource-bound service accounts behind notebook API keys unless you pass `--include-service-accounts`, which lists them with type `resource-bound`. A service account of the organization with a grant lists, reads, and writes notes under its own identity like a person with the same grant; its token's scopes cap that grant. Your own service accounts with rights of their own work the same way up to `write`, while you manage the notebook. The account behind a notebook API key also reaches other notebooks that were shared with it. Creating notebooks, comments, favorites, and access or API-key management stay limited to people. The token from `api-keys create` is shown once; store it in the intended secret manager and never in a note or log. Snapshot reads are redacted; pass secrets through shell variables, not literals.
+Permissions are `read`, `write`, or `admin`. `--service-account` takes a service account ID or exact name, and `search-principals --kind service_account` finds service accounts of the organization. The `access list` table shows their grants. It leaves out the service accounts of objects, also those of another notebook that can use this one; `--include-service-accounts` shows them with type `resource-bound`. The Code of another object is always in the table, with type `service account`, and `--json` always returns every entry. A service account with a grant lists and reads notes and comments on passages under its own identity, and with `write` it also writes them. If several grants count for the account, the highest decides, and the scopes of its sign-in are an upper limit on top. Your own service accounts with rights of their own work up to `write`. Only you can add them, by exact name or ID; an account with all your rights needs no grant. Their entry rests on the entry that let you manage the notebook. While that one does not allow `admin`, theirs is paused and gives no access. If you still manage the notebook in another way, for example through a group, grant the access once more or use `access set`. Creating notebooks, writing in the page discussion, favorites, and managing service accounts need a person or a program with all their rights.
+
+A program that works in one notebook gets a service account of this notebook, with its own API key and its own level. These commands are a plugin of their own: install it with `cld plugins install service-accounts`. `cld service-accounts --help` lists the commands; they need the ID of the notebook from `cld notebooks ls`. Only a person who manages the notebook can use them, signed in with the `admin` scope: `cld login <profile> --scope 'openid profile email offline_access read write admin'`. A personal API key can list the accounts, change their name and level, and create one with `--no-key`, but it cannot create, replace, or delete a key or delete an account. An API key is shown once, so store it at once and never in a note or log. The key of `add` ends after 90 days unless you pass `--expires` with a date or `never`. `cld service-accounts rm … --yes` deletes the account with its key and all its access. Deleting the notebook deletes its service accounts too.
+
+Snapshot reads are redacted; pass secrets through shell variables, not literals.
 
 ## Command reference
 
@@ -448,7 +451,6 @@ All commands support the global options `--json`, `--profile`, `--server`, and `
 | `versions list\|cat\|restore` | Note history. |
 | `attachments list\|download\|delete` | Notebook files. |
 | `favorites list\|add\|remove` | Your favorite notes. |
-| `api-keys list\|create\|revoke` | Notebook-bound API keys. |
 | `snapshots show\|set\|logs\|run` | S3 snapshots. |
 | `access list\|grant\|set\|revoke\|search-principals` | Direct access grants. |
 

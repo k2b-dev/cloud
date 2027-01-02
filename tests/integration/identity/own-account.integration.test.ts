@@ -497,12 +497,15 @@ suiteFor(
     }
   });
 
-  const setPerson = (set: SQLQuery) => (person: string) => sql`UPDATE auth.users SET ${set} WHERE id = ${person}::uuid`;
+  const setPerson = (set: () => SQLQuery) => (person: string) => sql`UPDATE auth.users SET ${set()} WHERE id = ${person}::uuid`;
   const category = (enabled: boolean) => async () => settings.set("user.category.login.enabled", enabled);
   const states: Record<string, { end: (person: string) => Promise<unknown>; back?: (person: string) => Promise<unknown>; signsIn?: true }> =
     {
-      locked: { end: setPerson(sql`status = 'locked'`), back: setPerson(sql`status = 'active'`) },
-      expired: { end: setPerson(sql`account_expires = now() - interval '1 second'`), back: setPerson(sql`account_expires = NULL`) },
+      locked: { end: setPerson(() => sql`status = 'locked'`), back: setPerson(() => sql`status = 'active'`) },
+      expired: {
+        end: setPerson(() => sql`account_expires = now() - interval '1 second'`),
+        back: setPerson(() => sql`account_expires = NULL`),
+      },
       disabled: { end: category(false), back: category(true) },
       deleted: { end: (person) => sql`DELETE FROM auth.users WHERE id = ${person}::uuid` },
       // The account has its own key, so only what is open ends.

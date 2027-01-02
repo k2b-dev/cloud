@@ -497,6 +497,7 @@ function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; r
           await call(apiClient.venues[":id"].access[":accessId"].$delete({ param: { id: venueId(), accessId } }), t().revokeAccessFailed);
         },
         allowedLevels: levels,
+        ownAccounts: true,
       });
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), { status: "bad" });

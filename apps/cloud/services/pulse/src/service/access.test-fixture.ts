@@ -1,6 +1,35 @@
-import type { CapabilityExecutionContext, ServiceAccount } from "@k2b/cloud/contracts";
+import type { CapabilityExecutionContext, RequestActor, ServiceAccount } from "@k2b/cloud/contracts";
+import type { AccessSubject } from "@k2b/cloud/server";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
-import { accessScopeFor } from "./access-control";
+import { scopeFromAuthority } from "./access-control";
+
+/** The scope of a request that arrived with this actor, for tests that call the service. */
+export const accessScopeFor = (actor: RequestActor, accessSubject: AccessSubject) =>
+  scopeFromAuthority({
+    actor,
+    accessSubject,
+    credentialKind: actor.delegation
+      ? "invocation"
+      : actor.kind === "user"
+        ? actor.oauthScopes
+          ? "oauth"
+          : "session"
+        : actor.credentialId
+          ? "api_key"
+          : "oauth",
+    scopes: actor.kind === "user" ? [...(actor.oauthScopes ?? [])] : actor.scopes,
+  });
+
+/** Who asks, as the services that check the base themselves take it. */
+export const identityOf = (actor: RequestActor, accessSubject: AccessSubject) => ({
+  actor,
+  accessSubject,
+  scope: accessScopeFor(actor, accessSubject),
+});
+export const personIdentity = (id: string) => {
+  const { actor, accessSubject } = adminFixtureIdentity(id, false);
+  return identityOf(actor, accessSubject);
+};
 
 export const userScope = (id: string) => {
   const identity = adminFixtureIdentity(id, false);
@@ -8,6 +37,12 @@ export const userScope = (id: string) => {
   if (!scope.ok || !("user" in scope.data)) throw new Error("Missing user scope");
   return scope.data;
 };
+/** What Cloud knows about the account of an object, such as `pulse.pulse_source` with the short ID of the source. */
+export const accountOf = (type: string, id: string) => ({
+  owner: { kind: "resource" as const, ref: { type, id } },
+  access: "own" as const,
+  managedBy: { appId: "pulse", for: null },
+});
 export const machineScope = (
   id: string,
   kind: ServiceAccount["kind"],
@@ -25,6 +60,7 @@ export const machineScope = (
     appId: binding ? "pulse" : null,
     resourceType: binding?.resourceType ?? null,
     resourceId: binding?.resourceId ?? null,
+    ...(binding ? accountOf(`pulse.${binding.resourceType}`, binding.resourceId) : {}),
   };
   const scope = accessScopeFor(
     { kind: "service_account", serviceAccount, delegatedUser: null, scopes },

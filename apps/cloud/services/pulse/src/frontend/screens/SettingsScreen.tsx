@@ -466,9 +466,9 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
     { level: "write", label: t().edit, icon: "ti-pencil" },
     { level: "admin", label: t().manage, icon: "ti-shield" },
   ];
-  // as many as `AccessList` has rows: one per principal, without denials and API keys
+  // as many as `AccessList` has rows: one per principal, without denials
   const count = () => {
-    const shown = entries()?.filter((entry) => entry.permission !== "none" && entry.serviceAccountKind !== "resource_bound");
+    const shown = entries()?.filter((entry) => entry.permission !== "none");
     return shown && new Set(shown.map((entry) => principalKey(entry.principal))).size;
   };
   const edit = async () => {
@@ -500,6 +500,7 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
           wrote = true;
         },
         allowedLevels: levels(),
+        ownAccounts: true,
         signal: owner.signal,
       });
     } finally {
@@ -517,7 +518,7 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
         actions={[{ label: t().editAccess, icon: "lock-access", disabled: !entries() || editing(), onClick: () => void edit() }]}
       >
         <Show when={entries()} fallback={<Failed text={t().accessLoadFailed} onRetry={() => void load()} />}>
-          {(list) => <AccessList entries={list()} allowedLevels={levels()} label={t().peopleAndGroups} />}
+          {(list) => <AccessList entries={list()} allowedLevels={levels()} label={t().peopleAndGroups} objectAccounts />}
         </Show>
       </Section>
     </Show>

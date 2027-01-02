@@ -19,7 +19,7 @@ const accounts: [ServiceAccountKind, Facts, { manages: boolean; creates: boolean
   ["user_delegated", { owner: { kind: "person", userId: "qdt" }, access: "owner", managedBy: null }, { manages: false, creates: true }],
   [
     "resource_bound",
-    { owner: { kind: "resource", ref: { type: "contacts.contact_book", id: "book" } }, access: "own", managedBy: null },
+    { owner: { kind: "resource", ref: { type: "contacts.book", id: "book" } }, access: "own", managedBy: null },
     { manages: false, creates: false },
   ],
   [
