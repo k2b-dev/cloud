@@ -736,7 +736,7 @@ describe("Pulse on v2", () => {
       for (const name of ["Webshop-Backend", "Nachtimport"]) {
         await section.getByText(name, { exact: true }).click();
         await tab.getByRole("dialog").getByRole("button", { name: "Dienstkonto löschen" }).last().click();
-        await tab.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Dienstkonto löschen" }).click();
         await tab.getByRole("dialog").waitFor({ state: "detached" });
       }
       await people.getByText("Mira Aydın").waitFor({ state: "detached" });
