@@ -16,5 +16,6 @@ type ChatSettingsModule = typeof import("./v2/AssistantChatSettingsV2");
 export const openAssistantChatSettingsV2 = (...args: Parameters<ChatSettingsModule["openChatSettingsV2"]>) =>
   chatSettings(pageLocale(), (module) => module.openChatSettingsV2(...args));
 
-/** What Gustav learned for Personalization, run by run. */
-export const openLearningActivity = () => learning(pageLocale(), (module) => module.openLearningActivityV2(pageLocale()));
+/** What the agent with this name learned for Personalization, run by run. */
+export const openLearningActivity = (agent: string) =>
+  learning(pageLocale(), (module) => module.openLearningActivityV2(pageLocale(), agent));

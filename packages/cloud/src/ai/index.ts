@@ -257,6 +257,7 @@ export {
   type AiMemoryKind,
   type AiMemoryPriority,
   type AiMemorySource,
+  type AiMemoryView,
   aiMemories,
   formatAiMemories,
   getAiMemorySearchBackend,
@@ -277,6 +278,7 @@ export {
   type AiMemoryLearningRun,
   type AiMemoryLearningRunKind,
   type AiMemoryLearningRunPage,
+  type AiMemoryLearningRunPageView,
   type AiMemoryLearningRunStatus,
   aiMemoryLearningRuns,
 } from "./memory-learning-runs";
@@ -312,6 +314,7 @@ export {
   type AiAboutYou,
   type AiAnswerStyle,
   type AiUserPrefs,
+  type AiUserPrefsView,
   aiActorUser,
   aiPrefsUserId,
   aiUserPrefs,

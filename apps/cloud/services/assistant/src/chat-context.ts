@@ -280,7 +280,7 @@ export const loadAssistantChatContextSnapshot = async (
     }),
     readRecordings(chatId, options.caller),
     aiSkills.listConversationUses(conversation.id),
-    aiMemories.listFromConversation(userId, conversation.id),
+    aiMemories.listFromConversation(conversation.id),
     // Only a chat whose owner may manage alarms here lists them; any refusal leaves the box and the field without.
     loadChatWakeups(chatId, () => aiWakeups.list(chatId, identity, options.locale ?? "en")),
   ]);

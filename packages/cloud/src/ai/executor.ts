@@ -16,6 +16,7 @@ import type { AiModelRequest } from "../shared/ai-models";
 import { resolveAppIdentityPresentation } from "../shared/app-presentation";
 import { normalizeLocale } from "../shared/locale";
 import { type AiActionCheck, type AiStoredActionReview, storedActionReview } from "./action-review";
+import { chatMemoryOwner } from "./agents/chat-memory-owner";
 import {
   AI_WEBSITE_APPROVAL_TOOL,
   type AiToolApprovalContext,
@@ -1155,8 +1156,14 @@ export class AiTurnExecutor {
       prefs = await aiUserPrefs.get(user.id);
     }
     const query = memoryQueryFromInput(config.input);
-    const memoryActive = Boolean(prefs?.memoryEnabled);
-    const memory = memoryActive && user ? await aiMemories.selectHot(user.id, query) : null;
+    // The chat says whose memories count, not the account that acts. A team agent has none, and no tool for them.
+    const remembers = config.toolSource?.kind === "default" ? await chatMemoryOwner(conversationId) : null;
+    const memoryPrefs = remembers && (remembers.userId === user?.id ? prefs : await aiUserPrefs.get(remembers.userId));
+    const memoryActive = Boolean(memoryPrefs?.memoryEnabled);
+    const memory =
+      memoryActive && remembers?.agentId
+        ? await aiMemories.selectHot({ agentId: remembers.agentId, userId: remembers.userId }, query)
+        : null;
     const timeZone = String((await coreSettings.get<string>("app.timezone")) || "").trim() || "UTC";
     const promptLocale = normalizeLocale(config.locale ?? (await coreSettings.get<string>("app.locale")));
     // Skills are an Assistant/default-tool capability. Custom and structured
@@ -1600,7 +1607,6 @@ export class AiTurnExecutor {
                       await Promise.all([
                         indexConversationResources({ conversationId, turnId, callId: context.callId, resources }),
                         recordMemoryWorkflowEvidence({
-                          userId: capabilityAuthority.actor.user.id,
                           conversationId,
                           turnId,
                           capabilityId: entry.name,

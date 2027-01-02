@@ -805,6 +805,7 @@ describe("Assistant on v2", () => {
         await page.route("**/api/ai/memory-learning-runs?*", (route) =>
           route.fulfill({
             json: {
+              agent: { id: "aGent1", name: "Merle" },
               runs: [run, { ...run, id: "learn-2", conversationId: null, conversationTitle: "Gelöschter Chat" }],
               total: 2,
               perPage: 20,
@@ -818,6 +819,8 @@ describe("Assistant on v2", () => {
         const events = dialog.locator('[data-k2-part="Digest.Entry"]');
         const link = events.first().getByRole("link", { name: run.conversationTitle });
         await link.waitFor();
+        // The history belongs to Mira's default agent and says its name.
+        expect(await dialog.textContent()).toContain("wann Merle");
         expect(new URL((await link.getAttribute("href"))!, page.url()).searchParams.get("conversation")).toBe(run.conversationId);
         expect(await events.last().getByRole("link").count()).toBe(0);
         const toggle = events.first().getByRole("button", { name: /Angebot Küche/ });
@@ -974,6 +977,7 @@ describe("Assistant on v2", () => {
             json: Array.from({ length: offset === 0 ? 50 : 5 }, (_, index) => ({
               id: `mem-${offset + index + 1}`,
               shortId: `mem${offset + index + 1}`,
+              agent: { id: "aGent1", name: "Merle" },
               userId: "user-mira",
               kind: "fact",
               content: `Merksatz ${offset + index + 1}`,

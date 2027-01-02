@@ -278,7 +278,7 @@ Scheduled chat routines and `cld assistant tasks` are retired. Ask Gustav to reb
 
 | | Skill | Memory |
 | --- | --- | --- |
-| Scope | Everyone with Skill access | One user, all chats |
+| Scope | Everyone with Skill access | One user and one agent, all their chats |
 | In context | Name and description every turn; instructions loaded when relevant | Up to 20 entries every turn; beyond that, pinned and relevant ones within 6,000 characters |
 | Treated as | Instructions | Personal context, not instructions |
 | Edited by | Skill `write` | The user, and the Assistant itself |
@@ -295,7 +295,8 @@ Commands:
   `cld capabilities action core ai.skill.create --input-file skill.json --idempotency-key <key>`
   using `{name, description, instructions}`. Then share it.
 - Memories: `cld assistant personalization add preference|fact --content "..."`.
-  They belong to the signed-in user, so add them only for that user. Unless the
+  They belong to the signed-in user and their default agent, so add them only for
+  that user. Another agent of the user does not know them. Unless the
   user turned learning off (`personalization configure`), the Assistant also
   learns memories from completed turns in their own chats. It learns only about
   the user, not about other people or sensitive categories.

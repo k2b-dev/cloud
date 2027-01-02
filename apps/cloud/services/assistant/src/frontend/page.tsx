@@ -1,6 +1,5 @@
 import {
   aiConversations,
-  aiUserPrefs,
   assistantAiSettingsState,
   getAiChatQuotas,
   getLiveDictationStatus,
@@ -10,7 +9,7 @@ import {
 } from "@k2b/cloud/ai";
 import { buildAiMessageTimeline, collectAiWakeupLines } from "@k2b/cloud/ai/browser";
 import { aiLive } from "@k2b/cloud/ai/live";
-import { giveAgentOnOpen, loadPlaceAssistant, readDraftOnOpen } from "@k2b/cloud/ai/server";
+import { giveAgentOnOpen, loadPlaceAssistant, readDraftOnOpen, readPrefsOnOpen } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import type { AuthContext } from "@k2b/cloud/server";
 import { auth, expectUserBackedActor, getLocale, getTimeZone, loadPendingApprovals } from "@k2b/cloud/server";
@@ -162,10 +161,10 @@ export default ssr<AuthContext>(async (c) => {
       approvalsOpen ? loadWaitingAutomations(invokeCode, timeZone).catch(() => null) : undefined,
       // Gustav at a place: the same loader as navigation, so the first paint and a later switch show the same thing.
       panelScope ? loadPlaceAssistant(c, panelScope).catch(() => null) : null,
-      // Gustav's settings page draws its first picture from these, as its browser reads would: the person's settings,
-      // and whether the OpenAI-compatible API is on; its models are the page's own read above (`settings`). Null:
+      // Gustav's settings page draws its first picture from these, as its browser reads would: the person's settings with
+      // the name of their agent, and whether the OpenAI-compatible API is on; its models are the page's own read above (`settings`). Null:
       // unreadable now, so the page reads them itself and says so.
-      prefsTab ? Promise.all([aiUserPrefs.get(user.id), coreSettings.get<boolean>("ai.openai_api_enabled")]).catch(() => null) : null,
+      prefsTab ? Promise.all([readPrefsOnOpen(codeCaller), coreSettings.get<boolean>("ai.openai_api_enabled")]).catch(() => null) : null,
       // Every settings tab shows the Skills count. The list and the head share this first read.
       prefsTab ? listPublicAiSkills(c).catch(() => null) : null,
       // A Skill's editor: the Skill and its grants. Null: unreadable now, the editor reads it and says so.
@@ -174,7 +173,7 @@ export default ssr<AuthContext>(async (c) => {
     // Somebody who opens the Assistant for the first time gets their agent. The view shows nothing of it.
     giveAgentOnOpen(user.id, codeCaller),
   ]);
-  const initialPrefs = prefsRead
+  const initialPrefs = prefsRead?.[0]
     ? {
         prefs: prefsRead[0],
         access: prefsRead[1] ? { baseUrl: `${publicCloudOrigin(appUrl)}/api/ai/openai/v1`, models: settings.options } : null,

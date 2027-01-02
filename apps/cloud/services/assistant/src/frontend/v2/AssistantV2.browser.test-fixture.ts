@@ -111,7 +111,10 @@ const MODELS = [
   },
 ];
 /** The person's settings, as the server reads them (and its API answers). */
+/** Mira's default agent has a name of its own, so a text that still says "Gustav" shows. */
+const MIRAS_AGENT = { id: "aGent1", name: "Merle" };
 const PREFS = {
+  agent: MIRAS_AGENT,
   userId: "user-mira",
   memoryEnabled: true,
   memoryLearningEnabled: true,
@@ -778,6 +781,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
               ].map((content, index) => ({
                 id: `mem${index}`,
                 shortId: `mem${index}`,
+                agent: MIRAS_AGENT,
                 userId: "user-mira",
                 kind: index === 1 ? "fact" : "preference",
                 content,
@@ -798,6 +802,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
                 ].map(([content, source, priority], index) => ({
                   id: `mem-usual-${index}`,
                   shortId: `memu${index}`,
+                  agent: MIRAS_AGENT,
                   userId: "user-mira",
                   kind: "preference",
                   content,

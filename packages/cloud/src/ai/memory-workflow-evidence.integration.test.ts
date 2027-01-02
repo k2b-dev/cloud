@@ -1,26 +1,27 @@
-import { beforeAll, expect, test } from "bun:test";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { type AiMemoryOwner, memoryOwnerForStoring } from "./agents/chat-memory-owner";
+import { createPersonalAgent, makeDefaultAgent } from "./agents/personal-agents";
 import {
   listAiPendingWorkflowPatterns,
   listAiTurnWorkflowEvidence,
   markAiWorkflowPatternReviewed,
   recordAiMemoryWorkflowEvidence,
 } from "./memory-workflow-evidence";
-import { migrateCloudAi } from "./migrate";
 import { createAiShortId } from "./short-id";
 import { aiConversations } from "./store";
 
-const insertUser = async (suffix: string): Promise<string> => {
+const insertOwner = async (suffix: string): Promise<AiMemoryOwner> => {
   const [row] = await sql<{ id: string }[]>`
     INSERT INTO auth.users (uid, provider, profile, display_name, mail, given_name, sn)
     VALUES (${`workflow-evidence-${suffix}`}, 'local', 'user', 'Workflow Evidence', ${`workflow-${suffix}@example.test`}, 'Workflow', 'Evidence')
     RETURNING id
   `;
-  return row!.id;
+  return memoryOwnerForStoring({ agentId: null, userId: row!.id });
 };
 
-const insertCompletedTurn = async (userId: string): Promise<{ conversationId: string; turnId: string }> => {
+const insertCompletedTurn = async ({ userId }: AiMemoryOwner): Promise<{ conversationId: string; turnId: string }> => {
   const [conversation] = await sql<{ id: string }[]>`
     INSERT INTO ai.conversations (short_id, created_by_user_id, title)
     VALUES (${createAiShortId()}, ${userId}::uuid, 'Workflow evidence')
@@ -35,23 +36,24 @@ const insertCompletedTurn = async (userId: string): Promise<{ conversationId: st
 };
 
 databaseSuite()("AI workflow evidence (integration)", () => {
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
   beforeAll(async () => {
-    await migrateCloudAi();
+    database = await useMigratedDatabase("ai_workflow_evidence");
   });
+  afterAll(() => database?.drop());
   test("counts idempotent successful receipts per user and reviews a three-turn pattern", async () => {
     const suffix = crypto.randomUUID();
-    const firstUser = await insertUser(`${suffix}-first`);
-    const secondUser = await insertUser(`${suffix}-second`);
+    const firstUser = await insertOwner(`${suffix}-first`);
+    const secondUser = await insertOwner(`${suffix}-second`);
     try {
       await sql`
         INSERT INTO ai.user_prefs (user_id, memory_learning_enabled)
-        VALUES (${firstUser}::uuid, TRUE), (${secondUser}::uuid, TRUE)
+        VALUES (${firstUser.userId}::uuid, TRUE), (${secondUser.userId}::uuid, TRUE)
         ON CONFLICT (user_id) DO UPDATE SET memory_learning_enabled = TRUE
       `;
       const turns = await Promise.all(Array.from({ length: 3 }, () => insertCompletedTurn(firstUser)));
       for (const turn of turns) {
         const receipt = {
-          userId: firstUser,
           ...turn,
           capabilityId: "mail.conversation.search",
           resources: [{ ref: { type: "mail.mailbox", id: "Box123" }, title: "Accounting" }],
@@ -60,19 +62,13 @@ databaseSuite()("AI workflow evidence (integration)", () => {
         await recordAiMemoryWorkflowEvidence(receipt);
       }
 
-      await recordAiMemoryWorkflowEvidence({
-        userId: secondUser,
-        ...turns[0]!,
-        capabilityId: "mail.conversation.search",
-        resources: [{ ref: { type: "mail.mailbox", id: "Box123" }, title: "Accounting" }],
-      });
-
       expect(await listAiTurnWorkflowEvidence(secondUser, turns[0]!.turnId)).toEqual([]);
       expect(await listAiTurnWorkflowEvidence(firstUser, turns[0]!.turnId)).toHaveLength(1);
       const pattern = (await listAiPendingWorkflowPatterns(10)).find(
-        (item) => item.userId === firstUser && item.resourceRef.id === "Box123",
+        (item) => item.userId === firstUser.userId && item.resourceRef.id === "Box123",
       );
       expect(pattern).toMatchObject({
+        ...firstUser,
         capabilityId: "mail.conversation.search",
         resourceRef: { type: "mail.mailbox", id: "Box123" },
         resourceTitle: "Accounting",
@@ -80,21 +76,47 @@ databaseSuite()("AI workflow evidence (integration)", () => {
       });
       expect(pattern?.turnIds).toHaveLength(3);
       await markAiWorkflowPatternReviewed(pattern!);
-      expect((await listAiPendingWorkflowPatterns(10)).some((item) => item.userId === firstUser)).toBe(false);
+      expect((await listAiPendingWorkflowPatterns(10)).some((item) => item.userId === firstUser.userId)).toBe(false);
     } finally {
-      await sql`DELETE FROM auth.users WHERE id IN (${firstUser}::uuid, ${secondUser}::uuid)`;
+      await sql`DELETE FROM auth.users WHERE id IN (${firstUser.userId}::uuid, ${secondUser.userId}::uuid)`;
+    }
+  });
+
+  test("a receipt that comes again changes the title for its own agent, and nothing for another agent", async () => {
+    const owner = await insertOwner(crypto.randomUUID());
+    try {
+      const turn = await insertCompletedTurn(owner);
+      const record = (title: string) =>
+        recordAiMemoryWorkflowEvidence({
+          ...turn,
+          capabilityId: "mail.conversation.search",
+          resources: [{ ref: { type: "mail.mailbox", id: "BoxTitle" }, title }],
+        });
+      const stored = () =>
+        sql`SELECT agent_id, resource_title FROM ai.memory_workflow_evidence WHERE turn_id = ${turn.turnId}::uuid`.values();
+      await record("Accounting");
+      await record("Invoices");
+      expect(await stored()).toEqual([[owner.agentId, "Invoices"]]);
+      const second = await createPersonalAgent({ userId: owner.userId, name: "Helper" });
+      if (!second.ok) throw new Error(second.error.message);
+      expect(await makeDefaultAgent({ userId: owner.userId, shortId: second.data.shortId })).toMatchObject({ ok: true });
+      await record("Late");
+      expect(await stored()).toEqual([[owner.agentId, "Invoices"]]);
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${owner.userId}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${owner.userId}::uuid`;
     }
   });
 
   test("archived receipts do not count or become examples, even when still unreviewed", async () => {
-    const userId = await insertUser(crypto.randomUUID());
+    const owner = await insertOwner(crypto.randomUUID());
+    const { userId } = owner;
     try {
       const turns = [];
       for (let index = 0; index < 4; index += 1) {
-        const turn = await insertCompletedTurn(userId);
+        const turn = await insertCompletedTurn(owner);
         turns.push(turn);
         await recordAiMemoryWorkflowEvidence({
-          userId,
           ...turn,
           capabilityId: "mail.conversation.search",
           resources: [{ ref: { type: "mail.mailbox", id: "BoxArchived" }, title: "Accounting" }],
@@ -104,13 +126,13 @@ databaseSuite()("AI workflow evidence (integration)", () => {
       // Simulate old pending evidence left behind by archive before this fix.
       await sql`UPDATE ai.conversations SET archived_at = now() WHERE id = ${archived.conversationId}::uuid`;
       await sql`UPDATE ai.memory_workflow_evidence SET observed_at = now() + interval '1 second' WHERE turn_id = ${archived.turnId}::uuid`;
-      expect(await listAiTurnWorkflowEvidence(userId, archived.turnId)).toEqual([]);
+      expect(await listAiTurnWorkflowEvidence(owner, archived.turnId)).toEqual([]);
       const pattern = (await listAiPendingWorkflowPatterns(20)).find((item) => item.userId === userId);
       expect(pattern?.observationCount).toBe(3);
       expect(pattern?.turnIds).toHaveLength(3);
       expect(pattern?.turnIds).not.toContain(archived.turnId);
       await sql`DELETE FROM ai.conversations WHERE id = ${turns[0]!.conversationId}::uuid`;
-      expect(await listAiTurnWorkflowEvidence(userId, turns[0]!.turnId)).toEqual([]);
+      expect(await listAiTurnWorkflowEvidence(owner, turns[0]!.turnId)).toEqual([]);
       expect((await listAiPendingWorkflowPatterns(20)).some((item) => item.userId === userId)).toBe(false);
     } finally {
       await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
@@ -119,14 +141,14 @@ databaseSuite()("AI workflow evidence (integration)", () => {
   });
 
   test("does not record late workflow receipts from archived or deleted chats", async () => {
-    const userId = await insertUser(crypto.randomUUID());
+    const owner = await insertOwner(crypto.randomUUID());
+    const { userId } = owner;
     try {
-      const turn = await insertCompletedTurn(userId);
+      const turn = await insertCompletedTurn(owner);
       expect(await aiConversations.archiveConversation({ conversationId: turn.conversationId, ownerUserId: userId })).toEqual({
         discardedQueuedMessages: 0,
       });
       const receipt = {
-        userId,
         ...turn,
         capabilityId: "mail.conversation.search",
         resources: [{ ref: { type: "mail.mailbox", id: "BoxLate" } }],

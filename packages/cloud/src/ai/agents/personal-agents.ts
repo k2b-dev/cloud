@@ -6,7 +6,7 @@ import { sql } from "../../runtime/clients";
 import { busyOnLockConflict } from "../../services/resource-end";
 import { requireCoreForPerson } from "../../services/service-accounts";
 import { agentName, agentSql, withNewShortIds } from "./agent-rows";
-import { AGENT_RESOURCE_TYPE, type Agent } from "./contracts";
+import { AGENT_RESOURCE_TYPE, type Agent, type AgentLabel } from "./contracts";
 import { AGENT_KINDS } from "./kinds";
 
 /** The agent that Cloud gives to every person. */
@@ -48,12 +48,15 @@ const withPersonLocked = async <T>(userId: string, db: SQL | undefined, change: 
   });
 };
 
-const defaultAgentOf = async (userId: string, db: SQL): Promise<Agent | null> => {
+/** The default agent of a person, or `null` while they have none. Reading creates none. */
+export const defaultAgentOf = async (userId: string, db: SQL = sql): Promise<Agent | null> => {
   const [agent] = await db<
     Agent[]
   >`SELECT ${agentSql()} FROM ai.agents agent WHERE agent.owner_user_id = ${userId}::uuid AND agent.is_default`;
   return agent ? { ...agent } : null;
 };
+
+export const agentLabel = (agent: Agent): AgentLabel => ({ id: agent.shortId, name: agent.name });
 
 const lockedAgent = async (tx: SQL, { userId, shortId }: { userId: string; shortId: string }) => {
   const [agent] = await tx<{ id: string; is_default: boolean }[]>`SELECT id, is_default FROM ai.agents

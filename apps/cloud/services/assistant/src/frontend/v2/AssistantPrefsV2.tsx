@@ -108,6 +108,8 @@ export default function AssistantPrefsV2(props: {
   });
   const refetch = () => setReads((count) => (count === false ? 0 : count) + 1);
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
+  /** The agent whose memories stand here: the person's default one. Somebody who has none yet gets Gustav. */
+  const agentName = () => data()?.prefs.agent?.name ?? assistantMessages.resolve([locale()]).t.assistant;
   const settings = createSettings();
   // Personalization: the list and its deeds, and the two switches as the page's draft.
   const memory = createPersonalization();
@@ -372,7 +374,7 @@ export default function AssistantPrefsV2(props: {
                           <section class="gs-sec" aria-labelledby="gs-memories">
                             <div class="gs-shead">
                               <h2 id="gs-memories">{v2().prefsMemories}</h2>
-                              <p class="gs-desc">{v2().prefsMemoriesHint}</p>
+                              <p class="gs-desc">{v2().prefsMemoriesHint({ agent: agentName() })}</p>
                             </div>
                             <div class="gs-fields gs-wide">
                               <ul class="gs-rows">
@@ -395,7 +397,7 @@ export default function AssistantPrefsV2(props: {
                                           icon="history"
                                           label={v2().prefsActivity}
                                           variant="ghost"
-                                          onClick={() => void openLearningActivity()}
+                                          onClick={() => void openLearningActivity(agentName())}
                                         />
                                       </Show>
                                       <Check
@@ -441,7 +443,11 @@ export default function AssistantPrefsV2(props: {
                                     fallback={
                                       <Empty
                                         illustration={<Illustration name={memory.query().trim() ? "search" : "welcome"} />}
-                                        text={memory.query().trim() ? copy().noMatches({ query: memory.query().trim() }) : v2().prefsNone}
+                                        text={
+                                          memory.query().trim()
+                                            ? copy().noMatches({ query: memory.query().trim() })
+                                            : v2().prefsNone({ agent: agentName() })
+                                        }
                                         inlineAction={
                                           memory.query().trim()
                                             ? {

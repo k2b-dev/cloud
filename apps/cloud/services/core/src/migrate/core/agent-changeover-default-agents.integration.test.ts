@@ -12,6 +12,9 @@ databaseSuite()("the conversion gives people their agent", () => {
   const agents = prepareAgents();
   beforeAll(async () => {
     database = await useMigratedDatabase("agent_changeover_default");
+    // What was learned before had no agent.
+    for (const table of ["memories", "memory_learning_runs", "memory_workflow_evidence"])
+      await sql.unsafe(`ALTER TABLE ai.${table} DROP CONSTRAINT ai_${table}_agent_check`).simple();
   });
   beforeEach(async () => {
     await agents.cleanUp();
@@ -42,6 +45,13 @@ databaseSuite()("the conversion gives people their agent", () => {
       VALUES (${`old-${++count}`}, ${person}::uuid, 'fact', 'Example', '2026-01-01T00:00:00Z')`,
     "a learning run": (person) => sql`INSERT INTO ai.memory_learning_runs (short_id, user_id, conversation_title)
       VALUES (${`old-${++count}`}, ${person}::uuid, 'Example')`,
+    "an observation in the chat of nobody": async (person) => {
+      const chat = await addChat({});
+      const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status)
+        VALUES (${`old-${++count}`}, ${chat}::uuid, 'completed') RETURNING id`;
+      await sql`INSERT INTO ai.memory_workflow_evidence (user_id, turn_id, conversation_id, capability_id, resource_type, resource_id)
+        VALUES (${person}::uuid, ${turn!.id}::uuid, ${chat}::uuid, 'mail.conversation.search', 'mail.mailbox', 'Box1')`;
+    },
     "Code of their own": (person) => sql`INSERT INTO code.codes (id, owner_kind, owner_user_id, title)
       VALUES (${`c_example${++count}`}, 'person', ${person}::uuid, 'Example')`,
   };

@@ -69,9 +69,10 @@ const useRunWords = () => {
   };
 };
 
-function RunDetails(props: { run: AiMemoryLearningRun }) {
+function RunDetails(props: { run: AiMemoryLearningRun; agent: string }) {
   const words = useRunWords();
   const { text } = words;
+  const copy = useAssistantCopy();
   const locale = useLocale();
   return (
     <>
@@ -90,9 +91,7 @@ function RunDetails(props: { run: AiMemoryLearningRun }) {
       />
       <Show
         when={props.run.changes.length > 0}
-        fallback={
-          <Empty illustration={<Illustration name="done" />} text={text("This run found nothing that Gustav should remember for good.")} />
-        }
+        fallback={<Empty illustration={<Illustration name="done" />} text={copy().learningRunEmpty({ agent: props.agent })} />}
       >
         <List label={text("Memories changed by this learning run")}>
           <For each={props.run.changes}>
@@ -118,7 +117,7 @@ function RunDetails(props: { run: AiMemoryLearningRun }) {
   );
 }
 
-function LearningActivity(props: { close: () => void }) {
+function LearningActivity(props: { agent: string; close: () => void }) {
   const words = useRunWords();
   const { text } = words;
   const copy = useAssistantCopy();
@@ -133,6 +132,8 @@ function LearningActivity(props: { close: () => void }) {
   });
   // While a cursor changes, neither the old entries nor their Next button belong to the requested page.
   const runs = () => (activity.error() || activity.stale() ? undefined : activity.data());
+  /** The agent as the page that opened the dialog knows it, until the runs name theirs. */
+  const agent = () => runs()?.agent?.name ?? props.agent;
   // The count as the first page found it: runs that arrive later stand before that page, never in the pages after it.
   // The last page (no `nextCursor`) is the last of the count.
   const total = createMemo<number>((previous) => {
@@ -145,7 +146,7 @@ function LearningActivity(props: { close: () => void }) {
   return (
     <Dialog
       title={text("Personalization learning activity")}
-      meta={text("See when Gustav learned from completed private-chat turns, consolidated workflows, and exactly what changed.")}
+      meta={copy().learningActivityHint({ agent: agent() })}
       wide
       open
       onOpenChange={(open) => !open && props.close()}
@@ -179,12 +180,7 @@ function LearningActivity(props: { close: () => void }) {
         {(loaded) => (
           <Show
             when={loaded().runs.length > 0}
-            fallback={
-              <Empty
-                illustration={<Illustration name="welcome" />}
-                text={text("Once Gustav has checked a private chat, the run appears here.")}
-              />
-            }
+            fallback={<Empty illustration={<Illustration name="welcome" />} text={copy().learningActivityNone({ agent: agent() })} />}
           >
             <Digest
               timeline
@@ -200,7 +196,7 @@ function LearningActivity(props: { close: () => void }) {
                 href: run.conversationId
                   ? assistantConversationHref(globalThis.location?.href ?? "/app/assistant", run.conversationId)
                   : undefined,
-                detail: () => <RunDetails run={run} />,
+                detail: () => <RunDetails run={run} agent={agent()} />,
               }))}
             />
             <Show when={paged()}>
@@ -213,4 +209,5 @@ function LearningActivity(props: { close: () => void }) {
   );
 }
 
-export const openLearningActivityV2 = (locale: string) => mount(locale, (close) => <LearningActivity close={close} />);
+export const openLearningActivityV2 = (locale: string, agent: string) =>
+  mount(locale, (close) => <LearningActivity agent={agent} close={close} />);

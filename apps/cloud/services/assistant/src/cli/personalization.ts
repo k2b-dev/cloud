@@ -1,4 +1,4 @@
-import type { AiAnswerStyle, AiMemory, AiUserPrefs } from "@k2b/cloud/ai";
+import type { AiAnswerStyle, AiMemoryView, AiUserPrefsView } from "@k2b/cloud/ai";
 import { arg, command, confirmFlag, flag, readCliInput } from "@k2b/cloud/cli";
 import { jsonRequest, printRows, printValue, queryString, readApi, requireConfirmation } from "./shared";
 
@@ -8,9 +8,10 @@ import { jsonRequest, printRows, printValue, queryString, readApi, requireConfir
  */
 const ANSWER_STYLES = ["short", "balanced", "detailed"] as const satisfies readonly AiAnswerStyle[];
 
-type PersonalizationSettings = Pick<AiUserPrefs, "memoryEnabled" | "memoryLearningEnabled" | "about">;
+type PersonalizationSettings = Pick<AiUserPrefsView, "agent" | "memoryEnabled" | "memoryLearningEnabled" | "about">;
 
-const settingsView = (prefs: AiUserPrefs): PersonalizationSettings => ({
+const settingsView = (prefs: AiUserPrefsView): PersonalizationSettings => ({
+  agent: prefs.agent,
   memoryEnabled: prefs.memoryEnabled,
   memoryLearningEnabled: prefs.memoryLearningEnabled,
   about: prefs.about,
@@ -19,12 +20,13 @@ const settingsView = (prefs: AiUserPrefs): PersonalizationSettings => ({
 /** One table line per value: a role written over several lines prints on one. */
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim() || "-";
 
-const printSettings = (ctx: Parameters<typeof printValue>[0], prefs: AiUserPrefs): void => {
+const printSettings = (ctx: Parameters<typeof printValue>[0], prefs: AiUserPrefsView): void => {
   const settings = settingsView(prefs);
   printValue(
     ctx,
     settings,
     [
+      `Agent\t${settings.agent ? `${oneLine(settings.agent.name)} (${settings.agent.id})` : "-"}`,
       `Personalization\t${settings.memoryEnabled ? "on" : "off"}`,
       `Learning\t${settings.memoryLearningEnabled ? "on" : "off"}`,
       `Name\t${oneLine(settings.about.name)}`,
@@ -38,13 +40,13 @@ const memoryPath = (memoryId: string): string => `/memories/${encodeURIComponent
 
 export const assistantPersonalizationCommands = [
   command("personalization list", {
-    summary: "List or search saved personalization",
+    summary: "List or search what your default agent knows about you",
     flags: {
       search: flag.string({ aliases: ["q"], description: "Search memory content" }),
       limit: flag.int({ default: 20, min: 1, max: 50 }),
     },
     async run({ ctx, flags }) {
-      const memories = await readApi<AiMemory[]>(ctx, `/memories${queryString({ q: flags.search, limit: flags.limit })}`);
+      const memories = await readApi<AiMemoryView[]>(ctx, `/memories${queryString({ q: flags.search, limit: flags.limit })}`);
       printRows(
         ctx,
         memories,
@@ -54,9 +56,10 @@ export const assistantPersonalizationCommands = [
           priority: memory.priority,
           source: memory.source,
           updated: memory.updatedAt,
+          agent: memory.agent.name,
           content: memory.content,
         })),
-        [{ key: "id" }, { key: "kind" }, { key: "priority" }, { key: "source" }, { key: "updated" }, { key: "content" }],
+        [{ key: "id" }, { key: "kind" }, { key: "priority" }, { key: "source" }, { key: "updated" }, { key: "agent" }, { key: "content" }],
       );
     },
   }),
@@ -67,8 +70,8 @@ export const assistantPersonalizationCommands = [
     async run({ ctx, args, flags }) {
       if (args.kind !== "fact" && args.kind !== "preference") throw new Error('Kind must be "fact" or "preference".');
       const content = await readCliInput(flags.content, { label: "personalization content", required: true, trimFinalNewline: true });
-      const memory = await readApi<AiMemory>(ctx, "/memories", jsonRequest("POST", { kind: args.kind, content }));
-      printValue(ctx, memory, `${memory.shortId}\t${memory.content}`);
+      const memory = await readApi<AiMemoryView>(ctx, "/memories", jsonRequest("POST", { kind: args.kind, content }));
+      printValue(ctx, memory, `${memory.shortId}\t${memory.content}\t${oneLine(memory.agent.name)}`);
     },
   }),
   command("personalization update", {
@@ -82,7 +85,7 @@ export const assistantPersonalizationCommands = [
       const content = await readCliInput(flags.content, { label: "personalization content", trimFinalNewline: true });
       const changes = { ...(flags.kind ? { kind: flags.kind } : {}), ...(content !== undefined ? { content } : {}) };
       if (!Object.keys(changes).length) throw new Error("Supply --kind or --content.");
-      const memory = await readApi<AiMemory>(ctx, memoryPath(args.memory), jsonRequest("PATCH", changes));
+      const memory = await readApi<AiMemoryView>(ctx, memoryPath(args.memory), jsonRequest("PATCH", changes));
       printValue(ctx, memory, `Updated ${memory.shortId}.`);
     },
   }),
@@ -91,7 +94,7 @@ export const assistantPersonalizationCommands = [
       summary: `${action === "pin" ? "Pin" : "Unpin"} a personalization entry`,
       args: { memory: arg.required({ valueLabel: "memory-id" }) },
       async run({ ctx, args }) {
-        const memory = await readApi<AiMemory>(
+        const memory = await readApi<AiMemoryView>(
           ctx,
           memoryPath(args.memory),
           jsonRequest("PATCH", { priority: action === "pin" ? "pinned" : "normal" }),
@@ -113,7 +116,7 @@ export const assistantPersonalizationCommands = [
   command("personalization status", {
     summary: "Show personalization, learning, and what Assistant knows about you",
     async run({ ctx }) {
-      printSettings(ctx, await readApi<AiUserPrefs>(ctx, "/prefs"));
+      printSettings(ctx, await readApi<AiUserPrefsView>(ctx, "/prefs"));
     },
   }),
   command("personalization configure", {
@@ -134,7 +137,7 @@ export const assistantPersonalizationCommands = [
       };
       const aboutChanged = Object.keys(about).length > 0;
       if (!flags.use && !flags.learning && !aboutChanged) throw new Error("Supply --use, --learning, --name, --role, or --answer-style.");
-      const prefs = await readApi<AiUserPrefs>(
+      const prefs = await readApi<AiUserPrefsView>(
         ctx,
         "/prefs",
         jsonRequest("PUT", {

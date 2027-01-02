@@ -2,6 +2,7 @@ import { sql } from "@k2b/cloud";
 import { withTableLock } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 import { defaultAgentsStep } from "./agent-changeover-default-agents";
+import { memoriesStep } from "./agent-changeover-memories";
 import { messageDraftsStep } from "./agent-changeover-message-drafts";
 
 /**
@@ -33,7 +34,7 @@ export type AgentChangeoverStep = {
   run: (tx: SQL) => Promise<Record<string, number> | void>;
 };
 
-export const AGENT_CHANGEOVER_STEPS: readonly AgentChangeoverStep[] = [defaultAgentsStep, messageDraftsStep];
+export const AGENT_CHANGEOVER_STEPS: readonly AgentChangeoverStep[] = [defaultAgentsStep, messageDraftsStep, memoriesStep];
 
 const converted = async (db: SQL) => (await db`SELECT 1 FROM ai.agent_changeover`).length > 0;
 
