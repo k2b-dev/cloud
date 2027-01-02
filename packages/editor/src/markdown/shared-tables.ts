@@ -221,7 +221,8 @@ const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => Pret
           result.setAttribute("role", "status");
           result.contentEditable = "false";
           wrap.append(result);
-          result.showPopover();
+          // Without popovers (Safari before 17) the result stands where it is placed in the table.
+          result.showPopover?.();
           target.setAttribute("aria-describedby", result.id);
           field = target;
           addEventListener("scroll", place, true);

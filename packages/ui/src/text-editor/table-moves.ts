@@ -59,7 +59,7 @@ const typedOf = new WeakMap<Edit, Map<string, Range[]>>();
 /** Every letter for itself becomes one range again. */
 const joined = (ranges: Range[]) => {
   const all: Range[] = [];
-  for (const { from, to } of ranges.toSorted((a, b) => a.from - b.from)) {
+  for (const { from, to } of [...ranges].sort((a, b) => a.from - b.from)) {
     const last = all.at(-1);
     if (last && from <= last.to) last.to = Math.max(last.to, to);
     else if (from < to) all.push({ from, to });

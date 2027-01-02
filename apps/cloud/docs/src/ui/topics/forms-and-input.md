@@ -560,7 +560,7 @@ The value is always a code such as `#2563eb`.
 
 ### IconInput
 
-Use it when people give something an icon of its own, such as a project or a folder. It offers a catalogue of Tabler icons with groups and a search. If only a few icons make sense, pass your own `options`.
+Use it when people give something an icon of its own, such as a project or a folder. It suggests 338 icons in groups, and the search finds every other icon of the font too. If only a few icons make sense, pass your own `options`. In a panel of your own use an [IconPicker](/en/ui/v2/forms-and-input/icon-picker).
 
 The value is a full class such as `ti ti-book`, but `Icon` and most other components expect only `book`. Remove the prefix `ti ti-` before you pass it on.
 
@@ -568,11 +568,33 @@ The value is a full class such as `ti ti-book`, but `Icon` and most other compon
 
 - **Own icons.** An option has a `value`, a `label` and an `icon`. You get back exactly its `value`, so it can be a word of your app such as `meeting`. The groups disappear.
 - **No icon.** People can clear the choice, and `onChange` then gets `null`. Set `clearable={false}` when there must always be one.
-- **Search.** The names follow the language of the page. English words find an icon in every language.
-- **Phone.** The catalogue opens as a sheet from the bottom.
-- **In a `Popover`** no second window opens. The catalogue takes the place of the content, as the picker of a [`ColorInput`](/en/ui/v2/forms-and-input/color-input) does, with as many columns as fit.
+- **Search.** German and English words find a suggestion in both languages, and an exact name in either language puts its icon first. Below the suggestions stand up to 100 other icons whose English name matches, with the number of all matches.
+- **All icons.** The button below the suggestions opens the whole list in the same window. Escape and the arrow lead back, and the search stays.
+- **Recently used.** Pass `recent` with the classes a person chose last, the newest first. They stand in one line above the suggestions. Your app stores them.
+- **A stored icon** that the font no longer has keeps its value until someone chooses another one.
+- **Loading.** The names of all icons load when a person opens a picker for the first time. If that fails, the suggestions keep working and the person can try again.
+- **Check on the server.** `isIconName` from `@k2b/ui/icon-names` says whether an icon exists. It takes the bare name, such as `book`, and loads nothing of a browser.
+- **Phone.** The picker opens as a sheet from the bottom.
+- **In a `Popover`** no second window opens. The picker takes the place of the content, as that of a [`ColorInput`](/en/ui/v2/forms-and-input/color-input) does, with as many columns as fit.
 
 <Props of="IconInput" />
+
+### IconPicker
+
+Use it to choose an icon in a panel you already have, such as a tab beside an [EmojiPicker](/en/ui/v2/content/emoji-picker). In a form or a settings row use an [IconInput](/en/ui/v2/forms-and-input/icon-input), which opens the same picker from a field.
+
+`onPick` gets the full class, such as `ti ti-book`. The picker does not close your panel and does not store anything, so do both there.
+
+#### Details
+
+- **Width.** It fills its container and shows as many icons side by side as fit. Give it at least 320 px, which is enough for four.
+- **Height.** In a container that is a flex column with a limited height, the list gets shorter and the other parts stay whole.
+- **All icons** open in the place of the picker, and its size stays the same.
+- **Escape** first leads back from all icons, then clears the search. Only the next Escape reaches your panel.
+- **Focus.** The picker does not take the focus by itself. Move it to the search field when your panel opens.
+- **Recently used.** `recent` works as in an `IconInput`.
+
+<Props of="IconPicker" />
 
 ### CodeInput
 

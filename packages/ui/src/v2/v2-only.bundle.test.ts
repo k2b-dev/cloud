@@ -22,11 +22,13 @@ const allowed: Record<string, number> = {
   "inputs/date-input.ts": 6_600, // formatDateInput, parseDateInput
   "inputs/date-picker.ts": 450, // dateKey, isCalendarDay, isDateKey
   "inputs/emoji/emoji-index.ts": 2_600, // every-export island imports standalone `EmojiPicker` directly; Reactions loads it lazily; the data loads on first open (2,050 B, 01.12.2026)
-  // Shared icon data, translations and search. Neither version's picker imports the other one's controls.
+  // The suggestions of the icon picker in both languages and their search. The names of all icons load with the first open
+  // picker (see the test below).
+  "icons/icon-list.ts": 40_039, // 32,031 B
+  "icons/icon-search.ts": 1_921, // 1,537 B
+  "icons/icon-suggestions.ts": 530, // 424 B
+  // Shared with the older field of v1: the names of the groups.
   "inputs/icon-messages.ts": 895, // 716 B
-  "inputs/icon-options.ts": 18_792, // 15,033 B
-  "inputs/icon-search.ts": 942, // 753 B
-  "inputs/icon-texts.ts": 14_513, // 11,610 B
   "inputs/period.ts": 3_471, // 2,803 B of pure calendar arithmetic for the period picker and list queries.
   "inputs/qr-camera.ts": 4_665, // 3,732 B of camera lifecycle. The decoder loads on demand.
   "inputs/qr-messages.ts": 884, // 707 B shared with the original scanner.
@@ -45,6 +47,9 @@ const allowed: Record<string, number> = {
   "internal/state-sentence.tsx": 290, // 232 B: it keeps the mark after the action beside it, measured 23.12.2026
   "internal/after-press.ts": 605, // 484 B: when a press is over, so a list stands still during it, shared with the lists of Chat, measured 31.12.2026
   "internal/last-touch.ts": 285, // 228 B: whether a finger opened a list, shared with the v1 `Select`, measured 24.12.2026
+  "internal/top-layer.ts": 1_085, // 868 B: popovers and modal dialogs, also in Safari from 15.4, measured 01.01.2027
+  "internal/visible.ts": 224, // 179 B: what the page shows, also in Safari from 15.4, measured 01.01.2027
+  "internal/words.ts": 223, // 178 B: words and signs without a lookbehind, measured 01.01.2027
   "internal/typed-validity.ts": 1_123, // 898 B: a typed field says that it refuses its text, and `createTypedFields` asks all of them what they still hold, measured 24.12.2026
   "internal/live-region.ts": 1_319, // 1,055 B for the shared, document-local live regions
   // The white field of a segmented control: one glide for the controls of both entry points, neither draws it for the other.
@@ -144,6 +149,17 @@ test("a signature field loads its drawing surface only when signing", async () =
   const opened = await islandModules(entry, "v2/signature-surface.tsx");
   expect(opened["inputs/signature-pad.ts"]).toBeGreaterThan(0);
   expect(opened["inputs/SignatureInput.tsx"]).toBeUndefined();
+}, 60_000);
+
+test("an icon field carries the suggestions, and loads the names of all icons only with an open picker", async () => {
+  const entry = `import { IconInput } from ${v2Index};\nconsole.log(IconInput);\n`;
+  const initial = await islandModules(entry);
+  expect(initial["icons/icon-list.ts"]).toBeGreaterThan(0);
+  expect(initial["icons/icon-names-data.ts"]).toBeUndefined();
+  expect(initial["v2/icon-all.tsx"]).toBeUndefined();
+  const opened = await islandModules(entry, "v2/icon-all.tsx");
+  expect(opened["icons/icon-names-data.ts"]).toBeGreaterThan(0);
+  expect(opened["icons/icon-list.ts"]).toBeUndefined();
 }, 60_000);
 
 test("an island of v2 alone (every export, and useLocale) bundles no v1 module", async () => {
@@ -315,6 +331,11 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A mouse at rest never changes the choice in a menu (#7205): the page listens to the mouse from before a menu opens
 // (`behavior/resting-mouse.ts`). Every `Menu` needs this. Measured 29.12.2026 on top of main 7d43b33dcc: 72 817
 // bytes, with it 73 650 (833 more). No reserve is left, as before.
+// Safari from 15.4 (#7493): popovers, modal dialogs and what is visible go through small helpers of their own, because
+// it lacks the calls. Measured 01.01.2027 against main 45f2703c11: 73 898 bytes, with it 74 540 (642 more), and 12 for
+// asking for the open dialog. Together with the column of an island (#7547) it is 75 581 bytes, 148 more than both limits
+// allow: each change alone also let the minifier write the same other files shorter, above all `v2/menu.tsx`, and that
+// saving counts only once. No reserve is left.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -361,7 +382,9 @@ const leanBudget =
   122 +
   833 +
   874 /* the width of a column in an island of its own (#7547), see above */ +
-  255; /* what a `Setting` asks of its Input (the unit in the name, a secret), which Nav's search brings: 73 633 bytes without it, 73 888 with it, measured 01.01.2027 */
+  255 /* what a `Setting` asks of its Input (the unit in the name, a secret), which Nav's search brings: 73 633 bytes without it, 73 888 with it, measured 01.01.2027 */ +
+  654 /* the helpers for Safari from 15.4 (#7493), see above */ +
+  148; /* what both of them saved in the same files, see above */
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -369,7 +392,7 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
   expect(modules["v2/media-mark.tsx"]).toBeUndefined();
   expect(modules["internal/reveal-in-scroller.ts"]).toBeUndefined();
   expect(modules["layout/settings-messages.ts"]).toBeUndefined();
-  expect(Object.keys(modules).filter((name) => name.startsWith("inputs/icon-"))).toEqual([]);
+  expect(Object.keys(modules).filter((name) => /^(?:inputs\/icon-|icons\/)/.test(name))).toEqual([]);
   const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
   console.info(`Workspace, Nav and Menu: ${total} bytes of packages/ui/src (budget ${leanBudget})`);
   expect(
@@ -551,7 +574,8 @@ const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n
 // the sheet from below, the words, and the state of the panel. Measured 28.12.2026 with two fingers that zoom the file
 // (#6893): frame 93,918 B, 2,054 B of it for the gestures and the rest for the ground around a file and what one finger
 // does with a file on it.
-const lightboxShellBudget = Math.ceil(16_817 * 1.1);
+// The shell measured 18,307 B on 01.01.2027; with the helpers for Safari from 15.4 (#7493) 19,128 B, 821 B more.
+const lightboxShellBudget = Math.ceil(16_817 * 1.1) + 821;
 const lightboxFrameBudget = Math.ceil(93_918 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
@@ -566,7 +590,9 @@ const frameHelpers = [
   "internal/resume-video.ts", // a video whose address was renewed
   "internal/state-drawings.ts",
   "internal/state-sentence.tsx",
+  "internal/top-layer.ts", // what is open above the viewer
   "internal/truncated-title.ts",
+  "internal/words.ts", // what a Button asks of its name
   "surfaces/Skeleton.tsx", // createDelayedLoading
 ];
 test("a Lightbox brings only its shell to the page, and its frame within its measure when it opens", async () => {
