@@ -10,5 +10,3 @@ A Grids base can have service accounts of its own. A person who manages the base
 - **Refused access:** If Grids refuses to share a base with somebody, the access dialog now says why, in English and German.
 - **Who has access:** The list in the settings marks an entry that gives no access at the moment. It also names the service accounts of other objects that somebody shared the base with; before, it left them out.
 - **Requests at the same moment:** If changes of a base block each other and nothing was saved, one of them now answers `409` in place of `500`. Try again then. If a part of the change may be saved already, the answer stays `500`.
-
-For applications: `AccessList` marks paused entries, and its new optional prop `objectAccounts` also lists service accounts of objects.
