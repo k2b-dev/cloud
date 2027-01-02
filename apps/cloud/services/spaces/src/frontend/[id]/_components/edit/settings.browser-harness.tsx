@@ -56,7 +56,7 @@ const settings: SpaceSettingsContext = {
     templates: document.documentElement.dataset.state === "templates" ? [meeting] : [],
   },
   settings: { view: "list", hideSettings: false },
-  permission: "admin",
+  permission: document.documentElement.dataset.state === "write" ? "write" : "admin",
   accessEntries:
     document.documentElement.dataset.state === "sharing"
       ? [
@@ -76,7 +76,6 @@ const settings: SpaceSettingsContext = {
           },
         ]
       : stored,
-  apiKeys: [],
   // a wormhole that stays while no Space is left to lead another one to
   wormholes:
     document.documentElement.dataset.state === "last-wormhole"

@@ -36,7 +36,7 @@ import type {
 import { INACTIVE_ITEM_DAYS, ItemRequestKeySchema, validAssigneeDelta } from "@/contracts";
 import { itemEventState, publishItemEvent, publishItemUpdated } from "../app-events";
 import { newShortId, withShortId, withShortIdRetry } from "../lib/short-id";
-import { spaceObjects, spacePermissions, spaceRule } from "../permissions";
+import { spaceObject, spacePermissions, spaceRule } from "../permissions";
 import { descriptionPreview } from "../presentation/description-preview";
 import { repetitionOf, sameRecurrence, sameSeries } from "../presentation/recurrence";
 import type { RecurrenceRemoval, RemoveRecurrence } from "../recurrence-contracts";
@@ -49,7 +49,7 @@ import { cutCalendarSourcePage } from "./calendar-source-page";
 import { publishDependentsChange } from "./item-dependencies";
 import { insertMany as insertItemResourceReferences } from "./item-resource-references";
 import { publishSpaceChange, spacesLive } from "./live";
-import { accountOf, assignedItemIds, holderSql, nameAccounts, type SpaceAccount, type SpaceReader, subjectOf } from "./people";
+import { accountOf, assignedItemIds, holderCountsSql, nameAccounts, type SpaceAccount, type SpaceReader, subjectOf } from "./people";
 import { projectItems } from "./public-resources";
 import { rank } from "./rank";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
@@ -509,7 +509,7 @@ export const listServiceAccountsWithAccess = async (params: {
   const limit = Math.min(Math.max(params.limit ?? (ids.length || 20), 1), 500);
   const [found] = await db<{ shortId: string }[]>`SELECT short_id AS "shortId" FROM spaces.spaces WHERE id = ${params.spaceId}::uuid`;
   if (!found) return [];
-  const [space, internal] = spaceObjects({ id: params.spaceId, shortId: found.shortId });
+  const space = spaceObject(found.shortId);
   const rows = await db<{ id: string; name: string; kind: ServiceAccountKind | null; of_space: boolean; source: string }[]>`
     SELECT account.id, account.name, account.kind, account.owned_by_type IS NOT NULL AS of_space,
       CASE WHEN bool_or(access.service_account_id = account.id) THEN 'direct access'
@@ -531,7 +531,7 @@ export const listServiceAccountsWithAccess = async (params: {
       AND account.status = 'active'
       AND (
         (account.owned_by_user_id IS NULL AND account.owned_by_type IS NULL AND account.managed_by_app IS NULL)
-        OR (account.owned_by_type = ${space.type} AND account.owned_by_id IN (${space.id}, ${internal.id}))
+        OR (account.owned_by_type = ${space.type} AND account.owned_by_id = ${space.id})
       )
       -- Only the kind still names the account of a Code that is gone.
       AND account.kind IS DISTINCT FROM 'code'
@@ -550,7 +550,7 @@ export const listServiceAccountsWithAccess = async (params: {
     displayName: row.name,
     avatarHash: null,
     uid: row.name,
-    description: `${row.of_space ? "Space API key" : "agent"} · ${row.source}`,
+    description: `${row.of_space ? "service account of this Space" : "agent"} · ${row.source}`,
   }));
 };
 
@@ -939,11 +939,8 @@ const getLastActivityByItemIds = async (itemIds: string[]): Promise<Map<string, 
 };
 
 /** Open tasks with an active work claim (`activity: "claimed"`). */
-const claimedMatch = () => sql`EXISTS (SELECT 1 FROM spaces.task_work tw WHERE tw.item_id = i.id AND tw.claim IS NOT NULL)`;
-
-/** Who holds a claim, for a query of `spaces.task_work tw`: the account that took it, and whom it works for. */
-const claimAccount = () => sql`(tw.claim->'actor'->>'id')::uuid`;
-const claimHolder = () => holderSql(sql`(tw.claim->'actor'->>'kind')`, claimAccount());
+const claimedMatch = () =>
+  sql`EXISTS (SELECT 1 FROM spaces.task_work tw CROSS JOIN ${taskWork.claimHolder()} WHERE tw.item_id = i.id AND tw.claim IS NOT NULL AND ${holderCountsSql()})`;
 
 type DbClaim = {
   item_id: string;
@@ -957,9 +954,9 @@ const readClaims = async (itemIds: string[], db: SqlExecutor = sql): Promise<DbC
     ? []
     : db<DbClaim[]>`
     SELECT tw.item_id, tw.claim, jsonb_build_object('kind', holder.kind, 'id', holder.id) AS holder, sa.kind AS service_account_kind
-    FROM spaces.task_work tw CROSS JOIN ${claimHolder()} holder
+    FROM spaces.task_work tw CROSS JOIN ${taskWork.claimHolder()}
     LEFT JOIN auth.service_accounts sa ON holder.kind = 'service_account' AND sa.id = holder.id
-    WHERE tw.item_id = ANY(${toPgUuidArray(itemIds)}::uuid[]) AND tw.claim IS NOT NULL
+    WHERE tw.item_id = ANY(${toPgUuidArray(itemIds)}::uuid[]) AND tw.claim IS NOT NULL AND ${holderCountsSql()}
   `;
 
 /**
@@ -1129,8 +1126,8 @@ const rowFacts = (reader: SpaceReader) => sql`
       'actor', tw.claim->'actor',
       'own', holder.kind = ${reader.kind} AND holder.id = ${reader.id}::uuid
     )
-    FROM spaces.task_work tw CROSS JOIN ${claimHolder()} holder
-    WHERE tw.item_id = i.id AND tw.claim IS NOT NULL
+    FROM spaces.task_work tw CROSS JOIN ${taskWork.claimHolder()}
+    WHERE tw.item_id = i.id AND tw.claim IS NOT NULL AND ${holderCountsSql()}
   ) AS claim`;
 
 export type DashboardItem = {
@@ -2626,8 +2623,10 @@ export const update = async (params: {
     }
 
     const claimTakenOver = takenOver?.ok ? takenOver.data : null;
+    const dropsIdleHolder =
+      claim === null && nextAssignees !== undefined && (await taskWork.unassignsIdleHolder(id, currentAssignees, nextAssignees, tx));
     // Completion ends any claim, and so do a take-over and removing the person who holds it.
-    if (dropsClaimHolder || claimTakenOver || (completes && completed))
+    if (dropsClaimHolder || dropsIdleHolder || claimTakenOver || (completes && completed))
       await taskWork.finish(id, undefined, undefined, params.actor ?? systemActor, tx);
     if (nextAssignees !== undefined) await replaceItemAssignees(tx, id, nextAssignees);
     if (claimTakenOver)
@@ -3669,7 +3668,8 @@ export const setAssignees = async (params: {
           { spaceId: current.space_id, itemId: id, itemTitle: current.title, actor: params.actor ?? systemActor, claim: check.data },
           tx,
         );
-    }
+    } else if (!claim && (await taskWork.unassignsIdleHolder(id, currentAssignees, nextAssignees, tx)))
+      await taskWork.finish(id, undefined, undefined, params.actor ?? systemActor, tx);
     await replaceItemAssignees(tx, id, nextAssignees);
     const assignees = assigneeChange(currentAssignees, nextAssignees);
     const { added, removed } = listDifference(assignees, (assigneeId) => assigneeId);

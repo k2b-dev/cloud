@@ -74,6 +74,15 @@ export const holderSql = (kind: SQLQuery, id: SQLQuery) => sql`LATERAL (
 )`;
 
 /**
+ * Whether the `holder` that {@link holderSql} found can hold a task now: a person who is still there, or an active
+ * service account. One that is disabled, waits for its app or was deleted holds nothing.
+ */
+export const holderCountsSql = () => sql`CASE holder.kind
+  WHEN 'user' THEN EXISTS (SELECT 1 FROM auth.users person WHERE person.id = holder.id)
+  ELSE EXISTS (SELECT 1 FROM auth.service_accounts live WHERE live.id = holder.id AND live.status = 'active')
+END`;
+
+/**
  * The items assigned to this reader, as a subquery of IDs that starts from the assignments. Rows from before can name a
  * program with all rights of the person, and count as the person's.
  */

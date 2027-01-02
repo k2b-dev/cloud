@@ -294,7 +294,7 @@ For a service account of the organization it includes:
 - direct and nested local group grants;
 - public grants.
 
-An account of an object, such as an API key of a Space, and a Code account match
+An account of an object, such as one of a Space, and a Code account match
 direct grants, and public grants up to `read`. They have no group membership. The
 [account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
 matches only public grants, with their full level. An account of a person with rights of its own does the same as Code, but a

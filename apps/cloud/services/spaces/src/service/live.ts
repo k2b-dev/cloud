@@ -1,9 +1,17 @@
+import { busyOnLockConflict, sql } from "@k2b/cloud";
 import { defineLive } from "@k2b/cloud/events";
 import type { SQL } from "bun";
 import { type SpaceLiveEvent, SpaceLiveEventSchema } from "../live-events";
 
 /** Live updates keyed by the internal Space ID: every reader of a Space may see its updates. */
 export const spacesLive = defineLive({ appId: "spaces", event: SpaceLiveEventSchema });
+
+/**
+ * For every transaction that locks the Space itself. A change of access holds an account first and then waits for the Space,
+ * while the deletion of a Space holds the Space and then waits for its accounts. When PostgreSQL ends one of them, or a third
+ * one that only waited, nothing of it is saved and the person can try again.
+ */
+export const spaceTransaction = <const T>(run: SQL.TransactionContextCallback<T>) => busyOnLockConflict(() => sql.begin(run));
 
 type ItemEvent = Extract<SpaceLiveEvent, { itemId: string }>;
 

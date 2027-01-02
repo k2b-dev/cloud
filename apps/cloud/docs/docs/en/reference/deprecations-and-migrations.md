@@ -10,6 +10,96 @@ updated: 2027-01-02
 
 # Deprecations and migrations
 
+## Service accounts of a Space
+
+**Breaking:** The API keys of a Space are service accounts now, each with at most one key. The
+settings of a Space show them under **Integrations → Service accounts**. The routes under
+`/api/spaces/<id>/api-keys` are gone. They answer `410` with the code `API_KEYS_MOVED` and a
+message that names the commands to use. A sign-in that may only read can get `403` for `POST`
+and `DELETE` instead. `cld spaces` never had commands for these keys.
+
+| Before | Now |
+| --- | --- |
+| `GET /api/spaces/<id>/api-keys` | `GET /api/spaces/_cloud/service-accounts/space/<id>` or `cld service-accounts ls spaces.space <id>` |
+| `POST /api/spaces/<id>/api-keys` | `POST /api/spaces/_cloud/service-accounts/space/<id>` or `cld service-accounts add spaces.space <id> --name <name> --level <level> --expires never` |
+| `DELETE /api/spaces/<id>/api-keys/<key-id>` | `DELETE /api/spaces/_cloud/service-accounts/space/<id>/<account-id>/key/<key-id>` ends only the key. `cld service-accounts rm spaces.space <id> <account-id> --yes` deletes the whole account |
+
+The page about the service accounts of an object describes
+[the routes](/en/docs/identity/resource-api-keys#the-routes).
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version. If you choose a
+profile with `--profile`, add it to both commands. The commands need the ID of the Space from
+`cld spaces ls --json`, not its name.
+
+Only a person who manages the Space can use them. Sign in as this person with the `admin`
+scope, which a plain `cld login` does not ask for:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+A service account gets `403`, also with **Manage**. A
+[personal API key](/en/docs/identity/resource-api-keys#the-routes) of the person can list the
+accounts, change their name and level, and create one with `--no-key`. It cannot create,
+replace or delete a key, and it cannot delete an account.
+
+If a script uses the old routes, change these things:
+
+- **`level` takes the place of `permission`,** in the request and in the list. The old content
+  `{name, permission, expiresAt}` gets `400`. `{name, level}` creates an account without a key.
+  For a key, add `"key": {"expiresAt": null}`, or a date as its end.
+- **A new key stands in `key.token`.** The old route had it in `token`. In a script,
+  `add … --out <file>` is better: it writes the key to a new file that only you can read, and
+  shows it nowhere else.
+- **The list comes in pages.** The command returns 50 accounts and the route 20. `--per-page`
+  and `per_page` raise this to at most 100. As long as `pagination.has_next` is `true`, the
+  script has to ask for the next page, with `--page` or `page`.
+
+What else changes:
+
+- **The key of `cld service-accounts add` ends after 90 days** if you leave out `--expires`.
+  Before, a key without an end never ended. With `--expires never` this stays so, and a date
+  such as `--expires 2027-06-30` sets another end. `replace-key` without `--expires` keeps the
+  end of the old key, also if it never ends. After a key that has ended, and for the first key
+  of an account, it is 90 days too.
+- **`cld service-accounts rm … --yes` deletes the whole account,** with its key and all its
+  access. To end only the key and keep the account, use the route in the last row of the table.
+  `cld service-accounts ls spaces.space <id> --json` shows both IDs for it: in each entry of
+  `items`, `id` is the account and `key.id` its key. Without a key, `key` is `null`.
+- **The valid keys from before work on.** Spaces
+  [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
+  when it starts. A key keeps the lower of its two levels, the one of its access and the one of
+  its scopes.
+- **Each of these keys has an account of its own,** with the name of the key. All keys of a
+  Space shared one account before. OAuth clients that sign in with the old account keep it with
+  its ID. Without a client, the key that was used last usually keeps it. A script that stored the
+  ID of the account finds the right one by the ID of the key, in the same list. See
+  [What happens to each account](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
+- **Tasks, comments and reactions stay with the old account.** A task that a key took over
+  before the update is still held by this account. Another key that has a new account now
+  cannot go on with it. Somebody takes the task over, or the account that kept the ID
+  finishes it.
+- **A task is free if the account that holds it does not work.** Before, a task stayed held by
+  an account that was disabled or gone. Now everybody sees it as free and can take it over, and
+  its history says why. If somebody enables the account again before that, the task is held by it
+  again.
+- **More people see the name of a key.** Everyone with access of their own to the Space sees
+  which service accounts have access to it, with name and level. Before, all keys stood there as
+  one entry, "<Space> API keys". If the name of a key says too much, change the name of its
+  account after the update:
+  `cld service-accounts set spaces.space <id> <account-id> --name "<new name>"`.
+- **Stored access can end.** After the takeover, an account has access only at its own object,
+  and it can still enter its own application. Every other grant is removed. If a program needs
+  another Space, share that one with its account again.
+- **Public Spaces.** A converted key never allows more than its application allowed before. One
+  thing is new: an old key that still works can also read what is public. A key that could write
+  only through a public share can only read afterwards. It needs a grant of its own.
+- **`GET /api/spaces/<id>/settings-context`** has no `apiKeys` any more, and its `accessEntries`
+  leave out the service accounts of the Space itself. `GET /api/spaces/<id>/access` lists them,
+  and `?ownAccounts=false` leaves them out there too.
+- **Deleting a Space** also deletes its service accounts, everywhere they have access.
+
 ## Service accounts of an address book
 
 **Breaking:** The API keys of an address book in Contacts are service accounts now, each with at

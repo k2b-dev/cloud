@@ -3,17 +3,34 @@ import { authorizedId, type RequestAuthority } from "@k2b/cloud/server";
 import { itemEventState, publishItemUpdated } from "../app-events";
 import type { MutationResult } from "../contracts";
 import { spacePermissions, spaceRule } from "../permissions";
-import { ClaimTaskSchema, type TaskWork, TaskWorkSchema, type WorkActor, WorkActorSchema, WorkTextSchema } from "../work-contracts";
+import {
+  ClaimTaskSchema,
+  type TaskWork,
+  TaskWorkSchema,
+  type WorkActor,
+  WorkActorSchema,
+  WorkClaimSchema,
+  WorkTextSchema,
+} from "../work-contracts";
 import * as activity from "./activity";
 import { publishSpaceChange, spacesLive } from "./live";
-import { holderOf, type SpaceAccount, sameHolder } from "./people";
+import { holderCountsSql, holderOf, holderSql, type SpaceAccount, sameHolder } from "./people";
 
 type Db = typeof sql;
 const empty = (): TaskWork => ({ claim: null, progress: null, result: null });
 
+/** Who holds a claim, for a query of `spaces.task_work tw`: whom the account that took it works for. */
+export const claimHolder = () => sql`${holderSql(sql`(tw.claim->'actor'->>'kind')`, sql`(tw.claim->'actor'->>'id')::uuid`)} holder`;
+
+/**
+ * The claim counts only while its holder does. It stays stored, so an account that is enabled again still holds the
+ * task, unless somebody took it or took the account off it.
+ */
 export const read = async (itemId: string, db: Db = sql): Promise<TaskWork> => {
   const [row] = await db<{ claim: unknown; progress: unknown; result: unknown }[]>`
-    SELECT claim, progress, result FROM spaces.task_work WHERE item_id = ${itemId}::uuid
+    SELECT CASE WHEN ${holderCountsSql()} THEN tw.claim END AS claim, tw.progress, tw.result
+    FROM spaces.task_work tw CROSS JOIN ${claimHolder()}
+    WHERE tw.item_id = ${itemId}::uuid
   `;
   return row ? TaskWorkSchema.parse(row) : empty();
 };
@@ -37,6 +54,26 @@ export const unassignsHolder = async (claim: WorkClaim, before: readonly SpaceAc
   const holders = await holderAssignments(claim, db);
   const holds = (assignee: SpaceAccount) => holders.some((holder) => holder.kind === assignee.kind && holder.id === assignee.id);
   return before.some(holds) && !after.some(holds);
+};
+
+/** Why a stored claim does not count, and since when, where that is known. */
+export type IdleClaim = { claim: WorkClaim; reason: "disabled" | "waiting" | "deleted"; since: Date | null };
+
+export const readIdleClaim = async (itemId: string, db: Db = sql): Promise<IdleClaim | null> => {
+  const [row] = await db<{ claim: unknown; reason: IdleClaim["reason"]; since: Date | null }[]>`
+    SELECT tw.claim, COALESCE(live.status, 'deleted') AS reason, gone.deleted_at AS since
+    FROM spaces.task_work tw CROSS JOIN ${claimHolder()}
+    LEFT JOIN auth.service_accounts live ON holder.kind = 'service_account' AND live.id = holder.id
+    LEFT JOIN auth.deleted_service_accounts gone ON live.id IS NULL AND holder.kind = 'service_account' AND gone.id = holder.id
+    WHERE tw.item_id = ${itemId}::uuid AND tw.claim IS NOT NULL AND NOT ${holderCountsSql()}
+  `;
+  return row ? { ...row, claim: WorkClaimSchema.parse(row.claim) } : null;
+};
+
+/** Like {@link unassignsHolder} for a claim that does not count: it must not come back with its account. */
+export const unassignsIdleHolder = async (itemId: string, before: readonly SpaceAccount[], after: readonly SpaceAccount[], db: Db) => {
+  const idle = await readIdleClaim(itemId, db);
+  return idle !== null && (await unassignsHolder(idle.claim, before, after, db));
 };
 
 const claimed = {
@@ -168,7 +205,8 @@ export const change = async (params: {
     TaskWorkSchema.parse(work);
     await tx`
       INSERT INTO spaces.task_work (item_id, claim, progress) VALUES (${params.itemId}::uuid, ${work.claim}::jsonb, ${work.progress}::jsonb)
-      ON CONFLICT (item_id) DO UPDATE SET claim = EXCLUDED.claim, progress = EXCLUDED.progress
+      ON CONFLICT (item_id) DO UPDATE SET progress = EXCLUDED.progress,
+        claim = CASE WHEN ${params.operation} = 'progress' THEN task_work.claim ELSE EXCLUDED.claim END
     `;
     if (params.operation === "claim") {
       // The claim keeps the account that took it. Assigned is whom it works for, so the task stands under their tasks.

@@ -231,3 +231,19 @@ test("an hour's bucket of different changes names them all; an empty assignment 
   const empty = { ...event, metadata: { changed: ["description"], assignees: { added: [], removed: [] } } };
   expect(spaceActivityRow(empty, options).sentence).toBe("Mara changed the description");
 });
+
+test("a taken task says why it is free again, and since when its account is gone", () => {
+  const taken = { ...event, action: "task.claimed" };
+  const lines = (reason: "disabled" | "waiting" | "deleted", since: Date | null = null) =>
+    ["en", "de"].flatMap((locale) => itemActivityRow(taken, { ...options, locale, idle: { reason, since } }).details);
+  expect(lines("disabled")).toEqual(["Free again: the service account is disabled", "Wieder frei: Das Dienstkonto ist deaktiviert"]);
+  expect(lines("waiting")).toEqual([
+    "Free again: the service account waits for its app",
+    "Wieder frei: Das Dienstkonto wartet auf seine App",
+  ]);
+  expect(lines("deleted")).toEqual(["Free again: the account no longer exists", "Wieder frei: Das Konto gibt es nicht mehr"]);
+  const [en, de] = lines("deleted", new Date("2026-10-20T08:00:00Z"));
+  expect(en).toMatch(/^Free since .*20.*: the service account was deleted$/);
+  expect(de).toMatch(/^Frei seit .*20.*: Das Dienstkonto wurde gelöscht$/);
+  expect(itemActivityRow(taken, options).details).toEqual([]);
+});

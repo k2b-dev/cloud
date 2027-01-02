@@ -4,8 +4,13 @@ import { assigneeNames, list, type SpaceActivityEvent } from "./activity";
 import { presentActivityOrigins } from "./activity-origins";
 import { itemActivityRow } from "./activity-timeline";
 import { accountOf } from "./people";
+import { type IdleClaim, readIdleClaim } from "./task-work";
 
 export type ItemHistoryEntry = { event: Omit<SpaceActivityEvent, "changes">; row: ReturnType<typeof itemActivityRow> };
+
+/** The entry that took the task for this claim. Whoever claimed it later replaced the claim, so nothing newer matches. */
+const recordsClaim = (event: SpaceActivityEvent, { claim }: IdleClaim) =>
+  event.action === "task.claimed" && event.actor.id === claim.actor.id && Date.parse(event.createdAt) >= Date.parse(claim.claimedAt);
 
 /** One page of what happened to an item, worded for its reader; the newest change first. */
 export const readItemHistory = async (params: {
@@ -30,9 +35,10 @@ export const readItemHistory = async (params: {
     changes: true,
     locale,
   });
-  const [origins, names] = await Promise.all([
+  const [origins, names, idle] = await Promise.all([
     presentActivityOrigins(page.items, params.authority, params.caller, locale),
     assigneeNames(page.items, locale),
+    readIdleClaim(params.itemId),
   ]);
   // "You" is what the person did by hand or the account itself; a program of the person appears with its name.
   const viewer = accountOf(subject);
@@ -41,7 +47,15 @@ export const readItemHistory = async (params: {
       event,
       row: itemActivityRow(
         { ...event, changes },
-        { names, viewer, assigneeId: viewer.id, locale, timeZone, origin: origins.get(event.id) },
+        {
+          names,
+          viewer,
+          assigneeId: viewer.id,
+          locale,
+          timeZone,
+          origin: origins.get(event.id),
+          ...(idle && recordsClaim(event, idle) ? { idle } : {}),
+        },
       ),
     })),
     nextCursor: page.nextCursor,

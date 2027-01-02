@@ -41,7 +41,6 @@ const spies = [
       permission: "admin" as const,
       settings,
       accessEntries: [],
-      apiKeys: [],
       wormholes: [],
       githubTokenConfigured: false,
       deletion: { open: 1, done: 0, tags: 0, templates: 0 },

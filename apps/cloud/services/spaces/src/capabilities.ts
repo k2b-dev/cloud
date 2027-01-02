@@ -161,6 +161,7 @@ import { actingAccount, readerOf, type SpaceReader } from "./service/people";
 import { spacesPublicResources } from "./service/public-resources";
 import { CalendarReadLimitError } from "./service/recurrence";
 import { seriesDeleteMessages } from "./service/series-delete-messages";
+import { spaceServiceAccounts } from "./service/service-accounts";
 import * as taskWork from "./service/task-work";
 import { isTaskOverdue } from "./task-overdue";
 import { spacesTodayAnswer, TODAY_ROWS } from "./today-view";
@@ -2550,6 +2551,7 @@ export const spacesCapabilities = defineCapabilities({
       icon: "ti ti-layout-kanban",
       reader: "space.read",
       access: { readable: readableSpace, managers: (input) => listSpaceManagers(input) },
+      serviceAccounts: spaceServiceAccounts,
       pages: ["/app/spaces/:id"],
     },
     item: {

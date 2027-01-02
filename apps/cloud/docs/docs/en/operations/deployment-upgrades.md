@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Coordinate deployment upgrades
@@ -123,6 +123,7 @@ LEFT JOIN (
   UNION ALL SELECT 'notebooks', notebook.short_id FROM notebooks.notebooks notebook
   UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND base.deletion_started_at IS NULL
   UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
+  UNION ALL SELECT 'spaces', space.short_id FROM spaces.spaces space
   UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue
   UNION ALL SELECT 'venue', venue.short_id FROM venue.venues venue
 ) object ON object.app = account.app_id AND object.id = CASE
@@ -441,8 +442,7 @@ Each table is needed for something else:
   the names itself.
 - **`auth.changeover_disabled_accounts`** is new and lists the accounts that the
   changeover disabled. Without the grant, an application cannot find or create the
-  account for the keys of an object. Nobody can create a key in Spaces and Notebooks or
-  a source key in Pulse.
+  account for the keys of an object. Nobody can create a source key in Pulse.
 - **`auth.ended_resources`** is new and lists the objects that are deleted, so that
   nobody can add a service account or Code to them. It holds only the type and the ID of
   each object. Without the grant, Contacts, Grids, Mail, Notebooks, Spaces, Venue and
