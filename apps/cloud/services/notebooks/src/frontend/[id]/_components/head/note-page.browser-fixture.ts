@@ -143,7 +143,7 @@ export const startNotePage = async () => {
     const before = Y.encodeStateVector(doc);
     doc.transact(() => change(doc.getText("codemirror")));
     const update = Buffer.from(Y.encodeStateAsUpdate(doc, before)).toString("base64");
-    for (const socket of open) socket.send(push("note01", update, null));
+    for (const socket of open) later(() => void socket.send(push("note01", update, null)));
   };
 
   const detailOf = (noteId: string) => {

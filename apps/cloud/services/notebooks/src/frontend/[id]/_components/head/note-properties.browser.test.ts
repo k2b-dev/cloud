@@ -681,8 +681,19 @@ for (const delay of [50, 200, 1000])
     try {
       const [one, two] = [first.tab, second.tab];
       site.delay(delay);
+      /** The words of the text as a tab draws them, without the other person's caret and its name. */
       const shown = (tab: Page) =>
-        tab.locator(".cm-content > .cm-line").evaluateAll((lines) => lines.map((line) => line.textContent).join("\n"));
+        tab.locator(".cm-content > .cm-line").evaluateAll((lines) =>
+          lines
+            .map((line) => {
+              const words = line.cloneNode(true) as Element;
+              for (const extra of words.querySelectorAll('[contenteditable="false"], [class*="cursor" i], [class*="caret" i]'))
+                extra.remove();
+              return words.textContent!.replace(/^# |[\u200b\u2060\ufeff]/g, "").trim();
+            })
+            .join("\n")
+            .trim(),
+        );
       const toStart = async () => {
         await two.locator(".cm-content > .cm-line").first().click();
         await two.keyboard.press("ControlOrMeta+Home");
@@ -701,7 +712,7 @@ for (const delay of [50, 200, 1000])
         return seed % below;
       };
       // What the second person does at the top of the note, and what the note says then.
-      const acts: (() => Promise<{ act: () => Promise<void>; after: string }>)[] = [
+      const acts: (() => Promise<{ act: () => Promise<void>; after: string; give?: () => void }>)[] = [
         async () => ({ act: () => two.keyboard.type("ab "), after: `ab ${body}` }),
         async () => ({ act: () => paste("Two lines\nfrom elsewhere "), after: `Two lines\nfrom elsewhere ${body}` }),
         async () => ({
@@ -713,6 +724,8 @@ for (const delay of [50, 200, 1000])
         }),
         async () => {
           const word = /^\S+ /.exec(body)![0];
+          // A step of its own for undo, apart from what came before.
+          await two.waitForTimeout(600);
           for (let index = 0; index < word.length; index++) await two.keyboard.press("Shift+ArrowRight");
           await two.keyboard.press("Delete");
           await until(() => site.text() === body.slice(word.length));
@@ -726,18 +739,25 @@ for (const delay of [50, 200, 1000])
           await until(() => site.text() === "");
           await one.waitForTimeout(delay + 50);
           const template = "# Plan\n\nWho brings what\n\nWhen we meet\n";
-          return { act: () => paste(template), after: template };
+          // A note without any text offers no property, so the value comes from elsewhere, such as the command line.
+          const give = () => site.write((content) => content.insert(0, block(`status: round ${rounds.length - 1}`)));
+          return { act: () => paste(template), after: template, give };
         },
       ];
       const rounds = delay < 1000 ? [0, 1, 2, 3, 0, 1, 2, 3, 4] : [0, 1, 2, 3, 4];
       for (const [round, kind] of rounds.entries()) {
         await toStart();
-        const { act, after } = await acts[kind]!();
-        await openEmpty(one, "status", "Status");
-        await one.keyboard.type(`round ${round}`);
+        const { act, after, give } = await acts[kind]!();
+        if (!give) {
+          await openEmpty(one, "status", "Status");
+          await one.keyboard.type(`round ${round}`);
+        }
         // Both in the time in which neither sees the other, in either order.
         const [early, late] = [random(delay), random(delay)];
-        await Promise.all([one.waitForTimeout(early).then(() => one.keyboard.press("Enter")), two.waitForTimeout(late).then(act)]);
+        await Promise.all([
+          one.waitForTimeout(early).then(() => (give ? give() : one.keyboard.press("Enter"))),
+          two.waitForTimeout(late).then(act),
+        ]);
         const wanted = block(`status: round ${round}`) + after;
         await until(() => site.text() === wanted);
         for (const tab of [one, two])
@@ -747,9 +767,7 @@ for (const delay of [50, 200, 1000])
         // Nobody has anything left to put right.
         await one.waitForTimeout(2 * delay + 100);
         expect(site.text()).toBe(wanted);
-        const seen = await shown(one);
-        expect(seen).not.toContain("_properties");
-        expect(await shown(two)).toBe(seen);
+        for (const tab of [one, two]) expect(await shown(tab)).toBe(after.replace(/^# /, "").trim());
         body = after;
         await value(one, "status").click();
         await one.keyboard.press("Backspace");
