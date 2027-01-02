@@ -224,7 +224,12 @@ describe("Proxy Auth in the Cloud shell", () => {
         const done = tab.getByRole("dialog", { name: "Client erstellt" });
         await done.getByText("https://cloud.example.test/proxy-auth/verify/pa_wiki", { exact: true }).waitFor();
         await settled(tab);
-        // the new client stands in the list behind its dialog, opened by its id like every other row
+        // the new client stands at the end of the list behind its dialog, opened by its id like every other row
+        await tab.evaluate(() => {
+          for (let part = document.querySelector("[data-k2-workspace] [data-virtual-index]"); part; part = part.parentElement)
+            if (/^(auto|scroll)$/.test(getComputedStyle(part).overflowY)) part.scrollTop = part.scrollHeight;
+        });
+        await settled(tab);
         expect(await tab.locator("[data-k2-workspace]").getByText("Wiki", { exact: true }).count()).toBeGreaterThan(0);
         expect(await tab.locator('a[href="/admin/proxy-auth?client=00000000-0000-4000-8000-000000000999"]').count()).toBeGreaterThan(0);
         if (shots) await tab.screenshot({ path: join(shots, `dialog-client-angelegt-${width}.png`) });

@@ -371,7 +371,7 @@ function Directory(props: ProxyAuthScreenProps & { denied: () => void }) {
       key: "proxy-auth-clients",
       fields: {},
       search: { label: t().searchLabel },
-      sort: { fixed: { field: "created", direction: "desc", label: t().created } },
+      sort: { fixed: { field: "name", direction: "asc", label: t().name } },
     }),
   );
   /** Another word opens the list from its start, without the open client; Enter sends it also before the page is alive. */
