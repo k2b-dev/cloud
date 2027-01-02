@@ -145,9 +145,10 @@ suite("mailbox recipient suggestions", () => {
         serviceAccount: {
           id: accountId,
           name: "Recipient Agent",
-          kind: "agent",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,

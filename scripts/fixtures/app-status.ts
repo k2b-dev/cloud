@@ -78,9 +78,7 @@ const ADMIN_ID = "00000000-0000-4000-8000-000000000001";
 const accountOfAdmin = (access: "own" | "owner"): ServiceAccount => ({
   id: "00000000-0000-4000-8000-000000000002",
   name: "Program of the administrator",
-  kind: access === "owner" ? "user_delegated" : null,
   status: "active",
-  delegatedUserId: access === "owner" ? ADMIN_ID : null,
   appId: null,
   resourceType: null,
   resourceId: null,

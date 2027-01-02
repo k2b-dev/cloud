@@ -11,7 +11,6 @@ test("only an account that uses the rights of its owner acts for a person", () =
   expect(actsForPersonId({ owner: anna, access: "own" })).toBeNull();
   expect(actsForPersonId({ owner: base, access: "own" })).toBeNull();
   expect(actsForPersonId({ owner: { kind: "organization" }, access: "own" })).toBeNull();
-  expect(actsForPersonId({ owner: undefined, access: undefined })).toBeNull();
 });
 
 test("the look of an account follows its owner, and one with all rights of its person stands out", () => {

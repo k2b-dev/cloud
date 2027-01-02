@@ -31,7 +31,7 @@ import { type OwnAccount, ownAccountsAmong } from "./own-accounts";
 import { levelKey, type ResolvedLevel, resolveAllowedLevels } from "./permission-levels";
 import { principalKey } from "./principal-key";
 import { principalLabel } from "./principal-label";
-import { type AccountFacts, cannotManage, isCodeAccount, ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
+import { type AccountFacts, cannotManage, isCodeEntry, ownerAndPauseLine, serviceAccountKindDisplay } from "./service-account-kind";
 import { serviceAccountLine } from "./service-account-line";
 import { findTargetServiceAccount } from "./service-account-lookup";
 
@@ -263,8 +263,8 @@ export function createAccessDialogState(
   };
   const isGeneralSwitch = (row: DraftRow) =>
     (row.principal.type === "authenticated" || row.principal.type === "public") && generalRow(row.principal.type)?.key === row.key;
-  const peopleRows = () => rows().filter((row) => !isCodeAccount(row.display) && !isGeneralSwitch(row));
-  const objectAccountRows = () => rows().filter((row) => isCodeAccount(row.display));
+  const peopleRows = () => rows().filter((row) => !isCodeEntry(row.display) && !isGeneralSwitch(row));
+  const objectAccountRows = () => rows().filter((row) => isCodeEntry(row.display));
   /** In read-only mode, who can change access: the people and groups that manage it, by name. */
   const readOnlyLine = () => {
     // The same managers the last-manager rule counts: unscoped, and not shadowed by a denial.
@@ -367,7 +367,7 @@ export function createAccessDialogState(
         };
       // Code acts with everything its level allows, not only with what it calls today.
       const codeDetail = (level: DraftLevel) =>
-        isCodeAccount(change.row.display) ? t().codeMayAll({ level: levelLabel(change.row.principal, level) }) : undefined;
+        isCodeEntry(change.row.display) ? t().codeMayAll({ level: levelLabel(change.row.principal, level) }) : undefined;
       if (change.kind === "add")
         return {
           tone: "add",
@@ -515,7 +515,7 @@ export function createAccessDialogState(
     const owned = ownerAndPauseLine({ serviceAccountOwnerName: row.display.serviceAccountOwnerName, atRest: resting }, access(), { yours });
     if (owned) return owned;
     // A service account of an object always reads as the server describes it, with its level.
-    if (row.principal.type === "service_account" && isCodeAccount(row.display)) return accountLine(row);
+    if (row.principal.type === "service_account" && isCodeEntry(row.display)) return accountLine(row);
     if (row.entry && props.entryDetail) {
       const detail = props.entryDetail(row.entry);
       if (detail) return detail;
@@ -523,7 +523,7 @@ export function createAccessDialogState(
     if (row.principal.type === "user") return mails().get(row.principal.userId) ?? (options?.grouped ? "" : t().person);
     if (row.principal.type === "group") return options?.grouped ? "" : t().group;
     if (row.principal.type === "service_account")
-      return isCodeAccount(row.display)
+      return isCodeEntry(row.display)
         ? t().serviceAccount
         : (serviceAccountKindDisplay(row.display, access()).label ?? (options?.grouped ? "" : t().serviceAccount));
     return "";

@@ -1,8 +1,9 @@
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { expectUserBackedActor } from "../_internal/acting-user";
 import { BaseGroupSchema, GroupDirectoryPageSchema, GroupMembersPageSchema, GroupNameInputSchema, GroupRecordSchema } from "../contracts";
-import { type AuthContext, auth, expectUserBackedActor, jsonResponse, requiresAdmin, requiresAuth, respond, v } from "../server";
+import { type AuthContext, auth, jsonResponse, requiresAdmin, requiresAuth, respond, v } from "../server";
 import { noTransform } from "../server/middleware/no-transform";
 import { accountsAppService } from "../services";
 import { GROUPS_SEARCH_MAX, isGroupsCursor } from "../services/accounts/group-directory";

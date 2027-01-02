@@ -2,7 +2,7 @@ import type { ServerWebSocket } from "bun";
 import { type Context, Hono } from "hono";
 import { upgradeWebSocket } from "hono/bun";
 import type { z } from "zod";
-import { userFromActor } from "../server/actor";
+import { userFromActor } from "../_internal/acting-user";
 import { signedInScopes } from "../server/credential-scope";
 import { type CredentialDeadline, credentialDeadline, credentialExpiresAt, guardAppAccessSocket } from "../server/middleware/app-access";
 import { type AuthContext, auth } from "../server/middleware/auth";

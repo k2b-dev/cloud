@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Hono, type MiddlewareHandler } from "hono";
+import { factsOfSort } from "../../../../scripts/fixtures/service-account-facts";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import * as registry from "../_internal/registry";
 import type { AppRegistryEntry } from "../contracts/registry";
@@ -65,9 +66,10 @@ databaseSuite()("Skill broker routes (integration)", () => {
         serviceAccount: {
           id: account!.id,
           name: "Broker fixture reader",
-          kind: "standalone",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,
@@ -198,7 +200,7 @@ databaseSuite()("Skill broker routes (integration)", () => {
           scopes: [...scopes],
           serviceAccount: {
             ...machine.serviceAccount,
-            kind,
+            ...factsOfSort(kind),
             appId: kind === "resource_bound" ? ownApp.id : null,
             resourceType: kind === "resource_bound" ? "notebook" : null,
             resourceId: kind === "resource_bound" ? suffix : null,
@@ -261,7 +263,7 @@ databaseSuite()("Skill broker routes (integration)", () => {
           scopes: [...scopes],
           serviceAccount: {
             ...machine.serviceAccount,
-            kind: "resource_bound",
+            ...factsOfSort("resource_bound", { object: { type: `${ownApp.id}.notebook`, id: suffix } }),
             appId: ownApp.id,
             resourceType: "notebook",
             resourceId: suffix,

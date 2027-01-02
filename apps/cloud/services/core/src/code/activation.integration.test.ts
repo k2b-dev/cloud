@@ -1186,10 +1186,10 @@ suiteFor("database", "nats")("durable Code activation", () => {
             serviceAccount: {
               id: code.serviceAccountId!,
               name: "CI user",
-              kind: "user_delegated",
+              owner: { kind: "person", userId: ownerId },
+              managedBy: null,
               access: "owner",
               status: "active",
-              delegatedUserId: ownerId,
               appId: null,
               resourceType: null,
               resourceId: null,

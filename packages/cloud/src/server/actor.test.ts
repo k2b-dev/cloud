@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
-import { actorWorkload, expectUserBackedActor, userFromActor } from "./actor";
+import { expectUserBackedActor, userFromActor } from "../_internal/acting-user";
+import { actorWorkload } from "./actor";
 import type { AuthContext } from "./middleware/auth";
 
 // Only the fields the helpers read; the real shapes carry far more.

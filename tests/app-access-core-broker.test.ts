@@ -31,6 +31,7 @@ import {
 import { session } from "../packages/cloud/src/services/session";
 import { buildProjectedUser } from "../packages/cloud/src/services/session/user";
 import * as settings from "../packages/cloud/src/services/settings";
+import { factsOfSort } from "../scripts/fixtures/service-account-facts";
 import { useUnitClients } from "../scripts/fixtures/unit-clients";
 
 useUnitClients();
@@ -93,9 +94,10 @@ const fixture = (): AuthenticatedServiceAccountCredential => ({
   serviceAccount: {
     id: "11111111-1111-4111-8111-111111111111",
     name: "Notebook fixture",
-    kind: "resource_bound",
+    owner: { kind: "resource", ref: { type: "notebooks.notebook", id: "fixture" } },
+    access: "own",
+    managedBy: null,
     status: "active",
-    delegatedUserId: null,
     appId: "notebooks",
     resourceType: "notebook",
     resourceId: "fixture",
@@ -200,17 +202,17 @@ test("keys with a scope for one app cross Core and see only that app; the key of
   ] as const) {
     current = fixture();
     current.credential.scopes = [...scopes];
+    const userId = "55555555-5555-4555-8555-555555555555";
     if (kind !== "resource_bound")
-      current.serviceAccount = { ...current.serviceAccount, kind, appId: null, resourceType: null, resourceId: null };
-    if (kind === "user_delegated") {
-      current.delegatedUser = buildProjectedUser({
-        id: "55555555-5555-4555-8555-555555555555",
-        provider: "local",
-        profile: "user",
-        effective_admin: false,
-      });
-      current.serviceAccount.delegatedUserId = current.delegatedUser.id;
-    }
+      current.serviceAccount = {
+        ...current.serviceAccount,
+        ...factsOfSort(kind, { userId }),
+        appId: null,
+        resourceType: null,
+        resourceId: null,
+      };
+    if (kind === "user_delegated")
+      current.delegatedUser = buildProjectedUser({ id: userId, provider: "local", profile: "user", effective_admin: false });
     const catalog = await router.request("/api/capabilities/v1/catalog", { headers });
     expect(catalog.status).toBe(200);
     expect((await catalog.json()).apps.map((app: { appId: string }) => app.appId).sort()).toEqual([...visible]);
@@ -272,7 +274,7 @@ test("authentication remains required inside every exempted discovery and manage
 
 test("app-prefixed write survives the stable 307 and reaches the real owner router before its use gate", async () => {
   current = fixture();
-  current.serviceAccount = { ...current.serviceAccount, kind: "standalone", appId: null, resourceType: null, resourceId: null };
+  current.serviceAccount = { ...current.serviceAccount, ...factsOfSort("standalone"), appId: null, resourceType: null, resourceId: null };
   current.credential.scopes = ["inventory:write"];
   const changes: Parameters<typeof management.changeAppAccess>[0][] = [];
   // The DB transaction is outside this routing test. Exercise its real

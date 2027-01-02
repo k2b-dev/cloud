@@ -1,9 +1,9 @@
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { userFromActor } from "../_internal/acting-user";
 import { listCapabilities } from "../_internal/registry";
 import type { ApprovalListQuery, ApprovalPage } from "../contracts/approvals";
 import { CapabilityActionReviewPresentationSchema, capabilityActionPolicy } from "../contracts/capabilities";
-import { userFromActor } from "../server/actor";
 import { getLocale } from "../server/locale";
 import { type AuthContext, auth } from "../server/middleware/auth";
 import { listPending, presentPendingApproval } from "../services/approvals/list";

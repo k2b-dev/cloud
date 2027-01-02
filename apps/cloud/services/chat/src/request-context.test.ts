@@ -9,9 +9,10 @@ test("SSR service reads share one request budget while separate requests start f
   const account = ServiceAccountSchema.parse({
     id: "11111111-1111-4111-8111-111111111111",
     name: "Reader",
-    kind: "standalone",
+    owner: { kind: "organization" },
+    access: "own",
+    managedBy: null,
     status: "active",
-    delegatedUserId: null,
     appId: null,
     resourceType: null,
     resourceId: null,

@@ -1,13 +1,12 @@
-# Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.
+# Places that still ask for the kind of account (#6930): <file> | <count>. Every app and the platform have a list of their own.
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
 apps/cloud/services/core/scripts/count-service-accounts.ts | 5
-apps/cloud/services/core/src/api/identity-oauth-issuance.ts | 3
-apps/cloud/services/core/src/code/access.ts | 1
+apps/cloud/services/core/src/api/identity-oauth-issuance.ts | 2
 apps/cloud/services/core/src/migrate/core/app-bootstrap.ts | 1
 apps/cloud/services/core/src/migrate/core/auth.ts | 19
 apps/cloud/services/core/src/migrate/core/code-account-handles.ts | 2
 apps/cloud/services/core/src/migrate/core/code.ts | 3
 apps/cloud/services/core/src/migrate/core/development-app-keys.ts | 1
 apps/cloud/services/core/src/migrate/core/service-account-changeover.ts | 4
-apps/cloud/services/core/src/migrate/core/service-account-facts.ts | 9
+apps/cloud/services/core/src/migrate/core/service-account-facts.ts | 6

@@ -90,7 +90,7 @@ type Principal =
 
 The authenticated tier means **All signed-in people**. It matches only
 `AccessSubject.type === "user"`, including guests. Sessions, personal API keys
-(`user_delegated`), a person's OAuth credentials, invocations, and mandates
+with all rights of the person, a person's OAuth credentials, invocations, and mandates
 retain that person's access subject. Other service accounts need
 a direct or group grant: authenticating a machine does not make it a person.
 Public grants still match them;

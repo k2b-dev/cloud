@@ -2,7 +2,14 @@ import { spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, CloudResourceRef } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { oauthTokens, type ServiceAccount, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
+import {
+  isCodeAccount,
+  oauthTokens,
+  type ServiceAccount,
+  serviceAccountCredentials,
+  serviceAccounts,
+  toPgTextArray,
+} from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
@@ -197,8 +204,7 @@ export const accountWorld = () => {
       "of a base": () => bound("base", params.base.shortId),
       "of a source": () => bound("source", params.base.source),
       "of an object in another app": () => bound("space", newShortId(), "spaces"),
-      "of the organization": () =>
-        serviceAccounts.createStandalone({ name: params.name ?? `Nightly ${crypto.randomUUID()}`, kind: "agent" }),
+      "of the organization": () => serviceAccounts.createStandalone({ name: params.name ?? `Nightly ${crypto.randomUUID()}` }),
       Code: async () => {
         const { id } = await insertCodeAccount(`demo.item:${crypto.randomUUID()}`);
         return { ok: true as const, data: (await serviceAccounts.get({ id }))! };
@@ -238,7 +244,7 @@ export const accountWorld = () => {
 
   /** The one key of the account, with the limit under test. A key of an own account never has a limit, but an OAuth sign-in can. */
   const keyOf = async (account: ServiceAccount, scopes: string[] | null) => {
-    if (account.access === "own" && account.kind === null && scopes) {
+    if (account.owner.kind === "person" && account.access === "own" && scopes) {
       const token = `oauth-${crypto.randomUUID()}`;
       signedIn.set(token, { account, scopes });
       return token;
@@ -260,7 +266,7 @@ export const accountWorld = () => {
     const asPerson = account.access === "owner";
     const identity = adminFixtureIdentity(person.id, false).actor;
     const user = asPerson && identity.kind === "user" ? { ...identity.user, displayName: person.name } : null;
-    const token = account.kind === "code" ? null : await keyOf(account, scopes);
+    const token = isCodeAccount(account) ? null : await keyOf(account, scopes);
     const context = (call: { target?: CloudResourceRef; idempotencyKey?: string } = {}): CapabilityExecutionContext =>
       withAuthority({
         actor: {

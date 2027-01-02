@@ -1,8 +1,5 @@
-# Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.
+# Places that still ask for the kind of account (#6930): <file> | <count>. Every app and the platform have a list of their own.
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
 apps/cloud/services/mail/src/service/access.ts | 1
-apps/cloud/services/mail/src/service/auth.ts | 2
-apps/cloud/services/mail/src/service/code-work-state.ts | 1
-apps/cloud/services/mail/src/service/command-undo.ts | 1
-apps/cloud/services/mail/src/service/commands.ts | 5
+apps/cloud/services/mail/src/service/auth.ts | 1

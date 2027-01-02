@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
+import { factsOfSort } from "../../../../../../../scripts/fixtures/service-account-facts";
 import { person as anna } from "./account-pages.test-fixture";
 import { searchAccountSettings } from "./account-search";
 import { type Installation, mockInstallation } from "./account-search.test-fixture";
@@ -199,7 +200,11 @@ describe("what a search answers", () => {
 
   test("only a person at the browser finds anything", async () => {
     const { user } = browser().actor as { user: User };
-    const serviceAccount = { id: "00000000-0000-4000-8000-000000000044", name: "Export", kind: "user_delegated" } as never;
+    const serviceAccount = {
+      id: "00000000-0000-4000-8000-000000000044",
+      name: "Export",
+      ...factsOfSort("user_delegated", { userId: user.id }),
+    } as never;
     const callers: Record<string, Partial<Caller>> = {
       "a personal API key": {
         actor: {

@@ -50,12 +50,11 @@ const person = (credentialKind: RequestAuthority["credentialKind"], actor: Parti
   credentialKind,
   scopes: credentialKind === "oauth" ? ["admin"] : [],
 });
-const program = (facts: Pick<ServiceAccount, "kind"> & Partial<ServiceAccount>, delegation?: InvocationProvenance): RequestAuthority => {
+const program = (facts: Partial<ServiceAccount>, delegation?: InvocationProvenance): RequestAuthority => {
   const serviceAccount: ServiceAccount = {
     id: ACCOUNT,
     name: "Script",
     status: "active",
-    delegatedUserId: null,
     appId: null,
     resourceType: null,
     resourceId: null,
@@ -83,9 +82,8 @@ const program = (facts: Pick<ServiceAccount, "kind"> & Partial<ServiceAccount>, 
       };
 };
 const resource = (type: string, id: string): Pick<ServiceAccount, "owner"> => ({ owner: { kind: "resource", ref: { type, id } } });
-const allRights = { kind: "user_delegated", delegatedUserId: ANNA, owner: { kind: "person", userId: ANNA }, access: "owner" } as const;
+const allRights = { owner: { kind: "person", userId: ANNA }, access: "owner" } as const;
 const code = {
-  kind: "code",
   ...resource("grids.base", "base"),
   managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
 } as const;
@@ -121,20 +119,19 @@ const callers: [string, RequestAuthority, { stored: string; backups: boolean }][
   ],
   [
     "a person's own account",
-    program({ kind: null, owner: { kind: "person", userId: ANNA } }),
+    program({ owner: { kind: "person", userId: ANNA } }),
     { stored: `service_account:${ACCOUNT}`, backups: false },
   ],
   [
     "an account of a base",
-    program({ kind: "resource_bound", appId: "grids", resourceType: "base", resourceId: "base", ...resource("grids.base", "base") }),
+    program({ appId: "grids", resourceType: "base", resourceId: "base", ...resource("grids.base", "base") }),
     { stored: `service_account:${ACCOUNT}`, backups: false },
   ],
   ["Code", codeUnderMandate, { stored: `service_account:${ACCOUNT}`, backups: false }],
-  ["an account of the organization", program({ kind: "standalone" }), { stored: `service_account:${ACCOUNT}`, backups: false }],
+  ["an account of the organization", program({}), { stored: `service_account:${ACCOUNT}`, backups: false }],
   [
     "the account with which an app signs in",
     program({
-      kind: "resource_bound",
       appId: "grids",
       resourceType: "cloud.app",
       resourceId: "grids",

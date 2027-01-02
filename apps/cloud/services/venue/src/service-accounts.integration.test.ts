@@ -404,8 +404,9 @@ suiteFor(
         resourceId: "venue",
       });
       if (!signIn.ok) throw new Error(signIn.error.message);
-      const before = await serviceAccounts.createStandalone({ name: `Helper ${crypto.randomUUID()}`, kind: "standalone" });
+      const before = await serviceAccounts.createStandalone({ name: `Helper ${crypto.randomUUID()}` });
       if (!before.ok) throw new Error(before.error.message);
+      await sql`UPDATE auth.service_accounts SET kind = 'standalone' WHERE id = ${before.data.id}::uuid`;
       const robot = await account(ofOrganization(anna.user), `Release bot ${crypto.randomUUID()}`);
       const listed = {
         "of this venue": [await createVenueAccount(manager.headers, at.shortId, "Backup", "admin"), "object"],

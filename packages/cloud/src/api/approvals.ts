@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { userFromActor } from "../_internal/acting-user";
 import { DraftEditError, editAiApprovalDraft } from "../ai/draft-edit";
 import { toAiActionFailureResponse } from "../ai/http";
 import { resolveAiChatRequestContext } from "../ai/request-context";
@@ -21,7 +22,6 @@ import {
 } from "../contracts/approvals";
 import { ErrorResponseSchema } from "../contracts/shared";
 import { rateLimit } from "../server";
-import { userFromActor } from "../server/actor";
 import { respond } from "../server/api";
 import { type AuthContext, auth } from "../server/middleware/auth";
 import { noTransform } from "../server/middleware/no-transform";

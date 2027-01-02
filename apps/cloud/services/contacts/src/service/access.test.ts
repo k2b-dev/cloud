@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { User } from "@k2b/cloud/contracts";
 import type { RequestActor } from "@k2b/cloud/server";
-import type { ServiceAccount } from "@k2b/cloud/services";
+import { factsOfSort, type StoredSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import { isContactsAdministrator, mayReadBooks } from "./access";
 
 const userId = "11111111-1111-4111-8111-111111111111";
@@ -27,14 +27,13 @@ const user: User = {
 };
 const admin: User = { ...user, roles: ["user", "admin"] };
 
-const accountActor = (kind: ServiceAccount["kind"], delegatedUser: User | null = null): RequestActor => ({
+const accountActor = (kind: StoredSort, delegatedUser: User | null = null): RequestActor => ({
   kind: "service_account",
   serviceAccount: {
     id: serviceAccountId,
     name: "Contacts key",
-    kind,
+    ...factsOfSort(kind, { userId: delegatedUser?.id }),
     status: "active",
-    delegatedUserId: delegatedUser?.id ?? null,
     appId: null,
     resourceType: null,
     resourceId: null,

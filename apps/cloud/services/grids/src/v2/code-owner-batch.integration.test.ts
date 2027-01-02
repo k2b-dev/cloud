@@ -73,9 +73,10 @@ suiteFor("database")("Grids Code owner management batch", () => {
     const account = ServiceAccountSchema.parse({
       id: accountId,
       name: "Lookup fixture",
-      kind: "resource_bound",
+      owner: { kind: "resource", ref: { type: "grids.base", id: first } },
+      access: "own",
+      managedBy: null,
       status: "active",
-      delegatedUserId: null,
       appId: "grids",
       resourceType: "base",
       resourceId: first,

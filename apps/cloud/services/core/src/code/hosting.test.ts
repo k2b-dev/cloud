@@ -8,6 +8,7 @@ import type { AuthContext, RequestActor } from "@k2b/cloud/server";
 import * as server from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { factsOfSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import * as downloads from "./file-download";
 import { CodeRouteReadsUnavailable, type checkCodeRouteReads } from "./page-reads";
 import type { CodeRouteAnswer, requestCodeRoute } from "./requests";
@@ -289,9 +290,8 @@ test("service accounts and agents cannot become page visitors", async () => {
       serviceAccount: {
         id: "account",
         name: "Account",
-        kind,
+        ...factsOfSort(kind),
         status: "active",
-        delegatedUserId: null,
         appId: null,
         resourceType: null,
         resourceId: null,

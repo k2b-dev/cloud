@@ -1,4 +1,5 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { factsOfSort } from "../../../../scripts/fixtures/service-account-facts";
 import { appAccess } from "../contracts/app-access";
 import type { RequestAuthority } from "../server/middleware/auth";
 import {
@@ -26,9 +27,10 @@ const service = (): RequestAuthority => ({
     serviceAccount: {
       id: "22222222-2222-4222-8222-222222222222",
       name: "Fictional personal key",
-      kind: "user_delegated",
+      owner: { kind: "person", userId: user.id },
+      access: "owner",
+      managedBy: null,
       status: "active",
-      delegatedUserId: user.id,
       appId: null,
       resourceType: null,
       resourceId: null,
@@ -84,7 +86,7 @@ test("expired people, disabled service accounts and expired or resource-bound ke
     if (a.actor.kind !== "service_account") throw new Error("fixture");
     if (mode === "disabled") a.actor.serviceAccount.status = "disabled";
     if (mode === "expired") a.actor.credentialExpiresAt = "2026-10-22T12:00:00Z";
-    if (mode === "resource_bound") a.actor.serviceAccount = { ...a.actor.serviceAccount, kind: "resource_bound", appId: "demo" };
+    if (mode === "resource_bound") a.actor.serviceAccount = { ...a.actor.serviceAccount, ...factsOfSort("resource_bound"), appId: "demo" };
     invalid.push(a);
   }
   invalid.push({ ...authority(), credentialKind: "oauth", scopes: ["read"] });

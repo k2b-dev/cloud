@@ -452,9 +452,7 @@ suite("Template administration security audit", () => {
       serviceAccount: {
         id: missingId,
         name: "Private account name",
-        kind: "user_delegated",
         status: "active",
-        delegatedUserId: actor.user.id,
         owner: { kind: "person", userId: actor.user.id },
         access: "owner",
         managedBy: null,

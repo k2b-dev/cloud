@@ -55,9 +55,7 @@ dbTest(
           serviceAccount: {
             id: account!.id,
             name: "Delegated fixture",
-            kind: "user_delegated",
             status: "active",
-            delegatedUserId: user!.id,
             appId: null,
             resourceType: null,
             resourceId: null,

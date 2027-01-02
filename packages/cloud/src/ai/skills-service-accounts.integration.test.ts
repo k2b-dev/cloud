@@ -3,6 +3,7 @@ import { insertCodeAccount } from "../../../../scripts/fixtures/code-account";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import * as registry from "../_internal/registry";
+import { isCodeAccount } from "../access/service-account-facts";
 import type { AppRegistryEntry } from "../contracts/registry";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
@@ -77,7 +78,7 @@ databaseSuite()("Skills and service accounts", () => {
     }
     const created =
       sort === "standalone" || sort === "agent"
-        ? await serviceAccounts.createStandalone({ name, kind: sort })
+        ? await serviceAccounts.createStandalone({ name })
         : sort === "key of a person"
           ? await serviceAccounts.createUserDelegated({ name, delegatedUserId: personId })
           : sort === "own"
@@ -90,6 +91,7 @@ databaseSuite()("Skills and service accounts", () => {
               });
     if (!created.ok) throw new Error(created.error.message);
     accounts.push(created.data.id);
+    if (sort === "standalone") await sql`UPDATE auth.service_accounts SET kind = ${sort} WHERE id = ${created.data.id}::uuid`;
     const account = await serviceAccounts.get({ id: created.data.id });
     if (!account) throw new Error("Missing account");
     return account;
@@ -98,7 +100,7 @@ databaseSuite()("Skills and service accounts", () => {
   const signIn = (account: ServiceAccount, person: RequestAuthority, scopes: Scopes): RequestAuthority => {
     const list = [...(scopes ?? [])];
     const unscoped = scopes === null ? { unscoped: true as const } : {};
-    if (account.kind === "user_delegated") {
+    if (account.access === "owner") {
       if (person.actor.kind !== "user" || person.accessSubject.type !== "user") throw new Error("Missing person");
       return {
         actor: {
@@ -116,7 +118,7 @@ databaseSuite()("Skills and service accounts", () => {
     }
     const accessSubject = { type: "service_account" as const, serviceAccountId: account.id };
     const actor = { kind: "service_account" as const, serviceAccount: account, delegatedUser: null, scopes: list };
-    if (account.kind !== "code")
+    if (!isCodeAccount(account))
       return { actor: { ...actor, credentialId: "key", ...unscoped }, accessSubject, credentialKind: "api_key", scopes: list };
     return {
       actor: {

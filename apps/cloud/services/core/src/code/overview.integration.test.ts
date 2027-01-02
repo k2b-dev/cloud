@@ -216,9 +216,10 @@ suiteFor(
           serviceAccount: {
             id: crypto.randomUUID(),
             name: "Code",
-            kind: "code",
+            owner: { kind: "organization" },
+            access: "own",
+            managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
             status: "active",
-            delegatedUserId: manager,
             appId: null,
             resourceType: null,
             resourceId: null,

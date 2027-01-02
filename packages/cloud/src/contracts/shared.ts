@@ -285,8 +285,6 @@ export const GroupRelationsSchema = z.object({
 });
 export type GroupRelations = z.infer<typeof GroupRelationsSchema>;
 
-export const ServiceAccountKindSchema = z.enum(["user_delegated", "resource_bound", "standalone", "agent", "code"]);
-export type ServiceAccountKind = z.infer<typeof ServiceAccountKindSchema>;
 /**
  * Whose account it is, in the one word that a list shows beside the name: of the organization, of a person, of an object
  * or an app, or of a Code. It is for reading and gives nobody access. One rule asks it: `isManagerEntry()`, for the last
@@ -297,7 +295,6 @@ export type ServiceAccountOwnerWord = z.infer<typeof ServiceAccountOwnerWordSche
 /** `own`: only what was shared with this account. `owner`: all current rights of the person who owns it. */
 export const ServiceAccountAccessSchema = z.enum(["own", "owner"]);
 export type ServiceAccountAccess = z.infer<typeof ServiceAccountAccessSchema>;
-export { isAgentServiceAccountKind } from "./service-account-kinds";
 
 /** Minimal server-verified identity of the credential presented to Core. */
 export const RequestIdentitySchema = z.discriminatedUnion("kind", [
@@ -452,23 +449,16 @@ export type ServiceAccountManager = z.infer<typeof ServiceAccountManagerSchema>;
 export const ServiceAccountSchema = z.object({
   id: z.uuid(),
   name: z.string(),
-  /**
-   * The older description. Null for an account of a person with rights of its own, which fits none of the kinds; ask
-   * `owner` and `access` instead.
-   */
-  kind: ServiceAccountKindSchema.nullable(),
   status: ServiceAccountStatusSchema,
-  delegatedUserId: z.uuid().nullable(),
   appId: z.string().nullable(),
   resourceType: z.string().nullable(),
   resourceId: z.string().nullable(),
   createdBy: z.uuid().nullable(),
   createdAt: z.string(),
-  // Cloud always fills these three. They are optional for code that builds an account itself, as before they existed.
-  owner: ServiceAccountOwnerSchema.optional(),
-  access: ServiceAccountAccessSchema.optional(),
+  owner: ServiceAccountOwnerSchema,
+  access: ServiceAccountAccessSchema,
   /** `null` for an account created by hand. */
-  managedBy: ServiceAccountManagerSchema.nullable().optional(),
+  managedBy: ServiceAccountManagerSchema.nullable(),
   /** Only a sign-in with an account of a person that has rights of its own fills it. It grants nothing. */
   ownerPerson: z.object({ name: z.string(), guest: z.boolean(), expiresAt: z.string().nullable(), epoch: z.string() }).optional(),
 });

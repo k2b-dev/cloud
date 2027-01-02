@@ -402,9 +402,10 @@ describe("Grids v2 file capability", () => {
     const serviceAccount = ServiceAccountSchema.parse({
       id: account!.id,
       name: `code:grids.base:${id}`,
-      kind: "code",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,

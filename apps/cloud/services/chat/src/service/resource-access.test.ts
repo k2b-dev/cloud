@@ -240,9 +240,10 @@ test("credential scopes partition HTTP and live decisions without storing creden
   const serviceAccount = ServiceAccountSchema.parse({
     id: "12345678-1234-4234-8234-123456789013",
     name: "Agent",
-    kind: "agent",
+    owner: { kind: "organization" },
+    access: "own",
+    managedBy: null,
     status: "active",
-    delegatedUserId: null,
     appId: null,
     resourceType: null,
     resourceId: null,

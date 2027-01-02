@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { factsOfSort } from "../../../../../scripts/fixtures/service-account-facts";
 import type { AuthenticatedServiceAccountCredential, ServiceAccountCredential } from "../service-account-credentials";
 import type { ServiceAccount } from "../service-accounts";
 import { authenticateWorkloadCredential, isReservedWorkloadApiCredential, type WorkloadScope } from "./workload-auth";
@@ -8,9 +9,10 @@ const token = "cld_0123456789abcdef01234567_0123456789abcdef0123456789abcdef0123
 const serviceAccount = (overrides: Partial<ServiceAccount> = {}): ServiceAccount => ({
   id: "9fe97b00-1578-42e8-9204-3da0928825f2",
   name: "Reports workload",
-  kind: "resource_bound",
+  owner: { kind: "resource", ref: { type: "cloud.app", id: "reports" } },
+  access: "own",
+  managedBy: { appId: "reports", for: null },
   status: "active",
-  delegatedUserId: null,
   appId: "reports",
   resourceType: "cloud.app",
   resourceId: "reports",
@@ -86,7 +88,7 @@ describe("Cloud app workload authentication", () => {
     expect(
       isReservedWorkloadApiCredential({
         credential: credential({ scopes: ["identity:invoke"] }),
-        serviceAccount: serviceAccount({ kind: "user_delegated" }),
+        serviceAccount: serviceAccount(factsOfSort("user_delegated")),
         delegatedUser: null,
       }),
     ).toBeFalse();
@@ -145,9 +147,9 @@ describe("Cloud app workload authentication", () => {
       { ...base, serviceAccount: serviceAccount({ status: "disabled" }) },
       {
         ...base,
-        serviceAccount: serviceAccount({ kind: "user_delegated", delegatedUserId: "356b1fd8-1763-4900-a9d6-60cbcb1e54d8" }),
+        serviceAccount: serviceAccount(factsOfSort("user_delegated")),
       },
-      { ...base, serviceAccount: serviceAccount({ delegatedUserId: "356b1fd8-1763-4900-a9d6-60cbcb1e54d8" }) },
+      { ...base, serviceAccount: serviceAccount(factsOfSort("standalone")) },
       { ...base, serviceAccount: serviceAccount({ appId: "mail" }) },
       { ...base, serviceAccount: serviceAccount({ resourceType: "mailbox" }) },
       { ...base, serviceAccount: serviceAccount({ resourceId: "mail" }) },

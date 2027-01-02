@@ -18,6 +18,7 @@ import {
   type RequestAuthority,
   requestCaller,
   resolveDisplayNames,
+  serviceAccountOwnerWordSql,
   updateAccess,
 } from "@k2b/cloud/server";
 import {
@@ -466,7 +467,7 @@ export async function storageGrants(
     }[]
   >`
     SELECT a.*,s.path FROM filesv2.storage_access s JOIN auth.access a ON a.id=s.access_id WHERE s.base_id=${baseId}::uuid AND (${after ?? null}::uuid IS NULL OR a.id>${after ?? null}::uuid) AND (${accessId ?? null}::uuid IS NULL OR a.id=${accessId ?? null}::uuid)
-      AND (${accounts ?? null}::text IS NULL OR (${accounts ?? null}::text='code')=EXISTS(SELECT 1 FROM auth.service_accounts sa WHERE sa.id=a.service_account_id AND sa.kind='code'))
+      AND (${accounts ?? null}::text IS NULL OR (${accounts ?? null}::text='code')=EXISTS(SELECT 1 FROM auth.service_accounts sa WHERE sa.id=a.service_account_id AND ${serviceAccountOwnerWordSql()}='code'))
     ORDER BY a.id LIMIT 51`;
   const items = await resolveDisplayNames(
     rows.slice(0, 50).map((row) => ({

@@ -13,6 +13,7 @@ import type { AuthContext, RequestAuthority } from "../packages/cloud/src/server
 import * as authentication from "../packages/cloud/src/server/middleware/auth";
 import { usableAppIds } from "../packages/cloud/src/services/app-access";
 import * as metrics from "../packages/cloud/src/services/app-access-metrics";
+import { factsOfSort } from "../scripts/fixtures/service-account-facts";
 import { useUnitClients } from "../scripts/fixtures/unit-clients";
 
 useUnitClients();
@@ -33,9 +34,8 @@ const service = (appId: string, kind: "resource_bound" | "standalone" | "user_de
     serviceAccount: {
       id: "22222222-2222-4222-8222-222222222222",
       name: "Object reader",
-      kind,
+      ...factsOfSort(kind, { userId: person.id }),
       status: "active",
-      delegatedUserId: kind === "user_delegated" ? person.id : null,
       appId: kind === "resource_bound" ? appId : null,
       resourceType: kind === "resource_bound" ? "fixture" : null,
       resourceId: kind === "resource_bound" ? "Object" : null,

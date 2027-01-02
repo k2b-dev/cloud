@@ -255,9 +255,10 @@ describe("mandatory session origin boundary", () => {
       serviceAccount: {
         id: accountId,
         name: "Source",
-        kind: "resource_bound",
+        owner: { kind: "resource", ref: { type: "pulse.source", id: "source" } },
+        access: "own",
+        managedBy: null,
         status: "active",
-        delegatedUserId: null,
         appId: "pulse",
         resourceType: "source",
         resourceId: "source",

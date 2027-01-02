@@ -225,9 +225,7 @@ test("a script sees the person who runs it themselves, and nobody behind a servi
   const account = {
     id: "44444444-4444-4444-8444-444444444444",
     name: "Report",
-    kind: "standalone",
     status: "active",
-    delegatedUserId: null,
     appId: null,
     resourceType: null,
     resourceId: null,
@@ -250,16 +248,16 @@ test("a script sees the person who runs it themselves, and nobody behind a servi
     [
       "a program with all rights of a person",
       {
-        actor: program({ kind: "user_delegated", delegatedUserId: owner.user.id, owner: ofPerson, access: "owner" }, owner.user),
+        actor: program({ owner: ofPerson, access: "owner" }, owner.user),
         accessSubject: { type: "user", userId: owner.user.id, delegatedByServiceAccountId: account.id },
       },
       null,
     ],
-    ["a person's own account", { actor: program({ kind: null, owner: ofPerson }), accessSubject: asAccount }, null],
+    ["a person's own account", { actor: program({ owner: ofPerson }), accessSubject: asAccount }, null],
     [
       "the account of an object",
       {
-        actor: program({ kind: "resource_bound", owner: { kind: "resource", ref: { type: "inventory.item", id: "made-up" } } }),
+        actor: program({ owner: { kind: "resource", ref: { type: "inventory.item", id: "made-up" } } }),
         accessSubject: asAccount,
       },
       null,
@@ -268,7 +266,6 @@ test("a script sees the person who runs it themselves, and nobody behind a servi
       "Code",
       {
         actor: program({
-          kind: "code",
           title: "Hidden title",
           owner: { kind: "resource", ref: { type: "inventory.item", id: "made-up" } },
           managedBy: { appId: "core", for: { type: "core.code", id: "made-up" } },
@@ -282,7 +279,6 @@ test("a script sees the person who runs it themselves, and nobody behind a servi
       "the account with which an app signs in",
       {
         actor: program({
-          kind: "resource_bound",
           appId: "inventory",
           resourceType: "cloud.app",
           resourceId: "inventory",

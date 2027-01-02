@@ -33,8 +33,9 @@ suite("machine directory shares", () => {
       await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${adminId}::uuid,${`${name}-admin`},'local','user',true)`;
       await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${visibleId}::uuid,${`${name}-visible`},'local','user'),(${hiddenId}::uuid,${`${name}-hidden`},'local','user')`;
       await sql`INSERT INTO auth.groups(id,cn,name,provider) VALUES(${groupId}::uuid,${name},${name},'local')`;
-      const created = await serviceAccounts.createStandalone({ name, kind, createdBy: adminId });
+      const created = await serviceAccounts.createStandalone({ name, createdBy: adminId });
       if (!created.ok) throw new Error("Fixture account failed");
+      await sql`UPDATE auth.service_accounts SET kind = ${kind} WHERE id = ${created.data.id}::uuid`;
       const machineId = created.data.id;
       try {
         const admin = await accounts.users.get({ id: adminId });
@@ -134,8 +135,9 @@ suite("machine directory shares", () => {
           403,
         );
         expect((await routes.request(`/admin/${machineId}`, { headers })).status).toBe(403);
-        const other = await serviceAccounts.createStandalone({ name: `${name}-other`, kind });
+        const other = await serviceAccounts.createStandalone({ name: `${name}-other` });
         if (!other.ok) throw new Error("Other fixture failed");
+        await sql`UPDATE auth.service_accounts SET kind = ${kind} WHERE id = ${other.data.id}::uuid`;
         try {
           const otherKey = await serviceAccountCredentials.createStandaloneApiToken({
             actor: admin,

@@ -1,6 +1,6 @@
 import type { Context } from "hono";
+import { userFromActor } from "../_internal/acting-user";
 import { isHintId, mergeSeenHints, parseSeenHintsCookieHeader, seenHintsSetCookie } from "../contracts/seen-hints";
-import { userFromActor } from "../server/actor";
 
 /** Ids marked seen earlier in the same request, so a second mark or a later check sees them too. */
 const marked = new WeakMap<Context, string[]>();

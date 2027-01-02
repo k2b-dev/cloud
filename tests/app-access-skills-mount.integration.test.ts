@@ -17,6 +17,7 @@ import {
 import { session } from "../packages/cloud/src/services/session";
 import { buildProjectedUser } from "../packages/cloud/src/services/session/user";
 import * as settings from "../packages/cloud/src/services/settings";
+import { factsOfSort } from "../scripts/fixtures/service-account-facts";
 import { initializeTestPlatform, suiteFor } from "../scripts/fixtures/test-infra";
 
 const token = `cld_${"a".repeat(24)}_${"b".repeat(64)}`;
@@ -77,9 +78,8 @@ suiteFor("database", "valkey")("Core Skills broker mount order", () => {
       serviceAccount: {
         id: accountId,
         name: "Skill reader",
-        kind: "resource_bound",
+        ...factsOfSort("resource_bound", { object: { type: `${ownApp.id}.notebook`, id: suffix } }),
         status: "active",
-        delegatedUserId: null,
         appId: ownApp.id,
         resourceType: "notebook",
         resourceId: suffix,
@@ -161,7 +161,9 @@ suiteFor("database", "valkey")("Core Skills broker mount order", () => {
         const router = mounted(core);
         for (const kind of ["resource_bound", "standalone"] as const) {
           current.serviceAccount =
-            kind === "resource_bound" ? { ...boundAccount } : { ...boundAccount, kind, appId: null, resourceType: null, resourceId: null };
+            kind === "resource_bound"
+              ? { ...boundAccount }
+              : { ...boundAccount, ...factsOfSort(kind), appId: null, resourceType: null, resourceId: null };
           current.credential.scopes = [`${ownApp.id}:read`];
           audience.mockClear();
           for (const query of ["", `?name=${own.name}`, `?q=${own.name}`]) {
@@ -204,7 +206,7 @@ suiteFor("database", "valkey")("Core Skills broker mount order", () => {
       const content = { name: `mount-new-${suffix}`, description: "Fixture.", instructions: "New instructions." };
       // Core entry allows a general standalone key, but the old production
       // user requirement must still reject every management operation.
-      current.serviceAccount = { ...boundAccount, kind: "standalone", appId: null, resourceType: null, resourceId: null };
+      current.serviceAccount = { ...boundAccount, ...factsOfSort("standalone"), appId: null, resourceType: null, resourceId: null };
       current.credential.scopes = ["read", "write"];
       create.mockClear();
       for (const [path, method, body] of [
@@ -242,7 +244,7 @@ suiteFor("database", "valkey")("Core Skills broker mount order", () => {
       // Both a real resolved browser user and a delegated API actor may manage;
       // the same delegated user's target-only scope cannot enter Core management.
       for (const requestHeaders of [browserHeaders, headers]) {
-        current.serviceAccount = { ...current.serviceAccount, kind: "user_delegated", delegatedUserId: userId };
+        current.serviceAccount = { ...current.serviceAccount, ...factsOfSort("user_delegated", { userId: userId }) };
         current.delegatedUser = user;
         current.credential.scopes = ["core:write"];
         const response = await router.request("/api/ai/skills", { headers: requestHeaders, method: "POST", body: JSON.stringify(content) });

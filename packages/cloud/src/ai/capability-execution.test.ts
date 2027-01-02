@@ -185,9 +185,10 @@ describe("AI capability authority", () => {
       serviceAccount: {
         id: "cli",
         name: "Terminal",
-        kind: "agent",
+        owner: { kind: "organization" },
+        access: "own",
+        managedBy: null,
         status: "active",
-        delegatedUserId: person.id,
         appId: null,
         resourceType: null,
         resourceId: null,

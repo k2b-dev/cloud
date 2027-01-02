@@ -2,6 +2,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
 import type { z } from "zod";
+import { expectUserBackedActor } from "../_internal/acting-user";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { getCapability } from "../_internal/registry";
 import {
@@ -13,7 +14,7 @@ import {
   ErrorResponseSchema,
   UniversalSearchDataSchema,
 } from "../contracts";
-import { type AuthContext, auth, expectUserBackedActor, jsonResponse, preferredLocale, requiresAuth, v } from "../server";
+import { type AuthContext, auth, jsonResponse, preferredLocale, requiresAuth, v } from "../server";
 import { searchRecent } from "../services/search-recent";
 import { dispatchCapability } from "./capabilities";
 import { startBounded, waitWithin } from "./fanout";

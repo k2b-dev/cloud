@@ -22,8 +22,9 @@ suite("machine key administration", () => {
       const [row] = await sql<
         { id: string; auth_epoch: string }[]
       >`INSERT INTO auth.users(uid,provider,profile,admin) VALUES (${`key-admin-${suffix}`},'local','user',true) RETURNING id,auth_epoch`;
-      const created = await serviceAccounts.createStandalone({ name: `Key worker ${suffix}`, kind, createdBy: row!.id });
+      const created = await serviceAccounts.createStandalone({ name: `Key worker ${suffix}`, createdBy: row!.id });
       if (!created.ok) throw new Error("Fixture account failed");
+      await sql`UPDATE auth.service_accounts SET kind = ${kind} WHERE id = ${created.data.id}::uuid`;
       try {
         const actor = await accounts.users.get({ id: row!.id });
         if (!actor) throw new Error("Fixture administrator missing");

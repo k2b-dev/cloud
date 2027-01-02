@@ -114,9 +114,10 @@ databaseSuite()("core.ai.decide query and caller accounting", () => {
               serviceAccount: {
                 id: serviceId,
                 name: "code:demo.item:decision",
-                kind: "code",
+                owner: { kind: "organization" },
+                access: "own",
+                managedBy: { appId: "core", for: { type: "core.code", id: "code" } },
                 status: "active",
-                delegatedUserId: null,
                 appId: null,
                 resourceType: null,
                 resourceId: null,

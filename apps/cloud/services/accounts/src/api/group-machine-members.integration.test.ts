@@ -64,7 +64,7 @@ suite("local group machine recipients with real credentials", () => {
         // A small test resource at the shared authorization seam. No production Accounts management route is opened to machines.
         const resource = new Hono<AuthContext>().use(auth.requireRole("authenticated")).on(["GET", "PUT"], "/resource", async (c) => {
           const actor = c.get("actor");
-          if (actor.kind !== "service_account" || actor.serviceAccount.kind === "resource_bound") return c.json({ error: "binding" }, 403);
+          if (actor.kind !== "service_account" || actor.serviceAccount.owner.kind === "resource") return c.json({ error: "binding" }, 403);
           const required = c.req.method === "PUT" ? "write" : "read";
           const effective = await getEffectivePermission({ accessIds, subject: c.get("accessSubject") });
           if (!hasPermission(effective, required) || !actor.scopes.includes(required)) return c.json({ error: "denied" }, 403);

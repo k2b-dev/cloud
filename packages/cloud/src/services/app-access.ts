@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import type { Context } from "hono";
+import { userFromActor } from "../_internal/acting-user";
 import {
   RESOURCE_ACCESS_ENTRY_TIMEOUT_MS,
   RESOURCE_ACCESS_PROBE_TIMEOUT_MS,
@@ -12,7 +13,6 @@ import { startBounded } from "../api/fanout";
 import type { AppMeta } from "../contracts/app";
 import { AppAccessRuleSchema, type FixedAppAccessRule } from "../contracts/app-access";
 import { sql } from "../runtime/clients";
-import { userFromActor } from "../server/actor";
 import { isUnlimitedApiKey } from "../server/credential-scope";
 import { type AuthContext, auth, type RequestAuthority } from "../server/middleware/auth";
 import { buildAccessPrincipalCondition } from "../server/services/access";

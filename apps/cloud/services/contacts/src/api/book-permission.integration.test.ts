@@ -10,7 +10,7 @@ import { appAccess, sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, CloudRuntime } from "@k2b/cloud/contracts";
 import { createLiveEngine, createMemoryLiveTopic } from "@k2b/cloud/events/testing";
 import * as cloudPermissions from "@k2b/cloud/server";
-import { type AuthContext, auth, userFromActor } from "@k2b/cloud/server";
+import { type AuthContext, auth } from "@k2b/cloud/server";
 import { get as getSetting, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -119,7 +119,7 @@ const capabilityContext = async (subject: Subject): Promise<CapabilityExecutionC
       authority: auth.getAuthority(c),
       actor,
       accessSubject: c.get("accessSubject"),
-      user: userFromActor(actor),
+      user: auth.getCaller(c).person,
       locale: "en",
       requestId: crypto.randomUUID(),
       origin: "app",

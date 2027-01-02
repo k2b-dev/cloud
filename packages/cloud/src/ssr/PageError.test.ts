@@ -215,9 +215,10 @@ describe("shared page access and error responses", () => {
       serviceAccount: {
         id: accountId,
         name: "Test",
-        kind: "resource_bound",
+        owner: { kind: "resource", ref: { type: "cloud.app", id: "test" } },
+        access: "own",
+        managedBy: { appId: "test", for: null },
         status: "active",
-        delegatedUserId: null,
         appId: "test",
         resourceType: "cloud.app",
         resourceId: "test",

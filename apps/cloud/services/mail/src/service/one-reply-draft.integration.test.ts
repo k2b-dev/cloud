@@ -252,9 +252,10 @@ suite("one reply draft per conversation", () => {
         serviceAccount: {
           id: accountId,
           name: "B1 Gustav",
-          kind: "agent",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,

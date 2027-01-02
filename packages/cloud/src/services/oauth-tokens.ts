@@ -1,4 +1,6 @@
 import { createRemoteJWKSet, decodeProtectedHeader, errors, type JWTPayload, type JWTVerifyGetKey, jwtVerify } from "jose";
+import type { StoredServiceAccount, StoredServiceAccountKind } from "../_internal/stored-service-account";
+import { isCodeAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
 import type { User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { isAccountAllowed } from "./account-category-policy";
@@ -8,11 +10,9 @@ import { IDENTITY_JWKS_MAX_AGE_SECONDS } from "./identity/constants";
 import { getIdentityRuntimeConfig } from "./identity/runtime-config";
 import {
   type ServiceAccount,
-  type ServiceAccountFacts,
   type ServiceAccountFactsRow,
   serviceAccountFacts,
   serviceAccountFactsSql,
-  serviceAccountMayHoldCredentials,
   serviceAccountPersonJoin,
 } from "./service-accounts";
 import { buildProjectedUser, userProjectionJoin, userProjectionSql } from "./session/user";
@@ -23,7 +23,7 @@ type ServiceAccountActorRow = Record<string, unknown> &
     service_account_name: string;
     service_account_title: string | null;
     service_account_avatar_hash: string | null;
-    service_account_kind: ServiceAccount["kind"];
+    service_account_kind: StoredServiceAccountKind | null;
     service_account_status: ServiceAccount["status"];
     delegated_user_id: string | null;
     app_id: string | null;
@@ -86,7 +86,7 @@ const uuidClaim = (payload: JWTPayload, key: string): string | null => {
   return value && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) ? value : null;
 };
 
-const mapServiceAccount = (row: ServiceAccountActorRow): ServiceAccount & ServiceAccountFacts => ({
+const mapServiceAccount = (row: ServiceAccountActorRow): StoredServiceAccount => ({
   id: row.service_account_id,
   name: row.service_account_name,
   title: row.service_account_title,
@@ -149,7 +149,8 @@ export const resolveOAuthTokenActor = async (payload: JWTPayload, query: typeof 
     const row = rows[0];
     if (!row) return null;
     const serviceAccount = mapServiceAccount(row);
-    if (!serviceAccountMayHoldCredentials(serviceAccount.kind)) return null;
+    // Code never holds a credential, and the account that a person gave rights of its own holds only API keys.
+    if (isCodeAccount(serviceAccount) || isOwnAccountOfPerson(serviceAccount)) return null;
     const delegatedUser = serviceAccount.access === "owner" ? buildProjectedUser(row) : null;
     if (delegatedUser && hasReservedEmergencyUid(delegatedUser)) return null;
     if (serviceAccount.access === "owner" && !delegatedUser) return null;

@@ -111,9 +111,7 @@ const ownerOf: Record<StoredKind, NonNullable<ServiceAccount["owner"]>> = {
 const serviceAccount = (kind: StoredKind): ServiceAccount => ({
   id: ACCOUNT,
   name: "Wochenbericht",
-  kind,
   status: "active",
-  delegatedUserId: null,
   // an app's API key account names its app and resource; the other kinds have none
   appId: kind === "resource_bound" ? "pulse" : null,
   resourceType: kind === "resource_bound" ? "base" : null,

@@ -12,7 +12,7 @@ export type AccountFacts = AccountOwner & Partial<Pick<AccessEntry, "serviceAcco
  * The service accounts that Code of an object or an app runs as. They never reach the search by name, only by their
  * handle.
  */
-export const isCodeAccount = (account: AccountOwner): boolean => account.serviceAccountOwner === "code";
+export const isCodeEntry = (account: AccountOwner): boolean => account.serviceAccountOwner === "code";
 
 /**
  * Accounts that get at most Edit. Whoever edits a Code would act with its right to manage, and the account of a person
@@ -21,7 +21,7 @@ export const isCodeAccount = (account: AccountOwner): boolean => account.service
  * The server refuses all of them.
  */
 export const cannotManage = (account: AccountFacts): boolean =>
-  isCodeAccount(account) ||
+  isCodeEntry(account) ||
   account.serviceAccountOwner === "person" ||
   account.serviceAccountOwnerName !== undefined ||
   (account.serviceAccountOwner === "object" && account.permission !== "admin");

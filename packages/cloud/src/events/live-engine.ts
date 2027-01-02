@@ -1,6 +1,6 @@
 import { RetentionGapError, SyncLifecycleError, type Topic, type TopicEvent } from "@k2b/sync";
 import { z } from "zod";
-import { userFromActor } from "../server/actor";
+import { userFromActor } from "../_internal/acting-user";
 import type { RequestActor } from "../server/middleware/auth";
 import type { AccessSubject } from "../server/services/access";
 import { logger } from "../services/logging";

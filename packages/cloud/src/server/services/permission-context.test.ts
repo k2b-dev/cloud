@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { err, unwrap } from "@k2b/stdlib";
+import { factsOfSort } from "../../../../../scripts/fixtures/service-account-facts";
 import { person } from "../../_internal/define-app.test-fixture";
 import * as server from "../index";
 import {
@@ -40,9 +41,10 @@ const scopedAuthority = (scopes: string[]): RequestAuthority => ({
     serviceAccount: {
       id: person.id,
       name: "Context account",
-      kind: "standalone",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: null,
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,
@@ -614,7 +616,7 @@ test("the context applies the credential ceiling for each actor and forwarded in
   const delegated = {
     ...account.actor,
     delegatedUser: person,
-    serviceAccount: { ...account.actor.serviceAccount, kind: "user_delegated" as const, delegatedUserId: person.id },
+    serviceAccount: { ...account.actor.serviceAccount, ...factsOfSort("user_delegated", { userId: person.id }) },
   };
   const inherited = { ...account, accessSubject: authority().accessSubject, actor: delegated };
   for (const credentialKind of ["api_key", "oauth"] as const) {
@@ -634,7 +636,7 @@ test("the context applies the credential ceiling for each actor and forwarded in
   expect(await level({ ...inherited, scopes: [], actor: { ...personalKey, unscoped: true } })).toBe("admin");
   expect(await level({ ...inherited, scopes: [], actor: personalKey })).toBe("none");
   for (const kind of ["agent", "standalone", "resource_bound", "code"] as const) {
-    const actor = { ...account.actor, serviceAccount: { ...account.actor.serviceAccount, kind } };
+    const actor = { ...account.actor, serviceAccount: { ...account.actor.serviceAccount, ...factsOfSort(kind) } };
     expect(await level({ ...account, actor })).toBe("read");
     expect(
       await level({

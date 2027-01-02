@@ -40,7 +40,7 @@ suiteFor(
   });
 
   const machine = async () => {
-    const created = await serviceAccounts.createStandalone({ name: `Wake ${crypto.randomUUID()}`, kind: "standalone" });
+    const created = await serviceAccounts.createStandalone({ name: `Wake ${crypto.randomUUID()}` });
     if (!created.ok) throw new Error(created.error.message);
     accountIds.add(created.data.id);
     return created.data;

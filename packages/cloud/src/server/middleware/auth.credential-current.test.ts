@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
+import { factsOfSort } from "../../../../../scripts/fixtures/service-account-facts";
 import type { User } from "../../contracts/shared";
 import { type AuthenticatedOAuthToken, oauthTokens } from "../../services/oauth-tokens";
 import {
@@ -18,9 +19,10 @@ const bob = buildProjectedUser({ id: "0c4f9d1e-4f7e-4b8a-9d55-1f2a3b4c5d6e", uid
 const serviceAccount = (id: string): ServiceAccount => ({
   id,
   name: "Reporting",
-  kind: "standalone",
+  owner: { kind: "organization" },
+  access: "own",
+  managedBy: null,
   status: "active",
-  delegatedUserId: null,
   appId: null,
   resourceType: null,
   resourceId: null,
@@ -42,7 +44,7 @@ const oauthServiceAccount = (account: ServiceAccount): AuthenticatedOAuthToken =
 
 const apiToken = "cld_0123456789abcdef01234567_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const apiKey = (id: string, delegatedUser: User | null = ada): AuthenticatedServiceAccountCredential => ({
-  serviceAccount: { ...reporting, kind: "user_delegated", delegatedUserId: delegatedUser?.id ?? null },
+  serviceAccount: { ...reporting, ...factsOfSort("user_delegated", { userId: delegatedUser?.id }) },
   delegatedUser,
   credential: {
     id,

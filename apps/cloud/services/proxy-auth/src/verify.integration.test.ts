@@ -83,7 +83,7 @@ suiteFor(
             value(await serviceAccounts.createUserDelegated({ name: `Owner ${suffix}`, delegatedUserId: userId })).id,
           );
           const ownKey = await apiKey(value(await serviceAccounts.createOwnOfPerson({ name: `Own ${suffix}`, userId })).id);
-          const agent = value(await serviceAccounts.createStandalone({ name: `Agent ${suffix}`, kind: "agent" }));
+          const agent = value(await serviceAccounts.createStandalone({ name: `Agent ${suffix}` }));
           // The organization's account is in the allowed group itself; that still names no person.
           await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${agent.id}::uuid, ${direct.id}::uuid)`;
           const agentKey = await apiKey(agent.id);

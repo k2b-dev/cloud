@@ -62,7 +62,7 @@ Clients can validate the response with `RequestIdentitySchema` from
 does not establish whose account it is. Ignore extra fields and treat an unknown
 owner as not the organization. Older servers can return `404`, or `403` with
 `code: "app_access_denied"` for credentials without Core access. Neither
-response establishes an account of the organization.
+response says who you are.
 
 ## Accepted credentials
 
@@ -187,7 +187,8 @@ An account of the organization has no user and no resource binding. Read
 ## Ask who calls
 
 `actor` mixes three questions. `auth.getCaller(c)` answers them one by one,
-without another database query.
+without another database query. It throws an error if nobody is signed in, so on a page
+that is open to everyone check `c.get("actor")` first.
 
 ```ts
 const { account, person, credential } = auth.getCaller(c);

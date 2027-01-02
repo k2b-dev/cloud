@@ -30,9 +30,10 @@ const user = buildProjectedUser({ id: "11111111-1111-4111-8111-111111111111", pr
 const serviceAccount: ServiceAccount = {
   id: "44444444-4444-4444-8444-444444444444",
   name: "Test personal access",
-  kind: "user_delegated",
+  owner: { kind: "person", userId: user.id },
+  access: "owner",
+  managedBy: null,
   status: "active",
-  delegatedUserId: user.id,
   appId: null,
   resourceType: null,
   resourceId: null,

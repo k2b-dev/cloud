@@ -40,9 +40,10 @@ const authority: RequestAuthority = {
     serviceAccount: {
       id: "11111111-1111-4111-8111-111111111111",
       name: "Test",
-      kind: "resource_bound",
+      owner: { kind: "resource", ref: { type: "cloud.app", id: "core" } },
+      access: "own",
+      managedBy: { appId: "core", for: null },
       status: "active",
-      delegatedUserId: null,
       appId: "core",
       resourceType: "cloud.app",
       resourceId: "core",

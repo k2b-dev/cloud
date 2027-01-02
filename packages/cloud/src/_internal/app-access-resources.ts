@@ -187,7 +187,7 @@ const resolveResourceAccess = async (
         const adapter = adapters[name];
         if (!adapter) throw new Error("Resource adapter declaration changed");
         // An account of a person with rights of its own enters only where that person may enter, too.
-        const owner = account && isOwnAccountOfPerson(account) && account.owner?.kind === "person" ? account.owner.userId : null;
+        const owner = account && isOwnAccountOfPerson(account) && account.owner.kind === "person" ? account.owner.userId : null;
         if (owner !== null && (await adapter.hasAnyRight({ type: "user", userId: owner }, { authority, db, signal })) !== true) continue;
         if ((await adapter.hasAnyRight(authority.accessSubject, { authority, db, signal })) === true) {
           outcome = "allowed";

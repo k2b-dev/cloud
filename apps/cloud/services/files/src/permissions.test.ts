@@ -24,14 +24,13 @@ const person: User = {
   manages: [],
   managesGroupIds: [],
 };
-type Facts = Pick<ServiceAccount, "kind" | "owner" | "access" | "managedBy"> & { title?: string };
+type Facts = Pick<ServiceAccount, "owner" | "access" | "managedBy"> & { title?: string };
 const ACCOUNT = "20000000-0000-4000-8000-000000000001";
 const program = (facts: Facts): RequestAuthority => {
   const serviceAccount: ServiceAccount = {
     id: ACCOUNT,
     name: "technical-name",
     status: "active",
-    delegatedUserId: null,
     appId: null,
     resourceType: null,
     resourceId: null,
@@ -65,17 +64,11 @@ const asAccount = { type: "service_account", id: ACCOUNT, name: "technical-name"
 test.each<[string, RequestAuthority, boolean, boolean, object]>([
   ["a person in the browser", signedIn(), true, true, asPerson],
   ["the Cloud app on a phone", signedIn("app"), true, false, asPerson],
-  [
-    "a program with all rights of a person",
-    program({ kind: "user_delegated", owner: personal, access: "owner", managedBy: null }),
-    true,
-    true,
-    asPerson,
-  ],
-  ["a person's own account", program({ kind: null, owner: personal, access: "own", managedBy: null }), false, false, asAccount],
+  ["a program with all rights of a person", program({ owner: personal, access: "owner", managedBy: null }), true, true, asPerson],
+  ["a person's own account", program({ owner: personal, access: "own", managedBy: null }), false, false, asAccount],
   [
     "an account of an object",
-    program({ kind: "resource_bound", owner: resource("contacts.book", "book"), access: "own", managedBy: null }),
+    program({ owner: resource("contacts.book", "book"), access: "own", managedBy: null }),
     false,
     false,
     asAccount,
@@ -83,7 +76,6 @@ test.each<[string, RequestAuthority, boolean, boolean, object]>([
   [
     "Code",
     program({
-      kind: "code",
       title: "Private title",
       owner: resource("contacts.book", "book"),
       access: "own",
@@ -93,17 +85,10 @@ test.each<[string, RequestAuthority, boolean, boolean, object]>([
     false,
     asAccount,
   ],
-  [
-    "an account of the organization",
-    program({ kind: "agent", owner: { kind: "organization" }, access: "own", managedBy: null }),
-    true,
-    false,
-    asAccount,
-  ],
+  ["an account of the organization", program({ owner: { kind: "organization" }, access: "own", managedBy: null }), true, false, asAccount],
   [
     "the account with which an app signs in",
     program({
-      kind: "resource_bound",
       owner: resource("cloud.app", "contacts"),
       access: "own",
       managedBy: { appId: "contacts", for: null },

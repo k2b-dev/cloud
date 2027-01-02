@@ -130,9 +130,10 @@ suite("Pulse store admin API", () => {
       serviceAccount: {
         id: agentId,
         name: "Store agent",
-        kind: "agent",
+        owner: { kind: "organization" },
+        access: "own",
+        managedBy: null,
         status: "active",
-        delegatedUserId: null,
         appId: null,
         resourceId: null,
         resourceType: null,

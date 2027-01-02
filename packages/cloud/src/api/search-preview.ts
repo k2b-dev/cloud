@@ -1,6 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { expectUserBackedActor } from "../_internal/acting-user";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { getApp, getCapability } from "../_internal/registry";
 import { aiResourceKey, nameAiResources } from "../ai/resource-readers";
@@ -15,16 +16,7 @@ import {
   resolveCapabilityResourceReader,
 } from "../contracts/capabilities";
 import { pageViewLevel } from "../contracts/capability-view-level";
-import {
-  type AuthContext,
-  auth,
-  expectUserBackedActor,
-  jsonResponse,
-  preferredLocale,
-  type RequestAuthority,
-  requiresAuth,
-  v,
-} from "../server";
+import { type AuthContext, auth, jsonResponse, preferredLocale, type RequestAuthority, requiresAuth, v } from "../server";
 import { dispatchCapability } from "./capabilities";
 import { waitWithin } from "./fanout";
 import { issueViewForm } from "./issued-forms";

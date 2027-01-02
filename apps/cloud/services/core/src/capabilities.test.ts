@@ -21,6 +21,7 @@ import {
 import * as accessService from "@k2b/cloud/server";
 import { accessRevision, type RequestAuthority } from "@k2b/cloud/server";
 import { accountsAppService, audit } from "@k2b/cloud/services";
+import { factsOfSort } from "../../../../../scripts/fixtures/service-account-facts";
 import { aiCapabilities } from "./capabilities";
 
 const user: User = {
@@ -671,9 +672,8 @@ for (const kind of ["standalone", "agent"] as const) {
         serviceAccount: {
           id: "22222222-2222-4222-8222-222222222222",
           name: "Capability machine",
-          kind,
+          ...factsOfSort(kind),
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,

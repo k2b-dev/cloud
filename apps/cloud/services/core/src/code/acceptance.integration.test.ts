@@ -11,7 +11,7 @@ import {
   type User,
 } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
-import { type AuthContext, userFromActor } from "@k2b/cloud/server";
+import { type AuthContext, requestCaller } from "@k2b/cloud/server";
 import { accounts, session } from "@k2b/cloud/services";
 import { appKeys } from "@k2b/cloud/services/app-keys";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
@@ -220,7 +220,7 @@ suiteFor(
           authority,
           actor: authority.actor,
           accessSubject: authority.accessSubject,
-          user: userFromActor(authority.actor),
+          user: requestCaller(authority).person,
           origin: "app",
           locale: "de",
           requestId: "c25-reader",

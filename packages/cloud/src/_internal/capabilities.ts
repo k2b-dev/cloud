@@ -1,3 +1,4 @@
+import { isCodeAccount } from "../access/service-account-facts";
 import { resultForViewLevel } from "../blocks/view-level";
 import { capabilityToolInputSchema, normalizeCapabilityCall } from "../capabilities/calls";
 import type { AppEventDefinition, AppEventSubscriptionDefinition } from "../contracts/app-events";
@@ -2495,7 +2496,7 @@ export const invokeCompiledCapability = async (params: {
   try {
     if (
       context.actor.kind === "service_account" &&
-      context.actor.serviceAccount.kind === "code" &&
+      isCodeAccount(context.actor.serviceAccount) &&
       context.actor.delegation?.workloadType === "code.version"
     ) {
       for (const ref of [context.target, ...Object.values(context.refs ?? {})]) {

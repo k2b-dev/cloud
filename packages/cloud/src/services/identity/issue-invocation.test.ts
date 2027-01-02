@@ -193,9 +193,10 @@ describe("checked invocation issuer", () => {
         serviceAccount: {
           id: "55555555-5555-4555-8555-555555555555",
           name: "Agent",
-          kind: "agent",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,

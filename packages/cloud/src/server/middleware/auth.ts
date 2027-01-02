@@ -2,6 +2,7 @@ import type { Context, Env, MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
 import { matchedRoutes } from "hono/route";
 import { findTargetHandler } from "hono/utils/handler";
+import { PERSON_REQUIRED } from "../../_internal/acting-user";
 import { bindAppAccessRequest } from "../../_internal/app-access-request";
 import { measureServerPhase } from "../../_internal/server-timing";
 import {
@@ -23,7 +24,7 @@ import type { ServiceAccount } from "../../services/service-accounts";
 import { type AuthenticatedSession, isAppPagePath, type SessionIdle, type SessionKind, session } from "../../services/session";
 import { oauthActingUser, oauthOpensAdministration } from "../../services/session/user";
 import { createLoginRedirectUrl } from "../../shared/redirect";
-import { isAppSessionActor, PERSON_REQUIRED } from "../actor";
+import { isAppSessionActor } from "../actor";
 import { type RequestCaller, requestCaller } from "../caller";
 import { hasCredentialScope } from "../credential-scope";
 import type { AccessSubject } from "../services/access";

@@ -1,0 +1,45 @@
+# Places that still ask for the kind of account (#6930): <file> | <count>. Every app and the platform have a list of their own.
+# The lists only shrink; the rule never raises counts or adds entries.
+# `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
+packages/cloud/src/_internal/app-queries.ts | 2
+packages/cloud/src/_internal/stored-service-account.ts | 8
+packages/cloud/src/access/AccessDialog.tsx | 1
+packages/cloud/src/access/AccessDialogV2.tsx | 1
+packages/cloud/src/access/PrincipalPicker.tsx | 1
+packages/cloud/src/access/PrincipalPickerV2.tsx | 1
+packages/cloud/src/access/ServiceAccountHandleField.tsx | 1
+packages/cloud/src/access/access-dialog-state.ts | 2
+packages/cloud/src/access/access-draft.ts | 2
+packages/cloud/src/access/permission-editor-state.ts | 4
+packages/cloud/src/access/principal-search.ts | 4
+packages/cloud/src/access/service-account-facts.ts | 1
+packages/cloud/src/access/service-account-kind.ts | 3
+packages/cloud/src/access/service-account-lookup.ts | 3
+packages/cloud/src/account/EntitySearch.tsx | 2
+packages/cloud/src/ai/model-access.ts | 3
+packages/cloud/src/ai/projects.ts | 2
+packages/cloud/src/ai/quota-report.ts | 1
+packages/cloud/src/ai/skills.ts | 2
+packages/cloud/src/api/accounts-entities.ts | 1
+packages/cloud/src/api/identity.ts | 1
+packages/cloud/src/cli/access.ts | 2
+packages/cloud/src/contracts/shared.ts | 2
+packages/cloud/src/server/services/access-display.ts | 5
+packages/cloud/src/server/services/history-actors.ts | 2
+packages/cloud/src/services/accounts/account-directory.ts | 1
+packages/cloud/src/services/accounts/directory-shares.ts | 1
+packages/cloud/src/services/accounts/entities.ts | 9
+packages/cloud/src/services/accounts/group-sql.ts | 2
+packages/cloud/src/services/app-access-management.ts | 3
+packages/cloud/src/services/app-admin-facts.ts | 1
+packages/cloud/src/services/app-bootstrap.ts | 1
+packages/cloud/src/services/app-keys.ts | 9
+packages/cloud/src/services/app-migration.ts | 1
+packages/cloud/src/services/audit/index.ts | 2
+packages/cloud/src/services/identity/invocation-actor.ts | 3
+packages/cloud/src/services/mandates/index.ts | 6
+packages/cloud/src/services/oauth-tokens.ts | 3
+packages/cloud/src/services/resource-end.ts | 2
+packages/cloud/src/services/service-account-credentials.ts | 16
+packages/cloud/src/services/service-account-takeover.ts | 1
+packages/cloud/src/services/service-accounts.ts | 6

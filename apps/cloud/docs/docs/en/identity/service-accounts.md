@@ -41,48 +41,48 @@ The API and the CLI have one technical name, `service_account`, for every
 account of a program. An account of the organization authenticates as a
 `service_account` actor with `delegatedUser: null`, and its `accessSubject` is
 `{ type: "service_account", serviceAccountId }`. Ask for the owner of an account with
-`serviceAccount.owner`. The ID of a service account never changes. The older field
-`serviceAccount.kind` says less:
+`serviceAccount.owner`. The ID of a service account never changes.
 
-- `agent` and `standalone` are accounts of the organization. Both behave the same.
-- `user_delegated` carries one API key of a person, has the name of that key and
-  acts with the person's current access. A person has one such account for each
-  key.
-- `resource_bound` carries an API key at one resource, such as a Space or a
-  Pulse source, and reaches that resource. The key can also sign in to other
-  applications that are open to all signed-in people. There it can read what is
-  public, and gets what is shared with this account; see [Which shares count](#which-shares-count).
-  An account that an application keeps for an automation has this kind too, but no key.
-  Applications [offer these accounts](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
-  for their objects. Such an account can have `admin` only at
-  [its own object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object),
-  and it [ends with the object](/en/docs/identity/resource-api-keys#end-the-accounts-with-the-object).
-- `code` is a service account for Code.
-- `null` is an account of a person with rights of its own. None of the other
-  cases fits it, so ask for `owner` and `access` instead of the kind.
-  `actsForPersonId(account)` from `@k2b/cloud/services` returns the person whose rights
-  an account uses, or null for an account with rights of its own.
+Three facts say what an account is. Every account that Cloud gives you has all three, and
+`ServiceAccount` from `@k2b/cloud/contracts` names them:
 
-A third-party app shows `agent` and `standalone` the same way, as "Service account"
-with the robot icon: ask for `serviceAccountOwner === "organization"` of the entry in the
-browser, or use `isOrganizationAccount(account)` from `@k2b/cloud/services` on the server.
+| Account | `owner` | `access` | `managedBy` |
+| --- | --- | --- | --- |
+| Of the organization | `{ kind: "organization" }` | `own` | `null` |
+| Of a person's API key with all rights of this person | `{ kind: "person", userId }` | `owner` | `null` |
+| Of a person, with rights of its own | `{ kind: "person", userId }` | `own` | `null` |
+| Of an object, such as a Space or a Pulse source | `{ kind: "resource", ref }` | `own` | `null`, or the application that keeps the account for an automation |
+| With which an application signs in | `{ kind: "resource", ref }` with the type `cloud.app` | `own` | The application, or `null` |
+| Of Code | The object of the Code | `own` | Core, for a `core.code` |
 
-`isOwnAccountOfPerson(account)` from `@k2b/cloud/services` says whether a person gave
-the account rights of its own.
+`ref` names the object by its type, such as `inventory.item`, and its ID. The key of an
+object can also sign in to other applications that are open to all signed-in people. There it
+can read what is public, and gets what is shared with this account; see
+[Which shares count](#which-shares-count). Applications
+[offer these accounts](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
+for their objects. Such an account can have `admin` only at
+[its own object](/en/docs/identity/resource-api-keys#manage-only-at-the-own-object),
+and it [ends with the object](/en/docs/identity/resource-api-keys#end-the-accounts-with-the-object).
 
-`isAccountOfObject(account)` from `@k2b/cloud/services` says whether the account belongs
-to one object or to an app and ends with it. It is false for the account of Code.
+Do not compare these facts yourself. `@k2b/cloud/services` has a function for each question
+about a loaded account:
 
-Do not ask for the kind in new code, because the kinds are going away. `owner` says whose
-account it is: `{ kind: "resource", ref }` names the object of an account by its type,
-such as `inventory.item`, and its ID. See
-[Limit resource-bound credentials](/en/docs/identity/authorization#limit-resource-bound-credentials)
-for the check, and [Request identity](/en/docs/identity/authentication#ask-who-calls) for
-who calls.
+| Function | Answer |
+| --- | --- |
+| `isOrganizationAccount(account)` | Whether the account belongs to the organization |
+| `isOwnAccountOfPerson(account)` | Whether a person gave the account rights of its own |
+| `isAccountOfObject(account)` | Whether the account belongs to one object or to an application and ends with it. False for the account of Code |
+| `isCodeAccount(account)` | Whether the account is one of Code, also after its Code was deleted |
+| `actsForPersonId(account)` | The ID of the person whose rights the account uses, or null for an account with rights of its own |
+| `serviceAccountOwnerWord(account)` | `organization`, `person`, `object`, or `code`, only to show it in a list |
+
+See [Limit resource-bound credentials](/en/docs/identity/authorization#limit-resource-bound-credentials)
+for the check of an object, and [Request identity](/en/docs/identity/authentication#ask-who-calls)
+for who calls.
 
 ## Which shares count
 
-The kind does not decide which shares an account gets. Three facts do: who owns
+Three facts decide which shares an account gets: who owns
 the account (`owner`), whose rights it uses (`access`), and which application
 manages it (`managedBy`). Every resolver of the platform applies this table:
 
@@ -299,7 +299,7 @@ unlock. A mandate does not need a key, so it goes on when the
 
 [Who may do what](/en/docs/identity/access-model#give-a-program-less-than-you-have)
 explains what such an account is for. In an application it is a service account
-with `owner.kind === "person"`, `access === "own"`, and `kind === null`.
+with `owner.kind === "person"` and `access === "own"`.
 `delegatedUser` is `null` and `accessSubject` is the account itself. So code that
 loads something personal finds no person and must refuse, as for an account of the organization.
 `auth.requireUser()` does that for you. The name of the owner is in
@@ -726,9 +726,8 @@ never counts as a resource manager and cannot receive `admin`, including through
 direct storage writes or account reclassification.
 
 Code accounts cannot receive API keys, OAuth clients or
-OAuth tokens. App keys belong only to a `resource_bound` account for
-`cloud.app/<appId>`, never to a Code account. The ordinary account creation
-and credential APIs remain limited to their existing kinds.
+OAuth tokens. App keys belong only to the account of an application
+(`cloud.app/<appId>`), never to a Code account.
 
 A target's manager grants a Code account `read` or `write` through the same
 resource service used for people. `createAccess` and `updateAccess` reject
@@ -743,18 +742,8 @@ Manage. The general directory still excludes Code accounts: target-scoped
 lookup by exact handle is supplied separately. Do not add name search or
 fall back to the Code owner's personal grants.
 
-For server-side account handling, `@k2b/cloud/services` exports two independent
-kind predicates:
-
-- `serviceAccountUsesOwnGrants(kind)` accepts `standalone`, `agent`, and `code`.
-- `serviceAccountMayHoldCredentials(kind)` accepts `user_delegated`,
-  `resource_bound`, `standalone`, and `agent`; it refuses `code`, `null`, and unknown
-  kinds. An account of a person with rights of its own holds only API keys without
-  scopes.
-
-Use the first to distinguish account grants from user delegation or resource
-binding. Use the second before credential work, then check that credential's
-binding requirements. Neither predicate authorizes a request. Application
+To ask for a Code account in your own code, use `isCodeAccount(account)` from
+`@k2b/cloud/services`. It authorizes nothing. Application
 resolvers use `buildAccessPrincipalCondition` or
 `buildAccessPrincipalTierConditions` from `@k2b/cloud/server` to retain the
 shared principal rules; batched `getEffectivePermissions` uses those same rules.
@@ -908,6 +897,18 @@ an object. The answer names the `owner` and says with `waitsForApp` whether the 
 [waits for its application](#accounts-that-wait-for-their-application).
 
 ## Choose the credential
+
+Whose account it is decides which credentials it can have:
+
+| Account | API key | OAuth client |
+| --- | --- | --- |
+| Of the organization | Yes | Yes |
+| Of an object | Yes, unless an application manages the account | Yes |
+| With which an application signs in, `cloud.app/<appId>` | Yes | Yes |
+| Of a person | Yes | No |
+| Of Code | No | No |
+
+The functions and routes that create a credential refuse everything else.
 
 An account of the organization can hold both credential forms at once.
 `cld admin service-accounts create` creates an OAuth client; administrators can also

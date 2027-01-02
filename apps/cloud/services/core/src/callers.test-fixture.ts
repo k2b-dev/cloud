@@ -4,11 +4,10 @@ import type { ServiceAccount } from "@k2b/cloud/services";
 
 const ACCOUNT_ID = "6a000000-0000-4000-8000-000000000001";
 
-const account = (facts: Pick<ServiceAccount, "kind"> & Partial<ServiceAccount>): ServiceAccount => ({
+const account = (facts: Pick<ServiceAccount, "owner" | "access" | "managedBy"> & Partial<ServiceAccount>): ServiceAccount => ({
   id: ACCOUNT_ID,
   name: "Example account",
   status: "active",
-  delegatedUserId: null,
   appId: null,
   resourceType: null,
   resourceId: null,
@@ -44,9 +43,8 @@ export const callersOf = (person: User) => {
   const signedIn = { accessSubject: { type: "user" as const, userId: person.id }, credentialKind: "session" as const, scopes: [] };
   const owner = { kind: "person" as const, userId: person.id };
   const resource = (type: string, id: string) => ({ kind: "resource" as const, ref: { type, id } });
-  const delegated = { kind: "user_delegated" as const, delegatedUserId: person.id };
+  const delegated = account({ access: "owner", owner, managedBy: null });
   const code = account({
-    kind: "code",
     access: "own",
     owner: resource("example.place", "one"),
     managedBy: { appId: "core", for: { type: "core.code", id: "c_other" } },
@@ -54,13 +52,12 @@ export const callersOf = (person: User) => {
   return {
     browser: { actor: { kind: "user", user: person }, ...signedIn },
     phone: { actor: { kind: "user", user: person, sessionKind: "app" }, ...signedIn },
-    "program with all rights": withKey(account({ ...delegated, access: "owner", owner, managedBy: null }), person),
-    // What a stored turn still holds from before accounts said whose they are, and keys that they have no limit.
-    "program stored before the update": withKey(account(delegated), person, {}),
-    "own account of the person": withKey(account({ kind: null, access: "own", owner, managedBy: null }), null),
+    "program with all rights": withKey(delegated, person),
+    // A turn that was stored before keys said that they have no limit.
+    "program stored before the update": withKey(delegated, person, {}),
+    "own account of the person": withKey(account({ access: "own", owner, managedBy: null }), null),
     "account of an object": withKey(
       account({
-        kind: "resource_bound",
         appId: "example",
         resourceType: "place",
         resourceId: "one",
@@ -94,13 +91,9 @@ export const callersOf = (person: User) => {
       credentialKind: "invocation",
       scopes: [],
     },
-    "account of the organization": withKey(
-      account({ kind: "standalone", access: "own", owner: { kind: "organization" }, managedBy: null }),
-      null,
-    ),
+    "account of the organization": withKey(account({ access: "own", owner: { kind: "organization" }, managedBy: null }), null),
     "account with which an app signs in": withKey(
       account({
-        kind: "resource_bound",
         appId: "example",
         resourceType: "cloud.app",
         resourceId: "example",

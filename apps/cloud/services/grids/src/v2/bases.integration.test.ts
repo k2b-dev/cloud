@@ -838,9 +838,10 @@ describe("Grids v2 base directory", () => {
     const account: ServiceAccount = ServiceAccountSchema.parse({
       id,
       name: "Grids v2 key",
-      kind: "standalone",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: null,
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,

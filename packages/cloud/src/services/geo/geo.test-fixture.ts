@@ -16,9 +16,10 @@ export const geoTestContext: Pick<CapabilityExecutionContext, "actor" | "accessS
     serviceAccount: {
       id: "22222222-2222-4222-8222-222222222222",
       name: "Geo fixture",
-      kind: "standalone",
+      owner: { kind: "organization" },
+      access: "own",
+      managedBy: null,
       status: "active",
-      delegatedUserId: null,
       appId: null,
       resourceType: null,
       resourceId: null,

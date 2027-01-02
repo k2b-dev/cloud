@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import * as provider from "@k2b/cloud/capabilities/server";
+import { factsOfSort } from "../../../../../../scripts/fixtures/service-account-facts";
 import {
   type CodeContext,
   CodeOwnerUnavailableError,
@@ -118,7 +119,7 @@ test("F26: members read the name of the person who owns a Code page; visitors, g
   // A workload acting for nobody, or a session whose subject is someone else, is no member.
   expect(
     isCodePageMember({
-      actor: { kind: "service_account", serviceAccount: { id: "sa", kind: "code", status: "active" } },
+      actor: { kind: "service_account", serviceAccount: { id: "sa", ...factsOfSort("code"), status: "active" } },
       accessSubject: { type: "service_account", serviceAccountId: "sa" },
       credentialKind: "session",
     } as never),

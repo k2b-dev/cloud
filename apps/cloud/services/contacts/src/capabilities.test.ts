@@ -826,9 +826,10 @@ describe("contacts capabilities", () => {
           serviceAccount: {
             id: agentId,
             name: "Contacts service account",
-            kind: "agent",
+            owner: { kind: "organization" },
+            access: "own",
+            managedBy: null,
             status: "active",
-            delegatedUserId: null,
             appId: null,
             resourceType: null,
             resourceId: null,

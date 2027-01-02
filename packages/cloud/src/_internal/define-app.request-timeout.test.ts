@@ -93,9 +93,10 @@ test("forwards the Bun server and owns capability JSON timeouts until success or
         serviceAccount: {
           id: subjectId,
           name: "Test",
-          kind: "standalone",
+          owner: { kind: "organization" },
+          access: "own",
+          managedBy: null,
           status: "active",
-          delegatedUserId: null,
           appId: null,
           resourceType: null,
           resourceId: null,

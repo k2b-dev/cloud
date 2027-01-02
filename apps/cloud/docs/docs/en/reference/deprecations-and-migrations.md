@@ -61,7 +61,6 @@ If your application uses `@k2b/cloud`:
 | Prop `serviceAccountKinds` of `PermissionEditor` | Removed. The editor offers Code no **Manage**, and your server refuses an account that it does not accept |
 | Prop `serviceAccountKinds` of `EntitySearch` | Removed. To choose by owner, use `PrincipalPicker` |
 | `kind` of an `EntitySearchPrincipal` that is a service account | `serviceAccountOwner` and `serviceAccountAccess` |
-| Filter `serviceAccountKind` of `serviceAccountCredentials.listOverview()` | Filter `owner` with `person`, `object`, or `organization` |
 | `serviceAccountKinds` of `accountsAppService.entity.list()` and `accounts.entities.list()` | `serviceAccountOwner: "organization"` or `personalAccountAccess: "owner"` |
 
 These commands of a `cld` from before the update go on without an error, but show less:
@@ -77,6 +76,49 @@ leaves out the accounts of objects again and says how many it left out. With
 `--include-service-accounts` it shows them as `resource-bound`. An account with all rights of its
 person is `user-bound`, and a column `OWNER` names the person if the list knows the name.
 `cld accounts groups members list` says `service_account` in the column `KIND`.
+
+## Service accounts have no kind
+
+**Breaking:** `@k2b/cloud` no longer knows kinds of service accounts. `ServiceAccount` and
+`ServiceAccountSchema` have no `kind` and no `delegatedUserId` any more. `owner`, `access`, and
+`managedBy` are always there. TypeScript shows every place that you have to change:
+
+| Before | Now |
+| --- | --- |
+| `account.kind === "agent"` or `"standalone"` | `isOrganizationAccount(account)` from `@k2b/cloud/services` |
+| `account.kind === "user_delegated"` | `actsForPersonId(account) !== null` from `@k2b/cloud/services` |
+| `account.kind === "resource_bound"` | `isAccountOfObject(account)` from `@k2b/cloud/services`. To get the object of a caller, use `objectOfAccount(authority)` from `@k2b/cloud/server` |
+| `account.kind === "code"` | `isCodeAccount(account)` from `@k2b/cloud/services` |
+| `account.kind === null` | `isOwnAccountOfPerson(account)` from `@k2b/cloud/services` |
+| `account.delegatedUserId` | `actsForPersonId(account)` from `@k2b/cloud/services` |
+| `userFromActor(actor)` from `@k2b/cloud/server` | `requestCaller(authority).person` from `@k2b/cloud/server`. In a page or a route, `auth.getCaller(c).person` |
+| `getUserBackedActor(c)` from `@k2b/cloud/server` | `auth.getCaller(c).person` from `@k2b/cloud/server` |
+| `expectUserBackedActor(c)` from `@k2b/cloud/server` | `auth.getCaller(c).person` from `@k2b/cloud/server`, and your own answer if it is null |
+| `serviceAccountUsesOwnGrants(kind)` from `@k2b/cloud/services` | `isOrganizationAccount(account) \|\| isCodeAccount(account)` from `@k2b/cloud/services` |
+| `serviceAccountMayHoldCredentials(kind)` from `@k2b/cloud/services` | Nothing for an API key: the functions that create one refuse an account that cannot have one. For an OAuth client, `isAccountOfObject(account) \|\| isOrganizationAccount(account)` from `@k2b/cloud/services`. See [Choose the credential](/en/docs/identity/service-accounts#choose-the-credential) |
+| `serviceAccountAccess(account)` from `@k2b/cloud/services/service-accounts` | `account.access` |
+| `isAgentServiceAccountKind(kind)` from `@k2b/cloud/contracts` and `@k2b/cloud/contracts/service-account-kinds` | `isOrganizationAccount(account)` on the server. In the browser, `serviceAccountOwner === "organization"` of the entry |
+| `STANDALONE_SERVICE_ACCOUNT_KINDS` and the type `StandaloneServiceAccountKind` from `@k2b/cloud/services` | `isOrganizationAccount(account)` from `@k2b/cloud/services` |
+| `ServiceAccountKindSchema` from `@k2b/cloud/contracts`, and the type `ServiceAccountKind` from there and from `@k2b/cloud/services` | `ServiceAccountOwnerWordSchema` and the type `ServiceAccountOwnerWord` from `@k2b/cloud/contracts` for what a list shows |
+| `kind` in `serviceAccounts.createStandalone()` | Leave it out |
+| The filter `serviceAccountKind` of `serviceAccountCredentials.listOverview()` | The filter `owner` with `person`, `object`, or `organization`. It takes one value instead of a list, and `organization` finds the accounts of both former kinds `agent` and `standalone` |
+| `serviceAccount.kind` and `serviceAccount.delegatedUserId` in the answers of `listOverview()` and `getOverview()` | `serviceAccount.owner` and `serviceAccount.access` |
+
+`person` is the same user that the three older functions gave. `auth.getCaller(c)` throws an
+error if nobody is signed in. On a page or a route that is open to everyone, ask for the actor first:
+
+```ts
+const person = c.get("actor") ? auth.getCaller(c).person : null;
+```
+
+See [Ask who calls](/en/docs/identity/authentication#ask-who-calls).
+
+If your tests build a `ServiceAccount` themselves, give it `owner`, `access`, and `managedBy`.
+`ServiceAccountSchema` drops `kind` from an older answer, but it refuses an answer without one of
+these three. A token that still names the kind stays valid.
+
+Nobody gets more or less access. The database keeps its column `kind` and Core still fills it,
+so an application with an older version goes on working during the update.
 
 ## Service accounts of a Pulse base and its sources
 
@@ -860,7 +902,7 @@ See [Service accounts](/en/docs/identity/service-accounts#keys-have-no-scopes-of
 ## Service accounts name their owner
 
 Core adds an owner, the access and the managing application to every service
-account when it starts. `kind` and its fields keep working in your code.
+account when it starts.
 
 Update all applications together with Core. The sign-in of the new `@k2b/cloud` reads
 the new columns, and an application with an older version cannot sign in the keys that
@@ -1113,16 +1155,6 @@ See [Mail capabilities name their mailbox](/en/docs/reference/migrations-applica
 ## Core Code Actions name the Code resource
 
 See [Core Code Actions name the Code resource](/en/docs/reference/migrations-ai#core-code-actions-name-the-code-resource).
-
-## Service-account kind checks have separate purposes
-
-Replace `isStandaloneServiceAccountKind` with
-`serviceAccountUsesOwnGrants` for resource-grant resolution. For credential
-eligibility, use `serviceAccountMayHoldCredentials` and retain the credential
-type's binding checks. The `code` kind uses its own grants but cannot hold
-credentials. Keep administrator-managed account lists and normal directory,
-group, and sharing eligibility limited to their existing account kinds. See
-[Service accounts](/en/docs/identity/service-accounts#code-accounts).
 
 ## Application deployment moves to key files
 
@@ -1638,7 +1670,9 @@ See [Venue exception notes are public and link addresses are checked](/en/docs/r
 
 ## Service accounts gain standalone and agent kinds
 
-`ServiceAccount.kind` is now `user_delegated`, `resource_bound`, `standalone`,
+This is the history of a field that [no longer exists](#service-accounts-have-no-kind).
+
+`ServiceAccount.kind` was `user_delegated`, `resource_bound`, `standalone`,
 or `agent`. Application code that treated every userless service account as
 resource-bound must check `kind === "resource_bound"` before reading `appId`,
 `resourceType`, or `resourceId`; a standalone account authenticates like a

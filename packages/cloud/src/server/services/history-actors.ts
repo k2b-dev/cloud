@@ -1,7 +1,7 @@
+import type { StoredServiceAccountKind } from "../../_internal/stored-service-account";
 import type { CloudResourceRef } from "../../contracts/capabilities";
 import { sql } from "../../runtime/clients";
 import { toPgUuidArray } from "../../services/postgres";
-import type { ServiceAccountKind } from "../../services/service-accounts";
 import type { HistoryAccount, HistoryActorNames } from "../../shared/history-actor";
 import { namedUsers } from "./access-display";
 import { codeAccountOwner, codeAccountPresenter } from "./code-account-display";
@@ -39,7 +39,7 @@ type NamedAccount = {
   id: string;
   name: string;
   /** Null for an account of a person with rights of its own. */
-  kind: ServiceAccountKind | null;
+  kind: StoredServiceAccountKind | null;
   title: string | null;
   handle: string | null;
   status: string;

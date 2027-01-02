@@ -1,7 +1,14 @@
 import { spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, CloudResourceRef } from "@k2b/cloud/contracts";
-import { oauthTokens, type ServiceAccount, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
+import {
+  isCodeAccount,
+  oauthTokens,
+  type ServiceAccount,
+  serviceAccountCredentials,
+  serviceAccounts,
+  toPgTextArray,
+} from "@k2b/cloud/services";
 import { createTestAppSession, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
@@ -181,8 +188,7 @@ export const accountWorld = () => {
           resourceType: "notebook",
           resourceId: params.notebook.shortId,
         }),
-      "of the organization": () =>
-        serviceAccounts.createStandalone({ name: params.name ?? `Nightly ${crypto.randomUUID()}`, kind: "agent" }),
+      "of the organization": () => serviceAccounts.createStandalone({ name: params.name ?? `Nightly ${crypto.randomUUID()}` }),
       "of an app": () => {
         const appId = `demo-${crypto.randomUUID().slice(0, 8)}`;
         return serviceAccounts.createResourceBound({ name, appId, resourceType: "cloud.app", resourceId: appId });
@@ -209,7 +215,7 @@ export const accountWorld = () => {
 
   /** The one key of the account, with the limit under test. A key of an own account never has a limit, but an OAuth sign-in can. */
   const keyOf = async (account: ServiceAccount, scopes: string[] | null) => {
-    if (account.access === "own" && account.kind === null && scopes) {
+    if (account.owner.kind === "person" && account.access === "own" && scopes) {
       const token = `oauth-${crypto.randomUUID()}`;
       signedIn.set(token, { account, scopes });
       return token;
@@ -230,7 +236,7 @@ export const accountWorld = () => {
   const signIn = async (account: ServiceAccount, person: Person, scopes: string[] | null = null): Promise<Program> => {
     const asPerson = account.access === "owner";
     const user = asPerson ? testUser(person.id, { displayName: person.name }) : null;
-    const token = account.kind === "code" ? null : await keyOf(account, scopes);
+    const token = isCodeAccount(account) ? null : await keyOf(account, scopes);
     const headers = token ? { authorization: `Bearer ${token}` } : null;
     return {
       account,
